@@ -21,7 +21,7 @@ COURSE_IDS = sorted(
 
 
 def test_there_are_five_courses():
-    assert COURSE_IDS == ["gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy"]
+    assert COURSE_IDS == ["cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy"]
 
 
 @pytest.mark.parametrize("course", COURSE_IDS)

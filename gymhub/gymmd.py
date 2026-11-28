@@ -64,6 +64,10 @@ EXERCISE_KEYS = {
     "id", "kind", "difficulty", "summary", "minutes", "concepts", "warmup",
     "multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params",
 }
+# Interactive widgets the board draws for a ```widget block (gymhub/board/static/widgets.js). The block's
+# first line names one and sets its starting values: occupancy arch=h100 threads=256.
+WIDGETS = ("thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
+           "tiling", "streams", "formats", "block-scale")
 SECTIONS = {"hints", "choices", "order", "match", "blanks", "answer", "explanation", "rubric", "checklist",
             "starter", "solution", "tests", "files", "editorial"}
 # A section that only one kind has decides the kind, so "kind:" is rarely needed.
@@ -176,9 +180,16 @@ def _scan(text: str, errors: list[dict]):
     exercises: list[_RawExercise] = []
     target = intro
     fence, fence_line = None, 0
+    widget = False  # the line after a ```widget fence names the widget
     for index in range(start, len(lines)):
         number, line = index + 1, lines[index]
         opened = FENCE.match(line)
+        if widget:
+            widget = False
+            name = (line.split() or [""])[0]
+            if name not in WIDGETS:
+                errors.append({"line": number, "exercise": None,
+                               "message": f"unknown widget {name!r}: use one of {', '.join(WIDGETS)}"})
         if fence:
             if opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= len(fence) and not opened.group(2).strip():
                 fence = None
@@ -186,6 +197,7 @@ def _scan(text: str, errors: list[dict]):
             continue
         if opened:
             fence, fence_line = opened.group(1), number
+            widget = opened.group(2).strip() == "widget"
             target.append((number, line))
             continue
         heading = HEADING.match(line)
