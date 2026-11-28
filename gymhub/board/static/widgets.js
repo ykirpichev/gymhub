@@ -1,0 +1,681 @@
+// Interactive widgets in lessons, statements, hints and editorials. A gym writes a fenced block
+//
+//   ```widget
+//   occupancy arch=h100 threads=256 regs=64
+//   ```
+//
+// and the board replaces it with the widget: sliders and pickers that recompute a picture as the
+// learner moves them. The widgets are part of the board (this file); a gym only names one and sets its
+// starting values, so a gym never ships a script. Unknown names and values keep the block as text.
+// The names are also listed in gymhub/gymmd.py (WIDGETS), which checks them when a gym is compiled.
+"use strict";
+
+const gymWidgets = (() => {
+  // ---- tiny DOM helpers ----------------------------------------------------------------------------
+  function el(tag, attrs = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value == null || value === false) continue;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+      else node.setAttribute(key, value === true ? "" : value);
+    }
+    for (const child of children.flat()) if (child != null) node.append(child.nodeType ? child : String(child));
+    return node;
+  }
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs = {}, text) {
+    const node = document.createElementNS(SVGNS, tag);
+    for (const [key, value] of Object.entries(attrs)) if (value != null) node.setAttribute(key, value);
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+  const fmt = (x, digits = 3) => {
+    if (!isFinite(x)) return String(x);
+    if (x === 0) return "0";
+    const a = Math.abs(x);
+    if (a >= 1e5 || a < 1e-3) return x.toExponential(2);
+    return Number(x.toPrecision(digits)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+  };
+  const pct = (x) => `${Math.round(x * 1000) / 10}%`;
+
+  // A labelled control. kind "range": {min, max, step, value, show(v)}; "select": {options: [[value, label]]}.
+  function control(spec, onChange) {
+    const id = `w${Math.random().toString(36).slice(2, 9)}`;
+    let input;
+    const out = el("output", { class: "w-value", for: id });
+    if (spec.options) {
+      input = el("select", { id }, spec.options.map(([value, label]) => el("option", { value, text: label })));
+      input.value = String(spec.value);
+      if (input.value !== String(spec.value)) input.value = String(spec.options[0][0]);
+    } else {
+      input = el("input", { id, type: "range", min: spec.min, max: spec.max, step: spec.step || 1 });
+      input.value = String(clamp(Number(spec.value), spec.min, spec.max));
+    }
+    const read = () => (spec.options ? (typeof spec.options[0][0] === "number" ? Number(input.value) : input.value) : Number(input.value));
+    const show = () => (out.textContent = spec.options ? "" : (spec.show ? spec.show(read()) : String(read())));
+    input.addEventListener("input", () => { show(); onChange(); });
+    show();
+    const wrap = el("label", { class: "w-control", for: id }, el("span", { class: "w-label", text: spec.label }), input, out);
+    return { wrap, read, input, set(v) { input.value = String(v); show(); } };
+  }
+
+  // Builds the frame every widget shares: a title, a row of controls, a picture, and a readout.
+  function frame(root, title, specs, draw) {
+    const controls = {};
+    const update = () => {
+      const values = Object.fromEntries(Object.entries(controls).map(([key, c]) => [key, c.read()]));
+      picture.replaceChildren();
+      readout.replaceChildren();
+      draw(values, picture, readout, controls);
+    };
+    const row = el("div", { class: "w-controls" });
+    for (const [key, spec] of Object.entries(specs)) {
+      controls[key] = control(spec, update);
+      row.append(controls[key].wrap);
+    }
+    const picture = el("div", { class: "w-picture" });
+    const readout = el("div", { class: "w-readout" });
+    root.append(el("div", { class: "w-title", text: title }), row, picture, readout);
+    update();
+    return { update, controls };
+  }
+  const stat = (label, value, tone) => el("div", { class: `w-stat${tone ? ` ${tone}` : ""}` }, el("span", { text: label }), el("b", { text: value }));
+  const note = (text) => el("p", { class: "w-note", text });
+  const codeLine = (text) => el("pre", { class: "w-code" }, el("code", { text }));
+  const num = (params, key, fallback) => (params[key] != null && isFinite(Number(params[key])) ? Number(params[key]) : fallback);
+
+  // ---- hardware tables (public spec sheets; dense peaks, no sparsity) --------------------------------
+  // Occupancy limits per SM from the CUDA programming guide's compute capability table.
+  const SM = {
+    a100: { label: "A100 (Ampere, sm_80)", warps: 64, blocks: 32, regs: 65536, smem: 164, smemBlock: 163 },
+    orin: { label: "Jetson Orin (Ampere, sm_87)", warps: 48, blocks: 16, regs: 65536, smem: 164, smemBlock: 163 },
+    rtx4090: { label: "RTX 4090 (Ada, sm_89)", warps: 48, blocks: 24, regs: 65536, smem: 100, smemBlock: 99 },
+    h100: { label: "H100 (Hopper, sm_90)", warps: 64, blocks: 32, regs: 65536, smem: 228, smemBlock: 227 },
+    b200: { label: "B200 (Blackwell, sm_100)", warps: 64, blocks: 32, regs: 65536, smem: 228, smemBlock: 227 },
+  };
+  // Memory bandwidth in TB/s and peak dense TFLOP/s per number format.
+  const GPU = {
+    a100: { label: "A100 SXM 80 GB", bw: 2.04, peaks: { fp32: 19.5, tf32: 156, bf16: 312, int8: 624 } },
+    rtx4090: { label: "RTX 4090", bw: 1.01, peaks: { fp32: 82.6, bf16: 165, fp8: 330, int8: 661 } },
+    h100: { label: "H100 SXM", bw: 3.35, peaks: { fp32: 67, tf32: 495, bf16: 989, fp8: 1979, int8: 1979 } },
+    h200: { label: "H200 SXM", bw: 4.8, peaks: { fp32: 67, tf32: 495, bf16: 989, fp8: 1979, int8: 1979 } },
+    b200: { label: "B200", bw: 8.0, peaks: { fp32: 80, tf32: 1100, bf16: 2250, fp8: 4500, fp4: 9000 } },
+  };
+  const PRECISION = { fp32: "FP32 (CUDA cores)", tf32: "TF32 Tensor Cores", bf16: "BF16 Tensor Cores", fp8: "FP8 Tensor Cores", fp4: "FP4 Tensor Cores", int8: "INT8 Tensor Cores (TOPS)" };
+
+  // ---- thread-index: blockIdx, threadIdx and the global index ---------------------------------------
+  function threadIndex(root, p) {
+    frame(root, "Which element does each thread take?", {
+      blocks: { label: "gridDim.x", min: 1, max: 12, value: num(p, "blocks", 3) },
+      threads: { label: "blockDim.x", min: 1, max: 16, value: num(p, "threads", 8) },
+      n: { label: "n (elements)", min: 1, max: 96, value: num(p, "n", 20) },
+      mode: { label: "Loop", value: p.mode || "single", options: [["single", "one element per thread"], ["stride", "grid-stride loop"]] },
+    }, ({ blocks, threads, n, mode }, picture, readout) => {
+      const total = blocks * threads;
+      const info = el("div", { class: "w-hover", text: "Point at a thread or an element." });
+      const tone = (b) => `w-tone${b % 4}`;
+      const grid = el("div", { class: "w-blocks" });
+      for (let b = 0; b < blocks; b++) {
+        const block = el("div", { class: `w-block ${tone(b)}` }, el("div", { class: "w-cap", text: `block ${b}` }));
+        const cells = el("div", { class: "w-cells" });
+        for (let t = 0; t < threads; t++) {
+          const i = b * threads + t;
+          const mine = [];
+          if (mode === "single") { if (i < n) mine.push(i); } else for (let j = i; j < n; j += total) mine.push(j);
+          const cell = el("div", { class: `w-cell${mine.length ? "" : " idle"}`, text: String(t), "data-i": i });
+          cell.addEventListener("mouseenter", () => {
+            info.textContent = `blockIdx.x = ${b}, threadIdx.x = ${t}: i = ${b} × ${threads} + ${t} = ${i}. ` +
+              (mine.length ? `Takes element${mine.length > 1 ? "s" : ""} ${mine.join(", ")}.` : `i ≥ n, so the bounds check sends it home with nothing to do.`);
+            picture.querySelectorAll(".w-elem").forEach((e) => e.classList.toggle("hot", mine.includes(Number(e.dataset.j))));
+          });
+          cells.append(cell);
+        }
+        block.append(cells);
+        grid.append(block);
+      }
+      const array = el("div", { class: "w-array" });
+      for (let j = 0; j < n; j++) {
+        const owner = mode === "single" ? j : j % total;
+        const ok = mode === "stride" || j < total;
+        const e = el("div", { class: `w-elem ${ok ? tone(Math.floor(owner / threads)) : "missed"}`, text: String(j), "data-j": j });
+        e.addEventListener("mouseenter", () => {
+          info.textContent = ok ? `Element ${j}: thread ${owner % threads} of block ${Math.floor(owner / threads)}` + (mode === "stride" ? `, on pass ${Math.floor(j / total) + 1} of its loop.` : ".")
+            : `Element ${j}: no thread reaches it. The grid has only ${total} threads; round the grid up: (n + blockDim.x − 1) / blockDim.x blocks.`;
+        });
+        array.append(e);
+      }
+      picture.append(el("div", { class: "w-cap", text: "threads" }), grid, el("div", { class: "w-cap", text: "array x[0 … n−1]" }), array, info);
+      const missed = mode === "single" ? Math.max(0, n - total) : 0;
+      const idle = mode === "single" ? Math.max(0, total - n) : Math.max(0, total - n);
+      readout.append(
+        stat("threads launched", String(total)),
+        stat("idle threads", String(idle), idle > 0 ? "warn" : ""),
+        stat("elements missed", String(missed), missed ? "bad" : "good"),
+        ...(mode === "stride" ? [stat("passes of the loop", String(Math.ceil(n / total)))] : []),
+        codeLine(mode === "single"
+          ? "int i = blockIdx.x * blockDim.x + threadIdx.x;\nif (i < n) y[i] = a * x[i] + y[i];"
+          : "for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < n; i += gridDim.x * blockDim.x)\n    y[i] = a * x[i] + y[i];"),
+      );
+    });
+  }
+
+  // ---- coalescing: the 32-byte sectors one warp's load touches ---------------------------------------
+  function coalescing(root, p) {
+    frame(root, "One warp loads x[offset + lane × stride]", {
+      bytes: { label: "Element", value: num(p, "bytes", 4), options: [[1, "char (1 B)"], [2, "half (2 B)"], [4, "float (4 B)"], [8, "double (8 B)"], [16, "float4 (16 B)"]] },
+      stride: { label: "stride", min: 0, max: 33, value: num(p, "stride", 1), show: (v) => (v === 0 ? "0 (all lanes, one address)" : String(v)) },
+      offset: { label: "offset", min: 0, max: 40, value: num(p, "offset", 0) },
+    }, ({ bytes, stride, offset }, picture, readout) => {
+      const sectors = new Map(); // sector -> lanes
+      for (let lane = 0; lane < 32; lane++) {
+        const first = (offset + lane * stride) * bytes;
+        for (let s = Math.floor(first / 32); s <= Math.floor((first + bytes - 1) / 32); s++) {
+          if (!sectors.has(s)) sectors.set(s, []);
+          sectors.get(s).push(lane);
+        }
+      }
+      const keys = [...sectors.keys()].sort((a, b) => a - b);
+      const lo = Math.floor(keys[0] / 4) * 4, hi = keys[keys.length - 1];
+      const strip = el("div", { class: "w-sectors" });
+      const shown = Math.min(hi - lo + 1, 64);
+      for (let s = lo; s < lo + shown; s++) {
+        const lanes = sectors.get(s);
+        strip.append(el("div", { class: `w-sector${lanes ? " hot" : ""}${s % 4 === 0 ? " line" : ""}`,
+          title: `bytes ${s * 32}–${s * 32 + 31}${lanes ? `: lanes ${lanes[0]}${lanes.length > 1 ? `–${lanes[lanes.length - 1]}` : ""}` : ": not loaded"}` },
+          el("span", { text: lanes ? String(lanes.length) : "" })));
+      }
+      picture.append(el("div", { class: "w-cap", text: `memory from byte ${lo * 32}, in 32-byte sectors (a thick edge starts a 128-byte line); the number is how many lanes use the sector` }), strip);
+      if (hi - lo + 1 > shown) picture.append(note(`… and ${hi - lo + 1 - shown} more sectors to the right (${keys.length} touched in all).`));
+      const requested = stride === 0 ? bytes : 32 * bytes;
+      const moved = keys.length * 32;
+      const lines = new Set(keys.map((s) => Math.floor(s / 4))).size;
+      const eff = Math.min(1, requested / moved);
+      readout.append(
+        stat("bytes the warp uses", String(requested)),
+        stat("sectors moved", `${keys.length} (${moved} B)`),
+        stat("128-byte lines", String(lines)),
+        stat("efficiency", pct(eff), eff >= 0.99 ? "good" : eff >= 0.5 ? "warn" : "bad"),
+        note(stride === 1 && offset % (128 / bytes) === 0 ? "Coalesced: consecutive lanes read consecutive addresses, so the warp moves only the bytes it uses."
+          : stride === 0 ? "A broadcast: every lane reads the same address, one sector serves all 32."
+          : stride === 1 ? "Still coalesced, but misaligned: the warp spills into one more sector or line than it needs."
+          : `Strided: each lane skips ${stride - 1} element${stride === 2 ? "" : "s"}, so most of every sector is fetched and thrown away.`),
+      );
+    });
+  }
+
+  // ---- bank-conflicts: shared memory has 32 banks of 4-byte words ---------------------------------------
+  function bankConflicts(root, p) {
+    frame(root, "32 lanes read shared memory word s[lane × stride + offset]", {
+      stride: { label: "stride (words)", min: 0, max: 33, value: num(p, "stride", 1) },
+      offset: { label: "offset", min: 0, max: 31, value: num(p, "offset", 0) },
+    }, ({ stride, offset }, picture, readout) => {
+      const banks = Array.from({ length: 32 }, () => new Map()); // address -> lanes
+      for (let lane = 0; lane < 32; lane++) {
+        const addr = lane * stride + offset;
+        const bank = banks[addr % 32];
+        if (!bank.has(addr)) bank.set(addr, []);
+        bank.get(addr).push(lane);
+      }
+      const degree = Math.max(...banks.map((b) => b.size));
+      const cols = el("div", { class: "w-banks" });
+      banks.forEach((bank, i) => {
+        const col = el("div", { class: `w-bank${bank.size === degree && degree > 1 ? " bad" : ""}` }, el("div", { class: "w-cap", text: String(i) }));
+        for (const [addr, lanes] of bank) col.append(el("div", { class: "w-chip", title: `word ${addr}: lane${lanes.length > 1 ? "s" : ""} ${lanes.join(", ")}`, text: lanes.length > 1 ? `${lanes.length}×` : String(lanes[0]) }));
+        cols.append(col);
+      });
+      picture.append(el("div", { class: "w-cap", text: "banks 0–31; a chip is one distinct word, labelled by the lane that reads it (n× when n lanes share the word)" }), cols);
+      readout.append(
+        stat("conflict degree", `${degree}-way`, degree === 1 ? "good" : degree <= 2 ? "warn" : "bad"),
+        stat("shared memory cycles", String(degree)),
+        note(degree === 1 ? (stride === 0 ? "All lanes read one word: a broadcast, no conflict." : "Every lane hits a different bank: one cycle.")
+          : `The busiest bank must serve ${degree} different words, one after another. ` +
+            (stride % 2 === 0 ? "An even stride shares a factor with 32; pad the row (stride 33 for a 32-wide tile) so a column spreads over all banks." : "")),
+        codeLine("__shared__ float tile[32][32 + 1];   // the +1 makes tile[lane][c] hit bank (lane + c) % 32"),
+      );
+    });
+  }
+
+  // ---- occupancy: what limits the warps resident on one SM ---------------------------------------------
+  function occupancy(root, p) {
+    frame(root, "How many warps fit on one SM?", {
+      arch: { label: "GPU", value: p.arch || "h100", options: Object.entries(SM).map(([id, a]) => [id, a.label]) },
+      threads: { label: "threads per block", min: 32, max: 1024, step: 32, value: num(p, "threads", 256) },
+      regs: { label: "registers per thread", min: 16, max: 255, value: num(p, "regs", 32) },
+      smem: { label: "shared memory per block (KB)", min: 0, max: 227, value: num(p, "smem", 0), show: (v) => `${v} KB` },
+    }, ({ arch, threads, regs, smem }, picture, readout) => {
+      const a = SM[arch];
+      const warpsPerBlock = Math.ceil(threads / 32);
+      const regsPerWarp = Math.ceil((regs * 32) / 256) * 256;
+      const byWarps = Math.floor(a.warps / warpsPerBlock);
+      const byRegs = Math.floor(Math.floor(a.regs / regsPerWarp) / warpsPerBlock);
+      const smemBlock = smem > 0 ? Math.ceil((smem * 1024 + 1024) / 128) * 128 : 0; // 1 KB per block reserved by the system
+      const bySmem = smem > a.smemBlock ? 0 : smemBlock ? Math.floor((a.smem * 1024) / smemBlock) : Infinity;
+      const limits = [
+        ["warp slots", byWarps, `${a.warps} warps per SM ÷ ${warpsPerBlock} per block`],
+        ["block slots", a.blocks, `at most ${a.blocks} blocks per SM`],
+        ["registers", byRegs, `${a.regs.toLocaleString("en-US")} per SM ÷ (${regsPerWarp} per warp × ${warpsPerBlock})`],
+        ["shared memory", bySmem, smem ? `${a.smem} KB per SM ÷ ${(smemBlock / 1024).toFixed(1)} KB per block` : "not used"],
+      ];
+      const blocks = Math.min(...limits.map((l) => l[1]));
+      const warps = blocks * warpsPerBlock;
+      const bars = el("div", { class: "w-bars" });
+      const top = Math.max(...limits.map((l) => (isFinite(l[1]) ? l[1] : 0)), 1);
+      for (const [name, value, why] of limits) {
+        const limiting = value === blocks;
+        bars.append(el("div", { class: `w-barrow${limiting ? " limiting" : ""}` },
+          el("span", { class: "w-barname", text: name }),
+          el("span", { class: "w-bar" }, el("span", { style: `width:${isFinite(value) ? (100 * value) / top : 100}%` })),
+          el("span", { class: "w-barval", text: isFinite(value) ? `${value} blocks` : "no limit" }),
+          el("span", { class: "w-barwhy", text: why })));
+      }
+      const slots = el("div", { class: "w-slots" });
+      for (let w = 0; w < a.warps; w++) slots.append(el("div", { class: `w-slot${w < warps ? ` w-tone${Math.floor(w / warpsPerBlock) % 4}` : ""}`, title: w < warps ? `block ${Math.floor(w / warpsPerBlock)}` : "empty warp slot" }));
+      picture.append(el("div", { class: "w-cap", text: "blocks per SM allowed by each resource (the smallest wins)" }), bars,
+        el("div", { class: "w-cap", text: `the SM's ${a.warps} warp slots, coloured by block` }), slots);
+      const occ = warps / a.warps;
+      readout.append(
+        stat("blocks per SM", String(blocks), blocks ? "" : "bad"),
+        stat("active warps", `${warps} of ${a.warps}`),
+        stat("occupancy", pct(occ), occ >= 0.5 ? "good" : occ >= 0.25 ? "warn" : "bad"),
+        note(smem > a.smemBlock ? `This block asks for more than the ${a.smemBlock} KB a block may have on this GPU: the launch fails.`
+          : `Limited by ${limits.filter((l) => l[1] === blocks).map((l) => l[0]).join(" and ")}. ` +
+            "Occupancy is a means, not the goal: it only has to be high enough to hide memory latency."),
+      );
+    });
+  }
+
+  // ---- roofline: attainable FLOP/s for an arithmetic intensity -----------------------------------------------
+  function roofline(root, p) {
+    const kernels = {
+      vecadd: { label: "vector add, FP32 (2 loads, 1 store)", ai: () => 1 / 12 },
+      softmax: { label: "row softmax, BF16 (~5 FLOP per element)", ai: () => 5 / 4 },
+      gemv: { label: "matrix-vector, BF16 (decode step)", ai: () => 1 },
+      gemm: { label: "square GEMM N×N, chosen format", ai: (n, b) => (2 * n) / (3 * b) },
+      attention: { label: "attention prefill, seq 4096, d 128, BF16", ai: () => (4 * 4096 * 4096 * 128) / (4 * 4096 * 128 * 2) },
+    };
+    frame(root, "Roofline: is the kernel memory-bound or compute-bound?", {
+      gpu: { label: "GPU", value: p.gpu || "h100", options: Object.entries(GPU).map(([id, g]) => [id, g.label]) },
+      precision: { label: "Math", value: p.precision || "bf16", options: Object.entries(PRECISION) },
+      kernel: { label: "Kernel", value: p.kernel || "gemm", options: Object.entries(kernels).map(([id, k]) => [id, k.label]) },
+      n: { label: "GEMM size N (log₂)", min: 6, max: 14, value: num(p, "n", 12), show: (v) => String(2 ** v) },
+    }, ({ gpu, precision, kernel, n }, picture, readout) => {
+      const g = GPU[gpu];
+      const peak = g.peaks[precision];
+      const bytes = { fp32: 4, tf32: 4, bf16: 2, fp8: 1, fp4: 0.5, int8: 1 }[precision];
+      const ai = kernels[kernel].ai(2 ** n, bytes);
+      const W = 560, H = 260, L = 52, B = 34, R = 14, T = 12;
+      const xmin = -2, xmax = 4, ymax = Math.ceil(Math.log10(Math.max(...Object.values(g.peaks)))) + 0.2, ymin = ymax - 5;
+      const X = (v) => L + ((Math.log10(v) - xmin) / (xmax - xmin)) * (W - L - R);
+      const Y = (v) => T + (1 - (Math.log10(v) - ymin) / (ymax - ymin)) * (H - T - B);
+      const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, role: "img", "aria-label": "roofline chart" });
+      for (let e = xmin; e <= xmax; e++) {
+        chart.append(svg("line", { x1: X(10 ** e), x2: X(10 ** e), y1: T, y2: H - B, class: "w-grid" }));
+        chart.append(svg("text", { x: X(10 ** e), y: H - B + 15, class: "w-axis", "text-anchor": "middle" }, fmt(10 ** e)));
+      }
+      for (let e = Math.ceil(ymin); e <= ymax; e++) {
+        chart.append(svg("line", { x1: L, x2: W - R, y1: Y(10 ** e), y2: Y(10 ** e), class: "w-grid" }));
+        chart.append(svg("text", { x: L - 6, y: Y(10 ** e) + 4, class: "w-axis", "text-anchor": "end" }, fmt(10 ** e)));
+      }
+      chart.append(svg("text", { x: (L + W) / 2, y: H - 4, class: "w-axis", "text-anchor": "middle" }, "arithmetic intensity (FLOP per byte of DRAM traffic)"));
+      chart.append(svg("text", { x: 12, y: (T + H - B) / 2, class: "w-axis", "text-anchor": "middle", transform: `rotate(-90 12 ${(T + H - B) / 2})` }, "TFLOP/s"));
+      const bwT = g.bw; // TB/s × FLOP/B = TFLOP/s
+      const others = new Map(); // peak -> the formats that share it
+      for (const [id, value] of Object.entries(g.peaks)) if (value !== peak) others.set(value, [...(others.get(value) || []), id.toUpperCase()]);
+      for (const [value, ids] of others) {
+        const ridge = value / bwT;
+        chart.append(svg("line", { x1: X(Math.max(ridge, 10 ** xmin)), x2: W - R, y1: Y(value), y2: Y(value), class: "w-roof-faint" }));
+        chart.append(svg("text", { x: W - R - 2, y: Y(value) - 3, class: "w-axis", "text-anchor": "end" }, ids.join(", ")));
+      }
+      if (peak) {
+        const ridge = peak / bwT;
+        const x0 = 10 ** xmin;
+        chart.append(svg("polyline", { points: `${X(x0)},${Y(Math.max(bwT * x0, 10 ** ymin))} ${X(ridge)},${Y(peak)} ${W - R},${Y(peak)}`, class: "w-roof" }));
+        chart.append(svg("line", { x1: X(ridge), x2: X(ridge), y1: Y(peak), y2: H - B, class: "w-ridge" }));
+        const got = Math.min(peak, bwT * ai);
+        if (ai >= 10 ** xmin && ai <= 10 ** xmax) {
+          chart.append(svg("circle", { cx: X(ai), cy: Y(Math.max(got, 10 ** ymin)), r: 6, class: "w-point" }));
+        }
+        picture.append(chart);
+        const memBound = ai < ridge;
+        readout.append(
+          stat("intensity", `${fmt(ai)} FLOP/B`),
+          stat("ridge point", `${fmt(ridge)} FLOP/B`),
+          stat("best case", `${fmt(got)} TFLOP/s`),
+          stat("bound by", memBound ? "memory bandwidth" : "math throughput", memBound ? "warn" : "good"),
+          note(memBound ? `Below the ridge, a faster ALU does nothing: the kernel waits on ${g.bw} TB/s of DRAM. Raise the intensity (fuse, tile, reuse) or move fewer bytes (lower precision).`
+            : `Above the ridge the Tensor Cores are the limit; ${fmt((100 * got) / peak, 2)}% of peak is the ceiling, and real kernels reach 60–80% of it.`),
+        );
+      } else {
+        picture.append(chart);
+        readout.append(note(`${g.label} has no ${PRECISION[precision]}. Pick another format.`));
+      }
+    });
+  }
+
+  // ---- divergence: lanes of a warp that branch apart -----------------------------------------------------
+  function divergence(root, p) {
+    const rand = (i) => ((Math.sin(i * 12.9898) * 43758.5453) % 1 + 1) % 1;
+    const conds = {
+      even: { label: "if (threadIdx.x % 2 == 0)", f: (t) => t % 2 === 0 },
+      half: { label: "if (threadIdx.x < 16)", f: (t) => t < 16 },
+      warp: { label: "if ((threadIdx.x / 32) % 2 == 0)", f: (t) => Math.floor(t / 32) % 2 === 0 },
+      data: { label: "if (x[i] > 0)   // random data", f: (t) => rand(t + 1) > 0.5 },
+      tail: { label: "if (i < n)   // n = 40", f: (t) => t < 40 },
+    };
+    frame(root, "Branches inside a warp", {
+      cond: { label: "Condition", value: p.cond || "even", options: Object.entries(conds).map(([id, c]) => [id, c.label]) },
+      thenCost: { label: "cost of the if side", min: 1, max: 10, value: num(p, "then", 4) },
+      elseCost: { label: "cost of the else side", min: 0, max: 10, value: num(p, "else", 4) },
+    }, ({ cond, thenCost, elseCost }, picture, readout) => {
+      const f = conds[cond].f;
+      let issued = 0, useful = 0;
+      for (let w = 0; w < 2; w++) {
+        const lanes = Array.from({ length: 32 }, (_, l) => f(w * 32 + l));
+        const on = lanes.filter(Boolean).length;
+        const row = (label, mask, cost) => el("div", { class: "w-lanes" }, el("span", { class: "w-lanelabel", text: label }),
+          lanes.map((v, l) => el("span", { class: `w-lane${mask(v) ? " on" : ""}`, title: `lane ${l}` })));
+        const box = el("div", { class: "w-warp" }, el("div", { class: "w-cap", text: `warp ${w} (threads ${w * 32}–${w * 32 + 31})` }));
+        if (on > 0) { box.append(row(`if side: ${thenCost} steps`, (v) => v)); issued += thenCost; useful += on * thenCost; }
+        if (on < 32 && elseCost > 0) { box.append(row(`else side: ${elseCost} steps`, (v) => !v)); issued += elseCost; useful += (32 - on) * elseCost; }
+        if (on > 0 && on < 32) box.append(note("Diverged: the warp runs both sides one after the other, with the other lanes masked off."));
+        else box.append(note("Uniform: every lane takes the same side, so only that side runs."));
+        picture.append(box);
+      }
+      const eff = issued ? useful / (issued * 32) : 1;
+      readout.append(stat("steps issued (2 warps)", String(issued)), stat("SIMT efficiency", pct(eff), eff > 0.9 ? "good" : eff > 0.6 ? "warn" : "bad"),
+        note("Divergence costs only inside a warp. A condition that is the same for all 32 lanes, like warp-index parity, costs nothing."));
+    });
+  }
+
+  // ---- reduction: a tree sum in shared memory, step by step ------------------------------------------------
+  function reduction(root, p) {
+    const n = clamp(num(p, "n", 16), 4, 64);
+    frame(root, `Sum ${n} values in a block, one step at a time`, {
+      mode: { label: "Addressing", value: p.mode || "sequential", options: [["interleaved", "interleaved: s = 1, 2, 4 …"], ["sequential", "sequential: s = n/2, n/4 …"]] },
+      step: { label: "step", min: 0, max: Math.log2(n), value: 0 },
+      warp: { label: "warp size (for the picture)", min: 2, max: 32, step: 2, value: num(p, "warp", 4) },
+    }, ({ mode, step, warp }, picture, readout) => {
+      const values = Array.from({ length: n }, (_, i) => (i * 7 + 3) % 10);
+      let state = values.slice();
+      const rows = [];
+      let activeWarpsTotal = 0;
+      for (let k = 0; k <= Math.log2(n); k++) {
+        const active = new Set();
+        if (k > 0) {
+          const s = mode === "interleaved" ? 2 ** (k - 1) : n / 2 ** k;
+          const next = state.slice();
+          for (let t = 0; t < n; t++) {
+            if (mode === "interleaved" ? t % (2 * s) === 0 && t + s < n : t < s) {
+              const target = t, source = t + s;
+              next[target] = state[target] + state[source];
+              active.add(target);
+            }
+          }
+          state = next;
+          const warps = new Set([...active].map((t) => Math.floor(t / warp))).size;
+          if (k <= step) activeWarpsTotal += warps;
+          rows.push({ k, s, state: state.slice(), active, warps });
+        } else rows.push({ k, state: state.slice(), active, warps: 0 });
+      }
+      const box = el("div", { class: "w-steps" });
+      for (const r of rows.slice(0, step + 1)) {
+        box.append(el("div", { class: "w-steprow" },
+          el("span", { class: "w-lanelabel", text: r.k ? `step ${r.k}, s = ${r.s}: ${r.active.size} threads in ${r.warps} warp${r.warps === 1 ? "" : "s"}` : "input in shared memory" }),
+          el("div", { class: "w-array" }, r.state.map((v, i) => el("div", {
+            class: `w-elem${r.active.has(i) ? " hot" : ""}${Math.floor(i / warp) % 2 ? " alt" : ""}`, text: String(v), title: `s[${i}]` })))));
+      }
+      picture.append(box);
+      readout.append(
+        stat("total", String(values.reduce((a, b) => a + b, 0))),
+        stat("warp-steps so far", String(activeWarpsTotal)),
+        note(mode === "interleaved" ? "Interleaved addressing keeps a few lanes busy in every warp: all warps stay scheduled, and s[t] with stride 2s also causes bank conflicts."
+          : "Sequential addressing packs the working threads into the first warps, so whole warps retire early and reads are conflict-free."),
+        codeLine(mode === "interleaved"
+          ? "for (int s = 1; s < blockDim.x; s *= 2) {\n    if (t % (2 * s) == 0) s_data[t] += s_data[t + s];\n    __syncthreads();\n}"
+          : "for (int s = blockDim.x / 2; s > 0; s >>= 1) {\n    if (t < s) s_data[t] += s_data[t + s];\n    __syncthreads();\n}"),
+      );
+    });
+  }
+
+  // ---- tiling: how a tile of C walks along K, and what it saves ------------------------------------------------
+  function tiling(root, p) {
+    frame(root, "Tiled matrix multiply C = A × B", {
+      n: { label: "N (log₂)", min: 8, max: 14, value: num(p, "n", 12), show: (v) => String(2 ** v) },
+      tile: { label: "tile T", value: num(p, "tile", 32), options: [[1, "1 (naive)"], [8, "8"], [16, "16"], [32, "32"], [64, "64"], [128, "128"]] },
+      bytes: { label: "Element", value: num(p, "bytes", 2), options: [[4, "FP32"], [2, "BF16"], [1, "FP8"]] },
+      k: { label: "k step (picture)", min: 0, max: 7, value: 0 },
+    }, ({ n, tile, bytes, k }, picture, readout) => {
+      const N = 2 ** n;
+      const G = 8, S = 22, gap = 34;
+      const W = 3 * G * S + 2 * gap + 20, H = G * S + 40;
+      const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, role: "img", "aria-label": "tiled matmul" });
+      const bi = 2, bj = 5;
+      const draw = (ox, label, cls) => {
+        chart.append(svg("text", { x: ox + (G * S) / 2, y: 14, class: "w-axis", "text-anchor": "middle" }, label));
+        for (let r = 0; r < G; r++) for (let c = 0; c < G; c++) chart.append(svg("rect", { x: ox + c * S, y: 22 + r * S, width: S - 2, height: S - 2, rx: 2, class: cls(r, c) }));
+      };
+      draw(10, "A (rows of the tile)", (r, c) => (r === bi && c === k ? "w-t-now" : r === bi && c < k ? "w-t-done" : r === bi ? "w-t-row" : "w-t"));
+      draw(10 + G * S + gap, "B (columns of the tile)", (r, c) => (c === bj && r === k ? "w-t-now" : c === bj && r < k ? "w-t-done" : c === bj ? "w-t-row" : "w-t"));
+      draw(10 + 2 * (G * S + gap), "C (one block's tile)", (r, c) => (r === bi && c === bj ? "w-t-out" : "w-t"));
+      chart.append(svg("text", { x: 10 + G * S + gap / 2, y: 22 + (G * S) / 2, class: "w-axis", "text-anchor": "middle" }, "×"));
+      chart.append(svg("text", { x: 10 + 2 * G * S + gap * 1.5, y: 22 + (G * S) / 2, class: "w-axis", "text-anchor": "middle" }, "="));
+      picture.append(chart, note(`At step k = ${k} the block copies one tile of A and one tile of B into shared memory, waits at __syncthreads(), and every thread does T multiply-adds from them.`));
+      const flops = 2 * N ** 3;
+      const traffic = (2 * N ** 3 * bytes) / tile + N * N * bytes; // reads of A and B from DRAM/L2, plus the write of C
+      const smem = 2 * tile * tile * bytes;
+      readout.append(
+        stat("loads per output", `${fmt((2 * N) / tile)} (vs ${2 * N} naive)`),
+        stat("traffic", `${fmt(traffic / 1e9)} GB`),
+        stat("intensity", `${fmt(flops / traffic)} FLOP/B`),
+        stat("shared memory per block", `${fmt(smem / 1024)} KB`, smem > 227 * 1024 ? "bad" : ""),
+        note(`Every element of a tile is reused T = ${tile} times, so traffic falls by T. ` +
+          (smem > 227 * 1024 ? "This tile pair no longer fits in shared memory." : "Real GEMMs also tile in registers (each thread owns a small C block) and on Hopper/Blackwell let TMA fetch the next tiles while Tensor Cores work.")),
+      );
+    });
+  }
+
+  // ---- streams: overlapping copies and kernels ------------------------------------------------------------
+  function streams(root, p) {
+    frame(root, "Overlap copies and compute with streams", {
+      chunks: { label: "streams (chunks)", min: 1, max: 8, value: num(p, "chunks", 1) },
+      engines: { label: "copy engines", value: num(p, "engines", 2), options: [[1, "1 (both directions share it)"], [2, "2 (one per direction)"]] },
+      h2d: { label: "copy in (ms, whole array)", min: 1, max: 20, value: num(p, "h2d", 8) },
+      kernel: { label: "kernel (ms)", min: 1, max: 20, value: num(p, "kernel", 8) },
+      d2h: { label: "copy out (ms)", min: 1, max: 20, value: num(p, "d2h", 8) },
+    }, ({ chunks, engines, h2d, kernel, d2h }, picture, readout) => {
+      // Each chunk: H2D -> kernel -> D2H in its own stream. Engines run one task at a time, in issue order
+      // (all of stream 0, then stream 1, ...), as a breadth-first host loop would issue them.
+      const free = { in: 0, out: 0, sm: 0 };
+      const lane = (kind) => (kind === "kernel" ? "sm" : engines === 1 ? "in" : kind === "h2d" ? "in" : "out");
+      const tasks = [];
+      const done = [];
+      const order = [];
+      for (let c = 0; c < chunks; c++) order.push([c, "h2d"]);
+      for (let c = 0; c < chunks; c++) order.push([c, "kernel"]);
+      for (let c = 0; c < chunks; c++) order.push([c, "d2h"]);
+      const cost = { h2d: h2d / chunks, kernel: kernel / chunks, d2h: d2h / chunks };
+      const pendingQ = order.slice();
+      while (pendingQ.length) {
+        // pick the task that can start earliest (its stream predecessor is done, its engine is free)
+        let best = null;
+        for (const [c, kind] of pendingQ) {
+          const prev = kind === "h2d" ? 0 : (done[c]?.[kind === "kernel" ? "h2d" : "kernel"]);
+          if (prev === undefined) continue;
+          const start = Math.max(prev, free[lane(kind)]);
+          if (!best || start < best.start - 1e-9) best = { c, kind, start };
+        }
+        const end = best.start + cost[best.kind];
+        free[lane(best.kind)] = end;
+        (done[best.c] ||= {})[best.kind] = end;
+        tasks.push({ ...best, end });
+        pendingQ.splice(pendingQ.findIndex(([c, kind]) => c === best.c && kind === best.kind), 1);
+      }
+      const total = Math.max(...tasks.map((t) => t.end));
+      const serial = h2d + kernel + d2h;
+      const lanes = engines === 1 ? [["in", "copy engine"], ["sm", "SMs (kernels)"]] : [["in", "copy H→D"], ["sm", "SMs (kernels)"], ["out", "copy D→H"]];
+      const W = 560, rowH = 30, L = 110, H = lanes.length * rowH + 30;
+      const X = (t) => L + (t / serial) * (W - L - 30);
+      const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, role: "img", "aria-label": "stream timeline" });
+      lanes.forEach(([id, label], r) => {
+        chart.append(svg("text", { x: L - 8, y: r * rowH + 20, class: "w-axis", "text-anchor": "end" }, label));
+        for (const t of tasks.filter((t) => lane(t.kind) === id)) {
+          chart.append(svg("rect", { x: X(t.start), y: r * rowH + 4, width: Math.max(1, X(t.end) - X(t.start) - 1), height: rowH - 8, rx: 3, class: `w-task w-tone${t.c % 4}` }));
+          if (X(t.end) - X(t.start) > 18) chart.append(svg("text", { x: (X(t.start) + X(t.end)) / 2, y: r * rowH + 20, class: "w-axis", "text-anchor": "middle" }, String(t.c)));
+        }
+      });
+      chart.append(svg("line", { x1: X(total), x2: X(total), y1: 0, y2: lanes.length * rowH, class: "w-ridge" }));
+      chart.append(svg("text", { x: X(total), y: lanes.length * rowH + 16, class: "w-axis", "text-anchor": "middle" }, `${fmt(total)} ms`));
+      picture.append(chart);
+      readout.append(stat("one stream", `${serial} ms`), stat(`${chunks} stream${chunks > 1 ? "s" : ""}`, `${fmt(total)} ms`), stat("speed-up", `${fmt(serial / total)}×`, serial / total > 1.5 ? "good" : ""),
+        note(chunks === 1 ? "With one stream nothing overlaps: copy in, compute, copy out. Split the work into chunks, one stream each."
+          : `The best you can do is the longest of the three stages (${Math.max(h2d, kernel, d2h)} ms) plus a fill and drain of one chunk each. ` +
+            (engines === 1 ? "With one copy engine, copies in and out queue behind each other." : "")),
+        codeLine("for (int c = 0; c < chunks; c++) cudaMemcpyAsync(d + off[c], h + off[c], bytes, H2D, s[c]);  // h is pinned\nfor (int c = 0; c < chunks; c++) kernel<<<g, b, 0, s[c]>>>(d + off[c], len);\nfor (int c = 0; c < chunks; c++) cudaMemcpyAsync(h + off[c], d + off[c], bytes, D2H, s[c]);"));
+    });
+  }
+
+  // ---- number formats: what a value becomes in FP32 … FP4 ----------------------------------------------------
+  const FORMATS = [
+    { id: "fp32", label: "FP32", e: 8, m: 23, bias: 127, max: 3.4028234663852886e38 },
+    { id: "tf32", label: "TF32", e: 8, m: 10, bias: 127, max: 3.4011621342146535e38 },
+    { id: "bf16", label: "BF16", e: 8, m: 7, bias: 127, max: 3.3895313892515355e38 },
+    { id: "fp16", label: "FP16", e: 5, m: 10, bias: 15, max: 65504 },
+    { id: "e4m3", label: "FP8 E4M3", e: 4, m: 3, bias: 7, max: 448 },
+    { id: "e5m2", label: "FP8 E5M2", e: 5, m: 2, bias: 15, max: 57344 },
+    { id: "e2m1", label: "FP4 E2M1", e: 2, m: 1, bias: 1, max: 6 },
+  ];
+  function roundEven(x) {
+    const r = Math.round(x);
+    return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+  }
+  // The nearest value in a format (round to nearest even, saturate at the largest finite value).
+  function quantize(x, f) {
+    if (x === 0 || !isFinite(x)) return x;
+    const sign = Math.sign(x), a = Math.abs(x);
+    if (a >= f.max) return sign * f.max;
+    const exp = Math.max(Math.floor(Math.log2(a)), 1 - f.bias);
+    const step = 2 ** (exp - f.m);
+    return sign * Math.min(f.max, roundEven(a / step) * step);
+  }
+  function formats(root, p) {
+    frame(root, "What happens to a number in each format?", {
+      value: { label: "value (log₁₀ slider)", min: -60, max: 60, value: Math.round(10 * Math.log10(Math.abs(num(p, "value", 3.14159)))) , show: (v) => fmt(10 ** (v / 10), 4) },
+      digits: { label: "or pick", value: "slider", options: [["slider", "the slider's value"], ["pi", "π"], ["third", "1/3"], ["big", "70000"], ["tiny", "0.0001"], ["eps", "1 + 2⁻⁹"]] },
+    }, ({ value, digits }, picture, readout) => {
+      const x = { slider: 10 ** (value / 10), pi: Math.PI, third: 1 / 3, big: 70000, tiny: 0.0001, eps: 1 + 2 ** -9 }[digits];
+      const table = el("table", { class: "w-table" }, el("tr", {}, ["format", "bits: sign · exponent · mantissa", "stored value", "relative error", "largest", "step near 1"].map((h) => el("th", { text: h }))));
+      for (const f of FORMATS) {
+        const q = quantize(x, f);
+        const err = Math.abs(q - x) / Math.abs(x);
+        const bits = el("span", { class: "w-bits" }, el("i", { class: "s" }), Array.from({ length: f.e }, () => el("i", { class: "e" })), Array.from({ length: Math.min(f.m, 23) }, () => el("i", { class: "m" })));
+        table.append(el("tr", {}, el("td", { text: f.label }), el("td", {}, bits, ` ${1 + f.e + f.m}`), el("td", { text: fmt(q, 7) }),
+          el("td", { class: err > 0.05 ? "bad" : err > 0.001 ? "warn" : "", text: err === 0 ? "exact" : pct(err).replace(/^0%$/, "<0.1%") }),
+          el("td", { text: fmt(f.max, 6) }), el("td", { text: `2^-${f.m} = ${fmt(2 ** -f.m)}` })));
+      }
+      picture.append(table);
+      readout.append(stat("input", fmt(x, 8)),
+        note("Exponent bits buy range, mantissa bits buy precision. BF16 keeps FP32's range with 3 significant digits; FP8 and FP4 need a scale factor per tensor or per block to land values in range (see the block-scale widget)."));
+    });
+  }
+
+  // ---- block-scale: one scale per tensor vs per block (MXFP4 / NVFP4) ---------------------------------------
+  function blockScale(root, p) {
+    const fp4 = FORMATS.find((f) => f.id === "e2m1");
+    const e4m3 = FORMATS.find((f) => f.id === "e4m3");
+    frame(root, "Quantize 32 values to FP4 with different scales", {
+      outlier: { label: "outlier size", min: 1, max: 100, value: num(p, "outlier", 20) },
+      scheme: { label: "Scale", value: p.scheme || "nvfp4", options: [["tensor", "one FP32 scale for all 32"], ["mxfp4", "MXFP4: power-of-two scale per 32"], ["nvfp4", "NVFP4: FP8 E4M3 scale per 16"]] },
+    }, ({ outlier, scheme }, picture, readout) => {
+      const xs = Array.from({ length: 32 }, (_, i) => Math.sin(i * 1.7) * 0.6 + Math.cos(i * 0.3) * 0.3);
+      xs[5] = outlier * 0.6;
+      const blocks = scheme === "nvfp4" ? 16 : 32;
+      const ys = [];
+      const scales = [];
+      for (let b = 0; b < 32; b += blocks) {
+        const group = xs.slice(b, b + blocks);
+        const amax = Math.max(...group.map(Math.abs));
+        let scale = amax / fp4.max;
+        if (scheme === "mxfp4") scale = 2 ** Math.ceil(Math.log2(scale)); // E8M0: a power of two
+        if (scheme === "nvfp4") scale = quantize(scale, e4m3) || scale;
+        scales.push(scale);
+        for (const v of group) ys.push(quantize(v / scale, fp4) * scale);
+      }
+      const W = 560, H = 200, mid = H / 2, top = Math.max(...xs.map(Math.abs)) * 1.1;
+      const Y = (v) => mid - (v / top) * (mid - 10);
+      const chart = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: W, role: "img", "aria-label": "quantized values" });
+      chart.append(svg("line", { x1: 0, x2: W, y1: mid, y2: mid, class: "w-grid" }));
+      if (blocks === 16) chart.append(svg("line", { x1: W / 2, x2: W / 2, y1: 0, y2: H, class: "w-ridge" }));
+      xs.forEach((v, i) => {
+        const x = 10 + i * ((W - 20) / 32);
+        chart.append(svg("rect", { x, y: Math.min(Y(v), mid), width: 6, height: Math.abs(Y(v) - mid), class: "w-orig" }));
+        chart.append(svg("rect", { x: x + 7, y: Math.min(Y(ys[i]), mid), width: 6, height: Math.max(1, Math.abs(Y(ys[i]) - mid)), class: "w-quant" }));
+      });
+      picture.append(chart, el("div", { class: "w-legend" }, el("span", { class: "w-key orig" }), " original ", el("span", { class: "w-key quant" }), " after FP4"));
+      const small = xs.map((v, i) => [v, ys[i]]).filter((_, i) => i !== 5);
+      const zeroed = small.filter(([, y]) => y === 0).length;
+      const rmse = Math.sqrt(small.reduce((s, [v, y]) => s + (v - y) ** 2, 0) / small.length);
+      readout.append(stat("scales", scales.map((s) => fmt(s)).join(", ")), stat("ordinary values crushed to 0", `${zeroed} of 31`, zeroed > 8 ? "bad" : zeroed > 2 ? "warn" : "good"),
+        stat("RMS error (ordinary values)", fmt(rmse)),
+        note("FP4 E2M1 has only ±{0, 0.5, 1, 1.5, 2, 3, 4, 6}. One big value sets the scale for its whole group, so smaller groups protect more values. Blackwell's Tensor Cores apply these block scales in hardware."));
+    });
+  }
+
+  const WIDGETS = {
+    "thread-index": threadIndex,
+    coalescing,
+    "bank-conflicts": bankConflicts,
+    occupancy,
+    roofline,
+    divergence,
+    reduction,
+    tiling,
+    streams,
+    formats,
+    "block-scale": blockScale,
+  };
+
+  // "name key=value key=value" on the block's first line (more key=value lines may follow).
+  function parse(text) {
+    const words = text.trim().split(/\s+/);
+    const name = words.shift() || "";
+    const params = {};
+    for (const word of words) {
+      const at = word.indexOf("=");
+      if (at > 0) params[word.slice(0, at)] = word.slice(at + 1);
+    }
+    return { name, params };
+  }
+
+  function draw() {
+    for (const code of document.querySelectorAll("pre > code.language-widget:not([data-drawn])")) {
+      const { name, params } = parse(code.textContent);
+      const build = WIDGETS[name];
+      code.dataset.drawn = build ? "done" : "unknown";
+      if (!build) continue;
+      const root = el("div", { class: "widget", "data-widget": name });
+      try {
+        build(root, params);
+        code.parentElement.replaceWith(root);
+      } catch (error) {
+        code.dataset.drawn = "failed";
+        console.error(`widget ${name}`, error);
+      }
+    }
+  }
+
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (document.querySelector("pre > code.language-widget:not([data-drawn])")) draw();
+    });
+  }).observe(document.documentElement, { childList: true, subtree: true });
+  draw(); // blocks already on the page when this script runs
+
+  return { names: Object.keys(WIDGETS), draw, quantize, FORMATS };
+})();

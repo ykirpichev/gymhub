@@ -6,6 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **Gym Markdown:** interactive widgets in lessons, statements, hints and editorials: a ```` ```widget ```` block names one of eleven board-drawn widgets (thread indexing, divergence, occupancy, coalescing, bank conflicts, reduction, tiling, roofline, streams, number formats, FP4 block scaling) and sets its starting values. `gym check` rejects unknown names.
+- **Courses:** the CUDA course (`cuda` in gymhub-gyms), from the first kernel to Hopper and Blackwell and the library stack, is part of the pinned gyms.
 - **Board:** sign-in without Google for a group: `gymhub-board --lan` (or `GYMHUB_AUTH=local`) gives people a name and a password kept by the board, with accounts created only from invite links, password reset links from the Admin page, and the board listening on a LAN or Tailscale address. docs/self-hosting.md, "Host it for a group, without Google", also covers `ssh -L` and Tailscale for a headless GPU box.
 - **Pool:** Docker is the default way to run both halves of the pool: images for the pool server and agent (`pool`) and the board's dispatcher (`dispatcher`), compose files for the controller and for workers (CPU, x86/DGX Spark GPUs, Jetson), and `install.sh` now runs the agent in its own container (`--host-agent` keeps the systemd unit). See docs/pool.md, "Docker".
 - **Board:** *Try in browser* runs a Python exercise's example cases on the code in the editor in the browser itself (Pyodide), with no runner and nothing recorded; Submit still grades. Workers publish the examples (inputs and expected outputs, never graders) with the gym.

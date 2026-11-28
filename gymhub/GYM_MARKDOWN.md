@@ -96,6 +96,31 @@ consecutive lines (a blank line ends it) and give shapes the classes below so th
 add `marker-end="url(#d-arrow)"` for an arrowhead), `d-text`, `d-muted` (text). Wrap it in
 `<figure class="diagram">` and add a `<figcaption>`.
 
+Statements, lessons, hints and editorials can also hold **interactive widgets**: a ```` ```widget ```` block whose first
+line names a widget the board draws and sets its starting values as `key=value` words. Learners move sliders and pickers
+and the picture and numbers update. The widgets are part of the board (`gymhub/board/static/widgets.js`), so a gym
+never ships a script; `gym check` rejects an unknown name.
+
+````markdown
+```widget
+occupancy arch=h100 threads=256 regs=64 smem=48
+```
+````
+
+| widget | shows | starting values |
+|---|---|---|
+| `thread-index` | blocks, threads and the element each thread takes; grid-stride loops | `blocks`, `threads`, `n`, `mode=single\|stride` |
+| `divergence` | lanes of a warp taking both sides of a branch, SIMT efficiency | `cond=even\|half\|warp\|data\|tail`, `then`, `else` |
+| `occupancy` | resident warps per SM and the resource that limits them | `arch=a100\|orin\|rtx4090\|h100\|b200`, `threads`, `regs`, `smem` (KB) |
+| `coalescing` | the 32-byte sectors one warp's load touches | `bytes`, `stride`, `offset` |
+| `bank-conflicts` | shared-memory banks hit by one warp, conflict degree | `stride`, `offset` |
+| `reduction` | a tree sum in shared memory, step by step | `n`, `mode=interleaved\|sequential`, `warp` |
+| `tiling` | a tiled matrix multiply walking along K; traffic and intensity | `n` (log₂), `tile`, `bytes` |
+| `roofline` | attainable FLOP/s for a kernel on a GPU and number format | `gpu=a100\|rtx4090\|h100\|h200\|b200`, `precision`, `kernel`, `n` |
+| `streams` | copy/compute overlap on a stream timeline | `chunks`, `engines`, `h2d`, `kernel`, `d2h` |
+| `formats` | a value stored in FP32, TF32, BF16, FP16, FP8 and FP4 | `value` |
+| `block-scale` | FP4 quantization with per-tensor, MXFP4 and NVFP4 scales | `outlier`, `scheme=tensor\|mxfp4\|nvfp4` |
+
 A list item (a hint, choice, step...) runs over several lines when the lines after it are indented to its text: 2
 spaces under `- `, 3 under `1. `. Indent further for an indented code block or a nested list inside the item.
 

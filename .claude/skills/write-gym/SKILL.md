@@ -24,6 +24,8 @@ first: `python -m gymhub.cli gym guide` (the same text as `gymhub/GYM_MARKDOWN.m
    - In code exercises, write 4–10 tests: the example from the statement, edge cases (empty, one item, duplicates,
      negatives) and one larger input. Always write a `### Solution`.
    - Set `minutes` and `concepts` on each exercise, and choose ids you will keep.
+   - Illustrate lessons: a Mermaid block or inline SVG for structure, and a ```` ```widget ```` block (see the guide's
+     table) when the learner should vary a parameter and watch the result.
 4. **Check.** Run `python -m gymhub.cli gym check <file> --json` and fix every error at its `line`. Repeat until
    `"ok": true`.
 5. **Run the tests.** Run `python -m gymhub.cli gym validate <file>`. Every starter must fail its
