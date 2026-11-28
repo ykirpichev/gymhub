@@ -151,6 +151,8 @@ def auth_config():
     return {
         "mode": mode(), "google_client_id": os.environ.get("GYMHUB_GOOGLE_CLIENT_ID", ""),
         "source_url": os.environ.get("GYMHUB_SOURCE_URL", "https://github.com/ykirpichev/gymhub"),
+        # Local accounts always start from an invite link; Google sign-in may be open to anyone.
+        "open_signup": mode() != "local" and bool(auth.auth_settings().get("open_signup")),
     }
 
 
@@ -429,6 +431,7 @@ class AuthSettings(BaseModel):
     allowed_domains: list[str] = Field(default_factory=list, max_length=50)
     members_can_run: bool = False
     public_gyms_need_review: bool = True
+    open_signup: bool = False
 
 
 @app.put("/api/admin/settings")
@@ -437,7 +440,8 @@ def admin_settings(body: AuthSettings, _admin: User = Depends(require_admin)):
     if any("." not in d or " " in d for d in domains):
         raise HTTPException(400, "Domains look like example.com")
     store.set("settings", "auth", {"allowed_domains": domains, "members_can_run": body.members_can_run,
-                                   "public_gyms_need_review": body.public_gyms_need_review})
+                                   "public_gyms_need_review": body.public_gyms_need_review,
+                                   "open_signup": body.open_signup})
     return {"ok": True}
 
 

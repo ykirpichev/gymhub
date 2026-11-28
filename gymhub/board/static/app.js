@@ -1586,7 +1586,7 @@ async function renderSignIn(message = "") {
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" id="signin-error">${esc(message)}</p>
-        <p class="muted small">Invite-only. If you don't have access, ask the board's admin for an invite link.</p>
+        <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
@@ -1967,6 +1967,9 @@ async function renderAdmin() {
       <form id="settings-form" class="admin-form">
         <label class="wide">Anyone with an email at these domains can sign in without an invite
           <input name="domains" placeholder="example.com, school.edu" value="${esc(settings.allowed_domains.join(", "))}"></label>
+        <label class="check"><input type="checkbox" name="open_signup" ${settings.open_signup ? "checked" : ""}>
+          Open sign-up: anyone with a verified Google account can join as a member, without an invite.
+          Turn this on to open the board to the public.</label>
         <label class="check"><input type="checkbox" name="members_can_run" ${settings.members_can_run ? "checked" : ""}>
           Members can run code. Their jobs run on the compute pool, in containers: no network, no access to the
           machine owner's files, limited memory and processes. Their code and progress are kept separate.</label>
@@ -2098,6 +2101,7 @@ async function renderAdmin() {
           allowed_domains: String(form.get("domains") || "").split(/[\s,]+/).filter(Boolean),
           members_can_run: form.get("members_can_run") === "on",
           public_gyms_need_review: form.get("public_gyms_need_review") === "on",
+          open_signup: form.get("open_signup") === "on",
         }),
       });
       document.getElementById("settings-saved").textContent = "Saved.";
