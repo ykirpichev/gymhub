@@ -75,10 +75,13 @@ def seed_courses() -> dict[str, str]:
 
 
 def _seed_courses_at_start():
-    # In a thread: the board answers requests while the bundles go to the blob store.
+    # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
+    # running after start may be throttled between requests. Usually it only reads seven documents.
     import threading
 
-    threading.Thread(target=seed_courses, name="seed-courses", daemon=True).start()
+    seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
+    seeding.start()
+    seeding.join(timeout=60)
 
 
 app.router.on_startup.append(_seed_courses_at_start)
