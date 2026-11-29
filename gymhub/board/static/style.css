@@ -88,6 +88,7 @@ main { padding: 20px; max-width: 1600px; margin: 0 auto; }
 .gym-intro-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 .gym-intro-actions .button { text-decoration: none; }
 .gym-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 10px; }
+.gym-filters select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }  /* a long track name must not widen the page */
 .gym-filters .chips { display: flex; gap: 4px; }
 .gym-filters .check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
 .ex-list { padding: 6px 10px; }
