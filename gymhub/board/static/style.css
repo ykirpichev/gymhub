@@ -767,3 +767,5 @@ figure.diagram { margin-inline: 0; }
 .step-number.todo { border-color: var(--accent); color: var(--text); }
 .pool-step-body p { margin: 6px 0; }
 .pool-step-body pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+/* Long commands in running text (image names) wrap on a phone instead of widening the page. */
+#workers p code, #pool p code, #pool .notice code { overflow-wrap: anywhere; }
