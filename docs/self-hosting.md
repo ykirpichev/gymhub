@@ -134,7 +134,7 @@ docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
 | Jetson (JetPack 6) | `worker:l4t-r36` | `--runtime nvidia` | Docker with the NVIDIA runtime (JetPack ships it) |
 | No GPU | `worker:cpu` | none | Docker |
 
-The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. `worker:cuda` is published for amd64 only. On a DGX Spark, build `grader:cuda` with `sh deploy/grader/build-local.sh cuda`, then build the worker from it: `docker build -f deploy/worker/Dockerfile --build-arg FLAVOR=cuda -t ghcr.io/ykirpichev/gymhub/worker:cuda .` (after `python -m gymhub.gymsfetch`).
+The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. CI builds every flavor for the arches it runs on, each on a native runner: `worker:cpu` for x86 and ARM, `worker:cuda` for x86 cards and the DGX Spark (`grader:cuda` is now built for both too), `worker:l4t-r36` for Jetson. Docker pulls the right arch by itself, so a Spark needs no build of its own.
 
 At its first start the container trades the code for a worker token (`gymhub/runner/register.py`) and keeps it in the `gymhub-worker` volume, so a restart or an update needs no new code. Then it runs `python -m gymhub.runner --api <board>` inside the container, as an unprivileged user with every capability dropped. The runs it grades stay inside the container, never on the host. A worker grades only its owner's runs: other people's code runs only on a compute pool.
 

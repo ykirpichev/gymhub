@@ -3,7 +3,7 @@
 # runner on top of a grader image (deploy/grader/), so it has the same toolchain the pool's jobs use:
 #
 #   FLAVOR=cpu       g++, numpy                          amd64 + arm64
-#   FLAVOR=cuda      nvcc, PyTorch, Triton (CUDA 13)     amd64 (a DGX Spark builds its own arm64 grader:cuda)
+#   FLAVOR=cuda      nvcc, PyTorch, Triton (CUDA 13)     amd64 + arm64 (x86 cards, DGX Spark)
 #   FLAVOR=l4t-r36   Jetson (JetPack 6)                  arm64
 #
 # The runner talks only to the board's worker API with its token; the token and the runner's scratch
