@@ -308,9 +308,11 @@ function runnerKind(runner, token = Boolean(runner.worker_id)) {
 
 async function renderCompute() {
   setCrumbs([]);
+  // Workers only unless the board turns the compute pool on (GYMHUB_POOLS=1, /api/me `pools`).
+  const pools = Boolean(state.me?.pools);
   const [data, pool, mine] = await Promise.all([
     api("/api/overview"),
-    api("/api/pool/machines").catch(() => ({ configured: false, machines: [] })),
+    pools ? api("/api/pool/machines").catch(() => ({ configured: false, machines: [] })) : { configured: false, disabled: true, machines: [] },
     api("/api/my/workers").catch(() => ({ workers: [] })),
   ]);
   setRunnerPill(data.runners);
@@ -319,9 +321,9 @@ async function renderCompute() {
   const jobs = data.jobs.length ? data.jobs.map(jobRow).join("") : `<tr><td colspan="6" class="muted">No submissions yet.</td></tr>`;
   view.innerHTML = `
     <h2 class="page-title">Compute</h2>
-    ${computeSummary(data.runners, pool, mine.workers)}
+    ${computeSummary(data.runners, pool, mine.workers, pools)}
     <section id="workers"></section>
-    <section id="pool"></section>
+    ${pools ? `<section id="pool"></section>` : ""}
     <section class="panel"><h3>Recent jobs</h3>
       <table class="table"><thead><tr><th>when</th><th>exercise</th><th>action</th><th>result</th><th>ran on</th><th>summary</th></tr></thead>
       <tbody>${jobs}</tbody></table></section>
@@ -337,12 +339,12 @@ async function renderCompute() {
     })
   );
   renderWorkers(null, mine);
-  renderPool(pool);
+  if (pools) renderPool(pool);
   if (state.me?.user.is_admin) renderWorkerTokens();
 }
 
 // What grades runs on this board now, and the two ways to add more: one card each.
-function computeSummary(runners, pool, myWorkers) {
+function computeSummary(runners, pool, myWorkers, pools = true) {
   const graders = runners.filter((runner) => runner.online && !isBridge(runner));
   const gpus = graders.filter((runner) => runner.capabilities?.gpus?.length);
   const local = state.me?.auth === "dev" && graders.length === 1 && !myWorkers.length;
@@ -358,6 +360,15 @@ function computeSummary(runners, pool, myWorkers) {
     : !pool.configured || (pool.source !== "board" && !bridgeUp)
     ? `<span class="badge bad">not connected</span>`
     : `<span class="badge ${up.length ? "good" : "wait"}">${up.length} machine${up.length === 1 ? "" : "s"} up</span>`;
+  if (!pools) {
+    // Workers only: one line on what grades runs, no choice to make.
+    const line = local
+      ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
+      : !myWorkers.filter(isWorkerRow).length
+      ? `<b>Add a worker to run your code.</b> Your runs are graded on your own computer: add it below and run one Docker command on it.`
+      : `Your runs are graded on your own workers. ${workerState}`;
+    return `<section class="panel compute-intro"><p class="small">${line}</p></section>`;
+  }
   const lead = local
     ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
     : !graders.length && !up.length
@@ -530,7 +541,7 @@ async function renderWorkers(registration = null, data = null) {
   host.innerHTML = `<section class="panel"><h3>Workers</h3>
       <p class="muted small">A worker is one of your computers that grades <b>${esc(data.runs || "only your jobs")}</b>. Give it a name, run the
         command on it, and it is ready. It runs in a Docker container: the runs it grades stay inside the container, not on the machine itself.
-        Other people's code never runs on a worker; to grade it, use a compute pool (below).</p>
+        Other people's code never runs on a worker${state.me?.pools ? "; to grade it, use a compute pool (below)" : ": each person adds their own"}.</p>
       ${add}
       <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>last seen</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="6" class="muted">You have not added a worker.</td></tr>`}</tbody></table>
@@ -775,7 +786,7 @@ async function renderWorkerTokens() {
     )
     .join("");
   host.innerHTML = `<details class="panel fold"><summary><h3>All tokens</h3> <span class="muted small">${workers.length}</span></summary>
-      <p class="muted small">Every worker and pool bridge on this board holds a token for the board's worker API, and no cloud credentials.
+      <p class="muted small">Every ${state.me?.pools ? "worker and pool bridge" : "worker"} on this board holds a token for the board's worker API, and no cloud credentials.
         Revoking a token stops that machine at its next request.</p>
       <table class="table"><thead><tr><th>name</th><th>for</th><th>token</th><th>owner</th><th>last seen</th><th></th></tr></thead>
         <tbody>${rows || `<tr><td colspan="6" class="muted">No tokens yet.</td></tr>`}</tbody></table>

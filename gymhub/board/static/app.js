@@ -1971,8 +1971,10 @@ async function renderAdmin() {
           Open sign-up: anyone with a verified Google account can join as a member, without an invite.
           Turn this on to open the board to the public.</label>
         <label class="check"><input type="checkbox" name="members_can_run" ${settings.members_can_run ? "checked" : ""}>
-          Members can run code. Their jobs run on the compute pool, in containers: no network, no access to the
-          machine owner's files, limited memory and processes. Their code and progress are kept separate.</label>
+          Members can run code. ${state.me?.pools
+            ? "Their jobs run on the compute pool, in containers: no network, no access to the machine owner's files, limited memory and processes."
+            : "Each member's runs are graded on their own worker (Compute page), never on anyone else's machine."}
+          Their code and progress are kept separate.</label>
         <label class="check"><input type="checkbox" name="public_gyms_need_review" ${settings.public_gyms_need_review ? "checked" : ""}>
           An admin approves members' gyms before they become public (listed in Explore for everyone). On unless you turn it off.</label>
         <button class="primary">Save settings</button> <span id="settings-saved" class="muted small"></span>

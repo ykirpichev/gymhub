@@ -275,6 +275,7 @@ def sign_out(response: Response):
 @app.get("/api/me")
 def me(user: User = Depends(current_user)):
     me = {"user": user.public(), "auth": mode(), "can_run": auth.can_run(user), "owner": is_owner(user),
+          "pools": workers.pools_enabled(),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if not user.is_admin:
         me["usage"] = quotas.usage(store, user.uid)
@@ -654,6 +655,8 @@ def _usable_runners(user: User) -> list[dict]:
         owner_email = runner.get("owner_email")
         if not owner_email or owner_email == user.email:
             visible.append(runner)
+            continue
+        if not workers.pools_enabled():  # workers only: nothing is shared
             continue
         worker = store.get("workers", runner.get("worker_id", "")) or {}
         if worker.get("shared_everyone") or user.uid in (worker.get("shared_uids") or []):

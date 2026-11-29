@@ -120,6 +120,8 @@ recreated as admins at their next sign-in. Cloud Logging keeps request logs for 
 
 ## Adding a worker
 
+**Workers only, for now.** A board grades with workers and nothing else unless it sets `GYMHUB_POOLS=1`: each person adds their own worker, and a worker grades only its owner's runs. Without `GYMHUB_POOLS`, the Compute page shows only *Workers*; a pool bridge or dispatcher gets no jobs; bridge tokens, pool machine codes and sharing a machine are refused; and a machine shared before counts as not shared. So another member's run waits until that member adds a worker of their own, and a gym version another member uploads waits for a worker of the uploader's (the courses a hosted board uploads at deploy are an admin's, and an admin's worker validates them). The compute pool sections below ([Other users' code](#other-users-code), [Grading on the compute pool](#grading-on-the-compute-pool), docs/pool.md) apply only with `GYMHUB_POOLS=1`.
+
 The **Compute** page has two ways to add compute, side by side:
 
 - **Workers**: one computer that grades its owner's runs. Add it and run one command. This is all most people need.
@@ -155,7 +157,7 @@ At its first start the container trades the code for a worker token (`gymhub/run
 | Whose code | Where it runs | Isolation |
 |---|---|---|
 | Your own, on your worker | inside the `gymhub-worker` container | non-root (uid 10001), every capability dropped, `no-new-privileges`, a PID limit, no host folders, no Docker socket. It has network, because it talks to the board |
-| Anyone else's (and every uploaded gym's graders) | only on the compute pool, never on a worker | a throwaway container per job: `--network none`, read-only root, every capability dropped, `no-new-privileges`, a non-root uid, memory, PID, `/tmp` and `/dev/shm` limits, only its GPUs, and only the job's own folder (read-only) and an output folder mounted. No tokens or credentials |
+| Anyone else's (and every uploaded gym's graders) | nowhere by default (workers only: they wait for their own worker); with `GYMHUB_POOLS=1`, only on the compute pool, never on a worker | a throwaway container per job: `--network none`, read-only root, every capability dropped, `no-new-privileges`, a non-root uid, memory, PID, `/tmp` and `/dev/shm` limits, only its GPUs, and only the job's own folder (read-only) and an output folder mounted. No tokens or credentials |
 
 The board enforces the second row: it gives a worker another person's run only when the worker grades it on the pool (`gymhub/board/workers.py` `isolates`). A runner that claims a sandbox of its own (runners from before the pool) is not believed, unless the board sets `GYMHUB_TRUST_RUNNER_SANDBOX=1`.
 
@@ -181,6 +183,8 @@ Every machine is private by default: it runs only its owner's jobs, a machine or
 Either way a job is leased for 90 s and the lease is renewed while it runs. If the machine disappears, the job goes back to the queue, up to 3 tries.
 
 ## Other users' code
+
+This section and the next apply to a board with `GYMHUB_POOLS=1`. By default a board grades with workers only (see [Adding a worker](#adding-a-worker)).
 
 A runner never runs another user's code on its own machine. Isolated jobs (other users' code, and any job of an uploaded gym) are graded on the compute pool (`gymhub/runner/pooled.py`, see [Grading on the compute pool](#grading-on-the-compute-pool)), in self-contained grader images (`deploy/grader/`) with no network, a read-only root filesystem, every capability dropped and only the GPUs the job was given. Pool mode is the runner's default (`GYMHUB_EXECUTOR=pool`); it needs a pool member to submit as (`pool login`, or `POOL_SERVER` and `POOL_TOKEN`).
 
