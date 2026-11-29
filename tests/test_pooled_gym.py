@@ -312,6 +312,16 @@ def test_a_pool_image_failure_names_the_machine_and_the_fix():
     assert "On jetson, from the repo root: sh deploy/grader/build-local.sh l4t-r36" in caught.value.output
 
 
+def test_an_image_with_no_build_for_the_machine_says_so():
+    image = pooled.grader_image("cuda")
+    final = {"status": "failed", "machine": "spark",
+             "error": f"ImageUnavailable: image {image} has no build for this machine (linux/arm64): the registry has only linux/amd64"}
+    with pytest.raises(pooled.ImageUnavailable) as caught:
+        pooled.check_image(final, "")
+    assert str(caught.value) == f"Not graded: the image {image} has no build for spark (linux/arm64)."
+    assert "build-local.sh cuda" in caught.value.output
+
+
 def test_image_failures_with_a_versioned_or_foreign_image(monkeypatch):
     monkeypatch.setenv("GYMHUB_GRADER_VERSION", "v3")
     final = {"status": "failed", "machine": "spark", "error": f"ImageUnavailable: image {pooled.grader_image('cuda')} is not on ..."}

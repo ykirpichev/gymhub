@@ -40,6 +40,7 @@ The machine's owner can see everything a job brings (the pool does not hide job 
 
 import json
 import os
+import platform
 import shutil
 import signal
 import subprocess
@@ -464,6 +465,10 @@ class Running:
         self.stopped_at: float | None = None  # when stop or preemption was requested
 
 
+# `docker info` and `uname -m` names -> image platform names.
+DOCKER_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+
+
 class DockerRuntime:
     """`docker run` with gymhub's sandbox hardening."""
 
@@ -471,6 +476,7 @@ class DockerRuntime:
 
     def __init__(self, machine_id: str = "", pids: int = 4096, tmp_gb: int = 8, shm_gb: int = 4):
         self.machine_id = machine_id
+        self._checked: dict[str, float] = {}  # image -> when it was last pulled or checked
         self.pids, self.tmp_gb, self.shm_gb = pids, tmp_gb, shm_gb
 
     def cleanup(self) -> int:
@@ -488,14 +494,64 @@ class DockerRuntime:
                                 capture_output=True, text=True)
         return set(result.stdout.split())
 
+    # How often a tag this machine already has is checked against its registry (a manifest request,
+    # cheap when nothing changed): a republished grader reaches the machine without anyone pulling.
+    REFRESH_SECONDS = int(os.environ.get("POOL_IMAGE_REFRESH_SECONDS", "3600"))
+
     def prepare(self, image: str, say) -> None:
-        if subprocess.run(["docker", "image", "inspect", image], capture_output=True).returncode == 0:
-            return
-        say(f"[pool] pulling {image} (only the first time on this machine)\n")
-        result = subprocess.run(["docker", "pull", "-q", image], capture_output=True, text=True, timeout=3600)
+        """Make sure `image` is here, current, and built for this machine's architecture.
+
+        A tag already here is re-pulled at most every REFRESH_SECONDS (Docker fetches only what
+        changed); when the registry cannot be reached, the copy here is used. A copy built for
+        another architecture (an amd64-only tag on an arm64 machine) is never run: it would only fail
+        with "exec format error". An image named by digest (@sha256:...) never changes, so it is
+        pulled only when missing; POOL_IMAGE_REFRESH_SECONDS=0 keeps every tag as it is here (an image
+        built on this machine under a registry's tag, say)."""
+        arch = self.daemon_arch()
+        local = self.image_arch(image)
+        checked = self._checked.get(image)
+        if local and (local == arch or not arch):
+            if "@" in image or self.REFRESH_SECONDS <= 0 or (checked is not None and time.time() - checked < self.REFRESH_SECONDS):
+                return
+        if local is None:
+            say(f"[pool] pulling {image} (only the first time on this machine)\n")
+        elif arch and local != arch:
+            say(f"[pool] {image} here is built for {local}, not {arch}: pulling the {arch} build\n")
+        result = subprocess.run(["docker", "pull", "-q", *(["--platform", f"linux/{arch}"] if arch else []), image],
+                                capture_output=True, text=True, timeout=3600)
         if result.returncode != 0:
-            raise ImageUnavailable(f"image {image} is not on this machine and could not be pulled: "
-                                   f"{result.stderr.strip()[-400:]}")
+            if local and (local == arch or not arch):
+                say(f"[pool] could not check {image} for updates, using the copy here: {result.stderr.strip()[-200:]}\n")
+                self._checked[image] = time.time()
+                return
+            reason = result.stderr.strip()[-400:]
+            if arch and ("no matching manifest" in reason or "does not provide the specified platform" in reason):
+                raise ImageUnavailable(f"image {image} has no build for this machine (linux/{arch}): {reason}")
+            raise ImageUnavailable(f"image {image} is not on this machine and could not be pulled: {reason}")
+        pulled = self.image_arch(image)
+        if arch and pulled and pulled != arch:
+            raise ImageUnavailable(f"image {image} has no build for this machine (linux/{arch}): "
+                                   f"the registry has only linux/{pulled}")
+        self._checked[image] = time.time()
+
+    def daemon_arch(self) -> str:
+        """The Docker daemon's architecture as image platforms name it (amd64, arm64), or "" if unknown."""
+        if not hasattr(self, "_arch"):
+            try:
+                out = subprocess.run(["docker", "info", "--format", "{{.Architecture}}"], capture_output=True, text=True, timeout=30)
+                raw = out.stdout.strip() if out.returncode == 0 else ""
+            except (OSError, subprocess.TimeoutExpired):
+                raw = ""
+            self._arch = DOCKER_ARCH.get(raw or platform.machine().lower(), raw)
+        return self._arch
+
+    def image_arch(self, image: str) -> str | None:
+        """The architecture of the copy of `image` on this machine; None when there is none."""
+        result = subprocess.run(["docker", "image", "inspect", "--format", "{{.Architecture}}", image],
+                                capture_output=True, text=True)
+        if result.returncode != 0:
+            return None
+        return DOCKER_ARCH.get(result.stdout.strip(), result.stdout.strip())
 
     def name_of(self, job: dict) -> str:
         return f"pool-{job['id']}-{job['tries']}"
