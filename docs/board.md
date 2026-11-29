@@ -111,6 +111,8 @@ Owners and editors see **Progress** per exercise. It shows aggregate counts only
   - **Public repository:** in the gym's Manage panel, connect the repository, the folder that holds `gym.json`, and a ref such as `refs/heads/main` or `refs/tags/v*`. Then add the webhook shown there. Each matching push publishes a version, recorded with its commit.
   - **Private repository:** run `gymhub.cli gym push --wait` in GitHub Actions, with the token stored as a secret.
 
+The repository's own courses (the gyms marked `"publish": "upload"` at the commit `gyms.lock` pins) need none of this on a board deployed with `deploy/gcp.sh`: the deploy packs them into the image, and the board uploads each one whose files changed when it starts. A machine validates the upload as usual, then it goes live; a new course starts public. The board leaves a course alone when its gym was deleted, is connected to GitHub or was edited in the browser, or is owned by someone who is not a board admin. `GYMHUB_SEED_COURSES=0` turns this off.
+
 Tokens and webhooks need the board in in-app sign-in mode (`AUTH_MODE=app`), because IAP blocks every request that doesn't come from a browser.
 
 ### Exercises that are not code
