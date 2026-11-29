@@ -117,6 +117,8 @@ jobs:
 
   manifest:
     needs: build
+    # One arch failing (say its grader base is not published yet) must not hold back the others.
+    if: always() && needs.build.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -128,9 +130,28 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: One tag per flavor, every arch it has
+      - name: One tag per flavor, every arch that built
         run: |
           short=${GITHUB_SHA::7}
-          docker buildx imagetools create -t "$IMAGE:cpu" -t "$IMAGE:cpu-$short" "$IMAGE:cpu-amd64-$short" "$IMAGE:cpu-arm64-$short"
-          docker buildx imagetools create -t "$IMAGE:cuda" -t "$IMAGE:cuda-$short" "$IMAGE:cuda-amd64-$short" "$IMAGE:cuda-arm64-$short"
-          docker buildx imagetools create -t "$IMAGE:l4t-r36" -t "$IMAGE:l4t-r36-$short" "$IMAGE:l4t-r36-arm64-$short"
+          missing=0
+          tag() {
+            flavor=$1; shift
+            sources=()
+            for arch in "$@"; do
+              if docker buildx imagetools inspect "$IMAGE:$flavor-$arch-$short" >/dev/null 2>&1; then
+                sources+=("$IMAGE:$flavor-$arch-$short")
+              else
+                echo "::warning::$flavor has no $arch build for $short"
+                missing=1
+              fi
+            done
+            if [ ${#sources[@]} -eq 0 ]; then
+              echo "::warning::$flavor: nothing built, tag left as it was"
+              return
+            fi
+            docker buildx imagetools create -t "$IMAGE:$flavor" -t "$IMAGE:$flavor-$short" "${sources[@]}"
+          }
+          tag cpu amd64 arm64
+          tag cuda amd64 arm64
+          tag l4t-r36 arm64
+          exit $missing

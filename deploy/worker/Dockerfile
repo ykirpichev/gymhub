@@ -18,9 +18,10 @@ ARG FLAVOR=cpu
 FROM ${GRADER_IMAGE}:${FLAVOR}
 ARG FLAVOR
 USER root
-COPY deploy/requirements-board.txt /tmp/requirements.txt
-# The runner's own dependencies, into the image's Python (a venv on the cuda image, PEP 668).
-RUN python3 -m pip install --no-cache-dir -r /tmp/requirements.txt rich numpy && rm /tmp/requirements.txt
+# The runner itself needs only the standard library (it talks to the board over HTTP);
+# rich and numpy are for the graders. Not the board's requirements: those need Python 3.11
+# and the L4T base has 3.10.
+RUN python3 -m pip install --no-cache-dir rich numpy
 WORKDIR /app
 COPY gymhub gymhub
 COPY gymkit gymkit
