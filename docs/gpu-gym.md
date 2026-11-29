@@ -84,6 +84,7 @@ To redo an exercise from scratch: `gpu-gym reset <exercise> --force` (restores t
 | Compute-bound: tiling for reuse | `matmul`, `attention`, `causal_attention`, `moe_matmul` |
 | Data-dependent work | `spmv_csr`, `top_k`, `sort` |
 | Low precision | `gemm_fp16`, `int8_matvec` |
+| Advanced: library-grade kernels, each with bronze, silver and gold speed targets in its statement | `nchw_to_nhwc`, `compact`, `merge_sorted`, `sort_pairs`, `linear_fp16`, `attention_fp16` |
 
 `playground` is a solved vector add for checking the setup and is not counted.
 

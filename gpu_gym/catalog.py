@@ -81,6 +81,16 @@ LEARNING_ORDER = (
     "spmv_csr",
     "top_k",
     "sort",
+    # Low precision: Tensor Cores and int8.
+    "gemm_fp16",
+    "int8_matvec",
+    # Advanced: library-grade kernels with speed targets.
+    "nchw_to_nhwc",
+    "compact",
+    "merge_sorted",
+    "sort_pairs",
+    "linear_fp16",
+    "attention_fp16",
 )
 
 
