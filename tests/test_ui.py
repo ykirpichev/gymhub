@@ -133,3 +133,14 @@ def test_main_pages_load_without_errors(live_board):
         assert set(seen) == set(pages), device
         problems.update({f"{device} {page}": found for page, found in seen.items() if found})
     assert not problems, "pages with errors:\n" + "\n".join(f"{page}: {found}" for page, found in problems.items())
+
+
+def test_course_navigation_on_exercise_pages(live_board):
+    """Prev / Next along the course and a Contents drawer (gymhub/board/static/coursenav.js)."""
+    base, _ = live_board
+    slugs = [problem["slug"] for problem in packages.public_catalog(packages.load("ml-fundamentals"))["problems"]][:3]
+    script = REPO / "tests" / "ui" / "check_coursenav.cjs"
+    result = subprocess.run(["node", str(script), base, "ml-fundamentals", *slugs], cwd=REPO, capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, f"the browser check could not run:\n{result.stderr}"
+    problems = json.loads(result.stdout.strip().splitlines()[-1])["problems"]
+    assert not problems, "\n".join(problems)

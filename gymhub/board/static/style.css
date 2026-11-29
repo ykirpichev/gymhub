@@ -769,3 +769,40 @@ figure.diagram { margin-inline: 0; }
 .pool-step-body pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
 /* Long commands in running text (image names) wrap on a phone instead of widening the page. */
 #workers p code, #pool p code, #pool .notice code { overflow-wrap: anywhere; }
+
+/* ---------- course navigation (coursenav.js): Prev / Next and a Contents drawer on exercise pages ---------- */
+.course-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.course-nav.cn-bottom { margin: 16px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.course-nav .cn-where { flex: 1; text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.course-nav.cn-bottom .cn-prev, .course-nav.cn-bottom .cn-next { flex: 1; }
+.cn-link { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 34ch; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--panel); color: var(--text); text-decoration: none; }
+.cn-link:hover { border-color: var(--accent); }
+.cn-link.cn-none { visibility: hidden; border: none; }
+.cn-next { margin-left: auto; text-align: right; justify-content: flex-end; }
+.cn-label { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.cn-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.course-nav + .workspace { height: calc(100vh - 150px); }
+.course-toc-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 60; }
+.course-toc { position: fixed; top: 0; left: 0; bottom: 0; width: min(380px, 88vw); background: var(--panel); border-right: 1px solid var(--line);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.2); z-index: 61; display: flex; flex-direction: column; outline: none; }
+.course-toc.hidden, .course-toc-backdrop.hidden { display: none; }
+.toc-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.toc-gym { flex: 1; font-weight: 600; color: var(--text); text-decoration: none; }
+.toc-body { overflow: auto; padding: 6px 8px 16px; }
+.toc-track summary { display: flex; align-items: center; gap: 8px; padding: 8px 6px; cursor: pointer; font-weight: 600; }
+.toc-track-name { flex: 1; }
+.toc-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.toc-item:hover { background: var(--code-bg); }
+.toc-item.current { background: var(--code-bg); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.toc-item.lesson .toc-title { font-style: italic; }
+.toc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) { .course-nav + .workspace { height: auto; } }
+@media (max-width: 640px) {
+  /* Phones: the top bar is Contents plus two arrows; the bar under a question names both neighbours. */
+  .course-nav .cn-where { display: none; }
+  .cn-link { max-width: none; flex: 1; min-height: 40px; }
+  .cn-top .cn-toc-button { flex: 1; min-height: 40px; }
+  .cn-top .cn-link { flex: 0 0 auto; min-width: 48px; justify-content: center; }
+  .cn-top .cn-label { display: none; }
+}

@@ -1155,7 +1155,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
-    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "style.css", "ide.css"):
+    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "style.css", "ide.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html

@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **Board:** courses read like a tutorial: every exercise and lesson page has Previous and Next along the gym's path (also `[` and `]`), its place in the course, and a Contents drawer (`t`) listing each track and exercise with its status, for jumping around or reading as a reference. Questions and lessons repeat Previous and Next under the content.
 - **Gym Markdown:** interactive widgets in lessons, statements, hints and editorials: a ```` ```widget ```` block names one of eleven board-drawn widgets (thread indexing, divergence, occupancy, coalescing, bank conflicts, reduction, tiling, roofline, streams, number formats, FP4 block scaling) and sets its starting values. `gym check` rejects unknown names.
 - **Courses:** the CUDA course (`cuda` in gymhub-gyms), from the first kernel to Hopper and Blackwell and the library stack, is part of the pinned gyms.
 - **Board:** sign-in without Google for a group: `gymhub-board --lan` (or `GYMHUB_AUTH=local`) gives people a name and a password kept by the board, with accounts created only from invite links, password reset links from the Admin page, and the board listening on a LAN or Tailscale address. docs/self-hosting.md, "Host it for a group, without Google", also covers `ssh -L` and Tailscale for a headless GPU box.
