@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from gymhub import poolview
 from gymhub.board.auth import User, current_user, require_admin
+from gymhub.board.workers import pools_enabled
 
 router = APIRouter()
 
@@ -123,6 +124,8 @@ def _with_gyms(machines: list[dict], user: User) -> list[dict]:
 
 @router.get("/api/pool/machines")
 def pool_machines(user: User = Depends(current_user)):
+    if not pools_enabled():  # workers only: the board has no pool to show
+        return {"configured": False, "disabled": True, "machines": [], "can_add": False, "bridge": None}
     bridge, reported = _bridge(user)
     # Private by default: the pool's machines are shown only to admins and to the people its bridge
     # grades for (its owner, and whoever the owner shared it with). Everyone else learns only that a
@@ -161,6 +164,8 @@ class MachineCode(BaseModel):
 
 @router.post("/api/pool/machine-codes")
 def pool_machine_code(body: MachineCode, _admin: User = Depends(require_admin)):
+    if not pools_enabled():
+        raise HTTPException(409, "This board grades with workers only (GYMHUB_POOLS is off).")
     client = pool_client()
     if client is None:
         raise HTTPException(409, "No pool is configured for this board (GYMHUB_POOL_SERVER, GYMHUB_POOL_TOKEN).")

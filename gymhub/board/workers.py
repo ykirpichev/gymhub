@@ -139,8 +139,24 @@ class NewWorker(BaseModel):
     kind: Literal["bridge", "worker"] = "worker"
 
 
+def pools_enabled() -> bool:
+    """GYMHUB_POOLS=1 turns the compute pool back on for this board: pool bridges (dispatchers) take
+    jobs, shared machines grade for the people they are shared with, and the Compute page shows the
+    pool's setup. Off by default: the board grades with workers only, and a worker grades only its
+    owner's runs (another member's run waits for that member's own worker)."""
+    return os.environ.get("GYMHUB_POOLS", "").strip().lower() in ("1", "true", "yes")
+
+
+def is_bridge(capabilities: dict | None) -> bool:
+    """A runner that grades through the compute pool: a pool bridge or a dispatcher."""
+    caps = capabilities or {}
+    return bool(caps.get("pool") or caps.get("dispatch_only"))
+
+
 @router.post("/api/workers")
 def create_worker(body: NewWorker, admin: User = Depends(require_admin)):
+    if body.kind == "bridge" and not pools_enabled():
+        raise HTTPException(409, "This board grades with workers only (no compute pool): add a worker instead.")
     worker_id = secrets.token_hex(6)
     secret = secrets.token_urlsafe(32)
     _store().set(
@@ -298,7 +314,10 @@ def may_run_for(worker: Worker, uid: str | None) -> bool:
     Compute page, POST /api/my/workers/{id}/sharing)."""
     if not uid:  # a job from before sign-in (no submitter): the board owner's, as before
         return worker.owner_is_admin
-    return uid == worker.owner_uid or worker.shared_everyone or uid in worker.shared_uids
+    if uid == worker.owner_uid:
+        return True
+    # Workers only (no GYMHUB_POOLS): a machine grades its owner's runs and nobody else's, shared or not.
+    return pools_enabled() and (worker.shared_everyone or uid in worker.shared_uids)
 
 
 def isolates(capabilities: dict | None, job: dict) -> bool:
@@ -306,7 +325,7 @@ def isolates(capabilities: dict | None, job: dict) -> bool:
     the compute pool does. A runner's own claim of a sandbox (`sandbox` in its capabilities, sent by
     runners from before the host-mount sandbox was removed, #132) is trusted only when the board says
     so (GYMHUB_TRUST_RUNNER_SANDBOX=1): the board cannot check it, and a runner can say anything."""
-    if routing.on_pool(capabilities, job):
+    if pools_enabled() and routing.on_pool(capabilities, job):
         return True
     trust = os.environ.get("GYMHUB_TRUST_RUNNER_SANDBOX", "").strip().lower() in ("1", "true", "yes")
     return trust and bool((routing.for_job(capabilities, job) or {}).get("sandbox"))
@@ -344,6 +363,9 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # uploader's reference code, so another uploader's version waits for an admin machine shared
         # with them (may_run_for).
         if job.get("action") == "validate" and not worker.owner_is_admin:
+            return True
+        # Workers only: a pool bridge or dispatcher gets nothing, so every run is graded by a worker.
+        if not pools_enabled() and is_bridge(capabilities):
             return True
         if not may_run_for(worker, uid):
             return True
@@ -517,6 +539,8 @@ class Sharing(BaseModel):
 
 @router.post("/api/my/workers/{worker_id}/sharing")
 def share_my_worker(worker_id: str, body: Sharing, user: User = Depends(current_user)):
+    if not pools_enabled():
+        raise HTTPException(409, "This board grades with workers only: a worker grades only its owner's runs.")
     store = _store()
     doc = store.get("workers", worker_id)
     if doc is None or doc.get("revoked") or doc.get("owner_uid") != user.uid:

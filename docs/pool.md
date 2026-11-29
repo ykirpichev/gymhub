@@ -1,5 +1,7 @@
 # Compute pool
 
+> **Off on the board for now.** A gymhub board grades with workers only unless it sets `GYMHUB_POOLS=1` (see docs/self-hosting.md, "Adding a worker"). The pool itself works on its own (`pool run ...`); this page describes it for boards that turn it on.
+
 `pool` runs containers on machines that you and your friends own: register a machine with one command, then run a script on any of them and get its logs and output files back. It implements milestones M1 and M2 of issue #45 in the earlier repository, which builds towards MoE training, RL and batch inference on commodity machines. The package does not import gymhub, so it can later move to its own repository.
 
 ```
