@@ -35,11 +35,13 @@ arch, and gpu = tegra | unified | discrete | none), through the spec's per-platf
 GYMHUB_POOL_IMAGE and GYMHUB_POOL_IMAGES still override that, for example for a machine whose
 driver is too old for the CUDA 13 image.
 
-The grader packages on ghcr.io are private, and pool machines have no ghcr login. So for now each
-machine builds the GPU image it needs, under the same tag, and the agent uses the local image
-without pulling (#163): on a Jetson `sh deploy/grader/build-local.sh l4t-r36`, on a DGX Spark
-`sh deploy/grader/build-local.sh cuda`. A machine that has neither the image nor a way to pull it
-fails the job before it starts (the pool's "ImageUnavailable" error). `run` and `validate` raise
+The grader packages on ghcr.io are public and multi-arch where it matters (grader:cuda is amd64 +
+arm64). The agent pulls the build for its own architecture and re-checks a tag it has about hourly
+(pool/agent.py DockerRuntime.prepare), so a republished grader reaches every machine by itself. A
+machine can still build its image locally under the same tag (`sh deploy/grader/build-local.sh
+l4t-r36` on a Jetson, `... cuda` on a DGX Spark; POOL_IMAGE_REFRESH_SECONDS=0 keeps it from being
+replaced). A machine that cannot get an image for its architecture fails the job before it starts
+(the pool's "ImageUnavailable" error). `run` and `validate` raise
 `ImageUnavailable` for that, so the board shows a machine problem with the fix, not a failed grade.
 
 The bridge to the worker API: a runner in pool mode reports, with each heartbeat, what the pool can
@@ -252,6 +254,12 @@ def check_image(final: dict, output: str) -> None:
     flavor = next((f for f in ("l4t-r36", "cuda", "cpu") if tag == f or tag.startswith(f + "-")), None) \
         if is_grader_image(image) else None
     machine = final.get("machine") or "the pool machine"
+    if "has no build for this machine" in error:  # e.g. an amd64-only tag on a DGX Spark (arm64)
+        platform = error.split("(", 1)[1].split(")", 1)[0] if "(" in error else "its architecture"
+        message = f"Not graded: the image {image} has no build for {machine} ({platform})."
+        fix = (f"Publish {image} for {platform} too, or on {machine}, from the repo root: sh deploy/grader/build-local.sh {flavor}"
+               if flavor else f"Publish {image} for {platform}, or build it on {machine}.")
+        raise ImageUnavailable(message, f"{output}\n{message}\n{fix}\n")
     message = f"Not graded: {machine} does not have the image {image} and could not pull it."
     fix = (f"On {machine}, from the repo root: sh deploy/grader/build-local.sh {flavor}" if flavor
            else f"Pull or build {image} on {machine}.")

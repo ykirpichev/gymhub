@@ -1042,4 +1042,78 @@ def test_an_image_that_cannot_be_pulled_is_image_unavailable(monkeypatch):
     monkeypatch.setattr(agent_module.subprocess, "run", fake_run)
     with pytest.raises(ImageUnavailable, match="image ghcr.io/x/grader:l4t-r36 is not on this machine.*unauthorized"):
         DockerRuntime("a1").prepare("ghcr.io/x/grader:l4t-r36", lambda text: None)
-    assert calls == [["docker", "image", "inspect"], ["docker", "pull", "-q"]]
+    assert calls == [["docker", "info", "--format"], ["docker", "image", "inspect"], ["docker", "pull", "-q"]]
+
+
+class FakeDocker:
+    """`docker info`, `image inspect` and `pull` for DockerRuntime.prepare: a daemon of `arch`, the
+    images here ({image: arch}) and what the registry has ({image: [arch, ...]})."""
+
+    def __init__(self, arch, local, registry):
+        self.arch, self.local, self.registry, self.pulls = arch, dict(local), registry, []
+
+    def __call__(self, args, **kwargs):
+        from types import SimpleNamespace
+        done = lambda code, out="", err="": SimpleNamespace(returncode=code, stdout=out, stderr=err)
+        if args[:2] == ["docker", "info"]:
+            return done(0, {"arm64": "aarch64", "amd64": "x86_64"}[self.arch] + "\n")
+        if args[:3] == ["docker", "image", "inspect"]:
+            image = args[-1]
+            return done(0, self.local[image] + "\n") if image in self.local else done(1, err="No such image")
+        if args[:2] == ["docker", "pull"]:
+            image, platform = args[-1], args[args.index("--platform") + 1].split("/")[1]
+            self.pulls.append(image)
+            builds = self.registry.get(image)
+            if builds is None:
+                return done(1, err="Error response from daemon: pull access denied")
+            if platform not in builds:  # newer Docker refuses; older ones pull what there is
+                self.local[image] = builds[0]
+                return done(0)
+            self.local[image] = platform
+            return done(0)
+        raise AssertionError(args)
+
+
+def test_prepare_replaces_an_image_built_for_another_architecture(monkeypatch):
+    """A DGX Spark (arm64) holding an amd64-only grader:cuda pulled its arm64 build once one existed."""
+    from pool import agent as agent_module
+    from pool.agent import DockerRuntime
+
+    docker = FakeDocker("arm64", {"g:cuda": "amd64"}, {"g:cuda": ["amd64", "arm64"]})
+    monkeypatch.setattr(agent_module.subprocess, "run", docker)
+    said = []
+    DockerRuntime("a1").prepare("g:cuda", said.append)
+    assert docker.local["g:cuda"] == "arm64" and docker.pulls == ["g:cuda"]
+    assert "built for amd64, not arm64" in said[0]
+
+
+def test_prepare_fails_clearly_when_the_registry_has_no_build_for_this_machine(monkeypatch):
+    from pool import agent as agent_module
+    from pool.agent import DockerRuntime, ImageUnavailable
+
+    docker = FakeDocker("arm64", {}, {"g:cuda": ["amd64"]})
+    monkeypatch.setattr(agent_module.subprocess, "run", docker)
+    with pytest.raises(ImageUnavailable, match=r"image g:cuda has no build for this machine \(linux/arm64\)"):
+        DockerRuntime("a1").prepare("g:cuda", lambda text: None)
+
+
+def test_prepare_refreshes_a_tag_it_has_at_most_hourly_and_keeps_it_offline(monkeypatch):
+    from pool import agent as agent_module
+    from pool.agent import DockerRuntime
+
+    docker = FakeDocker("amd64", {"g:cpu": "amd64", "mine:local": "amd64"}, {"g:cpu": ["amd64", "arm64"]})
+    monkeypatch.setattr(agent_module.subprocess, "run", docker)
+    runtime, said = DockerRuntime("a1"), []
+    runtime.prepare("g:cpu", said.append)
+    runtime.prepare("g:cpu", said.append)  # checked a moment ago: no second pull
+    assert docker.pulls == ["g:cpu"]
+    clock = [agent_module.time.time() + 2 * 3600]
+    monkeypatch.setattr(agent_module.time, "time", lambda: clock[0])
+    runtime.prepare("g:cpu", said.append)
+    assert docker.pulls == ["g:cpu", "g:cpu"]
+    runtime.prepare("mine:local", said.append)  # in no registry: the copy here is used
+    assert "using the copy here" in said[-1]
+    monkeypatch.setattr(DockerRuntime, "REFRESH_SECONDS", 0)
+    clock[0] += 4 * 3600
+    runtime.prepare("g:cpu", said.append)  # refresh off: a tag here is kept as it is
+    assert docker.pulls == ["g:cpu", "g:cpu", "mine:local"]
