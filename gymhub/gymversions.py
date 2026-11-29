@@ -212,7 +212,9 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         "bundle": bundle, "published_at": now(), "updated_at": now(),
     }
     if live is None:  # first publish: the uploader owns it, and it starts private
-        fields.update({"owner_uid": version.get("uid"), "owner_email": version.get("created_by"), "visibility": "private",
+        # A hosted board's own courses (gymhub/courses.py seed_bundles) start public; everything else private.
+        visibility = "public" if version.get("initial_visibility") == "public" else "private"
+        fields.update({"owner_uid": version.get("uid"), "owner_email": version.get("created_by"), "visibility": visibility,
                        "editors": [], "learners": [], "tags": [], "allow_fork": False})
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]

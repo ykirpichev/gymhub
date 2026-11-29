@@ -55,6 +55,38 @@ async def worker_surface(request: Request, call_next):
     return await call_next(request)
 
 
+def seed_courses() -> dict[str, str]:
+    """GYMHUB_COURSES_DIR (set in the hosted image): upload the repository's courses that changed since the
+    last deploy (gymhub/courses.py seed_bundles). Machines validate them; nothing runs here."""
+    folder = os.environ.get("GYMHUB_COURSES_DIR")
+    if not folder or os.environ.get("GYMHUB_SEED_COURSES", "1") == "0" or os.environ.get("GYMHUB_SURFACE") == "workers":
+        return {}
+    from gymhub import courses
+
+    log = logging.getLogger("gymhub.courses")
+    try:
+        outcomes = courses.seed_bundles(store, open_blobs(), Path(folder), auth.admin_emails(), log=log.info)
+    except Exception:  # noqa: BLE001 - the board serves either way
+        log.exception("could not seed the courses")
+        return {}
+    if outcomes:
+        log.info("courses: %s", ", ".join(f"{gym} {outcome}" for gym, outcome in sorted(outcomes.items())))
+    return outcomes
+
+
+def _seed_courses_at_start():
+    # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
+    # running after start may be throttled between requests. Usually it only reads seven documents.
+    import threading
+
+    seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
+    seeding.start()
+    seeding.join(timeout=60)
+
+
+app.router.on_startup.append(_seed_courses_at_start)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)

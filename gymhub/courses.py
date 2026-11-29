@@ -14,6 +14,13 @@ runner seeds them at start, and this module is what it calls:
 A course is seeded when the store has no gym of that id, or when the live gym was seeded from the
 repository and its files changed since (after a `git pull`). A gym of that id uploaded by someone
 else, or edited on the board, is left alone.
+
+A hosted board (deploy/gcp.sh) follows the repository too, at every deploy: the deploy packs the
+courses at the commit gyms.lock pins (`python -m gymhub.courses pack DIR`), the image carries them
+(GYMHUB_COURSES_DIR), and the board uploads each one that changed when it starts (`seed_bundles`).
+Those uploads are validated by a machine, like any upload: the board never runs gym code. A course is
+left alone there when its gym was deleted, is connected to GitHub or edited in the browser editor, or
+is owned by someone who is not a board admin.
 """
 
 import json
@@ -119,3 +126,131 @@ def seed(store: Store, blobs, only: list[str] | None = None, log: Callable[[str]
             log(f"could not seed course {package.id}: {type(exc).__name__}: {exc}")
             outcomes[package.id] = "failed"
     return outcomes
+
+
+# ---- hosted boards ------------------------------------------------------------------------------
+# course_seeds/{gym}   sha, at: the bundle a board instance is uploading, so two instances starting at
+#                      once upload it once
+
+HOSTED_SOURCE = "repo"
+CLAIM_SECONDS = 600
+MANIFEST = "courses.json"
+
+
+def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = None) -> list[str]:
+    """Write <id>.tar.gz for every course into `out`, and courses.json (ids, hashes, the gyms commit)."""
+    out.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for package in courses(gyms_dir):
+        data = packages.pack(package.root)
+        (out / f"{package.id}.tar.gz").write_bytes(data)
+        entries.append({"id": package.id, "sha": packages.bundle_hash(data), "file": f"{package.id}.tar.gz"})
+    (out / MANIFEST).write_text(json.dumps({"commit": commit, "courses": entries}, indent=2) + "\n")
+    return [entry["id"] for entry in entries]
+
+
+def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str]) -> str | None:
+    """Why a hosted board should upload the repository's bundle `sha` of this course, or None."""
+    if store.get("gym_tombstones", gym_id) is not None:
+        return None  # deleted on this board: stays deleted
+    if store.get("gym_sources", gym_id) is not None:
+        return None  # publishes from its own GitHub connection
+    live = store.get("gyms", gym_id)
+    if live is not None:
+        if not gymversions.is_bundle_gym(live):
+            return None  # a machine publishes it from its own files
+        if live.get("bundle", {}).get("sha") == sha:
+            return None
+    history = gymversions.versions(store, gym_id)
+    if any(doc.get("sha") == sha for doc in history):
+        return None  # uploaded already (validating, published, or failed: not retried at every start)
+    if live is None:
+        return "not on this board yet"
+    version = _live_version(store, gym_id, live) or {}
+    if version.get("source") in {"editor", "github"}:
+        return None  # changed on the board since: the owner's copy now
+    if version.get("source") != HOSTED_SOURCE and (live.get("owner_email") or "").lower() not in admins:
+        return None  # someone else's gym of that id
+    return "the repository has a newer version"
+
+
+def _claim(store: Store, gym_id: str, sha: str) -> bool:
+    """True for the one instance that uploads this bundle (others see a fresh claim of the same sha)."""
+    claimed = {}
+
+    def take(doc):
+        doc = doc or {}
+        if doc.get("sha") == sha and now() - doc.get("at", 0) < CLAIM_SECONDS:
+            claimed["by_other"] = True
+            return doc
+        claimed["by_other"] = False
+        return {"sha": sha, "at": now()}
+
+    store.transact("course_seeds", gym_id, take)
+    return not claimed["by_other"]
+
+
+def _owner(store: Store, live: dict | None, admins: set[str]) -> tuple[str, str]:
+    """Whose name the version is uploaded under: the gym's owner, else the first board admin."""
+    if live and live.get("owner_uid"):
+        return live["owner_uid"], live.get("owner_email") or ""
+    email = sorted(admins)[0] if admins else "board"
+    users = store.where("users", "email", email)
+    return (users[0][0] if users else f"board:{email}"), email
+
+
+def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Callable[[str], None] = print) -> dict[str, str]:
+    """Upload each packed course in `folder` (pack_all) that this board should take. Returns id -> outcome:
+    "uploaded" (a machine validates it, then it is live), "skipped" or "failed"."""
+    manifest_path = Path(folder) / MANIFEST
+    if not manifest_path.is_file():
+        return {}
+    manifest = json.loads(manifest_path.read_text())
+    commit = manifest.get("commit")
+    outcomes = {}
+    for entry in manifest.get("courses", []):
+        gym_id, sha = entry["id"], entry["sha"]
+        try:
+            reason = hosted_needs_seed(store, gym_id, sha, admins)
+            if reason is None or not _claim(store, gym_id, sha):
+                outcomes[gym_id] = "skipped"
+                continue
+            data = (Path(folder) / entry["file"]).read_bytes()
+            live = store.get("gyms", gym_id)
+            uid, email = _owner(store, live, admins)
+            extra = {"source": HOSTED_SOURCE, "initial_visibility": "public"}
+            if commit:
+                extra["commit"] = commit
+            version = gymversions.upload(store, blobs, data, uid, email, may_publish=lambda _existing, _gym: None,
+                                         extra=extra)
+            outcomes[gym_id] = "skipped" if version.get("duplicate") else "uploaded"
+            if not version.get("duplicate"):
+                log(f"course {gym_id} ({reason}): uploaded v{version['version']}, {version['exercises']} exercises; "
+                    "a machine validates it before it goes live")
+        except Exception as exc:  # noqa: BLE001 - one course failing does not stop the rest, nor the board
+            log(f"could not upload course {gym_id}: {type(exc).__name__}: {exc}")
+            outcomes[gym_id] = "failed"
+    return outcomes
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="python -m gymhub.courses", description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    pack = sub.add_parser("pack", help="pack every course into DIR for a board image (deploy/gcp.sh)")
+    pack.add_argument("out", type=Path)
+    pack.add_argument("--gyms", type=Path, default=packages.GYMS)
+    args = parser.parse_args(argv)
+    commit = None
+    lock = Path(__file__).resolve().parents[1] / "gyms.lock"
+    if lock.is_file():
+        pinned = json.loads(lock.read_text())
+        commit = {"repo": pinned.get("repo"), "sha": pinned.get("ref")}
+    ids = pack_all(args.out, args.gyms, commit=commit or None)
+    print(f"packed {len(ids)} courses into {args.out}: {', '.join(ids)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
