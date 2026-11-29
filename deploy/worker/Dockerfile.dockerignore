@@ -5,7 +5,6 @@
 !gpu_gym
 !gyms
 !pool
-!deploy/requirements-board.txt
 !deploy/worker/entrypoint.sh
 pool/sidecar
 gyms/*/solutions
