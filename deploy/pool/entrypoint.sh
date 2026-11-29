@@ -86,6 +86,8 @@ case "$cmd" in
     as_pool python -m pool.cli agent "$@"
     ;;
   pool)
+    # The member's login lives under $POOL_STATE/.config/pool: a fresh volume there must be ours.
+    own "$STATE"
     as_pool python -m pool.cli "$@"
     ;;
   *)

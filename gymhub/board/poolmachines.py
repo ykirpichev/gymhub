@@ -2,7 +2,7 @@
 
 Machines that grade board jobs are pool agents (pool/agent.py): the gymhub runner is a dispatcher
 that submits pool jobs (gymhub/runner/pooled.py). The board reads the pool server as one pool member
-and shows its machines; an admin gets an install command for a new one ("Add a machine").
+and shows its machines; an admin gets an install command for a new one ("Add a pool machine", step 3 of the pool's setup).
 
 Settings (environment):
     GYMHUB_POOL_SERVER   the pool server's URL, as the board reaches it

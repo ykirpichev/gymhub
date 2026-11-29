@@ -77,9 +77,11 @@ pool invite --role member                                                # a cod
 docker compose -f deploy/pool/compose.controller.yml run --rm dispatcher pool login http://pool-server:8765 --code <code> --name dispatcher
 ```
 
-The server keeps its state in the `pool-data` volume (SQLite and chunks; `--db postgresql://...` works as before). The dispatcher waits, saying what it lacks, until it has a pool member and a board: set `GYMHUB_API` (the board's worker URL) and `GYMHUB_WORKER_TOKEN` (a worker token from the Compute page) in `deploy/pool/.env` and run `up -d` again. For a board on the same machine, `GYMHUB_STORE=sqlite:/state/board.db` instead. Skip the dispatcher (`up -d pool-server`) if you use the pool only from the `pool` CLI.
+Without a checkout, the board's Compute page shows the same steps as `docker run` commands (**Compute pool**, *Set up a compute pool*): the server (`docker run ... ghcr.io/ykirpichev/gymhub/pool:latest server --public-url http://<LAN address>:8765`), the `pool` command itself in a container (`alias pool='docker run --rm -it --network host -v pool-cli:/var/lib/pool ghcr.io/ykirpichev/gymhub/pool:latest pool'`, its login kept in the `pool-cli` volume), a bridge token and the dispatcher's `docker run`, then `pool machine add` for each machine.
 
-**A worker** (every machine with a GPU, the controller's too). The command from `pool machine add` (or the board's *Add a machine*) does it all:
+The server keeps its state in the `pool-data` volume (SQLite and chunks; `--db postgresql://...` works as before). The dispatcher waits, saying what it lacks, until it has a pool member and a board: set `GYMHUB_API` (the board's worker URL) and `GYMHUB_WORKER_TOKEN` (a bridge token from the Compute page, *Create bridge token* in the pool's step 2) in `deploy/pool/.env` and run `up -d` again. For a board on the same machine, `GYMHUB_STORE=sqlite:/state/board.db` instead. Skip the dispatcher (`up -d pool-server`) if you use the pool only from the `pool` CLI.
+
+**A pool machine** (every machine with a GPU, the controller's too). The command from `pool machine add` (or the board's *Add a pool machine*, when the board reaches the pool server) does it all. Not to be confused with the board's *workers*, single machines that grade only their owner's runs (docs/self-hosting.md, "Adding a worker"):
 
 ```bash
 curl -fsSL http://<server>:8765/install.sh | sudo sh -s -- --code <code>

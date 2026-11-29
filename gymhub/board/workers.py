@@ -21,6 +21,7 @@ import time
 
 import os
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -133,6 +134,9 @@ def _require_owner_worker(worker: Worker) -> None:
 
 class NewWorker(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+    # What the token is for, as the Compute page shows it: a pool bridge (the dispatcher, pool step 2)
+    # or a worker. Only a label: what a machine may do follows from what it reports.
+    kind: Literal["bridge", "worker"] = "worker"
 
 
 @router.post("/api/workers")
@@ -142,10 +146,12 @@ def create_worker(body: NewWorker, admin: User = Depends(require_admin)):
     _store().set(
         "workers", worker_id,
         {"name": body.name.strip(), "owner_uid": admin.uid, "owner_email": admin.email, "token_hash": _hash(secret),
-         "created_at": now(), "last_seen": None, "revoked": False},
+         "created_at": now(), "last_seen": None, "revoked": False, "kind": body.kind},
     )
-    # The only time the token is shown.
-    return {"id": worker_id, "name": body.name.strip(), "token": f"gw_{worker_id}_{secret}"}
+    # The only time the token is shown. api_url: where the machine reaches the board (behind IAP, the
+    # worker-only service deploy/gcp.sh sets as GYMHUB_WORKER_URL; empty means the board's own address).
+    return {"id": worker_id, "name": body.name.strip(), "token": f"gw_{worker_id}_{secret}",
+            "api_url": os.environ.get("GYMHUB_WORKER_URL", "")}
 
 
 @router.get("/api/workers")
@@ -154,7 +160,8 @@ def list_workers(_admin: User = Depends(require_admin)):
     for worker_id, doc in _store().recent("workers", "created_at", 100):
         if doc.get("revoked"):
             continue
-        workers.append({key: doc.get(key) for key in ("name", "owner_email", "created_at", "last_seen")} | {"id": worker_id})
+        workers.append({key: doc.get(key) for key in ("name", "owner_email", "created_at", "last_seen")}
+                       | {"id": worker_id, "kind": doc.get("kind") or "worker"})
     return {"workers": workers}
 
 
@@ -476,7 +483,7 @@ def my_workers(user: User = Depends(current_user)):
             for _id, job in recent if job.get("uid") != user.uid
         ]
         caps = runner.get("capabilities") or {}
-        mine.append({"id": worker_id, "name": doc.get("name"), "created_at": doc.get("created_at"), "last_seen": doc.get("last_seen"),
+        mine.append({"id": worker_id, "name": doc.get("name"), "kind": doc.get("kind") or "worker", "created_at": doc.get("created_at"), "last_seen": doc.get("last_seen"),
                      "online": online, "gpu": runner.get("gpu"), "platform": runner.get("platform"), "busy": runner.get("busy"),
                      "sandbox": bool(caps.get("sandbox")), "pool": bool(caps.get("pool")), "capabilities": caps or None,
                      "shared_emails": doc.get("shared_emails") or [],

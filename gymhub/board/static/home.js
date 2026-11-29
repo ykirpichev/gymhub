@@ -275,10 +275,15 @@ function formatMs(ms, digits = 3) {
 
 // ---------- Compute ---------------------------------------------------------------------------
 
-// Machines that grade are pool agents (#135). A gymhub runner is either the bridge that connects the
-// board to the pool (a dispatcher: it sends every job to the pool and runs nothing itself), shown as
-// one status line, or an old runner that executes jobs itself, folded away under "Old runners" (#162).
-const OLD_RUNNER_HINT = "Old runner: it runs jobs on its own machine. Add the machine to the pool instead (Machines that grade, above), then stop the old runner (systemctl --user disable --now gymhub-runner).";
+// Two ways to add compute, side by side (docs/self-hosting.md, "Adding a worker" and "Grading on the
+// compute pool"):
+//   a worker   one computer that grades its owner's runs: "Add a worker", one `docker run` on it
+//   the pool   machines that grade anyone's runs in sandboxed containers: a pool server, a bridge
+//              (the dispatcher) that connects the board to it, and pool machines; set up in steps
+// Both run as Docker containers, never from a checkout's Python. A gymhub runner that executes jobs
+// itself from a checkout (the old installer or `python -m gymhub.runner`) is marked "old install".
+const IMAGES = "ghcr.io/ykirpichev/gymhub";
+const OLD_RUNNER_HINT = "Old install: this runner runs from a Python checkout on its machine, not in Docker. Remove it, then add the machine again as a worker (one docker run command).";
 
 function isDispatcher(runner) {
   return Boolean(runner.capabilities?.pool?.dispatch_only || runner.capabilities?.dispatch_only);
@@ -288,10 +293,17 @@ function isBridge(runner) {
   return Boolean(isDispatcher(runner) || runner.capabilities?.pool);
 }
 
-function runnerKind(runner, poolConfigured) {
+// A worker started from the worker image reports which one (deploy/worker/Dockerfile).
+function inDocker(runner) {
+  return Boolean(runner.capabilities?.image);
+}
+
+// `token`: the runner uses a worker token (a worker someone added), not the board's own store.
+function runnerKind(runner, token = Boolean(runner.worker_id)) {
   if (isDispatcher(runner)) return ` <span class="badge" title="Connects the board to the pool: it sends every job to the pool and runs nothing itself">pool bridge</span>`;
-  if (!poolConfigured) return "";
-  return ` <span class="badge" title="${esc(OLD_RUNNER_HINT)}">old runner</span>`;
+  if (isBridge(runner)) return ` <span class="badge" title="A runner that also grades through the pool">pool bridge</span>`;
+  if (!token || !runner.capabilities || inDocker(runner)) return "";
+  return ` <span class="badge wait" title="${esc(OLD_RUNNER_HINT)}">old install</span>`;
 }
 
 async function renderCompute() {
@@ -303,49 +315,63 @@ async function renderCompute() {
   ]);
   setRunnerPill(data.runners);
   state.computeRunners = data.runners;
-  state.poolConfigured = Boolean(pool.configured);
-  // A machine you added is already listed, with its actions, under "Your machines": list it once.
-  // With a pool, the bridge is the status line above the pool machines, not a row here.
-  const mineIds = new Set(mine.workers.map((worker) => worker.id));
-  const others = data.runners.filter((runner) => !mineIds.has(runner.worker_id) && !(pool.configured && isBridge(runner)));
-  const othersTitle = pool.configured ? "Board runners" : mineIds.size ? "Other machines" : state.me?.user.is_admin ? "All machines" : "Machines";
-  const rows = others
-    .map(
-      (runner) => `<tr><td><span class="dot ${runner.online ? "on" : "off"}"></span>${esc(runner.name)}${runnerKind(runner, pool.configured)}</td>
-          <td>${esc(gpuLabel(runner))}${capabilityNote(runner.capabilities)}</td><td>${esc(runner.platform)}</td><td>${esc((runner.gyms || []).join(", "))}</td>
-          <td>${runner.online ? (runner.busy ? "running a job" : "idle") : "offline"}</td>
-          <td class="muted">${ago(runner.heartbeat_at)}</td></tr>`
-    )
-    .join("");
-  const runnersTable = (empty) => `<table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>gyms</th><th>state</th><th>heartbeat</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="6" class="muted">${empty}</td></tr>`}</tbody></table>`;
+  state.computePool = pool;
   const jobs = data.jobs.length ? data.jobs.map(jobRow).join("") : `<tr><td colspan="6" class="muted">No submissions yet.</td></tr>`;
-  // With a pool, old runners and worker tokens are history: folded, after the machines that grade.
-  const oldCount = others.length + mine.workers.length;
-  const machines = pool.configured
-    ? `<section id="pool-machines"></section>
-       ${oldCount ? `<details class="panel fold old-runners"><summary><h3>Old runners</h3> <span class="muted small">${oldCount}</span></summary>
-         <p class="muted small">Before the pool, a gymhub runner on a computer took jobs from the board and ran them there. These are those
-           runners and their tokens. They are not needed to grade jobs any more; a runner here that is offline is not a pool machine being down.</p>
-         <section id="my-machines"></section>
-         ${others.length ? `<h4 class="subhead">${othersTitle}</h4>${runnersTable("")}` : ""}
-       </details>` : ""}`
-    : `<section id="pool-machines"></section>
-       <section id="my-machines"></section>
-       <section class="panel"><h3>${othersTitle}</h3>
-         ${runnersTable(mineIds.size ? "No other machine has connected." : "No machine has connected yet. Start one with <code>python -m gymhub.runner</code>.")}</section>`;
   view.innerHTML = `
     <h2 class="page-title">Compute</h2>
-    ${machines}
+    ${computeSummary(data.runners, pool, mine.workers)}
+    <section id="workers"></section>
+    <section id="pool"></section>
     <section class="panel"><h3>Recent jobs</h3>
       <table class="table"><thead><tr><th>when</th><th>exercise</th><th>action</th><th>result</th><th>ran on</th><th>summary</th></tr></thead>
       <tbody>${jobs}</tbody></table></section>
     ${notificationsPanel()}
     <section id="worker-tokens"></section>`;
   setupNotificationsPanel();
+  view.querySelectorAll("[data-goto]").forEach((button) =>
+    button.addEventListener("click", () => {
+      const target = document.getElementById(button.dataset.goto);
+      const fold = target?.querySelector("details");
+      if (fold) fold.open = true;
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    })
+  );
+  renderWorkers(null, mine);
+  renderPool(pool);
   if (state.me?.user.is_admin) renderWorkerTokens();
-  renderPoolMachines(pool);
-  if (document.getElementById("my-machines")) renderMyMachines(null, pool.configured);
+}
+
+// What grades runs on this board now, and the two ways to add more: one card each.
+function computeSummary(runners, pool, myWorkers) {
+  const graders = runners.filter((runner) => runner.online && !isBridge(runner));
+  const gpus = graders.filter((runner) => runner.capabilities?.gpus?.length);
+  const local = state.me?.auth === "dev" && graders.length === 1 && !myWorkers.length;
+  const workerState = !graders.length
+    ? `<span class="badge">none online</span>`
+    : `<span class="badge good">${graders.length} online</span>${gpus.length ? "" : ` <span class="badge wait" title="Exercises that need a GPU wait until a worker with one is online">no GPU</span>`}`;
+  const up = (pool.machines || []).filter((machine) => machine.online && !pool.stale);
+  const bridgeUp = pool.bridge?.online && pool.bridge?.reaches_pool;
+  const poolState = !pool.configured && !pool.bridge
+    ? `<span class="badge">not set up</span>`
+    : !pool.configured || (pool.source !== "board" && !bridgeUp)
+    ? `<span class="badge bad">not connected</span>`
+    : `<span class="badge ${up.length ? "good" : "wait"}">${up.length} machine${up.length === 1 ? "" : "s"} up</span>`;
+  const lead = local
+    ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
+    : !graders.length && !up.length
+    ? `<b>No machine is grading right now.</b> Runs wait in the queue until a worker or a pool machine is online.`
+    : "";
+  return `<section class="panel compute-intro">
+      ${lead ? `<p class="small">${lead}</p>` : ""}
+      <div class="compute-choices">
+        <div class="compute-choice"><h3>Workers ${workerState}</h3>
+          <p class="muted small">One computer grades <b>your own</b> runs. Add it here and run one Docker command on it. Nothing else to set up.</p>
+          <button class="small-button" data-goto="workers">Add a worker</button></div>
+        <div class="compute-choice"><h3>Compute pool ${poolState}</h3>
+          <p class="muted small">Several machines grade runs <b>for everyone</b> you share them with, in sandboxed containers with no network.
+            Set up once, in four steps.</p>
+          <button class="small-button" data-goto="pool">${pool.configured ? "Pool machines" : "Set up a pool"}</button></div>
+      </div></section>`;
 }
 
 function poolGpus(machine) {
@@ -432,188 +458,118 @@ function bindPoolSharing(host) {
   });
 }
 
-// No pool known to the board. With no pool bridge either (a board with its own runner, such as
-// `gymhub-board`), lead with what grades the runs: the runners themselves. How to connect a pool
-// folds away under them. A bridge that is down or sees no pool machine is said first (#162).
-function noPoolPanel(pool, runners = []) {
-  const bridge = pool.bridge;
-  if (!bridge) {
-    const graders = runners.filter((runner) => runner.online && !isBridge(runner));
-    const local = state.me?.auth === "dev" && graders.length === 1;
-    const names = graders.map((runner) => `<b>${esc(runner.name)}</b> (${esc(gpuLabel(runner) || "no GPU")})`).join(", ");
-    const lead = !graders.length
-      ? `<b>No machine is grading right now.</b> Runs wait in the queue until a runner connects: <code>gymhub-board</code> starts one with the board,
-          or start it on its own with <code>python -m gymhub.runner</code>.`
-      : local
-      ? `<b>This machine grades your runs</b>: ${names}.`
-      : `${names} ${graders.length === 1 ? "grades" : "grade"} the runs on this board.`;
-    const noGpu = graders.length && !graders.some((runner) => runner.capabilities?.gpus?.length)
-      ? `<p class="muted small">${graders.length === 1 ? "It has" : "They have"} no NVIDIA GPU, so exercises that need one (the GPU kernels) wait in the queue
-          until a machine with a GPU connects. Everything else runs here.</p>`
-      : "";
-    return `<section class="panel"><h3>Machines that grade</h3>
-        <p class="small">${lead}</p>${noGpu}
-        <details class="fold"><summary>Grade on a compute pool instead</summary>
-          <p class="muted small">A compute pool grades runs on machines you register, in containers with no network, and lets other people's
-            code run without trusting it to this machine. To use one, start a pool bridge: a runner with <code>--dispatch-only</code> on a machine
-            that reaches the pool server (for example <code>python -m gymhub.runner --api ${esc(location.origin)} --dispatch-only</code>). See docs/pool.md.</p>
-        </details></section>`;
-  }
-  const why = !bridge.online
-    ? `The pool bridge <b>${esc(bridge.name || "")}</b> was last heard from ${ago(bridge.heartbeat_at)}, so the board cannot see the pool.
-        Check it on its machine: <code>systemctl --user status gymhub-runner</code>.`
-    : `The pool bridge <b>${esc(bridge.name || "")}</b> is up but reports no pool machine: it cannot reach the pool server, or no pool machine is online.
-        Its log says which: <code>journalctl --user -u gymhub-runner -n 30</code>.`;
-  return `<section class="panel"><h3>Machines that grade</h3>
-      <p class="small">Board connected to pool: <b>no</b>.</p>
-      <p class="muted small">${why}</p></section>`;
+// ---------- Workers: one computer, one command --------------------------------------------------
+
+// The worker image per kind of machine (deploy/worker/Dockerfile, built by worker-images.yml).
+const WORKER_KINDS = {
+  gpu: { label: "NVIDIA GPU (x86 or DGX Spark)", tag: "cuda", flags: "--gpus all ", needs: "Docker and the NVIDIA Container Toolkit" },
+  jetson: { label: "Jetson (JetPack 6)", tag: "l4t-r36", flags: "--runtime nvidia ", needs: "Docker with the NVIDIA runtime (JetPack ships it)" },
+  cpu: { label: "No GPU", tag: "cpu", flags: "", needs: "Docker" },
+};
+
+function workerCommand(api, code, kind) {
+  const spec = WORKER_KINDS[kind] || WORKER_KINDS.gpu;
+  return `docker run -d --name gymhub-worker --restart unless-stopped ${spec.flags}\\
+  --cap-drop ALL --security-opt no-new-privileges \\
+  -e GYMHUB_API=${api} -e GYMHUB_CODE=${code} \\
+  -v gymhub-worker:/state ${IMAGES}/worker:${spec.tag}`;
 }
 
-function renderPoolMachines(pool, code = null) {
-  const host = document.getElementById("pool-machines");
-  if (!host) return;
-  if (!pool.configured) {
-    host.innerHTML = noPoolPanel(pool, state.computeRunners);
-    return;
-  }
-  const rows = pool.machines
-    .map(
-      (machine) => `<tr title="${esc(Object.entries(machine.labels || {}).map(([key, value]) => `${key}=${value}`).join(" "))}">
-        <td><span class="dot ${machine.online && !pool.stale ? "on" : "off"}"></span>${esc(machine.name)}${machine.owner ? ` <span class="muted small">${esc(machine.owner)}</span>` : ""}</td>
-        <td>${esc(poolGpus(machine))}</td><td class="muted small">${esc(machine.platform || machine.arch || "")}</td>
-        <td>${esc(poolState(machine, pool.stale, pool.partial))}</td><td class="small">${esc((machine.gyms || []).join(", "))}</td>
-        <td class="muted">${machine.last_seen ? ago(machine.last_seen) : pool.partial ? "" : "never"}</td></tr>`
-    )
-    .join("");
-  const reveal = code
-    ? `<div class="token-reveal"><p><b>Run this on the machine</b> (Linux, in a terminal):</p>
-        <pre>${esc(code.install)}</pre>
-        ${code.sha256 ? `<p class="muted small">SHA-256 of the agent package the installer fetches: <span class="mono">${esc(code.sha256)}</span></p>` : ""}
-        <p class="muted small">The code works once${code.expires_at ? `, until ${esc(new Date(code.expires_at * 1000).toLocaleString())}` : ""}.
-          The machine appears here when its agent connects.</p>
-        <button class="small-button" id="copy-pool-install">Copy command</button></div>`
-    : "";
-  const admin = state.me?.user.is_admin;
-  const add = pool.can_add
-    ? `<form id="add-pool-machine" class="admin-form"><label>Machine name <input name="name" maxlength="40"
-        pattern="[A-Za-z0-9._-]*" placeholder="e.g. home-4090 (optional)"></label><button class="primary">Add a machine</button></form>`
-    : admin
-    ? `<p class="muted small">To add a machine: on a computer that reaches the pool server, run <code>pool machine add --name &lt;name&gt;</code>,
-        then run the install command it prints on the new machine. (This board cannot reach the pool server itself, so it cannot hand out the code.)</p>`
-    : `<p class="muted small">Ask an admin of this board to add a machine.</p>`;
-  const reported = pool.source === "bridge" && pool.reported_at ? ` As reported by the pool bridge ${ago(pool.reported_at)}.` : "";
-  const partial = pool.partial
-    ? `<div class="notice"><span>${esc(pool.bridge?.name || "The pool bridge")} runs an older version, so only the machines that are up are listed,
-        without their state. Update it and restart it (<code>git pull</code>, then <code>systemctl --user restart gymhub-runner</code>) to list every machine.</span></div>`
-    : "";
-  const lines = [poolBridgeLine(pool), poolWhereLine(pool.machines, pool.stale), poolIslandsLine(pool)].filter(Boolean);
-  host.innerHTML = `<section class="panel"><h3>Machines that grade${pool.pool ? ` <span class="muted small">pool ${esc(pool.pool)}</span>` : ""}</h3>
-      ${lines.map((line) => `<p class="small">${line}</p>`).join("")}
-      ${poolSharingLine(pool)}
-      ${pool.error ? `<div class="notice">${esc(pool.error)}</div>` : ""}
-      ${partial}
-      <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>gyms</th><th>last seen</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">No pool machine yet.</td></tr>`}</tbody></table>
-      <p class="muted small">Pool machines grade jobs in containers with no network: their owner's, and those of people the owner shares the pool with.${reported} A new machine needs Linux and Docker
-        (plus the NVIDIA Container Toolkit for a GPU; the installer adds both), and no checkout of this repository.</p>
-      ${reveal || add}
-    </section>`;
-  bindPoolSharing(host);
-  const form = host.querySelector("#add-pool-machine");
-  if (form)
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      try {
-        const reply = await api("/api/pool/machine-codes", { method: "POST", body: JSON.stringify({ name: new FormData(form).get("name") || "" }) });
-        renderPoolMachines(pool, reply);
-      } catch (error) {
-        alert(error.message);
-      }
-    });
-  const copy = host.querySelector("#copy-pool-install");
-  if (copy) copy.addEventListener("click", async () => { await navigator.clipboard?.writeText(code.install).catch(() => {}); copy.textContent = "Copied"; });
+// A worker row is one of the user's own tokens that is not a pool bridge.
+function isWorkerRow(worker) {
+  return !worker.dispatcher && !worker.pool && worker.kind !== "bridge";
 }
 
-async function renderMyMachines(registration = null, poolConfigured = Boolean(state.poolConfigured)) {
-  const host = document.getElementById("my-machines");
+async function renderWorkers(registration = null, data = null) {
+  const host = document.getElementById("workers");
   if (!host) return;
-  const data = await api("/api/my/workers");
-  const sharedLabel = (worker) =>
-    worker.shared_everyone ? "everyone" : worker.shared_emails.length ? worker.shared_emails.join(", ") : "only you";
-  // Other people's code runs only on the compute pool (gymhub/runner/pooled.py); a runner has no sandbox
-  // of its own. "sandbox" is what runners from before that change report.
-  const othersLabel = (worker) =>
-    worker.pool
-      ? "on the pool"
-      : worker.sandbox
-      ? `<span title="${esc(OLD_RUNNER_HINT)}">in its sandbox (old runner)</span>`
-      : `<span class="muted" title="Other people's code runs only on the compute pool; this machine has no pool member, so it runs only your jobs">not here</span>`;
-  const rows = data.workers
+  data = data || (await api("/api/my/workers"));
+  const workers = data.workers.filter(isWorkerRow);
+  const mineIds = new Set(data.workers.map((worker) => worker.id));
+  // Machines this user did not add (an admin sees everyone's; the board's own runner with `gymhub-board`).
+  const others = (state.computeRunners || []).filter((runner) => !mineIds.has(runner.worker_id) && !isBridge(runner));
+  const rows = workers
     .map(
-      (worker) => `<tr data-id="${esc(worker.id)}"><td><span class="dot ${worker.online ? "on" : "off"}"></span>${esc(worker.name)}${
-        poolConfigured && !worker.dispatcher ? ` <span class="badge" title="${esc(OLD_RUNNER_HINT)}">old runner</span>` : ""}</td>
+      (worker) => `<tr data-id="${esc(worker.id)}"><td><span class="dot ${worker.online ? "on" : "off"}"></span>${esc(worker.name)}${runnerKind(worker, true)}</td>
         <td>${esc(gpuLabel(worker))}${capabilityNote(worker.capabilities)}</td><td class="muted small">${esc(worker.platform || "")}</td>
-        <td>${worker.online ? (worker.busy ? "running a job" : "idle") : worker.last_seen ? "offline" : `<span title="The installer registered this machine, but it has not connected since. Run the installer again on it, or remove it.">never connected</span>`}</td>
-        <td class="small">${othersLabel(worker)}</td>
-        <td class="small">${esc(sharedLabel(worker))}</td>
+        <td>${worker.online ? (worker.busy ? "running a job" : "idle") : worker.last_seen ? "offline" : `<span title="The code was used, but the worker has not connected since. Check it on its machine: docker logs gymhub-worker. Or remove it.">never connected</span>`}</td>
         <td class="muted">${worker.last_seen ? ago(worker.last_seen) : "never"}</td>
-        <td class="row-actions"><button class="small-button" data-share>Share…</button> <button class="small-button ghost" data-remove>Remove</button></td></tr>
-        <tr class="share-row hidden" data-share-for="${esc(worker.id)}"><td colspan="8">
-          <form class="admin-form share-form">
-            <label class="wide">Share with these people (emails of board members, comma separated)
-              <input name="emails" value="${esc(worker.shared_emails.join(", "))}" placeholder="friend@example.com"></label>
-            <label class="check"><input type="checkbox" name="everyone" ${worker.shared_everyone ? "checked" : ""}> Everyone on this board</label>
-            <button class="primary">Save sharing</button> <span class="share-error signin-error"></span>
-            <p class="muted small">${worker.pool ? "Their jobs are graded on the compute pool, in its containers, never on this machine itself." : "Their jobs run only on the compute pool, and this machine has no pool member to send them with, so they will not run here."}</p>
-          </form></td></tr>`
+        <td class="row-actions"><button class="small-button ghost" data-remove>Remove</button></td></tr>`
     )
     .join("");
-  const forOthers = data.workers.flatMap((worker) => worker.jobs_for_others.map((job) => ({ ...job, machine: worker.name })));
-  const othersTable = forOthers.length
-    ? `<h4 class="subhead">Recent jobs your machines ran for others</h4><table class="table"><tbody>${forOthers
-        .map((job) => `<tr><td class="muted">${ago(job.when)}</td><td>${esc(job.host && job.host !== job.machine ? `${job.host} via ${job.machine}` : job.machine)}</td><td>${esc(job.who)}</td><td>${esc(job.exercise)}</td>
-          <td>${esc(actionLabel(job.action))}</td><td>${statusBadge(job)}</td></tr>`)
-        .join("")}</tbody></table>`
+  const otherRows = others
+    .map(
+      (runner) => `<tr><td><span class="dot ${runner.online ? "on" : "off"}"></span>${esc(runner.name)}${runnerKind(runner)}</td>
+        <td>${esc(gpuLabel(runner))}${capabilityNote(runner.capabilities)}</td><td class="muted small">${esc(runner.platform)}</td>
+        <td>${runner.online ? (runner.busy ? "running a job" : "idle") : "offline"}</td><td class="muted">${ago(runner.heartbeat_at)}</td><td></td></tr>`
+    )
+    .join("");
+  const api_url = registration?.install_url || location.origin;
+  const kind = state.workerKind || "gpu";
+  const reveal = registration
+    ? `<div class="token-reveal">
+        <p><b>Run this on ${esc(registration.name)}</b>, in a terminal. What kind of machine is it?</p>
+        <div class="kind-choice" role="radiogroup">${Object.entries(WORKER_KINDS)
+          .map(([key, spec]) => `<label class="check"><input type="radio" name="worker-kind" value="${key}" ${key === kind ? "checked" : ""}> ${esc(spec.label)}</label>`)
+          .join("")}</div>
+        <pre id="worker-command">${esc(workerCommand(api_url, registration.code, kind))}</pre>
+        <p class="muted small" id="worker-needs">Needs ${esc(WORKER_KINDS[kind].needs)}. Nothing else: no checkout, no Python on the machine.</p>
+        <p class="muted small">The code works once and expires in <span id="reg-left">10:00</span>. The worker appears below when it connects.
+          Its log: <code>docker logs -f gymhub-worker</code>.</p>
+        <button class="small-button" id="copy-install">Copy command</button> <button class="small-button ghost" id="cancel-install">Done</button></div>`
     : "";
-  const command = registration ? `curl -fsSL ${registration.install_url || location.origin}/install.sh | sh -s -- --code ${registration.code}` : "";
-  const intro = poolConfigured
-    ? `Runner tokens you created. A runner with your token runs <b>${esc(data.runs)}</b>, unless you share it, on its own machine.
-        To grade on a new computer, add it to the pool instead. Remove a token that never connected.`
-    : `Run exercises on your own computer. A machine you add runs <b>${esc(data.runs)}</b>, unless you share it.
-        The installer sets up the runner; it needs Python 3.10+, and an NVIDIA GPU only for GPU exercises.`;
-  host.innerHTML = `<section class="panel"><h3>${poolConfigured ? "Your runner tokens" : "Your machines"}</h3>
-      <p class="muted small">${intro}</p>
-      ${
-        data.can_add === false
-          ? `<div class="notice"><span>Adding a machine is not available yet: this board is behind Google IAP, which only lets
-              signed-in browsers through, and its worker-only service is not set up.
-              ${state.me?.user.is_admin ? "Run <code>deploy/gcp.sh deploy</code> to create it, or switch the board to in-app sign-in (<code>AUTH_MODE=app</code>, see “Sign-in and inviting people” in docs/self-hosting.md)." : "Ask the board's admin to enable it."}</span></div>`
-          : registration
-          ? `<div class="token-reveal"><p><b>Run this on the machine</b> (in a terminal, as your normal user, no sudo):</p>
-              <pre>${esc(command)}</pre>
-              <p class="muted small">The code works once and expires in <span id="reg-left">10:00</span>.
-              The machine appears below when the installer finishes.</p>
-              <button class="small-button" id="copy-install">Copy command</button></div>`
-          : `<form id="add-machine" class="admin-form"><label>Machine name <input name="name" required maxlength="40"
-              pattern="[A-Za-z0-9._-]+" placeholder="e.g. home-4090"></label><button class="primary">${poolConfigured ? "Add a runner" : "Add a machine"}</button></form>`
-      }
-      <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>others' jobs</th><th>shared with</th><th>last seen</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="8" class="muted">You have not added a machine.</td></tr>`}</tbody></table>
-      ${othersTable}
+  const add = data.can_add === false
+    ? `<div class="notice"><span>Adding a worker is not available yet: this board is behind Google IAP, which only lets
+        signed-in browsers through, and its worker-only service is not set up.
+        ${state.me?.user.is_admin ? "Run <code>deploy/gcp.sh deploy</code> to create it, or switch the board to in-app sign-in (<code>AUTH_MODE=app</code>, see “Sign-in and inviting people” in docs/self-hosting.md)." : "Ask the board's admin to enable it."}</span></div>`
+    : reveal ||
+      `<form id="add-worker" class="admin-form"><label>Worker name <input name="name" required maxlength="40"
+        pattern="[A-Za-z0-9._-]+" placeholder="e.g. home-4090"></label><button class="primary">Add a worker</button></form>`;
+  host.innerHTML = `<section class="panel"><h3>Workers</h3>
+      <p class="muted small">A worker is one of your computers that grades <b>${esc(data.runs || "only your jobs")}</b>. Give it a name, run the
+        command on it, and it is ready. It runs in a Docker container: the runs it grades stay inside the container, not on the machine itself.
+        Other people's code never runs on a worker; to grade it, use a compute pool (below).</p>
+      ${add}
+      <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>last seen</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">You have not added a worker.</td></tr>`}</tbody></table>
+      ${otherRows ? `<h4 class="subhead">${state.me?.user.is_admin ? "Other machines on this board" : "Other machines"}</h4>
+        <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>heartbeat</th><th></th></tr></thead><tbody>${otherRows}</tbody></table>` : ""}
+      <details class="fold"><summary>Manage a worker</summary>
+        <p class="muted small">On the worker's machine: <code>docker logs -f gymhub-worker</code> (its log), <code>docker stop gymhub-worker</code> /
+          <code>docker start gymhub-worker</code> (pause it), and to update it, <code>docker pull ${IMAGES}/worker:&lt;tag&gt;</code>, then
+          <code>docker rm -f gymhub-worker</code> and <code>docker run</code> again with the same volume (it keeps its registration; the code is not needed again).
+          <b>Remove</b> here ends its token at once; then <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code> on the machine.</p>
+      </details>
     </section>`;
-  const form = host.querySelector("#add-machine");
+  const form = host.querySelector("#add-worker");
   if (form)
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      const name = new FormData(form).get("name");
       try {
-        const reply = await api("/api/my/workers/registration", { method: "POST", body: JSON.stringify({ name: new FormData(form).get("name") }) });
-        renderMyMachines({ ...reply, until: Date.now() + reply.expires_in * 1000 }, poolConfigured);
+        const reply = await api("/api/my/workers/registration", { method: "POST", body: JSON.stringify({ name }) });
+        renderWorkers({ ...reply, name, until: Date.now() + reply.expires_in * 1000 });
       } catch (error) {
         alert(error.message);
       }
     });
+  host.querySelectorAll('input[name="worker-kind"]').forEach((radio) =>
+    radio.addEventListener("change", () => {
+      state.workerKind = radio.value;
+      host.querySelector("#worker-command").textContent = workerCommand(api_url, registration.code, radio.value);
+      host.querySelector("#worker-needs").textContent = `Needs ${WORKER_KINDS[radio.value].needs}. Nothing else: no checkout, no Python on the machine.`;
+    })
+  );
   const copy = host.querySelector("#copy-install");
-  if (copy) copy.addEventListener("click", async () => { await navigator.clipboard?.writeText(command).catch(() => {}); copy.textContent = "Copied"; });
+  if (copy)
+    copy.addEventListener("click", async () => {
+      await navigator.clipboard?.writeText(host.querySelector("#worker-command").textContent).catch(() => {});
+      copy.textContent = "Copied";
+    });
+  host.querySelector("#cancel-install")?.addEventListener("click", () => {
+    clearInterval(state.registrationTimer);
+    renderWorkers();
+  });
   if (registration) {
     clearInterval(state.registrationTimer);
     state.registrationTimer = setInterval(async () => {
@@ -624,83 +580,201 @@ async function renderMyMachines(registration = null, poolConfigured = Boolean(st
       const fresh = await api("/api/my/workers").catch(() => null);
       if (left === 0 || (fresh && fresh.workers.length > data.workers.length)) {
         clearInterval(state.registrationTimer);
-        renderMyMachines();
+        renderWorkers(null, fresh);
       }
     }, 3000);
   }
-  host.querySelectorAll("[data-share]").forEach((button) =>
-    button.addEventListener("click", () => host.querySelector(`[data-share-for="${button.closest("tr").dataset.id}"]`).classList.toggle("hidden"))
-  );
-  host.querySelectorAll(".share-form").forEach((form) =>
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const id = form.closest("tr").dataset.shareFor;
-      const values = new FormData(form);
-      try {
-        await api(`/api/my/workers/${encodeURIComponent(id)}/sharing`, {
-          method: "POST",
-          body: JSON.stringify({ emails: String(values.get("emails") || "").split(/[\s,]+/).filter(Boolean), everyone: values.get("everyone") === "on" }),
-        });
-        renderMyMachines();
-      } catch (error) {
-        form.querySelector(".share-error").textContent = error.message;
-      }
-    })
-  );
   host.querySelectorAll("[data-remove]").forEach((button) =>
     button.addEventListener("click", async () => {
-      if (!confirm("Remove this machine? It stops running jobs at its next request.")) return;
+      if (!confirm("Remove this worker? It stops grading at its next request.")) return;
       await api(`/api/my/workers/${encodeURIComponent(button.closest("tr").dataset.id)}`, { method: "DELETE" });
-      renderMyMachines();
+      renderWorkers();
     })
   );
 }
 
-async function renderWorkerTokens(created = null) {
+// ---------- Compute pool: set up in steps -----------------------------------------------------
+
+// The pool bridge (dispatcher) runs as a container (deploy/pool/Dockerfile.dispatcher), never from a checkout's venv.
+const DISPATCHER_IMAGE = `${IMAGES}/dispatcher:latest`;
+const POOL_IMAGE = `${IMAGES}/pool:latest`;
+// The pool CLI in a container, its login kept in the pool-cli volume (deploy/pool/entrypoint.sh).
+const POOL_ALIAS = `alias pool='docker run --rm -it --network host -v pool-cli:/var/lib/pool ${POOL_IMAGE} pool'`;
+
+function dispatcherCommand(api, token) {
+  return `docker run -d --name gymhub-dispatcher --restart unless-stopped --network host \\
+  -e GYMHUB_API=${api} -e GYMHUB_WORKER_TOKEN='${token}' \\
+  -v gymhub-dispatcher:/state ${DISPATCHER_IMAGE}`;
+}
+
+function poolStep(number, title, status, body) {
+  const mark = { done: ["good", "done"], down: ["bad", "needs attention"], todo: ["", "to do"], optional: ["", "optional"] }[status];
+  return `<li class="pool-step ${status}"><div class="pool-step-head"><span class="step-number ${status}">${status === "done" ? "✓" : number}</span>
+      <b>${title}</b> <span class="badge ${mark[0]}">${mark[1]}</span></div>
+      <div class="pool-step-body">${body}</div></li>`;
+}
+
+function renderPool(pool, opts = {}) {
+  const host = document.getElementById("pool");
+  if (!host) return;
+  const admin = state.me?.user.is_admin;
+  const bridge = pool.bridge;
+  const up = pool.configured && !pool.stale ? pool.machines.filter((machine) => machine.online) : [];
+  const serverDone = pool.configured;
+  const bridgeStatus = bridge?.online && bridge?.reaches_pool ? "done" : bridge ? "down" : pool.source === "board" ? "todo" : "todo";
+  const machinesStatus = up.length ? "done" : pool.configured && pool.machines.length ? "down" : "todo";
+  const grades = bridge?.grades_for;
+  const sharedStatus = grades && grades.who !== "owner" ? "done" : "optional";
+  const lan = "&lt;LAN address&gt;";
+  const adminOnly = `<p class="muted small">An admin of this board does this step.</p>`;
+
+  const step1 = poolStep(1, "Start the pool server", serverDone ? "done" : bridge ? "down" : "todo", `
+      <p class="muted small">The pool server keeps the list of machines and hands out jobs. Run it once, on an always-on Linux machine with
+        Docker that your GPU machines can reach (a DGX Spark, a home server). Then sign in to it with the <code>pool</code> command, which also runs in Docker.</p>
+      ${admin ? `<pre>docker run -d --name pool-server --restart unless-stopped -p 8765:8765 -v pool-data:/data \\
+  ${POOL_IMAGE} server --public-url http://${lan}:8765
+docker logs pool-server          # prints the first admin's one-time code
+${POOL_ALIAS}
+pool login http://${lan}:8765 --code &lt;code&gt; --name admin</pre>
+      <p class="muted small">Keep the server on your LAN (or behind a VPN such as Tailscale). Details: docs/pool.md, "Docker".</p>` : adminOnly}`);
+
+  const tokenReveal = opts.bridgeToken
+    ? `<div class="token-reveal"><p><b>Bridge token for ${esc(opts.bridgeToken.name)}.</b> It is shown only now: run these on the pool server's machine before you leave this page.</p>
+        <pre id="bridge-command">pool invite --role member       # prints a code for the bridge
+docker run --rm -it --network host -v gymhub-dispatcher:/state ${DISPATCHER_IMAGE} \\
+  pool login http://${lan}:8765 --code &lt;code&gt; --name dispatcher
+${esc(dispatcherCommand(opts.bridgeToken.api_url || location.origin, opts.bridgeToken.token))}</pre>
+        <p class="muted small">Check it with <code>docker logs gymhub-dispatcher</code>: it says what it still lacks until it is connected.</p>
+        <button class="small-button" id="copy-bridge">Copy commands</button></div>`
+    : "";
+  const bridgeBody = bridge
+    ? `<p class="small">${poolBridgeLine(pool) || "The board reaches the pool server itself."}</p>
+       ${bridgeStatus === "down" ? `<p class="muted small">On its machine: <code>docker logs gymhub-dispatcher</code> says why
+         (or <code>journalctl --user -u gymhub-runner -n 30</code> for an old install from a checkout).</p>` : ""}`
+    : `<p class="muted small">The bridge connects this board to the pool server. It takes the board's runs and sends each one to the pool, and runs
+        nothing itself, so it needs no GPU. Run it on the pool server's machine. It needs a pool member (a code from <code>pool invite</code>) and a
+        bridge token from this board.</p>`;
+  const step2 = poolStep(2, "Connect this board to the pool", bridgeStatus, `${bridgeBody}
+      ${admin ? tokenReveal || `<form id="bridge-form" class="admin-form"><label>Bridge name <input name="name" required maxlength="60" value="${bridge ? "" : "pool-bridge"}" placeholder="e.g. pool-bridge"></label>
+        <button class="${bridge ? "small-button" : "primary"}">${bridge ? "New bridge token" : "Create bridge token"}</button></form>` : bridge ? "" : adminOnly}`);
+
+  const machineReveal = opts.code
+    ? `<div class="token-reveal"><p><b>Run this on the machine</b> (Linux, in a terminal):</p>
+        <pre>${esc(opts.code.install)}</pre>
+        ${opts.code.sha256 ? `<p class="muted small">SHA-256 of the agent package the installer fetches: <span class="mono">${esc(opts.code.sha256)}</span></p>` : ""}
+        <p class="muted small">The code works once${opts.code.expires_at ? `, until ${esc(new Date(opts.code.expires_at * 1000).toLocaleString())}` : ""}.
+          The machine appears below when its agent connects.</p>
+        <button class="small-button" id="copy-pool-install">Copy command</button></div>`
+    : "";
+  const addMachine = pool.can_add
+    ? machineReveal || `<form id="add-pool-machine" class="admin-form"><label>Machine name <input name="name" maxlength="40"
+        pattern="[A-Za-z0-9._-]*" placeholder="e.g. home-4090 (optional)"></label><button class="primary">Add a pool machine</button></form>`
+    : admin
+    ? `<pre>pool machine add --name &lt;name&gt;      # prints the install command to run on that machine</pre>`
+    : adminOnly;
+  const step3 = poolStep(3, "Add the machines that grade", machinesStatus, `
+      <p class="muted small">Each GPU machine (the pool server's own too) runs the pool agent, in a container. The install command sets up Docker
+        and the NVIDIA Container Toolkit when they are missing, then starts the agent. Runs are graded in throwaway containers with no network and a
+        read-only file system.</p>
+      ${addMachine}`);
+
+  const step4 = poolStep(4, "Share the pool", sharedStatus, `
+      <p class="muted small">Private by default: the pool grades only its owner's runs. Share it to grade other people's runs too; their code runs only
+        in the pool's sandboxed containers.</p>
+      ${poolSharingLine(pool) || (admin ? `<p class="muted small">Once the bridge is connected, its owner shares it here.</p>` : "")}`);
+
+  const machineRows = (pool.machines || [])
+    .map(
+      (machine) => `<tr title="${esc(Object.entries(machine.labels || {}).map(([key, value]) => `${key}=${value}`).join(" "))}">
+        <td><span class="dot ${machine.online && !pool.stale ? "on" : "off"}"></span>${esc(machine.name)}${machine.owner ? ` <span class="muted small">${esc(machine.owner)}</span>` : ""}</td>
+        <td>${esc(poolGpus(machine))}</td><td class="muted small">${esc(machine.platform || machine.arch || "")}</td>
+        <td>${esc(poolState(machine, pool.stale, pool.partial))}</td><td class="small">${esc((machine.gyms || []).join(", "))}</td>
+        <td class="muted">${machine.last_seen ? ago(machine.last_seen) : pool.partial ? "" : "never"}</td></tr>`
+    )
+    .join("");
+  const reported = pool.source === "bridge" && pool.reported_at ? `<p class="muted small">As reported by the pool bridge ${ago(pool.reported_at)}.</p>` : "";
+  const partial = pool.partial
+    ? `<div class="notice"><span>${esc(pool.bridge?.name || "The pool bridge")} runs an older version, so only the machines that are up are listed,
+        without their state. Update it to list every machine: <code>docker pull ${DISPATCHER_IMAGE}</code>, then recreate the container.</span></div>`
+    : "";
+  const machines = pool.configured
+    ? `<h4 class="subhead">Pool machines${pool.pool ? ` <span class="muted small">pool ${esc(pool.pool)}</span>` : ""}</h4>
+      ${[poolWhereLine(pool.machines, pool.stale), poolIslandsLine(pool)].filter(Boolean).map((line) => `<p class="small">${line}</p>`).join("")}
+      ${pool.error ? `<div class="notice">${esc(pool.error)}</div>` : ""}${partial}
+      <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>gyms</th><th>last seen</th></tr></thead>
+        <tbody>${machineRows || `<tr><td colspan="6" class="muted">No pool machine yet.</td></tr>`}</tbody></table>${reported}`
+    : "";
+  const steps = `<ol class="pool-steps">${step1}${step2}${step3}${step4}</ol>`;
+  const allDone = serverDone && bridgeStatus === "done" && machinesStatus === "done";
+  // Set up: the machines first, the steps folded (open to fix one). Not set up: the steps are the section.
+  const open = !allDone || opts.bridgeToken || opts.code;
+  host.innerHTML = `<section class="panel"><h3>Compute pool</h3>
+      <p class="muted small">A compute pool is for more than one machine, or for grading other people's code: a pool server, a bridge that connects
+        this board to it, and the machines that grade. Every part runs in Docker. You need it only to share compute; for your own runs a worker is enough.</p>
+      ${machines}
+      ${pool.configured || bridge
+        ? `<details class="fold pool-setup" ${open ? "open" : ""}><summary>Setup steps</summary>${steps}</details>`
+        : `<details class="fold pool-setup" ${opts.bridgeToken || opts.code ? "open" : ""}><summary>Set up a compute pool (4 steps)</summary>${steps}</details>`}
+    </section>`;
+  bindPoolSharing(host);
+  const bridgeForm = host.querySelector("#bridge-form");
+  if (bridgeForm)
+    bridgeForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const created = await api("/api/workers", { method: "POST", body: JSON.stringify({ name: new FormData(bridgeForm).get("name"), kind: "bridge" }) });
+        renderPool(pool, { bridgeToken: created });
+        if (state.me?.user.is_admin) renderWorkerTokens();
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+  const copyBridge = host.querySelector("#copy-bridge");
+  if (copyBridge)
+    copyBridge.addEventListener("click", async () => {
+      await navigator.clipboard?.writeText(host.querySelector("#bridge-command").textContent).catch(() => {});
+      copyBridge.textContent = "Copied";
+    });
+  const form = host.querySelector("#add-pool-machine");
+  if (form)
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        const reply = await api("/api/pool/machine-codes", { method: "POST", body: JSON.stringify({ name: new FormData(form).get("name") || "" }) });
+        renderPool(pool, { code: reply });
+      } catch (error) {
+        alert(error.message);
+      }
+    });
+  const copy = host.querySelector("#copy-pool-install");
+  if (copy) copy.addEventListener("click", async () => { await navigator.clipboard?.writeText(opts.code.install).catch(() => {}); copy.textContent = "Copied"; });
+}
+
+// Every token on the board (admins): workers and pool bridges, to revoke one. Creating them is in
+// Workers and in the pool's step 2.
+async function renderWorkerTokens() {
   const host = document.getElementById("worker-tokens");
   if (!host) return;
   const { workers } = await api("/api/workers");
-  const board = location.origin;
   const rows = workers
     .map(
-      (worker) => `<tr data-id="${esc(worker.id)}"><td>${esc(worker.name)}</td><td class="mono muted small">gw_${esc(worker.id)}_…</td>
+      (worker) => `<tr data-id="${esc(worker.id)}"><td>${esc(worker.name)}</td><td class="small">${worker.kind === "bridge" ? "pool bridge" : "worker"}</td>
+        <td class="mono muted small">gw_${esc(worker.id)}_…</td>
         <td class="muted small">${esc(worker.owner_email)}</td><td class="muted">${worker.last_seen ? ago(worker.last_seen) : "never"}</td>
         <td class="row-actions"><button class="small-button ghost" data-revoke>Revoke</button></td></tr>`
     )
     .join("");
-  const reveal = created
-    ? `<div class="token-reveal">
-        <p><b>Token for ${esc(created.name)}.</b> Copy it now: it is not shown again.</p>
-        <pre>${esc(created.token)}</pre>
-        <p class="muted small">On that machine, in the repo:</p>
-        <pre>mkdir -p ~/.config/gymhub && umask 077 && echo '${esc(created.token)}' > ~/.config/gymhub/worker-token
-.venv/bin/python -m gymhub.runner --api ${esc(board)}</pre>
-      </div>`
-    : "";
-  // Folded unless a token was just created: it is shown once and must not be hidden.
-  host.innerHTML = `<details class="panel fold" ${created ? "open" : ""}><summary><h3>Worker tokens</h3> <span class="muted small">${workers.length}</span></summary>
-      <p class="muted small">A token lets one machine run jobs through the board's API, with no cloud credentials on it.
+  host.innerHTML = `<details class="panel fold"><summary><h3>All tokens</h3> <span class="muted small">${workers.length}</span></summary>
+      <p class="muted small">Every worker and pool bridge on this board holds a token for the board's worker API, and no cloud credentials.
         Revoking a token stops that machine at its next request.</p>
-      ${reveal}
-      <form id="token-form" class="admin-form"><label>Machine name <input name="name" required maxlength="60" placeholder="e.g. spark-10dc"></label>
-        <button class="primary">Create token</button></form>
-      <table class="table"><thead><tr><th>name</th><th>token</th><th>owner</th><th>last seen</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="5" class="muted">No worker tokens yet.</td></tr>`}</tbody></table>
+      <table class="table"><thead><tr><th>name</th><th>for</th><th>token</th><th>owner</th><th>last seen</th><th></th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" class="muted">No tokens yet.</td></tr>`}</tbody></table>
     </details>`;
-  host.querySelector("#token-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const name = new FormData(event.target).get("name");
-    try {
-      renderWorkerTokens(await api("/api/workers", { method: "POST", body: JSON.stringify({ name }) }));
-    } catch (error) {
-      alert(error.message);
-    }
-  });
   host.querySelectorAll("[data-revoke]").forEach((button) =>
     button.addEventListener("click", async () => {
       if (!confirm("Revoke this token? The machine using it stops running jobs.")) return;
       await api(`/api/workers/${encodeURIComponent(button.closest("tr").dataset.id)}`, { method: "DELETE" });
-      renderWorkerTokens();
+      renderCompute();
     })
   );
 }
