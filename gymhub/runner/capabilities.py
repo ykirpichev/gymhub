@@ -72,4 +72,7 @@ def probe() -> dict:
         "driver": driver,
         "cuda": cuda,
         "tools": tools,
+        # The worker image this runner runs in (deploy/worker/Dockerfile), or None: the board marks a
+        # worker that runs from a checkout instead as an old install.
+        "image": os.environ.get("GYMHUB_WORKER_IMAGE") or None,
     }

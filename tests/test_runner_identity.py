@@ -89,6 +89,8 @@ def test_a_revoked_runner_exits_so_systemd_does_not_restart_it(monkeypatch):
     assert runner.revoked and runner.stop.is_set()
     assert agent.EXIT_REVOKED == 78
     unit = (agent.REPO / "deploy" / "gymhub-runner.service").read_text()
-    installer = (agent.REPO / "gymhub" / "board" / "install.sh").read_text()
-    assert "RestartPreventExitStatus=78" in unit and "RestartPreventExitStatus=78" in installer
+    assert "RestartPreventExitStatus=78" in unit
+    # The worker container (Docker restarts whatever the status) waits instead of a restart loop.
+    entrypoint = (agent.REPO / "deploy" / "worker" / "entrypoint.sh").read_text()
+    assert '"${status:-0}" = 78' in entrypoint and "exec sleep infinity" in entrypoint
     assert "GYMHUB_STORE" not in unit and "GOOGLE_CLOUD_PROJECT" not in unit  # no cloud identity in the default unit

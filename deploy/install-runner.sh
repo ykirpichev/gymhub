@@ -11,10 +11,9 @@
 set -euo pipefail
 cat >&2 << 'EOF'
 DEPRECATED: the gymhub runner that executes jobs on this machine is being replaced by the pool agent
-(docs/design/worker-v2.md). To add a GPU machine, use "Add a machine" under Pool machines on the
-board's Compute page: it gives a one-line installer (curl ... /install.sh | sudo sh -s -- --code ...)
-that needs no checkout of this repository. The runner itself becomes a dispatcher that executes
-nothing: python -m gymhub.runner --api <board> --dispatch-only (on any machine, e.g. the pool server).
+and by Docker containers (docs/self-hosting.md, "Adding a worker"). On the board's Compute page,
+"Add a worker" gives one docker run command for a single machine; "Compute pool" walks through a
+pool in Docker (server, bridge, machines). Neither needs a checkout of this repository.
 This script still installs the old runner for now.
 EOF
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +31,7 @@ else
     echo "Or set RUNNER_DIRECT=1 to keep direct Firestore mode with this machine's Google login." >&2
     exit 1
   fi
-  [[ -f "$HOME/.config/gymhub/worker-token" ]] || { echo "Put the worker token in ~/.config/gymhub/worker-token first (Compute page → Worker tokens)." >&2; exit 1; }
+  [[ -f "$HOME/.config/gymhub/worker-token" ]] || { echo "Put the worker token in ~/.config/gymhub/worker-token first (Compute page → Add a worker)." >&2; exit 1; }
   chmod 600 "$HOME/.config/gymhub/worker-token"
   RUNNER_ARGS="--api $RUNNER_API"
   # Variables a user manager may have imported (systemctl --user import-environment) never reach the runner.

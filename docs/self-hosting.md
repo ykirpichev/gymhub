@@ -110,25 +110,54 @@ for everyone, and disconnects their machines (`gymhub/accounts.py` lists what ha
 collection). Accounts on `GYMHUB_ADMIN_EMAILS` cannot delete themselves there, since they would be
 recreated as admins at their next sign-in. Cloud Logging keeps request logs for its own retention period.
 
-## Adding your own machine
+## Adding a worker
 
-On the board's **Compute** page, *Add a machine* gives a one-time code (valid for 10 minutes) and a command to run on that computer:
+The **Compute** page has two ways to add compute, side by side:
+
+- **Workers**: one computer that grades its owner's runs. Add it and run one command. This is all most people need.
+- **Compute pool**: several machines that grade runs for everyone the owner shares them with, in sandboxed containers with no network. It is set up once, in four steps shown on the page (see [Grading on the compute pool](#grading-on-the-compute-pool)).
+
+Both run in Docker. Nothing runs from a checkout or a Python environment on the machine.
+
+To add a worker, give it a name under **Workers** and click *Add a worker*. The board shows a one-time code, valid for 10 minutes, inside a `docker run` command. Pick the kind of machine (NVIDIA GPU, Jetson or no GPU), then run the command on that computer:
 
 ```bash
-curl -fsSL https://<board>/install.sh | sh -s -- --code ABCD-1234
+docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 \
+  -e GYMHUB_API=https://<board> -e GYMHUB_CODE=ABCD-1234 \
+  -v gymhub-worker:/state ghcr.io/ykirpichev/gymhub/worker:cuda
 ```
 
-The installer, which needs no root:
-1. downloads the worker bundle (gym code and exercise definitions, never anyone's solutions or progress) into `~/gymhub-worker`;
-2. creates a Python environment, with CUDA PyTorch when an NVIDIA GPU is present;
-3. registers the machine and stores its token in `~/.config/gymhub/worker-token`;
-4. starts the `gymhub-worker` systemd user service.
+| Machine | Image | Docker flag | Needs |
+|---|---|---|---|
+| NVIDIA GPU (x86, DGX Spark) | `worker:cuda` | `--gpus all` | Docker and the NVIDIA Container Toolkit (driver 580 or newer, CUDA 13) |
+| Jetson (JetPack 6) | `worker:l4t-r36` | `--runtime nvidia` | Docker with the NVIDIA runtime (JetPack ships it) |
+| No GPU | `worker:cpu` | none | Docker |
 
-Every machine is private by default: it runs only its owner's jobs, a machine or pool bridge added by an **admin** too. To let others use it, click **Share…** next to it (or **Share the pool…** in *Machines that grade* for the runner that connects the board to the pool) and pick people by email or *Everyone on this board*. Your own jobs run directly; other people's run only on the compute pool, in its containers with no network. Until a machine is shared with them, other people's jobs wait in the queue and the board tells them why. That includes validating a gym version someone else uploaded. Remove a machine from the same page. Behind IAP the command points at the worker service (`<service>-workers`, see *Runner modes*), so the computer needs no Google login.
+The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. CI builds every flavor for the arches it runs on, each on a native runner: `worker:cpu` for x86 and ARM, `worker:cuda` for x86 cards and the DGX Spark (`grader:cuda` is now built for both too), `worker:l4t-r36` for Jetson. Docker pulls the right arch by itself, so a Spark needs no build of its own.
+
+At its first start the container trades the code for a worker token (`gymhub/runner/register.py`) and keeps it in the `gymhub-worker` volume, so a restart or an update needs no new code. Then it runs `python -m gymhub.runner --api <board>` inside the container, as an unprivileged user with every capability dropped. The runs it grades stay inside the container, never on the host. A worker grades only its owner's runs: other people's code runs only on a compute pool.
+
+- Its log: `docker logs -f gymhub-worker`. Pause it with `docker stop gymhub-worker`, and resume it with `docker start gymhub-worker`.
+- To update it, run `docker pull ghcr.io/ykirpichev/gymhub/worker:<flavor>`, then `docker rm -f gymhub-worker` and the same `docker run` again. The volume keeps its registration, and the used code is ignored.
+- **Remove** on the Compute page ends its token at once. The container then waits and says so, instead of restarting. Delete it with `docker rm -f gymhub-worker && docker volume rm gymhub-worker`.
+
+**Private by default, and where code runs.** A worker or pool is visible and usable only by whoever registered it, an admin's too: other members don't see it on the Compute page or in the runner status, and their runs never go to it. To change that, the owner shares the pool (step 4 of its setup). Admins see every machine so that they can revoke one. Where each kind of code runs:
+
+| Whose code | Where it runs | Isolation |
+|---|---|---|
+| Your own, on your worker | inside the `gymhub-worker` container | non-root (uid 10001), every capability dropped, `no-new-privileges`, a PID limit, no host folders, no Docker socket. It has network, because it talks to the board |
+| Anyone else's (and every uploaded gym's graders) | only on the compute pool, never on a worker | a throwaway container per job: `--network none`, read-only root, every capability dropped, `no-new-privileges`, a non-root uid, memory, PID, `/tmp` and `/dev/shm` limits, only its GPUs, and only the job's own folder (read-only) and an output folder mounted. No tokens or credentials |
+
+The board enforces the second row: it gives a worker another person's run only when the worker grades it on the pool (`gymhub/board/workers.py` `isolates`). A runner that claims a sandbox of its own (runners from before the pool) is not believed, unless the board sets `GYMHUB_TRUST_RUNNER_SANDBOX=1`.
+
+Behind IAP the command points at the worker service (`<service>-workers`, see *Runner modes*), so the computer needs no Google login. The older `curl -fsSL https://<board>/install.sh | sh -s -- --code ...` command still works: it now starts the same container, with the image picked for the machine's GPU.
+
+Every machine is private by default: it runs only its owner's jobs, a machine or pool bridge added by an **admin** too. To let others use the pool, its bridge's owner clicks **Share the pool…** (step 4 of the pool's setup on the Compute page) and picks people by email or *Everyone on this board*. Your own jobs run directly; other people's run only on the compute pool, in its containers with no network. Until a machine is shared with them, other people's jobs wait in the queue and the board tells them why. That includes validating a gym version someone else uploaded. Remove a machine from the same page. Behind IAP the command points at the worker service (`<service>-workers`, see *Runner modes*), so the computer needs no Google login.
 
 ## Runner modes
 
-- **Worker token** (default, what `deploy/install-runner.sh` installs): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page. The machine holds no cloud credentials. The runner polls about every second while someone has used the board in the last 15 minutes, and every 10 s otherwise.
+- **Worker token** (default; the worker container and the pool bridge's container both use it): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page (*Add a worker*, or *Create bridge token* in the pool's step 2). `deploy/install-runner.sh`, which installs the runner from a checkout as a systemd unit, is deprecated: the board marks such a worker "old install". The machine holds no cloud credentials. The runner polls about every second while someone has used the board in the last 15 minutes, and every 10 s otherwise.
   ```bash
   install -D -m 600 /dev/stdin ~/.config/gymhub/worker-token   # paste the token, then Ctrl+D
   echo 'RUNNER_API=https://<worker-url>' >> deploy/gcp.env && deploy/install-runner.sh
@@ -171,15 +200,17 @@ The job runs in a self-contained grader image (`deploy/grader/`, built and pushe
 
 **Dispatcher (worker v2).** `python -m gymhub.runner --api <board> --dispatch-only` (or `GYMHUB_EXECUTOR=pool` with `GYMHUB_DISPATCH_ONLY=1`) sends every job to the pool: the owner's own jobs too, every action including bench, and the validation of uploaded gym versions. It executes nothing on its own machine, reports no GPU, tools or sandbox of its own, and the board leases it only jobs it can send to the pool, so it can run next to the board or the pool server. Saving, resetting and hints of the owner's jobs stay file edits on its machine. It has a container image of its own, and `deploy/pool/compose.controller.yml` runs it next to the pool server: see [the pool's Docker section](pool.md#docker-the-default).
 
-**Pool machines on the board.** With `GYMHUB_POOL_SERVER` (the pool server's URL) and `GYMHUB_POOL_TOKEN` (a pool member token; `GYMHUB_POOL` picks the pool) set for the board, the Compute page lists the pool's machines (GPUs, labels, state, owner, last seen), and admins get **Add a machine**, which asks the pool server for a machine code and shows its install command. Machines added this way belong to the board's pool member; give the dispatcher the same member, so that gyms that are not public may run on them. Board runners (`gymhub-runner`) that still execute jobs themselves are marked "old runner"; `deploy/install-runner.sh` prints a deprecation notice.
+**Pool machines on the board.** With `GYMHUB_POOL_SERVER` (the pool server's URL) and `GYMHUB_POOL_TOKEN` (a pool member token; `GYMHUB_POOL` picks the pool) set for the board, the Compute page lists the pool's machines (GPUs, labels, state, owner, last seen), and admins get **Add a pool machine** (step 3 of the pool's setup), which asks the pool server for a machine code and shows its install command. Without these settings, step 3 shows the `pool machine add` command instead. Machines added this way belong to the board's pool member; give the dispatcher the same member, so that gyms that are not public may run on them. A worker whose runner runs from a checkout instead of the worker image is marked "old install"; `deploy/install-runner.sh` prints a deprecation notice.
 
 ## CI and operations
 
 - **Tests:** `.github/workflows/tests.yml` runs the package validator and the full test suite on every push and pull request. It uses CPU-only PyTorch and SQLite instead of Firestore.
 - **Job logs:** every finished job logs one JSON line (`event: job_finished`, with queue wait, run time, status and machine). In Cloud Logging, filter on `jsonPayload.event="job_finished"`.
 - **Health panel:** the Admin page's **Health** panel summarises the last 24 hours: queue wait and run time (median and p90), error rate, and each machine's jobs and busy time.
-- **Staging:** `deploy/gcp.sh deploy staging` deploys `gymhub-board-staging`. It uses the same project and Firestore database (the free tier covers only the default database), but every collection is prefixed `staging-` and bundles live under `staging/` in the bundle bucket, so it never sees production data. IAP lets in only your account. After the first staging deploy, run `deploy/gcp.sh iap-client <client.json>` once more so staging gets the sign-in client. Staging jobs need a runner with the same prefix:
+- **Staging:** `deploy/gcp.sh deploy staging` deploys `gymhub-board-staging`. It uses the same project and Firestore database (the free tier covers only the default database), but every collection is prefixed `staging-` and bundles live under `staging/` in the bundle bucket, so it never sees production data. IAP lets in only your account. After the first staging deploy, run `deploy/gcp.sh iap-client <client.json>` once more so staging gets the sign-in client. Staging jobs need a pool bridge of their own, with a worker token from staging's Compute page (the page shows this command):
   ```
-  GYMHUB_WORKER_TOKEN=<staging token> .venv/bin/python -m gymhub.runner --api https://<gymhub-board-staging-workers URL>
+  docker run -d --name gymhub-dispatcher-staging --restart unless-stopped --network host \
+    -e GYMHUB_API=https://<gymhub-board-staging-workers URL> -e GYMHUB_WORKER_TOKEN=<staging token> \
+    -v gymhub-dispatcher-staging:/state ghcr.io/ykirpichev/gymhub/dispatcher:latest
   ```
 - **Auto-deploy:** `deploy/gcp.sh github-ci` (once) lets `.github/workflows/deploy.yml` deploy through Workload Identity Federation, with no key stored anywhere. Only workflows on this repository's `main` or on a tag `v*` may use it, and the deployer may only build and deploy the board: it cannot change buckets, secrets or who may sign in. Every push to main whose tests pass deploys staging; production is deployed when you push a tag `v*` whose commit passed the tests on main (`git tag v1.2.3 && git push origin v1.2.3`), from the Actions tab (**deploy**, then **Run workflow** with target `production`), or with `deploy/gcp.sh deploy` as before. If you ran `github-ci` before tag deploys existed, run it again so the deployer accepts tags. Until `github-ci` has run, the deploy workflow is skipped.

@@ -77,7 +77,7 @@ jobs:
   build:
     if: github.event_name != 'pull_request'
     needs: smoke
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     permissions:
       contents: read
@@ -87,19 +87,31 @@ jobs:
       matrix:
         include:
           - flavor: cpu
+            tag: cpu
             file: deploy/grader/Dockerfile.cpu
             platforms: linux/amd64,linux/arm64
+            runner: ubuntu-latest
             cache: true
+          # cuda: each arch on a native runner (arm64 under QEMU timed out: torch + CUDA devel), as
+          # cuda-amd64 and cuda-arm64; the `cuda-manifest` job joins them into the multi-arch `cuda`
+          # tag (x86 cards and DGX Spark / GB10). The repo is public, so arm64 runners are free.
           - flavor: cuda
+            tag: cuda-amd64
             file: deploy/grader/Dockerfile.cuda
-            # amd64 only: arm64 under QEMU timed out (torch + CUDA devel). The repo is private, so
-            # there are no free native arm64 runners; a Spark builds its own arm64 image
-            # (deploy/grader/build-local.sh) under the same tag, and the agent uses it without pulling.
             platforms: linux/amd64
+            runner: ubuntu-latest
             cache: false # several GB per arch: more than the Actions cache holds
+          - flavor: cuda
+            tag: cuda-arm64
+            file: deploy/grader/Dockerfile.cuda
+            platforms: linux/arm64
+            runner: ubuntu-24.04-arm
+            cache: false
           - flavor: l4t-r36
+            tag: l4t-r36
             file: deploy/grader/Dockerfile.l4t
             platforms: linux/arm64
+            runner: ubuntu-24.04-arm
             cache: false
     steps:
       - uses: actions/checkout@v4
@@ -110,6 +122,7 @@ jobs:
           docker system prune -af
           df -h /
       - uses: docker/setup-qemu-action@v3
+        if: matrix.platforms == 'linux/amd64,linux/arm64'
         with:
           platforms: arm64
       - uses: docker/setup-buildx-action@v3
@@ -129,7 +142,27 @@ jobs:
           push: true
           provenance: false
           tags: |
-            ${{ env.IMAGE }}:${{ matrix.flavor }}
-            ${{ env.IMAGE }}:${{ matrix.flavor }}-${{ steps.tags.outputs.short }}
+            ${{ env.IMAGE }}:${{ matrix.tag }}
+            ${{ env.IMAGE }}:${{ matrix.tag }}-${{ steps.tags.outputs.short }}
           cache-from: ${{ matrix.cache && format('type=gha,scope=grader-{0}', matrix.flavor) || '' }}
           cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope=grader-{0}', matrix.flavor) || '' }}
+
+  cuda-manifest:
+    # One `cuda` tag for both arches: Docker on an x86 card or a DGX Spark pulls its own.
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Join cuda-amd64 and cuda-arm64
+        run: |
+          short=${GITHUB_SHA::7}
+          docker buildx imagetools create -t "$IMAGE:cuda" -t "$IMAGE:cuda-$short" \
+            "$IMAGE:cuda-amd64-$short" "$IMAGE:cuda-arm64-$short"

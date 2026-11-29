@@ -1,5 +1,7 @@
 """Sharing a machine: with chosen people or everyone; someone else's code only where the sandbox works."""
 
+import pytest
+
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 
 JOB = {"gym": "algo", "slug": "p", "lang": "python", "action": "run", "code": "x"}
@@ -86,3 +88,28 @@ def test_a_non_public_gym_reaches_only_machines_whose_owner_may_see_it(board):
     board.store.set("gyms", "bobs", {"visibility": "public", "learners": []}, merge=True)
     again = bob.post("/api/jobs", json={**JOB, "gym": "bobs"}, headers=H).json()["id"]
     assert _lease(machine)["id"] == again  # public gyms go anywhere
+
+
+@pytest.mark.untrusted_sandbox
+def test_a_runners_own_sandbox_claim_is_not_trusted_by_default(board):
+    """Only the compute pool isolates someone else's code: a worker that says it has a sandbox (as runners
+    from before #132 did) still gets only its owner's code, shared or not."""
+    _owner, ann, bob, machine, worker_id = _setup(board, sandbox=True)
+    ann.post(f"/api/my/workers/{worker_id}/sharing", json={"everyone": True}, headers=H)
+    bob.post("/api/jobs", json=JOB, headers=H)
+    assert _lease(machine) is None
+    own = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    assert _lease(machine)["id"] == own
+
+
+def test_an_admins_machine_is_private_too(board):
+    """A machine is visible only to whoever registered it, an admin's too, until they share it."""
+    owner, ann, _bob, _machine, _id = _setup(board)
+    token = owner.post("/api/workers", json={"name": "admins-box"}, headers=H).json()["token"]
+    box = client(board)
+    box.headers.update({"Authorization": f"Bearer {token}"})
+    box.post("/v1/worker/heartbeat", json={"gyms": ["algo"], "capabilities": {"gpus": [], "tools": []}})
+    names = lambda client_: [r["name"] for r in client_.get("/api/overview").json()["runners"]]  # noqa: E731
+    assert "admins-box" in names(owner) and "admins-box" not in names(ann)
+    owner.post(f"/api/my/workers/{token.split('_')[1]}/sharing", json={"everyone": True}, headers=H)
+    assert "admins-box" in names(ann)

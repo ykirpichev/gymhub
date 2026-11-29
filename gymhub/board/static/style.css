@@ -747,3 +747,25 @@ figure.diagram { margin-inline: 0; }
 .widget .w-t-now { fill: var(--accent); stroke: var(--accent); }
 .widget .w-t-out { fill: var(--d-c); stroke: var(--d-c-ink); stroke-width: 2; }
 .widget .w-task { fill: var(--w-c); stroke: var(--w-ink); }
+
+/* Compute: workers and the compute pool, side by side, then each section; the pool in numbered steps. */
+.compute-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.compute-choice { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.compute-choice h3 { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.compute-choice p { margin: 0; flex: 1; }
+@media (max-width: 700px) { .compute-choices { grid-template-columns: 1fr; } }
+.kind-choice { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 8px; }
+.kind-choice label.check { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.pool-steps { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-direction: column; gap: 0; }
+.pool-step { position: relative; padding: 0 0 14px 38px; }
+.pool-step:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 28px; bottom: 0; border-left: 2px solid var(--line); }
+.pool-step-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 28px; }
+.step-number { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 13px; font-weight: 700; border: 2px solid var(--line); background: var(--panel); color: var(--muted); }
+.step-number.done { border-color: var(--good); color: var(--good); }
+.step-number.down { border-color: var(--bad); color: var(--bad); }
+.step-number.todo { border-color: var(--accent); color: var(--text); }
+.pool-step-body p { margin: 6px 0; }
+.pool-step-body pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+/* Long commands in running text (image names) wrap on a phone instead of widening the page. */
+#workers p code, #pool p code, #pool .notice code { overflow-wrap: anywhere; }
