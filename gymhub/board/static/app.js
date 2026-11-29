@@ -332,6 +332,7 @@ function readGymFilters(gymId) {
 async function renderGym(gymId) {
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
   const gym = data.gym;
+  rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
   setCrumbs([["Gyms", "#/gyms"], [gym.title, null]]);
   const problems = data.problems.map((problem) => ({ ...problem, status: exerciseState(data.progress, data.tests_changed, problem) }));
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
@@ -1494,6 +1495,7 @@ async function route() {
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
+      await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
   } catch (error) {
