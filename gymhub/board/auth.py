@@ -89,6 +89,7 @@ def auth_settings() -> dict:
     settings = _store().get("settings", "auth") or {}
     settings.setdefault("allowed_domains", [])
     settings.setdefault("members_can_run", False)
+    settings.setdefault("open_signup", False)  # anyone with a verified Google account may join (a public board)
     settings.setdefault("public_gyms_need_review", True)  # #121: an admin approves gyms before they go public (on unless turned off)
     return settings
 
@@ -223,8 +224,11 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
         role, joined_by = invite.get("role", "member"), f"invite {invite_code[:6]}…"
     else:
         domain = email.rsplit("@", 1)[-1]
-        if domain in {d.lower() for d in auth_settings()["allowed_domains"]}:
+        settings = auth_settings()
+        if domain in {d.lower() for d in settings["allowed_domains"]}:
             role, joined_by = "member", f"domain {domain}"
+        elif settings["open_signup"]:
+            role, joined_by = "member", "open sign-up"
     if role is None:
         raise HTTPException(403, "This board is invite-only. Ask its admin for an invite link.")
     doc = {**profile, "role": role, "status": "active", "created_at": now, "joined_by": joined_by}

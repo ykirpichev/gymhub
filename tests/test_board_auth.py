@@ -166,3 +166,28 @@ def test_tampered_cookie_and_missing_csrf_header(board):
     assert c2.post("/api/auth/logout").status_code == 403  # no X-Gymhub header
     assert c2.post("/api/auth/logout", headers=H).status_code == 200
     assert c2.get("/api/me").status_code == 401
+
+
+def test_open_signup_admits_any_verified_google_account(board):
+    c = client(board)
+    assert c.get("/api/auth/config").json()["open_signup"] is False
+    assert sign_in(client(board), "ann").status_code == 403
+    owner = client(board)
+    sign_in(owner, "owner")
+    assert owner.put("/api/admin/settings", json={"open_signup": True}, headers=H).status_code == 200
+    assert owner.get("/api/admin/users").json()["settings"]["open_signup"] is True
+    assert c.get("/api/auth/config").json()["open_signup"] is True
+    ann = client(board)
+    assert sign_in(ann, "ann").status_code == 200
+    me = ann.get("/api/me").json()
+    assert me["user"]["role"] == "member" and not me["can_run"]  # running code is still the admin's separate choice
+    assert sign_in(client(board), "unverified").status_code == 403
+
+
+def test_legal_draft_note_hidden_once_reviewed(board, monkeypatch):
+    c = client(board)
+    assert 'class="draft-note"' in c.get("/privacy").text
+    monkeypatch.setenv("GYMHUB_LEGAL_REVIEWED", "1")
+    for page in ("/privacy", "/terms"):
+        text = c.get(page).text
+        assert 'class="draft-note"' not in text and "<h1>" in text

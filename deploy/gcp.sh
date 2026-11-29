@@ -48,6 +48,29 @@ IAP_ACCESS=${IAP_ACCESS:-owner}
 BUDGET_USD=${BUDGET_USD:-}
 BUDGET_ALERT_CHANNEL=${BUDGET_ALERT_CHANNEL:-}
 EOF
+  # The board's own settings, kept when they are set (see board_settings).
+  local name
+  for name in $BOARD_SETTINGS; do
+    [[ -z "${!name:-}" ]] || printf '%s=%q\n' "$name" "${!name}" >> "$ENV_FILE"
+  done
+}
+
+# Optional board settings: a line NAME=value in deploy/gcp.env reaches the board's environment on every
+# deploy (gcloud run deploy --set-env-vars replaces the service's variables, so one set by hand in the
+# console is lost at the next deploy). GYMHUB_OPERATOR, GYMHUB_CONTACT_EMAIL, GYMHUB_LEGAL_UPDATED and
+# GYMHUB_LEGAL_REVIEWED fill in the privacy policy and terms (gymhub/board/legal.py).
+BOARD_SETTINGS="GYMHUB_OPERATOR GYMHUB_CONTACT_EMAIL GYMHUB_LEGAL_UPDATED GYMHUB_LEGAL_REVIEWED GYMHUB_PUBLIC_URL GYMHUB_SOURCE_URL GYMHUB_AI_MONTHLY_USD GYMHUB_TUTOR_MODEL GYMHUB_ESSAY_MODEL"
+
+board_settings() {
+  local name
+  for name in $BOARD_SETTINGS; do
+    [[ -n "${!name:-}" ]] || continue
+    if [[ "${!name}" == *"|"* ]]; then
+      echo "$name in deploy/gcp.env must not contain '|'." >&2
+      return 1
+    fi
+    printf '|%s=%s' "$name" "${!name}"
+  done
 }
 
 need_project() {
@@ -157,6 +180,9 @@ cmd_deploy() {
   fi
   local env="GYMHUB_STORE=firestore:$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GYMHUB_BLOBS=gs://$PROJECT_ID-gym-bundles${prefix:+/staging}"
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
+  local settings
+  settings="$(board_settings)"
+  env="$env$settings"
   if [[ "${AUTH_MODE:-app}" == "app" ]]; then
     if [[ -z "${GOOGLE_CLIENT_ID:-}" ]]; then
       echo "Set GOOGLE_CLIENT_ID in deploy/gcp.env (the OAuth client's ID; see docs/self-hosting.md 'Sign-in')." >&2

@@ -85,7 +85,7 @@ deploy/install-runner.sh                    # runner as a systemd user service, 
 `AUTH_MODE` in `deploy/gcp.env` picks how the board checks who you are (a board on your own machine can instead use name-and-password sign-in, `local`: see [Host it for a group](#host-it-for-a-group-without-google)):
 
 - `iap`: Identity-Aware Proxy signs people in with Google, and the board applies the same user model as `app`: `OWNER_EMAIL` is the admin, everyone else needs an invite link or an allowed domain. With `IAP_ACCESS=owner` (the default) IAP admits only your account. With `IAP_ACCESS=everyone` IAP admits any Google account and the board enforces the invites. This mode needs no console setup.
-- `app`: in-app *Sign in with Google*. `OWNER_EMAIL` is the first admin. Everyone else needs an invite link, or an email at a domain you allow; both are managed on the **Admin** page. Members can browse, edit and save; they can run code once an admin turns on *Members can run code*. Their jobs then run on the compute pool, in its containers (see *Other users' code* below).
+- `app`: in-app *Sign in with Google*. `OWNER_EMAIL` is the first admin. Everyone else needs an invite link, or an email at a domain you allow; both are managed on the **Admin** page. To open the board to the public, tick *Open sign-up* in the Admin page's **Access settings**: then any verified Google account can join as a member, and the sign-in page says so. Members can browse, edit and save; they can run code once an admin turns on *Members can run code*. Their jobs then run on the compute pool, in its containers (see *Other users' code* below).
 
 One-time console steps before switching to `app`. Both are under **Google Auth Platform** for the project:
 
@@ -100,9 +100,17 @@ Then set `AUTH_MODE=app` and run `deploy/gcp.sh deploy`. The session-signing key
 
 The board serves a privacy policy at `/privacy` and terms of use at `/terms`, linked from the sign-in
 page and the footer. The text is a **draft** (`gymhub/board/legal/*.html`, marked as such on the page):
-it is not legal advice, so have it checked against how you run your board, then delete its draft note.
-Name yourself with `GYMHUB_OPERATOR` (who runs the board) and `GYMHUB_CONTACT_EMAIL` (where privacy
-questions go); `GYMHUB_LEGAL_UPDATED` sets the "Last updated" date.
+it is not legal advice, so have it checked against how you run your board, then hide its draft note
+with `GYMHUB_LEGAL_REVIEWED=1`. Name yourself with `GYMHUB_OPERATOR` (who runs the board) and
+`GYMHUB_CONTACT_EMAIL` (where privacy questions go); `GYMHUB_LEGAL_UPDATED` sets the "Last updated" date.
+
+On Cloud Run, put these in `deploy/gcp.env` (for example `GYMHUB_OPERATOR="Ann Smith"`), not in the
+console: every deploy replaces the service's variables with the ones `deploy/gcp.sh` sets. It passes
+`GYMHUB_OPERATOR`, `GYMHUB_CONTACT_EMAIL`, `GYMHUB_LEGAL_UPDATED`, `GYMHUB_LEGAL_REVIEWED`,
+`GYMHUB_PUBLIC_URL`, `GYMHUB_SOURCE_URL`, `GYMHUB_AI_MONTHLY_USD`, `GYMHUB_TUTOR_MODEL` and
+`GYMHUB_ESSAY_MODEL` when they are set. GitHub Actions deploys read `deploy/gcp.env` from the `GCP_ENV`
+secret, so after changing the file run `gh secret set GCP_ENV < deploy/gcp.env` (or
+`deploy/gcp.sh github-ci` again).
 
 Members manage their own data on **Your data** (user menu): they can download everything the board holds
 about them as JSON, and delete their account. Deletion is immediate and also deletes the gyms they own,
