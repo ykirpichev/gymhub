@@ -123,7 +123,7 @@ To add a worker, give it a name under **Workers** and click *Add a worker*. The 
 
 ```bash
 docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
-  --cap-drop ALL --security-opt no-new-privileges \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 \
   -e GYMHUB_API=https://<board> -e GYMHUB_CODE=ABCD-1234 \
   -v gymhub-worker:/state ghcr.io/ykirpichev/gymhub/worker:cuda
 ```
@@ -141,6 +141,15 @@ At its first start the container trades the code for a worker token (`gymhub/run
 - Its log: `docker logs -f gymhub-worker`. Pause it with `docker stop gymhub-worker`, and resume it with `docker start gymhub-worker`.
 - To update it, run `docker pull ghcr.io/ykirpichev/gymhub/worker:<flavor>`, then `docker rm -f gymhub-worker` and the same `docker run` again. The volume keeps its registration, and the used code is ignored.
 - **Remove** on the Compute page ends its token at once. The container then waits and says so, instead of restarting. Delete it with `docker rm -f gymhub-worker && docker volume rm gymhub-worker`.
+
+**Private by default, and where code runs.** A worker or pool is visible and usable only by whoever registered it, an admin's too: other members don't see it on the Compute page or in the runner status, and their runs never go to it. To change that, the owner shares the pool (step 4 of its setup). Admins see every machine so that they can revoke one. Where each kind of code runs:
+
+| Whose code | Where it runs | Isolation |
+|---|---|---|
+| Your own, on your worker | inside the `gymhub-worker` container | non-root (uid 10001), every capability dropped, `no-new-privileges`, a PID limit, no host folders, no Docker socket. It has network, because it talks to the board |
+| Anyone else's (and every uploaded gym's graders) | only on the compute pool, never on a worker | a throwaway container per job: `--network none`, read-only root, every capability dropped, `no-new-privileges`, a non-root uid, memory, PID, `/tmp` and `/dev/shm` limits, only its GPUs, and only the job's own folder (read-only) and an output folder mounted. No tokens or credentials |
+
+The board enforces the second row: it gives a worker another person's run only when the worker grades it on the pool (`gymhub/board/workers.py` `isolates`). A runner that claims a sandbox of its own (runners from before the pool) is not believed, unless the board sets `GYMHUB_TRUST_RUNNER_SANDBOX=1`.
 
 Behind IAP the command points at the worker service (`<service>-workers`, see *Runner modes*), so the computer needs no Google login. The older `curl -fsSL https://<board>/install.sh | sh -s -- --code ...` command still works: it now starts the same container, with the image picked for the machine's GPU.
 

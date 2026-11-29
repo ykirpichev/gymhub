@@ -121,6 +121,7 @@ The board and learners receive only the public parts. Machines that grade receiv
 | `GYMHUB_STORE` | `sqlite:<path>` or `firestore:<project>` |
 | `GYMHUB_AUTH` | `iap`, `app`, or `dev` |
 | `GYMHUB_EXECUTOR` | `pool` (default): other users' code is graded on the compute pool; `local`: never use the pool |
+| `GYMHUB_TRUST_RUNNER_SANDBOX` | `1`: the board believes a runner's own `sandbox` claim and gives it other users' isolated jobs (default: only the pool isolates; tests turn it on in `tests/conftest.py`) |
 | `GYMHUB_TRUST_JOBS` | `1`: a direct-mode runner runs isolated jobs itself, unisolated (local dev and tests only) |
 | `GYMHUB_LOG_FORMAT` | `json` (Cloud Logging lines; the default when `K_SERVICE` is set on Cloud Run) or `plain` |
 | `GYMHUB_UI_CHECKS` | `required`: fail (not skip) the headless-browser page checks when Playwright is missing (CI) |

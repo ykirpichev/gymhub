@@ -55,7 +55,7 @@ if docker container inspect "$NAME" > /dev/null 2>&1; then
 fi
 say "Starting the worker ($KIND: $IMAGES/worker:$TAG)"
 docker run -d --name "$NAME" --restart unless-stopped "$@" \
-  --cap-drop ALL --security-opt no-new-privileges \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 \
   -e GYMHUB_API="$BOARD" -e GYMHUB_CODE="$CODE" \
   -v "$NAME:/state" "$IMAGES/worker:$TAG" > /dev/null
 say "Done. It appears on the board's Compute page within a minute."

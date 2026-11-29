@@ -301,6 +301,17 @@ def may_run_for(worker: Worker, uid: str | None) -> bool:
     return uid == worker.owner_uid or worker.shared_everyone or uid in worker.shared_uids
 
 
+def isolates(capabilities: dict | None, job: dict) -> bool:
+    """Does this machine grade the job somewhere that isolates it from the machine and its owner? Only
+    the compute pool does. A runner's own claim of a sandbox (`sandbox` in its capabilities, sent by
+    runners from before the host-mount sandbox was removed, #132) is trusted only when the board says
+    so (GYMHUB_TRUST_RUNNER_SANDBOX=1): the board cannot check it, and a runner can say anything."""
+    if routing.on_pool(capabilities, job):
+        return True
+    trust = os.environ.get("GYMHUB_TRUST_RUNNER_SANDBOX", "").strip().lower() in ("1", "true", "yes")
+    return trust and bool((routing.for_job(capabilities, job) or {}).get("sandbox"))
+
+
 def is_shared(worker: Worker) -> bool:
     return worker.shared_everyone or bool(worker.shared_uids)
 
@@ -338,10 +349,11 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
             return True
         if not may_hold_gym(job):
             return True
-        # Someone else's code runs only where it is isolated: a pool bridge (gymhub/routing.py) sends
-        # it to the pool, whose containers isolate it. (Runners from before #132 report a sandbox.)
-        sandboxed = bool((routing.for_job(capabilities, job) or {}).get("sandbox"))
-        if job.get("isolated") and uid != worker.owner_uid and not sandboxed:
+        # Someone else's code runs only where it is isolated: on the compute pool, whose containers have
+        # no network, a read-only root and no capabilities (pool/agent.py). A worker runs only its owner's
+        # code, whatever it reports: a "sandbox" a runner claims for itself (runners from before #132)
+        # counts only with GYMHUB_TRUST_RUNNER_SANDBOX=1.
+        if job.get("isolated") and uid != worker.owner_uid and not isolates(capabilities, job):
             return True
         return bool(prefer_own and prefer_own(job))
 

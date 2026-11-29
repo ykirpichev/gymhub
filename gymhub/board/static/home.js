@@ -351,7 +351,9 @@ function computeSummary(runners, pool, myWorkers) {
     : `<span class="badge good">${graders.length} online</span>${gpus.length ? "" : ` <span class="badge wait" title="Exercises that need a GPU wait until a worker with one is online">no GPU</span>`}`;
   const up = (pool.machines || []).filter((machine) => machine.online && !pool.stale);
   const bridgeUp = pool.bridge?.online && pool.bridge?.reaches_pool;
-  const poolState = !pool.configured && !pool.bridge
+  const poolState = pool.hidden
+    ? `<span class="badge" title="The pool grades only its owner's runs until they share it with you">${pool.configured ? "private" : "not set up"}</span>`
+    : !pool.configured && !pool.bridge
     ? `<span class="badge">not set up</span>`
     : !pool.configured || (pool.source !== "board" && !bridgeUp)
     ? `<span class="badge bad">not connected</span>`
@@ -470,7 +472,7 @@ const WORKER_KINDS = {
 function workerCommand(api, code, kind) {
   const spec = WORKER_KINDS[kind] || WORKER_KINDS.gpu;
   return `docker run -d --name gymhub-worker --restart unless-stopped ${spec.flags}\\
-  --cap-drop ALL --security-opt no-new-privileges \\
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 \\
   -e GYMHUB_API=${api} -e GYMHUB_CODE=${code} \\
   -v gymhub-worker:/state ${IMAGES}/worker:${spec.tag}`;
 }
@@ -617,6 +619,14 @@ function poolStep(number, title, status, body) {
 function renderPool(pool, opts = {}) {
   const host = document.getElementById("pool");
   if (!host) return;
+  // Private by default (gymhub/board/poolmachines.py): someone the pool does not grade for sees only that.
+  if (pool.hidden) {
+    host.innerHTML = `<section class="panel"><h3>Compute pool</h3>
+        <p class="muted small">${pool.configured
+          ? "This board has a compute pool, but it is private: it grades only its owner's runs. Ask its owner to share it with you (they pick who on this page)."
+          : "This board has no compute pool. An admin of the board can set one up. For your own runs, add a worker above."}</p></section>`;
+    return;
+  }
   const admin = state.me?.user.is_admin;
   const bridge = pool.bridge;
   const up = pool.configured && !pool.stale ? pool.machines.filter((machine) => machine.online) : [];

@@ -607,14 +607,16 @@ def _solved_count(progress: dict) -> int:
 
 
 def _usable_runners(user: User) -> list[dict]:
-    """Admins see every machine; members see the machines that can run their jobs."""
+    """Admins see every machine; members see only their own and those shared with them. A machine is
+    private to whoever registered it, an admin's too, until its owner shares it. A runner with no owner
+    (direct mode: the board's own, with its store's credentials) grades for the board, so all see it."""
     runners = _runners()
     if user.is_admin:
         return runners
     visible = []
     for runner in runners:
         owner_email = runner.get("owner_email")
-        if not owner_email or owner_email in auth.admin_emails() or owner_email == user.email:
+        if not owner_email or owner_email == user.email:
             visible.append(runner)
             continue
         worker = store.get("workers", runner.get("worker_id", "")) or {}

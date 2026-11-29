@@ -326,6 +326,16 @@ def test_a_board_that_cannot_reach_the_pool_shows_what_the_dispatcher_reports(bo
     assert "gpu" not in jetson["gyms"] and "algo" in jetson["gyms"]  # CPU only: no GPU gym
     assert listed["islands"] == [{"machines": ["jetson", "spark"]}]
 
+    # private by default: a member the pool does not grade for sees only that there is one
+    ann = client(board)
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"]}, headers=H)
+    sign_in(ann, "ann")
+    hidden = ann.get("/api/pool/machines").json()
+    assert hidden["hidden"] and hidden["configured"] and hidden["machines"] == [] and "name" not in (hidden["bridge"] or {})
+    owner.post(f"/api/my/workers/{token.split('_')[1]}/sharing", json={"everyone": True}, headers=H)
+    shown = ann.get("/api/pool/machines").json()
+    assert not shown.get("hidden") and [m["name"] for m in shown["machines"]] == ["spark", "jetson"]
+
     # a quiet bridge: its last report is shown, marked stale
     (worker_id,) = [doc_id for doc_id, _doc in board.store.recent("runners", "heartbeat_at", 5)]
     board.store.set("runners", worker_id, {"heartbeat_at": 1.0}, merge=True)

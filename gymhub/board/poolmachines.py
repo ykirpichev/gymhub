@@ -124,6 +124,13 @@ def _with_gyms(machines: list[dict], user: User) -> list[dict]:
 @router.get("/api/pool/machines")
 def pool_machines(user: User = Depends(current_user)):
     bridge, reported = _bridge(user)
+    # Private by default: the pool's machines are shown only to admins and to the people its bridge
+    # grades for (its owner, and whoever the owner shared it with). Everyone else learns only that a
+    # pool exists and is not theirs.
+    if not user.is_admin and not (bridge or {}).get("grades_for", {}).get("yours"):
+        configured = pool_client() is not None or reported is not None
+        return {"configured": configured, "hidden": True, "machines": [], "can_add": False,
+                "bridge": {"grades_for": bridge["grades_for"]} if bridge else None}
     client = pool_client()
     if client is None:
         if reported is None:
