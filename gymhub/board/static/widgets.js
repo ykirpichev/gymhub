@@ -306,7 +306,7 @@ const gymWidgets = (() => {
       const peak = g.peaks[precision];
       const bytes = { fp32: 4, tf32: 4, bf16: 2, fp8: 1, fp4: 0.5, int8: 1 }[precision];
       const ai = kernels[kernel].ai(2 ** n, bytes);
-      const W = 560, H = 260, L = 52, B = 34, R = 14, T = 12;
+      const W = 560, H = 260, L = 52, B = 34, R = 24, T = 14; // R fits half of the last tick label ("10,000")
       const xmin = -2, xmax = 4, ymax = Math.ceil(Math.log10(Math.max(...Object.values(g.peaks)))) + 0.2, ymin = ymax - 5;
       const X = (v) => L + ((Math.log10(v) - xmin) / (xmax - xmin)) * (W - L - R);
       const Y = (v) => T + (1 - (Math.log10(v) - ymin) / (ymax - ymin)) * (H - T - B);
