@@ -435,8 +435,12 @@ a.primary-link { background: var(--good); color: white; border-color: var(--good
 .q-choice:has(input:checked) { border-color: var(--good); background: color-mix(in srgb, var(--good) 6%, transparent); }
 .q-choice input { margin-top: 3px; }
 .q-choice span p { margin: 0; }
+/* A long identifier in inline code (torch.nn.functional.scaled_dot_product_attention) wraps instead of widening the page on phones. */
+.q-choice > span, .q-order-text, .q-match-row > span, .q-match-options li { min-width: 0; }
+.question-page :not(pre) > code { overflow-wrap: anywhere; }
 .q-actions { margin-top: 12px; }
 .q-result { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.q-feedback p { margin: 8px 0 0; }
 .q-criteria { margin: 8px 0 0; padding-left: 4px; list-style: none; font-size: 14px; }
 .q-criteria li { margin: 4px 0; }
 .q-criteria li.met { color: var(--good); }

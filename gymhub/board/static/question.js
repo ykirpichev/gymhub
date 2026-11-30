@@ -112,7 +112,7 @@ function resultHtml(result) {
     ? `<div class="q-rubric"><h4>Rubric</h4>${md(result.rubric)}<p>Does your answer cover it?</p>
         <button class="primary" data-self="1">Yes, mark it done</button> <button data-self="0">Not yet</button></div>`
     : "";
-  return `<div class="q-result">${badge} ${esc(result.feedback || "")}${result.score != null ? ` <span class="muted small">score ${Math.round(result.score * 100)}%</span>` : ""}
+  return `<div class="q-result">${badge} <span class="q-feedback">${mdInline(result.feedback || "")}</span>${result.score != null ? ` <span class="muted small">score ${Math.round(result.score * 100)}%</span>` : ""}
     ${criteria ? `<ul class="q-criteria">${criteria}</ul>` : ""}${rubric}</div>`;
 }
 
