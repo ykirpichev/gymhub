@@ -57,7 +57,7 @@ function watchMachines() {
   clearInterval(machineWatch);
   if (!notifySettings().machines || !notificationsAllowed()) return;
   machineWatch = setInterval(() => {
-    if (document.hidden && state.me) api("/api/overview").then((data) => noteRunners(data.runners)).catch(() => {});
+    if (document.hidden && state.me) api("/api/runners").then((data) => noteRunners(data.runners)).catch(() => {});
   }, 120000);
 }
 

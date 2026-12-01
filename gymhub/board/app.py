@@ -6,6 +6,7 @@ It never runs user code. It writes job documents; the runner on your GPU machine
 """
 
 import asyncio
+import copy
 import hashlib
 import json
 import logging
@@ -19,19 +20,19 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
 STATIC = Path(__file__).parent / "static"
-RUNNER_ONLINE_SECONDS = 90
+RUNNER_ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS  # gymhub/health.py: heartbeats are written every few minutes
 ACTIONS = {"run", "test", "bench", "save", "reset", "hint"}
 LIST_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs", "benchable", "tests_hash", "kind", "minutes")
 
 app = FastAPI(title="Human Gym", docs_url=None, redoc_url=None, openapi_url=None)
-store = open_store()
+store = catalog.Watched(open_store())  # catalog: the gym list cached per instance (gymhub/catalog.py)
 health.setup_logging()
 app.include_router(workers.router)
 app.include_router(gyms.router)
@@ -71,6 +72,8 @@ def seed_courses() -> dict[str, str]:
         return {}
     if outcomes:
         log.info("courses: %s", ", ".join(f"{gym} {outcome}" for gym, outcome in sorted(outcomes.items())))
+        if "uploaded" in outcomes.values():
+            workers.record_activity()  # an admin's machine validates the new versions
     return outcomes
 
 
@@ -106,9 +109,20 @@ async def http_error(_request: Request, exc: HTTPException):
     return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
 
 
-def _runners() -> list[dict]:
+def _runner_docs(user: User) -> list[tuple[str, dict]]:
+    """The runners documents that matter to this user. On a hosted board with workers only, a member
+    can use only their own machines, so only those are read: one query per call instead of every
+    machine on the board. Admins, boards with the pool, and local boards (whose own runner has no
+    owner) read the 50 most recent."""
+    if user.is_admin or workers.pools_enabled() or mode() not in ("app", "iap"):
+        return store.recent("runners", "heartbeat_at", 50)
+    return store.where("runners", "owner_email", user.email)
+
+
+def _runners(docs: list[tuple[str, dict]]) -> list[dict]:
     runners = []
-    for _doc_id, doc in store.recent("runners", "heartbeat_at", 20):
+    for _doc_id, doc in sorted(docs, key=lambda item: item[1].get("heartbeat_at") or 0, reverse=True)[:20]:
+        doc = dict(doc)
         doc.pop("online_slots", None)  # Admin health only
         doc["online"] = time.time() - doc.get("heartbeat_at", 0) < RUNNER_ONLINE_SECONDS
         runners.append(doc)
@@ -538,6 +552,7 @@ def _start_upload(user: User, data: bytes, extra: dict | None = None) -> dict:
         except quotas.QuotaExceeded as exc:
             raise HTTPException(429, str(exc)) from exc
     version = gymversions.upload(store, open_blobs(), data, user.uid, user.email, _may_publish(user), extra)
+    workers.record_activity()  # an admin's machine validates it: wake those up
     reply = {"version": version}
     if not version.get("duplicate"):
         warning = _no_machine_warning(user, version["gym"], {"gpu": False, "tools": []}, bundle=True,
@@ -613,11 +628,14 @@ def uses_workspace(user: User, gym_doc: dict | None) -> bool:
     return not is_owner(user) or gymversions.is_bundle_gym(gym_doc)
 
 
-def progress_for(user: User, gym: str, gym_doc: dict | None = None) -> dict:
+def progress_for(user: User, gym: str, gym_doc: dict | None = None, mine: dict[str, dict] | None = None) -> dict:
+    """`mine`: this user's progress in every gym (_user_progresses), when the caller already read it."""
     if gym_doc is None and is_owner(user):
         gym_doc = store.get("gyms", gym)
     if not uses_workspace(user, gym_doc):
         data = (store.get("progress", gym) or {}).get("data")
+    elif mine is not None:
+        data = copy.deepcopy(mine.get(gym))
     else:
         data = (store.get("user_progress", f"{user.uid}__{gym}") or {}).get("data")
     data = data or {}
@@ -643,11 +661,11 @@ def _solved_count(progress: dict) -> int:
     )
 
 
-def _usable_runners(user: User) -> list[dict]:
+def _usable_runners(user: User, docs: list[tuple[str, dict]] | None = None) -> list[dict]:
     """Admins see every machine; members see only their own and those shared with them. A machine is
     private to whoever registered it, an admin's too, until its owner shares it. A runner with no owner
     (direct mode: the board's own, with its store's credentials) grades for the board, so all see it."""
-    runners = _runners()
+    runners = _runners(_runner_docs(user) if docs is None else docs)
     if user.is_admin:
         return runners
     visible = []
@@ -667,16 +685,41 @@ def _usable_runners(user: User) -> list[dict]:
 @app.get("/api/overview")
 def overview(user: User = Depends(current_user)):
     gyms = []
-    for doc_id, doc in sorted(store.recent("gyms", "updated_at", 200), key=lambda item: _gym_order(item[1])):
+    mine = _user_progresses(user)
+    for doc_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if gymaccess.listed(user.uid, user.is_admin, doc):
-            gyms.append({**_public_gym(doc, user), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc))})
+            gyms.append({**_public_gym(doc, user), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
     # Run-mode jobs are scratch work: never listed.
-    jobs = [
-        _job_summary(doc_id, doc)
-        for doc_id, doc in store.recent("jobs", "created_at", 100)
-        if doc.get("action") != "run" and _visible(user, doc)
-    ][:15]
+    jobs = [_job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") != "run"][:15]
     return {"gyms": gyms, "runners": _usable_runners(user), "jobs": jobs}
+
+
+@app.get("/api/runners")
+def runners_for_me(user: User = Depends(current_user)):
+    """Only the machines this user may use: what pages poll to keep the runner pill fresh. Much cheaper
+    than /api/overview, which also lists gyms and jobs."""
+    return {"runners": _usable_runners(user)}
+
+
+def _recent_jobs(user: User, limit: int = 100) -> list[tuple[str, dict]]:
+    """The newest jobs this user may see. A member sees only their own, so only those are read (a
+    Firestore composite index on jobs (uid, created_at desc), made by deploy/gcp.sh); the board's owner
+    also sees the owner's own unisolated jobs, as before."""
+    if is_owner(user):
+        return [(doc_id, doc) for doc_id, doc in store.recent("jobs", "created_at", limit) if _visible(user, doc)]
+    return [(doc_id, doc) for doc_id, doc in store.recent_where("jobs", "uid", user.uid, "created_at", limit) if _visible(user, doc)]
+
+
+def _problem_jobs(user: User, pid: str) -> list[tuple[str, dict]]:
+    """Jobs on one exercise this user may see: a member's own only, so other people's are never read."""
+    if is_owner(user):
+        return store.where("jobs", "problem", pid)
+    return store.where_all("jobs", {"problem": pid, "uid": user.uid})
+
+
+def _user_progresses(user: User) -> dict[str, dict]:
+    """gym -> this user's progress there, in one query: only the gyms they have progress in are read."""
+    return {doc.get("gym"): (doc.get("data") or {}) for _id, doc in store.where("user_progress", "uid", user.uid)}
 
 
 @app.get("/api/home")
@@ -684,22 +727,20 @@ def home(user: User = Depends(current_user)):
     """Everything the Home page needs in one request. Dates are left raw: the browser computes
     streaks and "this week" in the user's own time zone."""
     gyms = []
-    runners = store.recent("runners", "heartbeat_at", 50)
-    for gym_id, doc in sorted(store.recent("gyms", "updated_at", 200), key=lambda item: _gym_order(item[1])):
+    runner_docs = _runner_docs(user)
+    mine = _user_progresses(user)
+    for gym_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if not gymaccess.listed(user.uid, user.is_admin, doc):
             continue
-        problems = [
-            {key: problem.get(key) for key in LIST_FIELDS} for _id, problem in store.where("problems", "gym", gym_id)
-        ]
+        problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym_id)]
         problems.sort(key=lambda problem: problem.get("order", 0))
-        gyms.append({**_public_gym(doc, user), "id": gym_id, "problem_list": problems, "progress": progress_for(user, gym_id, doc),
-                     "gradable": _gradable(user, gym_id, doc, runners)})
+        gyms.append({**_public_gym(doc, user), "id": gym_id, "problem_list": problems, "progress": progress_for(user, gym_id, doc, mine),
+                     "gradable": _gradable(user, gym_id, doc, runner_docs)})
     jobs = [
-        _job_summary(doc_id, doc)
-        for doc_id, doc in store.recent("jobs", "created_at", 100)
-        if doc.get("action") in {"test", "bench", "answer"} and _visible(user, doc)
+        _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
     ][:10]
-    return {"gyms": gyms, "runners": _usable_runners(user), "jobs": jobs, "reviews": reviews.queue(store, user.uid, gyms)}
+    return {"gyms": gyms, "runners": _usable_runners(user, runner_docs), "jobs": jobs,
+            "reviews": reviews.queue(store, user.uid, gyms)}
 
 
 def _public_gym(doc: dict, user: User) -> dict:
@@ -717,7 +758,7 @@ def _public_gym(doc: dict, user: User) -> dict:
 @app.get("/api/gyms/{gym}")
 def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     doc = require_gym(user, gym)  # unlisted gyms open only after joining with the link's code (POST .../join)
-    problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in store.where("problems", "gym", gym)]
+    problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
     problems.sort(key=lambda problem: problem.get("order", 0))
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
@@ -736,7 +777,7 @@ def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict
 
 @app.get("/api/gyms/{gym}/problems/{slug}")
 def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
-    workers.record_activity()
+    workers.record_activity(user)
     gym_doc = require_gym(user, gym)
     doc = store.get("problems", problem_id(gym, slug))
     if doc is None:
@@ -752,7 +793,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
     progress = progress_for(user, gym, gym_doc)["exercises"].get(slug, {})
     jobs = [
         _job_summary(doc_id, job)
-        for doc_id, job in store.where("jobs", "problem", problem_id(gym, slug))
+        for doc_id, job in _problem_jobs(user, problem_id(gym, slug))
         if job.get("action") in {"test", "bench", "answer"} and _visible(user, job)
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
@@ -868,7 +909,7 @@ def _finished_job(user: User, request: "JobRequest", output: str, revision: str 
 
 @app.post("/api/jobs")
 def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
-    workers.record_activity()
+    workers.record_activity(user)
     if request.action not in ACTIONS:
         raise HTTPException(400, f"Unknown action {request.action!r}")
     if request.action in RUN_ACTIONS and not auth.can_run(user):

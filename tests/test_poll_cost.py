@@ -48,9 +48,93 @@ def test_idle_polls_cost_about_one_read(board, monkeypatch):
         assert machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).json()["job"] is None
     assert counter.reads / 20 <= 1.2, f"{counter.reads / 20:.1f} reads per idle poll"
     assert counter.writes == 0
-    # heartbeats write the machine's status, but last_seen only every few minutes
-    before = counter.writes
+    # heartbeats write the machine's status only when it changes (or every few minutes), last_seen too
+    before, reads = counter.writes, counter.reads
     for _ in range(5):
         machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]})
-    assert counter.writes - before == 5
+    assert counter.writes - before == 1  # once: unlike the first heartbeat, these send no capabilities
+    assert counter.reads == reads
+    for _ in range(5):
+        machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]})
+    assert counter.writes - before == 1
+    machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"], "busy": "job-1"})
+    assert counter.writes - before == 2
     del workers
+
+
+# ---- a public board: costs that must not grow with the number of members, gyms or machines ----------
+
+import time  # noqa: E402
+
+import pytest  # noqa: E402
+
+from tests.test_sharing import JOB, _lease, _setup  # noqa: E402
+
+
+def _counting(board, monkeypatch):
+    counter = CountingStore(board.store)
+    for name in ("where_all", "recent_where", "where_contains"):
+        def counted(*args, _name=name, **kwargs):
+            rows = getattr(counter.inner, _name)(*args, **kwargs)
+            counter.reads += max(1, len(rows))
+            return rows
+        setattr(counter, name, counted)
+    monkeypatch.setattr(board, "store", counter)
+    return counter
+
+
+def test_home_and_polls_read_little_however_big_the_catalog(board, monkeypatch):
+    for n in range(300):  # a big catalog: the Home page used to read every exercise of every gym
+        board.store.set("problems", f"algo__q{n}", {"gym": "algo", "slug": f"q{n}", "title": "Q", "langs": ["python"], "order": n})
+    for n in range(150):  # and everyone's jobs
+        board.store.set("jobs", f"other{n}", {"gym": "algo", "slug": "p", "problem": "algo__p", "uid": f"g_x{n}", "isolated": True,
+                                            "action": "test", "status": "done", "created_at": time.time() - n})
+    owner = client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"open_signup": True, "members_can_run": True}, headers=H)
+    ann = client(board)
+    sign_in(ann, "ann")
+    first = ann.get("/api/home").json()
+    assert len(first["gyms"][0]["problem_list"]) == 301
+    counter = _counting(board, monkeypatch)
+    for path, most in [("/api/home", 6), ("/api/overview", 6), ("/api/runners", 2), ("/api/gyms/algo", 6),
+                       ("/api/gyms/algo/problems/p", 10)]:
+        before = counter.reads
+        assert ann.get(path).status_code == 200
+        assert counter.reads - before <= most, f"{path}: {counter.reads - before} reads"
+
+
+def test_the_catalog_cache_sees_this_instances_writes(board):
+    owner = client(board)
+    sign_in(owner, "owner")
+    assert [p["slug"] for p in owner.get("/api/gyms/algo").json()["problems"]] == ["p"]
+    board.store.set("problems", "algo__new", {"gym": "algo", "slug": "new", "title": "New", "langs": ["python"], "order": 1})
+    assert [p["slug"] for p in owner.get("/api/gyms/algo").json()["problems"]] == ["p", "new"]
+
+
+@pytest.mark.workers_only
+def test_an_idle_workers_polls_read_nothing_until_its_owner_works(board, monkeypatch):
+    import gymhub.board.workers as workers
+
+    _owner, ann, bob, machine, worker_id = _setup(board)
+    reply = machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()
+    assert reply["poll_ms"] == workers.IDLE_POLL_MS and reply["heartbeat_ms"] == workers.HEARTBEAT_MS
+    _lease(machine)  # the first idle lease still looks at the queue (and then every IDLE_LEASE_CHECK_SECONDS)
+    bob.post("/api/jobs", json=JOB, headers=H)  # someone else working does not wake Ann's machine
+    counter = _counting(board, monkeypatch)
+    for _ in range(10):
+        assert _lease(machine) is None
+    assert counter.reads == 0 and counter.writes == 0
+    monkeypatch.setattr(board, "store", counter.inner)
+    ann.get("/api/gyms/algo/problems/p")  # Ann opens an exercise: her machine polls fast
+    assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()["poll_ms"] == workers.ACTIVE_POLL_MS
+    own = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    assert _lease(machine)["id"] == own
+    assert board.store.get("workers", worker_id)["owner_active_at"] > time.time() - 5
+
+
+@pytest.mark.workers_only
+def test_a_member_reads_only_their_own_machines(board, monkeypatch):
+    _owner, ann, bob, _machine, _worker_id = _setup(board)
+    assert [r["name"] for r in ann.get("/api/runners").json()["runners"]] == ["anns"]
+    assert bob.get("/api/runners").json()["runners"] == []

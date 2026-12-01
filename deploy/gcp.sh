@@ -14,6 +14,7 @@
 #   deploy/gcp.sh budget [USD]                  monthly budget with alerts at 50/90/100% and on forecast
 #                                               (amount: argument, else BUDGET_USD, else 5)
 #   deploy/gcp.sh ttl                           let Firestore delete scratch documents (their expire_at passed)
+#   deploy/gcp.sh indexes                       Firestore indexes the board's queries need (also run by deploy)
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
 #                                               graded by Claude; takes effect on the next deploy
 #   deploy/gcp.sh status                        print the URL and what is configured
@@ -164,7 +165,7 @@ cmd_deploy() {
   mkdir -p "$stage/gymhub"
   cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
   cp "$HERE/requirements-board.txt" "$stage/"
-  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$stage/gymhub/"
+  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$stage/gymhub/"
   (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
   (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
   rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
@@ -172,6 +173,7 @@ cmd_deploy() {
   mkdir -p "$stage/gymkit" && cp "$REPO/gymkit/compare.py" "$REPO/gymkit/examples.py" "$stage/gymkit/"  # served to browsers (/browser/)
 
   [[ -n "$DEPLOY_CI" ]] || ensure_bundle_bucket "$sa"
+  [[ -n "$DEPLOY_CI" ]] || cmd_indexes  # the deployer account may not create indexes
   # Optional: an Anthropic API key for essay grading (deploy/gcp.sh anthropic-key).
   local claude_secret=""
   if gcloud secrets describe gymhub-anthropic-key --project "$PROJECT_ID" --quiet < /dev/null > /dev/null 2>&1; then
@@ -411,6 +413,19 @@ cmd_ttl() {
   echo "Check progress with: gcloud firestore fields ttls list --project $PROJECT_ID"
 }
 
+cmd_indexes() {
+  # Composite indexes the board's queries need (gymhub/store.py recent_where): a member's newest jobs.
+  # Without one the board still works, reading every job of that member instead. Creating an index
+  # takes a few minutes on the server side; --async returns at once. Safe to re-run.
+  need_project
+  local prefix
+  for prefix in "" "staging-"; do
+    gcloud firestore indexes composite create --project "$PROJECT_ID" --collection-group="${prefix}jobs" \
+      --field-config=field-path=uid,order=ascending --field-config=field-path=created_at,order=descending \
+      --async --quiet > /dev/null 2>&1 || true  # already there
+  done
+}
+
 cmd_status() {
   need_project
   local url service="${1:-$SERVICE}"
@@ -500,7 +515,8 @@ case "${1:-}" in
   iap-client) shift; cmd_iap_client "$@" ;;
   budget) shift; cmd_budget "$@" ;;
   ttl) cmd_ttl ;;
+  indexes) cmd_indexes ;;
   anthropic-key) cmd_anthropic_key ;;
   status) cmd_status ;;
-  *) sed -n '2,20p' "$0"; exit 1 ;;
+  *) sed -n '2,21p' "$0"; exit 1 ;;
 esac

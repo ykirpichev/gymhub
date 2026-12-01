@@ -163,7 +163,7 @@ class ApiBackend:
         self.worker = reply.get("worker", self.worker)
         self.poll_ms = int(reply.get("poll_ms", self.poll_ms))
         self.can_publish = bool(reply.get("can_publish", True))
-        return 30_000
+        return int(reply.get("heartbeat_ms", 30_000))  # how often the board wants a heartbeat
 
     def publish_catalog(self, gym_id: str, meta: dict, problems: list[dict]) -> None:
         self._call("catalog", {"gym": gym_id, "meta": meta, "problems": problems}, timeout=120)

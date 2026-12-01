@@ -227,7 +227,9 @@ class Runner:
         }
         if self.pool_report is not None:  # the Compute page's view of the pool, for a board that cannot reach it (#162)
             info["pool_report"] = self.pool_report
-        self.backend.heartbeat(info)
+        every_ms = self.backend.heartbeat(info)
+        # The board says how often it wants one (fewer writes for it); between 10 s and 5 min.
+        self.heartbeat_seconds = min(300.0, max(10.0, every_ms / 1000)) if isinstance(every_ms, (int, float)) and every_ms else 30.0
 
     def capabilities(self) -> dict:
         """This machine's, plus, in pool mode, what it grades on the pool (gymhub/routing.py). A
@@ -646,7 +648,7 @@ class Runner:
         last_beat = 0.0
         while not self.stop.wait(2.0):
             try:
-                if time.time() - last_beat > 30:
+                if time.time() - last_beat > getattr(self, "heartbeat_seconds", 30.0):
                     self.heartbeat()
                     last_beat = time.time()
                 if self.current_job or not self.backend.can_publish:
