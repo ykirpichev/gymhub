@@ -288,6 +288,9 @@ def sign_out(response: Response):
 
 @app.get("/api/me")
 def me(user: User = Depends(current_user)):
+    # Every page load starts here: wake this user's own workers now, so they already poll fast by the
+    # time the first test is submitted (gymhub/board/workers.py; at most one write a minute).
+    workers.record_activity(user)
     me = {"user": user.public(), "auth": mode(), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}

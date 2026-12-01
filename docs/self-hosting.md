@@ -131,8 +131,9 @@ size. What the board does to stay inside it:
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
   progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.
 - **Machines cost almost nothing while their owner is away.** With workers only, a worker polls every
-  2 s only while its owner has used the board in the last 10 minutes, and once a minute otherwise,
-  without reading the database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
+  2 s only while its owner has used the board in the last 10 minutes (opening the board wakes it, so it
+  is usually polling fast before the first test), and every 30 s otherwise, without reading the
+  database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
   written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
   minutes after the last one written.
 

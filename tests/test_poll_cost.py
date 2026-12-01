@@ -126,7 +126,7 @@ def test_an_idle_workers_polls_read_nothing_until_its_owner_works(board, monkeyp
         assert _lease(machine) is None
     assert counter.reads == 0 and counter.writes == 0
     monkeypatch.setattr(board, "store", counter.inner)
-    ann.get("/api/gyms/algo/problems/p")  # Ann opens an exercise: her machine polls fast
+    ann.get("/api/me")  # Ann opens the board: her machine polls fast before her first test
     assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()["poll_ms"] == workers.ACTIVE_POLL_MS
     own = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
     assert _lease(machine)["id"] == own

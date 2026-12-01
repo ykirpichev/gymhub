@@ -40,9 +40,11 @@ _activity = {"written": 0.0, "read": 0.0, "at": 0.0}
 # What machines cost the board is requests and Firestore reads per poll, so they poll fast only while
 # someone whose jobs they take is using the board. With workers only (no GYMHUB_POOLS), that is the
 # machine's owner: a member's worker polls fast while that member works, and an idle worker's polls
-# cost no Firestore read (its lease is answered from what the board knows, see `lease`).
+# cost no Firestore read (its lease is answered from what the board knows, see `lease`). Opening the
+# board (/api/me) wakes the owner's workers, so the first test rarely waits for an idle poll; at worst
+# IDLE_POLL_MS. An idle poll costs one small request: 20 idle workers stay inside Cloud Run's free tier.
 ACTIVE_POLL_MS = 2000
-IDLE_POLL_MS = 60_000
+IDLE_POLL_MS = 30_000
 ACTIVE_WINDOW = 10 * 60
 IDLE_LEASE_CHECK_SECONDS = 600  # an idle worker's lease still looks at the queue this often, in case
 # Firestore cost per idle poll is what makes extra machines cost money, so these are read rarely:
