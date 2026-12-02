@@ -1890,6 +1890,24 @@ async function renderAccount() {
   });
 }
 
+// The board's daily limits (gymhub/guard.py): what it used today, and a way out when an attack (or a busy
+// day) made it rest.
+function guardPanel(guard) {
+  if (!guard) return "";
+  const names = { reads: "Firestore reads", writes: "Firestore writes", egress: "data sent", requests: "requests" };
+  const show = (kind, value) => kind === "egress" ? `${(value / 1e6).toFixed(1)} MB` : Number(value).toLocaleString();
+  const rows = Object.keys(names).map((kind) => `<tr><td>${names[kind]}</td><td>${show(kind, guard.used[kind] || 0)}</td>
+      <td class="muted">${guard.limits[kind] ? show(kind, guard.limits[kind]) : "no limit"}</td></tr>`).join("");
+  return `<section class="panel"><h3>Daily limits</h3>
+    <p class="muted small">So that nobody can run up your bill, the board rests for the rest of the UTC day when it passes a limit:
+      only admins and their machines are served. ${guard.closing ? "Far too many requests also close it with the kill switch (deploy/gcp.sh reopen opens it). " : ""}
+      New accounts today: ${Number(guard.signups) || 0}.</p>
+    ${guard.resting ? `<p class="invite-note">Resting until 00:00 UTC: ${esc(guard.reason)}.
+      <button class="small-button" id="guard-resume">Resume: allow another day's worth today</button></p>` : ""}
+    <table class="table"><thead><tr><th>today</th><th>used</th><th>limit</th></tr></thead><tbody>${rows}</tbody></table>
+  </section>`;
+}
+
 async function renderAdmin() {
   setCrumbs([]);
   if (!state.me?.user.is_admin) {
@@ -1908,7 +1926,7 @@ async function renderAdmin() {
         <td>${user.picture ? `<img class="avatar small" src="${esc(user.picture)}" alt="" referrerpolicy="no-referrer">` : ""} ${esc(user.name || "")}</td>
         <td>${esc(user.email)}</td>
         <td><select data-field="role"><option ${user.role === "member" ? "selected" : ""}>member</option><option ${user.role === "admin" ? "selected" : ""}>admin</option></select></td>
-        <td><select data-field="status"><option ${user.status === "active" ? "selected" : ""}>active</option><option ${user.status === "disabled" ? "selected" : ""}>disabled</option></select></td>
+        <td><select data-field="status"><option ${user.status === "active" ? "selected" : ""}>active</option><option ${user.status === "disabled" ? "selected" : ""}>disabled</option>${user.status === "waiting" ? `<option selected>waiting</option>` : ""}</select></td>
         <td class="muted small">${esc(user.joined_by || "")}</td>
         <td class="muted small">${user.role === "admin" ? "no limits" : `${Math.round((user.usage?.seconds_today || 0) / 60)} min today · ${user.usage?.jobs_this_hour || 0} runs this hour`}</td>
         <td class="muted small">${user.last_login ? ago(user.last_login) : "never"}</td>
@@ -1946,6 +1964,8 @@ async function renderAdmin() {
         <tbody>${inviteRows || `<tr><td colspan="6" class="muted">No invites yet.</td></tr>`}</tbody></table>
     </section>
     <section class="panel"><h3>Users</h3>
+      ${users.users.some((user) => user.status === "waiting")
+        ? `<p class="invite-note">${users.users.filter((user) => user.status === "waiting").length} waiting to join. Set a status to <b>active</b> to let them in.</p>` : ""}
       <table class="table" id="users-table"><thead><tr><th>name</th><th>email</th><th>role</th><th>status</th><th>joined via</th><th>usage</th><th>last sign-in</th>${local ? "<th></th>" : ""}</tr></thead>
         <tbody>${userRows || `<tr><td colspan="7" class="muted">Nobody has signed in yet.</td></tr>`}</tbody></table>
       <p class="muted small">Always admins (set on the server): ${esc(users.admin_emails.join(", ") || "none")}</p>
@@ -1966,6 +1986,7 @@ async function renderAdmin() {
         <button class="primary">Save cap</button> <span id="ai-saved" class="muted small"></span>
       </form>
     </section>
+    ${guardPanel(users.guard)}
     <section class="panel"><h3>Access settings</h3>
       <form id="settings-form" class="admin-form">
         <label class="wide">Anyone with an email at these domains can sign in without an invite
@@ -1973,6 +1994,11 @@ async function renderAdmin() {
         <label class="check"><input type="checkbox" name="open_signup" ${settings.open_signup ? "checked" : ""}>
           Open sign-up: anyone with a verified Google account can join as a member, without an invite.
           Turn this on to open the board to the public.</label>
+        <label>New accounts a day (UTC) before the rest wait for you <input name="signups_per_day" type="number" min="0" max="100000"
+          value="${Number(settings.signups_per_day ?? 100)}"></label>
+        <label class="check"><input type="checkbox" name="approve_signups" ${settings.approve_signups ? "checked" : ""}>
+          Approve every new account: open sign-up puts people on a waitlist, and you let them in here (Users, status <b>active</b>).
+          Invite links still let people in at once.</label>
         <label class="check"><input type="checkbox" name="members_can_run" ${settings.members_can_run ? "checked" : ""}>
           Members can run code. ${state.me?.pools
             ? "Their jobs run on the compute pool, in containers: no network, no access to the machine owner's files, limited memory and processes."
@@ -2058,6 +2084,14 @@ async function renderAdmin() {
       }
     })
   );
+  document.getElementById("guard-resume")?.addEventListener("click", async () => {
+    try {
+      await api("/api/admin/guard/resume", { method: "POST" });
+      renderAdmin();
+    } catch (error) {
+      alert(error.message);
+    }
+  });
   view.querySelectorAll("#users-table select").forEach((select) =>
     select.addEventListener("change", async () => {
       const uid = select.closest("tr").dataset.uid;
@@ -2107,6 +2141,8 @@ async function renderAdmin() {
           members_can_run: form.get("members_can_run") === "on",
           public_gyms_need_review: form.get("public_gyms_need_review") === "on",
           open_signup: form.get("open_signup") === "on",
+          approve_signups: form.get("approve_signups") === "on",
+          signups_per_day: Number(form.get("signups_per_day") || 0),
         }),
       });
       document.getElementById("settings-saved").textContent = "Saved.";

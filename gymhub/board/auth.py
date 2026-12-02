@@ -39,7 +39,7 @@ import requests
 from fastapi import Depends, HTTPException, Request, Response
 from google.auth import jwt
 
-from gymhub import gymaccess
+from gymhub import guard, gymaccess
 
 IAP_CERTS_URL = "https://www.gstatic.com/iap/verify/public_key"
 IAP_ISSUER = "https://cloud.google.com/iap"
@@ -90,6 +90,8 @@ def auth_settings() -> dict:
     settings.setdefault("allowed_domains", [])
     settings.setdefault("members_can_run", False)
     settings.setdefault("open_signup", False)  # anyone with a verified Google account may join (a public board)
+    settings.setdefault("approve_signups", False)  # open sign-up puts every new account on the waitlist for an admin
+    settings.setdefault("signups_per_day", 100)  # open sign-ups a UTC day before the rest wait (0: no limit)
     settings.setdefault("public_gyms_need_review", True)  # #121: an admin approves gyms before they go public (on unless turned off)
     return settings
 
@@ -192,6 +194,10 @@ def sign_in_google(credential: str, invite_code: str | None) -> tuple[str, dict]
     return admit(verify_google_token(credential), invite_code)
 
 
+WAITING = ("Thanks for signing up! You're on the waitlist: new accounts are let in by the board's admin, "
+           "or on a later day when there is room. Sign in again later to check.")
+
+
 def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
     """A verified Google identity (from in-app sign-in or IAP): the user document, created when allowed."""
     if not claims.get("email_verified"):
@@ -205,12 +211,21 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
     if existing:
         if existing.get("status") == "disabled":
             raise HTTPException(403, "Your account has been disabled. Ask the board's admin.")
+        if existing.get("status") == "waiting":
+            settings = auth_settings()
+            # Waiting because a day's sign-ups were full: a later day with room lets them in.
+            if not (settings["open_signup"] and not settings["approve_signups"]
+                    and existing.get("waiting_day") != guard.today() and guard.count_signup(store, settings["signups_per_day"])):
+                store.set("users", uid, {**profile, "waiting_day": existing.get("waiting_day") or guard.today()}, merge=True)
+                raise HTTPException(403, WAITING)
+            profile = {**profile, "status": "active", "joined_by": "open sign-up (from the waitlist)"}
         store.set("users", uid, profile, merge=True)
         forget_user(uid)
         return uid, {**existing, **profile}
 
     role = None
     joined_by = None
+    status = "active"
     if email in admin_emails():
         role, joined_by = "admin", "admin list"
     elif invite_code:
@@ -229,11 +244,19 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
             role, joined_by = "member", f"domain {domain}"
         elif settings["open_signup"]:
             role, joined_by = "member", "open sign-up"
+            # The opt-in gate (gymhub/guard.py): past the day's sign-ups, or when an admin approves each
+            # one, the account is kept but waits until an admin lets it in (or, after a full day, a later day).
+            if settings["approve_signups"] or not guard.count_signup(store, settings["signups_per_day"]):
+                status = "waiting"
     if role is None:
         raise HTTPException(403, "This board is invite-only. Ask its admin for an invite link.")
-    doc = {**profile, "role": role, "status": "active", "created_at": now, "joined_by": joined_by}
+    doc = {**profile, "role": role, "status": status, "created_at": now, "joined_by": joined_by}
+    if status == "waiting":
+        doc["waiting_day"] = guard.today() if not settings["approve_signups"] else "approval"
     store.set("users", uid, doc)
     forget_user(uid)
+    if status == "waiting":
+        raise HTTPException(403, WAITING)
     gymaccess.claim_invites(store, uid, email)  # gyms shared with this email before they signed in
     return uid, doc
 

@@ -3,7 +3,7 @@
 import threading
 import time
 
-from gymhub import jobqueue
+from gymhub import guard, jobqueue
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 
 JOB = {"gym": "algo", "slug": "p", "lang": "python", "action": "run", "code": "x"}
@@ -61,7 +61,8 @@ def test_write_throttle(board, monkeypatch):
 
 
 def test_write_throttle_ignores_a_forged_forwarded_header(board, monkeypatch):
-    monkeypatch.setattr(board, "WRITES_PER_MINUTE", 3)
+    # Callers who are not signed in are limited in each instance's memory (gymhub/guard.py), reading nothing.
+    monkeypatch.setenv("GYMHUB_ANON_WRITES_PER_MINUTE", "3")
     caller = client(board)
     # The platform appends the real address last; whatever comes before it is the caller's claim.
     codes = [
@@ -77,7 +78,9 @@ def test_write_throttle_is_kept_in_the_store(board, monkeypatch):
     """The counter is a document, so a second instance of the board sees the same count."""
     monkeypatch.setattr(board, "WRITES_PER_MINUTE", 2)
     monkeypatch.setattr(board.time, "time", lambda: 1_700_000_010.0)  # one minute window, however slow the run
-    assert [board._count_write("ip:1.2.3.4") for _ in range(3)] == [True, True, False]
+    assert [board._count_write("user:g_9") for _ in range(2)] == [True, True]
+    monkeypatch.setattr(board, "limiter", guard.Limiter())  # another instance: its memory has seen nothing
+    assert board._count_write("user:g_9") is False
     assert [board._count_write("user:7") for _ in range(2)] == [True, True]
 
 

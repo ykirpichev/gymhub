@@ -23,4 +23,14 @@ def _pools_on(monkeypatch, request):
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "untrusted_sandbox: run with the board's default, a runner's own sandbox claim not trusted")
+    config.addinivalue_line("markers", "request_limits: keep the board's per-caller request limits (gymhub/guard.py)")
     config.addinivalue_line("markers", "workers_only: run with the board's default, no compute pool (GYMHUB_POOLS unset)")
+
+
+@pytest.fixture(autouse=True)
+def _no_request_limits(monkeypatch, request):
+    """Tests sign in and call the board far faster than a person could: the per-caller request limits
+    (gymhub/guard.py) are off unless a test marked `request_limits` keeps the defaults."""
+    if request.node.get_closest_marker("request_limits") is None:
+        monkeypatch.setenv("GYMHUB_REQUESTS_PER_MINUTE", "0")
+        monkeypatch.setenv("GYMHUB_ANON_WRITES_PER_MINUTE", "0")

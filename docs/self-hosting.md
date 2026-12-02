@@ -145,8 +145,40 @@ at the free limit; ten times that is still about $5 a month.
 
 Costs that are not Google Cloud's: the AI tutor and essay grading spend on Anthropic's API only when
 an API key is stored (`deploy/gcp.sh anthropic-key`), up to the monthly cap on the Admin page
-(`GYMHUB_AI_MONTHLY_USD`, $20 by default; 0 means no cap). Set a budget with alerts:
-`deploy/gcp.sh budget 1`. Budgets only warn; nothing stops at the limit.
+(`GYMHUB_AI_MONTHLY_USD`, $20 by default; 0 means no cap).
+
+### What an attack can cost
+
+Someone who wants to run up your bill can call the board as fast as they like, from many addresses,
+and sign up with many Google accounts. The board stays open, and the bill stays small, through
+`gymhub/guard.py` and a kill switch:
+
+- **Per-caller limits that read nothing.** Each signed-in user, or caller address when not signed in,
+  gets `GYMHUB_REQUESTS_PER_MINUTE` requests a minute (300) per instance, and a caller who is not signed
+  in `GYMHUB_ANON_WRITES_PER_MINUTE` writes (30). Over it the answer is 429 before the database is touched.
+- **A daily fuse.** The board counts its Firestore reads and writes, the bytes it sends and the requests it
+  answers, in one document a day shared by every instance (`board_usage/<day>`). Past a limit it *rests*
+  until 00:00 UTC: admins and their machines are served, everyone else gets a short "come back later"
+  (503). Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day
+  (`GYMHUB_DAILY_READS`, `_WRITES`, `_EGRESS_MB`, `_REQUESTS`; 0 turns one off); staging's are lower, so
+  the two stay inside Firestore's free tier together. **Admin → Daily limits** shows today's usage and,
+  while resting, *Resume* gives the board another day's allowance for today.
+- **A sign-up gate.** With open sign-up, the first `signups_per_day` new accounts a day (100, Admin →
+  Access settings) join at once; later ones wait, and get in by signing in again on a later day or when
+  an admin sets them to *active*. *Approve every new account* puts every open sign-up on that waitlist.
+  Invite links always work.
+- **The kill switch** (`deploy/gcp.sh guard 5`, once, from your machine): a small function
+  (`deploy/killswitch/`) that closes the boards (Cloud Run ingress "internal": visitors are turned away
+  before they reach the board) when the month's bill reaches the budget, or at once when a board passes
+  its daily request limit, since Cloud Run bills even the requests a board refuses. Nothing is deleted.
+  `deploy/gcp.sh reopen` (or `reopen staging`) opens a board again.
+
+The worst case, then: Firestore stays inside the free tier; data sent is at most about 15 GB a month
+(about $2); a flood of requests is cut within minutes by the board itself, and anything slower by the
+budget, so a month costs about the budget plus a few hours of billing delay. Without the kill switch,
+only the request fees and CPU of the refused requests are left unbounded (Cloud Run runs at most two
+instances of the board, but a flood can still cost tens of dollars a day), so set it up before opening
+sign-up.
 
 ## Adding a worker
 

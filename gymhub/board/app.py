@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
@@ -32,7 +32,9 @@ ACTIONS = {"run", "test", "bench", "save", "reset", "hint"}
 LIST_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs", "benchable", "tests_hash", "kind", "minutes")
 
 app = FastAPI(title="Human Gym", docs_url=None, redoc_url=None, openapi_url=None)
-store = catalog.Watched(open_store())  # catalog: the gym list cached per instance (gymhub/catalog.py)
+fuse = guard.Fuse(lambda: store)  # the board's daily usage and limits (gymhub/guard.py)
+limiter = guard.Limiter()
+store = catalog.Watched(guard.Metered(open_store(), fuse))  # catalog: the gym list cached per instance (gymhub/catalog.py)
 health.setup_logging()
 app.include_router(workers.router)
 app.include_router(gyms.router)
@@ -158,7 +160,14 @@ def _client_key(request: Request) -> str:
 
 
 def _count_write(key: str) -> bool:
-    """Count one write in the shared store (every instance sees it). False when over the limit."""
+    """Count one write in the shared store (every instance sees it). False when over the limit.
+
+    A caller who is not signed in is limited by this instance alone (`guard_requests`), so junk writes
+    from addresses read and write nothing; so is a user this instance already saw over the limit."""
+    if not key.startswith("user:") and mode() in ("app", "iap"):
+        return True
+    if key.startswith("user:") and not limiter.allow("writes:" + key, WRITES_PER_MINUTE):
+        return False
     window = int(time.time() // 60)
     name = hashlib.sha256(key.encode()).hexdigest()[:32]
 
@@ -188,18 +197,81 @@ async def same_origin_writes(request: Request, call_next):
     return await call_next(request)
 
 
+def _caller(request: Request) -> tuple[str, str | None]:
+    """(who the request limiter counts it against, the signed-in uid or None). Only the session
+    cookie's signature is checked: nothing is read from the store."""
+    token = request.cookies.get(auth.SESSION_COOKIE)
+    uid = auth.read_session(token) if token else None
+    if uid:
+        return f"user:{uid}", uid
+    hops = [hop.strip() for hop in (request.headers.get("x-forwarded-for") or "").split(",") if hop.strip()]
+    return "ip:" + (hops[-1] if hops else (request.client.host if request.client else "?")), None
+
+
+def _is_admin_request(request: Request, uid: str | None) -> bool:
+    try:
+        if mode() == "iap":
+            uid = f"g_{auth.iap_claims(request)['sub']}"
+        if mode() == "dev":
+            return True
+        doc = auth.load_user(uid) if uid else None
+    except HTTPException:
+        return False
+    return bool(doc) and doc.get("status") == "active" and (doc.get("role") == "admin" or doc.get("email") in auth.admin_emails())
+
+
+RESTING_PATHS = ("/v1/", "/api/auth/", "/healthz", "/privacy", "/terms", "/install.sh")
+RESTING = ("This board has used today's free allowance and is resting until 00:00 UTC. "
+           "Your code and progress are kept. Please come back later.")
+
+
+@app.middleware("http")
+async def guard_requests(request: Request, call_next):
+    """What a public board can cost (gymhub/guard.py): a per-caller request limit that reads nothing,
+    and the daily fuse, during which only admins and their machines are served."""
+    if mode() not in ("app", "iap"):  # a local or LAN board pays nothing per request
+        return await call_next(request)
+    fuse.add("requests", 1)
+    key, uid = await run_in_threadpool(_caller, request)
+    path = request.url.path
+    writing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
+    if not limiter.allow(key, guard.requests_per_minute()) or (
+            uid is None and writing and not path.startswith("/v1/")
+            and not limiter.allow("writes:" + key, guard.anon_writes_per_minute())):
+        return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
+    if fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers={"Retry-After": "3600"})
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Human Gym</title><p>{RESTING}</p>",
+                            status_code=503, headers={"Retry-After": "3600"})
+    response = await call_next(request)
+    fuse.add("egress", int(response.headers.get("content-length") or 0))
+    if fuse.due():
+        asyncio.get_running_loop().run_in_executor(None, fuse.flush)  # after the reply; about once a minute
+    return response
+
+
 # ---- sign-in -------------------------------------------------------------------------------------
+
+
+_config_cache: dict = {}
 
 
 @app.get("/api/auth/config")
 def auth_config():
-    """Public: what the sign-in page needs."""
-    return {
+    """Public: what the sign-in page needs. Anyone can call it, so the settings are read at most every
+    30 seconds per instance (an admin's change applies at once on the instance that saved it)."""
+    cached = _config_cache.get("reply")
+    if cached and time.monotonic() - cached[0] < 30:
+        return cached[1]
+    reply = {
         "mode": mode(), "google_client_id": os.environ.get("GYMHUB_GOOGLE_CLIENT_ID", ""),
         "source_url": os.environ.get("GYMHUB_SOURCE_URL", "https://github.com/ykirpichev/gymhub"),
         # Local accounts always start from an invite link; Google sign-in may be open to anyone.
         "open_signup": mode() != "local" and bool(auth.auth_settings().get("open_signup")),
     }
+    _config_cache["reply"] = (time.monotonic(), reply)
+    return reply
 
 
 class GoogleSignIn(BaseModel):
@@ -372,7 +444,8 @@ def admin_users(_admin: User = Depends(require_admin)):
     for user in users:
         user["usage"] = quotas.usage(store, user["uid"])
     return {"users": users, "settings": auth.auth_settings(), "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
-            "ai": {"enabled": tutor.enabled(), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store)}}
+            "ai": {"enabled": tutor.enabled(), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store)},
+            "guard": fuse.report()}
 
 
 class UserUpdate(BaseModel):
@@ -391,8 +464,8 @@ def admin_update_user(uid: str, body: UserUpdate, admin: User = Depends(require_
             raise HTTPException(400, "Role must be admin or member")
         update["role"] = body.role
     if body.status is not None:
-        if body.status not in {"active", "disabled"}:
-            raise HTTPException(400, "Status must be active or disabled")
+        if body.status not in {"active", "disabled", "waiting"}:
+            raise HTTPException(400, "Status must be active, disabled or waiting")
         update["status"] = body.status
     if uid == admin.uid and (update.get("role") == "member" or update.get("status") == "disabled"):
         raise HTTPException(400, "You cannot demote or disable yourself")
@@ -482,6 +555,8 @@ class AuthSettings(BaseModel):
     members_can_run: bool = False
     public_gyms_need_review: bool = True
     open_signup: bool = False
+    approve_signups: bool = False
+    signups_per_day: int = Field(default=100, ge=0, le=100_000)
 
 
 @app.put("/api/admin/settings")
@@ -491,8 +566,17 @@ def admin_settings(body: AuthSettings, _admin: User = Depends(require_admin)):
         raise HTTPException(400, "Domains look like example.com")
     store.set("settings", "auth", {"allowed_domains": domains, "members_can_run": body.members_can_run,
                                    "public_gyms_need_review": body.public_gyms_need_review,
-                                   "open_signup": body.open_signup})
+                                   "open_signup": body.open_signup, "approve_signups": body.approve_signups,
+                                   "signups_per_day": body.signups_per_day})
+    _config_cache.clear()
     return {"ok": True}
+
+
+@app.post("/api/admin/guard/resume")
+def admin_guard_resume(_admin: User = Depends(require_admin)):
+    """The board rests after a daily limit (gymhub/guard.py): give it another day's allowance for today."""
+    fuse.resume()
+    return fuse.report()
 
 
 # ---- whose data -----------------------------------------------------------------------------------

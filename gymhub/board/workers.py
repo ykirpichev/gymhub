@@ -162,6 +162,10 @@ def current_worker(request: Request) -> Worker:
     worker = worker_from_doc(worker_id, doc)
     if worker is None:
         raise HTTPException(403, "The owner of this worker is disabled")
+    from gymhub.board.app import fuse
+
+    if fuse.resting and not worker.owner_is_admin:  # the board rests after a daily limit (gymhub/guard.py)
+        raise HTTPException(503, "The board is resting until 00:00 UTC (it used today's allowance)")
     return worker
 
 
