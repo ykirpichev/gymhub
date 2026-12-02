@@ -13,6 +13,9 @@
 #   deploy/gcp.sh runner                        how to connect this machine's runner with a worker token
 #   deploy/gcp.sh budget [USD]                  monthly budget with alerts at 50/90/100% and on forecast
 #                                               (amount: argument, else BUDGET_USD, else 5)
+#   deploy/gcp.sh guard [USD]                   the kill switch: at the budget (or when a board answers too many
+#                                               requests in a day) the boards stop taking requests; also sets the budget
+#   deploy/gcp.sh reopen [staging]              open a board the kill switch closed
 #   deploy/gcp.sh ttl                           let Firestore delete scratch documents (their expire_at passed)
 #   deploy/gcp.sh indexes                       Firestore indexes the board's queries need (also run by deploy)
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
@@ -30,6 +33,7 @@ BOARD_SA_NAME=gymhub-board
 DEPLOYER_SA_NAME=gymhub-deployer
 WIF_POOL=github
 WIF_PROVIDER=human-gym
+GUARD_NAME=gymhub-guard  # the kill switch's topic, function and service account (deploy/gcp.sh guard)
 PYTHON="${PYTHON:-$REPO/.venv/bin/python}"
 # DEPLOY_CI=1 (GitHub Actions): only build and deploy. Buckets, secrets and IAM were set up by a deploy
 # from your machine, and the deployer account is not allowed to change them.
@@ -165,7 +169,7 @@ cmd_deploy() {
   mkdir -p "$stage/gymhub"
   cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
   cp "$HERE/requirements-board.txt" "$stage/"
-  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$stage/gymhub/"
+  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$stage/gymhub/"
   (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
   (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
   rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
@@ -183,6 +187,8 @@ cmd_deploy() {
   fi
   local env="GYMHUB_STORE=firestore:$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GYMHUB_BLOBS=gs://$PROJECT_ID-gym-bundles${prefix:+/staging}"
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
+  # Where the board asks the kill switch to close it (gymhub/guard.py); harmless before `gcp.sh guard`.
+  env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME"
   local settings
   settings="$(board_settings)"
   env="$env$settings"
@@ -378,9 +384,14 @@ cmd_budget() {
   gcloud services enable billingbudgets.googleapis.com --project "$PROJECT_ID" > /dev/null
   existing="$(gcloud billing budgets list --billing-account="$billing" --billing-project="$PROJECT_ID" \
     --filter="displayName=\"$name\"" --format='value(name)' | head -n 1)"
+  # With the kill switch set up (cmd_guard), notifications also go to its topic.
+  local topic=""
+  if gcloud pubsub topics describe "$GUARD_NAME" --project "$PROJECT_ID" > /dev/null 2>&1; then
+    topic="projects/$PROJECT_ID/topics/$GUARD_NAME"
+  fi
   if [[ -n "$existing" ]]; then
     gcloud billing budgets update "$existing" --billing-account="$billing" --billing-project="$PROJECT_ID" \
-      --budget-amount="${amount}USD" > /dev/null
+      --budget-amount="${amount}USD" ${topic:+--notifications-rule-pubsub-topic="$topic"} > /dev/null
     echo "Budget updated to \$$amount/month."
     return
   fi
@@ -389,13 +400,72 @@ cmd_budget() {
     --filter-projects="projects/$PROJECT_ID" \
     --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
     --threshold-rule=percent=1.0,basis=forecasted-spend \
+    ${topic:+--notifications-rule-pubsub-topic="$topic"} \
     ${BUDGET_ALERT_CHANNEL:+--notifications-rule-monitoring-notification-channels="$BUDGET_ALERT_CHANNEL"} > /dev/null
   echo "Budget of \$$amount/month set; alerts go to the billing account's admins${BUDGET_ALERT_CHANNEL:+ and $BUDGET_ALERT_CHANNEL}."
 }
 
+cmd_guard() {
+  # The kill switch (deploy/killswitch/main.py), a small function on a Pub/Sub topic. It closes the boards
+  # (Cloud Run ingress "internal": visitors are turned away before they reach the board, so they cost
+  # nothing) when the month's bill reaches the budget, or when a board answers more requests in a day
+  # than GYMHUB_DAILY_REQUESTS (gymhub/guard.py). Nothing is deleted; deploy/gcp.sh reopen opens them.
+  # The budget is the argument, else BUDGET_USD, else 5. Safe to re-run.
+  need_project
+  local amount="${1:-${BUDGET_USD:-5}}" guard_sa board_sa services
+  gcloud services enable pubsub.googleapis.com cloudfunctions.googleapis.com cloudbuild.googleapis.com \
+    eventarc.googleapis.com artifactregistry.googleapis.com run.googleapis.com --project "$PROJECT_ID" > /dev/null
+  gcloud pubsub topics describe "$GUARD_NAME" --project "$PROJECT_ID" > /dev/null 2>&1 \
+    || gcloud pubsub topics create "$GUARD_NAME" --project "$PROJECT_ID" > /dev/null
+  guard_sa="$GUARD_NAME@$PROJECT_ID.iam.gserviceaccount.com"
+  board_sa="$BOARD_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
+  gcloud iam service-accounts describe "$guard_sa" --project "$PROJECT_ID" > /dev/null 2>&1 \
+    || gcloud iam service-accounts create "$GUARD_NAME" --project "$PROJECT_ID" --display-name "Human Gym kill switch" > /dev/null
+  # The switch may change Cloud Run services (the boards run as the board's account, so it acts as that).
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$guard_sa" \
+    --role=roles/run.developer --condition=None > /dev/null
+  gcloud iam service-accounts add-iam-policy-binding "$board_sa" --project "$PROJECT_ID" \
+    --member="serviceAccount:$guard_sa" --role=roles/iam.serviceAccountUser > /dev/null
+  # The boards may publish to this topic and nothing else: that is how one asks to be closed.
+  gcloud pubsub topics add-iam-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" \
+    --member="serviceAccount:$board_sa" --role=roles/pubsub.publisher > /dev/null
+  # Budget notifications are published by Cloud Billing's own account.
+  gcloud pubsub topics add-iam-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" \
+    --member="serviceAccount:billing-budget-alert@system.gserviceaccount.com" --role=roles/pubsub.publisher > /dev/null 2>&1 || true
+  services="$SERVICE,$SERVICE-workers,$SERVICE-staging,$SERVICE-staging-workers"
+  echo "Deploying the kill switch $GUARD_NAME (Cloud Build, a few minutes)"
+  gcloud functions deploy "$GUARD_NAME" --gen2 --project "$PROJECT_ID" --region "$REGION" \
+    --runtime python312 --source "$HERE/killswitch" --entry-point guard \
+    --trigger-topic "$GUARD_NAME" --service-account "$guard_sa" --trigger-service-account "$guard_sa" \
+    --memory 256Mi --max-instances 1 --no-allow-unauthenticated \
+    --set-env-vars "^|^GUARD_PROJECT=$PROJECT_ID|GUARD_REGION=$REGION|GUARD_SERVICES=$services|GUARD_AT=1" --quiet > /dev/null
+  gcloud functions add-invoker-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" --region "$REGION" \
+    --member="serviceAccount:$guard_sa" > /dev/null
+  cmd_budget "$amount"
+  echo "Kill switch on: at \$$amount this month (or too many requests in a day) the boards close."
+  echo "Billing data can lag by a few hours, so the bill can pass the budget a little before it acts."
+  echo "To open a closed board again: deploy/gcp.sh reopen (or reopen staging)."
+}
+
+cmd_reopen() {
+  need_project
+  local target="${1:-production}" service="$SERVICE" name
+  case "$target" in
+    production) ;;
+    staging) service="$SERVICE-staging" ;;
+    *) echo "reopen takes no argument (production) or 'staging', not '$target'" >&2; exit 1 ;;
+  esac
+  for name in "$service" "$service-workers"; do
+    gcloud run services describe "$name" --project "$PROJECT_ID" --region "$REGION" > /dev/null 2>&1 || continue
+    gcloud run services update "$name" --project "$PROJECT_ID" --region "$REGION" --ingress all --quiet > /dev/null
+    echo "$name: open"
+  done
+  echo "If the board still answers 503 (resting until 00:00 UTC), an admin can resume it: Admin > Daily limits > Resume."
+}
+
 # Collections whose documents may carry expire_at: keep equal to EXPIRING in gymhub/store.py
 # (tests/test_retention.py checks). Submissions and everything else never get the field, so stay.
-TTL_COLLECTIONS="jobs usage attempts throttle registrations"
+TTL_COLLECTIONS="jobs usage attempts throttle registrations board_usage"
 
 cmd_ttl() {
   # A TTL policy per collection group: Firestore deletes a document some time (usually within a day)
@@ -514,9 +584,11 @@ case "${1:-}" in
   runner) cmd_runner ;;
   iap-client) shift; cmd_iap_client "$@" ;;
   budget) shift; cmd_budget "$@" ;;
+  guard) shift; cmd_guard "$@" ;;
+  reopen) shift; cmd_reopen "$@" ;;
   ttl) cmd_ttl ;;
   indexes) cmd_indexes ;;
   anthropic-key) cmd_anthropic_key ;;
   status) cmd_status ;;
-  *) sed -n '2,21p' "$0"; exit 1 ;;
+  *) sed -n '2,24p' "$0"; exit 1 ;;
 esac

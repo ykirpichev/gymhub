@@ -3,7 +3,7 @@ ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
 WORKDIR /app
 COPY requirements-board.txt .
 RUN pip install -r requirements-board.txt
-COPY gymhub/__init__.py gymhub/store.py gymhub/jobqueue.py gymhub/quotas.py gymhub/bundle.py gymhub/routing.py gymhub/packages.py gymhub/gymversions.py gymhub/blobs.py gymhub/gymaccess.py gymhub/gymdraft.py gymhub/gymmd.py gymhub/GYM_MARKDOWN.md gymhub/kinds.py gymhub/tutor.py gymhub/reviews.py gymhub/leaderboard.py gymhub/health.py gymhub/poolview.py gymhub/accounts.py gymhub/courses.py gymhub/catalog.py gymhub/
+COPY gymhub/__init__.py gymhub/store.py gymhub/jobqueue.py gymhub/quotas.py gymhub/bundle.py gymhub/routing.py gymhub/packages.py gymhub/gymversions.py gymhub/blobs.py gymhub/gymaccess.py gymhub/gymdraft.py gymhub/gymmd.py gymhub/GYM_MARKDOWN.md gymhub/kinds.py gymhub/tutor.py gymhub/reviews.py gymhub/leaderboard.py gymhub/health.py gymhub/poolview.py gymhub/accounts.py gymhub/courses.py gymhub/catalog.py gymhub/guard.py gymhub/
 # What a new machine downloads when it registers: gym code and exercises, never solutions or progress.
 COPY worker-bundle.tar.gz /app/worker-bundle.tar.gz
 # The repository's courses at the commit gyms.lock pins, packed by deploy/gcp.sh. The board uploads the
