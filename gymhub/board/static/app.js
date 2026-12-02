@@ -1096,9 +1096,10 @@ async function renderProblem(gymId, slug, review = false) {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => submit("save"));
   }
 
-  // Keep the runner pill fresh and pick up edits made in a local editor.
+  // Pick up edits made in a local editor (the board owner's own machine). A member's code lives only on
+  // the board, so there is nothing to pick up; the runner pill has its own, cheaper refresh.
   state.refreshTimer = setInterval(async () => {
-    if (activeJob || document.hidden) return;
+    if (activeJob || document.hidden || !data.owner) return;
     try {
       const before = current[lang];
       await refreshProblem();
@@ -1108,7 +1109,7 @@ async function renderProblem(gymId, slug, review = false) {
         else if (draft.base !== current[lang]) loadLang();
       }
     } catch {}
-  }, 15000);
+  }, 30000);  // every refresh reads the exercise, the code and its jobs from the store: keep it rare
 
   const last = data.jobs.find((job) => job.lang === lang);
   if (last) showJob(last.id).catch(() => {});
@@ -1555,8 +1556,8 @@ async function boot() {
   watchMachines();
   if (!booted) {
     booted = true;
-    await api("/api/overview").then((data) => setRunnerPill(data.runners)).catch(() => {});
-    setInterval(() => !document.hidden && state.me && api("/api/overview").then((data) => setRunnerPill(data.runners)).catch(() => {}), 30000);
+    await api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {});
+    setInterval(() => !document.hidden && state.me && api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {}), 30000);
     window.addEventListener("hashchange", route);
   }
   route();

@@ -15,20 +15,20 @@ lease applies every rule as before, plus the target (`routing.misses_target`).
 
 import time
 
-from gymhub import gymaccess, routing
+from gymhub import gymaccess, health, routing
 
-ONLINE_SECONDS = 90
+ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS
 MAX_RUNNERS = 50
 
 
 def _worker(store, runner_id: str, runner: dict):
     """The worker behind a runner's heartbeat; "direct" for a runner on the store itself (no worker
     token: the owner's machine, leasing without worker rules); None when revoked or disabled."""
-    from gymhub.board.workers import worker_from_doc
+    from gymhub.board.workers import worker_doc, worker_from_doc
 
     if not runner.get("worker_id"):
         return "direct"
-    doc = store.get("workers", runner_id)
+    doc = worker_doc(runner_id)
     if not doc or doc.get("revoked"):
         return None
     return worker_from_doc(runner_id, doc)

@@ -96,6 +96,17 @@ class Store:
         """Newest first by `order_field`."""
         raise NotImplementedError
 
+    def where_all(self, collection: str, filters: dict) -> list[tuple[str, Doc]]:
+        """Documents matching every `field == value` in `filters`. On Firestore, equality filters on
+        several fields need no composite index, and only the matching documents are read (billed)."""
+        raise NotImplementedError
+
+    def recent_where(self, collection: str, field: str, value, order_field: str, limit: int) -> list[tuple[str, Doc]]:
+        """The newest `limit` documents whose `field` equals `value`, newest first by `order_field`.
+        Firestore needs a composite index (field, order_field desc), created by deploy/gcp.sh; without
+        it this reads every match and sorts here, which is correct but costs more."""
+        raise NotImplementedError
+
     def claim(self, collection: str, doc_id: str, expect: Doc, update: Doc) -> bool:
         """Atomically apply `update` if every field in `expect` matches. Return True on success."""
         raise NotImplementedError
@@ -179,6 +190,14 @@ class SqliteStore(Store):
 
     def recent(self, collection, order_field, limit):
         docs = sorted(self._all(collection), key=lambda item: item[1].get(order_field, 0), reverse=True)
+        return docs[:limit]
+
+    def where_all(self, collection, filters):
+        return [(doc_id, doc) for doc_id, doc in self._all(collection)
+                if all(doc.get(field) == value for field, value in filters.items())]
+
+    def recent_where(self, collection, field, value, order_field, limit):
+        docs = sorted(self.where(collection, field, value), key=lambda item: item[1].get(order_field) or 0, reverse=True)
         return docs[:limit]
 
     def claim(self, collection, doc_id, expect, update):
@@ -290,6 +309,30 @@ class FirestoreStore(Store):
         )
         return [(snap.id, snap.to_dict()) for snap in query.stream()]
 
+    def where_all(self, collection, filters):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.client.collection(collection)
+        for field, value in filters.items():
+            query = query.where(filter=FieldFilter(field, "==", value))
+        return [(snap.id, snap.to_dict()) for snap in query.stream()]
+
+    def recent_where(self, collection, field, value, order_field, limit):
+        from google.api_core.exceptions import FailedPrecondition
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = (
+            self.client.collection(collection)
+            .where(filter=FieldFilter(field, "==", value))
+            .order_by(order_field, direction=self._firestore.Query.DESCENDING)
+            .limit(limit)
+        )
+        try:
+            return [(snap.id, snap.to_dict()) for snap in query.stream()]
+        except FailedPrecondition:  # the composite index is missing (or still building)
+            docs = sorted(self.where(collection, field, value), key=lambda item: item[1].get(order_field) or 0, reverse=True)
+            return docs[:limit]
+
     def claim(self, collection, doc_id, expect, update):
         ref = self._ref(collection, doc_id)
         transaction = self.client.transaction()
@@ -363,6 +406,12 @@ class PrefixedStore(Store):
 
     def recent(self, collection, order_field, limit):
         return self.inner.recent(self.prefix + collection, order_field, limit)
+
+    def where_all(self, collection, filters):
+        return self.inner.where_all(self.prefix + collection, filters)
+
+    def recent_where(self, collection, field, value, order_field, limit):
+        return self.inner.recent_where(self.prefix + collection, field, value, order_field, limit)
 
     def claim(self, collection, doc_id, expect, update):
         return self.inner.claim(self.prefix + collection, doc_id, expect, update)

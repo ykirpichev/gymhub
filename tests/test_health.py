@@ -126,9 +126,16 @@ def test_heartbeats_record_online_time(board):
     worker_id = token.split("_")[1]
     doc = board.store.get("runners", worker_id)
     assert doc["online_slots"] == {}  # nothing before the first heartbeat
-    board.store.set("runners", worker_id, {"heartbeat_at": doc["heartbeat_at"] - 30}, merge=True)
+    # The next heartbeat with the same status is written HEARTBEAT_WRITE_SECONDS later: pretend that passed.
+    import gymhub.board.workers as workers
+
+    earlier = doc["heartbeat_at"] - health.HEARTBEAT_WRITE_SECONDS
+    board.store.set("runners", worker_id, {"heartbeat_at": earlier}, merge=True)
+    _at, fields, written = workers._heartbeats[worker_id]
+    workers._heartbeats[worker_id] = (earlier, fields, {**written, "heartbeat_at": earlier})
     worker.post("/v1/worker/heartbeat", json={"gyms": ["algo"]})
-    assert 29 <= sum(board.store.get("runners", worker_id)["online_slots"].values()) <= 32
+    seconds = health.HEARTBEAT_WRITE_SECONDS
+    assert seconds - 1 <= sum(board.store.get("runners", worker_id)["online_slots"].values()) <= seconds + 2
     assert "online_slots" not in owner.get("/api/overview").json()["runners"][0]
 
     # a gap longer than a heartbeat timeout is time offline; slots older than a day are dropped

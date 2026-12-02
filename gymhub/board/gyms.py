@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 from typing import Any
 
-from gymhub import gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, tutor
+from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, tutor
 from gymhub.blobs import BlobMissing, open_blobs
 from gymhub.board import auth
 from gymhub.board.auth import User, can_run, current_user, require_admin
@@ -85,7 +85,7 @@ def showcase():
     if cached and time.monotonic() - cached[0] < SHOWCASE_SECONDS:
         return cached[1]
     gyms = []
-    for gym_id, doc in store.recent("gyms", "updated_at", 200):
+    for gym_id, doc in catalog.gyms(store):
         if gymaccess.visibility(doc) != "public":
             continue
         problems = doc.get("problems", 0)
@@ -112,7 +112,7 @@ def explore(q: str = "", tag: str = "", user: User = Depends(current_user)):
     store = _board().store
     query, tag = q.strip().lower()[:80], tag.strip().lower()[:24]
     gyms, tags, names = [], Counter(), {}
-    for gym_id, doc in store.recent("gyms", "updated_at", 200):
+    for gym_id, doc in catalog.gyms(store):
         if gymaccess.visibility(doc) != "public":
             continue
         doc_tags = doc.get("tags") or []

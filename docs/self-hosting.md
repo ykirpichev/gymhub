@@ -118,6 +118,36 @@ for everyone, and disconnects their machines (`gymhub/accounts.py` lists what ha
 collection). Accounts on `GYMHUB_ADMIN_EMAILS` cannot delete themselves there, since they would be
 recreated as admins at their next sign-in. Cloud Logging keeps request logs for its own retention period.
 
+## What a public board costs
+
+Google Cloud's free tier covers a board with about a thousand members if the database stays within
+Firestore's daily allowance (50,000 reads, 20,000 writes). Cloud Run (2 million requests, 180,000
+vCPU-seconds a month), Cloud Storage (5 GB) and Cloud Logging (50 GB) are far from their limits at that
+size. What the board does to stay inside it:
+
+- **The gym catalog is cached in each instance** (`gymhub/catalog.py`): a Home page reads about 5
+  documents instead of every exercise of every gym. A new instance reads the catalog once.
+- **A member's pages read only their own things**: their jobs (a composite index on `jobs`
+  (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
+  progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.
+- **Machines cost almost nothing while their owner is away.** With workers only, a worker polls every
+  2 s only while its owner has used the board in the last 10 minutes (opening the board wakes it, so it
+  is usually polling fast before the first test), and every 30 s otherwise, without reading the
+  database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
+  written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
+  minutes after the last one written.
+
+Measured per request (tests/test_poll_cost.py keeps them there): Home 4 to 6 reads, an exercise page about 8,
+a submitted job about 10, the runner-status refresh 1, an idle worker's poll 0. An active member costs
+about 500 reads an hour; a worker about 450 reads and 300 writes a day while its owner is away. With 100
+members active half an hour a day and 20 workers, that is about 50,000 reads and 11,000 writes a day,
+at the free limit; ten times that is still about $5 a month.
+
+Costs that are not Google Cloud's: the AI tutor and essay grading spend on Anthropic's API only when
+an API key is stored (`deploy/gcp.sh anthropic-key`), up to the monthly cap on the Admin page
+(`GYMHUB_AI_MONTHLY_USD`, $20 by default; 0 means no cap). Set a budget with alerts:
+`deploy/gcp.sh budget 1`. Budgets only warn; nothing stops at the limit.
+
 ## Adding a worker
 
 **Workers only, for now.** A board grades with workers and nothing else unless it sets `GYMHUB_POOLS=1`: each person adds their own worker, and a worker grades only its owner's runs. Without `GYMHUB_POOLS`, the Compute page shows only *Workers*; a pool bridge or dispatcher gets no jobs; bridge tokens, pool machine codes and sharing a machine are refused; and a machine shared before counts as not shared. So another member's run waits until that member adds a worker of their own, and a gym version another member uploads waits for a worker of the uploader's (the courses a hosted board uploads at deploy are an admin's, and an admin's worker validates them). The compute pool sections below ([Other users' code](#other-users-code), [Grading on the compute pool](#grading-on-the-compute-pool), docs/pool.md) apply only with `GYMHUB_POOLS=1`.

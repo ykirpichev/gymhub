@@ -37,16 +37,30 @@ _cache: dict[str, tuple[float, dict]] = {}
 _lock = threading.Lock()
 _activity = {"written": 0.0, "read": 0.0, "at": 0.0}
 
-ACTIVE_POLL_MS = 1000
-IDLE_POLL_MS = 15_000
-ACTIVE_WINDOW = 15 * 60
+# What machines cost the board is requests and Firestore reads per poll, so they poll fast only while
+# someone whose jobs they take is using the board. With workers only (no GYMHUB_POOLS), that is the
+# machine's owner: a member's worker polls fast while that member works, and an idle worker's polls
+# cost no Firestore read (its lease is answered from what the board knows, see `lease`). Opening the
+# board (/api/me) wakes the owner's workers, so the first test rarely waits for an idle poll; at worst
+# IDLE_POLL_MS. An idle poll costs one small request: 20 idle workers stay inside Cloud Run's free tier.
+ACTIVE_POLL_MS = 2000
+IDLE_POLL_MS = 30_000
+ACTIVE_WINDOW = 10 * 60
+IDLE_LEASE_CHECK_SECONDS = 600  # an idle worker's lease still looks at the queue this often, in case
 # Firestore cost per idle poll is what makes extra machines cost money, so these are read rarely:
-ACTIVITY_CACHE_SECONDS = 30  # "is anyone using the board?"
-SWEEP_EVERY_SECONDS = 60  # requeue expired leases, drop old run-mode jobs (per board instance)
+ACTIVITY_CACHE_SECONDS = 120  # "is the board being used for jobs admin machines take?"
+SWEEP_EVERY_SECONDS = 300  # requeue expired leases, drop old run-mode jobs (per board instance)
 LAST_SEEN_EVERY_SECONDS = 300  # how often a heartbeat also updates workers/{id}.last_seen
+OWN_WORKERS_SECONDS = 600  # how long an instance remembers which workers a user owns
+HEARTBEAT_MS = 120_000  # how often machines send a heartbeat (told in each reply; older runners send every 30 s)
+WORKER_DOC_SECONDS = 300  # how long an instance trusts its copy of workers/{id} (token, owner activity)
 _sweep = {"at": 0.0}
 _capabilities: dict[str, tuple[float, dict | None]] = {}  # worker id -> (time, capabilities from its heartbeat)
 _last_seen: dict[str, float] = {}
+_own_workers: dict[tuple[int, str], tuple[float, list[str]]] = {}  # (store, uid) -> (time, ids of the workers they own)
+_user_activity_written: dict[tuple[int, str], float] = {}  # (store, uid) -> when this instance last marked their workers
+_idle_checked: dict[str, float] = {}  # worker id -> when an idle lease last looked at the queue
+_heartbeats: dict[str, tuple[float, dict, dict]] = {}  # worker id -> (when written, its fields, the doc written)
 
 
 def _store():
@@ -58,8 +72,13 @@ def _store():
 # ---- activity: workers poll fast only while people use the board --------------------------------
 
 
-def record_activity() -> None:
-    """Called on exercise views and job submissions. Written at most once a minute per instance."""
+def record_activity(user: User | None = None) -> None:
+    """Called on exercise views and job submissions (`user`), and on uploads that machines validate
+    (None). Workers only: marks the user's own workers, so they poll fast while their owner works.
+    Otherwise (or for board jobs), the board-wide mark. Each is written at most once a minute per instance."""
+    if user is not None and not pools_enabled():
+        _mark_own_workers(user)
+        return
     stamp = time.time()
     if stamp - _activity["written"] < 60:
         return
@@ -68,12 +87,50 @@ def record_activity() -> None:
     _store().set("settings", "activity", {"at": stamp})
 
 
-def poll_interval_ms() -> int:
+def _mark_own_workers(user: User) -> None:
+    stamp = time.time()
+    store = _store()
+    key = (id(store), user.uid)  # one store per process in production; tests make a new one each time
+    if stamp - _user_activity_written.get(key, 0) < 60:
+        return
+    _user_activity_written[key] = stamp
+    known = _own_workers.get(key)
+    if known is None or stamp - known[0] > OWN_WORKERS_SECONDS:
+        ids = [doc_id for doc_id, doc in store.where("workers", "owner_uid", user.uid) if not doc.get("revoked")]
+        known = _own_workers[key] = (stamp, ids)
+    for worker_id in known[1]:
+        store.set("workers", worker_id, {"owner_active_at": stamp}, merge=True)
+        with _lock:  # this instance sees it at once; others within WORKER_DOC_SECONDS (worker_doc)
+            cached = _cache.get(worker_id)
+            if cached:
+                _cache[worker_id] = (cached[0], {**cached[1], "owner_active_at": stamp})
+
+
+def _board_active() -> bool:
+    """Was the board used for jobs any admin machine takes (validations, or anything with pools on)
+    in the last ACTIVE_WINDOW? Read from the store at most every ACTIVITY_CACHE_SECONDS."""
     stamp = time.time()
     if stamp - _activity["read"] > ACTIVITY_CACHE_SECONDS:
         _activity["read"] = stamp
         _activity["at"] = max(_activity["at"], (_store().get("settings", "activity") or {}).get("at", 0))
-    return ACTIVE_POLL_MS if stamp - _activity["at"] < ACTIVE_WINDOW else IDLE_POLL_MS
+    return stamp - _activity["at"] < ACTIVE_WINDOW
+
+
+def _active_for(worker: "Worker | None") -> bool:
+    """Should this worker poll fast? With the pool on, whenever anyone uses the board (as before).
+    With workers only, while its owner does (`owner_active_at` on its workers doc, which the board
+    reads anyway to check the token, see worker_doc), and an admin's machine also while there
+    are board jobs such as validations."""
+    if worker is None or pools_enabled():
+        return _board_active()
+    owner_at = worker_doc(worker.id).get("owner_active_at") or 0
+    if time.time() - owner_at < ACTIVE_WINDOW:
+        return True
+    return worker.owner_is_admin and _board_active()
+
+
+def poll_interval_ms(worker: "Worker | None" = None) -> int:
+    return ACTIVE_POLL_MS if _active_for(worker) else IDLE_POLL_MS
 
 
 # ---- tokens ------------------------------------------------------------------------------------
@@ -99,20 +156,28 @@ def current_worker(request: Request) -> Worker:
     if not token.startswith("gw_") or token.count("_") < 2:
         raise HTTPException(401, "Missing or malformed worker token")
     _prefix, worker_id, secret = token.split("_", 2)
-    with _lock:
-        cached = _cache.get(worker_id)
-    if cached and time.time() - cached[0] < 60:
-        doc = cached[1]
-    else:
-        doc = _store().get("workers", worker_id) or {}
-        with _lock:
-            _cache[worker_id] = (time.time(), doc)
+    doc = worker_doc(worker_id)
     if not doc or doc.get("revoked") or not hmac.compare_digest(doc.get("token_hash", ""), _hash(secret)):
         raise HTTPException(401, "This worker token is not valid (revoked or wrong)")
     worker = worker_from_doc(worker_id, doc)
     if worker is None:
         raise HTTPException(403, "The owner of this worker is disabled")
     return worker
+
+
+def worker_doc(worker_id: str) -> dict:
+    """workers/{id}, read from the store at most every WORKER_DOC_SECONDS per instance ({} when there
+    is none): every request a machine makes checks its token, so a shorter time is a read per machine
+    per minute. Revoking a token or changing its sharing applies at once on the instance that did it
+    and reaches other instances within that time; so does the owner's activity (`_mark_own_workers`)."""
+    with _lock:
+        cached = _cache.get(worker_id)
+    if cached and time.time() - cached[0] < WORKER_DOC_SECONDS:
+        return cached[1]
+    doc = _store().get("workers", worker_id) or {}
+    with _lock:
+        _cache[worker_id] = (time.time(), doc)
+    return doc
 
 
 def worker_from_doc(worker_id: str, doc: dict) -> Worker | None:
@@ -214,16 +279,23 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     if report is not None:
         fields["pool_report"] = report
     at = now()
-    # One read per heartbeat (every 30 s) for the online time behind utilization on the Admin page.
-    online = health.add_online(store.get("runners", worker.id), at)
-    fields.update(name=worker.name, worker_id=worker.id, owner_email=worker.owner_email,
-                  heartbeat_at=0 if body.stopping else at, online_slots=online)
-    store.set("runners", worker.id, fields)
+    fields.update(name=worker.name, worker_id=worker.id, owner_email=worker.owner_email)
+    # Written when something changed (busy, capabilities, gyms, ...), when the machine stops, and
+    # otherwise every HEARTBEAT_WRITE_SECONDS: a write per heartbeat for every machine was most of the
+    # board's Firestore writes. A machine counts as online for RUNNER_ONLINE_SECONDS after the last write.
+    last = _heartbeats.get(worker.id)
+    if body.stopping or last is None or last[1] != fields or at - last[0] >= health.HEARTBEAT_WRITE_SECONDS:
+        previous = store.get("runners", worker.id) if last is None else last[2]
+        online = health.add_online(previous, at)  # online time behind utilization on the Admin page
+        written = {**fields, "heartbeat_at": 0 if body.stopping else at, "online_slots": online}
+        store.set("runners", worker.id, written)
+        _heartbeats[worker.id] = (at, fields, written)
     _capabilities[worker.id] = (time.time(), body.capabilities)
     if time.time() - _last_seen.get(worker.id, 0) > LAST_SEEN_EVERY_SECONDS:
         store.set("workers", worker.id, {"last_seen": now()}, merge=True)
         _last_seen[worker.id] = time.time()
-    return {"worker": worker.id, "poll_ms": poll_interval_ms(), "can_publish": worker.owner_is_admin}
+    return {"worker": worker.id, "poll_ms": poll_interval_ms(worker), "heartbeat_ms": HEARTBEAT_MS,
+            "can_publish": worker.owner_is_admin}
 
 
 class Catalog(BaseModel):
@@ -288,13 +360,21 @@ class LeaseRequest(BaseModel):
 @router.post("/v1/worker/lease")
 def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
     store = _store()
+    poll_ms = poll_interval_ms(worker)
+    if poll_ms == IDLE_POLL_MS and not pools_enabled():
+        # Workers only and nobody this machine works for is using the board: its owner's jobs come
+        # from the owner's own page views and submissions, which mark it active first. So the queue
+        # is not read, except every IDLE_LEASE_CHECK_SECONDS in case a job slipped past that.
+        if time.time() - _idle_checked.get(worker.id, 0) < IDLE_LEASE_CHECK_SECONDS:
+            return {"job": None, "poll_ms": poll_ms}
+        _idle_checked[worker.id] = time.time()
     if time.time() - _sweep["at"] > SWEEP_EVERY_SECONDS:
         _sweep["at"] = time.time()
         jobqueue.sweep(store)
     capabilities = _worker_capabilities(store, worker.id)
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
                          name=worker.name)
-    return {"job": job, "poll_ms": poll_interval_ms()}
+    return {"job": job, "poll_ms": poll_ms}
 
 
 def _worker_capabilities(store, worker_id: str) -> dict | None:
@@ -394,7 +474,7 @@ def _prefer_own_machine(store, worker: "Worker"):
             machines = []
             for worker_id, doc in store.where("workers", "owner_uid", uid):
                 runner = store.get("runners", worker_id) or {}
-                if not doc.get("revoked") and worker_id != worker.id and time.time() - runner.get("heartbeat_at", 0) < 90:
+                if not doc.get("revoked") and worker_id != worker.id and time.time() - runner.get("heartbeat_at", 0) < health.RUNNER_ONLINE_SECONDS:
                     machines.append(runner)
             own_cache[uid] = machines
         return own_cache[uid]
@@ -509,7 +589,7 @@ def my_workers(user: User = Depends(current_user)):
         if doc.get("revoked"):
             continue
         runner = store.get("runners", worker_id) or {}
-        online = time.time() - runner.get("heartbeat_at", 0) < 90
+        online = time.time() - runner.get("heartbeat_at", 0) < health.RUNNER_ONLINE_SECONDS
         recent = sorted(store.where("jobs", "runner", worker_id), key=lambda item: item[1].get("created_at", 0), reverse=True)[:8]
         for_others = [
             {"when": job.get("created_at"), "who": job.get("created_by"), "exercise": f"{job.get('gym')}/{job.get('slug')}",
@@ -571,6 +651,7 @@ def _revoke(worker_id: str) -> dict:
     store = _store()
     store.set("workers", worker_id, {"revoked": True, "token_hash": ""}, merge=True)
     store.set("runners", worker_id, {"heartbeat_at": 0}, merge=True)
+    _heartbeats.pop(worker_id, None)
     with _lock:
         _cache.pop(worker_id, None)
     # The machine can no longer report, so its running jobs end here: a cancelled one is closed,
@@ -636,4 +717,6 @@ def register(body: Register):
         {"name": doc["name"], "owner_uid": doc["uid"], "owner_email": doc["email"], "token_hash": _hash(secret),
          "created_at": now(), "last_seen": None, "revoked": False, "host": body.host},
     )
+    _own_workers.pop((id(store), doc["uid"]), None)  # their next page view marks this one active too
+    _user_activity_written.pop((id(store), doc["uid"]), None)
     return {"worker_id": worker_id, "token": f"gw_{worker_id}_{secret}", "name": doc["name"]}

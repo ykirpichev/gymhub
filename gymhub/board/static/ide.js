@@ -823,11 +823,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     try {
       const slugs = new Set(ide.codeTabs.map((tab) => tab.slug));
       for (const target of slugs) await refreshExercise(target);
-      const overview = await api("/api/overview");
-      setRunnerPill(overview.runners);
+      setRunnerPill((await api("/api/runners")).runners);
       updateStatus();
     } catch {}
-  }, 15000);
+  }, 30000);
 
   // ---------- start ---------------------------------------------------------------------------
 
