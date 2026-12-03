@@ -4,7 +4,8 @@
 #   deploy/gcp.sh create <BILLING_ACCOUNT_ID>   new project, APIs, Firestore, service account
 #   deploy/gcp.sh deploy [staging]              build and deploy the board (AUTH_MODE=app: in-app Google
 #                                               sign-in with invites; AUTH_MODE=iap: only your account via IAP).
-#                                               "staging" deploys gymhub-board-staging: same project and database,
+#                                               "staging" deploys gymhub-board-staging behind IAP (STAGING_AUTH_MODE=app
+#                                               to change that): same project and database,
 #                                               every collection prefixed "staging-", bundles under staging/
 #   deploy/gcp.sh github-ci [owner/repo]        let GitHub Actions deploy (Workload Identity Federation, no key):
 #                                               staging after every green push to main, production on a tag v*
@@ -52,6 +53,7 @@ GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
 IAP_ACCESS=${IAP_ACCESS:-owner}
 BUDGET_USD=${BUDGET_USD:-}
 BUDGET_ALERT_CHANNEL=${BUDGET_ALERT_CHANNEL:-}
+STAGING_AUTH_MODE=${STAGING_AUTH_MODE:-iap}
 EOF
   # The board's own settings, kept when they are set (see board_settings).
   local name
@@ -157,7 +159,9 @@ cmd_deploy() {
   local number sa stage target="${1:-production}" service="$SERVICE" prefix="" max=2
   case "$target" in
     production) ;;
-    staging) service="$SERVICE-staging"; prefix="staging-"; max=1 ;;
+    # Staging stays behind IAP (your account only) even when production uses AUTH_MODE=app, unless
+    # STAGING_AUTH_MODE=app: the same gcp.env (and the GCP_ENV secret) deploys both.
+    staging) service="$SERVICE-staging"; prefix="staging-"; max=1; AUTH_MODE="${STAGING_AUTH_MODE:-iap}" ;;
     *) echo "deploy takes no argument (production) or 'staging', not '$target'" >&2; exit 1 ;;
   esac
   number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
@@ -590,5 +594,5 @@ case "${1:-}" in
   indexes) cmd_indexes ;;
   anthropic-key) cmd_anthropic_key ;;
   status) cmd_status ;;
-  *) sed -n '2,24p' "$0"; exit 1 ;;
+  *) sed -n '2,25p' "$0"; exit 1 ;;
 esac

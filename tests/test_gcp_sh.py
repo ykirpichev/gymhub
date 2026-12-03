@@ -92,3 +92,22 @@ def test_deploy_workflow_staging_on_green_main_production_on_tags():
     script = (REPO / "deploy" / "gcp.sh").read_text()
     assert ("assertion.repository == '$repo' && (assertion.ref == 'refs/heads/main' || "
             "assertion.ref.startsWith('refs/tags/v'))") in script
+
+
+def test_guard_sets_up_the_kill_switch_and_its_budget(gcp):
+    result, calls = gcp("guard", "5", OWNER_EMAIL="me@example.com")
+    assert result.returncode == 0, result.stderr
+    deploy = next(call for call in calls if call.startswith("functions deploy gymhub-guard"))
+    assert "--trigger-topic gymhub-guard" in deploy and "--max-instances 1" in deploy
+    assert "GUARD_SERVICES=gymhub-board,gymhub-board-workers,gymhub-board-staging,gymhub-board-staging-workers" in deploy
+    assert any("topics add-iam-policy-binding gymhub-guard" in call and "gymhub-board@test-project" in call for call in calls)
+    create = next(call for call in calls if call.startswith("billing budgets create"))
+    assert "--budget-amount=5USD" in create and "--notifications-rule-pubsub-topic=projects/test-project/topics/gymhub-guard" in create
+
+
+def test_reopen_opens_the_board_and_its_workers(gcp):
+    result, calls = gcp("reopen")
+    assert result.returncode == 0, result.stderr
+    updates = [call for call in calls if call.startswith("run services update")]
+    assert [call.split()[3] for call in updates] == ["gymhub-board", "gymhub-board-workers"]
+    assert all("--ingress all" in call for call in updates)
