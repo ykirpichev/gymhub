@@ -237,11 +237,11 @@ function setRunnerPill(runners) {
     const gpu = runner.capabilities?.dispatch_only || runner.capabilities?.pool?.dispatch_only ? "pool bridge" : gpuLabel(runner);
     pill.className = "pill on";
     pill.textContent = `${runner.name}${gpu ? ` · ${gpu}` : ""}${runner.busy ? " · busy" : ""}`;
-    pill.title = `Runner online, last heartbeat ${ago(runner.heartbeat_at)}`;
+    pill.title = `${online.length} of your machines online, last heartbeat ${ago(runner.heartbeat_at)}`;
   } else {
     pill.className = "pill off";
-    pill.textContent = "runner offline";
-    pill.title = "Start it on your machine: python -m gymhub.runner";
+    pill.textContent = state.me?.pools ? "runner offline" : "no worker online";
+    pill.title = state.me?.pools ? "No machine is grading right now: see Compute" : "Your runs are graded on your own workers: add or start one on the Compute page";
   }
 }
 
@@ -988,7 +988,7 @@ async function renderProblem(gymId, slug, review = false) {
 
   let queueWarning = "";
   function renderJob(job) {
-    $("output").textContent = outputWithHost(job, job.status === "queued" ? queueWarning || "Waiting for the runner…" : "");
+    $("output").textContent = outputWithHost(job, job.status === "queued" ? queueWarning || "Waiting for a machine…" : "");
     $("output").scrollTop = $("output").scrollHeight;
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
@@ -1151,7 +1151,7 @@ async function fillRunOn(select, gymId, slug, lang) {
   const options = [`<option value="">Run on: Auto</option>`];
   for (const choice of choices) {
     const label = `${choice.name} · ${choice.hardware}`;
-    options.push(`<option value="${esc(key(choice.target))}" title="${esc(choice.via ? `Pool machine, via ${choice.via}` : "Board runner")}">${esc(label)}</option>`);
+    options.push(`<option value="${esc(key(choice.target))}" title="${esc(choice.via ? `Pool machine, via ${choice.via}` : "Your worker")}">${esc(label)}</option>`);
   }
   const known = choices.some((choice) => key(choice.target) === key(saved));
   if (saved && !known) options.push(`<option value="${esc(key(saved))}">${esc(targetName(saved))} · offline</option>`);
