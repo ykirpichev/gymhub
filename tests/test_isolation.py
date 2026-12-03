@@ -1,7 +1,10 @@
 """Other users' code runs only on the compute pool: a runner has no sandbox of its own (#132)."""
 
+import pytest
+
 from gymhub.runner.backends import DirectBackend
 from gymhub.store import SqliteStore, now
+from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 
 
 def _queue(store, job_id, **fields):
@@ -30,3 +33,35 @@ def test_a_runner_never_reports_a_sandbox(monkeypatch):
     monkeypatch.setenv("GYMHUB_EXECUTOR", "local")
     runner = Runner(DirectBackend(SqliteStore(":memory:"), "w"), {}, "w")
     assert runner.capabilities()["sandbox"] is False
+
+
+@pytest.mark.workers_only
+def test_with_workers_only_a_direct_runner_grades_nobody_elses_runs(tmp_path, monkeypatch):
+    """A pool bridge on the store's own credentials once took members' runs to grade on its pool; a
+    board with workers only (no GYMHUB_POOLS) has each member's own worker grade them instead."""
+    monkeypatch.delenv("GYMHUB_TRUST_JOBS", raising=False)
+    store = SqliteStore(tmp_path / "db.sqlite")
+    backend = DirectBackend(store, "spark-10dc")
+    from tests.test_run_on import POOL
+
+    backend.pool = POOL  # it grades on its pool
+    _queue(store, "theirs", isolated=True)
+    assert backend.lease(["algo"]) is None
+    monkeypatch.setenv("GYMHUB_POOLS", "1")  # with the pool on, as before
+    assert backend.lease(["algo"])["id"] == "theirs"
+
+
+@pytest.mark.workers_only
+def test_with_workers_only_members_are_not_offered_a_direct_runner(board):
+    import time as _time
+
+    owner, ann = client(board), client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"open_signup": True, "members_can_run": True}, headers=H)
+    sign_in(ann, "ann")
+    board.store.set("runners", "spark-10dc", {"name": "spark-10dc", "heartbeat_at": _time.time(), "gyms": ["algo"],
+                                              "capabilities": {"arch": "x86_64", "gpus": [], "tools": [], "bundles": True}})
+    url = "/api/run-targets?gym=algo&slug=p&lang=python"
+    assert [c["name"] for c in owner.get(url).json()["choices"]] == ["spark-10dc"]
+    assert ann.get(url).json()["choices"] == []
+    assert ann.get("/api/runners").json()["runners"] == []
