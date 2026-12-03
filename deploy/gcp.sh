@@ -35,7 +35,10 @@ DEPLOYER_SA_NAME=gymhub-deployer
 WIF_POOL=github
 WIF_PROVIDER=human-gym
 GUARD_NAME=gymhub-guard  # the kill switch's topic, function and service account (deploy/gcp.sh guard)
-PYTHON="${PYTHON:-$REPO/.venv/bin/python}"
+# Packing the board needs only the standard library: the checkout's .venv when there is one, else python3.
+if [[ -z "${PYTHON:-}" ]]; then
+  if [[ -x "$REPO/.venv/bin/python" ]]; then PYTHON="$REPO/.venv/bin/python"; else PYTHON=python3; fi
+fi
 # DEPLOY_CI=1 (GitHub Actions): only build and deploy. Buckets, secrets and IAM were set up by a deploy
 # from your machine, and the deployer account is not allowed to change them.
 DEPLOY_CI="${DEPLOY_CI:-}"
@@ -77,6 +80,17 @@ board_settings() {
       return 1
     fi
     printf '|%s=%s' "$name" "${!name}"
+  done
+}
+
+retry() {
+  # A new service account can take a minute to be visible to IAM: retry what fails for that.
+  local try
+  for try in 1 2 3 4 5 6; do
+    "$@" && return 0
+    [[ $try == 6 ]] && return 1
+    echo "Retrying in 10 s (IAM may not see a new account yet)" >&2
+    sleep "${RETRY_SECONDS:-10}"
   done
 }
 
@@ -174,6 +188,7 @@ cmd_deploy() {
   cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
   cp "$HERE/requirements-board.txt" "$stage/"
   cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$stage/gymhub/"
+  (cd "$REPO" && "$PYTHON" -m gymhub.gymsfetch)  # the courses come from gyms/ at the commit gyms.lock pins
   (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
   (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
   rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
@@ -426,9 +441,9 @@ cmd_guard() {
   gcloud iam service-accounts describe "$guard_sa" --project "$PROJECT_ID" > /dev/null 2>&1 \
     || gcloud iam service-accounts create "$GUARD_NAME" --project "$PROJECT_ID" --display-name "Human Gym kill switch" > /dev/null
   # The switch may change Cloud Run services (the boards run as the board's account, so it acts as that).
-  gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$guard_sa" \
+  retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$guard_sa" \
     --role=roles/run.developer --condition=None > /dev/null
-  gcloud iam service-accounts add-iam-policy-binding "$board_sa" --project "$PROJECT_ID" \
+  retry gcloud iam service-accounts add-iam-policy-binding "$board_sa" --project "$PROJECT_ID" \
     --member="serviceAccount:$guard_sa" --role=roles/iam.serviceAccountUser > /dev/null
   # The boards may publish to this topic and nothing else: that is how one asks to be closed.
   gcloud pubsub topics add-iam-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" \
@@ -443,7 +458,7 @@ cmd_guard() {
     --trigger-topic "$GUARD_NAME" --service-account "$guard_sa" --trigger-service-account "$guard_sa" \
     --memory 256Mi --max-instances 1 --no-allow-unauthenticated \
     --set-env-vars "^|^GUARD_PROJECT=$PROJECT_ID|GUARD_REGION=$REGION|GUARD_SERVICES=$services|GUARD_AT=1" --quiet > /dev/null
-  gcloud functions add-invoker-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" --region "$REGION" \
+  retry gcloud functions add-invoker-policy-binding "$GUARD_NAME" --project "$PROJECT_ID" --region "$REGION" \
     --member="serviceAccount:$guard_sa" > /dev/null
   cmd_budget "$amount"
   echo "Kill switch on: at \$$amount this month (or too many requests in a day) the boards close."
