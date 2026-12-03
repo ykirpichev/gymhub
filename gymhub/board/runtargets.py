@@ -43,8 +43,22 @@ def allowed(store, runner_id: str, runner: dict, job: dict) -> bool:
     if worker is None:
         return False
     if worker == "direct":
-        return True
+        return _direct_may_take(job)
     return not _lease_rules(store, worker, runner.get("capabilities"), head_start=False)(job)
+
+
+def _direct_may_take(job: dict) -> bool:
+    """A direct runner (the store's own credentials, no worker token) belongs to the board's owner. With
+    workers only (no GYMHUB_POOLS) it grades only admins' runs, like an admin's worker; with the pool on,
+    it may take others' runs to grade them there."""
+    from gymhub.board import auth
+    from gymhub.board.workers import pools_enabled
+
+    uid = job.get("uid")
+    if pools_enabled() or not uid:
+        return True
+    doc = auth.load_user(uid) or {}
+    return doc.get("role") == "admin" or doc.get("email") in auth.admin_emails()
 
 
 def able(runner_id: str, runner: dict, job: dict) -> bool:

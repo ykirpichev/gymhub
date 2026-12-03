@@ -92,7 +92,13 @@ class DirectBackend:
         # The worker API's rule (gymhub/board/workers.py), without an owner to exempt: an isolated
         # job this machine would run itself, not on the pool, is left for another machine.
         def unisolated(doc: dict) -> bool:
-            return bool(doc.get("isolated")) and not trusts_jobs() and not (routing.for_job(capabilities, doc) or {}).get("sandbox")
+            # Another user's run (isolated). With workers only (GYMHUB_POOLS unset here, as on the board)
+            # a runner with the store's own credentials grades none: each member's worker does.
+            if not doc.get("isolated") or trusts_jobs():
+                return False
+            if os.environ.get("GYMHUB_POOLS", "").strip().lower() not in ("1", "true", "yes"):
+                return True
+            return not (routing.for_job(capabilities, doc) or {}).get("sandbox")
 
         job = jobqueue.lease(self.store, gyms, self.worker, capabilities=capabilities, skip=unisolated)
         if job:
