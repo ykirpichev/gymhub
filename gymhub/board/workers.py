@@ -222,6 +222,57 @@ def is_bridge(capabilities: dict | None) -> bool:
     return bool(caps.get("pool") or caps.get("dispatch_only"))
 
 
+def hosted() -> bool:
+    """A board on the internet (Google sign-in or IAP), not one on a laptop or a LAN."""
+    return auth.mode() in ("app", "iap")
+
+
+def legacy_runner(doc: dict) -> bool:
+    """A runners document the board no longer lists or sends jobs to: one with nothing in it (left by
+    removing a worker that had never connected), and, with workers only, a pool bridge or dispatcher,
+    or, on a hosted board, a direct runner (a checkout reading the store with cloud credentials, from
+    before workers; it has no owner and no worker token). A local board's own runner is direct and stays."""
+    if not doc.get("name") and not doc.get("capabilities"):
+        return True
+    if pools_enabled():
+        return False
+    if is_bridge(doc.get("capabilities")):
+        return True
+    return not doc.get("worker_id") and hosted()
+
+
+CLEANUP_VERSION = 1
+
+
+def prune_runners(store, force: bool = False) -> list[str]:
+    """Delete the runners documents nothing uses any more, once per CLEANUP_VERSION (settings/runners_cleanup
+    remembers it; `force` runs it anyway): blank ones, those of removed (revoked) or deleted workers, and
+    legacy runners (`legacy_runner`) that are offline. Returns the deleted ids."""
+    if not force and (store.get("settings", "runners_cleanup") or {}).get("version", 0) >= CLEANUP_VERSION:
+        return []
+    deleted = []
+    for runner_id, doc in store.recent("runners", "heartbeat_at", 500):
+        stale = time.time() - (doc.get("heartbeat_at") or 0) >= health.RUNNER_ONLINE_SECONDS
+        if doc.get("worker_id"):
+            worker = store.get("workers", doc["worker_id"])
+            gone = worker is None or bool(worker.get("revoked"))
+        else:
+            gone = False
+        blank = not doc.get("name") and not doc.get("capabilities")
+        if gone or blank or (stale and legacy_runner(doc)):
+            store.delete("runners", runner_id)
+            _heartbeats.pop(runner_id, None)
+            deleted.append(runner_id)
+    store.set("settings", "runners_cleanup", {"version": CLEANUP_VERSION, "at": now(), "deleted": deleted})
+    return deleted
+
+
+@router.post("/api/workers/cleanup")
+def cleanup_runners(_admin: User = Depends(require_admin)):
+    """Delete the machine records nothing uses any more now (prune_runners), not only once at start."""
+    return {"deleted": prune_runners(_store(), force=True)}
+
+
 @router.post("/api/workers")
 def create_worker(body: NewWorker, admin: User = Depends(require_admin)):
     if body.kind == "bridge" and not pools_enabled():
@@ -239,15 +290,33 @@ def create_worker(body: NewWorker, admin: User = Depends(require_admin)):
             "api_url": os.environ.get("GYMHUB_WORKER_URL", "")}
 
 
+def _machine(doc: dict, runner: dict) -> dict:
+    """What the Compute page shows of a worker's machine, from its latest heartbeat (runners/{id})."""
+    caps = runner.get("capabilities") or {}
+    online = time.time() - (runner.get("heartbeat_at") or 0) < health.RUNNER_ONLINE_SECONDS
+    return {"online": online, "busy": runner.get("busy") if online else None, "gpu": runner.get("gpu"), "platform": runner.get("platform"),
+            "capabilities": caps or None, "last_seen": max(doc.get("last_seen") or 0, runner.get("heartbeat_at") or 0) or None,
+            "connected": bool(runner) or bool(doc.get("last_seen"))}
+
+
 @router.get("/api/workers")
 def list_workers(_admin: User = Depends(require_admin)):
-    workers = []
-    for worker_id, doc in _store().recent("workers", "created_at", 100):
+    """Every worker on the board (admins), with its machine's state; pool bridge tokens apart, and only
+    with the pool on (with workers only they get no jobs: `legacy` lists them so an admin can revoke them)."""
+    store = _store()
+    runners = dict(store.recent("runners", "heartbeat_at", 200))
+    workers, legacy = [], []
+    for worker_id, doc in store.recent("workers", "created_at", 200):
         if doc.get("revoked"):
             continue
-        workers.append({key: doc.get(key) for key in ("name", "owner_email", "created_at", "last_seen")}
-                       | {"id": worker_id, "kind": doc.get("kind") or "worker"})
-    return {"workers": workers}
+        runner = runners.get(worker_id) or {}
+        row = ({key: doc.get(key) for key in ("name", "owner_email", "created_at")}
+               | {"id": worker_id, "kind": doc.get("kind") or "worker"} | _machine(doc, runner))
+        if not pools_enabled() and (row["kind"] == "bridge" or is_bridge(runner.get("capabilities"))):
+            legacy.append(row)
+        else:
+            workers.append(row)
+    return {"workers": workers, "legacy": legacy}
 
 
 @router.delete("/api/workers/{worker_id}")
@@ -589,26 +658,32 @@ def start_registration(body: Registration, user: User = Depends(current_user)):
 def my_workers(user: User = Depends(current_user)):
     store = _store()
     mine = []
+    pools = pools_enabled()
     for worker_id, doc in store.where("workers", "owner_uid", user.uid):
         if doc.get("revoked"):
             continue
         runner = store.get("runners", worker_id) or {}
-        online = time.time() - runner.get("heartbeat_at", 0) < health.RUNNER_ONLINE_SECONDS
-        recent = sorted(store.where("jobs", "runner", worker_id), key=lambda item: item[1].get("created_at", 0), reverse=True)[:8]
-        for_others = [
-            {"when": job.get("created_at"), "who": job.get("created_by"), "exercise": f"{job.get('gym')}/{job.get('slug')}",
-             "action": job.get("action"), "status": job.get("status"), "ok": job.get("ok"), "host": job.get("host")}
-            for _id, job in recent if job.get("uid") != user.uid
-        ]
         caps = runner.get("capabilities") or {}
-        mine.append({"id": worker_id, "name": doc.get("name"), "kind": doc.get("kind") or "worker", "created_at": doc.get("created_at"), "last_seen": doc.get("last_seen"),
-                     "online": online, "gpu": runner.get("gpu"), "platform": runner.get("platform"), "busy": runner.get("busy"),
-                     "sandbox": bool(caps.get("sandbox")), "pool": bool(caps.get("pool")), "capabilities": caps or None,
+        # With workers only, a pool bridge token gets no jobs: not one of this user's workers (an admin
+        # revokes it under "All workers").
+        if not pools and (doc.get("kind") == "bridge" or is_bridge(caps)):
+            continue
+        for_others = []
+        if pools:  # a machine shared with others: what it ran for them (one query per machine, so only then)
+            recent = sorted(store.where("jobs", "runner", worker_id), key=lambda item: item[1].get("created_at", 0), reverse=True)[:8]
+            for_others = [
+                {"when": job.get("created_at"), "who": job.get("created_by"), "exercise": f"{job.get('gym')}/{job.get('slug')}",
+                 "action": job.get("action"), "status": job.get("status"), "ok": job.get("ok"), "host": job.get("host")}
+                for _id, job in recent if job.get("uid") != user.uid
+            ]
+        mine.append({"id": worker_id, "name": doc.get("name"), "kind": doc.get("kind") or "worker", "created_at": doc.get("created_at"),
+                     **_machine(doc, runner),
+                     "sandbox": bool(caps.get("sandbox")), "pool": bool(caps.get("pool")),
                      "shared_emails": doc.get("shared_emails") or [],
                      "dispatcher": bool(caps.get("dispatch_only") or (caps.get("pool") or {}).get("dispatch_only")),
                      "shared_everyone": bool(doc.get("shared_everyone")), "jobs_for_others": for_others})
     mine.sort(key=lambda item: item.get("created_at") or 0)
-    return {"workers": mine, "runs": "only your jobs", "can_add": can_add_machines()}
+    return {"workers": mine, "runs": "only your jobs", "can_add": can_add_machines(), "can_run": auth.can_run(user)}
 
 
 def can_add_machines() -> bool:
@@ -654,7 +729,9 @@ def remove_my_worker(worker_id: str, user: User = Depends(current_user)):
 def _revoke(worker_id: str) -> dict:
     store = _store()
     store.set("workers", worker_id, {"revoked": True, "token_hash": ""}, merge=True)
-    store.set("runners", worker_id, {"heartbeat_at": 0}, merge=True)
+    # Its runners doc goes too: a removed machine is listed nowhere (setting heartbeat_at here left a blank
+    # row behind for a worker that had never connected).
+    store.delete("runners", worker_id)
     _heartbeats.pop(worker_id, None)
     with _lock:
         _cache.pop(worker_id, None)

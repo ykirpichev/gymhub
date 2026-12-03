@@ -499,7 +499,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   function renderJob(job) {
     const output = $("ide-output");
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
-    output.textContent = outputWithHost(job, job.status === "queued" ? ide.queueWarning || "Waiting for the runner…" : "");
+    output.textContent = outputWithHost(job, job.status === "queued" ? ide.queueWarning || "Waiting for a machine…" : "");
     if (atBottom || job.status === "running" || job.status === "queued") output.scrollTop = output.scrollHeight;
     const elapsed = job.started_at ? ` · ${((job.finished_at || Date.now() / 1000) - job.started_at).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
@@ -676,8 +676,8 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     $("st-gym").textContent = `⎇ ${gymId}`;
     const runners = state.runners || [];
     const runner = runners.find((r) => r.online);
-    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : `<span class="warn">● runner offline</span>`;
-    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="bad">●</span> runner offline`;
+    $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : `<span class="warn">● ${state.me?.pools ? "runner offline" : "no worker online"}</span>`;
+    $("ide-runner").innerHTML = runner ? `<span class="good">●</span> ${esc(runner.name)}` : `<span class="bad">●</span> ${state.me?.pools ? "runner offline" : "no worker online"}`;
     if (tab) {
       const position = editor.getPosition();
       $("st-pos").textContent = position ? `Ln ${position.lineNumber}, Col ${position.column}` : "";

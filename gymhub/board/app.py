@@ -92,6 +92,22 @@ def _seed_courses_at_start():
 app.router.on_startup.append(_seed_courses_at_start)
 
 
+def _prune_runners_at_start():
+    """Delete the runners documents nothing uses any more (workers.prune_runners), once per cleanup version."""
+    if os.environ.get("GYMHUB_SURFACE") == "workers":
+        return
+    try:
+        deleted = workers.prune_runners(store)
+    except Exception:  # noqa: BLE001 - the board serves either way
+        logging.getLogger("gymhub.board").exception("could not prune the runners")
+        return
+    if deleted:
+        logging.getLogger("gymhub.board").info("pruned %d unused runners documents: %s", len(deleted), ", ".join(deleted))
+
+
+app.router.on_startup.append(_prune_runners_at_start)
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
@@ -115,8 +131,8 @@ def _runner_docs(user: User) -> list[tuple[str, dict]]:
     """The runners documents that matter to this user. On a hosted board with workers only, a member
     can use only their own machines, so only those are read: one query per call instead of every
     machine on the board. Admins, boards with the pool, and local boards (whose own runner has no
-    owner) read the 50 most recent."""
-    if user.is_admin or workers.pools_enabled() or mode() not in ("app", "iap"):
+    owner) read the 50 most recent. With workers only an admin, too, uses only their own machines."""
+    if workers.pools_enabled() or mode() not in ("app", "iap"):
         return store.recent("runners", "heartbeat_at", 50)
     return store.where("runners", "owner_email", user.email)
 
@@ -124,6 +140,8 @@ def _runner_docs(user: User) -> list[tuple[str, dict]]:
 def _runners(docs: list[tuple[str, dict]]) -> list[dict]:
     runners = []
     for _doc_id, doc in sorted(docs, key=lambda item: item[1].get("heartbeat_at") or 0, reverse=True)[:20]:
+        if workers.legacy_runner(doc):  # an old pool bridge, dispatcher or direct runner: nothing to show
+            continue
         doc = dict(doc)
         doc.pop("online_slots", None)  # Admin health only
         doc["online"] = time.time() - doc.get("heartbeat_at", 0) < RUNNER_ONLINE_SECONDS
@@ -753,7 +771,12 @@ def _usable_runners(user: User, docs: list[tuple[str, dict]] | None = None) -> l
     private to whoever registered it, an admin's too, until its owner shares it. A runner with no owner
     (direct mode: the board's own, with its store's credentials) grades for the board, so all see it."""
     runners = _runners(_runner_docs(user) if docs is None else docs)
-    if user.is_admin:
+    if not workers.pools_enabled():
+        # A removed worker's leftover heartbeat is not a machine (workers.prune_runners deletes it at
+        # start; workers/{id} is cached per instance, so this costs little).
+        runners = [r for r in runners if not r.get("worker_id") or not workers.worker_doc(r["worker_id"]).get("revoked")
+                   and workers.worker_doc(r["worker_id"])]
+    if user.is_admin and workers.pools_enabled():
         return runners
     visible = []
     for runner in runners:
@@ -1114,7 +1137,7 @@ def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job
     if runners is None:
         runners = store.recent("runners", "heartbeat_at", 50)
     for runner_id, runner in runners:
-        if time.time() - runner.get("heartbeat_at", 0) >= RUNNER_ONLINE_SECONDS:
+        if time.time() - runner.get("heartbeat_at", 0) >= RUNNER_ONLINE_SECONDS or workers.legacy_runner(runner):
             continue
         online += 1
         # Whose jobs it takes (private unless shared, gymhub/board/workers.py), which gyms may reach it.
@@ -1154,6 +1177,9 @@ def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = Fal
         return None
     if reasons:
         return f"No online machine can run this yet (needs {', '.join(sorted(reasons))}). It will wait in the queue."
+    if not workers.pools_enabled():
+        return ("None of your workers is online. Your runs are graded on your own workers only: add or start one on the "
+                "Compute page. The job will wait in the queue until one connects.")
     if online and online == private:
         return ("The machines on this board grade only their owners' jobs, and none is shared with you yet. "
                 "The job will wait in the queue until an owner shares a machine (or the pool) with you.")

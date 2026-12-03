@@ -811,3 +811,12 @@ figure.diagram { margin-inline: 0; }
   .cn-top .cn-link { flex: 0 0 auto; min-width: 48px; justify-content: center; }
   .cn-top .cn-label { display: none; }
 }
+
+/* Compute: workers as cards, one per machine (they fit a phone; a six-column table did not). */
+.machine-list { display: grid; gap: 8px; margin: 8px 0 4px; }
+.machine { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.machine-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.machine-head .dot { margin-right: 0; }
+.machine-name { overflow-wrap: anywhere; }
+.machine-actions { margin-left: auto; }
+.machine-spec { margin-top: 4px; overflow-wrap: anywhere; }
