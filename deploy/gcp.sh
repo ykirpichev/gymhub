@@ -89,8 +89,8 @@ retry() {
   for try in 1 2 3 4 5 6; do
     "$@" && return 0
     [[ $try == 6 ]] && return 1
-    echo "Retrying in 10 s (IAM may not see a new account yet)" >&2
-    sleep "${RETRY_SECONDS:-10}"
+    echo "Retrying in ${RETRY_SECONDS:-20} s (IAM may not see a new account yet)" >&2
+    sleep "${RETRY_SECONDS:-20}"
   done
 }
 
@@ -443,6 +443,12 @@ cmd_guard() {
   # The switch may change Cloud Run services (the boards run as the board's account, so it acts as that).
   retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$guard_sa" \
     --role=roles/run.developer --condition=None > /dev/null
+  # Its Pub/Sub trigger runs as it too: Eventarc checks that it may use the project and receive events.
+  local role
+  for role in roles/serviceusage.serviceUsageConsumer roles/eventarc.eventReceiver; do
+    retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member="serviceAccount:$guard_sa" \
+      --role="$role" --condition=None > /dev/null
+  done
   retry gcloud iam service-accounts add-iam-policy-binding "$board_sa" --project "$PROJECT_ID" \
     --member="serviceAccount:$guard_sa" --role=roles/iam.serviceAccountUser > /dev/null
   # The boards may publish to this topic and nothing else: that is how one asks to be closed.
@@ -453,7 +459,8 @@ cmd_guard() {
     --member="serviceAccount:billing-budget-alert@system.gserviceaccount.com" --role=roles/pubsub.publisher > /dev/null 2>&1 || true
   services="$SERVICE,$SERVICE-workers,$SERVICE-staging,$SERVICE-staging-workers"
   echo "Deploying the kill switch $GUARD_NAME (Cloud Build, a few minutes)"
-  gcloud functions deploy "$GUARD_NAME" --gen2 --project "$PROJECT_ID" --region "$REGION" \
+  # A first deploy right after the grants above can be refused while they propagate: retried.
+  retry gcloud functions deploy "$GUARD_NAME" --gen2 --project "$PROJECT_ID" --region "$REGION" \
     --runtime python312 --source "$HERE/killswitch" --entry-point guard \
     --trigger-topic "$GUARD_NAME" --service-account "$guard_sa" --trigger-service-account "$guard_sa" \
     --memory 256Mi --max-instances 1 --no-allow-unauthenticated \
