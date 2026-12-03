@@ -1,5 +1,6 @@
 """deploy/gcp.sh budget and ttl (issue #24), run against a fake gcloud that records its arguments."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -14,6 +15,7 @@ echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   "billing projects describe"*) echo "billingAccounts/AAA-BBB" ;;
   "billing budgets list"*) cat "$GCLOUD_BUDGETS" 2> /dev/null || true ;;
+  "run services describe"*) cat "$GCLOUD_SERVICE_ENV" 2> /dev/null || true ;;
 esac
 """
 
@@ -33,11 +35,12 @@ def gcp(tmp_path):
         result = subprocess.run(
             ["bash", str(REPO / "deploy" / "gcp.sh"), *args], capture_output=True, text=True, timeout=60,
             env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "GCLOUD_LOG": str(log),
-                 "GCLOUD_BUDGETS": str(tmp_path / "budgets"), "PROJECT_ID": "test-project", **env},
+                 "GCLOUD_BUDGETS": str(tmp_path / "budgets"), "GCLOUD_SERVICE_ENV": str(tmp_path / "service_env"), "PROJECT_ID": "test-project", **env},
         )
         return result, log.read_text().splitlines()
 
     run.budgets = tmp_path / "budgets"
+    run.service_env = tmp_path / "service_env"
     return run
 
 
@@ -111,3 +114,17 @@ def test_reopen_opens_the_board_and_its_workers(gcp):
     updates = [call for call in calls if call.startswith("run services update")]
     assert [call.split()[3] for call in updates] == ["gymhub-board", "gymhub-board-workers"]
     assert all("--ingress all" in call for call in updates)
+
+
+def test_a_ci_deploy_never_puts_an_open_board_back_behind_iap(gcp):
+    """Prod went public with Google sign-in (2026-12-03); a GCP_ENV secret still saying AUTH_MODE=iap must not revert it."""
+    service = lambda auth: json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [  # noqa: E731
+        {"name": "GYMHUB_STORE", "value": "firestore:x"}, {"name": "GYMHUB_AUTH", "value": auth}]}]}}}})
+    gcp.service_env.write_text(service("app"))
+    result, calls = gcp("deploy", AUTH_MODE="iap", DEPLOY_CI="1")
+    assert result.returncode == 1 and "Not deploying" in result.stderr
+    assert not any(call.startswith("run deploy") for call in calls)
+    # Staging is IAP by design: its check reads the staging service, which runs IAP.
+    gcp.service_env.write_text(service("iap"))
+    result, _calls = gcp("deploy", "staging", AUTH_MODE="app", DEPLOY_CI="1")
+    assert "Not deploying" not in result.stderr

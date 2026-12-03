@@ -178,6 +178,20 @@ cmd_deploy() {
     staging) service="$SERVICE-staging"; prefix="staging-"; max=1; AUTH_MODE="${STAGING_AUTH_MODE:-iap}" ;;
     *) echo "deploy takes no argument (production) or 'staging', not '$target'" >&2; exit 1 ;;
   esac
+  # A CI deploy never puts a board that is open with Google sign-in back behind IAP (a GCP_ENV secret
+  # from before going public would): that locks everyone out. Change the mode with a local deploy.
+  if [[ -n "$DEPLOY_CI" && "${AUTH_MODE:-app}" != "app" ]]; then
+    local live
+    live="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" --format=json 2> /dev/null \
+      | "${PYTHON:-python3}" -c 'import json, sys
+env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", [])
+print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), ""))' 2> /dev/null || true)"
+    if [[ "$live" == "app" ]]; then
+      echo "$service runs with Google sign-in (GYMHUB_AUTH=app), but these settings say AUTH_MODE=${AUTH_MODE}." >&2
+      echo "Not deploying: put AUTH_MODE=app (and GOOGLE_CLIENT_ID) in the GCP_ENV secret, or change the mode with a local deploy." >&2
+      exit 1
+    fi
+  fi
   number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   sa="$BOARD_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 
