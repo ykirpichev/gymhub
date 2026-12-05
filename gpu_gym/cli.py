@@ -9,7 +9,7 @@ import time
 os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
 
 from gpu_gym import __version__, progress
-from gpu_gym.catalog import LANG_FILES, LANGS, WARMUP, all_problems, get_problem
+from gpu_gym.catalog import LANG_FILES, LANGS, gym_langs, WARMUP, all_problems, get_problem
 from gpu_gym import paths
 from gpu_gym.paths import ROOT
 from gpu_gym.runner import is_unsolved, run_bench, run_debug, run_functional
@@ -20,7 +20,7 @@ from gpu_gym.ui import bar, bold, cyan, dim, green, markdown, red, yellow
 
 def _languages(name: str) -> tuple[str, ...]:
     if name == "all":
-        return LANGS
+        return gym_langs()
     return (name,)
 
 
@@ -48,9 +48,10 @@ def _cmd_list(_args: argparse.Namespace) -> int:
         print(f"No exercises in {paths.PROBLEMS}")
         return 1
     data = progress.load()
-    print(bold(f"{'#':>2}  {'exercise':<16} {'level':<7} {'cu py tr':<9} title"))
+    short = {"cuda": "cu", "pytorch": "py", "triton": "tr"}
+    print(bold(f"{'#':>2}  {'exercise':<16} {'level':<7} {' '.join(short[lang] for lang in gym_langs()):<9} title"))
     for number, problem in enumerate(problems):
-        marks = " ".join(_status_mark(data, problem, lang) + " " for lang in LANGS)
+        marks = " ".join(_status_mark(data, problem, lang) + " " for lang in gym_langs())
         level = {"easy": green, "medium": yellow, "hard": red}[problem.difficulty](f"{problem.difficulty:<7}")
         print(f"{number:>2}  {problem.slug:<16} {level} {marks} {problem.title}")
     print()
@@ -98,7 +99,7 @@ def _files_section(problem: Problem) -> str:
     lines = ["## Your files", ""]
     labels = {"cuda": "CUDA", "pytorch": "PyTorch", "triton": "Triton"}
     data = progress.load()
-    for lang in LANGS:
+    for lang in gym_langs():
         path = (paths.SOLUTIONS / problem.slug / LANG_FILES[lang]).relative_to(ROOT)
         state = "solved" if progress.is_solved(data, problem.slug, lang) else (
             "not started" if is_unsolved(problem, lang) else "in progress"
@@ -179,7 +180,7 @@ def _cmd_progress(args: argparse.Namespace) -> int:
     print(bold("Progress") + f"   {len(solved)}/{len(problems)} exercises solved in at least one language")
     print(f"  {bar(len(solved) / max(len(problems), 1))} {len(solved) / max(len(problems), 1) * 100:.0f}%")
     per_lang = []
-    for lang in LANGS:
+    for lang in gym_langs():
         count = sum(progress.is_solved(data, problem.slug, lang) for problem in problems)
         per_lang.append(f"{lang} {count}/{len(problems)}")
     by_level = []
@@ -191,12 +192,12 @@ def _cmd_progress(args: argparse.Namespace) -> int:
     print("  " + "   ".join(per_lang))
     print("  " + "   ".join(by_level))
     print()
-    header = f"{'exercise':<16} {'level':<7} " + "".join(f"{lang:<15}" for lang in LANGS) + "hints"
+    header = f"{'exercise':<16} {'level':<7} " + "".join(f"{lang:<15}" for lang in gym_langs()) + "hints"
     print(bold(header))
     for problem in problems:
         entry = data["exercises"].get(problem.slug, {})
         cells = []
-        for lang in LANGS:
+        for lang in gym_langs():
             item = entry.get("langs", {}).get(lang, {})
             if "first_solved" in item:
                 best = item.get("best_ms")
@@ -390,14 +391,14 @@ def build_parser() -> argparse.ArgumentParser:
     test = commands.add_parser("test", help="Check a solution against the reference")
     test.add_argument("slugs", nargs="*")
     test.add_argument("--all", action="store_true")
-    test.add_argument("--lang", default="cuda", choices=[*LANGS, "all"])
+    test.add_argument("--lang", default=gym_langs()[0], choices=[*LANGS, "all"])
     test.add_argument("--debug", action="store_true", help="Compile CUDA with device debug info")
     test.add_argument("--file", help="Test this file instead of solutions/<exercise>/...")
     test.set_defaults(func=_cmd_test)
 
     run = commands.add_parser("run", help="Debug run: every case with its output, nothing recorded")
     run.add_argument("slug")
-    run.add_argument("--lang", default="cuda", choices=list(LANGS))
+    run.add_argument("--lang", default=gym_langs()[0], choices=list(LANGS))
     run.add_argument("--file", help="Run this file instead of solutions/<exercise>/...")
     run.add_argument("--debug", action="store_true", help="Compile CUDA with device debug info")
     run.add_argument("--cases", help="JSON file with extra cases (format: gymkit/cases.py)")
@@ -407,7 +408,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench = commands.add_parser("bench", help="Correctness, then the median of timed runs")
     bench.add_argument("slugs", nargs="*")
     bench.add_argument("--all", action="store_true")
-    bench.add_argument("--lang", default="cuda", choices=[*LANGS, "all"])
+    bench.add_argument("--lang", default=gym_langs()[0], choices=[*LANGS, "all"])
     bench.add_argument("--runs", type=int, default=15)
     bench.add_argument("--warmup", type=int, default=2)
     bench.add_argument("--debug", action="store_true")
@@ -417,13 +418,13 @@ def build_parser() -> argparse.ArgumentParser:
     bench.set_defaults(func=_cmd_bench)
     target = commands.add_parser("profile-target")  # internal: what `bench --profile` runs under ncu
     target.add_argument("slug")
-    target.add_argument("--lang", default="cuda", choices=LANGS)
+    target.add_argument("--lang", default=gym_langs()[0], choices=LANGS)
     target.add_argument("--file")
     target.set_defaults(func=_cmd_profile_target)
 
     watch = commands.add_parser("watch", help="Re-run the tests every time you save the solution")
     watch.add_argument("slug")
-    watch.add_argument("--lang", default="cuda", choices=[*LANGS, "all"])
+    watch.add_argument("--lang", default=gym_langs()[0], choices=[*LANGS, "all"])
     watch.add_argument("--bench", action="store_true", help="Benchmark after each passing save")
     watch.add_argument("--runs", type=int, default=10)
     watch.set_defaults(func=_cmd_watch)

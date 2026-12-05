@@ -6,7 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
-from gpu_gym.catalog import LANG_FILES, LANGS, iter_problem_dirs
+from gpu_gym.catalog import LANG_FILES, gym_langs, iter_problem_dirs
 from gpu_gym import paths
 from gpu_gym.paths import COMPILE_DB, CUDA_INCLUDE, CUDA_PATH, ROOT
 
@@ -36,7 +36,7 @@ def reset_solution(slug: str, lang: str | None, force: bool) -> int:
     if not starter_dir.is_dir():
         print(f"No starter for {slug}")
         return 1
-    langs = LANGS if lang is None else (lang,)
+    langs = gym_langs() if lang is None else (lang,)
     blocked = False
     for item in langs:
         source = starter_dir / LANG_FILES[item]

@@ -1,6 +1,11 @@
-# GPU gym: kernel practice on your own GPU
+# GPU kernels: the CUDA kernels lab and the Triton gym
 
-Practice GPU kernels on your own GPU, with no website and no submission limit. Each exercise is a `solve` function you write in CUDA, PyTorch, or Triton. A PyTorch reference checks the result, a benchmark tells you how close you are to the hardware's limit, and your progress is saved.
+Practice GPU kernels on your own GPU, with no website and no submission limit. Two gyms share the `gpu-gym` runner:
+
+- the **CUDA kernels lab** (`gyms/gpu`), which sits beside the CUDA course: each of its tracks has the name of a course track, so you read the lesson there and write the kernels here, in CUDA;
+- the **Triton gym** (`gyms/triton`), the same kind of kernels in Triton plus fusions, each benchmarked against `torch.compile`.
+
+Each exercise is a `solve` function. A PyTorch reference checks the result, a benchmark tells you how close you are to the hardware's limit, and your progress is saved.
 
 The exercises have the same shape as [LeetGPU](https://leetgpu.com) (fill in `solve`, write outputs in place), but they are an original set. Nothing here contacts LeetGPU.
 
@@ -9,7 +14,7 @@ The exercises have the same shape as [LeetGPU](https://leetgpu.com) (fill in `so
 ```bash
 ./setup.sh                    # venv, PyTorch for this machine, rich, clangd
 source .venv/bin/activate
-gpu-gym test playground --lang all   # a solved example, checks the toolchain
+gpu-gym test playground             # a solved example, checks the CUDA toolchain
 ```
 
 `setup.sh` runs on Linux (x86_64 and aarch64) and on Apple-silicon Macs. With an NVIDIA driver it installs the PyTorch CUDA build that matches the driver (Triton included); without one it installs the CPU build, so the algorithm and LLM gyms work and the GPU exercises need a machine with an NVIDIA GPU and the CUDA toolkit. `./setup.sh --dry-run` shows what it would install, and `./setup.sh --help` lists the overrides (`PYTHON`, `TORCH_INDEX`, `SKIP_CLANGD`).
@@ -27,7 +32,7 @@ gpu-gym bench vector_add      # once it passes: how fast is it?
 gpu-gym progress              # what you've solved, best times
 ```
 
-All commands take `--lang cuda|pytorch|triton|all` (default `cuda`).
+Commands work on the CUDA kernels lab. For the Triton gym, set `GPU_GYM_ROOT=gyms/triton` (its solutions are `triton_solution.py`); the default `--lang` is the gym's own language.
 
 In the editor, open a file in `gyms/gpu/solutions/<exercise>/` and press **Ctrl+Shift+B** to test that exercise. Use **Terminal → Run Task** to watch, bench, or get a hint.
 
@@ -47,13 +52,13 @@ In the editor, open a file in `gyms/gpu/solutions/<exercise>/` and press **Ctrl+
 vector_add  [cuda]  pass  6/6
   time    0.8537 ms median   min 0.8505  max 0.8555  15 runs on A[16777216], ...
   memory  235.8 GB/s = 98% of this GPU's copy peak (241 GB/s)   192.0 MiB moved
-  torch   0.8839 ms   you are 1.04x faster than PyTorch
+  torch   0.8839 ms   1.04x faster than PyTorch
   best    new best! 0.9120 -> 0.8537 ms
 ```
 
 - **memory** is for memory-bound kernels (most of the easy and medium ones). The ceiling is a measured device-to-device copy, so above about 80% there is little left to gain.
 - **compute** (TFLOP/s) is shown for matmul-like problems, where arithmetic is the limit.
-- **torch** times the PyTorch reference on the same inputs. Beating it on simple kernels is realistic. On matmul it is a hard target.
+- **torch** times the baseline on the same inputs: the PyTorch reference in the CUDA kernels lab, and the same computation compiled by `torch.compile` in the Triton gym. Beating it on simple kernels is realistic. On matmul it is a hard target.
 
 Each timed run uses fresh inputs and flushes L2 first. Compilation is not timed.
 
@@ -64,7 +69,7 @@ Each `test` and `bench` run is recorded in `gyms/gpu/progress.json` (plain JSON,
 ```bash
 gpu-gym list                          # every exercise with ✓ / ✗ / · per language
 gpu-gym progress                      # totals, best times, recent runs
-gpu-gym next --lang triton            # next exercise not yet solved in Triton
+GPU_GYM_ROOT=gyms/triton gpu-gym next   # next Triton exercise not yet solved
 gpu-gym progress --reset matmul --force
 ```
 
@@ -74,21 +79,35 @@ To redo an exercise from scratch: `gpu-gym reset <exercise> --force` (restores t
 
 `gpu-gym list` shows them in the suggested order:
 
+| Track (the CUDA course track of the same name comes first) | Exercises |
+| --- | --- |
+| Your first kernels | `playground`, `vector_add`, `relu`, `saxpy`, `reverse` |
+| How the GPU runs your threads | `gelu`, `embedding`, `swiglu` |
+| The memory hierarchy | `conv1d`, `rope`, `nchw_to_nhwc` |
+| Shared memory and tiling | `transpose`, `conv2d`, `matmul` |
+| Parallel patterns | `reduction`, `histogram`, `matvec`, `prefix_sum`, `compact` |
+| Performance and profiling | `row_softmax`, `layer_norm`, `rms_norm`, `cross_entropy` |
+| Tensor Cores and modern GPUs | `gemm_fp16`, `int8_matvec`, `linear_fp16` |
+| Deep dive: warp-level programming | `spmv_csr` |
+| Deep dive: scan, sort and select at scale | `top_k`, `sort`, `merge_sorted`, `sort_pairs` |
+| Deep dive: GEMM, from tiles to Tensor Cores | `moe_matmul` |
+| Capstone projects: softmax, LayerNorm, FlashAttention | `attention`, `causal_attention`, `attention_fp16` |
+
+The hardest ones (`nchw_to_nhwc`, `compact`, `merge_sorted`, `sort_pairs`, `linear_fp16`, `attention_fp16`) have bronze, silver and gold speed targets in their statements.
+
+The Triton gym (`gyms/triton`) has five tracks:
+
 | Track | Exercises |
 | --- | --- |
-| Warm-up: indexing and launch config | `vector_add`, `relu`, `saxpy`, `gelu`, `reverse` |
-| Memory patterns: coalescing, shared-memory tiles | `transpose`, `conv1d`, `conv2d` |
-| Cooperation in a block: reductions, atomics, scans | `reduction`, `histogram`, `matvec`, `prefix_sum` |
-| Row-wise model kernels | `row_softmax`, `layer_norm` |
-| LLM building blocks | `embedding`, `swiglu`, `rms_norm`, `rope`, `cross_entropy` |
-| Compute-bound: tiling for reuse | `matmul`, `attention`, `causal_attention`, `moe_matmul` |
-| Data-dependent work | `spmv_csr`, `top_k`, `sort` |
-| Low precision | `gemm_fp16`, `int8_matvec` |
-| Advanced: library-grade kernels, each with bronze, silver and gold speed targets in its statement | `nchw_to_nhwc`, `compact`, `merge_sorted`, `sort_pairs`, `linear_fp16`, `attention_fp16` |
+| First Triton programs | `vector_add`, `relu`, `saxpy`, `transpose`, `conv1d`, `reduction`, `embedding` |
+| Row kernels | `row_softmax`, `rms_norm`, `swiglu`, `rope`, `cross_entropy` |
+| Matmul with tl.dot | `matmul`, `gemm_fp16`, `int8_matvec`, `linear_fp16`, `moe_matmul` |
+| Attention | `causal_attention`, `attention_fp16` |
+| Beat torch.compile: fusions it does not make | `add_rms_norm`, `cross_entropy_backward`, `layer_norm_backward`, `moe_router`, `w8a16_matmul` |
 
 `playground` is a solved vector add for checking the setup and is not counted.
 
-For further reading, the gym page lists its sources (`sources` in `gyms/gpu/gym.json`): NVIDIA's CUDA Samples and CUTLASS, GPU Puzzles, Triton Puzzles, the Triton tutorials, and the GPU MODE lectures and reference kernels. The exercises here are original.
+For further reading, each gym page lists its sources (`sources` in `gym.json`): for the lab NVIDIA's CUDA Samples, CUTLASS and CUB, GPU Puzzles, and the GPU MODE lectures and reference kernels; for the Triton gym the Triton tutorials, Triton Puzzles and Liger Kernel. The exercises here are original.
 
 Tensors are contiguous and on the GPU, float32 unless the exercise says otherwise: the low-precision track passes FP16 (`__half`) and int8 (`int8_t`) tensors, and its statements give each argument's type. `solve` writes its output arguments and returns nothing. Before your code runs, outputs are filled with NaN (integer outputs with the type's largest value), so an element you forget to write shows up as a failure. In CUDA the tensor arguments are device pointers and `solve` must be `extern "C"`.
 

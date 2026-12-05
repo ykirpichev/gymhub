@@ -6,7 +6,8 @@ The board is a web app that lists every gym, has an in-browser editor, and shows
 
 | Gym | CLI | Exercises |
 | --- | --- | --- |
-| GPU gym | `gpu-gym` | CUDA / PyTorch / Triton kernels ([GPU gym](gpu-gym.md)) |
+| CUDA kernels lab | `gpu-gym` | `gyms/gpu`: CUDA kernels beside the CUDA course ([GPU kernels](gpu-gym.md)) |
+| Triton gym | `GPU_GYM_ROOT=gyms/triton gpu-gym` | `gyms/triton`: Triton kernels raced against `torch.compile` |
 | LLM gym | `llm-gym` | `gyms/llm`: RMSNorm, RoPE, attention, KV cache, BPE, sampling, ... in PyTorch |
 | Algo gym | `algo-gym` | `gyms/algo`: intervals, stacks, heaps, tries, LRU, union-find, graphs and DP in Python (the first nine also in C++), with time limits |
 
@@ -35,7 +36,7 @@ gyms/<id>/problems/<slug>/
   problem.py  cpp/harness.cpp  cpp/reference.cpp  ...                  grader: only machines get it
 ```
 
-Copy an exercise from `gyms/llm` or `gyms/algo`, list it in a track, then check the package with `python -m gymhub.packages validate gyms/<id>`. The runner publishes valid gyms on start. The GPU gym is `gyms/gpu`. Each gym's `solutions/` and `progress.json` are yours and gitignored: a fresh clone copies every `starter/` into `solutions/` on first run.
+Copy an exercise from `gyms/llm` or `gyms/algo`, list it in a track, then check the package with `python -m gymhub.packages validate gyms/<id>`. The runner publishes valid gyms on start. The GPU gyms are `gyms/gpu` (the CUDA kernels lab) and `gyms/triton`. Each gym's `solutions/` and `progress.json` are yours and gitignored: a fresh clone copies every `starter/` into `solutions/` on first run.
 
 The easiest way to write a gym is one [Gym Markdown](../gymhub/GYM_MARKDOWN.md) file (`python -m gymhub.cli gym new my-gym.gym.md`). [`gyms/README.md`](../gyms/README.md) describes the bundled courses and every exercise kind.
 

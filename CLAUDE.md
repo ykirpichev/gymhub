@@ -116,7 +116,7 @@ problems/<slug>/
   problem.py         private: grader — defines Problem(params, reference, cases, bench_case, ...)
 ```
 
-The board and learners receive only the public parts. Machines that grade receive the full package. The GPU gym is an ordinary package at `gyms/gpu/` (from the gyms repository).
+The board and learners receive only the public parts. Machines that grade receive the full package. The GPU gyms are ordinary packages from the gyms repository: `gyms/gpu/` (the CUDA kernels lab) and `gyms/triton/`; any `gpu_gym` package under `gyms/` is graded with `GPU_GYM_ROOT` set to it.
 
 ### Key env vars
 | Variable | Purpose |

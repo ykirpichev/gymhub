@@ -19,13 +19,18 @@ def test_repo_gyms_are_valid_packages(gym_id):
 
 
 def test_problem_json_matches_each_grader():
+    from gpu_gym import paths
     from gpu_gym.catalog import get_problem
     from gymkit.gym import load_gym
 
     for package in packages.discover():
         for slug in package.slugs():
             meta = package.meta(slug)
-            declared = get_problem(slug) if package.runtime == "gpu_gym" else load_gym(package.id).load(slug)
+            if package.runtime == "gpu_gym":
+                with paths.use_gym(package.root):
+                    declared = get_problem(slug)
+            else:
+                declared = load_gym(package.id).load(slug)
             assert (meta["title"], meta["difficulty"], meta["summary"]) == (declared.title, declared.difficulty, declared.summary), slug
 
 

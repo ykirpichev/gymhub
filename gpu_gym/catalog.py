@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 from gpu_gym import paths
@@ -13,6 +14,15 @@ LANG_FILES = {
 STARTER_MARK = b"GPU_GYM_STARTER"
 # Already solved examples. Listed, but not counted in progress totals or offered by `next`.
 WARMUP = {"playground"}
+
+
+def gym_langs() -> tuple[str, ...]:
+    """The languages this gym offers, in gym.json order (a gym may offer only some of LANGS)."""
+    try:
+        listed = [lang.get("id") for lang in json.loads((paths.GYM / "gym.json").read_text()).get("langs") or []]
+    except (OSError, ValueError, AttributeError):
+        listed = []
+    return tuple(lang for lang in listed if lang in LANGS) or LANGS
 
 
 def iter_problem_dirs() -> list[Path]:
@@ -45,61 +55,22 @@ def load_problem(directory: Path) -> Problem:
     return problem
 
 
-# Suggested order. Exercises created with `gpu-gym new` are listed after these.
-LEARNING_ORDER = (
-    # Warm-up: one thread per element, indexing, launch config.
-    "playground",
-    "vector_add",
-    "relu",
-    "saxpy",
-    "gelu",
-    "reverse",
-    # Memory patterns: coalescing, shared-memory tiles.
-    "transpose",
-    "conv1d",
-    "conv2d",
-    # Cooperation inside a block: reductions and scans.
-    "reduction",
-    "histogram",
-    "matvec",
-    "prefix_sum",
-    # Row-wise kernels used in real models.
-    "row_softmax",
-    "layer_norm",
-    # LLM building blocks: memory-bound kernels around a transformer layer.
-    "embedding",
-    "swiglu",
-    "rms_norm",
-    "rope",
-    "cross_entropy",
-    # Compute-bound: tiling for reuse.
-    "matmul",
-    "attention",
-    "causal_attention",
-    "moe_matmul",
-    # Data-dependent work: irregular rows, selection, sorting.
-    "spmv_csr",
-    "top_k",
-    "sort",
-    # Low precision: Tensor Cores and int8.
-    "gemm_fp16",
-    "int8_matvec",
-    # Advanced: library-grade kernels with speed targets.
-    "nchw_to_nhwc",
-    "compact",
-    "merge_sorted",
-    "sort_pairs",
-    "linear_fp16",
-    "attention_fp16",
-)
+def learning_order() -> tuple[str, ...]:
+    """Suggested order: the exercises of gym.json's tracks, in order. Others (`gpu-gym new`) come after them."""
+    try:
+        tracks = json.loads((paths.GYM / "gym.json").read_text()).get("tracks") or []
+    except (OSError, ValueError, AttributeError):
+        tracks = []
+    return tuple(slug for track in tracks for slug in track.get("exercises") or [])
 
 
 def all_problems() -> list[Problem]:
     problems = [load_problem(directory) for directory in iter_problem_dirs()]
-    rank = {slug: index for index, slug in enumerate(LEARNING_ORDER)}
+    order = learning_order()
+    rank = {slug: index for index, slug in enumerate(order)}
 
     def sort_key(problem: Problem) -> tuple:
-        return (rank.get(problem.slug, len(LEARNING_ORDER)), problem.slug)
+        return (rank.get(problem.slug, len(order)), problem.slug)
 
     return sorted(problems, key=sort_key)
 
