@@ -50,11 +50,11 @@ def render(name: str) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{PAGES[name]} · Human Gym</title>
+  <title>{PAGES[name]} · GymHub</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="legal-page">
-  <header class="app-header"><a class="brand" href="/"><span class="logo"></span>Human Gym</a></header>
+  <header class="app-header"><a class="brand" href="/"><span class="logo"></span>GymHub</a></header>
   <main class="legal">
 {body}
   <p class="muted small legal-links"><a href="/">Back to the board</a> · {links}</p>
