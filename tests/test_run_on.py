@@ -13,7 +13,7 @@ from pool import scheduler
 from tests.test_board_auth import H, board, client, shared_token, sign_in  # noqa: F401  (fixture)
 from tests.test_pool import FREE, db_url, job_spec, pool_env, start_agent, wait_for  # noqa: F401  (fixtures)
 from tests.test_pool_bridge import BoardApi
-from tests.test_pooled_gym import MERGE_INTERVALS, pool_settings  # noqa: F401  (fixture)
+from tests.test_pooled_gym import GPU_BUSY_TIME, pool_settings  # noqa: F401  (fixture)
 
 CPU_BOX = {"arch": "x86_64", "gpus": [], "tools": ["g++"], "sandbox": True, "bundles": True}
 LISTED = [{"name": "spark", "gpus": [{"name": "NVIDIA GB10"}], "own": True},
@@ -201,12 +201,12 @@ def test_a_pooled_job_records_the_pool_machine_and_honours_the_target(board, poo
     runner.publish_catalog(runner.adapters["algo"])
     ann = client(board)
     sign_in(ann, "ann")
-    choices = ann.get("/api/run-targets", params={"gym": "algo", "slug": "merge_intervals", "lang": "python"}).json()["choices"]
+    choices = ann.get("/api/run-targets", params={"gym": "algo", "slug": "gpu_busy_time", "lang": "python"}).json()["choices"]
     assert {c["name"] for c in choices if c["kind"] == "pool"} == {"spark", "jetson"}
 
     for target in ("jetson", "spark"):
-        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
-                                            "code": MERGE_INTERVALS, "target": {"pool_machine": target}}, headers=H)
+        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
+                                            "code": GPU_BUSY_TIME, "target": {"pool_machine": target}}, headers=H)
         assert reply.status_code == 200, reply.text
         job = runner.backend.lease(["algo"])
         assert job["id"] == reply.json()["id"]
@@ -215,8 +215,8 @@ def test_a_pooled_job_records_the_pool_machine_and_honours_the_target(board, poo
         assert done["ok"], done["output"]
         assert (done["host"], done["via"]) == (target, "bridge") and f"[graded on {target}]" in done["output"]
     # Auto: wherever the pool put it, recorded
-    reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
-                                        "code": MERGE_INTERVALS}, headers=H)
+    reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
+                                        "code": GPU_BUSY_TIME}, headers=H)
     runner.run_job(runner.backend.lease(["algo"]))
     done = board.store.get("jobs", reply.json()["id"])
     assert done["host"] in {"spark", "jetson"} and done["via"] == "bridge"

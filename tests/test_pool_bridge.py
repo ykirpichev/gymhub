@@ -13,7 +13,7 @@ from gymhub.runner.adapters import kit_adapter
 from gymhub.runner.backends import ApiBackend
 from tests.test_board_auth import H, board, client, shared_token, sign_in  # noqa: F401  (fixture)
 from tests.test_pool import db_url, pool_env, start_agent  # noqa: F401  (fixtures)
-from tests.test_pooled_gym import MERGE_INTERVALS, pool_settings  # noqa: F401  (fixture)
+from tests.test_pooled_gym import GPU_BUSY_TIME, pool_settings  # noqa: F401  (fixture)
 
 POOL = {"actions": ["bench", "run", "test"], "machines": 1, "gpus": [{"name": "NVIDIA GB10"}], "tools": ["g++", "nvcc"]}
 BRIDGE = {"gpus": [], "tools": [], "sandbox": False, "bundles": True, "arch": "x86_64", "pool": POOL}  # no GPU, no Docker
@@ -199,8 +199,8 @@ def test_a_bridge_and_an_existing_worker_serve_one_board(board, pool_env, pool_s
     sign_in(ann, "ann")
 
     def submit():
-        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
-                                            "code": MERGE_INTERVALS}, headers=H)
+        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
+                                            "code": GPU_BUSY_TIME}, headers=H)
         assert reply.status_code == 200, reply.text
         return reply.json()["id"]
 
@@ -214,7 +214,7 @@ def test_a_bridge_and_an_existing_worker_serve_one_board(board, pool_env, pool_s
 
     second = submit()
     job = legacy.lease(["algo"])  # the existing worker's own client, its own sandbox
-    assert job["id"] == second and job["user_progress"]["exercises"]["merge_intervals"]
+    assert job["id"] == second and job["user_progress"]["exercises"]["gpu_busy_time"]
     assert not legacy.update(second, "running in my sandbox\n")
     legacy.complete(second, {"status": "done", "ok": True, "exit_code": 0, "output": "graded locally\n"}, job["user_progress"])
     done = board.store.get("jobs", second)
