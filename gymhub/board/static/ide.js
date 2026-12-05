@@ -50,7 +50,7 @@ async function renderIde(gymId, slug) {
   view.innerHTML = `
     <div class="ide">
       <div class="ide-title">
-        <a href="#/" class="ide-home" title="Control board">◆ Human Gym</a>
+        <a href="#/" class="ide-home" title="Control board">◆ GymHub</a>
         <div class="ide-title-center" id="ide-title"></div>
         <button id="ide-simple" class="ide-switch" title="Back to the simple editor (remembered in this browser)">Simple view</button>
         <span id="ide-runner" class="ide-title-right"></span>

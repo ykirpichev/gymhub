@@ -22,7 +22,7 @@ from fastapi.responses import PlainTextResponse, Response
 router = APIRouter()
 
 SITEMAP_PATHS = ("/", "/privacy", "/terms")
-DESCRIPTION = ("Human Gym: practice GPU kernels, ML, LLM and algorithm exercises in your browser, "
+DESCRIPTION = ("GymHub: practice GPU kernels, ML, LLM and algorithm exercises in your browser, "
                "graded on real machines. Free and open source.")
 
 
@@ -53,7 +53,7 @@ def head_tags() -> str:
         tags += [
             f'<link rel="canonical" href="{quoted}">',
             '<meta property="og:type" content="website">',
-            '<meta property="og:title" content="Human Gym">',
+            '<meta property="og:title" content="GymHub">',
             f'<meta property="og:description" content="{html.escape(DESCRIPTION)}">',
             f'<meta property="og:url" content="{quoted}">',
         ]

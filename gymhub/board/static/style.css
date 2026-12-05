@@ -337,6 +337,9 @@ body.signed-out .main-nav, body.signed-out #runner-pill, body.signed-out .crumbs
 .landing { width: min(880px, 100%); margin: 0 auto 28px; }
 .landing h2 { font-size: 18px; margin: 0 0 12px; }
 .landing-gyms { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.landing-why { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.landing-why .landing-gym p { line-height: 1.5; }
+.landing-human { margin: 0 0 12px; line-height: 1.5; }
 .landing-gym { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .landing-gym p { margin: 6px 0 0; }
 .landing-gym p.muted { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -820,3 +823,4 @@ figure.diagram { margin-inline: 0; }
 .machine-name { overflow-wrap: anywhere; }
 .machine-actions { margin-left: auto; }
 .machine-spec { margin-top: 4px; overflow-wrap: anywhere; }
+.landing-tagline { font-size: 17px; font-weight: 600; margin: -4px 0 8px; }

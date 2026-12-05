@@ -1,5 +1,5 @@
 #!/bin/sh
-# Human Gym worker installer. The board's Compute page ("Add a worker") shows a `docker run` command
+# GymHub worker installer. The board's Compute page ("Add a worker") shows a `docker run` command
 # with a one-time code; this script is the same thing for older links:
 #
 #   curl -fsSL __BOARD__/install.sh | sh -s -- --code ABCD-1234
