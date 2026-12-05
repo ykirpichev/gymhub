@@ -96,6 +96,19 @@ One-time console steps before switching to `app`. Both are under **Google Auth P
 
 Then set `AUTH_MODE=app` and run `deploy/gcp.sh deploy`. The session-signing key is created in Secret Manager on the first deploy; rotating it signs everyone out. To roll back, set `AUTH_MODE=iap` and deploy again. Logs: `journalctl --user -u gymhub-runner -f`. To redeploy after changing `gymhub/board`, run `deploy/gcp.sh deploy` again.
 
+## Your own domain
+
+The board works at its `run.app` URL. To serve production at a domain of your own, for example `gymhub.dev`:
+
+1. Get a domain whose DNS you control. A bought one is simplest: Cloudflare Registrar sells at cost (about $8 to $14 the first year for `.org`, `.dev` or `.app`, $11 to $14 a year after; at most 10 years ahead, as with every registrar) and its DNS and DDoS protection are free. A free `yours.eu.org` works too, but approval takes weeks to months. A free subdomain of someone else's domain (`is-a.dev` and the like) does not: Google maps only domains your account has verified, and you cannot verify theirs.
+2. `deploy/gcp.sh domain gymhub.dev`. The first time, it tells you to run `gcloud domains verify gymhub.dev`: Search Console gives you a TXT record to add at your DNS provider. Run `domain` again once Google has verified it. It maps the domain to the board (Cloud Run domain mapping, free; only in `us-central1` and nine other regions, which the script checks), saves `DOMAIN` in `deploy/gcp.env`, and prints the DNS records to add. On Cloudflare, add them as *DNS only* (grey cloud). Google issues the certificate, usually within 15 minutes of the records resolving.
+3. Under **Google Auth Platform**, add `https://gymhub.dev` to the OAuth client's *Authorized JavaScript origins* (Clients) and `gymhub.dev` to *Authorized domains* (Branding). Without the origin, *Sign in with Google* fails on the new domain.
+4. `deploy/gcp.sh deploy`, and `gh secret set GCP_ENV < deploy/gcp.env` so GitHub Actions deploys keep the domain. Production then hands out `https://gymhub.dev` in its links (`GYMHUB_PUBLIC_URL`, unless you set that yourself). Staging is unaffected.
+
+5. Search engines: production at its domain serves `robots.txt`, `sitemap.xml` (the landing page and the legal pages) and a canonical link to `https://gymhub.dev/` (`gymhub/board/seo.py`). In [Search Console](https://search.google.com/search-console), open the `gymhub.dev` property (verified in step 2), then *Sitemaps* and submit `https://gymhub.dev/sitemap.xml`. Staging, the `run.app` address, IAP and local boards answer `Disallow: /` and `X-Robots-Tag: noindex`, so they are never indexed.
+
+The `run.app` URL keeps working, and machines keep using the workers URL they were given. The kill switch closes the domain too, since it closes the service. Cloudflare's proxy (orange cloud) can go in front once the certificate is active: set SSL/TLS to *Full (strict)* and turn off *Always Use HTTPS*, or Google cannot renew the certificate.
+
 ## Privacy policy, terms and members' data
 
 The board serves a privacy policy at `/privacy` and terms of use at `/terms`, linked from the sign-in
