@@ -59,11 +59,14 @@ def versions(store: Store, gym_id: str) -> list[dict]:
     return sorted(docs, key=lambda doc: doc.get("version", 0), reverse=True)
 
 
-def upload(store: Store, blobs, data: bytes, uid: str, email: str, may_publish=None, extra: dict | None = None) -> dict:
+def upload(store: Store, blobs, data: bytes, uid: str, email: str, may_publish=None, extra: dict | None = None,
+           take_over: bool = False) -> dict:
     """Check and store a bundle, record its version and queue its validation. Returns the version doc.
 
     `may_publish(existing_gym_doc_or_None, gym_id)` returns why this user may not publish to that gym id, or None.
-    `extra` is kept on the version (e.g. forked_from) and copied to the gym when it is first published."""
+    `extra` is kept on the version (e.g. forked_from) and copied to the gym when it is first published.
+    `take_over`: the version may replace a gym a machine publishes from its local files (a hosted board's
+    own gyms, gymhub/courses.py); that gym stays as it is until the version passes validation."""
     with tempfile.TemporaryDirectory(prefix="gym-upload-") as tmp:
         try:
             package = packages.unpack(data, Path(tmp))
@@ -76,7 +79,7 @@ def upload(store: Store, blobs, data: bytes, uid: str, email: str, may_publish=N
         catalog = packages.public_catalog(package)
         keys = packages.answer_keys(package)
     existing = store.get("gyms", gym_id)
-    if existing is not None and existing.get("source") != "bundle":
+    if existing is not None and existing.get("source") != "bundle" and not take_over:
         raise UploadRejected(f"{gym_id!r} is a gym published by a machine's local files; choose another id")
     if may_publish is not None:
         reason = may_publish(existing, gym_id)
@@ -211,11 +214,14 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         **catalog["gym"], "id": gym_id, "problems": len(slugs), "source": "bundle", "version": version["version"],
         "bundle": bundle, "published_at": now(), "updated_at": now(),
     }
-    if live is None:  # first publish: the uploader owns it, and it starts private
-        # A hosted board's own courses (gymhub/courses.py seed_bundles) start public; everything else private.
-        visibility = "public" if version.get("initial_visibility") == "public" else "private"
+    if not is_bundle_gym(live):  # first publish (or taking over a machine's gym): the uploader owns it
+        # A hosted board's own gyms (gymhub/courses.py seed_bundles) start public; everything else private.
+        # A gym taken over from a machine keeps the settings made on the board.
+        live = live or {}
+        visibility = live.get("visibility") or ("public" if version.get("initial_visibility") == "public" else "private")
         fields.update({"owner_uid": version.get("uid"), "owner_email": version.get("created_by"), "visibility": visibility,
-                       "editors": [], "learners": [], "tags": [], "allow_fork": False})
+                       "editors": live.get("editors", []), "learners": live.get("learners", []),
+                       "tags": live.get("tags", []), "allow_fork": live.get("allow_fork", False)})
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions

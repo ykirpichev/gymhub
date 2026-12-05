@@ -152,3 +152,22 @@ def test_the_board_seeds_at_start_only_where_configured(board, tmp_path, monkeyp
     assert board_app.seed_courses() == {}
     monkeypatch.delenv("GYMHUB_SURFACE")
     assert board_app.seed_courses() == {"hello": "uploaded"}
+
+
+def test_a_gym_a_machine_published_is_shipped_by_the_board(board):
+    """algo, gpu, triton and llm used to reach a board only from a worker's own files, so a deploy did not update
+    them. Now the deploy ships them too: the machine's version stays live until the bundle passes validation."""
+    store, blobs, gyms, deploy = board
+    root = _course(gyms)
+    manifest = json.loads((root / "gym.json").read_text())
+    manifest.pop("publish")  # a machine-published gym, not an upload-only course
+    (root / "gym.json").write_text(json.dumps(manifest))
+    store.set("gyms", "hello", {"id": "hello", "title": "Old", "problems": 1, "runner": "spark", "tags": ["intro"]})
+    assert deploy() == {"hello": "uploaded"}
+    assert store.get("gyms", "hello")["title"] == "Old"  # still the machine's until validated
+    assert deploy() == {"hello": "skipped"}  # the same files are not uploaded again
+    gym = _validated(store, blobs, "hello")
+    assert gym["source"] == "bundle" and gym["version"] == 1 and gym["owner_uid"] == "g_1"
+    assert gym["visibility"] == "public" and gym["tags"] == ["intro"]
+    _change(root)
+    assert deploy() == {"hello": "uploaded"}  # and later deploys keep it up to date
