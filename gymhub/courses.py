@@ -15,10 +15,12 @@ A course is seeded when the store has no gym of that id, or when the live gym wa
 repository and its files changed since (after a `git pull`). A gym of that id uploaded by someone
 else, or edited on the board, is left alone.
 
-A hosted board (deploy/gcp.sh) follows the repository too, at every deploy: the deploy packs the
-courses at the commit gyms.lock pins (`python -m gymhub.courses pack DIR`), the image carries them
+A hosted board (deploy/gcp.sh) follows the repository too, at every deploy, for every gym in it (the
+machine-published ones too: algo, gpu, triton, llm): the deploy packs the gyms at the commit gyms.lock pins (`python -m gymhub.courses pack DIR`), the image carries them
 (GYMHUB_COURSES_DIR), and the board uploads each one that changed when it starts (`seed_bundles`).
-Those uploads are validated by a machine, like any upload: the board never runs gym code. A course is
+Those uploads are validated by a machine, like any upload: the board never runs gym code. A gym that a
+machine published from its own files is taken over by the repository's bundle (so a deploy, not a new
+worker image, updates it); until that bundle passes validation the machine's version stays live. A gym is
 left alone there when its gym was deleted, is connected to GitHub or edited in the browser editor, or
 is owned by someone who is not a board admin.
 """
@@ -137,11 +139,16 @@ CLAIM_SECONDS = 600
 MANIFEST = "courses.json"
 
 
+def hosted_gyms(gyms_dir: Path = packages.GYMS) -> list[packages.Package]:
+    """Every gym a hosted board ships: the upload-only courses and the gyms machines used to publish."""
+    return packages.discover(gyms_dir, include_uploads=True)
+
+
 def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = None) -> list[str]:
-    """Write <id>.tar.gz for every course into `out`, and courses.json (ids, hashes, the gyms commit)."""
+    """Write <id>.tar.gz for every gym into `out`, and courses.json (ids, hashes, the gyms commit)."""
     out.mkdir(parents=True, exist_ok=True)
     entries = []
-    for package in courses(gyms_dir):
+    for package in hosted_gyms(gyms_dir):
         data = packages.pack(package.root)
         (out / f"{package.id}.tar.gz").write_bytes(data)
         entries.append({"id": package.id, "sha": packages.bundle_hash(data), "file": f"{package.id}.tar.gz"})
@@ -158,7 +165,10 @@ def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str]) -> 
     live = store.get("gyms", gym_id)
     if live is not None:
         if not gymversions.is_bundle_gym(live):
-            return None  # a machine publishes it from its own files
+            history = gymversions.versions(store, gym_id)
+            if any(doc.get("sha") == sha for doc in history):
+                return None  # uploaded already (validating, or failed: the machine's version stays live)
+            return "the board ships it from the repository now, instead of a machine's local files"
         if live.get("bundle", {}).get("sha") == sha:
             return None
     history = gymversions.versions(store, gym_id)
@@ -222,7 +232,7 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
             if commit:
                 extra["commit"] = commit
             version = gymversions.upload(store, blobs, data, uid, email, may_publish=lambda _existing, _gym: None,
-                                         extra=extra)
+                                         extra=extra, take_over=True)
             outcomes[gym_id] = "skipped" if version.get("duplicate") else "uploaded"
             if not version.get("duplicate"):
                 log(f"course {gym_id} ({reason}): uploaded v{version['version']}, {version['exercises']} exercises; "
@@ -238,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m gymhub.courses", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    pack = sub.add_parser("pack", help="pack every course into DIR for a board image (deploy/gcp.sh)")
+    pack = sub.add_parser("pack", help="pack every gym into DIR for a board image (deploy/gcp.sh)")
     pack.add_argument("out", type=Path)
     pack.add_argument("--gyms", type=Path, default=packages.GYMS)
     args = parser.parse_args(argv)
@@ -248,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         pinned = json.loads(lock.read_text())
         commit = {"repo": pinned.get("repo"), "sha": pinned.get("ref")}
     ids = pack_all(args.out, args.gyms, commit=commit or None)
-    print(f"packed {len(ids)} courses into {args.out}: {', '.join(ids)}")
+    print(f"packed {len(ids)} gyms into {args.out}: {', '.join(ids)}")
     return 0
 
 

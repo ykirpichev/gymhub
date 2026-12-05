@@ -382,7 +382,9 @@ def publish_catalog(body: Catalog, worker: Worker = Depends(current_worker)):
     _require_owner_worker(worker)
     store = _store()
     if (store.get("gyms", body.gym) or {}).get("source") == "bundle":
-        raise HTTPException(409, f"{body.gym!r} is an uploaded gym; a machine's local gym cannot replace it")
+        # Not an error: a hosted board ships its gyms itself (gymhub/courses.py), so a worker with the same
+        # gym in its image is told once, and does not retry.
+        return {"ok": True, "ignored": f"{body.gym!r} is an uploaded gym; a machine's local gym cannot replace it"}
     slugs = set()
     for problem in body.problems:
         slug = str(problem.get("slug", ""))
@@ -408,6 +410,8 @@ class Code(BaseModel):
 def publish_code(body: Code, worker: Worker = Depends(current_worker)):
     _require_owner_worker(worker)
     store = _store()
+    if (store.get("gyms", body.gym) or {}).get("source") == "bundle":
+        return {"ok": True, "ignored": "an uploaded gym"}
     doc_id = problem_id(body.gym, body.slug)
     if store.get("problems", doc_id) is not None:
         store.set("problems", doc_id, {"current": body.current, "updated_at": now()}, merge=True)
@@ -422,7 +426,10 @@ class Progress(BaseModel):
 @router.post("/v1/worker/progress")
 def publish_progress(body: Progress, worker: Worker = Depends(current_worker)):
     _require_owner_worker(worker)
-    _store().set("progress", body.gym, {"gym": body.gym, "data": body.data, "updated_at": now()})
+    store = _store()
+    if (store.get("gyms", body.gym) or {}).get("source") == "bundle":
+        return {"ok": True, "ignored": "an uploaded gym"}
+    store.set("progress", body.gym, {"gym": body.gym, "data": body.data, "updated_at": now()})
     return {"ok": True}
 
 

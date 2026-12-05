@@ -174,9 +174,13 @@ def test_upload_validate_publish(board):
     problem = board.store.get("problems", "hello__sum_list")
     assert problem["case_template"] == {"nums": [1]} and problem["tests_hash"]
     assert "hacked" not in json.dumps(problem)  # a worker adds only grader-derived fields
-    # A machine's local gym with the same id cannot overwrite the uploaded one.
+    # A machine's local gym with the same id cannot overwrite the uploaded one. The worker is told so without
+    # an error, so it does not retry (a hosted board ships gyms that older worker images also carry).
     reply = worker.post("/v1/worker/catalog", json={"gym": "hello", "meta": {}, "problems": []})
-    assert reply.status_code == 409
+    assert reply.status_code == 200 and reply.json()["ignored"]
+    assert [problem["slug"] for problem in owner.get("/api/gyms/hello").json()["problems"]] == ["sum_list", "is_palindrome"]
+    assert worker.post("/v1/worker/progress", json={"gym": "hello", "data": {"x": 1}}).json()["ignored"]
+    assert board.store.get("progress", "hello") is None
 
 
 def test_a_failed_validation_is_never_published(board):
