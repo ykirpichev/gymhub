@@ -142,7 +142,7 @@ async function renderJoin(gymId, code) {
 // ---------- a gym's Manage panel (owner and editors) ------------------------------------------
 
 function statsTable(stats) {
-  if (!stats.learners) return `<p class="muted small">Nobody has practised here yet.</p>`;
+  if (!stats.learners) return `<p class="muted small">Nobody has practiced here yet.</p>`;
   const cell = (value, suffix = "") => (value == null ? `<span class="muted">-</span>` : `${value}${suffix}`);
   const rows = stats.problems
     .map(
@@ -152,7 +152,7 @@ function statsTable(stats) {
         <td>${cell(row.attempts_while_stuck)}</td><td>${cell(row.hints_per_learner)}</td></tr>`
     )
     .join("");
-  return `<p class="muted small">${stats.learners} ${stats.learners === 1 ? "person has" : "people have"} practised here. Counts only, never names.</p>
+  return `<p class="muted small">${stats.learners} ${stats.learners === 1 ? "person has" : "people have"} practiced here. Counts only, never names.</p>
     <table class="table"><thead><tr><th>exercise</th><th>started</th><th>solved</th><th>solve rate</th><th>stuck</th>
       <th title="Average submissions by those who solved it">tries to solve</th><th title="Average submissions by those still stuck">tries while stuck</th><th>hints</th></tr></thead>
       <tbody>${rows}</tbody></table>`;
@@ -241,7 +241,7 @@ async function renderManage(gym, host) {
       });
       state.manageOpen = gym.id;
       await renderGym(gym.id); // the header shows the new visibility too
-      if (saved.kept_learners) alert(`${saved.kept_learners} ${saved.kept_learners === 1 ? "person who was" : "people who were"} practising here keep access.`);
+      if (saved.kept_learners) alert(`${saved.kept_learners} ${saved.kept_learners === 1 ? "person who was" : "people who were"} practicing here keep access.`);
     } catch (error) {
       document.getElementById("settings-note").textContent = error.message;
     }

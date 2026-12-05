@@ -274,7 +274,7 @@ function fail(error) {
 
 // ---------- gym -----------------------------------------------------------------------------------
 
-// "~5 min" and the concepts an exercise practises, when its author said so (problem.json).
+// "~5 min" and the concepts an exercise practices, when its author said so (problem.json).
 function exerciseMeta(problem) {
   const parts = [];
   if (problem.minutes) parts.push(`<span class="muted small">~${Number(problem.minutes)} min</span>`);
@@ -1689,7 +1689,7 @@ function landingSections(config) {
   return `
     <section class="landing">
       <h2>What GymHub is</h2>
-      <p class="landing-human">A gym for humans: you practise the skills yourself. It is not a training environment for ML models or AI agents.</p>
+      <p class="landing-human">A gym for humans: you practice the skills yourself. It is not a training environment for ML models or AI agents.</p>
       <div class="landing-why">
         <div class="landing-gym"><b>Runs in your browser</b>
           <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
@@ -1702,7 +1702,7 @@ function landingSections(config) {
       </div>
     </section>
     <section class="landing">
-      <h2>What you can practise</h2>
+      <h2>What you can practice</h2>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
     </section>
     <section class="landing">

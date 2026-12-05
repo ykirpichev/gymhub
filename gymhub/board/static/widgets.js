@@ -274,7 +274,7 @@ const gymWidgets = (() => {
       const slots = el("div", { class: "w-slots" });
       for (let w = 0; w < a.warps; w++) slots.append(el("div", { class: `w-slot${w < warps ? ` w-tone${Math.floor(w / warpsPerBlock) % 4}` : ""}`, title: w < warps ? `block ${Math.floor(w / warpsPerBlock)}` : "empty warp slot" }));
       picture.append(el("div", { class: "w-cap", text: "blocks per SM allowed by each resource (the smallest wins)" }), bars,
-        el("div", { class: "w-cap", text: `the SM's ${a.warps} warp slots, coloured by block` }), slots);
+        el("div", { class: "w-cap", text: `the SM's ${a.warps} warp slots, colored by block` }), slots);
       const occ = warps / a.warps;
       readout.append(
         stat("blocks per SM", String(blocks), blocks ? "" : "bad"),
