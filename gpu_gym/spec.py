@@ -62,6 +62,10 @@ class Problem:
     traffic_bytes: BytesFn | None = None
     # Floating point operations for one call. Set it for compute-bound problems.
     flops: FlopsFn | None = None
+    # What `bench` times your kernel against. Default: `reference`. A gym can set a faster one, such
+    # as the same PyTorch code under torch.compile, and name it for the benchmark line.
+    baseline: ReferenceFn | None = None
+    baseline_name: str = "PyTorch"
     directory: Path | None = None
 
     def __post_init__(self) -> None:

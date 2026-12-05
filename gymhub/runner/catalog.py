@@ -84,7 +84,14 @@ def _torch_sees_gpu() -> bool:
         return False
 
 
-def _enrich_gpu(problems: list[dict]) -> set[str]:
+def _enrich_gpu(problems: list[dict], root: Path) -> set[str]:
+    from gpu_gym import paths
+
+    with paths.use_gym(root):  # this runner may publish several GPU gyms
+        return _enrich_gpu_here(problems)
+
+
+def _enrich_gpu_here(problems: list[dict]) -> set[str]:
     from gpu_gym.scaffold import ensure_solutions
 
     ensure_solutions()  # needs no torch: the board shows each exercise's code from these files
@@ -156,7 +163,7 @@ def build(gym_id: str | Path) -> dict:
     package = packages.load(gym_id)
     catalog = packages.public_catalog(package)
     if package.runtime == "gpu_gym":
-        missing = _enrich_gpu(catalog["problems"])
+        missing = _enrich_gpu(catalog["problems"], package.root)
     else:
         missing = _enrich_gymkit(gym_id, catalog["problems"], package)
     needs_gpu = bool((package.manifest.get("requires") or {}).get("gpu"))

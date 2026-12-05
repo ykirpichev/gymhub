@@ -106,11 +106,14 @@ class GymAdapter:
         return tuple(stamp)
 
 
-def gpu_adapter() -> GymAdapter:
-    root = REPO / "gyms" / "gpu"
+def gpu_adapter(gym_id: str = "gpu") -> GymAdapter:
+    """A GPU gym under gyms/ (runtime gpu_gym). gpu_gym grades the folder GPU_GYM_ROOT names, gyms/gpu by default."""
+    root = REPO / "gyms" / gym_id
+    config = json.loads((root / "gym.json").read_text()) if (root / "gym.json").is_file() else {}
+    langs = {lang["id"]: lang["file"] for lang in config.get("langs") or []}
     return GymAdapter(
-        id="gpu",
-        lang_files={"cuda": "solution.cu", "pytorch": "solution.py", "triton": "triton_solution.py"},
+        id=gym_id,
+        lang_files=langs or {"cuda": "solution.cu", "pytorch": "solution.py", "triton": "triton_solution.py"},
         solutions_dir=root / "solutions",
         starters_dir=root / "problems",
         progress_file=root / "progress.json",
@@ -118,6 +121,7 @@ def gpu_adapter() -> GymAdapter:
         command_prefix=[sys.executable, "-m", "gpu_gym"],
         root=root,
         runtime="gpu_gym",
+        env={} if gym_id == "gpu" else {"GPU_GYM_ROOT": str(root)},
     )
 
 
@@ -161,7 +165,7 @@ def all_adapters(only: list[str] | None = None) -> dict[str, GymAdapter]:
 
     adapters = {}
     for package in packages.discover(REPO / "gyms"):
-        adapters[package.id] = gpu_adapter() if package.runtime == "gpu_gym" else kit_adapter(package.id)
+        adapters[package.id] = gpu_adapter(package.id) if package.runtime == "gpu_gym" else kit_adapter(package.id)
     if only:
         adapters = {key: value for key, value in adapters.items() if key in only}
     return adapters

@@ -6,8 +6,9 @@ import re
 import shutil
 from pathlib import Path
 
-from gpu_gym.catalog import LANG_FILES, LANGS, iter_problem_dirs
-from gpu_gym.paths import COMPILE_DB, CUDA_INCLUDE, CUDA_PATH, PROBLEMS, ROOT, SOLUTIONS
+from gpu_gym.catalog import LANG_FILES, gym_langs, iter_problem_dirs
+from gpu_gym import paths
+from gpu_gym.paths import COMPILE_DB, CUDA_INCLUDE, CUDA_PATH, ROOT
 
 _SLUG = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -20,7 +21,7 @@ def ensure_solutions() -> None:
         starter_dir = directory / "starter"
         if not starter_dir.is_dir():
             continue
-        destination = SOLUTIONS / directory.name
+        destination = paths.SOLUTIONS / directory.name
         destination.mkdir(parents=True, exist_ok=True)
         for source in starter_dir.iterdir():
             if source.is_file():
@@ -30,16 +31,16 @@ def ensure_solutions() -> None:
 
 
 def reset_solution(slug: str, lang: str | None, force: bool) -> int:
-    directory = PROBLEMS / slug
+    directory = paths.PROBLEMS / slug
     starter_dir = directory / "starter"
     if not starter_dir.is_dir():
         print(f"No starter for {slug}")
         return 1
-    langs = LANGS if lang is None else (lang,)
+    langs = gym_langs() if lang is None else (lang,)
     blocked = False
     for item in langs:
         source = starter_dir / LANG_FILES[item]
-        target = SOLUTIONS / slug / LANG_FILES[item]
+        target = paths.SOLUTIONS / slug / LANG_FILES[item]
         if not source.is_file():
             print(f"Missing starter {source}")
             return 1
@@ -60,11 +61,11 @@ def new_problem(slug: str, title: str) -> int:
     if slug.startswith("_"):
         print("The exercise name cannot start with an underscore.")
         return 1
-    destination = PROBLEMS / slug
+    destination = paths.PROBLEMS / slug
     if destination.exists():
         print(f"{destination} already exists.")
         return 1
-    template = PROBLEMS / "_template"
+    template = paths.PROBLEMS / "_template"
     shutil.copytree(
         template,
         destination,
@@ -93,7 +94,7 @@ def write_compile_db(arch: str = "sm_90") -> None:
     understands sm_90 and does not understand sm_121.
     """
     commands = []
-    files = list(PROBLEMS.rglob("*.cu")) + list(SOLUTIONS.rglob("*.cu"))
+    files = list(paths.PROBLEMS.rglob("*.cu")) + list(paths.SOLUTIONS.rglob("*.cu"))
     for path in sorted(set(files)):
         commands.append(
             {
