@@ -22,6 +22,8 @@
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
 #                                               graded by Claude; takes effect on the next deploy
 #   deploy/gcp.sh status                        print the URL and what is configured
+#   deploy/gcp.sh domain <name>                 serve the production board at your own domain (Cloud Run
+#                                               domain mapping) and print the DNS records to add
 #
 # Settings are kept in deploy/gcp.env (git-ignored). Every step is safe to re-run.
 set -euo pipefail
@@ -58,6 +60,7 @@ BUDGET_USD=${BUDGET_USD:-}
 BUDGET_ALERT_CHANNEL=${BUDGET_ALERT_CHANNEL:-}
 STAGING_AUTH_MODE=${STAGING_AUTH_MODE:-iap}
 EOF
+  [[ -z "${DOMAIN:-}" ]] || echo "DOMAIN=$DOMAIN" >> "$ENV_FILE"  # deploy/gcp.sh domain
   # The board's own settings, kept when they are set (see board_settings).
   local name
   for name in $BOARD_SETTINGS; do
@@ -225,6 +228,10 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   local settings
   settings="$(board_settings)"
   env="$env$settings"
+  # Production at your own domain (deploy/gcp.sh domain): the links the board hands out (install.sh) use it.
+  if [[ "$target" == production && -n "${DOMAIN:-}" && -z "${GYMHUB_PUBLIC_URL:-}" ]]; then
+    env="$env|GYMHUB_PUBLIC_URL=https://$DOMAIN"
+  fi
   if [[ "${AUTH_MODE:-app}" == "app" ]]; then
     if [[ -z "${GOOGLE_CLIENT_ID:-}" ]]; then
       echo "Set GOOGLE_CLIENT_ID in deploy/gcp.env (the OAuth client's ID; see docs/self-hosting.md 'Sign-in')." >&2
@@ -547,9 +554,81 @@ cmd_status() {
   local workers_url
   workers_url="$(gcloud run services describe "$service-workers" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)' 2> /dev/null || true)"
   [[ -z "$workers_url" ]] || echo "workers  $workers_url ($service-workers: worker API only, RUNNER_API for machines)"
+  if [[ -n "${DOMAIN:-}" && "$service" == "$SERVICE" ]]; then
+    echo "domain   https://$DOMAIN (deploy/gcp.sh domain $DOMAIN shows its DNS records and certificate)"
+  fi
   echo "IAP members:"
   gcloud iap web get-iam-policy --project "$PROJECT_ID" --region "$REGION" --resource-type=cloud-run \
     --service="$service" --flatten='bindings[].members' --format='value(bindings.members)' 2> /dev/null || echo "  (none yet)"
+}
+
+# Regions where Cloud Run maps domains itself (docs.cloud.google.com/run/docs/mapping-custom-domains).
+# Elsewhere it takes a global external load balancer (about $18 a month) or Firebase Hosting.
+DOMAIN_MAPPING_REGIONS="asia-east1 asia-northeast1 asia-southeast1 europe-north1 europe-west1 europe-west4 us-central1 us-east1 us-east4 us-west1"
+
+cmd_domain() {
+  # Serve the production board at a domain you own. Cloud Run's domain mapping is free, and Google
+  # issues and renews the certificate. Your account must have verified the domain (or a parent) in
+  # Search Console, so a free subdomain of someone else's domain (is-a.dev and the like) cannot be
+  # mapped, while a domain delegated to you (a bought one, or yours.eu.org) can.
+  need_project
+  local name="${1:-${DOMAIN:-}}" service="$SERVICE" verified candidate owned="" mapping
+  name="$(printf %s "$name" | tr "[:upper:]" "[:lower:]")"; name="${name#https://}"; name="${name%/}"  # bash 3.2 (macOS) has no ${name,,}
+  if [[ -z "$name" || "$name" != *.* || "$name" == */* ]]; then
+    echo "Usage: deploy/gcp.sh domain <name>   (for example gymhub.dev or learn.example.org)" >&2
+    exit 1
+  fi
+  if [[ " $DOMAIN_MAPPING_REGIONS " != *" $REGION "* ]]; then
+    echo "Cloud Run cannot map domains in $REGION. It can in: $DOMAIN_MAPPING_REGIONS." >&2
+    echo "Elsewhere use a global external Application Load Balancer (docs.cloud.google.com/run/docs/mapping-custom-domains)." >&2
+    exit 1
+  fi
+  # Verified by you: the name itself or a parent (example.org covers learn.example.org).
+  verified="$(gcloud domains list-user-verified --format='value(id)' 2> /dev/null || true)"
+  candidate="$name"
+  while [[ "$candidate" == *.* ]]; do
+    if grep -qxF "$candidate" <<< "$verified"; then owned="$candidate"; break; fi
+    candidate="${candidate#*.}"
+  done
+  if [[ -z "$owned" ]]; then
+    echo "First prove to Google that $name is yours (once). This opens Search Console, which gives you a TXT record:"
+    echo "  gcloud domains verify $name"
+    echo "Add that TXT record at your DNS provider, click Verify, then run again: deploy/gcp.sh domain $name"
+    exit 1
+  fi
+  if ! gcloud beta run domain-mappings describe --domain "$name" --project "$PROJECT_ID" --region "$REGION" > /dev/null 2>&1; then
+    echo "Mapping $name to $service"
+    gcloud beta run domain-mappings create --service "$service" --domain "$name" \
+      --project "$PROJECT_ID" --region "$REGION" --quiet > /dev/null
+  fi
+  if [[ "${DOMAIN:-}" != "$name" ]]; then
+    if [[ -f "$ENV_FILE" ]]; then
+      { grep -v '^DOMAIN=' "$ENV_FILE" || true; echo "DOMAIN=$name"; } > "$ENV_FILE.tmp" && mv "$ENV_FILE.tmp" "$ENV_FILE"
+      echo "Saved DOMAIN=$name in deploy/gcp.env. GitHub Actions deploys read that file from the GCP_ENV secret:"
+      echo "  gh secret set GCP_ENV < deploy/gcp.env"
+    else
+      echo "Add DOMAIN=$name to deploy/gcp.env, so that deploys give the board its public URL."
+    fi
+  fi
+  mapping="$(gcloud beta run domain-mappings describe --domain "$name" --project "$PROJECT_ID" --region "$REGION" --format=json)"
+  echo
+  echo "DNS records for $name (at your DNS provider; on Cloudflare, 'DNS only' (grey cloud) for now):"
+  python3 -c '
+import json, sys
+status = json.loads(sys.argv[1] or "{}").get("status") or {}
+for r in status.get("resourceRecords") or []:
+    print("  %-6s %-10s %s" % (r.get("type", ""), r.get("name") or "@", r.get("rrdata", "")))
+ready = next((c for c in status.get("conditions") or [] if c.get("type") == "Ready"), {})
+state = "active" if ready.get("status") == "True" else (ready.get("message") or "being issued")
+print("Certificate: %s. Usually about 15 minutes after the records resolve, at most a day." % state)
+' "$mapping"
+  echo
+  echo "Then, once:"
+  echo "  1. Google Auth Platform > Clients > the board's OAuth client: add https://$name to Authorized JavaScript origins."
+  echo "  2. Google Auth Platform > Branding: add $owned to Authorized domains."
+  echo "  3. deploy/gcp.sh deploy   (the board then puts https://$name in the links it hands out)"
+  echo "The run.app URL keeps working. To put Cloudflare's proxy (orange cloud) in front later: wait until the"
+  echo "certificate is active, set SSL/TLS to Full (strict), and turn off 'Always Use HTTPS' so renewals pass."
 }
 
 cmd_github_ci() {
@@ -630,5 +709,6 @@ case "${1:-}" in
   indexes) cmd_indexes ;;
   anthropic-key) cmd_anthropic_key ;;
   status) cmd_status ;;
-  *) sed -n '2,25p' "$0"; exit 1 ;;
+  domain) shift; cmd_domain "$@" ;;
+  *) sed -n '2,27p' "$0"; exit 1 ;;
 esac

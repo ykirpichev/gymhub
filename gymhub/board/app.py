@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 
 from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
-from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, workers
+from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, seo, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -41,6 +41,7 @@ app.include_router(gyms.router)
 app.include_router(authoring.router)
 app.include_router(poolmachines.router)
 app.include_router(legal.router)
+app.include_router(seo.router)
 
 
 WORKER_PATHS = ("/v1/", "/install.sh")
@@ -114,6 +115,8 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "same-origin"
+    if not seo.indexable(request):  # staging, local boards, and production's run.app address (gymhub/board/seo.py)
+        response.headers["X-Robots-Tag"] = "noindex, nofollow"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):
@@ -1309,6 +1312,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
+    html = html.replace("<title>Human Gym</title>", "<title>Human Gym</title>\n  " + seo.head_tags(), 1)
     for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "style.css", "ide.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
