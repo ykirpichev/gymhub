@@ -264,6 +264,34 @@ def over_limits(doc: dict, limits: dict) -> str:
                      for kind, limit in limits.items() if limit and doc.get(kind, 0) > limit * scale)
 
 
+SIGNUP_TOTAL = ("settings", "signup_total")  # {"count": open sign-ups let in so far}; never expires
+
+
+def signups_so_far(store) -> int:
+    return int((store.get(*SIGNUP_TOTAL) or {}).get("count", 0))
+
+
+def count_open_signup(store, per_day: int, total: int) -> bool:
+    """Count one account let in by open sign-up. False when the board's `total` (0: none) or today's
+    `per_day` (0: none) is already reached; the account then waits on the waitlist."""
+
+    def bump(doc):
+        doc = dict(doc or {})
+        if total and doc.get("count", 0) >= total:
+            raise _AlreadySent
+        doc["count"] = doc.get("count", 0) + 1
+        return doc
+
+    try:
+        store.transact(*SIGNUP_TOTAL, bump)
+    except _AlreadySent:
+        return False
+    if count_signup(store, per_day):
+        return True
+    store.transact(*SIGNUP_TOTAL, lambda doc: {**(doc or {}), "count": max(0, (doc or {}).get("count", 1) - 1)})
+    return False
+
+
 def count_signup(store, limit: int) -> bool:
     """Count one open sign-up today. False when today's `limit` (0: none) was already reached."""
 

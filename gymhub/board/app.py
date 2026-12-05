@@ -464,7 +464,7 @@ def admin_users(_admin: User = Depends(require_admin)):
     users = [{"uid": uid, **doc} for uid, doc in store.recent("users", "created_at", 500)]
     for user in users:
         user["usage"] = quotas.usage(store, user["uid"])
-    return {"users": users, "settings": auth.auth_settings(), "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
+    return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
             "ai": {"enabled": tutor.enabled(), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store)},
             "guard": fuse.report()}
 
@@ -578,6 +578,7 @@ class AuthSettings(BaseModel):
     open_signup: bool = False
     approve_signups: bool = False
     signups_per_day: int = Field(default=100, ge=0, le=100_000)
+    signups_total: int = Field(default=50, ge=0, le=10_000_000)
 
 
 @app.put("/api/admin/settings")
@@ -588,7 +589,7 @@ def admin_settings(body: AuthSettings, _admin: User = Depends(require_admin)):
     store.set("settings", "auth", {"allowed_domains": domains, "members_can_run": body.members_can_run,
                                    "public_gyms_need_review": body.public_gyms_need_review,
                                    "open_signup": body.open_signup, "approve_signups": body.approve_signups,
-                                   "signups_per_day": body.signups_per_day})
+                                   "signups_per_day": body.signups_per_day, "signups_total": body.signups_total})
     _config_cache.clear()
     return {"ok": True}
 
