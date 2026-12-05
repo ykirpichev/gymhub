@@ -1,4 +1,3 @@
-# GPU_GYM_STARTER
 import torch
 
 

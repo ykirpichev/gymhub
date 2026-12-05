@@ -1,4 +1,3 @@
-// GPU_GYM_STARTER
 #include <cuda_runtime.h>
 
 // X and Y are device pointers. N is the number of elements.

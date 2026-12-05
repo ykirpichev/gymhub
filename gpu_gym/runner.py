@@ -2,13 +2,14 @@
 
 import importlib.util
 import json
+import os
 import statistics
 from pathlib import Path
 
 import torch
 
 from gpu_gym import progress
-from gpu_gym.catalog import LANG_FILES, STARTER_MARK
+from gpu_gym.catalog import LANG_FILES, WARMUP, same_code
 from gpu_gym.cuda_backend import l2_cache_bytes, load_cuda
 from gpu_gym.paths import CACHE, ROOT
 from gpu_gym.spec import Problem
@@ -36,10 +37,10 @@ def starter_path(problem: Problem, lang: str) -> Path:
 def is_unsolved(problem: Problem, lang: str, path: Path | None = None) -> bool:
     path = path or solution_path(problem, lang)
     starter = starter_path(problem, lang)
-    if not path.is_file() or not starter.is_file():
-        return False
-    text = path.read_bytes()
-    return text == starter.read_bytes() and STARTER_MARK in text
+    if not path.is_file() or not starter.is_file() or os.environ.get("GPU_GYM_GRADE_STARTER") == "1":
+        return False  # package validation grades the starter itself to show that it fails
+    return problem.slug not in WARMUP and same_code(path.read_bytes(), starter.read_bytes())
+
 
 
 def _load_python(path: Path):
@@ -253,7 +254,7 @@ def run_functional(problem: Problem, lang: str, debug: bool = False, record: boo
     if is_unsolved(problem, lang, path):
         print(f"{_tag(problem, lang)}  {yellow('not started')}")
         print(f"  Edit {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path.name}")
-        print(dim("  The GPU_GYM_STARTER line marks the blank file. It disappears once you change the file."))
+        print(dim("  The file is still the blank starter."))
         return False
     try:
         solve = load_solution(problem, lang, debug=debug, path=path)
