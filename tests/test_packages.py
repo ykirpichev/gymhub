@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from gymhub import packages
+from gymhub.kinds import PUBLIC_FIELDS
 
 PUBLIC_PROBLEM_KEYS = {"slug", "title", "difficulty", "summary", "kind", "track", "order", "warmup", "statement", "hints", "editorial", "langs", "starters", "tests_hash"}
 
@@ -39,7 +40,8 @@ def test_public_catalog_has_no_grader_content():
         catalog = packages.public_catalog(package)
         text = json.dumps(catalog)
         for problem in catalog["problems"]:
-            assert set(problem) == PUBLIC_PROBLEM_KEYS
+            # optional public fields (a lesson's minutes and concepts, a choice's options) may come along
+            assert PUBLIC_PROBLEM_KEYS <= set(problem) <= PUBLIC_PROBLEM_KEYS | PUBLIC_FIELDS
             for grader in package.grader_files(problem["slug"]):
                 if grader.suffix in {".py", ".cpp"}:
                     body = grader.read_text()
