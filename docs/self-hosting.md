@@ -226,6 +226,7 @@ At its first start the container trades the code for a worker token (`gymhub/run
 - Its log: `docker logs -f gymhub-worker`. Pause it with `docker stop gymhub-worker`, and resume it with `docker start gymhub-worker`.
 - To update it, run `docker pull ghcr.io/ykirpichev/gymhub/worker:<flavor>`, then `docker rm -f gymhub-worker` and the same `docker run` again. The volume keeps its registration, and the used code is ignored.
 - **Remove** on the Compute page ends its token at once. The container then waits and says so, instead of restarting. Delete it with `docker rm -f gymhub-worker && docker volume rm gymhub-worker`.
+- **Replace or re-register** a worker (a new board address, a fresh start, or `docker run` saying the name `gymhub-worker` is already in use): on the machine run `docker rm -f gymhub-worker && docker volume rm gymhub-worker`, click *Add a worker* on the Compute page, and run the new command. Remove the volume too: while it holds a token, the container uses it and ignores `GYMHUB_CODE`. Then **Remove** the old worker on the Compute page; it shows as offline.
 
 **Private by default, and where code runs.** A worker or pool is visible and usable only by whoever registered it, an admin's too: other members don't see it on the Compute page or in the runner status, and their runs never go to it. To change that, the owner shares the pool (step 4 of its setup). Admins see every machine so that they can revoke one. Where each kind of code runs:
 

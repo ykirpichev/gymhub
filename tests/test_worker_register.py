@@ -4,6 +4,8 @@ becomes a worker token in ~/.config/gymhub (gymhub/runner/register.py)."""
 import io
 import urllib.error
 
+import pytest
+
 from gymhub.runner import register
 from tests.test_registration import H, _member, board, client  # noqa: F401  (fixtures)
 
@@ -55,3 +57,12 @@ def test_a_bridge_token_is_labelled(board):  # noqa: F811
     assert created["token"].startswith("gw_") and "api_url" in created
     assert [w["kind"] for w in owner.get("/api/workers").json()["workers"]] == ["bridge"]
     assert owner.post("/api/workers", json={"name": "x", "kind": "other"}, headers=H).status_code == 422
+
+
+def test_an_old_token_wins_over_a_new_code_and_says_so(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(register, "CONFIG", tmp_path)
+    (tmp_path / "worker-token").write_text("old-token\n")
+    monkeypatch.setattr(register, "register", lambda *a, **k: pytest.fail("must not register again"))
+    assert register.main(["--api", "https://gymhub.dev", "--code", "NEW1-CODE"]) == 0
+    assert (tmp_path / "worker-token").read_text() == "old-token\n"
+    assert "docker volume rm gymhub-worker" in capsys.readouterr().err
