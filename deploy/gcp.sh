@@ -573,7 +573,7 @@ cmd_domain() {
   # mapped, while a domain delegated to you (a bought one, or yours.eu.org) can.
   need_project
   local name="${1:-${DOMAIN:-}}" service="$SERVICE" verified candidate owned="" mapping
-  name="${name,,}"; name="${name#https://}"; name="${name%/}"
+  name="$(printf %s "$name" | tr "[:upper:]" "[:lower:]")"; name="${name#https://}"; name="${name%/}"  # bash 3.2 (macOS) has no ${name,,}
   if [[ -z "$name" || "$name" != *.* || "$name" == */* ]]; then
     echo "Usage: deploy/gcp.sh domain <name>   (for example gymhub.dev or learn.example.org)" >&2
     exit 1
