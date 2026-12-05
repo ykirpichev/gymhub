@@ -274,7 +274,7 @@ function fail(error) {
 
 // ---------- gym -----------------------------------------------------------------------------------
 
-// "~5 min" and the concepts an exercise practises, when its author said so (problem.json).
+// "~5 min" and the concepts an exercise practices, when its author said so (problem.json).
 function exerciseMeta(problem) {
   const parts = [];
   if (problem.minutes) parts.push(`<span class="muted small">~${Number(problem.minutes)} min</span>`);
@@ -1584,8 +1584,9 @@ async function renderSignIn(message = "") {
     <section class="signin landing-hero">
       <div class="signin-card">
         <span class="logo big"></span>
-        <h1>Human Gym</h1>
-        <p class="muted">Practice GPU kernels, LLM internals and algorithms, with tests and benchmarks on real hardware.</p>
+        <h1>GymHub</h1>
+        <p class="landing-tagline">Training for engineers, not models.</p>
+        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" id="signin-error">${esc(message)}</p>
@@ -1651,8 +1652,9 @@ async function renderLocalSignIn(config, invite, message = "") {
     <section class="signin landing-hero">
       <div class="signin-card">
         <span class="logo big"></span>
-        <h1>Human Gym</h1>
-        <p class="muted">Practice GPU kernels, LLM internals and algorithms, with tests and benchmarks on real hardware.</p>
+        <h1>GymHub</h1>
+        <p class="landing-tagline">Training for engineers, not models.</p>
+        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
         ${form}
         <p class="signin-error" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
@@ -1686,7 +1688,21 @@ function landingSections(config) {
   const source = config.source_url || "";
   return `
     <section class="landing">
-      <h2>What you can practise</h2>
+      <h2>What GymHub is</h2>
+      <p class="landing-human">A gym for humans: you practice the skills yourself. It is not a training environment for ML models or AI agents.</p>
+      <div class="landing-why">
+        <div class="landing-gym"><b>Runs in your browser</b>
+          <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
+        <div class="landing-gym"><b>Free</b>
+          <p class="small">Every gym and exercise here is free to use. The platform is open source (MIT) and the courses are CC BY 4.0.</p></div>
+        <div class="landing-gym"><b>Create your own gyms</b>
+          <p class="small">Write a gym of lessons, questions and coding exercises in one Markdown file, upload it, and share it or keep it private.</p></div>
+        <div class="landing-gym"><b>Your own hardware, when you want it</b>
+          <p class="small">For GPU kernels and full grading, connect your own machine as a Docker worker, from a laptop GPU to a Jetson. You can also run the whole board yourself.</p></div>
+      </div>
+    </section>
+    <section class="landing">
+      <h2>What you can practice</h2>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
     </section>
     <section class="landing">
@@ -1699,7 +1715,7 @@ function landingSections(config) {
       </ol>
     </section>
     <section class="landing landing-foot">
-      <p class="muted small">Human Gym is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
+      <p class="muted small">GymHub is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
         ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}</p>
     </section>`;
 }
@@ -1729,7 +1745,8 @@ function renderNoAccess(email, message) {
     <section class="signin">
       <div class="signin-card">
         <span class="logo big"></span>
-        <h1>Human Gym</h1>
+        <h1>GymHub</h1>
+        <p class="landing-tagline">Training for engineers, not models.</p>
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
         <p class="muted small">Ask the board's admin for an invite link and open it while signed in with this account.</p>

@@ -31,7 +31,7 @@ RUNNER_ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS  # gymhub/health.py: heartb
 ACTIONS = {"run", "test", "bench", "save", "reset", "hint"}
 LIST_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs", "benchable", "tests_hash", "kind", "minutes")
 
-app = FastAPI(title="Human Gym", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="GymHub", docs_url=None, redoc_url=None, openapi_url=None)
 fuse = guard.Fuse(lambda: store)  # the board's daily usage and limits (gymhub/guard.py)
 limiter = guard.Limiter()
 store = catalog.Watched(guard.Metered(open_store(), fuse))  # catalog: the gym list cached per instance (gymhub/catalog.py)
@@ -263,7 +263,7 @@ async def guard_requests(request: Request, call_next):
     if fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
         if path.startswith("/api/"):
             return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers={"Retry-After": "3600"})
-        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>Human Gym</title><p>{RESTING}</p>",
+        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>GymHub</title><p>{RESTING}</p>",
                             status_code=503, headers={"Retry-After": "3600"})
     response = await call_next(request)
     fuse.add("egress", int(response.headers.get("content-length") or 0))
@@ -1312,7 +1312,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
-    html = html.replace("<title>Human Gym</title>", "<title>Human Gym</title>\n  " + seo.head_tags(), 1)
+    html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
     for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "style.css", "ide.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
