@@ -10,7 +10,8 @@ os.environ.setdefault("TRITON_DEFAULT_FP_FUSION", "1")
 
 from gpu_gym import __version__, progress
 from gpu_gym.catalog import LANG_FILES, LANGS, WARMUP, all_problems, get_problem
-from gpu_gym.paths import PROBLEMS, ROOT, SOLUTIONS
+from gpu_gym import paths
+from gpu_gym.paths import ROOT
 from gpu_gym.runner import is_unsolved, run_bench, run_debug, run_functional
 from gpu_gym.scaffold import ensure_solutions, new_problem, reset_solution, write_compile_db
 from gpu_gym.spec import Problem
@@ -44,7 +45,7 @@ def _cmd_list(_args: argparse.Namespace) -> int:
     ensure_solutions()
     problems = all_problems()
     if not problems:
-        print(f"No exercises in {PROBLEMS}")
+        print(f"No exercises in {paths.PROBLEMS}")
         return 1
     data = progress.load()
     print(bold(f"{'#':>2}  {'exercise':<16} {'level':<7} {'cu py tr':<9} title"))
@@ -98,7 +99,7 @@ def _files_section(problem: Problem) -> str:
     labels = {"cuda": "CUDA", "pytorch": "PyTorch", "triton": "Triton"}
     data = progress.load()
     for lang in LANGS:
-        path = (SOLUTIONS / problem.slug / LANG_FILES[lang]).relative_to(ROOT)
+        path = (paths.SOLUTIONS / problem.slug / LANG_FILES[lang]).relative_to(ROOT)
         state = "solved" if progress.is_solved(data, problem.slug, lang) else (
             "not started" if is_unsolved(problem, lang) else "in progress"
         )
@@ -114,7 +115,7 @@ def _files_section(problem: Problem) -> str:
 
 
 def _show(problem: Problem) -> None:
-    readme = PROBLEMS / problem.slug / "PROBLEM.md"
+    readme = paths.PROBLEMS / problem.slug / "PROBLEM.md"
     text = readme.read_text().rstrip() if readme.is_file() else f"# {problem.title}\n\n{problem.summary}"
     markdown(text + "\n\n" + _tests_section(problem) + "\n\n" + _files_section(problem))
 
@@ -126,7 +127,7 @@ def _cmd_show(args: argparse.Namespace) -> int:
 
 
 def _hints(problem: Problem) -> list[str]:
-    path = PROBLEMS / problem.slug / "HINTS.md"
+    path = paths.PROBLEMS / problem.slug / "HINTS.md"
     if not path.is_file():
         return []
     parts = re.split(r"^## .*$", path.read_text(), flags=re.MULTILINE)
@@ -241,8 +242,8 @@ def _cmd_watch(args: argparse.Namespace) -> int:
     ensure_solutions()
     problem = get_problem(args.slug)
     langs = _languages(args.lang)
-    files = [SOLUTIONS / problem.slug / LANG_FILES[lang] for lang in langs]
-    files += [PROBLEMS / problem.slug / "problem.py"]
+    files = [paths.SOLUTIONS / problem.slug / LANG_FILES[lang] for lang in langs]
+    files += [paths.PROBLEMS / problem.slug / "problem.py"]
 
     def stamp() -> tuple:
         return tuple(path.stat().st_mtime_ns if path.exists() else 0 for path in files)
@@ -460,8 +461,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    if not PROBLEMS.is_dir():
-        print(f"Cannot find exercises. Expected {PROBLEMS}")
+    if not paths.PROBLEMS.is_dir():
+        print(f"Cannot find exercises. Expected {paths.PROBLEMS}")
         return 1
     parser = build_parser()
     args = parser.parse_args(argv)

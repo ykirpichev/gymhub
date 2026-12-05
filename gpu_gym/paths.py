@@ -1,3 +1,4 @@
+import contextlib
 import os
 from pathlib import Path
 
@@ -13,3 +14,16 @@ NVCC = "/usr/local/cuda/bin/nvcc"
 CUDART = "/usr/local/cuda/lib64/libcudart.so"
 CUDA_INCLUDE = "/usr/local/cuda/include"
 CUDA_PATH = "/usr/local/cuda"
+
+
+@contextlib.contextmanager
+def use_gym(root: Path):
+    """Point gpu_gym at another gym folder for a while: a runner that publishes several GPU gyms
+    builds each catalog in one process (gymhub/runner/catalog.py)."""
+    global GYM, PROBLEMS, SOLUTIONS
+    saved = GYM, PROBLEMS, SOLUTIONS
+    GYM, PROBLEMS, SOLUTIONS = Path(root), Path(root) / "problems", Path(root) / "solutions"
+    try:
+        yield
+    finally:
+        GYM, PROBLEMS, SOLUTIONS = saved

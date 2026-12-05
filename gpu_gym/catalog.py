@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-from gpu_gym.paths import PROBLEMS
+from gpu_gym import paths
 from gpu_gym.spec import Problem
 
 LANGS = ("cuda", "pytorch", "triton")
@@ -16,10 +16,10 @@ WARMUP = {"playground"}
 
 
 def iter_problem_dirs() -> list[Path]:
-    if not PROBLEMS.is_dir():
+    if not paths.PROBLEMS.is_dir():
         return []
     dirs = []
-    for path in PROBLEMS.iterdir():
+    for path in paths.PROBLEMS.iterdir():
         if path.name.startswith("_") or not path.is_dir():
             continue
         if (path / "problem.py").is_file():
@@ -105,7 +105,7 @@ def all_problems() -> list[Problem]:
 
 
 def get_problem(slug: str) -> Problem:
-    directory = PROBLEMS / slug
+    directory = paths.PROBLEMS / slug
     if not (directory / "problem.py").is_file():
         known = ", ".join(problem.slug for problem in all_problems()) or "(none)"
         raise SystemExit(f"Unknown exercise {slug!r}. Known exercises: {known}")

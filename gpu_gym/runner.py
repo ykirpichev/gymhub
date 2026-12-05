@@ -23,9 +23,9 @@ def require_cuda() -> None:
 
 
 def solution_path(problem: Problem, lang: str) -> Path:
-    from gpu_gym.paths import SOLUTIONS
+    from gpu_gym import paths
 
-    return SOLUTIONS / problem.slug / LANG_FILES[lang]
+    return paths.SOLUTIONS / problem.slug / LANG_FILES[lang]
 
 
 def starter_path(problem: Problem, lang: str) -> Path:
@@ -199,8 +199,10 @@ def _time_ms(solve, problem: Problem, case: dict) -> float:
 
 
 def _reference_solver(problem: Problem):
+    function = problem.baseline or problem.reference
+
     def solve(case: dict) -> None:
-        problem.reference(*(case[param.name] for param in problem.params))
+        function(*(case[param.name] for param in problem.params))
         torch.cuda.synchronize()
 
     return solve
@@ -363,9 +365,9 @@ def run_bench(
         ref = statistics.median(ref_samples)
         ratio = ref / median
         if ratio >= 1:
-            verdict = green(f"{ratio:.2f}x faster than PyTorch")
+            verdict = green(f"{ratio:.2f}x faster than {problem.baseline_name}")
         else:
-            verdict = yellow(f"{1 / ratio:.2f}x slower than PyTorch")
+            verdict = yellow(f"{1 / ratio:.2f}x slower than {problem.baseline_name}")
         print(f"  torch   {ref:.4f} ms   you are {verdict}")
 
     previous = progress.record_bench(problem.slug, lang, median, gbps, tflops)
