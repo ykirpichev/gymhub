@@ -62,6 +62,8 @@ def test_with_workers_only_members_are_not_offered_a_direct_runner(board):
     board.store.set("runners", "spark-10dc", {"name": "spark-10dc", "heartbeat_at": _time.time(), "gyms": ["algo"],
                                               "capabilities": {"arch": "x86_64", "gpus": [], "tools": [], "bundles": True}})
     url = "/api/run-targets?gym=algo&slug=p&lang=python"
-    assert [c["name"] for c in owner.get(url).json()["choices"]] == ["spark-10dc"]
+    # A direct runner on a hosted board is from before workers: offered to nobody, the admin neither
+    # (workers.legacy_runner); a local board's own runner is direct and still offered (test_run_on.py).
+    assert owner.get(url).json()["choices"] == []
     assert ann.get(url).json()["choices"] == []
     assert ann.get("/api/runners").json()["runners"] == []

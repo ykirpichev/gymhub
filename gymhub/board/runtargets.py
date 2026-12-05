@@ -88,8 +88,10 @@ def choices(store, job: dict) -> list[dict]:
     online bridges that would grade it there. Each: {target, name, kind (runner|pool), hardware, via}."""
     job = {**job, "gym_public": gymaccess.public(store.get("gyms", job.get("gym", "")))}
     found, machines = [], {}
+    from gymhub.board.workers import legacy_runner, pools_enabled
+
     for runner_id, runner in _runners(store):
-        if not online(runner):
+        if not online(runner) or legacy_runner(runner):
             continue
         name = runner.get("name") or runner_id
         capabilities = runner.get("capabilities")
@@ -98,7 +100,7 @@ def choices(store, job: dict) -> list[dict]:
             on_pool = routing.on_pool(capabilities, pinned)
             found.append({"target": {"runner": runner_id}, "name": name, "kind": "runner",
                           "hardware": "the pool" if on_pool else routing.hardware(capabilities)})
-        for machine in routing.pool_machines((capabilities or {}).get("pool")):
+        for machine in routing.pool_machines((capabilities or {}).get("pool")) if pools_enabled() else []:
             pinned = {**job, "target": {"pool_machine": machine["name"]}}
             if machine["name"] in machines or not able(runner_id, runner, pinned) or not allowed(store, runner_id, runner, pinned):
                 continue
@@ -118,8 +120,12 @@ def check(store, job: dict) -> str | None:
     if kind not in ("runner", "pool_machine") or not isinstance(name, str) or not 0 < len(name) <= 80:
         return "Run on: pick a machine or Auto."
     job = {**job, "gym_public": gymaccess.public(store.get("gyms", job.get("gym", "")))}
+    from gymhub.board.workers import legacy_runner, pools_enabled
+
+    if kind == "pool_machine" and not pools_enabled():
+        return "This board has no compute pool. Choose one of your workers or Auto."
     for runner_id, runner in _runners(store):
-        if kind == "runner" and runner_id != name:
+        if kind == "runner" and runner_id != name or legacy_runner(runner):
             continue
         if kind == "pool_machine":
             bridge = (runner.get("capabilities") or {}).get("pool")

@@ -125,8 +125,11 @@ function levelChip(level) {
 }
 
 function runnerBanner(runners) {
-  if ((runners || []).some((runner) => runner.online)) return "";
-  return `<div class="notice">Your GPU machine is offline. You can still read and edit; runs wait until it reconnects.
+  if ((runners || []).some((runner) => runner.online) || state.me?.can_run === false) return "";
+  if (!state.me?.pools && !(runners || []).length)
+    return `<div class="notice">Add a worker to run your code: your runs are graded on your own computer. You can read and answer questions meanwhile.
+      <a href="#/compute">Compute</a></div>`;
+  return `<div class="notice">None of your ${state.me?.pools ? "machines" : "workers"} is online. You can still read and edit; runs wait until one connects.
     <a href="#/compute">Compute</a></div>`;
 }
 
@@ -321,7 +324,7 @@ async function renderCompute() {
   const jobs = data.jobs.length ? data.jobs.map(jobRow).join("") : `<tr><td colspan="6" class="muted">No submissions yet.</td></tr>`;
   view.innerHTML = `
     <h2 class="page-title">Compute</h2>
-    ${computeSummary(data.runners, pool, mine.workers, pools)}
+    ${computeSummary(data.runners, pool, mine.workers, pools, mine)}
     <section id="workers"></section>
     ${pools ? `<section id="pool"></section>` : ""}
     <section class="panel"><h3>Recent jobs</h3>
@@ -341,10 +344,21 @@ async function renderCompute() {
   renderWorkers(null, mine);
   if (pools) renderPool(pool);
   if (state.me?.user.is_admin) renderWorkerTokens();
+  // Keep the workers' state fresh while the page is open (not while a new worker's command is shown).
+  const refresh = setInterval(async () => {
+    if (document.hidden || document.querySelector("#workers .token-reveal")) return;
+    const fresh = await api("/api/my/workers").catch(() => null);
+    if (fresh && document.getElementById("workers")) {
+      renderWorkers(null, fresh);
+      const summary = document.querySelector(".compute-intro");
+      if (summary && !pools) summary.outerHTML = computeSummary(state.computeRunners || [], pool, fresh.workers, pools, fresh);
+    }
+  }, 30000);
+  state.disposers.push(() => clearInterval(refresh));
 }
 
 // What grades runs on this board now, and the two ways to add more: one card each.
-function computeSummary(runners, pool, myWorkers, pools = true) {
+function computeSummary(runners, pool, myWorkers, pools = true, mine = {}) {
   const graders = runners.filter((runner) => runner.online && !isBridge(runner));
   const gpus = graders.filter((runner) => runner.capabilities?.gpus?.length);
   const local = state.me?.auth === "dev" && graders.length === 1 && !myWorkers.length;
@@ -361,12 +375,22 @@ function computeSummary(runners, pool, myWorkers, pools = true) {
     ? `<span class="badge bad">not connected</span>`
     : `<span class="badge ${up.length ? "good" : "wait"}">${up.length} machine${up.length === 1 ? "" : "s"} up</span>`;
   if (!pools) {
-    // Workers only: one line on what grades runs, no choice to make.
-    const line = local
+    // Workers only: one line on what grades this user's runs (their own workers, counted from
+    // /api/my/workers, never someone else's), no choice to make.
+    const own = myWorkers.filter(isWorkerRow);
+    const up = own.filter((worker) => worker.online);
+    const gpu = up.some((worker) => worker.capabilities?.gpus?.length);
+    const count = `<span class="badge ${up.length ? "good" : ""}">${up.length} of ${own.length} online</span>${up.length && !gpu
+      ? ` <span class="badge wait" title="Exercises that need a GPU wait until a worker with one is online">no GPU</span>` : ""}`;
+    const line = mine.can_run === false
+      ? `<b>You cannot run code on this board yet.</b> Its admin has not turned on running code for members. You can still read the lessons and answer questions.`
+      : local
       ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
-      : !myWorkers.filter(isWorkerRow).length
+      : !own.length
       ? `<b>Add a worker to run your code.</b> Your runs are graded on your own computer: add it below and run one Docker command on it.`
-      : `Your runs are graded on your own workers. ${workerState}`;
+      : !up.length
+      ? `<b>None of your workers is online.</b> Your runs wait in the queue until one connects. ${count}`
+      : `Your runs are graded on your own workers. ${count}`;
     return `<section class="panel compute-intro"><p class="small">${line}</p></section>`;
   }
   const lead = local
@@ -498,25 +522,11 @@ async function renderWorkers(registration = null, data = null) {
   if (!host) return;
   data = data || (await api("/api/my/workers"));
   const workers = data.workers.filter(isWorkerRow);
+  // With the pool on, machines this user did not add but may use (shared with them, or the board's own runner).
   const mineIds = new Set(data.workers.map((worker) => worker.id));
-  // Machines this user did not add (an admin sees everyone's; the board's own runner with `gymhub-board`).
-  const others = (state.computeRunners || []).filter((runner) => !mineIds.has(runner.worker_id) && !isBridge(runner));
-  const rows = workers
-    .map(
-      (worker) => `<tr data-id="${esc(worker.id)}"><td><span class="dot ${worker.online ? "on" : "off"}"></span>${esc(worker.name)}${runnerKind(worker, true)}</td>
-        <td>${esc(gpuLabel(worker))}${capabilityNote(worker.capabilities)}</td><td class="muted small">${esc(worker.platform || "")}</td>
-        <td>${worker.online ? (worker.busy ? "running a job" : "idle") : worker.last_seen ? "offline" : `<span title="The code was used, but the worker has not connected since. Check it on its machine: docker logs gymhub-worker. Or remove it.">never connected</span>`}</td>
-        <td class="muted">${worker.last_seen ? ago(worker.last_seen) : "never"}</td>
-        <td class="row-actions"><button class="small-button ghost" data-remove>Remove</button></td></tr>`
-    )
-    .join("");
-  const otherRows = others
-    .map(
-      (runner) => `<tr><td><span class="dot ${runner.online ? "on" : "off"}"></span>${esc(runner.name)}${runnerKind(runner)}</td>
-        <td>${esc(gpuLabel(runner))}${capabilityNote(runner.capabilities)}</td><td class="muted small">${esc(runner.platform)}</td>
-        <td>${runner.online ? (runner.busy ? "running a job" : "idle") : "offline"}</td><td class="muted">${ago(runner.heartbeat_at)}</td><td></td></tr>`
-    )
-    .join("");
+  const others = state.me?.pools ? (state.computeRunners || []).filter((runner) => !mineIds.has(runner.worker_id) && !isBridge(runner)) : [];
+  const rows = workers.map((worker) => machineCard(worker, { remove: true })).join("");
+  const otherRows = others.map((runner) => machineCard({ ...runner, last_seen: runner.heartbeat_at, connected: true })).join("");
   const api_url = registration?.install_url || location.origin;
   const kind = state.workerKind || "gpu";
   const reveal = registration
@@ -543,10 +553,9 @@ async function renderWorkers(registration = null, data = null) {
         command on it, and it is ready. It runs in a Docker container: the runs it grades stay inside the container, not on the machine itself.
         Other people's code never runs on a worker${state.me?.pools ? "; to grade it, use a compute pool (below)" : ": each person adds their own"}.</p>
       ${add}
-      <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>last seen</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">You have not added a worker.</td></tr>`}</tbody></table>
-      ${otherRows ? `<h4 class="subhead">${state.me?.user.is_admin ? "Other machines on this board" : "Other machines"}</h4>
-        <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>heartbeat</th><th></th></tr></thead><tbody>${otherRows}</tbody></table>` : ""}
+      <h4 class="subhead">Your workers</h4>
+      <div class="machine-list" id="my-workers">${rows || `<p class="muted small">You have not added a worker.</p>`}</div>
+      ${otherRows ? `<h4 class="subhead">Shared with you</h4><div class="machine-list">${otherRows}</div>` : ""}
       <details class="fold"><summary>Manage a worker</summary>
         <p class="muted small">On the worker's machine: <code>docker logs -f gymhub-worker</code> (its log), <code>docker stop gymhub-worker</code> /
           <code>docker start gymhub-worker</code> (pause it), and to update it, <code>docker pull ${IMAGES}/worker:&lt;tag&gt;</code>, then
@@ -600,10 +609,48 @@ async function renderWorkers(registration = null, data = null) {
   host.querySelectorAll("[data-remove]").forEach((button) =>
     button.addEventListener("click", async () => {
       if (!confirm("Remove this worker? It stops grading at its next request.")) return;
-      await api(`/api/my/workers/${encodeURIComponent(button.closest("tr").dataset.id)}`, { method: "DELETE" });
-      renderWorkers();
+      await api(`/api/my/workers/${encodeURIComponent(button.closest("[data-id]").dataset.id)}`, { method: "DELETE" });
+      renderCompute();
     })
   );
+}
+
+// What a worker reports of its machine: "NVIDIA GB10 · sm 12.1 · CUDA 13.0 · 20 CPUs · 119 GB · g++, nvcc".
+function machineSpec(machine) {
+  const caps = machine.capabilities;
+  if (!caps) return "";
+  const parts = [gpuLabel(machine)];
+  const gpu = (caps.gpus || [])[0];
+  if (gpu?.compute_capability) parts.push(`sm ${gpu.compute_capability}`);
+  if (caps.cuda) parts.push(`CUDA ${caps.cuda}`);
+  if (caps.cpus) parts.push(`${caps.cpus} CPUs`);
+  if (caps.memory_gb) parts.push(`${caps.memory_gb} GB`);
+  if (caps.tools?.length) parts.push(caps.tools.filter((tool) => tool !== "docker" && tool !== "nvidia-ctk").join(", "));
+  return parts.filter(Boolean).join(" · ");
+}
+
+function machineState(machine) {
+  if (machine.online) return machine.busy ? `<span class="badge good">grading</span>` : `<span class="badge good">online</span>`;
+  if (!machine.connected) return `<span class="badge wait" title="Its code was made, but it has not connected yet. On its machine: docker logs gymhub-worker. Or remove it and add it again.">not connected yet</span>`;
+  return `<span class="badge">offline</span>`;
+}
+
+// One machine as a card (a table squeezed six columns onto a phone): name and state, what it has,
+// where it runs and when it was last heard from. `owner` (admins): whose it is. `remove`/`revoke`: a button.
+function machineCard(machine, { remove = false, revoke = false, owner = false } = {}) {
+  const spec = machineSpec(machine);
+  const seen = machine.online ? "seen just now" : machine.last_seen ? `last seen ${ago(machine.last_seen)}` : machine.created_at ? `added ${ago(machine.created_at)}` : "";
+  const where = [machine.platform, owner && machine.owner_email, seen].filter(Boolean).map(esc).join(" · ");
+  const button = remove
+    ? `<button class="small-button ghost" data-remove>Remove</button>`
+    : revoke
+    ? `<button class="small-button ghost" data-revoke>Remove</button>`
+    : "";
+  return `<div class="machine" data-id="${esc(machine.id || machine.worker_id || "")}">
+      <div class="machine-head"><span class="dot ${machine.online ? "on" : "off"}"></span><b class="machine-name">${esc(machine.name || "unnamed")}</b>${runnerKind(machine, true)}
+        ${machineState(machine)}<span class="machine-actions">${button}</span></div>
+      ${spec ? `<div class="machine-spec small">${esc(spec)}</div>` : ""}
+      <div class="muted small">${where}</div></div>`;
 }
 
 // ---------- Compute pool: set up in steps -----------------------------------------------------
@@ -771,45 +818,37 @@ ${esc(dispatcherCommand(opts.bridgeToken.api_url || location.origin, opts.bridge
   if (copy) copy.addEventListener("click", async () => { await navigator.clipboard?.writeText(opts.code.install).catch(() => {}); copy.textContent = "Copied"; });
 }
 
-// Every token on the board (admins): workers and pool bridges, to revoke one. Creating them is in
-// Workers and in the pool's step 2.
+// Every worker on the board (admins), to see what is connected and remove one. With workers only, old
+// pool bridge tokens get no jobs: listed apart so an admin can remove them.
 async function renderWorkerTokens() {
   const host = document.getElementById("worker-tokens");
   if (!host) return;
-  const { workers } = await api("/api/workers");
-  const rows = workers
-    .map(
-      (worker) => `<tr data-id="${esc(worker.id)}"><td>${esc(worker.name)}</td><td class="small">${worker.kind === "bridge" ? "pool bridge" : "worker"}</td>
-        <td class="mono muted small">gw_${esc(worker.id)}_…</td>
-        <td class="muted small">${esc(worker.owner_email)}</td><td class="muted">${worker.last_seen ? ago(worker.last_seen) : "never"}</td>
-        <td class="row-actions"><button class="small-button ghost" data-revoke>Revoke</button></td></tr>`
-    )
-    .join("");
-  host.innerHTML = `<details class="panel fold"><summary><h3>All tokens</h3> <span class="muted small">${workers.length}</span></summary>
-      <p class="muted small">Every ${state.me?.pools ? "worker and pool bridge" : "worker"} on this board holds a token for the board's worker API, and no cloud credentials.
-        Revoking a token stops that machine at its next request.</p>
-      <table class="table"><thead><tr><th>name</th><th>for</th><th>token</th><th>owner</th><th>last seen</th><th></th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" class="muted">No tokens yet.</td></tr>`}</tbody></table>
+  const { workers, legacy = [] } = await api("/api/workers");
+  const online = workers.filter((worker) => worker.online).length;
+  const cards = workers.map((worker) => machineCard(worker, { revoke: true, owner: true })).join("");
+  const old = legacy.length
+    ? `<h4 class="subhead">Old pool bridges</h4>
+       <p class="muted small">This board grades with workers only, so these tokens get no jobs. Remove them, then stop their containers.</p>
+       <div class="machine-list">${legacy.map((worker) => machineCard(worker, { revoke: true, owner: true })).join("")}</div>`
+    : "";
+  host.innerHTML = `<details class="panel fold"><summary><h3>All workers on this board</h3> <span class="muted small">${online} of ${workers.length} online</span></summary>
+      <p class="muted small">Every person's workers (you see them as an admin). Each grades only its owner's runs and holds a token for the
+        board's worker API, no cloud credentials. Removing one stops it at its next request.</p>
+      <div class="machine-list">${cards || `<p class="muted small">No workers yet.</p>`}</div>${old}
+      <p class="small"><button class="small-button ghost" id="cleanup-runners">Clean up old machine records</button>
+        <span class="muted small" id="cleanup-result">Deletes what removed workers, old pool bridges and old runners left behind. The board also does this once after each update.</span></p>
     </details>`;
+  host.querySelector("#cleanup-runners")?.addEventListener("click", async () => {
+    const reply = await api("/api/workers/cleanup", { method: "POST" }).catch((error) => ({ error: error.message }));
+    host.querySelector("#cleanup-result").textContent = reply.error || `Deleted ${reply.deleted.length} old record${reply.deleted.length === 1 ? "" : "s"}.`;
+  });
   host.querySelectorAll("[data-revoke]").forEach((button) =>
     button.addEventListener("click", async () => {
-      if (!confirm("Revoke this token? The machine using it stops running jobs.")) return;
-      await api(`/api/workers/${encodeURIComponent(button.closest("tr").dataset.id)}`, { method: "DELETE" });
+      if (!confirm("Remove this worker? It stops grading at its next request.")) return;
+      await api(`/api/workers/${encodeURIComponent(button.closest("[data-id]").dataset.id)}`, { method: "DELETE" });
       renderCompute();
     })
   );
-}
-
-function capabilityNote(caps) {
-  if (!caps) return "";
-  const parts = [];
-  const gpu = (caps.gpus || [])[0];
-  if (gpu?.compute_capability) parts.push(`sm ${gpu.compute_capability}`);
-  if (caps.cuda) parts.push(`CUDA ${caps.cuda}`);
-  if (caps.cpus) parts.push(`${caps.cpus} CPUs`);
-  if (caps.memory_gb) parts.push(`${caps.memory_gb} GB`);
-  if (caps.tools?.length) parts.push(caps.tools.join(", "));
-  return parts.length ? `<div class="muted small">${esc(parts.join(" · "))}</div>` : "";
 }
 
 function jobRow(job) {
