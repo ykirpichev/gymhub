@@ -6,7 +6,7 @@ import re
 import shutil
 from pathlib import Path
 
-from gpu_gym.catalog import LANG_FILES, gym_langs, iter_problem_dirs
+from gpu_gym.catalog import LANG_FILES, gym_langs, iter_problem_dirs, same_code
 from gpu_gym import paths
 from gpu_gym.paths import COMPILE_DB, CUDA_INCLUDE, CUDA_PATH, ROOT
 
@@ -45,7 +45,7 @@ def reset_solution(slug: str, lang: str | None, force: bool) -> int:
             print(f"Missing starter {source}")
             return 1
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() and target.read_bytes() != source.read_bytes() and not force:
+        if target.exists() and not same_code(target.read_bytes(), source.read_bytes()) and not force:
             print(f"{target.relative_to(ROOT)} differs from the starter. Re-run with --force to overwrite it.")
             blocked = True
             continue

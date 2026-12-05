@@ -11,9 +11,20 @@ LANG_FILES = {
     "pytorch": "solution.py",
     "triton": "triton_solution.py",
 }
+# Starters used to begin with this line. It is no longer needed: a file is "not started" when it matches its
+# starter. Files saved from older starters still carry it, so comparisons ignore it.
 STARTER_MARK = b"GPU_GYM_STARTER"
 # Already solved examples. Listed, but not counted in progress totals or offered by `next`.
 WARMUP = {"playground"}
+
+
+def same_code(a: bytes, b: bytes) -> bool:
+    """Whether two files hold the same code, ignoring an old `GPU_GYM_STARTER` line and surrounding whitespace."""
+
+    def strip(text: bytes) -> bytes:
+        return b"".join(line for line in text.splitlines(keepends=True) if STARTER_MARK not in line).strip()
+
+    return strip(a) == strip(b)
 
 
 def gym_langs() -> tuple[str, ...]:

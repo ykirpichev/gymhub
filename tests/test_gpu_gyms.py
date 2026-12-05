@@ -74,3 +74,41 @@ def test_bench_times_the_baseline_when_a_problem_has_one(monkeypatch):
     monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
     runner._reference_solver(problem)({"Y": None})
     assert calls == ["baseline"]
+
+
+def test_a_starter_needs_no_marker_line(tmp_path):
+    """A file that matches its starter is "not started" without a GPU_GYM_STARTER line; files saved from older
+    starters that still carry the line count as the starter too, and the warm-up never counts as not started."""
+    from gpu_gym.catalog import load_problem
+    from gpu_gym.runner import is_unsolved
+
+    gym = tmp_path / "gym"
+    shutil.copytree(EXAMPLE, gym)
+    problem = load_problem(gym / "problems" / "scale")
+    starter = (gym / "problems" / "scale" / "starter" / "solution.py").read_text()
+    assert "GPU_GYM_STARTER" not in starter
+    mine = tmp_path / "solution.py"
+    mine.write_text(starter)
+    assert is_unsolved(problem, "pytorch", mine)
+    mine.write_text("# GPU_GYM_STARTER\n" + starter)  # saved before the marker was dropped
+    assert is_unsolved(problem, "pytorch", mine)
+    mine.write_text(starter + "\n# my change\nx = 1\n")
+    assert not is_unsolved(problem, "pytorch", mine)
+    mine.write_text(starter)
+    problem.slug = "playground"  # an already solved warm-up runs as it is
+    assert not is_unsolved(problem, "pytorch", mine)
+
+
+def test_validation_grades_a_starter(tmp_path, monkeypatch):
+    """Package validation sets GPU_GYM_GRADE_STARTER so the starter is graded rather than skipped."""
+    from gpu_gym.catalog import load_problem
+    from gpu_gym.runner import is_unsolved
+
+    gym = tmp_path / "gym"
+    shutil.copytree(EXAMPLE, gym)
+    problem = load_problem(gym / "problems" / "scale")
+    mine = tmp_path / "solution.py"
+    mine.write_text((gym / "problems" / "scale" / "starter" / "solution.py").read_text())
+    assert is_unsolved(problem, "pytorch", mine)
+    monkeypatch.setenv("GPU_GYM_GRADE_STARTER", "1")
+    assert not is_unsolved(problem, "pytorch", mine)
