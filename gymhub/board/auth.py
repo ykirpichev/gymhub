@@ -92,6 +92,7 @@ def auth_settings() -> dict:
     settings.setdefault("open_signup", False)  # anyone with a verified Google account may join (a public board)
     settings.setdefault("approve_signups", False)  # open sign-up puts every new account on the waitlist for an admin
     settings.setdefault("signups_per_day", 100)  # open sign-ups a UTC day before the rest wait (0: no limit)
+    settings.setdefault("signups_total", 50)  # open sign-ups in all before the rest wait for an admin (0: no limit)
     settings.setdefault("public_gyms_need_review", True)  # #121: an admin approves gyms before they go public (on unless turned off)
     return settings
 
@@ -194,8 +195,8 @@ def sign_in_google(credential: str, invite_code: str | None) -> tuple[str, dict]
     return admit(verify_google_token(credential), invite_code)
 
 
-WAITING = ("Thanks for signing up! You're on the waitlist: new accounts are let in by the board's admin, "
-           "or on a later day when there is room. Sign in again later to check.")
+WAITING = ("Thanks for signing up! You're on the waitlist: new accounts are let in by the board's admin "
+           "as there is room. Sign in again later to check.")
 
 
 def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
@@ -215,7 +216,8 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
             settings = auth_settings()
             # Waiting because a day's sign-ups were full: a later day with room lets them in.
             if not (settings["open_signup"] and not settings["approve_signups"]
-                    and existing.get("waiting_day") != guard.today() and guard.count_signup(store, settings["signups_per_day"])):
+                    and existing.get("waiting_day") != guard.today()
+                    and guard.count_open_signup(store, settings["signups_per_day"], settings["signups_total"])):
                 store.set("users", uid, {**profile, "waiting_day": existing.get("waiting_day") or guard.today()}, merge=True)
                 raise HTTPException(403, WAITING)
             profile = {**profile, "status": "active", "joined_by": "open sign-up (from the waitlist)"}
@@ -246,7 +248,9 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
             role, joined_by = "member", "open sign-up"
             # The opt-in gate (gymhub/guard.py): past the day's sign-ups, or when an admin approves each
             # one, the account is kept but waits until an admin lets it in (or, after a full day, a later day).
-            if settings["approve_signups"] or not guard.count_signup(store, settings["signups_per_day"]):
+            # The board's first `signups_total` open sign-ups get in by themselves; the rest wait.
+            if settings["approve_signups"] or not guard.count_open_signup(
+                    store, settings["signups_per_day"], settings["signups_total"]):
                 status = "waiting"
     if role is None:
         raise HTTPException(403, "This board is invite-only. Ask its admin for an invite link.")

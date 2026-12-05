@@ -222,3 +222,27 @@ def test_the_kill_switch_closes_at_the_budget_and_on_a_boards_request():
     assert calls[1] == ("patch", "https://run.googleapis.com/v2/projects/p/locations/r/services/gymhub-board",
                         {"updateMask": "ingress"}, {"ingress": "INGRESS_TRAFFIC_INTERNAL_ONLY"})
     assert ks.handle({"data": base64.b64encode(b'{"costAmount": 1, "budgetAmount": 5}').decode()}, ENV, Session()) == []
+
+
+def test_open_signup_lets_in_the_first_n_accounts_then_a_waitlist(board, monkeypatch):
+    owner = client(board)
+    sign_in(owner, "owner")  # admins never count
+    assert owner.get("/api/admin/users").json()["settings"]["signups_total"] == 50  # the default
+    owner.put("/api/admin/settings", json={"open_signup": True, "signups_total": 1}, headers=H)
+    ann, eve = client(board), client(board)
+    assert sign_in(ann, "ann").status_code == 200
+    waiting = sign_in(eve, "eve")
+    assert waiting.status_code == 403 and "waitlist" in waiting.json()["detail"]
+    reply = owner.get("/api/admin/users").json()
+    assert reply["settings"]["signups_so_far"] == 1
+    assert reply["guard"]["signups"] == 1  # the day's count is not spent by a refused account
+    # unlike the daily limit, a later day does not make room
+    monkeypatch.setattr(guard, "today", lambda: "29991231")
+    assert sign_in(eve, "eve").status_code == 403
+    # raising the limit does
+    owner.put("/api/admin/settings", json={"open_signup": True, "signups_total": 2}, headers=H)
+    monkeypatch.setattr(guard, "today", lambda: "29991230")
+    assert sign_in(eve, "eve").status_code == 200
+    # an admin can always let someone in, and invites skip the waitlist
+    code = owner.post("/api/admin/invites", json={"email": "bob@school.edu"}, headers=H).json()["code"]
+    assert sign_in(client(board), "bob", invite=code).status_code == 200

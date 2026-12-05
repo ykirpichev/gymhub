@@ -178,8 +178,10 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   while resting, *Resume* gives the board another day's allowance for today.
 - **A sign-up gate.** With open sign-up, the first `signups_per_day` new accounts a day (100, Admin →
   Access settings) join at once; later ones wait, and get in by signing in again on a later day or when
-  an admin sets them to *active*. *Approve every new account* puts every open sign-up on that waitlist.
-  Invite links always work.
+  an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
+  default, Admin → Access settings, which shows how many so far; 0 for no limit): after that every new
+  account waits until an admin sets it to *active* or raises the number. *Approve every new account* puts
+  every open sign-up on that waitlist. Admins and invite links always get in, and don't count.
 - **The kill switch** (`deploy/gcp.sh guard 5`, once, from your machine): a small function
   (`deploy/killswitch/`) that closes the boards (Cloud Run ingress "internal": visitors are turned away
   before they reach the board) when the month's bill reaches the budget, or at once when a board passes

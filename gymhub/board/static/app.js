@@ -2011,6 +2011,8 @@ async function renderAdmin() {
         <label class="check"><input type="checkbox" name="open_signup" ${settings.open_signup ? "checked" : ""}>
           Open sign-up: anyone with a verified Google account can join as a member, without an invite.
           Turn this on to open the board to the public.</label>
+        <label>Open sign-ups in all before the rest wait for you (${Number(settings.signups_so_far || 0)} so far; 0: no limit)
+          <input name="signups_total" type="number" min="0" max="10000000" value="${Number(settings.signups_total ?? 50)}"></label>
         <label>New accounts a day (UTC) before the rest wait for you <input name="signups_per_day" type="number" min="0" max="100000"
           value="${Number(settings.signups_per_day ?? 100)}"></label>
         <label class="check"><input type="checkbox" name="approve_signups" ${settings.approve_signups ? "checked" : ""}>
@@ -2160,6 +2162,7 @@ async function renderAdmin() {
           open_signup: form.get("open_signup") === "on",
           approve_signups: form.get("approve_signups") === "on",
           signups_per_day: Number(form.get("signups_per_day") || 0),
+          signups_total: Number(form.get("signups_total") || 0),
         }),
       });
       document.getElementById("settings-saved").textContent = "Saved.";
