@@ -1686,6 +1686,19 @@ function landingSections(config) {
   const source = config.source_url || "";
   return `
     <section class="landing">
+      <h2>Why Human Gym</h2>
+      <div class="landing-why">
+        <div class="landing-gym"><b>Everything in one place</b>
+          <p class="small">GPU kernels in CUDA and Triton, ML coding, ML and LLM fundamentals, ML system design, algorithms and interview prep, with one editor and one record of your progress.</p></div>
+        <div class="landing-gym"><b>Free and open source</b>
+          <p class="small">No paid tier. The platform is MIT licensed and the courses are CC BY 4.0, so you can read, reuse and improve all of it.</p></div>
+        <div class="landing-gym"><b>Bring your own GPU</b>
+          <p class="small">Connect your machine as a Docker worker and your kernels are graded and benchmarked on your own hardware, from a laptop GPU to a Jetson.</p></div>
+        <div class="landing-gym"><b>Host it yourself</b>
+          <p class="small">Run a board on your laptop, for a class or team on your network, or on Google Cloud. Write your own gym in one Markdown file.</p></div>
+      </div>
+    </section>
+    <section class="landing">
       <h2>What you can practise</h2>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
     </section>
