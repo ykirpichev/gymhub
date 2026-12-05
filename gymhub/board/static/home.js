@@ -539,6 +539,8 @@ async function renderWorkers(registration = null, data = null) {
         <p class="muted small" id="worker-needs">Needs ${esc(WORKER_KINDS[kind].needs)}. Nothing else: no checkout, no Python on the machine.</p>
         <p class="muted small">The code works once and expires in <span id="reg-left">10:00</span>. The worker appears below when it connects.
           Its log: <code>docker logs -f gymhub-worker</code>.</p>
+        <p class="muted small"><b>Replacing a worker on this machine?</b> First run <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code>:
+          the old volume keeps the old worker's token, which would be used instead of this code. Then remove the old worker below.</p>
         <button class="small-button" id="copy-install">Copy command</button> <button class="small-button ghost" id="cancel-install">Done</button></div>`
     : "";
   const add = data.can_add === false
@@ -561,6 +563,9 @@ async function renderWorkers(registration = null, data = null) {
           <code>docker start gymhub-worker</code> (pause it), and to update it, <code>docker pull ${IMAGES}/worker:&lt;tag&gt;</code>, then
           <code>docker rm -f gymhub-worker</code> and <code>docker run</code> again with the same volume (it keeps its registration; the code is not needed again).
           <b>Remove</b> here ends its token at once; then <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code> on the machine.</p>
+        <p class="muted small"><b>Replace or re-register it</b> (for example to point it at a new board address): on the machine,
+          <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code>, then <i>Add a worker</i> here and run the new command.
+          Removing the volume matters: while it holds a token, a new code is ignored. Then <b>Remove</b> the old worker here.</p>
       </details>
     </section>`;
   const form = host.querySelector("#add-worker");

@@ -46,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     token = CONFIG / "worker-token"
     if token.is_file() and token.read_text().strip():
+        if args.code:  # a new code next to an old registration: say which one wins
+            print("worker: already registered, so GYMHUB_CODE is not used. To register this machine again, "
+                  "remove the container and its volume (docker rm -f gymhub-worker && docker volume rm gymhub-worker) "
+                  "and run the new command.", file=sys.stderr)
         return 0
     if not args.api or not args.code:
         print("worker: no worker token yet. Set GYMHUB_API (the board's URL) and GYMHUB_CODE (from \"Add a worker\" "
