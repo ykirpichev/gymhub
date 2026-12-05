@@ -29,22 +29,15 @@ def solve(a: str, b: str) -> int:
 """
 
 
-GPU_BUSY_TIME = """
-def solve(kernels):
-    if not kernels:
-        return [0, 0]
-    spans = sorted(kernels)
-    busy = gap = 0
-    cur_start, cur_end = spans[0]
-    for start, end in spans[1:]:
-        if start <= cur_end:
-            cur_end = max(cur_end, end)
+MERGE_INTERVALS = """
+def solve(intervals):
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
         else:
-            busy += cur_end - cur_start
-            gap = max(gap, start - cur_end)
-            cur_start, cur_end = start, end
-    busy += cur_end - cur_start
-    return [busy, gap]
+            merged.append([start, end])
+    return merged
 """
 
 
@@ -212,9 +205,9 @@ def test_the_board_grades_on_the_pool_end_to_end(board, pool_env, pool_settings,
     owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"], "members_can_run": True}, headers=H)
     ann = client(board)
     sign_in(ann, "ann")  # a member: her code is graded isolated, so on the pool
-    for action in ("test", "bench"):  # gpu_busy_time: no time limit, so a slow CI machine still passes the bench
-        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": action,
-                                            "code": GPU_BUSY_TIME}, headers=H)
+    for action in ("test", "bench"):  # merge_intervals: no time limit, so a slow CI machine still passes the bench
+        reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": action,
+                                            "code": MERGE_INTERVALS}, headers=H)
         assert reply.status_code == 200, reply.text
         job = runner.backend.lease(["algo"])
         assert job["id"] == reply.json()["id"] and job["isolated"]
@@ -223,9 +216,9 @@ def test_the_board_grades_on_the_pool_end_to_end(board, pool_env, pool_settings,
         assert done["ok"], done["output"]
         assert "[graded on grader]" in done["output"]
     uid = ann.get("/api/me").json()["user"]["uid"]
-    progress = board.store.get("user_progress", f"{uid}__algo")["data"]["exercises"]["gpu_busy_time"]["langs"]["python"]
+    progress = board.store.get("user_progress", f"{uid}__algo")["data"]["exercises"]["merge_intervals"]["langs"]["python"]
     assert progress["first_solved"]
-    best = board.store.get("bests", f"{uid}__algo__gpu_busy_time__python")["by_hardware"]
+    best = board.store.get("bests", f"{uid}__algo__merge_intervals__python")["by_hardware"]
     assert list(best) == [done["hardware"]] and done["hardware"].startswith("CPU")  # the pool machine's class
 
 
@@ -262,8 +255,8 @@ def test_a_gym_that_is_not_public_reaches_only_the_bridges_own_pool_machines(boa
     board.store.set("gyms", "algo", {"visibility": "unlisted", "learners": [uid]}, merge=True)
 
     def submit() -> dict:
-        reply = member.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
-                                               "code": GPU_BUSY_TIME}, headers=H)
+        reply = member.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
+                                               "code": MERGE_INTERVALS}, headers=H)
         assert reply.status_code == 200, reply.text
         job = runner.backend.lease(["algo"])
         assert job["id"] == reply.json()["id"]
@@ -370,8 +363,8 @@ def test_the_board_reports_a_missing_image_as_a_machine_error(board, pool_env, p
     owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"], "members_can_run": True}, headers=H)
     ann = client(board)
     sign_in(ann, "ann")
-    reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
-                                        "code": GPU_BUSY_TIME}, headers=H)
+    reply = ann.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
+                                        "code": MERGE_INTERVALS}, headers=H)
     job = runner.backend.lease(["algo"])
     assert job["id"] == reply.json()["id"]
     runner.run_job(job)

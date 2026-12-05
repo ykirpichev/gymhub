@@ -53,14 +53,14 @@ def test_validator_reports_broken_packages(tmp_path):
     manifest["tracks"][0]["exercises"].append("does_not_exist")
     manifest["schema"] = 2
     (root / "gym.json").write_text(json.dumps(manifest))
-    (root / "problems" / "gpu_busy_time" / "PROBLEM.md").unlink()
+    (root / "problems" / "merge_intervals" / "PROBLEM.md").unlink()
     (root / "problems" / "dijkstra" / "problem.py").unlink()
     (root / "problems" / "edit_distance" / "cpp" / "harness.cpp").unlink()
-    meta = root / "problems" / "prefix_cache" / "problem.json"
+    meta = root / "problems" / "lru_cache" / "problem.json"
     meta.write_text(json.dumps({**json.loads(meta.read_text()), "difficulty": "brutal"}))
     shutil.rmtree(root / "problems" / "union_find" / "starter")
     errors = "\n".join(packages.validate(packages.load(root)))
-    for expected in ("schema must be 1", "'does_not_exist'", "gpu_busy_time: PROBLEM.md", "dijkstra: no grader",
+    for expected in ("schema must be 1", "'does_not_exist'", "merge_intervals: PROBLEM.md", "dijkstra: no grader",
                      "edit_distance: has a C++ starter but no cpp/harness.cpp", "difficulty must be", "union_find: no starter"):
         assert expected in errors, expected
 

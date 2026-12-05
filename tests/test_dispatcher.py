@@ -19,7 +19,7 @@ from gymhub.runner.adapters import kit_adapter
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 from tests.test_gym_versions import HELLO, _upload
 from tests.test_pool import db_url, pool_env, start_agent  # noqa: F401  (fixtures)
-from tests.test_pooled_gym import GPU_BUSY_TIME
+from tests.test_pooled_gym import MERGE_INTERVALS
 
 POOL = {"actions": ["bench", "run", "test", "validate"], "machines": 1, "gpus": [{"name": "NVIDIA GB10"}],
         "tools": ["g++", "nvcc"], "own": {"machines": 1, "gpus": [{"name": "NVIDIA GB10"}]}, "dispatch_only": True}
@@ -114,13 +114,13 @@ def test_a_dispatcher_never_starts_a_process(dispatch, owner_files, tmp_path, mo
     monkeypatch.setattr(Runner, "_stream", lambda self, *args, **kwargs: started.append(args) or ("", True, 0))
     # the owner's test, someone else's bench: with no pool to send them to, they fail; nothing runs here
     for job_id, isolated, action in (("j1", False, "test"), ("j2", True, "bench")):
-        runner.run_job({"id": job_id, "gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": action,
-                        "code": GPU_BUSY_TIME, "isolated": isolated, "uid": "g_x"})
+        runner.run_job({"id": job_id, "gym": "algo", "slug": "merge_intervals", "lang": "python", "action": action,
+                        "code": MERGE_INTERVALS, "isolated": isolated, "uid": "g_x"})
         assert runner.backend.done[job_id]["status"] == "error" and "not logged in" in runner.backend.done[job_id]["output"]
     assert started == []
     # saving is a file edit, not execution: still done here
-    runner.run_job({"id": "j3", "gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "save", "code": "x = 1\n"})
-    assert (owner_files / "solutions/gpu_busy_time/solution.py").read_text() == "x = 1\n" and started == []
+    runner.run_job({"id": "j3", "gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "save", "code": "x = 1\n"})
+    assert (owner_files / "solutions/merge_intervals/solution.py").read_text() == "x = 1\n" and started == []
 
 
 def test_a_dispatcher_grades_the_owners_bench_and_an_uploaded_version_on_the_pool(board, pool_env, dispatch, owner_files, tmp_path,
@@ -146,8 +146,8 @@ def test_a_dispatcher_grades_the_owners_bench_and_an_uploaded_version_on_the_poo
     sign_in(owner, "owner")
 
     for action in ("test", "bench"):
-        reply = owner.post("/api/jobs", json={"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": action,
-                                              "code": GPU_BUSY_TIME}, headers=H)
+        reply = owner.post("/api/jobs", json={"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": action,
+                                              "code": MERGE_INTERVALS}, headers=H)
         assert reply.status_code == 200, reply.text
         job = runner.backend.lease(["algo"])
         assert job["id"] == reply.json()["id"] and not job["isolated"] and job["hardware"] is None
@@ -156,13 +156,13 @@ def test_a_dispatcher_grades_the_owners_bench_and_an_uploaded_version_on_the_poo
         assert done["ok"], done["output"]
         assert "[graded on grader]" in done["output"]
     uid = owner.get("/api/me").json()["user"]["uid"]
-    best = board.store.get("bests", f"{uid}__algo__gpu_busy_time__python")["by_hardware"]
+    best = board.store.get("bests", f"{uid}__algo__merge_intervals__python")["by_hardware"]
     assert list(best) == [done["hardware"]] and done["hardware"].startswith("CPU")  # the pool machine's class
     # the owner's progress came back from the pool into the owner's file, and on to the board
     progress = json.loads((owner_files / "progress.json").read_text())
-    assert progress["exercises"]["gpu_busy_time"]["langs"]["python"]["first_solved"]
-    assert board.store.get("progress", "algo")["data"]["exercises"]["gpu_busy_time"]
-    assert (owner_files / "solutions/gpu_busy_time/solution.py").read_text() == GPU_BUSY_TIME
+    assert progress["exercises"]["merge_intervals"]["langs"]["python"]["first_solved"]
+    assert board.store.get("progress", "algo")["data"]["exercises"]["merge_intervals"]
+    assert (owner_files / "solutions/merge_intervals/solution.py").read_text() == MERGE_INTERVALS
 
     # An uploaded version is validated on the pool too, and published from its result.
     _upload(owner, packages.pack(HELLO))

@@ -8,7 +8,7 @@ from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixt
 
 
 def _queue(store, job_id, **fields):
-    store.set("jobs", job_id, {"gym": "algo", "slug": "gpu_busy_time", "lang": "python", "action": "test",
+    store.set("jobs", job_id, {"gym": "algo", "slug": "merge_intervals", "lang": "python", "action": "test",
                                "status": "queued", "created_at": now(), "uid": "g_1", **fields})
 
 
