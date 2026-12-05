@@ -624,8 +624,16 @@ table.leaderboard tr.me td { font-weight: 600; background: color-mix(in srgb, va
 }
 
 /* ---- footer, Your data, and the privacy and terms pages (gymhub/board/legal.py) ---- */
-.app-footer { text-align: center; padding: 8px 20px 20px; }
+.app-footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 20px 16px 28px; color: var(--muted); font-size: 13px; }
+.footer-inner { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 6px; text-align: center; align-items: center; }
+.footer-brand b { color: var(--text, inherit); }
+.footer-brand span { margin-left: 6px; }
+.footer-note { margin: 0; line-height: 1.5; max-width: 620px; }
+.footer-links { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
 .app-footer a, .legal-links a { color: var(--muted); }
+.home-intro { margin: 4px 0 18px; }
+.home-intro h1 { font-size: 24px; margin: 0 0 4px; }
+.home-intro p { margin: 0; color: var(--muted); }
 body.ide-mode > .app-footer { display: none; }
 .account { max-width: 760px; }
 .account h3 { margin-top: 4px; }

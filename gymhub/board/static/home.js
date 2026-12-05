@@ -256,8 +256,11 @@ async function renderHome() {
       </details>
     </section>`;
 
+  const first = String(state.me?.user?.name || "").split(" ")[0];
   view.innerHTML = `
     ${runnerBanner(data.runners)}
+    <section class="home-intro"><h1>${first ? `Welcome back, ${esc(first)}` : "Welcome to GymHub"}</h1>
+      <p>Training for engineers, not models. ${summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
     <section class="home-top">${continueCard}${stats}</section>
     ${reviewSection(data.reviews)}
     <h3 class="section-title">Your gyms</h3>
