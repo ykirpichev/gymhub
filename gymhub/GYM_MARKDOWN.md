@@ -84,7 +84,9 @@ The sections an exercise has decide its kind.
 | code | `### Starter` and `### Tests` (or a grader in `### Files`) | write code a machine runs |
 
 Any kind may add `### Hints` (a list; each item is revealed one at a time). Choice, answer, order, match and fill may add
-`### Explanation`, shown once the answer is right and never before.
+`### Explanation`, shown once the answer is right; a learner who got it wrong may also choose **Show the answer**, which
+shows the right answer and the explanation (the board records that they did). An essay's `### Explanation` is its model
+answer, shown once the learner has submitted.
 A code exercise may add `### Editorial`: the worked solution, with the approach, its complexity and the usual
 pitfalls. Learners see it after their first submission, or earlier if they choose to open it. Use `####` headings
 inside it (`#` to `###` start a new gym part).
@@ -205,10 +207,14 @@ In a short paragraph, explain why a CPU cache makes programs faster.
 ### Rubric
 1. Says main memory is much slower than the cache.
 2. Mentions locality.
+
+### Explanation
+Main memory takes a hundred or more cycles to answer, a cache a few. Programs reuse data they touched recently
+(temporal locality) and data next to it (spatial locality), so most loads hit the cache.
 ```
 
 Claude grades against the rubric when the board has an API key; otherwise learners compare their answer with it and
-mark it themselves. `words: 150-400` (or `150-`, `-400`) bounds the length; `pass_score` is 0 to 1 (default 0.7).
+mark it themselves. The `### Explanation` (optional) is a model answer, shown after submitting. `words: 150-400` (or `150-`, `-400`) bounds the length; `pass_score` is 0 to 1 (default 0.7).
 
 ### checklist
 

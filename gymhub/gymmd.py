@@ -81,7 +81,7 @@ SECTIONS_OF_KIND = {
     "match": {"match", "hints", "explanation"},
     "fill": {"blanks", "hints", "explanation"},
     "answer": {"answer", "hints", "explanation"},
-    "essay": {"rubric", "hints"},
+    "essay": {"rubric", "hints", "explanation"},  # an essay's explanation is its model answer
     "checklist": {"checklist", "hints"},
     "code": {"starter", "solution", "tests", "files", "hints", "editorial"},
 }
@@ -1216,7 +1216,7 @@ def _export_exercise(package: packages.Package, slug: str, warmup: bool) -> str:
 
     if package.hints(slug):
         sections.insert(0, ("Hints", "\n".join(_item(hint) for hint in package.hints(slug))))
-    if key.get("explanation") and kind in {"choice", "order", "match", "fill", "answer"}:
+    if key.get("explanation") and kind in {"choice", "order", "match", "fill", "answer", "essay"}:
         sections.append(("Explanation", str(key["explanation"]).strip()))
     if kind == "code" and package.editorial(slug):
         sections.append(("Editorial", package.editorial(slug)))
