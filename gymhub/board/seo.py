@@ -1,0 +1,83 @@
+"""What search engines may index: robots.txt, sitemap.xml, the canonical link and X-Robots-Tag.
+
+Only a public production board is indexed: in-app Google sign-in (GYMHUB_AUTH=app), a public URL
+(GYMHUB_PUBLIC_URL, which `deploy/gcp.sh domain` sets) and no store prefix (staging has one). Even
+then only requests to that URL's host are: the board's run.app address answers the same pages, and
+search engines should list them once, at the domain. Everything else (staging, local boards, IAP)
+tells crawlers to stay away and marks every response noindex.
+
+The board is a single page whose views are #/ routes, which crawlers do not follow, so the sitemap
+lists the pages that exist without JavaScript: the signed-out landing page and the legal pages.
+"""
+
+from __future__ import annotations
+
+import html
+import os
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Request
+from fastapi.responses import PlainTextResponse, Response
+
+router = APIRouter()
+
+SITEMAP_PATHS = ("/", "/privacy", "/terms")
+DESCRIPTION = ("Human Gym: practice GPU kernels, ML, LLM and algorithm exercises in your browser, "
+               "graded on real machines. Free and open source.")
+
+
+def public_url() -> str:
+    """The public production URL without a trailing slash, or "" when this board is not indexed."""
+    url = os.environ.get("GYMHUB_PUBLIC_URL", "").strip().rstrip("/")
+    if not url.startswith("https://") or os.environ.get("GYMHUB_AUTH") != "app":
+        return ""
+    if os.environ.get("GYMHUB_STORE_PREFIX"):  # staging shares production's settings; it is never indexed
+        return ""
+    return url
+
+
+def indexable(request: Request) -> bool:
+    url = public_url()
+    if not url:
+        return False
+    host = (request.headers.get("host") or "").split(":")[0].lower()
+    return host == (urlsplit(url).hostname or "").lower()
+
+
+def head_tags() -> str:
+    """Tags for index.html's <head>: the description always, canonical and Open Graph on a public board."""
+    tags = [f'<meta name="description" content="{html.escape(DESCRIPTION)}">']
+    url = public_url()
+    if url:
+        quoted = html.escape(url + "/")
+        tags += [
+            f'<link rel="canonical" href="{quoted}">',
+            '<meta property="og:type" content="website">',
+            '<meta property="og:title" content="Human Gym">',
+            f'<meta property="og:description" content="{html.escape(DESCRIPTION)}">',
+            f'<meta property="og:url" content="{quoted}">',
+        ]
+    return "\n  ".join(tags)
+
+
+@router.get("/robots.txt", response_class=PlainTextResponse)
+def robots(request: Request):
+    if not indexable(request):
+        return PlainTextResponse("User-agent: *\nDisallow: /\n")
+    return PlainTextResponse(
+        "User-agent: *\n"
+        "Disallow: /api/\n"
+        "Disallow: /v1/\n"
+        f"Sitemap: {public_url()}/sitemap.xml\n"
+    )
+
+
+@router.get("/sitemap.xml")
+def sitemap(request: Request):
+    if not indexable(request):
+        return Response("Not found", status_code=404, media_type="text/plain")
+    base = public_url()
+    urls = "".join(f"  <url><loc>{html.escape(base + path)}</loc></url>\n" for path in SITEMAP_PATHS)
+    body = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + urls + "</urlset>\n")
+    return Response(body, media_type="application/xml")

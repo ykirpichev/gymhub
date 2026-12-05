@@ -105,6 +105,8 @@ The board works at its `run.app` URL. To serve production at a domain of your ow
 3. Under **Google Auth Platform**, add `https://gymhub.dev` to the OAuth client's *Authorized JavaScript origins* (Clients) and `gymhub.dev` to *Authorized domains* (Branding). Without the origin, *Sign in with Google* fails on the new domain.
 4. `deploy/gcp.sh deploy`, and `gh secret set GCP_ENV < deploy/gcp.env` so GitHub Actions deploys keep the domain. Production then hands out `https://gymhub.dev` in its links (`GYMHUB_PUBLIC_URL`, unless you set that yourself). Staging is unaffected.
 
+5. Search engines: production at its domain serves `robots.txt`, `sitemap.xml` (the landing page and the legal pages) and a canonical link to `https://gymhub.dev/` (`gymhub/board/seo.py`). In [Search Console](https://search.google.com/search-console), open the `gymhub.dev` property (verified in step 2), then *Sitemaps* and submit `https://gymhub.dev/sitemap.xml`. Staging, the `run.app` address, IAP and local boards answer `Disallow: /` and `X-Robots-Tag: noindex`, so they are never indexed.
+
 The `run.app` URL keeps working, and machines keep using the workers URL they were given. The kill switch closes the domain too, since it closes the service. Cloudflare's proxy (orange cloud) can go in front once the certificate is active: set SSL/TLS to *Full (strict)* and turn off *Always Use HTTPS*, or Google cannot renew the certificate.
 
 ## Privacy policy, terms and members' data
