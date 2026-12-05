@@ -27,6 +27,8 @@ def test_problem_json_matches_each_grader():
     for package in packages.discover():
         for slug in package.slugs():
             meta = package.meta(slug)
+            if not (package.root / "problems" / slug / "problem.py").exists():
+                continue  # a lesson or question has no grader
             if package.runtime == "gpu_gym":
                 with paths.use_gym(package.root):
                     declared = get_problem(slug)
