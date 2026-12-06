@@ -59,7 +59,7 @@ LANGS = {
 }
 LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "cu": "cuda", "torch": "pytorch"}
 
-GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish"}
+GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next"}
 EXERCISE_KEYS = {
     "id", "kind", "difficulty", "summary", "minutes", "concepts", "warmup",
     "multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params",
@@ -612,6 +612,11 @@ def compile_text(text: str) -> Gym:
         manifest["publish"] = get("publish")
     if sources:
         manifest["sources"] = sources
+    for key in ("prerequisites", "next"):
+        if key in values:
+            manifest[key] = _list(get(key, ""))
+            errors.extend({"line": values[key][1], "exercise": None, "message": message}
+                          for message in packages.path_errors({"id": gym_id, key: manifest[key]}))
     lang_ids = [LANG_ALIASES.get(lang.lower(), lang.lower()) for lang in _list(get("langs", ""))]
     for lang in lang_ids:
         if lang not in LANGS:
@@ -1120,6 +1125,9 @@ def export(package: packages.Package) -> str:
     for key in ("order", "publish"):
         if key in manifest:
             out.append(f"{key}: {manifest[key]}")
+    for key in ("prerequisites", "next"):
+        if manifest.get(key):
+            out.append(f"{key}: {', '.join(manifest[key])}")
     out += ["---", "", manifest.get("description", "").strip(), ""]
     if manifest.get("sources"):
         out += [_source_line(item) for item in manifest["sources"]] + [""]
