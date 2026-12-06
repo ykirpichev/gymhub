@@ -133,6 +133,47 @@ function runnerBanner(runners) {
     <a href="#/compute">Compute</a></div>`;
 }
 
+// The gyms as a learning path: steps in which every gym comes after the gyms it builds on (its
+// "prerequisites", and any gym that names it as "next"). Gyms that no other gym links to are left out.
+// A loop between gyms (two that each list the other) is broken, never followed forever.
+function learningPath(gyms) {
+  const byId = new Map(gyms.map((gym) => [gym.id, gym]));
+  const before = new Map(gyms.map((gym) => [gym.id, new Set((gym.prerequisites || []).filter((id) => byId.has(id) && id !== gym.id))]));
+  for (const gym of gyms) for (const id of gym.next || []) if (byId.has(id) && id !== gym.id) before.get(id).add(gym.id);
+  const linked = new Set();
+  for (const [id, ids] of before) if (ids.size) [id, ...ids].forEach((gymId) => linked.add(gymId));
+  const step = new Map();
+  const visiting = new Set();
+  const depth = (id) => {
+    if (step.has(id)) return step.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const value = Math.max(0, ...[...before.get(id)].map((other) => depth(other) + 1));
+    visiting.delete(id);
+    step.set(id, value);
+    return value;
+  };
+  const steps = [];
+  for (const gym of gyms) if (linked.has(gym.id)) (steps[depth(gym.id)] ||= []).push(gym);
+  return steps.filter(Boolean);
+}
+
+function learningPathPanel(gyms) {
+  const steps = learningPath(gyms);
+  if (steps.length < 2) return "";
+  const chip = (gym) => {
+    const practice = practiceProblems(gym);
+    const solved = practice.filter((problem) => isSolved(gym, problem.slug)).length;
+    const done = practice.length && solved === practice.length;
+    return `<a class="path-gym${done ? " done" : ""}" href="#/gym/${esc(gym.id)}" title="${esc(gym.description || "")}">
+      <b>${esc(gym.title)}</b><span class="muted small">${solved} / ${practice.length}${gym.requires?.gpu ? " · GPU" : ""}</span></a>`;
+  };
+  return `<details class="panel learning-path" ${state.pathOpen === false ? "" : "open"}>
+      <summary><h3>Learning path</h3><span class="muted small">Each step builds on the one before it. Take any gym in a step, in any order.</span></summary>
+      <ol>${steps.map((gyms, index) => `<li><span class="path-step muted small">Step ${index + 1}</span><div class="path-gyms">${gyms.map(chip).join("")}</div></li>`).join("")}</ol>
+    </details>`;
+}
+
 // One line per gym: name, progress, what is next. With `detail` (the Gyms page) also the
 // description and what it needs.
 function gymRow(gym, detail = false) {
