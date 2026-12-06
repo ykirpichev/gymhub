@@ -520,7 +520,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
     rows = []
     for problem in problems:
         slug = problem["slug"]
-        started = solved = hints = 0
+        started = solved = hints = revealed = 0
         attempts_solved, attempts_stuck = [], []
         for progress in progresses:
             entry = (progress.get("exercises") or {}).get(slug)
@@ -532,6 +532,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
                 continue
             started += 1
             hints += int(entry.get("hints_seen") or 0)
+            revealed += any("revealed" in lang for lang in langs)
             if any("first_solved" in lang for lang in langs):
                 solved += 1
                 attempts_solved.append(attempts)
@@ -543,6 +544,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
             "attempts_to_solve": round(sum(attempts_solved) / len(attempts_solved), 1) if attempts_solved else None,
             "attempts_while_stuck": round(sum(attempts_stuck) / len(attempts_stuck), 1) if attempts_stuck else None,
             "hints_per_learner": round(hints / started, 1) if started else None,
+            "answer_shown": revealed,  # learners who asked to see the answer
         })
     learners = sum(1 for progress in progresses if progress.get("exercises"))
     return {"learners": learners, "problems": rows}
@@ -621,6 +623,38 @@ def submit_answer(gym: str, slug: str, body: Answer, user: User = Depends(curren
     if result["ok"]:
         jobqueue.record_solve(store, {**job, "id": job_id})
     return {**result, "job": job_id, "progress": state}
+
+
+@router.post("/api/gyms/{gym}/problems/{slug}/reveal")
+def reveal_answer(gym: str, slug: str, user: User = Depends(current_user)):
+    """The right answer and its explanation, for a learner who has already tried and got it wrong.
+
+    Recorded in their progress ("revealed"), so the owner's stats can tell; answering right afterwards
+    still marks the exercise solved."""
+    import time
+
+    board = _board()
+    store = board.store
+    gym_doc = board.require_gym(user, gym)
+    problem = store.get("problems", problem_id(gym, slug))
+    if problem is None:
+        raise HTTPException(404, "Unknown exercise")
+    kind = problem.get("kind", "code")
+    if kind not in kinds.REVEALABLE:
+        raise HTTPException(400, "This exercise has no answer to show")
+    if not board.uses_workspace(user, gym_doc):
+        raise HTTPException(400, "Answer exercises are supported in uploaded gyms")
+    progress = board.progress_for(user, gym, gym_doc)
+    entry = progress["exercises"].setdefault(slug, {"hints_seen": 0, "langs": {}})
+    state = entry.setdefault("langs", {}).setdefault(kind, {})
+    if not int(state.get("attempts", 0)) and not user.is_admin:
+        raise HTTPException(400, "Try it first: the answer opens after a first attempt")
+    key = (store.get("answer_keys", problem_id(gym, slug)) or {}).get("key")
+    shown = kinds.reveal(kind, problem, key)
+    if "revealed" not in state:
+        state["revealed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        board._save_user_progress(user, gym, progress)
+    return {**shown, "progress": state}
 
 
 # ---- the AI tutor (gymhub/tutor.py) --------------------------------------------------------------

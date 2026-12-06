@@ -449,6 +449,9 @@ a.primary-link { background: var(--good); color: white; border-color: var(--good
 .q-criteria li.met { color: var(--good); }
 .q-criteria li.unmet { color: var(--bad); }
 .q-rubric { margin-top: 10px; }
+.q-reveal { margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--line); }
+.q-reveal summary { cursor: pointer; font-weight: 600; }
+.q-reveal-ask { margin: 10px 0 0; }
 
 /* tutor (issue #18) */
 .tutor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }

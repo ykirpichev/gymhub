@@ -149,12 +149,12 @@ function statsTable(stats) {
       (row) => `<tr><td>${esc(row.title)}</td><td>${row.started}</td><td>${row.solved}</td>
         <td>${row.solve_rate == null ? cell(null) : `${Math.round(row.solve_rate * 100)}%`}</td>
         <td class="${row.stuck ? "stuck" : ""}">${row.stuck}</td><td>${cell(row.attempts_to_solve)}</td>
-        <td>${cell(row.attempts_while_stuck)}</td><td>${cell(row.hints_per_learner)}</td></tr>`
+        <td>${cell(row.attempts_while_stuck)}</td><td>${cell(row.hints_per_learner)}</td><td>${row.answer_shown ?? 0}</td></tr>`
     )
     .join("");
   return `<p class="muted small">${stats.learners} ${stats.learners === 1 ? "person has" : "people have"} practiced here. Counts only, never names.</p>
     <table class="table"><thead><tr><th>exercise</th><th>started</th><th>solved</th><th>solve rate</th><th>stuck</th>
-      <th title="Average submissions by those who solved it">tries to solve</th><th title="Average submissions by those still stuck">tries while stuck</th><th>hints</th></tr></thead>
+      <th title="Average submissions by those who solved it">tries to solve</th><th title="Average submissions by those still stuck">tries while stuck</th><th>hints</th><th title="Learners who asked to see the answer after a wrong try">answer shown</th></tr></thead>
       <tbody>${rows}</tbody></table>`;
 }
 

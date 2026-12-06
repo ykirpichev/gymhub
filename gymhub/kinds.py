@@ -7,7 +7,8 @@
                                                              "case_sensitive": false,
                                                              "explanation": "shown once it is right"}
     choice      choices: [{"id", "text"}], multiple: bool   {"correct": ["b"], "explanation": "..."}
-    essay       min_words, max_words                        {"rubric": "...", "pass_score": 0.7}
+    essay       min_words, max_words                        {"rubric": "...", "pass_score": 0.7,
+                                                             "explanation": "a model answer, shown once submitted"}
     checklist   items: ["...", ...]                         none: self-reported
     lesson      none: PROBLEM.md is the reading             none: marked read
     order       items: [{"id", "text"}], listed in any      {"order": ["c", "a", "b"], "explanation"}
@@ -21,7 +22,11 @@ Any exercise may also say, publicly, "minutes" (a rough time to solve) and "conc
 
 Essays are graded by Claude against the rubric when the board has ANTHROPIC_API_KEY and has not
 reached its monthly AI cap (gymhub/tutor.py). Otherwise the rubric is shown after submitting and the
-learner marks the essay done themselves.
+learner marks the essay done themselves. Either way the essay's model answer (its "explanation"), if it
+has one, is shown once the learner has submitted.
+
+A learner who got an answer, choice, order, match or fill exercise wrong may ask to see the answer
+(reveal(); the board records that they did). Before a first try the key never leaves the board.
 """
 
 import json
@@ -36,6 +41,7 @@ PUBLIC_FIELDS = {
     "minutes", "concepts",
 }
 KEYED = {"answer", "choice", "essay", "order", "match", "fill"}  # need answer.json
+REVEALABLE = {"answer", "choice", "order", "match", "fill"}  # "Show the answer" after a wrong try
 # Lessons are reading, not exercises: listed in the path, not counted in "n of m solved".
 NOT_COUNTED = {"lesson"}
 BLANK = re.compile(r"\[\[([a-z0-9_]+)\]\]")
@@ -196,6 +202,47 @@ def _matches(spec: dict, text: str) -> bool | None:
     return _normalize(text, case) in {_normalize(answer, case) for answer in answers}
 
 
+def _with_model(result: dict, key: dict) -> dict:
+    """An essay's model answer goes back with any graded submission (never with a refused one)."""
+    if str(key.get("explanation", "")).strip():
+        result["model_answer"] = str(key["explanation"])
+    return result
+
+
+def _first_answer(spec: dict) -> str:
+    answers = spec.get("answers") or []
+    return str(answers[0]) if answers else ""
+
+
+def reveal(kind: str, meta: dict, key: dict | None) -> dict:
+    """The right answer of an answer, choice, order, match or fill exercise, as Markdown, with its explanation.
+
+    {"answer": "...", "explanation": "..."}: what "Show the answer" prints after a wrong try."""
+    if kind not in REVEALABLE:
+        raise BadResponse(f"{kind!r} exercises have no answer to show")
+    key = key or {}
+    if kind == "answer":
+        answer = f"`{_first_answer(key)}`" if _first_answer(key) else ""
+        if key.get("match") == "number" and key.get("tolerance"):
+            answer += f" (within {key['tolerance']:g})"
+    elif kind == "choice":
+        texts = {c.get("id"): c.get("text", "") for c in meta.get("choices", []) if isinstance(c, dict)}
+        answer = "\n".join(f"- {texts.get(i, i)}" for i in key.get("correct", []))
+    elif kind == "order":
+        texts = {c.get("id"): c.get("text", "") for c in meta.get("items", []) if isinstance(c, dict)}
+        answer = "\n".join(f"{n}. {texts.get(i, i)}" for n, i in enumerate(key.get("order", []), 1))
+    elif kind == "match":
+        prompts = [c for c in meta.get("prompts", []) if isinstance(c, dict)]
+        options = {c.get("id"): c.get("text", "") for c in meta.get("options", []) if isinstance(c, dict)}
+        pairs = key.get("pairs", {})
+        answer = "\n".join(f"- {p.get('text', '')} → {options.get(pairs.get(p.get('id')), '')}" for p in prompts)
+    else:  # fill
+        specs = key.get("blanks", {})
+        blanks = BLANK.findall(meta.get("text", ""))
+        answer = "\n".join(f"- blank {n}: `{_first_answer(specs.get(b, {}))}`" for n, b in enumerate(blanks, 1))
+    return {"answer": answer, "explanation": str(key.get("explanation", ""))}
+
+
 def _explained(feedback: str, ok: bool, key: dict) -> str:
     """The key's explanation is shown once the answer is right, never before."""
     return f"{feedback} {key['explanation']}" if ok and key.get("explanation") else feedback
@@ -263,7 +310,7 @@ def grade(kind: str, meta: dict, key: dict | None, response, statement: str = ""
     if kind == "essay":
         if isinstance(response, dict) and response.get("self_assessed") is not None:
             ok = bool(response["self_assessed"])
-            return {"ok": ok, "feedback": "Marked as meeting the rubric." if ok else "Marked as not there yet."}
+            return _with_model({"ok": ok, "feedback": "Marked as meeting the rubric." if ok else "Marked as not there yet."}, key)
         text = str(response if response is not None else "").strip()
         if not text:
             raise BadResponse("Write your answer first")
@@ -277,15 +324,15 @@ def grade(kind: str, meta: dict, key: dict | None, response, statement: str = ""
         grader = essay_grader if essay_grader is not None else (claude_essay_grader() if os.environ.get("ANTHROPIC_API_KEY") else None)
         if grader is None or not ai:
             paused = " AI grading is paused for the rest of the month." if grader is not None else ""
-            return {"ok": None, "rubric": key.get("rubric", ""),
-                    "feedback": "Submitted." + paused + " Compare your answer with the rubric, then mark it."}
+            return _with_model({"ok": None, "rubric": key.get("rubric", ""),
+                                "feedback": "Submitted." + paused + " Compare your answer with the rubric, then mark it."}, key)
         result = grader(statement, key.get("rubric", ""), text)
         ok = float(result.get("score", 0)) >= float(key.get("pass_score", 0.7))
         graded = {"ok": ok, "score": result.get("score"), "criteria": result.get("criteria", []),
                   "feedback": result.get("feedback", "")}
         if "usd" in result:
             graded["usd"] = result["usd"]  # what the grading cost; the board charges it and drops it
-        return graded
+        return _with_model(graded, key)
     raise BadResponse(f"{kind!r} exercises are not answered here")
 
 
