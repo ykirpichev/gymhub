@@ -40,3 +40,8 @@ def test_the_worker_bundle_has_no_answer_keys_or_reference_solutions():
     assert any(name.endswith("/problem.py") for name in names)  # checkers still ship
     assert not [n for n in names if n.endswith("/answer.json")]
     assert not [n for n in names if n.startswith("gyms/") and "/solution/" in n]
+    assert not [n for n in names if n.startswith("gyms/") and "/wrong/" in n]  # environment tasks' wrong answers
+    from pathlib import Path
+
+    assert bundle.is_answer(Path("gyms/terminal/problems/t/task/solution/solve.sh"))
+    assert not bundle.is_answer(Path("gyms/terminal/problems/t/task/tests/test.sh"))
