@@ -704,6 +704,9 @@ class Runner:
             thread.start()
         mode = "worker API" if isinstance(self.backend, ApiBackend) else "direct"
         self.log(f"runner {self.name} ready ({mode}): gyms {', '.join(self.adapters)}  GPU {self.gpu}")
+        problem = None if pooled.dispatch_only() else probe().get("gpu_problem")
+        if problem:
+            self.log(f"GPU jobs will not run here: {problem}")
         try:
             while not self.stop.wait(1):
                 pass

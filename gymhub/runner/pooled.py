@@ -251,7 +251,7 @@ def check_image(final: dict, output: str) -> None:
         return
     image = error.split("image ", 1)[1].split(" ", 1)[0] if "image " in error else "the grader image"
     tag = image.rpartition(":")[2]  # a flavor, maybe with -<GYMHUB_GRADER_VERSION>
-    flavor = next((f for f in ("l4t-r36", "cuda", "cpu") if tag == f or tag.startswith(f + "-")), None) \
+    flavor = next((f for f in ("l4t-r36", "cuda12", "cuda", "cpu") if tag == f or tag.startswith(f + "-")), None) \
         if is_grader_image(image) else None
     machine = final.get("machine") or "the pool machine"
     if "has no build for this machine" in error:  # e.g. an amd64-only tag on a DGX Spark (arm64)

@@ -500,19 +500,46 @@ function bindPoolSharing(host) {
 
 // ---------- Workers: one computer, one command --------------------------------------------------
 
-// The worker image per kind of machine (deploy/worker/Dockerfile, built by worker-images.yml).
+// The worker image per kind of machine (deploy/worker/Dockerfile, built by worker-images.yml). `needs` per
+// host OS (docs/self-hosting.md, "Adding a worker"); a kind with no entry for an OS is not offered there.
 const WORKER_KINDS = {
-  gpu: { label: "NVIDIA GPU (x86 or DGX Spark)", tag: "cuda", flags: "--gpus all ", needs: "Docker and the NVIDIA Container Toolkit" },
-  jetson: { label: "Jetson (JetPack 6)", tag: "l4t-r36", flags: "--runtime nvidia ", needs: "Docker with the NVIDIA runtime (JetPack ships it)" },
-  cpu: { label: "No GPU", tag: "cpu", flags: "", needs: "Docker" },
+  gpu: {
+    label: "NVIDIA GPU (RTX 20 series or newer, driver 580+)", tag: "cuda", flags: "--gpus all ",
+    needs: {
+      linux: "Docker, an NVIDIA driver 580 or newer (CUDA 13) and the NVIDIA Container Toolkit. x86 or ARM (DGX Spark)",
+      windows: "Windows 10 or 11, an NVIDIA driver 580 or newer for Windows (CUDA 13), and Docker Desktop with the WSL 2 backend. Install no driver inside WSL",
+    },
+  },
+  gpu12: {
+    label: "Older NVIDIA GPU or driver (GTX 10 series, Titan V, driver 525–579)", tag: "cuda12", flags: "--gpus all ",
+    needs: {
+      linux: "Docker, an NVIDIA driver 525 or newer (CUDA 12) and the NVIDIA Container Toolkit. x86 only",
+      windows: "Windows 10 or 11, an NVIDIA driver 528 or newer for Windows (CUDA 12), and Docker Desktop with the WSL 2 backend",
+    },
+  },
+  jetson: { label: "Jetson (JetPack 6)", tag: "l4t-r36", flags: "--runtime nvidia ", needs: { linux: "Docker with the NVIDIA runtime (JetPack ships it)" } },
+  cpu: { label: "No GPU", tag: "cpu", flags: "", needs: { linux: "Docker", windows: "Docker Desktop" } },
 };
+const WORKER_OSES = { linux: "Linux or macOS (terminal)", windows: "Windows (PowerShell)" };
 
-function workerCommand(api, code, kind) {
+function workerKinds(os) {
+  return Object.entries(WORKER_KINDS).filter(([, spec]) => spec.needs[os]);
+}
+
+function workerCommand(api, code, kind, os = "linux") {
   const spec = WORKER_KINDS[kind] || WORKER_KINDS.gpu;
-  return `docker run -d --name gymhub-worker --restart unless-stopped ${spec.flags}\\
-  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 \\
-  -e GYMHUB_API=${api} -e GYMHUB_CODE=${code} \\
+  const next = os === "windows" ? "`" : "\\"; // PowerShell continues a line with a backtick
+  return `docker run -d --name gymhub-worker --restart unless-stopped ${spec.flags}${next}
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 4096 ${next}
+  -e GYMHUB_API=${api} -e GYMHUB_CODE=${code} ${next}
   -v gymhub-worker:/state ${IMAGES}/worker:${spec.tag}`;
+}
+
+function workerNeeds(kind, os) {
+  const which = kind === "gpu" || kind === "gpu12"
+    ? ` Not sure which GPU image? Run <code>nvidia-smi</code>: a driver of 580 or newer and an RTX 20 series card or newer take the first; anything older, the second.`
+    : "";
+  return `Needs ${esc(WORKER_KINDS[kind].needs[os])}. Nothing else: no checkout, no Python on the machine.${which}`;
 }
 
 // A worker row is one of the user's own tokens that is not a pool bridge.
@@ -531,18 +558,24 @@ async function renderWorkers(registration = null, data = null) {
   const rows = workers.map((worker) => machineCard(worker, { remove: true })).join("");
   const otherRows = others.map((runner) => machineCard({ ...runner, last_seen: runner.heartbeat_at, connected: true })).join("");
   const api_url = registration?.install_url || location.origin;
-  const kind = state.workerKind || "gpu";
+  const os = state.workerOs || (/Windows/.test(navigator.userAgent) ? "windows" : "linux");
+  const kind = WORKER_KINDS[state.workerKind]?.needs[os] ? state.workerKind : "gpu";
+  const kindChoice = (os, kind) => workerKinds(os)
+    .map(([key, spec]) => `<label class="check"><input type="radio" name="worker-kind" value="${key}" ${key === kind ? "checked" : ""}> ${esc(spec.label)}</label>`)
+    .join("");
   const reveal = registration
     ? `<div class="token-reveal">
-        <p><b>Run this on ${esc(registration.name)}</b>, in a terminal. What kind of machine is it?</p>
-        <div class="kind-choice" role="radiogroup">${Object.entries(WORKER_KINDS)
-          .map(([key, spec]) => `<label class="check"><input type="radio" name="worker-kind" value="${key}" ${key === kind ? "checked" : ""}> ${esc(spec.label)}</label>`)
+        <p><b>Run this on ${esc(registration.name)}</b>, in a terminal. What does it run?</p>
+        <div class="kind-choice" role="radiogroup" id="worker-os">${Object.entries(WORKER_OSES)
+          .map(([key, label]) => `<label class="check"><input type="radio" name="worker-os" value="${key}" ${key === os ? "checked" : ""}> ${esc(label)}</label>`)
           .join("")}</div>
-        <pre id="worker-command">${esc(workerCommand(api_url, registration.code, kind))}</pre>
-        <p class="muted small" id="worker-needs">Needs ${esc(WORKER_KINDS[kind].needs)}. Nothing else: no checkout, no Python on the machine.</p>
+        <p>What kind of machine is it?</p>
+        <div class="kind-choice" role="radiogroup" id="worker-kinds">${kindChoice(os, kind)}</div>
+        <pre id="worker-command">${esc(workerCommand(api_url, registration.code, kind, os))}</pre>
+        <p class="muted small" id="worker-needs">${workerNeeds(kind, os)}</p>
         <p class="muted small">The code works once and expires in <span id="reg-left">10:00</span>. The worker appears below when it connects.
           Its log: <code>docker logs -f gymhub-worker</code>.</p>
-        <p class="muted small"><b>Replacing a worker on this machine?</b> First run <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code>:
+        <p class="muted small"><b>Replacing a worker on this machine?</b> First run <code>docker rm -f gymhub-worker; docker volume rm gymhub-worker</code>:
           the old volume keeps the old worker's token, which would be used instead of this code. Then remove the old worker below.</p>
         <button class="small-button" id="copy-install">Copy command</button> <button class="small-button ghost" id="cancel-install">Done</button></div>`
     : "";
@@ -565,9 +598,9 @@ async function renderWorkers(registration = null, data = null) {
         <p class="muted small">On the worker's machine: <code>docker logs -f gymhub-worker</code> (its log), <code>docker stop gymhub-worker</code> /
           <code>docker start gymhub-worker</code> (pause it), and to update it, <code>docker pull ${IMAGES}/worker:&lt;tag&gt;</code>, then
           <code>docker rm -f gymhub-worker</code> and <code>docker run</code> again with the same volume (it keeps its registration; the code is not needed again).
-          <b>Remove</b> here ends its token at once; then <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code> on the machine.</p>
+          <b>Remove</b> here ends its token at once; then <code>docker rm -f gymhub-worker; docker volume rm gymhub-worker</code> on the machine.</p>
         <p class="muted small"><b>Replace or re-register it</b> (for example to point it at a new board address): on the machine,
-          <code>docker rm -f gymhub-worker &amp;&amp; docker volume rm gymhub-worker</code>, then <i>Add a worker</i> here and run the new command.
+          <code>docker rm -f gymhub-worker; docker volume rm gymhub-worker</code>, then <i>Add a worker</i> here and run the new command.
           Removing the volume matters: while it holds a token, a new code is ignored. Then <b>Remove</b> the old worker here.</p>
       </details>
     </section>`;
@@ -583,13 +616,21 @@ async function renderWorkers(registration = null, data = null) {
         alert(error.message);
       }
     });
-  host.querySelectorAll('input[name="worker-kind"]').forEach((radio) =>
-    radio.addEventListener("change", () => {
-      state.workerKind = radio.value;
-      host.querySelector("#worker-command").textContent = workerCommand(api_url, registration.code, radio.value);
-      host.querySelector("#worker-needs").textContent = `Needs ${WORKER_KINDS[radio.value].needs}. Nothing else: no checkout, no Python on the machine.`;
-    })
-  );
+  // Picking an OS or a kind redraws the command; a kind the OS does not offer (Jetson on Windows) falls back to GPU.
+  const redraw = () => {
+    const os = host.querySelector('input[name="worker-os"]:checked')?.value || "linux";
+    let kind = host.querySelector('input[name="worker-kind"]:checked')?.value || "gpu";
+    if (!WORKER_KINDS[kind].needs[os]) kind = "gpu";
+    state.workerOs = os;
+    state.workerKind = kind;
+    host.querySelector("#worker-kinds").innerHTML = kindChoice(os, kind);
+    bindKinds();
+    host.querySelector("#worker-command").textContent = workerCommand(api_url, registration.code, kind, os);
+    host.querySelector("#worker-needs").innerHTML = workerNeeds(kind, os);
+  };
+  const bindKinds = () => host.querySelectorAll('input[name="worker-kind"]').forEach((radio) => radio.addEventListener("change", redraw));
+  host.querySelectorAll('input[name="worker-os"]').forEach((radio) => radio.addEventListener("change", redraw));
+  bindKinds();
   const copy = host.querySelector("#copy-install");
   if (copy)
     copy.addEventListener("click", async () => {
@@ -658,6 +699,7 @@ function machineCard(machine, { remove = false, revoke = false, owner = false } 
       <div class="machine-head"><span class="dot ${machine.online ? "on" : "off"}"></span><b class="machine-name">${esc(machine.name || "unnamed")}</b>${runnerKind(machine, true)}
         ${machineState(machine)}<span class="machine-actions">${button}</span></div>
       ${spec ? `<div class="machine-spec small">${esc(spec)}</div>` : ""}
+      ${machine.capabilities?.gpu_problem ? `<div class="small gpu-problem"><b>No GPU jobs here:</b> ${esc(machine.capabilities.gpu_problem)}</div>` : ""}
       <div class="muted small">${where}</div></div>`;
 }
 

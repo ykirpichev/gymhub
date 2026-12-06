@@ -5,6 +5,10 @@
      "driver": "580.178.04", "cuda": "13.0", "tools": ["docker", "g++", "nvcc", "nvidia-ctk"]}
 
 Only cheap commands run here (nvidia-smi, nvcc --version); the result is cached for the runner's life.
+
+A GPU this machine has but cannot grade on (the driver is older than the toolkit's CUDA, or the
+toolkit cannot compile for the GPU) is left out of `gpus`, so no GPU job is routed here, and
+`gpu_problem` says why and what to run instead (shown on the Compute page and in the worker's log).
 """
 
 import os
@@ -50,6 +54,59 @@ def _gpus() -> tuple[list[dict], str | None]:
     return gpus, driver
 
 
+def _driver_cuda() -> str | None:
+    """The newest CUDA the driver supports ("CUDA Version: 12.4" in nvidia-smi's header), or None."""
+    match = re.search(r"CUDA Version:\s*(\d+\.\d+)", _run("nvidia-smi")) if shutil.which("nvidia-smi") else None
+    return match.group(1) if match else None
+
+
+def _version(text: str | None) -> tuple[int, int] | None:
+    match = re.match(r"(\d+)\.(\d+)", text or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _flavor() -> str | None:
+    """The worker image's flavor (cpu, cuda, cuda12, l4t-r36), from GYMHUB_WORKER_IMAGE=worker:<flavor>."""
+    image = os.environ.get("GYMHUB_WORKER_IMAGE") or ""
+    return image.rpartition(":")[2] or None
+
+
+def gpu_problem(gpus: list[dict], driver: str | None, driver_cuda: str | None, cuda: str | None, flavor: str | None) -> str | None:
+    """Why this machine's GPU cannot grade, with the fix; None when it can (or there is no GPU to judge).
+
+    CUDA rules (NVIDIA's compatibility notes): a toolkit of major version N runs on a driver that supports
+    CUDA N.x (minor version compatibility: nvcc emits SASS for the card, so no PTX JIT is needed).
+    CUDA 13 compiles for sm 7.5 (Turing) and newer; CUDA 12 down to sm 5.0. Blackwell (sm 10.0, 12.x)
+    needs CUDA 12.8 or newer.
+    """
+    if not gpus:
+        if flavor in ("cuda", "cuda12"):
+            return ("No GPU is visible in this container. Start it with --gpus all, and on Linux install the NVIDIA "
+                    "Container Toolkit (on Windows: Docker Desktop with the WSL 2 backend and a current NVIDIA driver).")
+        return None
+    toolkit = _version(cuda)
+    if not toolkit:
+        return None
+    name = gpus[0].get("name") or "this GPU"
+    newest = _version(driver_cuda)
+    if newest and newest[0] < toolkit[0]:
+        fix = ("update the NVIDIA driver to 580 or newer, or use the worker:cuda12 image"
+               if toolkit[0] >= 13 else "update the NVIDIA driver")
+        return (f"The NVIDIA driver ({driver or '?'}) supports CUDA up to {newest[0]}.{newest[1]}, but this image has "
+                f"CUDA {cuda}: {fix}.")
+    capability = _version(gpus[0].get("compute_capability"))
+    if not capability:
+        return None
+    if toolkit[0] >= 13 and capability < (7, 5):
+        return (f"{name} (sm {capability[0]}.{capability[1]}) is older than CUDA {cuda} supports (sm 7.5, Turing, "
+                "and newer): use the worker:cuda12 image.")
+    if capability < (5, 0):
+        return f"{name} (sm {capability[0]}.{capability[1]}) is too old for CUDA {cuda} (sm 5.0 and newer)."
+    if capability >= (10, 0) and toolkit < (12, 8):
+        return f"{name} (sm {capability[0]}.{capability[1]}) needs CUDA 12.8 or newer; this image has {cuda}: use the worker:cuda image."
+    return None
+
+
 def _nvcc() -> str | None:
     nvcc = shutil.which("nvcc") or ("/usr/local/cuda/bin/nvcc" if os.path.exists("/usr/local/cuda/bin/nvcc") else None)
     if not nvcc:
@@ -62,13 +119,15 @@ def _nvcc() -> str | None:
 def probe() -> dict:
     gpus, driver = _gpus()
     cuda = _nvcc()
+    problem = gpu_problem(gpus, driver, _driver_cuda(), cuda, _flavor())
     tools = sorted(tool for tool in TOOLS if shutil.which(tool) or (tool == "nvcc" and cuda))
     return {
         "os": platform.system(),
         "arch": platform.machine(),
         "cpus": os.cpu_count(),
         "memory_gb": _memory_gb(),
-        "gpus": gpus,
+        "gpus": [] if problem and gpus else gpus,
+        "gpu_problem": problem,
         "driver": driver,
         "cuda": cuda,
         "tools": tools,
