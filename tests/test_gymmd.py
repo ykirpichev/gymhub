@@ -342,3 +342,14 @@ def test_sources_are_link_lines_under_the_description(tmp_path):
     assert gymmd.export(package).count("- [A") == 2
     with pytest.raises(gymmd.GymMarkdownError, match="source: url"):
         gymmd.compile_text(text.replace("https://arxiv.org/abs/1", "ftp://x"))
+
+
+def test_front_matter_names_the_gyms_before_and_after(tmp_path):
+    text = ("---\nid: middle-gym\ntitle: Middle\nprerequisites: first-gym, other-gym\nnext: last-gym\n---\n\nA gym.\n\n"
+            "# Track\n\n## Q\ndifficulty: easy\n\nPick.\n\n### Choices\n- [x] a\n- [ ] b\n")
+    package = gymmd.build(text, tmp_path / "g")
+    assert package.manifest["prerequisites"] == ["first-gym", "other-gym"] and package.manifest["next"] == ["last-gym"]
+    exported = gymmd.export(package)
+    assert "prerequisites: first-gym, other-gym\n" in exported and "next: last-gym\n" in exported
+    with pytest.raises(gymmd.GymMarkdownError, match="cannot list itself"):
+        gymmd.compile_text(text.replace("last-gym", "middle-gym"))

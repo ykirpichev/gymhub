@@ -28,6 +28,11 @@ gym.json:
                  essay exercises). Runners skip it; their local gyms cannot carry answer keys.
     sources      [{"title", "url", "note" (optional)}]: what the gym is based on and further reading,
                  listed on the gym's page. URLs are http(s).
+    prerequisites  [gym id, ...]: gyms to take before this one (at most 6). The board shows them on
+                 the gym's page, shows the gyms that name this one as what comes after it, and lays
+                 the gyms out as a learning path. Ids of gyms a board does not have are ignored.
+    next         [gym id, ...]: gyms to take after this one, beyond those that list it as a
+                 prerequisite (at most 6).
 
 The board and browsers only ever get the public parts. Machines that grade get the whole package.
 
@@ -56,6 +61,7 @@ SCHEMA = 1
 RUNTIMES = {"gymkit", "gpu_gym"}
 DIFFICULTIES = {"easy", "medium", "hard"}
 PUBLIC_NAMES = {"problem.json", "PROBLEM.md", "HINTS.md", "EDITORIAL.md"}
+MAX_PATH_LINKS = 6
 SLUG = re.compile(r"^[a-z][a-z0-9_]*$")
 GYM_ID = re.compile(r"^[a-z][a-z0-9-]{1,38}[a-z0-9]$")
 UPLOAD_RUNTIMES = {"gymkit", "gpu_gym"}
@@ -233,6 +239,8 @@ def public_catalog(package: Package) -> dict:
         )
     gym = {key: package.manifest.get(key) for key in ("title", "description", "langs", "order", "requires", "runtime")}
     gym["sources"] = sources(package.manifest)
+    for key in ("prerequisites", "next"):
+        gym[key] = path_links(package.manifest, key)
     if not isinstance(gym["order"], (int, float)) or isinstance(gym["order"], bool):
         gym["order"] = 99  # gym.json may leave it out; lists sort by it
     # Track names and summaries for the gym page (which exercise is in which track is on each exercise).
@@ -259,6 +267,35 @@ def sources(manifest: dict) -> list[dict]:
         if isinstance(item, dict) and not source_errors(item):
             shown.append({"title": item["title"], "url": item["url"], "note": item.get("note", "")})
     return shown[:MAX_SOURCES]
+
+
+def path_links(manifest: dict, key: str) -> list[str]:
+    """The manifest's well-formed gym ids under `key` ("prerequisites" or "next"), never its own id."""
+    listed = manifest.get(key)
+    if not isinstance(listed, list):
+        return []
+    ids = [gym for gym in listed if isinstance(gym, str) and GYM_ID.match(gym) and gym != manifest.get("id")]
+    return list(dict.fromkeys(ids))[:MAX_PATH_LINKS]
+
+
+def path_errors(manifest: dict) -> list[str]:
+    errors = []
+    for key in ("prerequisites", "next"):
+        if key not in manifest:
+            continue
+        listed = manifest[key]
+        if not isinstance(listed, list) or len(listed) > MAX_PATH_LINKS:
+            errors.append(f"{key} is a list of at most {MAX_PATH_LINKS} gym ids")
+            continue
+        for gym in listed:
+            if not isinstance(gym, str) or not GYM_ID.match(gym):
+                errors.append(f"{key}: {gym!r} is not a gym id (lowercase letters, digits and -)")
+            elif gym == manifest.get("id"):
+                errors.append(f"{key}: a gym cannot list itself")
+    both = set(path_links(manifest, "prerequisites")) & set(path_links(manifest, "next"))
+    if both:
+        errors.append(f"{', '.join(sorted(both))} cannot come both before and after this gym")
+    return errors
 
 
 def source_errors(item) -> list[str]:
@@ -300,6 +337,7 @@ def validate(package: Package) -> list[str]:
     else:
         for number, item in enumerate(listed, 1):
             errors.extend(f"{where}: source {number}: {error}" for error in source_errors(item))
+    errors.extend(f"{where}: {error}" for error in path_errors(manifest))
     lang_ids = []
     for lang in manifest.get("langs", []):
         missing = [key for key in ("id", "label", "editor", "file") if not lang.get(key)]
