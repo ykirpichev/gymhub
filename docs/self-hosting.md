@@ -181,7 +181,7 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
   default, Admin → Access settings, which shows how many so far; 0 for no limit): after that every new
   account waits until an admin sets it to *active* or raises the number. *Approve every new account* puts
-  every open sign-up on that waitlist. Admins and invite links always get in, and don't count.
+  every open sign-up on that waitlist and overrides both numbers (leave it off for "first 50 get in"). Admins and invite links always get in, and don't count.
 - **The kill switch** (`deploy/gcp.sh guard 5`, once, from your machine): a small function
   (`deploy/killswitch/`) that closes the boards (Cloud Run ingress "internal": visitors are turned away
   before they reach the board) when the month's bill reaches the budget, or at once when a board passes
