@@ -114,6 +114,67 @@ def test_validation_grades_a_starter(tmp_path, monkeypatch):
     assert not is_unsolved(problem, "pytorch", mine)
 
 
+def _gated_scale(tmp_path, monkeypatch, gate, mine_ms, base_ms):
+    """The example's scale problem with a speed gate, graded on the CPU with timing stubbed out."""
+    torch = pytest.importorskip("torch")
+    from gpu_gym import inputs, progress, runner
+    from gpu_gym.catalog import load_problem
+
+    monkeypatch.setattr(inputs, "DEVICE", "cpu")
+    monkeypatch.setattr(runner, "require_cuda", lambda: None)
+    monkeypatch.setattr(runner, "_check_case", lambda problem, case: None)
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
+    monkeypatch.setenv("GPU_GYM_PROGRESS_FILE", str(tmp_path / "progress.json"))
+    recorded = []
+    monkeypatch.setattr(progress, "record_test", lambda slug, lang, passed: recorded.append(passed))
+    timings = {"mine": mine_ms, "base": base_ms}
+
+    def fake_check(problem, solve):
+        return timings["mine"] <= problem.speed_gate * timings["base"], timings["mine"], timings["base"]
+
+    monkeypatch.setattr(runner, "speed_check", fake_check)
+    gym = tmp_path / "gym"
+    shutil.copytree(EXAMPLE, gym)
+    problem = load_problem(gym / "problems" / "scale")
+    problem.speed_gate = gate
+    return runner, problem, gym / "problems" / "scale", recorded
+
+
+def test_a_speed_gate_fails_a_correct_but_slow_solution(tmp_path, monkeypatch, capsys):
+    runner, problem, folder, recorded = _gated_scale(tmp_path, monkeypatch, gate=2.0, mine_ms=9.0, base_ms=1.0)
+    assert not runner.run_functional(problem, "pytorch", path=folder / "solution" / "solution.py")
+    out = capsys.readouterr().out
+    assert "too slow" in out and "9.00x" in out and "2x or less" in out
+    assert recorded == [False]
+
+
+def test_a_speed_gate_passes_a_fast_enough_solution(tmp_path, monkeypatch, capsys):
+    runner, problem, folder, recorded = _gated_scale(tmp_path, monkeypatch, gate=2.0, mine_ms=1.5, base_ms=1.0)
+    assert runner.run_functional(problem, "pytorch", path=folder / "solution" / "solution.py")
+    assert "target met" in capsys.readouterr().out
+    assert recorded == [True]
+
+
+def test_a_gated_starter_runs_as_it_is(tmp_path, monkeypatch):
+    """The starter of a speed-gated problem is a working kernel: never "not started", so it can be benched and profiled."""
+    runner, problem, folder, _ = _gated_scale(tmp_path, monkeypatch, gate=2.0, mine_ms=1.0, base_ms=1.0)
+    mine = tmp_path / "solution.py"
+    mine.write_text((folder / "starter" / "solution.py").read_text())
+    assert not runner.is_unsolved(problem, "pytorch", mine)
+    problem.speed_gate = None
+    assert runner.is_unsolved(problem, "pytorch", mine)
+
+
+def test_a_speed_gate_must_be_positive():
+    pytest.importorskip("torch")
+    from gpu_gym.spec import Param, Problem
+
+    with pytest.raises(ValueError, match="speed_gate"):
+        Problem(slug="x", title="X", difficulty="easy", summary="", atol=0, rtol=0,
+                params=[Param("Y", "tensor", output=True)], reference=print,
+                functional_cases=list, performance_case=lambda seed: {}, speed_gate=0)
+
+
 def test_a_gpu_gym_catalog_lists_lessons(tmp_path):
     """A lesson (kind "lesson", no problem.py) in a gpu_gym package is listed, not looked up as an exercise
     (the Triton gym's track lessons once stopped its catalog at the first one)."""

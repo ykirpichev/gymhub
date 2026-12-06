@@ -66,6 +66,10 @@ class Problem:
     # as the same PyTorch code under torch.compile, and name it for the benchmark line.
     baseline: ReferenceFn | None = None
     baseline_name: str = "PyTorch"
+    # A speed target for "make it fast" exercises whose starter is a correct but slow kernel: `test` passes
+    # only when the solution, on the performance case, takes at most `speed_gate` times the baseline's time
+    # (both medians, measured in the same run on the same GPU, so the target means the same on any card).
+    speed_gate: float | None = None
     directory: Path | None = None
 
     def __post_init__(self) -> None:
@@ -76,3 +80,5 @@ class Problem:
             raise ValueError(f"{self.slug}: duplicate parameter names")
         if not any(param.output for param in self.params):
             raise ValueError(f"{self.slug}: at least one output tensor is required")
+        if self.speed_gate is not None and not self.speed_gate > 0:
+            raise ValueError(f"{self.slug}: speed_gate must be a positive ratio")
