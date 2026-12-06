@@ -4,6 +4,8 @@
        │            │             │          │            │             │
        └────────────┴─────────────┴──────────┴────────────┴─────────────┴──▶ failed | expired | cancelled
 
+- A local session (the participant's own Docker, ADR D1) is created in ready: the board provisions
+  nothing. A remote one (M2) goes through queued and provisioning on a task host.
 - ready: the workspace exists and the clock has started (Session.started_at). running: someone
   connected or ran a command. A reconnect is not a transition and never restarts the clock.
 - submitted: the workspace is frozen (no more writes) and its snapshot stored. A submission is the
@@ -42,8 +44,9 @@ ALLOWED_BY = {
     ("ready", "running"): {"worker", "entrant"},
     ("ready", "submitted"): {"entrant"},
     ("running", "submitted"): {"entrant"},
-    ("submitted", "verifying"): {"worker"},
-    ("verifying", "completed"): {"worker"},
+    # "board": recording a task host's fenced job (jobqueue.complete holds the job's lease check).
+    ("submitted", "verifying"): {"worker", "board"},
+    ("verifying", "completed"): {"worker", "board"},
     ("verifying", "submitted"): {"board"},
 }
 TO_TERMINAL_BY = {

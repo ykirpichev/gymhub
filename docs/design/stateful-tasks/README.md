@@ -47,3 +47,19 @@ docker run -d --name gymhub-worker --restart unless-stopped \
 The socket makes the worker container root-equivalent on its host (threat T7): use it only on a
 machine you own and trust. Add `-e GYMHUB_ENV_RUNTIME=runsc` where gVisor is installed. Task hosts
 need Python 3.11+ in the worker image (the cpu and cuda images; not l4t-r36).
+
+## Practising locally (M1, board with `GYMHUB_ENV_TASKS=1`)
+
+```bash
+python -m gymhub.cli login --board https://<board> --token gp_...
+python -m gymhub.cli task list
+python -m gymhub.cli task start systems/fix_rate_limiter --shell   # a hardened container in your Docker
+python -m gymhub.cli task submit <session>                         # freeze, upload, wait for the verdict
+python -m gymhub.cli task snapshot <session> -o work.tar           # or upload the file on the task page
+```
+
+The board publishes env gyms from the deploy's packed bundles (`<GYMHUB_COURSES_DIR>/env/`, written by
+`python -m gymhub.courses pack`) at start, as immutable `task_versions/` (public parts only). A
+session is created ready with a 45-minute clock (the task's `[agent] timeout_sec`), at most two open
+at once; one snapshot per session (16 MiB at most), submitted with an `Idempotency-Key`. A task host
+whose copy of the task differs from the published digest refuses the job (infra error, not scored).

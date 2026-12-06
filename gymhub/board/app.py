@@ -44,6 +44,18 @@ app.include_router(legal.router)
 app.include_router(seo.router)
 
 
+def _mount_env_tasks() -> None:
+    """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1."""
+    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1":
+        return
+    from gymhub.envtasks import routes
+
+    app.include_router(routes.router)
+
+
+_mount_env_tasks()
+
+
 WORKER_PATHS = ("/v1/", "/install.sh")
 
 
@@ -91,6 +103,26 @@ def _seed_courses_at_start():
 
 
 app.router.on_startup.append(_seed_courses_at_start)
+
+
+def publish_env_tasks() -> dict:
+    """GYMHUB_ENV_TASKS=1: publish the deploy's packed environment-task gyms (<GYMHUB_COURSES_DIR>/env)."""
+    folder = os.environ.get("GYMHUB_COURSES_DIR")
+    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1" or not folder or os.environ.get("GYMHUB_SURFACE") == "workers":
+        return {}
+    from gymhub.envtasks import catalog as env_catalog
+
+    try:
+        published = env_catalog.publish_bundles(store, Path(folder))
+    except Exception:  # noqa: BLE001 - the board serves either way
+        logging.getLogger("gymhub.envtasks").exception("could not publish the environment tasks")
+        return {}
+    if published:
+        logging.getLogger("gymhub.envtasks").info("environment tasks: %s", published)
+    return published
+
+
+app.router.on_startup.append(publish_env_tasks)
 
 
 def _prune_runners_at_start():

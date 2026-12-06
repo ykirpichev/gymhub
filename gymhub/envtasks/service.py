@@ -24,7 +24,7 @@ def snapshot_key(digest: str) -> str:
 
 
 def queue_verification(store: Store, *, uid: str, gym: str, slug: str, session_id: str, submission: dict,
-                       created_by: str = "") -> str:
+                       created_by: str = "", task_digest: str = "") -> str:
     """One verify_env job for a submission; asking again for the same submission returns the same job."""
     sub = contracts.Submission.from_dict(submission)
     job_id = "ver_" + sub.submission_id.removeprefix("sub_")
@@ -34,7 +34,7 @@ def queue_verification(store: Store, *, uid: str, gym: str, slug: str, session_i
             "status": "queued", "created_at": now(), "env": True,
             "requires": {"gpu": False, "tools": [], "task_host": True},
             "session_id": session_id, "submission_id": sub.submission_id, "snapshot": sub.snapshot,
-            "snapshot_key": sub.snapshot_ref,
+            "snapshot_key": sub.snapshot_ref, "task_digest": task_digest,
         })
     return job_id
 
@@ -60,7 +60,7 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
         components={k: v for k, v in (result.get("components") or {}).items() if isinstance(v, (int, float))},
         verify_ms=int(result.get("verify_ms") or 0), hardware=str(job.get("hardware") or ""),
         tier="trusted_worker" if trusted else "self_reported", worker_id=str(job.get("runner") or ""),
-        verifier_version=str(result.get("task_digest") or ""),
+        verifier_version=str(job.get("task_digest") or ""),
         provenance={"image": str(result.get("image") or ""), "snapshot": str(job.get("snapshot") or ""),
                     "job": str(job.get("id") or ""), "error": str(result.get("error") or "")[:500]},
     ).to_dict()
@@ -72,8 +72,131 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
             return current
         return doc
 
-    return store.transact("results", submission_id, keep_first)
+    stored = store.transact("results", submission_id, keep_first)
+    _close_session(store, str(job.get("session_id") or ""), stored)
+    return stored
 
 
 def new_session_id() -> str:
     return "ses_" + new_id()
+
+
+# ---- sessions (local, M1) -------------------------------------------------------------------------
+#
+# sessions/{id}      contracts.Session + uid, gym, slug: one attempt. A local session's workspace is the
+#                    participant's own container (`gymhub.cli task start`); it is created ready, its
+#                    clock runs from then, and it ends with one submitted snapshot.
+
+MAX_ACTIVE_SESSIONS = 2
+MAX_SNAPSHOT_UPLOAD = 16 * 1024 * 1024  # below Cloud Run's 32 MiB request limit
+
+
+class SessionError(ValueError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def active_sessions(store: Store, uid: str) -> list[dict]:
+    from gymhub.envtasks import states
+
+    return [doc for _id, doc in store.where("sessions", "uid", uid) if doc.get("state") in states.ACTIVE]
+
+
+def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice") -> dict:
+    """A local practice session for the task version `version` (a task_versions doc)."""
+    from gymhub.envtasks import states
+
+    for doc in active_sessions(store, uid):
+        expired = refresh(store, doc)
+        if expired.get("state") in states.ACTIVE and doc.get("task_version_id") == version["id"] and doc.get("state") in ("ready", "running"):
+            return expired  # one active workspace per task: the same session again
+    if len([d for d in active_sessions(store, uid) if d.get("state") in ("ready", "running")]) >= MAX_ACTIVE_SESSIONS:
+        raise SessionError(429, f"At most {MAX_ACTIVE_SESSIONS} open sessions at a time: submit or cancel one first")
+    at = now()
+    wall = int((version.get("limits") or {}).get("wall_sec") or 2700)
+    entrant = contracts.Entrant(entrant_id=f"solo_{uid}", owner_uid=uid, name=name,
+                                members=[{"kind": "human", "id": uid, "name": name}])
+    session = contracts.Session(
+        session_id=new_session_id(), task_version_id=version["id"], entrant=entrant.snapshot(), mode=mode,
+        state="ready", worker_id="local", created_at=at, started_at=at, deadline=at + wall, last_activity_at=at,
+        budget={"wall_sec": wall, **{k: v for k, v in (version.get("requires") or {}).items() if k in ("cpus", "memory_mb")}},
+        history=[{"from": "", "to": "ready", "at": at, "by": "entrant"}],
+    ).to_dict()
+    session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"])
+    store.set("sessions", session["session_id"], session)
+    return session
+
+
+def refresh(store: Store, session: dict) -> dict:
+    """Expire a session past its deadline (idle time is not tracked for local sessions)."""
+    from gymhub.envtasks import states
+
+    if session.get("state") in ("ready", "running") and session.get("deadline") and now() >= session["deadline"]:
+        updated = states.transition(session, "expired", "board", now())
+        store.set("sessions", session["session_id"], updated)
+        return updated
+    return session
+
+
+def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str) -> dict:
+    """Store the snapshot and queue its verification. The same key again returns the same submission."""
+    from gymhub.envtasks import snapshot, states
+
+    if not idempotency_key or len(idempotency_key) > 120:
+        raise SessionError(400, "Send an Idempotency-Key header (any id, the same for retries)")
+    submission_id = contracts.submission_id(session["session_id"], idempotency_key)
+    existing = store.get("submissions", submission_id)
+    if existing:
+        return existing
+    session = refresh(store, session)
+    if session.get("state") not in ("ready", "running"):
+        raise SessionError(409, f"This session is {session.get('state')}: start a new one to submit again")
+    if len(data) > MAX_SNAPSHOT_UPLOAD:
+        raise SessionError(413, f"The snapshot is over {MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
+    try:
+        snap = snapshot.normalize(data)
+    except snapshot.BadSnapshot as exc:
+        raise SessionError(400, f"Not a usable snapshot: {exc}") from None
+    digest = snapshot.digest(snap)
+    key = snapshot_key(digest)
+    blobs.put(key, snap)
+    sub = contracts.Submission(submission_id=submission_id, session_id=session["session_id"], snapshot=digest,
+                               snapshot_ref=key, idempotency_key=idempotency_key, submitted_at=now(), size_bytes=len(snap))
+    doc = {**sub.to_dict(), "uid": session["uid"], "gym": session["gym"], "slug": session["slug"]}
+    store.set("submissions", submission_id, doc)
+    updated = states.transition(session, "submitted", "entrant", now())
+    updated["submission_id"] = submission_id
+    store.set("sessions", session["session_id"], updated)
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    queue_verification(store, uid=session["uid"], gym=session["gym"], slug=session["slug"],
+                       session_id=session["session_id"], submission=sub.to_dict(), task_digest=version.get("digest", ""))
+    return doc
+
+
+def cancel(store: Store, session: dict) -> dict:
+    from gymhub.envtasks import states
+
+    if session.get("state") not in ("ready", "running"):
+        return session
+    updated = states.transition(session, "cancelled", "entrant", now())
+    store.set("sessions", session["session_id"], updated)
+    return updated
+
+
+def _close_session(store: Store, session_id: str, result: dict) -> None:
+    from gymhub.envtasks import states
+
+    session = store.get("sessions", session_id or "")
+    if not session or session.get("state") not in ("submitted", "verifying"):
+        return
+    try:
+        if result["status"] in ("passed", "failed", "verifier_error"):
+            if session["state"] == "submitted":
+                session = states.transition(session, "verifying", "board", now())
+            session = states.transition(session, "completed", "board", now())
+        else:  # the machine failed: the attempt is not scored, the participant may start again
+            session = states.transition(session, "failed", "board", now(), fault="infra", error=result.get("provenance", {}).get("error", ""))
+    except states.BadTransition:
+        return
+    store.set("sessions", session_id, session)

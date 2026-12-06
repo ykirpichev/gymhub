@@ -75,6 +75,11 @@ def verify_job(job: dict, fetch_snapshot, gyms_dir: Path) -> dict:
         snap = fetch_snapshot(job)
     except Exception as exc:
         return _error(f"could not prepare the verification: {type(exc).__name__}: {exc}")
+    if job.get("task_digest"):
+        from gymhub.envtasks import catalog
+
+        if catalog.task_digest(problem) != job["task_digest"]:
+            return _error("this task host has a different version of the task (update its worker image)")
     if snapshot.digest(snap) != job.get("snapshot"):
         return _error("the stored snapshot does not match the submission's hash")
     try:
