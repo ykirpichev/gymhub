@@ -831,4 +831,5 @@ figure.diagram { margin-inline: 0; }
 .machine-name { overflow-wrap: anywhere; }
 .machine-actions { margin-left: auto; }
 .machine-spec { margin-top: 4px; overflow-wrap: anywhere; }
+.gpu-problem { margin-top: 4px; color: var(--bad, #b42318); overflow-wrap: anywhere; }
 .landing-tagline { font-size: 17px; font-weight: 600; margin: -4px 0 8px; }

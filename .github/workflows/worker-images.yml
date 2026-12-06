@@ -1,7 +1,8 @@
 # Worker images (deploy/worker/Dockerfile): the gymhub runner on top of each grader image, so a worker
 # is one `docker run` from the board's Compute page ("Add a worker"):
 #   worker:cpu       amd64 + arm64      on grader:cpu
-#   worker:cuda      amd64 + arm64      on grader:cuda (x86 cards, DGX Spark / GB10)
+#   worker:cuda      amd64 + arm64      on grader:cuda (CUDA 13: driver >= 580, RTX 20 series and newer, DGX Spark / GB10)
+#   worker:cuda12    amd64              on grader:cuda12 (CUDA 12.6: driver >= 525, GTX 10 series, Titan V / V100)
 #   worker:l4t-r36   arm64              on grader:l4t-r36 (Jetson, JetPack 6)
 # Built on native runners per arch (the repo is public, so arm64 runners are free).
 # Each is also tagged <flavor>-<short sha>. A pull request builds worker:cpu for amd64, without pushing,
@@ -84,6 +85,7 @@ jobs:
           - {flavor: cpu, arch: arm64, runner: ubuntu-24.04-arm}
           - {flavor: cuda, arch: amd64, runner: ubuntu-latest}
           - {flavor: cuda, arch: arm64, runner: ubuntu-24.04-arm}
+          - {flavor: cuda12, arch: amd64, runner: ubuntu-latest}
           - {flavor: l4t-r36, arch: arm64, runner: ubuntu-24.04-arm}
     steps:
       - uses: actions/checkout@v4
@@ -153,5 +155,6 @@ jobs:
           }
           tag cpu amd64 arm64
           tag cuda amd64 arm64
+          tag cuda12 amd64
           tag l4t-r36 arm64
           exit $missing
