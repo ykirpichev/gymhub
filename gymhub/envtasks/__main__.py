@@ -1,4 +1,4 @@
-"""python -m gymhub.envtasks import|check ... (see importer.py)."""
+"""python -m gymhub.envtasks import|check|env-digest|pin ... (see importer.py)."""
 
 import argparse
 import json
@@ -25,7 +25,23 @@ def main(argv: list[str] | None = None) -> int:
     chk = sub.add_parser("check", help="in Docker: starter fails, reference passes, wrong answers fail")
     chk.add_argument("problem")
     chk.add_argument("--image", help="a pinned image to use instead of building task/environment")
+    dig = sub.add_parser("env-digest", help="the env-<digest> tag CI gives the task's image")
+    dig.add_argument("problem")
+    pin = sub.add_parser("pin", help="record a CI-built image (repo:env-<digest>@sha256:...) in problem.json")
+    pin.add_argument("problem")
+    pin.add_argument("image")
     args = parser.parse_args(argv)
+    if args.command == "env-digest":
+        print(importer.env_digest(Path(args.problem)))
+        return 0
+    if args.command == "pin":
+        try:
+            importer.pin(Path(args.problem), args.image)
+        except importer.TaskImportError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(f"pinned {args.image}")
+        return 0
     if args.command == "import":
         source = {k: v for k, v in {"url": args.source_url, "commit": args.source_commit, "license": args.license}.items() if v}
         try:

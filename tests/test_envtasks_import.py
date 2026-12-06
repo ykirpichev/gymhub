@@ -127,3 +127,20 @@ def test_check_in_docker_starter_fails_reference_passes_wrong_fails(tmp_path):
     assert result["ok"], result
     assert [(c["check"], c["status"]) for c in result["checks"]] == [
         ("starter", "failed"), ("reference", "passed"), ("wrong/half_fix.sh", "failed")]
+
+
+def test_pin_records_a_digest_image_and_catches_a_stale_one(tmp_path, capsys):
+    gym = _imported(tmp_path)
+    problem = gym / "problems" / "fix_rate_limiter"
+    assert cli(["env-digest", str(problem)]) == 0
+    tag = capsys.readouterr().out.split()[-1]
+    assert len(tag) == 16
+    image = f"ghcr.io/example/task:env-{tag}@sha256:" + "a" * 64
+    assert cli(["pin", str(problem), "ghcr.io/example/task:latest"]) == 1
+    assert cli(["pin", str(problem), image]) == 0
+    assert json.loads((problem / "problem.json").read_text())["env"]["image"] == image
+    assert packages.validate(packages.load(gym)) == []
+    # The environment changes after the image was built: validation says so.
+    (problem / "task" / "environment" / "Dockerfile").write_text("FROM python:3.13-slim\n")
+    assert any("rebuild and pin" in e for e in packages.validate(packages.load(gym)))
+    assert cli(["pin", str(problem), image]) == 1

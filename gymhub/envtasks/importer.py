@@ -18,7 +18,9 @@ Each exercise keeps the Harbor task untouched under `task/`, so Harbor's own too
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -92,6 +94,40 @@ def import_task(src: Path, gym_dir: Path, slug: str, title: str, difficulty: str
     return dest
 
 
+def env_digest(problem_dir: Path) -> str:
+    """16 hex of sha256 over task/environment/: the tag (`env-<this>`) CI gives the task's image, so a
+    pinned image that no longer matches the environment it was built from is caught."""
+    env = Path(problem_dir) / "task" / "environment"
+    digest = hashlib.sha256()
+    for path in sorted(env.rglob("*")):
+        rel = path.relative_to(env)
+        if not path.is_file() or SKIP.intersection(rel.parts):
+            continue
+        digest.update(str(rel).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
+
+
+def pin(problem_dir: Path, image: str) -> None:
+    """Record the CI-built image (repo:env-<digest>@sha256:...) in problem.json's env block."""
+    if "@sha256:" not in image:
+        raise TaskImportError(f"{image!r} is not pinned by digest")
+    path = Path(problem_dir) / "problem.json"
+    meta = json.loads(path.read_text())
+    meta.setdefault("env", {})["image"] = image
+    stale = _stale(problem_dir, image)
+    if stale:
+        raise TaskImportError(stale)
+    path.write_text(json.dumps(meta, indent=2) + "\n")
+
+
+def _stale(problem_dir: Path, image: str) -> str:
+    match = re.search(r":env-([0-9a-f]{16})@sha256:", image)
+    if match and match.group(1) != env_digest(problem_dir):
+        return (f"problem.json: env.image was built from another task/environment (env-{match.group(1)}, "
+                f"now env-{env_digest(problem_dir)}); rebuild and pin the image again")
+    return ""
+
+
 def errors(problem_dir: Path, meta: dict) -> list[str]:
     """What packages.validate checks for a kind "env" exercise (no Docker needed)."""
     problem_dir = Path(problem_dir)
@@ -108,6 +144,10 @@ def errors(problem_dir: Path, meta: dict) -> list[str]:
         image = env.get("image") or ""
         if image and "@sha256:" not in image:
             out.append('problem.json: env.image must be pinned by digest (repo@sha256:...)')
+        elif image:
+            stale = _stale(problem_dir, image)
+            if stale:
+                out.append(stale)
     for path in problem_dir.rglob("*"):
         if path.is_symlink():
             out.append(f"{path.relative_to(problem_dir)}: symlinks are not allowed")
