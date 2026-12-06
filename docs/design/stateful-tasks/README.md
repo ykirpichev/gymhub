@@ -54,7 +54,7 @@ need Python 3.11+ in the worker image (the cpu and cuda images; not l4t-r36).
 ```bash
 python -m gymhub.cli login --board https://<board> --token gp_...
 python -m gymhub.cli task list
-python -m gymhub.cli task start systems/fix_rate_limiter --shell   # a hardened container in your Docker
+python -m gymhub.cli task start terminal/log_report --shell       # a hardened container in your Docker
 python -m gymhub.cli task submit <session>                         # freeze, upload, wait for the verdict
 python -m gymhub.cli task snapshot <session> -o work.tar           # or upload the file on the task page
 ```
@@ -64,3 +64,16 @@ The board publishes env gyms from the deploy's packed bundles (`<GYMHUB_COURSES_
 session is created ready with a 45-minute clock (the task's `[agent] timeout_sec`), at most two open
 at once; one snapshot per session (16 MiB at most), submitted with an `Idempotency-Key`. A task host
 whose copy of the task differs from the published digest refuses the job (infra error, not scored).
+
+On a board behind a sign-in proxy (staging's IAP) the CLI can't reach the board: open **Tasks** in the
+board's menu, start the session on the task page, and it shows the command that starts the workspace
+for that session (`task start <gym>/<slug> --session <id> --image <pinned image>`, no board call). Then
+`task snapshot <id> -o work.tar` and upload the file on the same page; it shows the verdict.
+
+## Staging (M1 preview)
+
+`deploy/gcp.sh` deploys staging with `GYMHUB_ENV_TASKS=1` (`STAGING_ENV_TASKS=0` turns it off);
+production gets it only with `PRODUCTION_ENV_TASKS=1`. The pilot gym is `terminal` in gymhub-gyms
+(`log_report`, `fix_rate_limiter`); its images are built for amd64 and arm64 by that repository's
+**Task images** workflow and pinned by digest. Verification needs a task host the staging admin owns
+(the Spark's staging worker with the two flags above) until M2 verifies on Modal ([m2-modal.md](m2-modal.md)).
