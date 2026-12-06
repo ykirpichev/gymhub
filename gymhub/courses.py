@@ -154,6 +154,12 @@ def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = No
         (out / f"{package.id}.tar.gz").write_bytes(data)
         entries.append({"id": package.id, "sha": packages.bundle_hash(data), "file": f"{package.id}.tar.gz"})
     (out / MANIFEST).write_text(json.dumps({"commit": commit, "courses": entries}, indent=2) + "\n")
+    # Environment-task gyms (RFC 001) go beside them, never in the manifest: no machine validates them on
+    # the board, and only a board with GYMHUB_ENV_TASKS=1 publishes them (gymhub/envtasks/catalog.py).
+    for package in packages.discover(gyms_dir, include_uploads=True, include_env=True):
+        if package.runtime in packages.ENV_RUNTIMES:
+            (out / "env").mkdir(exist_ok=True)
+            (out / "env" / f"{package.id}.tar.gz").write_bytes(packages.pack(package.root))
     return [entry["id"] for entry in entries]
 
 

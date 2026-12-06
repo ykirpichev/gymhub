@@ -20,10 +20,14 @@ SKIP_FILES = {"progress.json", "progress.json.tmp", "progress.json.broken"}
 
 
 def is_answer(rel: Path) -> bool:
-    """An answer key or a reference solution inside an exercise: gyms/<gym>/problems/<slug>/(answer.json|solution/...)."""
+    """An answer key or a reference solution inside an exercise: gyms/<gym>/problems/<slug>/(answer.json|solution/...),
+    and an environment task's reference and known-wrong answers (task/solution/..., wrong/...): a task host
+    verifies with task/tests only."""
     parts = rel.parts
     if len(parts) < 5 or parts[0] != "gyms" or parts[2] != "problems":
         return False
+    if parts[4] == "wrong" or (len(parts) > 5 and parts[4] == "task" and parts[5] == "solution"):
+        return True
     return parts[4] == "solution" or (len(parts) == 5 and parts[4] == "answer.json")
 
 

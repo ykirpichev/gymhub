@@ -7,6 +7,73 @@ objective score; humans, agents and teams on the same tasks and standings. Off u
 - [adr.md](adr.md): decisions (where sessions run, Harbor, contracts, lifecycle, API) and the M1 sequence
 - [threat-model.md](threat-model.md): assets, actors, threats T1-T17, gates
 - [harbor-spike.md](harbor-spike.md): Harbor 0.28.0 pinned; one CPU task end to end
+- [m2-modal.md](m2-modal.md): M2 on Modal Sandboxes (remote sessions, verifier, spend caps, fail fast); spike in `examples/modal-spike/`
 
 Code: `gymhub/envtasks/` (contracts, states, adapter, snapshot, harbor), `examples/harbor-spike/`,
 `tests/test_envtasks.py`.
+
+## Writing an environment task (M1)
+
+A gym of environment tasks is a package with `"runtime": "harbor"` whose exercises are `"kind": "env"`.
+Each exercise keeps a Harbor task (layout: [harbor-spike.md](harbor-spike.md)) under `task/`:
+
+```bash
+python -m gymhub.envtasks import path/to/harbor-task gyms/<gym> <slug> --title "..." --difficulty easy --minutes 20
+python -m gymhub.packages validate gyms/<gym>          # static checks (GymHub's Harbor subset, image pinned)
+python -m gymhub.envtasks check gyms/<gym>/problems/<slug>   # Docker: starter fails, reference passes,
+                                                              # every wrong/*.sh fails
+```
+
+`problem.json` gets a public `env` block (requirements, limits, workdir, image, source). `task/` is
+private, like any grader. Add at least one plausible wrong answer as `wrong/<name>.sh`, a script that
+runs in the workspace. Such gyms validate, but `packages.discover()` leaves them out unless asked
+(`include_env=True`), so runners, courses and hosted boards don't see them until verification and the
+board routes ship.
+
+## Running a task host (M1)
+
+A task host is an ordinary Docker worker started with two more flags: the host's Docker socket and
+`GYMHUB_TASK_HOST=1`. It then also verifies environment-task snapshots (`verify_env` jobs) in sibling
+containers that get no socket, no network and no capabilities beyond dropping to uid 65534
+(`gymhub/envtasks/docker.py`). An admin's task host verifies anyone's submissions (trusted results);
+a member's own task host verifies only their own (self-reported).
+
+```bash
+docker run -d --name gymhub-worker --restart unless-stopped \
+  -v gymhub-worker:/state -e GYMHUB_API=... -e GYMHUB_CODE=... \
+  -v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -e GYMHUB_TASK_HOST=1 ghcr.io/ykirpichev/gymhub/worker:cpu
+```
+
+The socket makes the worker container root-equivalent on its host (threat T7): use it only on a
+machine you own and trust. Add `-e GYMHUB_ENV_RUNTIME=runsc` where gVisor is installed. Task hosts
+need Python 3.11+ in the worker image (the cpu and cuda images; not l4t-r36).
+
+## Practising locally (M1, board with `GYMHUB_ENV_TASKS=1`)
+
+```bash
+python -m gymhub.cli login --board https://<board> --token gp_...
+python -m gymhub.cli task list
+python -m gymhub.cli task start terminal/log_report --shell       # a hardened container in your Docker
+python -m gymhub.cli task submit <session>                         # freeze, upload, wait for the verdict
+python -m gymhub.cli task snapshot <session> -o work.tar           # or upload the file on the task page
+```
+
+The board publishes env gyms from the deploy's packed bundles (`<GYMHUB_COURSES_DIR>/env/`, written by
+`python -m gymhub.courses pack`) at start, as immutable `task_versions/` (public parts only). A
+session is created ready with a 45-minute clock (the task's `[agent] timeout_sec`), at most two open
+at once; one snapshot per session (16 MiB at most), submitted with an `Idempotency-Key`. A task host
+whose copy of the task differs from the published digest refuses the job (infra error, not scored).
+
+On a board behind a sign-in proxy (staging's IAP) the CLI can't reach the board: open **Tasks** in the
+board's menu, start the session on the task page, and it shows the command that starts the workspace
+for that session (`task start <gym>/<slug> --session <id> --image <pinned image>`, no board call). Then
+`task snapshot <id> -o work.tar` and upload the file on the same page; it shows the verdict.
+
+## Staging (M1 preview)
+
+`deploy/gcp.sh` deploys staging with `GYMHUB_ENV_TASKS=1` (`STAGING_ENV_TASKS=0` turns it off);
+production gets it only with `PRODUCTION_ENV_TASKS=1`. The pilot gym is `terminal` in gymhub-gyms
+(`log_report`, `fix_rate_limiter`); its images are built for amd64 and arm64 by that repository's
+**Task images** workflow and pinned by digest. Verification needs a task host the staging admin owns
+(the Spark's staging worker with the two flags above) until M2 verifies on Modal ([m2-modal.md](m2-modal.md)).

@@ -128,3 +128,16 @@ def test_a_ci_deploy_never_puts_an_open_board_back_behind_iap(gcp):
     gcp.service_env.write_text(service("iap"))
     result, _calls = gcp("deploy", "staging", AUTH_MODE="app", DEPLOY_CI="1")
     assert "Not deploying" not in result.stderr
+
+
+def test_environment_tasks_are_on_for_staging_only(gcp):
+    gcp.service_env.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
+        {"name": "GYMHUB_AUTH", "value": "iap"}]}]}}}}))
+    _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
+    assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=1" in call for call in calls)
+    _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", STAGING_ENV_TASKS="0")
+    deploys = [call for call in calls if call.startswith("run deploy")]
+    assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
+    _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
+    deploys = [call for call in calls if call.startswith("run deploy")]
+    assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
