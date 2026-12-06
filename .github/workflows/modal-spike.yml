@@ -1,0 +1,48 @@
+name: Modal spike
+# M2 latency/cost spike (docs/design/stateful-tasks/m2-modal.md). Needs the
+# repository secrets MODAL_TOKEN_ID and MODAL_TOKEN_SECRET; skips without them.
+# Fork pull requests never see the secrets, and this workflow does not run on them.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/modal-spike/**", ".github/workflows/modal-spike.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: modal-spike
+  cancel-in-progress: false
+jobs:
+  spike:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No MODAL_TOKEN_ID/MODAL_TOKEN_SECRET secret; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Run spike
+        if: steps.token.outputs.have == '1'
+        run: |
+          pip install -q "modal==1.7.0"
+          python examples/modal-spike/spike.py --out spike.json
+          { echo '```json'; cat spike.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.token.outputs.have == '1'
+        with:
+          name: modal-spike
+          path: spike.json
+          if-no-files-found: ignore

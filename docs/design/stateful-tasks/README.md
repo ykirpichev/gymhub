@@ -7,6 +7,7 @@ objective score; humans, agents and teams on the same tasks and standings. Off u
 - [adr.md](adr.md): decisions (where sessions run, Harbor, contracts, lifecycle, API) and the M1 sequence
 - [threat-model.md](threat-model.md): assets, actors, threats T1-T17, gates
 - [harbor-spike.md](harbor-spike.md): Harbor 0.28.0 pinned; one CPU task end to end
+- [m2-modal.md](m2-modal.md): M2 on Modal Sandboxes (remote sessions, verifier, spend caps, fail fast); spike in `examples/modal-spike/`
 
 Code: `gymhub/envtasks/` (contracts, states, adapter, snapshot, harbor), `examples/harbor-spike/`,
 `tests/test_envtasks.py`.
