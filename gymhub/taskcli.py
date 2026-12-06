@@ -2,6 +2,7 @@
 
     task list                                  the board's tasks
     task start <gym>/<slug> [--build DIR]      a session on the board + a hardened container here
+    task start <gym>/<slug> --session ID --image IMG   the container for a session started on the task page
     task shell <session>                       a shell in the workspace (docker exec -it)
     task submit <session>                      freeze the workspace, upload it, wait for the verdict
     task snapshot <session> -o work.tar        freeze it and write the snapshot (upload it on the task
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -82,8 +84,15 @@ def _start(args) -> int:
     gym, _, slug = args.task.partition("/")
     if not docker.available():
         raise SystemExit("Docker is not running here: environment tasks run in your own Docker.")
-    reply = _api("POST", "/api/env/sessions", {"gym": gym, "slug": slug})
-    session, task = reply["session"], reply["task"]
+    if args.session and not re.fullmatch(r"ses_[A-Za-z0-9_-]{4,64}", args.session):
+        raise SystemExit(f"{args.session!r} is not a session id (ses_...)")
+    if args.session:
+        # Started on the task page (a board behind a sign-in proxy the CLI can't pass): no board call.
+        session = {"session_id": args.session}
+        task = {"image": args.image or "", "env": {"workdir": args.workdir}}
+    else:
+        reply = _api("POST", "/api/env/sessions", {"gym": gym, "slug": slug})
+        session, task = reply["session"], reply["task"]
     image = task.get("image") or ""
     if not image:
         if not args.build:
@@ -96,10 +105,17 @@ def _start(args) -> int:
     name = docker.start(image, config, session_id=session["session_id"].removeprefix("ses_")[:24])
     workdir = env.get("workdir") or "/app"
     _remember(session["session_id"], {"container": name, "workdir": workdir, "task": args.task, "image": image})
-    minutes = int((session["deadline"] - session["started_at"]) // 60)
-    print(f"Session {session['session_id']}: {minutes} minutes from now.")
+    if session.get("deadline"):
+        minutes = int((session["deadline"] - session["started_at"]) // 60)
+        print(f"Session {session['session_id']}: {minutes} minutes from now.")
+    else:
+        print(f"Session {session['session_id']}: the task page shows its deadline.")
     print(f"  work in it:   python -m gymhub.cli task shell {session['session_id']}   (or docker exec -it {name} bash)")
-    print(f"  submit:       python -m gymhub.cli task submit {session['session_id']}")
+    if args.session:
+        print(f"  submit:       python -m gymhub.cli task snapshot {session['session_id']} -o work.tar, "
+              "then upload work.tar on the task page")
+    else:
+        print(f"  submit:       python -m gymhub.cli task submit {session['session_id']}")
     if args.shell and sys.stdin.isatty():
         return _shell(argparse.Namespace(session=session["session_id"]))
     return 0
@@ -169,6 +185,9 @@ def register(groups) -> None:
     start.add_argument("task", help="<gym>/<slug>")
     start.add_argument("--build", help="build the image from this environment folder (when none is published)")
     start.add_argument("--shell", action="store_true", help="open a shell in it right away")
+    start.add_argument("--session", help="a session started on the task page (no board call: for boards behind a sign-in proxy)")
+    start.add_argument("--image", help="with --session: the task's image (repo@sha256:..., shown on the task page)")
+    start.add_argument("--workdir", default="/app", help="with --session: the workspace folder")
     start.set_defaults(func=_start)
     shell = task.add_parser("shell", help="a shell in the workspace")
     shell.add_argument("session")

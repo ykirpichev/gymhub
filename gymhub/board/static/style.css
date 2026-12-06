@@ -836,3 +836,12 @@ figure.diagram { margin-inline: 0; }
 .machine-spec { margin-top: 4px; overflow-wrap: anywhere; }
 .gpu-problem { margin-top: 4px; color: var(--bad, #b42318); overflow-wrap: anywhere; }
 .landing-tagline { font-size: 17px; font-weight: 600; margin: -4px 0 8px; }
+
+/* Environment tasks (envtasks.js) */
+.env-list { list-style: none; padding: 0; margin: 0; }
+.env-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.env-list li:last-child { border-bottom: 0; }
+.env-steps li { margin-bottom: 10px; }
+.env-steps pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
+.env-history td { padding: 4px 10px 4px 0; vertical-align: top; }
+.error-text { color: var(--bad); }

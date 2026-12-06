@@ -6,8 +6,8 @@ import json
 import os
 import shutil
 import sys
-import tarfile
 from pathlib import Path
+import tarfile
 
 import pytest
 
@@ -227,3 +227,11 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["starter"]["result"]["status"] == "failed" and verdicts["starter"]["result"]["reward"] == 0
     assert verdicts["reference"]["result"]["status"] == "passed" and verdicts["reference"]["result"]["reward"] == 1
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
+
+
+def test_the_tasks_page_is_offered_only_with_the_flag(tmp_path, monkeypatch):
+    from gymhub.board import app as board_app
+
+    index = (Path(board_app.STATIC) / "index.html").read_text()
+    assert '/static/envtasks.js' in index and 'id="nav-tasks" class="hidden"' in index
+    assert "envtasks.js?v=" in board_app.INDEX_HTML  # cache-busted like the other assets

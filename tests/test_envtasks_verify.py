@@ -194,3 +194,25 @@ def test_task_host_verifies_a_real_snapshot_in_docker(tmp_path, monkeypatch):
     wrong = taskhost.verify_job({"gym": "systems", "slug": "fix_rate_limiter", "snapshot": "sha256:" + "0" * 64},
                                 lambda job: snaps["reference"], gyms)
     assert wrong["status"] == "error" and "does not match" in wrong["output"]
+
+
+def test_a_direct_mode_task_host_leases_verifications(tmp_path, monkeypatch):
+    # A runner on the store's own credentials (local board) reports task_host like the agent does.
+    import time
+
+    from gymhub.envtasks import taskhost
+    from gymhub.runner.backends import DirectBackend
+    from gymhub.store import SqliteStore
+
+    store = SqliteStore(tmp_path / "s.db")
+    store.set("jobs", "ver_1", {"status": "queued", "action": service.ACTION, "gym": "terminal", "slug": "t",
+                                "uid": "u1", "created_at": 1, "requires": {"gpu": False, "tools": [], "task_host": True}})
+    backend = DirectBackend(store, "local")
+    monkeypatch.setenv("GYMHUB_TASK_HOST", "0")
+    assert backend.lease(["algo"]) is None
+    monkeypatch.setenv("GYMHUB_TASK_HOST", "1")
+    monkeypatch.setattr(taskhost, "_available", {"docker": (time.time(), True)})
+    if sys.version_info < (3, 11):
+        pytest.skip("task hosts need Python 3.11+")
+    job = backend.lease(["algo"])
+    assert job and job["id"] == "ver_1"

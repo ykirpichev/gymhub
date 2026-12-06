@@ -33,7 +33,8 @@ def test_off_by_default(monkeypatch):
 
 # Where environment tasks touch the rest of the code. Each import is lazy and reached only by an env
 # exercise or a verify_env job; adding a place here is a decision, not an accident.
-ENTRY_POINTS = {"gymhub/packages.py", "gymhub/jobqueue.py", "gymhub/runner/agent.py", "gymhub/board/app.py", "gymhub/taskcli.py"}
+ENTRY_POINTS = {"gymhub/packages.py", "gymhub/jobqueue.py", "gymhub/runner/agent.py", "gymhub/runner/backends.py",
+                "gymhub/board/app.py", "gymhub/taskcli.py"}
 
 
 def test_only_the_known_entry_points_import_envtasks():

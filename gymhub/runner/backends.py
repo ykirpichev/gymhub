@@ -89,6 +89,10 @@ class DirectBackend:
             capabilities = dict(self.dispatcher)
         else:
             capabilities = {**probe(), "bundles": True, **({"pool": self.pool} if self.pool else {})}
+            from gymhub.envtasks import taskhost
+
+            if taskhost.enabled():  # as Agent.capabilities reports it: this machine verifies environment tasks
+                capabilities["task_host"] = True
         # The worker API's rule (gymhub/board/workers.py), without an owner to exempt: an isolated
         # job this machine would run itself, not on the pool, is left for another machine.
         def unisolated(doc: dict) -> bool:
