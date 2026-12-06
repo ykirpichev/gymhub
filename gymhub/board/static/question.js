@@ -20,6 +20,8 @@ function seededShuffle(items, seed) {
 }
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+// Kinds whose answer a learner may ask to see after a wrong try (gymhub/kinds.py REVEALABLE).
+const REVEALABLE = new Set(["answer", "choice", "order", "match", "fill"]);
 
 // Markdown without its wrapping <p>, for text that sits inline (list items, blanks in a sentence).
 function mdInline(text) {
@@ -112,8 +114,20 @@ function resultHtml(result) {
     ? `<div class="q-rubric"><h4>Rubric</h4>${md(result.rubric)}<p>Does your answer cover it?</p>
         <button class="primary" data-self="1">Yes, mark it done</button> <button data-self="0">Not yet</button></div>`
     : "";
+  const model = result.model_answer
+    ? `<details class="q-reveal" ${result.ok === null ? "" : "open"}><summary>A model answer</summary><div class="markdown">${md(result.model_answer)}</div></details>`
+    : "";
   return `<div class="q-result">${badge} <span class="q-feedback">${mdInline(result.feedback || "")}</span>${result.score != null ? ` <span class="muted small">score ${Math.round(result.score * 100)}%</span>` : ""}
-    ${criteria ? `<ul class="q-criteria">${criteria}</ul>` : ""}${rubric}</div>`;
+    ${criteria ? `<ul class="q-criteria">${criteria}</ul>` : ""}${rubric}${model}${revealButton(result.kind, result.ok === false)}</div>`;
+}
+
+function revealButton(kind, show) {
+  return show && REVEALABLE.has(kind) ? `<p class="q-reveal-ask"><button type="button" class="small-button" data-reveal="1">Show the answer</button></p>` : "";
+}
+
+function revealHtml(shown) {
+  return `<div class="q-reveal"><h4>The answer</h4><div class="markdown">${md(shown.answer || "")}</div>${
+    shown.explanation ? `<h4>Why</h4><div class="markdown">${md(shown.explanation)}</div>` : ""}</div>`;
 }
 
 async function renderQuestion(gymId, slug, data) {
@@ -121,6 +135,7 @@ async function renderQuestion(gymId, slug, data) {
   setCrumbs([["Gyms", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const progress = data.progress || {};
   const solved = Object.values(progress.langs || {}).some((entry) => entry.first_solved);
+  const tried = Object.values(progress.langs || {}).some((entry) => entry.attempts);
   let hintsShown = Math.max(0, progress.hints_seen || 0);
   const hints = problem.hints || [];
   const changed = Object.keys(data.tests_changed || {}).length;
@@ -139,7 +154,7 @@ async function renderQuestion(gymId, slug, data) {
             { checklist: "Save progress", lesson: solved ? "Read ✓" : "Mark as read" }[problem.kind] || "Submit"
           }</button></div>
         </form>
-        <div id="q-result"></div>
+        <div id="q-result">${revealButton(problem.kind, tried && !solved)}</div>
       </section>
       ${!hints.length ? "" : `<details class="panel fold"><summary><h3>Hints</h3> <span class="muted">${hints.length}</span></summary><div id="q-tab-hints"></div></details>`}
       ${problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3></summary><div id="q-tab-history"></div></details>`}
@@ -178,6 +193,18 @@ async function renderQuestion(gymId, slug, data) {
     words.addEventListener("input", count);
     count();
   }
+  const wireReveal = () => $("q-result").querySelectorAll("[data-reveal]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const shown = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/reveal`, { method: "POST" });
+        b.closest(".q-reveal-ask").outerHTML = revealHtml(shown);
+      } catch (error) {
+        b.closest(".q-reveal-ask").innerHTML = `<span class="error">${esc(error.message)}</span>`;
+      }
+    })
+  );
+  wireReveal();
   const send = async (response) => {
     const button = $("q-submit");
     button.disabled = true;
@@ -186,7 +213,8 @@ async function renderQuestion(gymId, slug, data) {
       const result = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/answer`, {
         method: "POST", body: JSON.stringify({ response }),
       });
-      $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml(result);
+      $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml({ ...result, kind: problem.kind });
+      wireReveal();
       if (problem.kind === "lesson" && result.ok) $("q-submit").textContent = "Read ✓";
       const wrong = new Set(result.wrong || []);
       view.querySelectorAll(".q-blank").forEach((input) => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));

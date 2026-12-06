@@ -88,6 +88,8 @@ def test_a_gpu_gym_holds_no_pure_python_exercise():
         if not (package.manifest.get("requires") or {}).get("gpu"):
             continue
         for slug in package.slugs():
+            if package.meta(slug).get("kind", "code") != "code":
+                continue  # lessons and questions have no grader (the Triton gym opens each track with a lesson)
             grader = (package.problem_dir(slug) / "problem.py").read_text()
             assert "torch" in grader or "cuda" in grader, f"{package.id}/{slug} does not use the GPU"
 

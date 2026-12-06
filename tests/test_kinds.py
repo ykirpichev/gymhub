@@ -102,7 +102,28 @@ def test_essays(monkeypatch):
     assert pending["ok"] is None and pending["rubric"] == "Mentions latency."  # no grader: self-check
     assert kinds.grade("essay", meta, key, {"self_assessed": True})["ok"]
     graded = kinds.grade("essay", meta, key, "memory latency is high", essay_grader=lambda s, r, a: {"score": 0.6, "feedback": "Good."})
-    assert graded["ok"] and "rubric" not in graded
+    assert graded["ok"] and "rubric" not in graded and "model_answer" not in graded
+    # A model answer (the essay's explanation) goes back with every graded submission, never with a refused one.
+    key = {**key, "explanation": "Memory is slow; caches exploit locality."}
+    assert "model_answer" not in kinds.grade("essay", meta, key, "too short")
+    assert kinds.grade("essay", meta, key, "caches are fast because memory is slow")["model_answer"].startswith("Memory is slow")
+    assert kinds.grade("essay", meta, key, {"self_assessed": False})["model_answer"]
+    assert kinds.grade("essay", meta, key, "memory latency is high", essay_grader=lambda s, r, a: {"score": 0.6, "feedback": "Good."})["model_answer"]
+
+
+def test_reveal_shows_the_right_answer_of_each_kind():
+    choice = {"choices": [{"id": "a", "text": "Lyon"}, {"id": "b", "text": "Paris"}]}
+    assert kinds.reveal("choice", choice, {"correct": ["b"], "explanation": "It is."}) == {"answer": "- Paris", "explanation": "It is."}
+    assert kinds.reveal("answer", {}, {"answers": ["42", "forty-two"], "match": "number", "tolerance": 0.5})["answer"] == "`42` (within 0.5)"
+    order = {"items": [{"id": "b", "text": "Second"}, {"id": "a", "text": "First"}]}
+    assert kinds.reveal("order", order, {"order": ["a", "b"]})["answer"] == "1. First\n2. Second"
+    match = {"prompts": [{"id": "p", "text": "hash lookup"}], "options": [{"id": "o1", "text": "O(1)"}, {"id": "on", "text": "O(n)"}]}
+    assert kinds.reveal("match", match, {"pairs": {"p": "o1"}})["answer"] == "- hash lookup → O(1)"
+    fill = {"text": "The mean is [[mean]] over [[n]] items."}
+    assert kinds.reveal("fill", fill, {"blanks": {"mean": {"answers": ["5"]}, "n": {"answers": ["n"]}}})["answer"] == "- blank 1: `5`\n- blank 2: `n`"
+    for kind in ("essay", "checklist", "lesson", "code"):
+        with pytest.raises(kinds.BadResponse):
+            kinds.reveal(kind, {}, {})
 
 
 def test_claude_essay_grader_request(monkeypatch):
@@ -203,6 +224,22 @@ def test_answering_on_the_board(board, people, monkeypatch):
     # A new answer key: earlier solves are flagged.
     board.store.set("problems", "mixed__capital", {"tests_hash": "new"}, merge=True)
     assert "answer" in eve.get("/api/gyms/mixed/problems/capital").json()["tests_changed"]
+
+
+def test_show_the_answer_after_a_wrong_try(board, people):
+    _publish_mixed(board, people)
+    eve = people["eve"]
+    reveal = lambda slug: eve.post(f"/api/gyms/mixed/problems/{slug}/reveal", headers=H)  # noqa: E731
+    assert reveal("capital").status_code == 400  # not before a first try: the key stays on the board
+    assert eve.post("/api/gyms/mixed/problems/capital/answer", json={"response": "Lyon"}, headers=H).json()["ok"] is False
+    shown = reveal("capital").json()
+    assert shown["answer"] == "`Paris`" and shown["progress"]["revealed"]
+    progress = eve.get("/api/gyms/mixed/problems/capital").json()["progress"]
+    assert progress["langs"]["answer"]["revealed"] and not progress["langs"]["answer"].get("first_solved")
+    assert reveal("why_caches").status_code == 400  # essays show a model answer on submitting instead
+    assert reveal("nope").status_code == 404
+    reply = eve.post("/api/gyms/mixed/problems/why_caches/answer", json={"response": {"self_assessed": True}}, headers=H).json()
+    assert reply["model_answer"].startswith("Main memory")
 
 
 def test_answers_respect_visibility(board, people):

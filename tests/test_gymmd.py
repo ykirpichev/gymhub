@@ -186,7 +186,7 @@ def test_a_browser_draft_exports_as_tests(tmp_path):
      21, "needs a ### Solution"),
     ("## Q\ndifficulty: easy\n\nCode.\n\n### Starter\n```python\ndef solve(a):\n    pass\n```\n\n### Files\n```python file=../x.py\n```\n",
      22, "not a path this exercise may write"),
-    ("## Q\ndifficulty: easy\n\nRead.\n\n### Rubric\nGood.\n\n### Explanation\nNo.\n", 18, "an essay exercise has no ### Explanation"),
+    ("## Q\ndifficulty: easy\n\nDo.\n\n### Checklist\n- Good.\n\n### Explanation\nNo.\n", 18, "a checklist exercise has no ### Explanation"),
 ])
 def test_mistakes_are_explained_with_their_line(body, line, message):
     _, errors = gymmd.check(_gym(body))
