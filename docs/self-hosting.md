@@ -206,7 +206,7 @@ The **Compute** page has two ways to add compute, side by side:
 
 Both run in Docker. Nothing runs from a checkout or a Python environment on the machine.
 
-To add a worker, give it a name under **Workers** and click *Add a worker*. The board shows a one-time code, valid for 10 minutes, inside a `docker run` command. Pick the kind of machine (NVIDIA GPU, Jetson or no GPU), then run the command on that computer:
+To add a worker, give it a name under **Workers** and click *Add a worker*. The board shows a one-time code, valid for 10 minutes, inside a `docker run` command. Pick the computer's system (Linux or macOS, or Windows: the command for PowerShell continues its lines with a backtick instead of `\`) and the kind of machine (NVIDIA GPU, older NVIDIA GPU, Jetson or no GPU), then run the command on that computer:
 
 ```bash
 docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
@@ -217,18 +217,52 @@ docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
 
 | Machine | Image | Docker flag | Needs |
 |---|---|---|---|
-| NVIDIA GPU (x86, DGX Spark) | `worker:cuda` | `--gpus all` | Docker and the NVIDIA Container Toolkit (driver 580 or newer, CUDA 13) |
+| NVIDIA GPU, RTX 20 series or newer, driver 580+ (x86 Linux or Windows, DGX Spark) | `worker:cuda` | `--gpus all` | See [Workers with an NVIDIA GPU](#workers-with-an-nvidia-gpu-linux-and-windows) |
+| Older NVIDIA GPU or driver: GTX 900/10 series, Titan V, V100, or a driver from 525 to 579 (x86) | `worker:cuda12` | `--gpus all` | The same |
 | Jetson (JetPack 6) | `worker:l4t-r36` | `--runtime nvidia` | Docker with the NVIDIA runtime (JetPack ships it) |
-| No GPU | `worker:cpu` | none | Docker |
+| No GPU | `worker:cpu` | none | Docker (Docker Desktop on Windows and macOS) |
 
-The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. CI builds every flavor for the arches it runs on, each on a native runner: `worker:cpu` for x86 and ARM, `worker:cuda` for x86 cards and the DGX Spark (`grader:cuda` is now built for both too), `worker:l4t-r36` for Jetson. Docker pulls the right arch by itself, so a Spark needs no build of its own.
+The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. CI builds every flavor for the arches it runs on, each on a native runner: `worker:cpu` for x86 and ARM, `worker:cuda` for x86 cards and the DGX Spark (`grader:cuda` is now built for both too), `worker:cuda12` for x86 only, `worker:l4t-r36` for Jetson. Docker pulls the right arch by itself, so a Spark needs no build of its own.
+
+### Workers with an NVIDIA GPU (Linux and Windows)
+
+**Which image.** Run `nvidia-smi` on the computer. It shows the driver version and, top right, the newest CUDA the driver supports.
+
+| Image | CUDA | Driver | GPUs (compute capability) | Arch |
+|---|---|---|---|---|
+| `worker:cuda` | 13.2, PyTorch from cu132 | 580 or newer (Windows: 580.xx/581.xx or newer) | sm 7.5 and newer: GTX 16, RTX 20/30/40/50, T4, A100, L4, H100, B200, GB10 | x86 and ARM |
+| `worker:cuda12` | 12.6, PyTorch 2.14 from cu126 | 525 or newer (Windows: 528 or newer) | sm 5.0 to 9.0: GTX 900/10, Titan V, P100, V100, and Turing to Hopper cards on an older driver. No RTX 50 or other Blackwell | x86 only |
+
+CUDA 13 dropped Maxwell, Pascal and Volta, and PyTorch 2.14 is the last release with CUDA 12 wheels, so the older cards get the older image. A newer CUDA 12 or 13 inside the container runs on an older driver of the same major version (NVIDIA's minor version compatibility): the exercises are compiled for the card's own `sm`, so nothing needs the driver's PTX JIT. Triton is tuned for sm 8.0 and newer; Triton exercises may not run on Maxwell and Pascal cards.
+
+At start the worker checks the driver and the card against its image. If it cannot grade GPU jobs, its log says `GPU jobs will not run here: ...` with the fix (newer driver, or the other image), its card on the Compute page says *No GPU jobs here*, and the board sends it only CPU jobs. The same check catches a container started without `--gpus all`.
+
+**Linux (x86).**
+
+1. Install the NVIDIA driver from your distribution or NVIDIA, and check it with `nvidia-smi`.
+2. Install Docker Engine (docs.docker.com/engine/install).
+3. Install the NVIDIA Container Toolkit (docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), then let Docker use it: `sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker`.
+4. Check: `docker run --rm --gpus all ubuntu nvidia-smi` lists the GPU.
+5. Run the command from the Compute page.
+
+**Windows 10 (21H2 or newer) or 11.** Docker Desktop runs Linux containers in WSL 2 and hands them the GPU through the Windows driver; nothing is installed inside WSL.
+
+1. Install or update the NVIDIA driver for Windows (Game Ready or Studio, from nvidia.com or the NVIDIA app). It includes WSL support. Do **not** install a Linux NVIDIA driver inside WSL.
+2. In PowerShell: `wsl --install` (or `wsl --update` if WSL is already there), then restart.
+3. Install Docker Desktop and keep *Use the WSL 2 based engine* on (Settings > General). Turn on *Start Docker Desktop when you sign in* so that the worker (`--restart unless-stopped`) comes back after a reboot.
+4. Check, in PowerShell: `docker run --rm --gpus all ubuntu nvidia-smi` lists the GPU.
+5. Pick *Windows (PowerShell)* on the Compute page and run its command in PowerShell. The management commands on the page (`docker logs`, `docker rm -f gymhub-worker; docker volume rm gymhub-worker`) work there as they are.
+
+WSL 2 gets half of the computer's memory by default; to give it more, set `memory=` in `%UserProfile%\.wslconfig` and run `wsl --shutdown`. The worker reports the memory WSL has, not the computer's.
+
+**Untested so far.** The CUDA images have run only on a DGX Spark (GB10, ARM) and a Jetson. `worker:cuda` and `worker:cuda12` on an x86 card, under Linux or Docker Desktop on Windows, have not yet graded a run.
 
 At its first start the container trades the code for a worker token (`gymhub/runner/register.py`) and keeps it in the `gymhub-worker` volume, so a restart or an update needs no new code. Then it runs `python -m gymhub.runner --api <board>` inside the container, as an unprivileged user with every capability dropped. The runs it grades stay inside the container, never on the host. A worker grades only its owner's runs: other people's code runs only on a compute pool.
 
 - Its log: `docker logs -f gymhub-worker`. Pause it with `docker stop gymhub-worker`, and resume it with `docker start gymhub-worker`.
-- To update it, run `docker pull ghcr.io/ykirpichev/gymhub/worker:<flavor>`, then `docker rm -f gymhub-worker` and the same `docker run` again. The volume keeps its registration, and the used code is ignored.
-- **Remove** on the Compute page ends its token at once. The container then waits and says so, instead of restarting. Delete it with `docker rm -f gymhub-worker && docker volume rm gymhub-worker`.
-- **Replace or re-register** a worker (a new board address, a fresh start, or `docker run` saying the name `gymhub-worker` is already in use): on the machine run `docker rm -f gymhub-worker && docker volume rm gymhub-worker`, click *Add a worker* on the Compute page, and run the new command. Remove the volume too: while it holds a token, the container uses it and ignores `GYMHUB_CODE`. Then **Remove** the old worker on the Compute page; it shows as offline.
+- To update it, run `docker pull ghcr.io/ykirpichev/gymhub/worker:<flavor>`, then `docker rm -f gymhub-worker` and the same `docker run` again. The volume keeps its registration, and the used code is ignored. On a hosted board (`deploy/gcp.sh`) a worker update is needed only for the runner itself: every deploy ships all the gyms, and workers grade them from the board's bundles.
+- **Remove** on the Compute page ends its token at once. The container then waits and says so, instead of restarting. Delete it with `docker rm -f gymhub-worker; docker volume rm gymhub-worker`.
+- **Replace or re-register** a worker (a new board address, a fresh start, or `docker run` saying the name `gymhub-worker` is already in use): on the machine run `docker rm -f gymhub-worker; docker volume rm gymhub-worker`, click *Add a worker* on the Compute page, and run the new command. Remove the volume too: while it holds a token, the container uses it and ignores `GYMHUB_CODE`. Then **Remove** the old worker on the Compute page; it shows as offline.
 
 **Private by default, and where code runs.** A worker or pool is visible and usable only by whoever registered it, an admin's too: other members don't see it on the Compute page or in the runner status, and their runs never go to it. To change that, the owner shares the pool (step 4 of its setup). Admins see every machine so that they can revoke one. Where each kind of code runs:
 
