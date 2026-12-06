@@ -143,7 +143,8 @@ def validate(root: Path) -> dict:
             enrich[slug] = item
             if gym is not None and "python" in package.starters(slug):
                 loaded[slug] = problem
-            for lang in sorted(package.starters(slug)):
+            # A warm-up's starter is a worked, solved example (gpu's playground): it is meant to pass.
+            for lang in sorted(package.starters(slug)) if slug not in package.manifest.get("warmup", []) else []:
                 name = next(l["file"] for l in package.langs if l["id"] == lang)
                 # Grade the starter's code itself: gymkit skips a file that still is the marked starter
                 # ("not started"), which would make this check pass without running a single test. (gpu_gym

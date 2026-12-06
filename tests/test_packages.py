@@ -131,3 +131,12 @@ def test_bad_sources_are_reported(tmp_path, source, message):
     package = packages.load(root)
     assert any(message in error for error in packages.validate(package))
     assert packages.public_catalog(package)["gym"]["sources"] == []
+
+
+def test_a_warmups_starter_need_not_fail():
+    """A warm-up is a solved worked example (gpu's playground): validation does not ask its starter to fail."""
+    package = packages.load(Path(__file__).resolve().parents[1] / "gyms" / "gpu")
+    checks = packages.required_checks(package)
+    assert ("playground", "cuda", "reference passes") in checks or ("playground", "", "grader loads") in checks
+    assert not any(slug == "playground" and what == "starter fails" for slug, _lang, what in checks)
+    assert ("vector_add", "cuda", "starter fails") in checks
