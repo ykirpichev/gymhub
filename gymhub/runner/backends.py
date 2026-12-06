@@ -110,6 +110,11 @@ class DirectBackend:
 
         return open_blobs().get(job["bundle"]["key"])
 
+    def fetch_snapshot(self, job: dict) -> bytes:
+        from gymhub.blobs import open_blobs
+
+        return open_blobs().get(job["snapshot_key"])
+
     def update(self, job_id: str, output: str | None, host: str | None = None) -> bool:
         return jobqueue.update(self.store, job_id, self.worker, output, self.leases.get(job_id), host=host)
 
@@ -192,8 +197,15 @@ class ApiBackend:
 
     def fetch_bundle(self, job: dict) -> bytes:
         """Only while this worker holds the job's lease: the board checks that before answering."""
+        return self._fetch(f"/v1/worker/jobs/{job['id']}/bundle")
+
+    def fetch_snapshot(self, job: dict) -> bytes:
+        """An environment task's snapshot, only while this task host holds the verification."""
+        return self._fetch(f"/v1/worker/jobs/{job['id']}/snapshot")
+
+    def _fetch(self, path: str) -> bytes:
         request = urllib.request.Request(
-            f"{self.base}/v1/worker/jobs/{job['id']}/bundle", data=b"{}", method="POST",
+            f"{self.base}{path}", data=b"{}", method="POST",
             headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json", "User-Agent": "gymhub-runner"},
         )
         try:

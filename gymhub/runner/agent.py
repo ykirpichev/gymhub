@@ -240,6 +240,10 @@ class Runner:
             found = {"gpus": [], "tools": [], "sandbox": False, "bundles": True, "arch": platform.machine(), "dispatch_only": True}
         else:
             found = {**probe(), "sandbox": False, "bundles": True}
+            from gymhub.envtasks import taskhost
+
+            if taskhost.enabled():  # GYMHUB_TASK_HOST=1 with Docker: verifies environment tasks
+                found["task_host"] = True
         if pooled.enabled():
             bridge = self._pool_bridge()
             if bridge is not None:
@@ -303,6 +307,9 @@ class Runner:
         self.job_result = None
         self.job_hardware = None
         self.job_host = None  # the pool machine that graded it, when not this one
+        if action == "verify_env":
+            self._verify_env(job)
+            return
         try:
             adapter = self._adapter_for(job)
         except TokenRevoked:
@@ -348,6 +355,37 @@ class Runner:
         self.publish_progress(adapter)
         self.solution_stamps[adapter.id] = adapter.solution_stamps()
         self.log(f"job {job_id}: {'ok' if ok else 'failed'}")
+
+    def _verify_env(self, job: dict) -> None:
+        """An environment task's snapshot, verified in a sibling container (gymhub/envtasks/taskhost.py)."""
+        from gymhub.envtasks import taskhost
+
+        job_id = job["id"]
+        self.log(f"job {job_id}: verify_env {job.get('gym')}/{job.get('slug')} (submission {job.get('submission_id')})")
+        if not taskhost.enabled():
+            final = {"status": "error", "ok": False, "output": "This machine is not a task host (GYMHUB_TASK_HOST=1 with Docker).\n"}
+        else:
+            done = threading.Event()
+
+            def keep_lease() -> None:  # an image pull can take longer than the lease
+                while not done.wait(30):
+                    try:
+                        self.backend.update(job_id, "verifying...\n")
+                    except Exception:
+                        pass
+
+            threading.Thread(target=keep_lease, daemon=True).start()
+            try:
+                final = taskhost.verify_job(job, self.backend.fetch_snapshot, REPO / "gyms")
+            except TokenRevoked:
+                raise
+            except Exception as exc:
+                final = {"status": "error", "ok": False, "output": f"runner error: {type(exc).__name__}: {exc}\n"}
+            finally:
+                done.set()
+        self.backend.complete(job_id, final)
+        self.current_job = None
+        self.log(f"job {job_id}: {final.get('status')} {((final.get('result') or {}).get('status')) or ''}")
 
     def _execute(self, job_id, job, adapter: GymAdapter, slug, lang, action):
         if job.get("isolated") or bundle_for_job(job):  # an uploaded gym never runs in place

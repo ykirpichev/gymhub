@@ -31,13 +31,19 @@ def test_off_by_default(monkeypatch):
     assert enabled() is True
 
 
-def test_nothing_outside_envtasks_imports_it_yet():
-    """No board route, runner path or store collection uses environment tasks yet. The one exception is
-    packages.py, which validates env exercises (gymhub/envtasks/importer.py) and imports it lazily."""
+# Where environment tasks touch the rest of the code. Each import is lazy and reached only by an env
+# exercise or a verify_env job; adding a place here is a decision, not an accident.
+ENTRY_POINTS = {"gymhub/packages.py", "gymhub/jobqueue.py", "gymhub/runner/agent.py"}
+
+
+def test_only_the_known_entry_points_import_envtasks():
     pattern = re.compile(r"^\s*(from|import)\s+gymhub\.envtasks|from gymhub import .*\benvtasks\b", re.M)
-    users = [path for folder in ("gymhub", "gymkit", "gpu_gym", "pool") for path in (REPO / folder).rglob("*.py")
-             if "envtasks" not in path.parts and path != REPO / "gymhub" / "packages.py" and pattern.search(path.read_text())]
-    assert users == []
+    users = {str(path.relative_to(REPO)) for folder in ("gymhub", "gymkit", "gpu_gym", "pool")
+             for path in (REPO / folder).rglob("*.py")
+             if "envtasks" not in path.parts and pattern.search(path.read_text())}
+    assert users == ENTRY_POINTS
+    for path in ENTRY_POINTS:  # never at import time: modules load exactly as before
+        assert not re.search(r"^(from|import)\s+gymhub\.envtasks", (REPO / path).read_text(), re.M)
 
 
 def test_native_runtimes_unchanged():

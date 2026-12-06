@@ -28,3 +28,22 @@ private, like any grader. Add at least one plausible wrong answer as `wrong/<nam
 runs in the workspace. Such gyms validate, but `packages.discover()` leaves them out unless asked
 (`include_env=True`), so runners, courses and hosted boards don't see them until verification and the
 board routes ship.
+
+## Running a task host (M1)
+
+A task host is an ordinary Docker worker started with two more flags: the host's Docker socket and
+`GYMHUB_TASK_HOST=1`. It then also verifies environment-task snapshots (`verify_env` jobs) in sibling
+containers that get no socket, no network and no capabilities beyond dropping to uid 65534
+(`gymhub/envtasks/docker.py`). An admin's task host verifies anyone's submissions (trusted results);
+a member's own task host verifies only their own (self-reported).
+
+```bash
+docker run -d --name gymhub-worker --restart unless-stopped \
+  -v gymhub-worker:/state -e GYMHUB_API=... -e GYMHUB_CODE=... \
+  -v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -e GYMHUB_TASK_HOST=1 ghcr.io/ykirpichev/gymhub/worker:cpu
+```
+
+The socket makes the worker container root-equivalent on its host (threat T7): use it only on a
+machine you own and trust. Add `-e GYMHUB_ENV_RUNTIME=runsc` where gVisor is installed. Task hosts
+need Python 3.11+ in the worker image (the cpu and cuda images; not l4t-r36).
