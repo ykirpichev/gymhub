@@ -73,11 +73,13 @@ async function renderGyms() {
   view.innerHTML = `${runnerBanner(data.runners)}
     <div class="page-head"><h2 class="page-title">Gyms</h2>
       <input id="gym-search" class="gym-search" type="search" placeholder="Search title, description, tag" value="${esc(query)}" aria-label="Search gyms"></div>
+    ${learningPathPanel(gyms)}
     ${tags.length ? `<div class="explore-tags" id="gym-tags">${tags.map((t) => `<button class="tag" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
     <div id="gym-lists"></div>
     <div id="my-drafts"></div>
     ${state.me?.can_run ? uploadPanel() : ""}`;
   renderDrafts(document.getElementById("my-drafts")).catch(() => {});
+  view.querySelector(".learning-path")?.addEventListener("toggle", (event) => (state.pathOpen = event.target.open));
 
   const mine = (gym) => gym.source === "bundle" && (gym.role === "owner" || gym.role === "editor") && gym.owner_uid;
   function showLists() {

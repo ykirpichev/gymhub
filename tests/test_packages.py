@@ -140,3 +140,55 @@ def test_a_warmups_starter_need_not_fail():
     assert ("playground", "cuda", "reference passes") in checks or ("playground", "", "grader loads") in checks
     assert not any(slug == "playground" and what == "starter fails" for slug, _lang, what in checks)
     assert ("vector_add", "cuda", "starter fails") in checks
+
+
+def _every_repo_gym():
+    """Machine-published gyms and upload-only courses alike."""
+    root = Path(__file__).resolve().parents[1] / "gyms"
+    return [packages.load(path.parent) for path in sorted(root.glob("*/gym.json"))]
+
+
+def test_every_repo_item_has_a_rough_time():
+    """Every exercise and lesson says how long it takes (problem.json "minutes"): the board sums them per gym."""
+    for package in _every_repo_gym():
+        missing = [slug for slug in package.slugs() if not package.meta(slug).get("minutes")]
+        assert not missing, f"{package.id}: add \"minutes\" to {missing[:5]}"
+
+
+def test_repo_gyms_form_one_learning_path():
+    """Prerequisites and next name gyms in the repository, and no gym is its own ancestor."""
+    gyms = {package.id: package.manifest for package in _every_repo_gym()}
+    before = {gym: set(manifest.get("prerequisites", [])) for gym, manifest in gyms.items()}
+    for gym, manifest in gyms.items():
+        assert set(manifest.get("prerequisites", [])) <= set(gyms), gym
+        for later in manifest.get("next", []):
+            if later in before:
+                before[later].add(gym)
+    assert any(before.values())
+
+    def ancestors(gym, seen=()):
+        assert gym not in seen, f"learning path loop through {gym}"
+        return {gym}.union(*(ancestors(other, (*seen, gym)) for other in before.get(gym, ())))
+
+    for gym in gyms:
+        ancestors(gym)
+
+
+@pytest.mark.parametrize("fields, message", [
+    ({"prerequisites": "algo"}, "prerequisites is a list"),
+    ({"prerequisites": ["Algo Gym"]}, "is not a gym id"),
+    ({"next": ["algo"]}, "cannot list itself"),
+    ({"prerequisites": ["cuda"], "next": ["cuda"]}, "both before and after"),
+])
+def test_bad_learning_path_links_are_reported(tmp_path, fields, message):
+    root = tmp_path / "gym"
+    shutil.copytree(packages.load("algo").root, root, ignore=shutil.ignore_patterns("solutions", "progress.json", "__pycache__"))
+    manifest = {**json.loads((root / "gym.json").read_text()), **fields}
+    (root / "gym.json").write_text(json.dumps(manifest))
+    assert any(message in error for error in packages.validate(packages.load(root)))
+
+
+def test_the_catalog_carries_the_learning_path():
+    gym = packages.public_catalog(packages.load("ml-coding"))["gym"]
+    assert gym["prerequisites"] == ["pytorch-numpy", "ml-fundamentals"] and gym["next"] == []
+    assert packages.path_links({"id": "a-gym", "next": ["a-gym", "b-gym", "b-gym", 3, "Bad"]}, "next") == ["b-gym"]

@@ -40,7 +40,9 @@ The statement, in Markdown.
 - **Front matter** (between `---` lines) holds `key: value` lines: `id` (3-40 characters: lowercase letters, digits and `-`)
   and `title` are required. Optional: `description` (otherwise the paragraph after the front matter), `langs` (for code:
   `python`, `cpp`, `cuda`, `pytorch`, `triton`; default `python`), `runtime` (`gymkit`, or `gpu_gym` for CUDA gyms),
-  `gpu: true` when exercises need an NVIDIA GPU, and `order`.
+  `gpu: true` when exercises need an NVIDIA GPU, `order`, and the learning path: `prerequisites` (gym ids to take
+  first, comma-separated) and `next` (gym ids to take after this one). The board links them on the gym's page and
+  lays every gym out as steps on the Gyms page; ids of gyms a board does not have are ignored.
 - **Sources:** lines `- [Title](https://...): note` between the front matter and the first heading list what the gym
   is based on and further reading. The board shows them on the gym's page. The note is optional.
 - **`# Track`** starts a track. The paragraph under it is its one-sentence summary (240 characters at most).
