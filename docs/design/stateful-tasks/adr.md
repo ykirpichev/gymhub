@@ -68,7 +68,7 @@ mounts (files go in and out with `docker cp`), no socket, no credentials in the 
   process that writes the reward. The spike task shows the pattern: a root harness that never imports
   `/app`, and a driver run as uid 65534 that cannot read `/tests` or write `/logs/verifier`.
 
-### D3. Terminal relay for remote sessions (M2) **[Yury]**
+### D3. Terminal relay for remote sessions (M2) (**superseded 6 Dec 2026: Yury chose Modal Sandboxes, see [m2-modal.md](m2-modal.md)**)
 
 The board runs on Cloud Run with several instances; a browser and a worker may land on different
 instances, and terminal bytes must not go through Firestore. Proposed: a separate Cloud Run service

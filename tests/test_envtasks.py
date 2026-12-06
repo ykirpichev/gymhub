@@ -31,12 +31,20 @@ def test_off_by_default(monkeypatch):
     assert enabled() is True
 
 
-def test_nothing_outside_envtasks_imports_it_yet():
-    """M0 adds contracts only: no board route, runner path or store collection uses them."""
+# Where environment tasks touch the rest of the code. Each import is lazy and reached only by an env
+# exercise or a verify_env job; adding a place here is a decision, not an accident.
+ENTRY_POINTS = {"gymhub/packages.py", "gymhub/jobqueue.py", "gymhub/runner/agent.py", "gymhub/runner/backends.py",
+                "gymhub/board/app.py", "gymhub/taskcli.py"}
+
+
+def test_only_the_known_entry_points_import_envtasks():
     pattern = re.compile(r"^\s*(from|import)\s+gymhub\.envtasks|from gymhub import .*\benvtasks\b", re.M)
-    users = [path for folder in ("gymhub", "gymkit", "gpu_gym", "pool") for path in (REPO / folder).rglob("*.py")
-             if "envtasks" not in path.parts and pattern.search(path.read_text())]
-    assert users == []
+    users = {str(path.relative_to(REPO)) for folder in ("gymhub", "gymkit", "gpu_gym", "pool")
+             for path in (REPO / folder).rglob("*.py")
+             if "envtasks" not in path.parts and pattern.search(path.read_text())}
+    assert users == ENTRY_POINTS
+    for path in ENTRY_POINTS:  # never at import time: modules load exactly as before
+        assert not re.search(r"^(from|import)\s+gymhub\.envtasks", (REPO / path).read_text(), re.M)
 
 
 def test_native_runtimes_unchanged():
@@ -49,13 +57,15 @@ def test_native_runtimes_unchanged():
         adapter.require("gymkit", "start")
 
 
-def test_harbor_runtime_is_still_refused_by_packages(tmp_path):
-    """Until M1 wires the importer behind the flag, a gym.json naming the new runtime is invalid."""
-    (tmp_path / "problems").mkdir()
+def test_harbor_runtime_needs_env_exercises(tmp_path):
+    """A gym.json naming the new runtime validates only with kind "env" exercises, and the reverse."""
+    (tmp_path / "problems" / "x").mkdir(parents=True)
+    (tmp_path / "problems" / "x" / "problem.json").write_text(json.dumps({"title": "x", "difficulty": "easy"}))
+    (tmp_path / "problems" / "x" / "PROBLEM.md").write_text("x")
     (tmp_path / "gym.json").write_text(json.dumps({"schema": 1, "id": "env-demo", "title": "x", "description": "x",
-                                                   "runtime": "harbor", "langs": []}))
+                                                   "runtime": "harbor"}))
     errors = packages.validate(packages.load(tmp_path))
-    assert any("runtime must be one of" in error for error in errors)
+    assert any("goes with runtime harbor" in error for error in errors)
 
 
 def _gyms():
