@@ -178,5 +178,7 @@ def check(problem_dir: Path, image: str | None = None) -> dict:
         result = docker.verify(image, task / "tests", snap, config)
         checks.append({"check": label, "expected": expected, "status": result["status"], "reward": result["reward"],
                        "ok": result["status"] == expected, "error": result.get("error", "")})
+        if not checks[-1]["ok"]:  # the author's own check: the verifier's output says why
+            checks[-1]["log"] = (result.get("log") or "")[-2000:]
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "image": image,
             "warnings": [] if (problem_dir / "wrong").is_dir() else ["no wrong/*.sh: add a plausible wrong answer"]}
