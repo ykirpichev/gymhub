@@ -534,12 +534,14 @@ def required_checks(package: "Package") -> set[tuple[str, str, str]]:
     """The (slug, language, what) checks a validation run must report, every one passing, before a
     version publishes: gymhub/runner/validate.py reports exactly these."""
     required = set()
+    warmup = set(package.manifest.get("warmup", []))  # worked examples: their starter is the solution
     for slug in package.slugs():
         kind = package.meta(slug).get("kind", "code")
         if kind != "code":
             required.add((slug, "", f"{kind} answer key"))
             continue
         required.add((slug, "", "grader loads"))
-        required.update((slug, lang, "starter fails") for lang in package.starters(slug))
+        if slug not in warmup:
+            required.update((slug, lang, "starter fails") for lang in package.starters(slug))
         required.update((slug, lang, "reference passes") for lang in package.references(slug))
     return required

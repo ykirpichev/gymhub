@@ -95,6 +95,8 @@ def _enrich_gpu_here(problems: list[dict]) -> set[str]:
     from gpu_gym.scaffold import ensure_solutions
 
     ensure_solutions()  # needs no torch: the board shows each exercise's code from these files
+    # Lessons and questions (kind other than "code") have no grader: nothing to enrich.
+    problems = [item for item in problems if item.get("kind", "code") == "code"]
     for item in problems:
         item["benchable"] = True
     try:
