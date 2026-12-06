@@ -59,6 +59,9 @@ REPO = Path(__file__).resolve().parents[1]
 GYMS = REPO / "gyms"
 SCHEMA = 1
 RUNTIMES = {"gymkit", "gpu_gym"}
+# Environment tasks (RFC 001, gymhub/envtasks/importer.py): validated here, but discover() leaves them out
+# unless asked, so runners, courses and hosted boards never see them until their own path is switched on.
+ENV_RUNTIMES = {"harbor"}
 DIFFICULTIES = {"easy", "medium", "hard"}
 PUBLIC_NAMES = {"problem.json", "PROBLEM.md", "HINTS.md", "EDITORIAL.md"}
 MAX_PATH_LINKS = 6
@@ -185,7 +188,7 @@ class Package:
         digest = hashlib.sha256()
         directory = self.problem_dir(slug)
         for path in self.grader_files(slug):
-            if "solution" in path.relative_to(directory).parts[:1]:
+            if "solution" in path.relative_to(directory).parts[:1] or path.relative_to(directory).parts[:2] == ("task", "solution"):
                 continue  # a new reference solution does not change the tests
             digest.update(str(path.relative_to(directory)).encode() + b"\0" + path.read_bytes() + b"\0")
         return digest.hexdigest()[:16]
@@ -201,11 +204,14 @@ def load(path: Path | str) -> Package:
     return Package(root=root.resolve(), manifest=manifest)
 
 
-def discover(gyms_dir: Path = GYMS, include_uploads: bool = False) -> list[Package]:
-    """Gym packages under gyms/. Those marked "publish": "upload" only when `include_uploads`."""
+def discover(gyms_dir: Path = GYMS, include_uploads: bool = False, include_env: bool = False) -> list[Package]:
+    """Gym packages under gyms/. Those marked "publish": "upload" only when `include_uploads`; environment
+    task gyms (ENV_RUNTIMES) only when `include_env`."""
     if not gyms_dir.is_dir():
         return []
     packages = [load(path) for path in sorted(gyms_dir.iterdir()) if (path / "gym.json").is_file()]
+    if not include_env:
+        packages = [package for package in packages if package.runtime not in ENV_RUNTIMES]
     if not include_uploads:
         packages = [package for package in packages if not package.upload_only]
     return sorted(packages, key=lambda package: (package.manifest.get("order", 99), package.id))
@@ -235,6 +241,7 @@ def public_catalog(package: Package) -> dict:
                 "starters": starters,
                 "tests_hash": package.tests_hash(slug),
                 **{key: meta[key] for key in PUBLIC_FIELDS if key in meta},
+                **({"env": meta["env"]} if meta.get("kind") == ENV_KIND and isinstance(meta.get("env"), dict) else {}),
             }
         )
     gym = {key: package.manifest.get(key) for key in ("title", "description", "langs", "order", "requires", "runtime")}
@@ -248,6 +255,9 @@ def public_catalog(package: Package) -> dict:
     return {"gym": gym, "problems": problems}
 
 
+ENV_KIND = "env"  # an environment task (gymhub/envtasks/importer.py): graded by a task host, not the board
+
+
 def _kind(package: Package, slug: str) -> str:
     try:
         return package.meta(slug).get("kind", "code")
@@ -257,7 +267,7 @@ def _kind(package: Package, slug: str) -> str:
 
 def answer_keys(package: Package) -> dict[str, dict]:
     """slug -> answer key, for the non-code exercises. Kept off the public catalog."""
-    return {slug: package.answer_key(slug) or {} for slug in package.slugs() if _kind(package, slug) != "code"}
+    return {slug: package.answer_key(slug) or {} for slug in package.slugs() if _kind(package, slug) not in ("code", ENV_KIND)}
 
 
 def sources(manifest: dict) -> list[dict]:
@@ -327,8 +337,8 @@ def validate(package: Package) -> list[str]:
             continue
         if not manifest.get(key):
             errors.append(f"{where}: missing {key}")
-    if package.runtime not in RUNTIMES:
-        errors.append(f"{where}: runtime must be one of {sorted(RUNTIMES)}")
+    if package.runtime not in RUNTIMES | ENV_RUNTIMES:
+        errors.append(f"{where}: runtime must be one of {sorted(RUNTIMES | ENV_RUNTIMES)}")
     if not isinstance(manifest.get("requires", {}), dict):
         errors.append(f"{where}: requires must be an object like {{\"gpu\": true}}")
     listed = manifest.get("sources", [])
@@ -371,6 +381,17 @@ def validate(package: Package) -> list[str]:
         if meta.get("difficulty") and meta["difficulty"] not in DIFFICULTIES:
             errors.append(f"{place}/problem.json: difficulty must be easy, medium or hard")
         kind = meta.get("kind", "code")
+        if (kind == ENV_KIND) != (package.runtime in ENV_RUNTIMES):
+            errors.append(f"{place}/problem.json: kind {ENV_KIND!r} goes with runtime "
+                          f"{'/'.join(sorted(ENV_RUNTIMES))}, and only there")
+            continue
+        if kind == ENV_KIND:
+            from gymhub.envtasks import importer
+
+            if not package.statement(slug):
+                errors.append(f"{place}: PROBLEM.md is missing or empty")
+            errors.extend(f"{place}: {error}" for error in importer.errors(package.problem_dir(slug), meta))
+            continue
         if kind not in KINDS:
             errors.append(f"{place}/problem.json: kind {kind!r} is not supported yet")
         if not package.statement(slug):
@@ -552,7 +573,7 @@ def main() -> int:
     if not args or args[0] != "validate":
         print(__doc__)
         return 2
-    packages = [load(path) for path in args[1:]] or discover(include_uploads=True)
+    packages = [load(path) for path in args[1:]] or discover(include_uploads=True, include_env=True)
     bad = 0
     for package in packages:
         errors = validate(package)

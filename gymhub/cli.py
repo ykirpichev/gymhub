@@ -270,6 +270,9 @@ def main(argv: list[str] | None = None) -> int:
     from gymhub import sync
 
     sync.register(groups)  # login, pull, push, watch, run, submit: practise in a local editor
+    from gymhub import taskcli as task_cli
+
+    task_cli.register(groups)  # environment tasks in your own Docker (RFC 001)
     args = parser.parse_args(argv)
     return args.func(args)
 
