@@ -426,3 +426,18 @@ def test_showcase_lists_public_gyms_to_signed_out_visitors(board):
 
 def test_auth_config_names_the_source(board):
     assert client(board).get("/api/auth/config").json()["source_url"].startswith("https://")
+
+
+def test_a_gym_page_shows_the_gyms_before_and_after_it(board, people):
+    """GET /api/gyms/{gym} "path": its prerequisites, its next, and the gyms that list it as a
+    prerequisite, only those this user may open."""
+    _gym(board, "base-gym", visibility="public")
+    _gym(board, "mid-gym", visibility="public", prerequisites=["base-gym", "missing-gym"], next=["top-gym"])
+    _gym(board, "top-gym", visibility="public")
+    _gym(board, "side-gym", visibility="public", prerequisites=["mid-gym"], order=1)
+    _gym(board, "hidden-gym", prerequisites=["mid-gym"])  # private: ann's only
+    path = people["eve"].get("/api/gyms/mid-gym").json()["path"]
+    assert path == {"before": [{"id": "base-gym", "title": "BASE-GYM"}],
+                    "after": [{"id": "top-gym", "title": "TOP-GYM"}, {"id": "side-gym", "title": "SIDE-GYM"}]}
+    assert {"id": "hidden-gym", "title": "HIDDEN-GYM"} in people["ann"].get("/api/gyms/mid-gym").json()["path"]["after"]
+    assert people["eve"].get("/api/gyms/base-gym").json()["path"]["after"] == [{"id": "mid-gym", "title": "MID-GYM"}]

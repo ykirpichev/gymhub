@@ -876,7 +876,23 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal
     problems.sort(key=lambda problem: problem.get("order", 0))
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
-            "tests_changed": _tests_changed(user, gym, current)}
+            "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc)}
+
+
+def _path_links(user: User, gym: str, doc: dict) -> dict:
+    """The learning path around one gym, as this user sees it: the gyms to take before it (its own
+    "prerequisites") and after it (its "next", and every gym that lists it as a prerequisite).
+    Only gyms on the gym list this user may open; the catalog is cached, so this reads nothing."""
+    listed = {gym_id: other for gym_id, other in catalog.gyms(store) if gymaccess.listed(user.uid, user.is_admin, other)}
+    link = lambda gym_id: {"id": gym_id, "title": listed[gym_id].get("title", gym_id)}  # noqa: E731
+    before = [gym_id for gym_id in doc.get("prerequisites") or [] if gym_id in listed and gym_id != gym]
+    after = [gym_id for gym_id in doc.get("next") or [] if gym_id in listed and gym_id != gym]
+    after += sorted(
+        (gym_id for gym_id, other in listed.items() if gym in (other.get("prerequisites") or []) and gym_id != gym),
+        key=lambda gym_id: _gym_order(listed[gym_id]),
+    )
+    after = [gym_id for gym_id in dict.fromkeys(after) if gym_id not in before]
+    return {"before": [link(gym_id) for gym_id in before], "after": [link(gym_id) for gym_id in after]}
 
 
 def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict[str, list[str]]:

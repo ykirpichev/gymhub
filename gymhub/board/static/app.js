@@ -328,6 +328,24 @@ function readGymFilters(gymId) {
   }
 }
 
+// The learning path around a gym (GET /api/gyms/{gym} "path"): what to take before it and after it.
+function gymPathLine(path) {
+  const links = (items) => items.map((gym) => `<a href="#/gym/${encodeURIComponent(gym.id)}">${esc(gym.title)}</a>`).join(", ");
+  const parts = [
+    path?.before?.length ? `<span><span class="muted">Take first:</span> ${links(path.before)}</span>` : "",
+    path?.after?.length ? `<span><span class="muted">Then:</span> ${links(path.after)}</span>` : "",
+  ].filter(Boolean);
+  return parts.length ? `<div class="gym-path small" aria-label="Learning path">${parts.join("")}</div>` : "";
+}
+
+// Rough time for the whole gym, from each item's "minutes", when nearly every item has one.
+function gymTime(problems) {
+  const timed = problems.filter((problem) => Number(problem.minutes) > 0);
+  if (!problems.length || timed.length < 0.8 * problems.length) return "";
+  const minutes = (timed.reduce((sum, problem) => sum + Number(problem.minutes), 0) * problems.length) / timed.length;
+  return minutes < 90 ? `about ${Math.max(5, Math.round(minutes / 5) * 5)} min` : `about ${Math.round(minutes / 60)} h`;
+}
+
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
 async function renderGym(gymId) {
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
@@ -361,11 +379,13 @@ async function renderGym(gymId) {
   view.innerHTML = `
     <section class="panel gym-intro">
       <div class="gym-intro-text"><h2>${esc(gym.title)} ${visibilityBadge(gym)}</h2><p>${esc(gym.description)}</p>
+        ${gymPathLine(data.path)}
         ${sourcesList(gym.sources)}
         ${gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : ""}
         ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}</div>
       <div class="gym-intro-side">
         <div class="gym-row-progress"><div class="bar"><span style="width:${percent}%"></span></div><span class="small"><b>${solved}</b> of ${practice.length} solved</span></div>
+        ${gymTime(path) ? `<div class="muted small gym-time" title="The sum of every exercise's and lesson's rough time">${gymTime(path)} in all</div>` : ""}
         <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}${next ? `<a class="button primary" href="${href(next)}" title="${esc(next.title)}">${solved ? "Continue" : "Start"} →</a>` : `<span class="badge good">all solved</span>`}</div>
       </div>
     </section>
