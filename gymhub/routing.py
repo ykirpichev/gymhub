@@ -166,6 +166,10 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
     """None when the machine can run the job, else what is missing (for messages)."""
     if not requires:
         return None
+    # Environment tasks (gymhub/envtasks/service.py): only a machine that says it is a task host, never
+    # an older runner that reports nothing.
+    if requires.get("task_host") and not (capabilities or {}).get("task_host"):
+        return "a task host (a worker with Docker access for environment tasks)"
     if capabilities is None:
         return None  # an older runner that does not report capabilities: trust its gym list
     if requires.get("gpu") and not capabilities.get("gpus"):

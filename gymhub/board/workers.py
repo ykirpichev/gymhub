@@ -518,6 +518,11 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
 
     def skip(job: dict) -> bool:
         uid = job.get("uid")
+        # Verifying an environment task (gymhub/envtasks/service.py) runs the snapshot in a hardened
+        # sibling container on a task host (no network, no capabilities, no socket): an admin's host
+        # takes anyone's (trusted results), a member's own host only its owner's (self-reported).
+        if job.get("action") == "verify_env":
+            return not (worker.owner_is_admin or (uid and uid == worker.owner_uid))
         # The verdict that publishes a gym comes from the machine that validates it, so only an
         # admin's machine does: never a member's own, or one shared with them. Validating runs the
         # uploader's reference code, so another uploader's version waits for an admin machine shared
@@ -609,6 +614,21 @@ def job_bundle(job_id: str, worker: Worker = Depends(current_worker)):
     except BlobMissing:
         raise HTTPException(404, "The bundle is missing from storage") from None
     return Response(content=data, media_type="application/gzip")
+
+
+@router.post("/v1/worker/jobs/{job_id}/snapshot")
+def job_snapshot(job_id: str, worker: Worker = Depends(current_worker)):
+    """An environment task's submitted snapshot, only to the task host verifying it."""
+    from gymhub.blobs import BlobMissing, open_blobs
+
+    job = _store().get("jobs", job_id)
+    if not job or job.get("runner") != worker.id or job.get("status") != "running" or job.get("action") != "verify_env":
+        raise HTTPException(409, "This worker does not hold that verification")
+    try:
+        data = open_blobs().get(str(job.get("snapshot_key") or ""))
+    except (BlobMissing, ValueError):
+        raise HTTPException(404, "The snapshot is missing from storage") from None
+    return Response(content=data, media_type="application/x-tar")
 
 
 @router.post("/v1/worker/jobs/{job_id}/complete")

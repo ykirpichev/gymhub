@@ -24,6 +24,24 @@ USER root
 # rich and numpy are for the graders. Not the board's requirements: those need Python 3.11
 # and the L4T base has 3.10.
 RUN python3 -m pip install --no-cache-dir rich numpy
+# The Docker CLI, for task-host mode only (GYMHUB_TASK_HOST=1 with the host's socket mounted; see
+# gymhub/envtasks/taskhost.py): it starts sibling containers for environment tasks. Unused otherwise.
+# The static release, checked against its SHA-256; only the `docker` binary is kept.
+ARG DOCKER_CLI_VERSION=29.10.1
+RUN python3 - <<'PY'
+import hashlib, io, os, platform, tarfile, urllib.request
+sums = {"x86_64": "061642059fa7f2ed9b2f04a327a951cff4249585cf04b2661c2a6539197c9962",
+        "aarch64": "a38c8a9ef6d17bce07499bfd3a3688542274769dc3b4f75c06ea2705fe65053e"}
+arch = platform.machine()
+url = f"https://download.docker.com/linux/static/stable/{arch}/docker-{os.environ['DOCKER_CLI_VERSION']}.tgz"
+data = urllib.request.urlopen(url, timeout=600).read()
+assert hashlib.sha256(data).hexdigest() == sums[arch], f"checksum mismatch for {url}"
+with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+    binary = tar.extractfile("docker/docker").read()
+with open("/usr/local/bin/docker", "wb") as out:
+    out.write(binary)
+PY
+RUN chmod 0755 /usr/local/bin/docker && docker --version
 WORKDIR /app
 COPY gymhub gymhub
 COPY gymkit gymkit

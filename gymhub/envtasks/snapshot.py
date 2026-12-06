@@ -32,7 +32,11 @@ def normalize(raw_tar: bytes, strip: str = "", exclude: tuple[str, ...] = ("__py
     under "app/"."""
     members: list[tuple[tarfile.TarInfo, bytes | None]] = []
     total = 0
-    with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:*") as src:
+    try:
+        src = tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:*")
+    except tarfile.TarError as exc:
+        raise BadSnapshot(f"not a tar archive: {exc}") from None
+    with src:
         for info in src:
             name = posixpath.normpath(info.name)
             if strip and (name == strip or name.startswith(strip + "/")):
@@ -76,8 +80,11 @@ def digest(snapshot: bytes) -> str:
 
 def safe_members(snapshot: bytes) -> list[tarfile.TarInfo]:
     """The members of a normalized snapshot, checked again before anyone extracts it."""
-    with tarfile.open(fileobj=io.BytesIO(snapshot), mode="r:") as tar:
-        members = tar.getmembers()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(snapshot), mode="r:") as tar:
+            members = tar.getmembers()
+    except tarfile.TarError as exc:
+        raise BadSnapshot(f"not a tar archive: {exc}") from None
     for info in members:
         if not _inside(info.name) or not (info.isfile() or info.isdir() or info.issym()):
             raise BadSnapshot(f"unsafe member {info.name!r}")

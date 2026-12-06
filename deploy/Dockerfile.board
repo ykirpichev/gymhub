@@ -11,6 +11,8 @@ COPY worker-bundle.tar.gz /app/worker-bundle.tar.gz
 COPY courses /app/courses
 ENV GYMHUB_COURSES_DIR=/app/courses
 COPY gymhub/board gymhub/board
+# Environment tasks (RFC 001): packages.py validates them; the board never runs Docker.
+COPY gymhub/envtasks gymhub/envtasks
 # The Compute page reads the pool server (gymhub/board/poolmachines.py): its client, standard library only.
 COPY pool/__init__.py pool/client.py pool/
 # Served to browsers that run an exercise's examples (/browser/<name>, static/browser-worker.js). Not imported.
