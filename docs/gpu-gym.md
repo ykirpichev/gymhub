@@ -62,6 +62,10 @@ vector_add  [cuda]  pass  6/6
 
 Each timed run uses fresh inputs and flushes L2 first. Compilation is not timed.
 
+### Speed targets
+
+A few exercises start from a kernel that is already correct but slow, and ask you to make it fast: `profile_row_sums`, beside the CUDA course's hands-on profiling track, is the first. Their `problem.py` sets `speed_gate` (for example `2.0`), and then `test` checks speed as well as correctness: after every case passes, it times your solution and the baseline on the benchmark input in the same run (medians of 7 runs, L2 flushed before each) and passes only when your time is at most `speed_gate` times the baseline's. Both run on your GPU, so the target means the same on any card. The starter of such an exercise is never "not started": `bench` and `bench --profile` time and profile it as it is, and only `test` decides whether it is solved.
+
 ## Progress
 
 Each `test` and `bench` run is recorded in `gyms/gpu/progress.json` (plain JSON, gitignored like `solutions/`, so your work stays local). It holds pass/fail per language, attempts, first-solved date, best time, a short benchmark history, and how many hints you've seen.
@@ -86,7 +90,7 @@ To redo an exercise from scratch: `gpu-gym reset <exercise> --force` (restores t
 | The memory hierarchy | `conv1d`, `rope`, `nchw_to_nhwc` |
 | Shared memory and tiling | `transpose`, `conv2d`, `matmul` |
 | Parallel patterns | `reduction`, `histogram`, `matvec`, `prefix_sum`, `compact` |
-| Performance and profiling | `row_softmax`, `layer_norm`, `rms_norm`, `cross_entropy` |
+| Performance and profiling | `row_softmax`, `layer_norm`, `rms_norm`, `cross_entropy`, `profile_row_sums` |
 | Tensor Cores and modern GPUs | `gemm_fp16`, `int8_matvec`, `linear_fp16` |
 | Deep dive: warp-level programming | `spmv_csr` |
 | Deep dive: scan, sort and select at scale | `top_k`, `sort`, `merge_sorted`, `sort_pairs` |

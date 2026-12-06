@@ -39,6 +39,8 @@ def is_unsolved(problem: Problem, lang: str, path: Path | None = None) -> bool:
     starter = starter_path(problem, lang)
     if not path.is_file() or not starter.is_file() or os.environ.get("GPU_GYM_GRADE_STARTER") == "1":
         return False  # package validation grades the starter itself to show that it fails
+    if problem.speed_gate is not None:
+        return False  # the starter is a working (slow) kernel: run it, bench it and profile it as it is
     return problem.slug not in WARMUP and same_code(path.read_bytes(), starter.read_bytes())
 
 
@@ -247,8 +249,29 @@ def _tag(problem: Problem, lang: str) -> str:
     return f"{bold(problem.slug)}  [{lang}]"
 
 
-def run_functional(problem: Problem, lang: str, debug: bool = False, record: bool = True, path: Path | None = None) -> bool:
-    """Return True when every functional case matches the reference."""
+GATE_RUNS = 7
+
+
+def speed_check(problem: Problem, solve) -> tuple[bool, float, float]:
+    """(fast enough, solution ms, baseline ms) on the performance case, for a problem with a speed_gate."""
+    assert problem.speed_gate is not None
+    mine = statistics.median(_measure(solve, problem, GATE_RUNS, 2))
+    base = statistics.median(_measure(_reference_solver(problem), problem, GATE_RUNS, 2))
+    return mine <= problem.speed_gate * base, mine, base
+
+
+def _gate_line(problem: Problem, fast: bool, mine: float, base: float) -> str:
+    ratio = mine / base if base > 0 else float("inf")
+    text = (f"{mine:.4f} ms vs {problem.baseline_name} {base:.4f} ms = {ratio:.2f}x its time; "
+            f"the target is {problem.speed_gate:g}x or less")
+    return f"  speed   {green('target met') if fast else red('too slow')}  " + dim(text)
+
+
+def run_functional(
+    problem: Problem, lang: str, debug: bool = False, record: bool = True, path: Path | None = None, gate: bool = True
+) -> bool:
+    """Return True when every functional case matches the reference (and, for a problem with a
+    speed_gate, unless gate=False, when the performance case is fast enough)."""
     require_cuda()
     path = path or solution_path(problem, lang)
     if is_unsolved(problem, lang, path):
@@ -287,6 +310,16 @@ def run_functional(problem: Problem, lang: str, debug: bool = False, record: boo
                 progress.record_test(problem.slug, lang, passed=False)
             return False
         passed += 1
+    if gate and problem.speed_gate is not None:
+        fast, mine, base = speed_check(problem, solve)
+        if not fast:
+            print(f"{_tag(problem, lang)}  {red('FAIL')}  {passed}/{len(cases)} correct, but too slow")
+            print(_gate_line(problem, fast, mine, base))
+            print(dim("  Profile it (bench --profile, or tick Profile on the board) to see what holds it back."))
+            if record:
+                progress.record_test(problem.slug, lang, passed=False)
+            return False
+        print(_gate_line(problem, fast, mine, base))
     print(f"{_tag(problem, lang)}  {green('pass')}  {passed}/{len(cases)}")
     if record:
         first = not progress.is_solved(progress.load(), problem.slug, lang)
@@ -321,7 +354,9 @@ def run_bench(
     path: Path | None = None,
 ) -> bool:
     require_cuda()
-    if not run_functional(problem, lang, debug=debug, path=path):
+    gated = problem.speed_gate is not None
+    # A gated problem's bench times and profiles a correct but slow kernel too; only `test` decides "solved".
+    if not run_functional(problem, lang, debug=debug, path=path, gate=not gated, record=not gated):
         return False
     solve = load_solution(problem, lang, debug=debug, path=path)
     probe = problem.performance_case(0)
@@ -370,6 +405,8 @@ def run_bench(
         else:
             verdict = yellow(f"{1 / ratio:.2f}x slower than {problem.baseline_name}")
         print(f"  torch   {ref:.4f} ms   you are {verdict}")
+        if gated:
+            print(_gate_line(problem, median <= problem.speed_gate * ref, median, ref))
 
     previous = progress.record_bench(problem.slug, lang, median, gbps, tflops)
     if previous is None:
