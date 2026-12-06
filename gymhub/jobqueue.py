@@ -94,7 +94,9 @@ def lease(
     public: dict[str, bool] = {}
     for doc_id, doc in queued:
         # A machine runs the gyms it has locally, and any uploaded gym (it fetches the bundle).
-        if doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles):
+        # An environment task's verification needs no gym files from the list: a task host has them.
+        env_job = doc.get("action") == "verify_env" and bool((capabilities or {}).get("task_host"))
+        if doc.get("gym") not in gyms and not (doc.get("bundle") and takes_bundles) and not env_job:
             continue
         # Whether the gym's content may reach any pool machine (gymhub/gymaccess.py): decided here,
         # from the gym's current visibility, never by the runner; not stored with the job.
@@ -182,6 +184,10 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
                 store.set("gym_versions", doc["version_doc"],
                           {"status": "failed", "errors": [f"publishing failed: {type(exc).__name__}: {exc}"], "finished_at": now()},
                           merge=True)
+    if doc.get("action") == "verify_env":
+        from gymhub.envtasks import service
+
+        service.finish(store, {**doc, "id": job_id}, final)
     allowed = {"status", "ok", "exit_code", "output"}
     fields = {key: value for key, value in final.items() if key in allowed}
     # Graded on the compute pool (gymhub/runner/pooled.py): the hardware class of the pool machine that

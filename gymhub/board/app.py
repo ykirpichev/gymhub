@@ -44,6 +44,18 @@ app.include_router(legal.router)
 app.include_router(seo.router)
 
 
+def _mount_env_tasks() -> None:
+    """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1."""
+    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1":
+        return
+    from gymhub.envtasks import routes
+
+    app.include_router(routes.router)
+
+
+_mount_env_tasks()
+
+
 WORKER_PATHS = ("/v1/", "/install.sh")
 
 
@@ -91,6 +103,26 @@ def _seed_courses_at_start():
 
 
 app.router.on_startup.append(_seed_courses_at_start)
+
+
+def publish_env_tasks() -> dict:
+    """GYMHUB_ENV_TASKS=1: publish the deploy's packed environment-task gyms (<GYMHUB_COURSES_DIR>/env)."""
+    folder = os.environ.get("GYMHUB_COURSES_DIR")
+    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1" or not folder or os.environ.get("GYMHUB_SURFACE") == "workers":
+        return {}
+    from gymhub.envtasks import catalog as env_catalog
+
+    try:
+        published = env_catalog.publish_bundles(store, Path(folder))
+    except Exception:  # noqa: BLE001 - the board serves either way
+        logging.getLogger("gymhub.envtasks").exception("could not publish the environment tasks")
+        return {}
+    if published:
+        logging.getLogger("gymhub.envtasks").info("environment tasks: %s", published)
+    return published
+
+
+app.router.on_startup.append(publish_env_tasks)
 
 
 def _prune_runners_at_start():
@@ -385,7 +417,7 @@ def me(user: User = Depends(current_user)):
     # time the first test is submitted (gymhub/board/workers.py; at most one write a minute).
     workers.record_activity(user)
     me = {"user": user.public(), "auth": mode(), "can_run": auth.can_run(user), "owner": is_owner(user),
-          "pools": workers.pools_enabled(),
+          "pools": workers.pools_enabled(), "env_tasks": os.environ.get("GYMHUB_ENV_TASKS", "") == "1",
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if not user.is_admin:
         me["usage"] = quotas.usage(store, user.uid)
@@ -1330,7 +1362,7 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "style.css", "ide.css"):
+    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "envtasks.js", "style.css", "ide.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
