@@ -19,7 +19,7 @@ containers; every existing GPU, course, CLI and board feature unchanged.
 
 ## Decisions
 
-### D1. Where sessions and verification run **[Yury]**
+### D1. Where sessions and verification run (**approved by Yury, 6 Dec 2026: option A**)
 
 | Option | Cost | Isolation | Work | Verdict |
 |---|---|---|---|---|
