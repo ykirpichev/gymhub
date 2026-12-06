@@ -21,7 +21,11 @@ COURSE_IDS = sorted(
 
 
 def test_there_are_five_courses():
-    assert COURSE_IDS == ["cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy"]
+    assert COURSE_IDS == ["cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
+
+
+# A new course may start small: few, deep exercises (slo grades whole policies in a simulation).
+MIN_EXERCISES = {"slo": 12}
 
 
 @pytest.mark.parametrize("course", COURSE_IDS)
@@ -31,7 +35,7 @@ def test_course_is_a_valid_upload(course):
     assert packages.validate_upload(package) == []
     tracked = [slug for track in package.manifest["tracks"] for slug in track["exercises"]]
     assert sorted(tracked) == sorted(package.slugs()), "every exercise is in exactly one track"
-    assert len(package.slugs()) >= 30
+    assert len(package.slugs()) >= MIN_EXERCISES.get(course, 30)
 
 
 @pytest.mark.parametrize("course", COURSE_IDS)
