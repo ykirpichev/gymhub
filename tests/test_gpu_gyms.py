@@ -112,3 +112,22 @@ def test_validation_grades_a_starter(tmp_path, monkeypatch):
     assert is_unsolved(problem, "pytorch", mine)
     monkeypatch.setenv("GPU_GYM_GRADE_STARTER", "1")
     assert not is_unsolved(problem, "pytorch", mine)
+
+
+def test_a_gpu_gym_catalog_lists_lessons(tmp_path):
+    """A lesson (kind "lesson", no problem.py) in a gpu_gym package is listed, not looked up as an exercise
+    (the Triton gym's track lessons once stopped its catalog at the first one)."""
+    from gymhub.runner import catalog as runner_catalog
+
+    gym = tmp_path / "gym"
+    shutil.copytree(EXAMPLE, gym)
+    lesson = gym / "problems" / "intro_lesson"
+    lesson.mkdir()
+    (lesson / "problem.json").write_text(json.dumps({"title": "Lesson: intro", "difficulty": "easy", "summary": "A lesson.", "kind": "lesson"}))
+    (lesson / "PROBLEM.md").write_text("# Lesson: intro\n\nRead me.\n")
+    manifest = json.loads((gym / "gym.json").read_text())
+    manifest["tracks"][0]["exercises"].insert(0, "intro_lesson")
+    (gym / "gym.json").write_text(json.dumps(manifest))
+    problems = runner_catalog.build(gym)["problems"]
+    assert [item["slug"] for item in problems] == ["intro_lesson", "scale"]
+    assert "benchable" not in problems[0] and problems[1]["benchable"]
