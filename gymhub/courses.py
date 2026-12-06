@@ -26,6 +26,7 @@ is owned by someone who is not a board admin.
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -156,32 +157,38 @@ def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = No
     return [entry["id"] for entry in entries]
 
 
-def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str]) -> str | None:
-    """Why a hosted board should upload the repository's bundle `sha` of this course, or None."""
+def _retry_failed(tried: list[dict], deploy: str) -> bool:
+    """Whether to upload again a bundle whose every earlier upload failed validation: once per deploy, since
+    a deploy is what follows a fix (newer grader code, or newer workers), never at every instance start."""
+    return bool(deploy) and all(doc.get("status") == "failed" for doc in tried) \
+        and deploy not in {doc.get("deploy") for doc in tried}
+
+
+def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str], deploy: str = "") -> str | None:
+    """Why a hosted board should upload the repository's bundle `sha` of this course, or None.
+    `deploy`: this board's revision (K_REVISION on Cloud Run); a failed upload is tried again once per deploy."""
     if store.get("gym_tombstones", gym_id) is not None:
         return None  # deleted on this board: stays deleted
     if store.get("gym_sources", gym_id) is not None:
         return None  # publishes from its own GitHub connection
     live = store.get("gyms", gym_id)
-    if live is not None:
-        if not gymversions.is_bundle_gym(live):
-            history = gymversions.versions(store, gym_id)
-            if any(doc.get("sha") == sha for doc in history):
-                return None  # uploaded already (validating, or failed: the machine's version stays live)
-            return "the board ships it from the repository now, instead of a machine's local files"
-        if live.get("bundle", {}).get("sha") == sha:
-            return None
-    history = gymversions.versions(store, gym_id)
-    if any(doc.get("sha") == sha for doc in history):
-        return None  # uploaded already (validating, published, or failed: not retried at every start)
+    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
+        return None
+    tried = [doc for doc in gymversions.versions(store, gym_id) if doc.get("sha") == sha]
+    if tried and not _retry_failed(tried, deploy):
+        return None  # uploaded already (validating, published, or failed under this deploy)
+    again = " (it failed validation before; this deploy tries again)" if tried else ""
     if live is None:
-        return "not on this board yet"
+        return "not on this board yet" + again
+    if not gymversions.is_bundle_gym(live):
+        # The machine's version stays live until this one passes validation.
+        return "the board ships it from the repository now, instead of a machine's local files" + again
     version = _live_version(store, gym_id, live) or {}
     if version.get("source") in {"editor", "github"}:
         return None  # changed on the board since: the owner's copy now
     if version.get("source") != HOSTED_SOURCE and (live.get("owner_email") or "").lower() not in admins:
         return None  # someone else's gym of that id
-    return "the repository has a newer version"
+    return "the repository has a newer version" + again
 
 
 def _claim(store: Store, gym_id: str, sha: str) -> bool:
@@ -217,18 +224,19 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
         return {}
     manifest = json.loads(manifest_path.read_text())
     commit = manifest.get("commit")
+    deploy = os.environ.get("K_REVISION", "")  # Cloud Run's revision: new at every deploy
     outcomes = {}
     for entry in manifest.get("courses", []):
         gym_id, sha = entry["id"], entry["sha"]
         try:
-            reason = hosted_needs_seed(store, gym_id, sha, admins)
+            reason = hosted_needs_seed(store, gym_id, sha, admins, deploy)
             if reason is None or not _claim(store, gym_id, sha):
                 outcomes[gym_id] = "skipped"
                 continue
             data = (Path(folder) / entry["file"]).read_bytes()
             live = store.get("gyms", gym_id)
             uid, email = _owner(store, live, admins)
-            extra = {"source": HOSTED_SOURCE, "initial_visibility": "public"}
+            extra = {"source": HOSTED_SOURCE, "initial_visibility": "public", "deploy": deploy}
             if commit:
                 extra["commit"] = commit
             version = gymversions.upload(store, blobs, data, uid, email, may_publish=lambda _existing, _gym: None,

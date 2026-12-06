@@ -171,3 +171,22 @@ def test_a_gym_a_machine_published_is_shipped_by_the_board(board):
     assert gym["visibility"] == "public" and gym["tags"] == ["intro"]
     _change(root)
     assert deploy() == {"hello": "uploaded"}  # and later deploys keep it up to date
+
+
+def test_a_failed_upload_is_tried_again_once_per_deploy(board, monkeypatch):
+    """A bundle that failed validation (say, workers with older grader code) is uploaded again by the next
+    deploy, never at every start of the same deploy."""
+    store, blobs, gyms, deploy = board
+    _course(gyms)
+    monkeypatch.setenv("K_REVISION", "board-00001")
+    assert deploy() == {"hello": "uploaded"}
+    version = gymversions.versions(store, "hello")[0]
+    gymversions.finish(store, blobs, store.get("jobs", version["job"]), {"ok": False, "result": {"ok": False, "checks": []}})
+    assert gymversions.versions(store, "hello")[0]["status"] == "failed"
+    store.delete("course_seeds", "hello")
+    assert deploy() == {"hello": "skipped"}  # the same deploy, another instance start
+    monkeypatch.setenv("K_REVISION", "board-00002")
+    store.delete("course_seeds", "hello")
+    assert deploy() == {"hello": "uploaded"}
+    gym = _validated(store, blobs, "hello")
+    assert gym["version"] == 2
