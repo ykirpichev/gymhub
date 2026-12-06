@@ -216,3 +216,17 @@ def test_a_direct_mode_task_host_leases_verifications(tmp_path, monkeypatch):
         pytest.skip("task hosts need Python 3.11+")
     job = backend.lease(["algo"])
     assert job and job["id"] == "ver_1"
+
+
+def test_tests_reach_the_verifier_owned_by_root(tmp_path):
+    # The verifier's root has no CAP_DAC_OVERRIDE: tests owned by the host user (uid 1001 on CI) and
+    # made private by test.sh would be unreadable. They are copied in as root's.
+    import io
+    import tarfile
+
+    from gymhub.envtasks import docker
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test.sh").write_text("true\n")
+    with tarfile.open(fileobj=io.BytesIO(docker.tar_folder(tmp_path / "tests", "tests"))) as tar:
+        assert {(m.uid, m.gid, m.uname) for m in tar.getmembers()} == {(0, 0, "root")}

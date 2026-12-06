@@ -61,9 +61,19 @@ def docker(*args: str, input: bytes | None = None, timeout: float = 600) -> byte
 
 
 def tar_folder(folder: Path, arcname: str) -> bytes:
+    """`folder` as a tar for `docker cp`, owned by root whoever owns the files here: the verifier's root has
+    no CAP_DAC_OVERRIDE, so tests owned by a host user (uid 1001 on CI) would be unreadable to it once
+    test.sh makes them private."""
+    def owned_by_root(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
+        if info.issym() or info.islnk():
+            return None
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        return info
+
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w") as tar:
-        tar.add(folder, arcname=arcname, filter=lambda info: None if info.issym() or info.islnk() else info)
+        tar.add(folder, arcname=arcname, filter=owned_by_root)
     return out.getvalue()
 
 
