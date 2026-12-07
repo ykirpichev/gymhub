@@ -1,0 +1,49 @@
+name: Modal task host
+# Deploys the staging board's task host to Modal (deploy/modal/taskhost.py, M2 step 1): it verifies
+# environment-task submissions in Modal sandboxes. Staging only. Needs the repository secrets
+# MODAL_TOKEN_ID / MODAL_TOKEN_SECRET, STAGING_TASKHOST_API (the worker API URL from the staging board's
+# "Add a worker" command) and STAGING_TASKHOST_CODE (its one-time code, used once); skips without them.
+on:
+  push:
+    branches: [main]
+    paths: ["gymhub/envtasks/**", "gymhub/runner/backends.py", "gymhub/runner/register.py", "deploy/modal/**", "gyms.lock",
+            ".github/workflows/modal-taskhost.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: modal-taskhost
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      TASKHOST_API: ${{ secrets.STAGING_TASKHOST_API }}
+      TASKHOST_CODE: ${{ secrets.STAGING_TASKHOST_CODE }}
+    steps:
+      - name: Check the secrets
+        id: have
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$TASKHOST_API" ] || [ -z "$TASKHOST_CODE" ]; then
+            echo "Missing MODAL_TOKEN_ID, STAGING_TASKHOST_API or STAGING_TASKHOST_CODE; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "ok=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.ok == '1'
+      - uses: actions/setup-python@v5
+        if: steps.have.outputs.ok == '1'
+        with:
+          python-version: "3.12"
+      - name: Deploy
+        if: steps.have.outputs.ok == '1'
+        run: |
+          pip install -q "modal==1.7.0"
+          python -m gymhub.gymsfetch
+          modal secret create gymhub-staging-taskhost "GYMHUB_API=$TASKHOST_API" "GYMHUB_CODE=$TASKHOST_CODE" --force > /dev/null
+          modal deploy deploy/modal/taskhost.py
+          echo "Deployed gymhub-taskhost-staging (verifies every minute)." >> "$GITHUB_STEP_SUMMARY"
