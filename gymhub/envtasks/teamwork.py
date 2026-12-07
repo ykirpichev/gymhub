@@ -21,7 +21,8 @@ one ordinary submission, verified and ranked as any other.
     session_log/{session id}    {"events": [{"at", "by", "kind", "text"}]}, newest last, at most 500
 
 Merge states: queued -> checking -> merged | awaiting_review -> merged | rejected; checking ->
-regressed -> merged (lead forces) ; queued -> conflict | no_change | over_budget ; checking -> error.
+regressed -> merged (lead forces) ; queued -> conflict | no_change | over_budget ; checking -> error;
+a planted request that conflicts -> withdrawn (hidden).
 A merge whose check ran against an older main is checked again (queued). Members are roster ids:
 a person's uid, an agent's id.
 """
@@ -434,6 +435,12 @@ def advance(store: Store, blobs, session_id: str) -> None:
             continue
         merged, conflicts = merge3(base, main, branch)
         rev = team["main"]["rev"]
+        if conflicts and merge.get("planted"):
+            # The scripted teammate's request went stale under the team's own merges: withdraw it quietly,
+            # and the next landing may plant another (for a part main still fails).
+            store.set("merges", merge["merge_id"], {"state": "withdrawn", "base_rev": rev}, merge=True)
+            store.transact("sessions", session_id, lambda doc: {**doc, "team": {**doc["team"], "planted_done": False}})
+            continue
         if conflicts:
             store.set("merges", merge["merge_id"], {"state": "conflict", "conflicts": conflicts[:50], "base_rev": rev}, merge=True)
             log(store, session_id, merge["author"], "conflict", f"#{merge['seq']}: {', '.join(conflicts[:5])}")
@@ -546,14 +553,16 @@ def _plant(store: Store, session_id: str) -> None:
     except (BlobMissing, ValueError):
         return
     components = team.get("main", {}).get("components") or {}
-    plant = next((p for p in plants if components.get(f"part_{p['part']}") != 1), None)
+    tried = set(team.get("planted_tried") or [])
+    plant = next((p for p in plants if components.get(f"part_{p['part']}") != 1 and p["id"] not in tried), None)
     claimed = []
 
     def mark(doc):
         if (doc.get("team") or {}).get("planted_done"):
             return doc
         claimed.append(True)
-        return {**doc, "team": {**doc["team"], "planted_done": True}}
+        done = sorted(set((doc["team"].get("planted_tried") or [])) | ({plant["id"]} if plant else set()))
+        return {**doc, "team": {**doc["team"], "planted_done": True, "planted_tried": done}}
 
     store.transact("sessions", session_id, mark)
     if not plant or not claimed:
@@ -756,7 +765,7 @@ def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
 
 def view(store: Store, session: dict, version: dict | None) -> dict:
     team = session.get("team") or {}
-    merges = merges_of(store, session["session_id"])
+    merges = [m for m in merges_of(store, session["session_id"]) if m.get("state") != "withdrawn"]
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
             "review", "forced", "regressions", "error", "base_rev", "message")
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted

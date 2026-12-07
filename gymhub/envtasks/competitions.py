@@ -98,24 +98,43 @@ def weekly_task_count() -> int:
         return 2
 
 
+def weekly_team_task_count() -> int:
+    """Team tasks each week next to the solo ones (RFC 002 §6 "weekly team challenge"); 0 turns them off."""
+    try:
+        return max(0, min(2, int(os.environ.get("GYMHUB_WEEKLY_TEAM_TASKS", "1"))))
+    except ValueError:
+        return 1
+
+
 def _task_entry(store: Store, gym: str, slug: str) -> dict | None:
     pointer = store.get("env_tasks", f"{gym}__{slug}")
     version = store.get("task_versions", pointer["version"]) if pointer else None
     if not version:
         return None
-    return {"gym": gym, "slug": slug, "title": version.get("title") or slug, "difficulty": version.get("difficulty", ""),
-            "minutes": version.get("minutes"), "task_version_id": version["id"]}
+    entry = {"gym": gym, "slug": slug, "title": version.get("title") or slug, "difficulty": version.get("difficulty", ""),
+             "minutes": version.get("minutes"), "task_version_id": version["id"]}
+    if (version.get("team") or {}).get("parts"):
+        entry["team"] = {"parts": len(version["team"]["parts"]), "suggested": (version["team"].get("suggested_team") or [])[:2]}
+    return entry
 
 
-def pick_tasks(store: Store, at: float, count: int) -> list[dict]:
-    """The week's tasks: the published list in a fixed order, `count` at a time, moving on each week."""
-    listed = sorted((doc for _id, doc in store.recent("env_tasks", "order", 500)),
-                    key=lambda doc: (doc.get("gym", ""), doc.get("order", 0), doc.get("slug", "")))
-    if not listed:
+def _rotate(listed: list[dict], at: float, count: int) -> list[dict]:
+    if not listed or count <= 0:
         return []
     count = min(count, len(listed))
     start = (int(week_window(at)[0] // WEEK) * count) % len(listed)
-    chosen = [listed[(start + n) % len(listed)] for n in range(count)]
+    return [listed[(start + n) % len(listed)] for n in range(count)]
+
+
+def pick_tasks(store: Store, at: float, count: int) -> list[dict]:
+    """The week's tasks: the published solo tasks in a fixed order, `count` at a time, moving on each
+    week, then `weekly_team_task_count()` team tasks rotating the same way (people, agents and mixed
+    teams play those; RFC 002)."""
+    listed = sorted((doc for _id, doc in store.recent("env_tasks", "order", 500)),
+                    key=lambda doc: (doc.get("gym", ""), doc.get("order", 0), doc.get("slug", "")))
+    solo = [doc for doc in listed if not doc.get("team")]
+    team = [doc for doc in listed if doc.get("team")]
+    chosen = _rotate(solo, at, count) + _rotate(team, at, weekly_team_task_count())
     return [entry for doc in chosen if (entry := _task_entry(store, doc["gym"], doc["slug"]))]
 
 
