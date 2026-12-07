@@ -239,3 +239,28 @@ def test_top_results_are_verified_again_and_the_lower_reward_stands(board, tmp_p
     competitions.apply_reverify(store, cid, first["submission_id"], {"status": "infra_error", "reward": None, "trusted": True})
     rows = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"]
     assert sorted(r["reward"] for r in rows) == [0.25, 1.0]
+
+
+def test_a_closed_week_gets_its_final_check_once(board, tmp_path, monkeypatch):
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    store = board.store
+    cid = ann.get("/api/env/competitions/current", headers=H).json()["competition"]["competition_id"]
+    host = _host(board, owner)
+    for person in (ann, eve):
+        attempt = person.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+        _submit(person, attempt["session_id"], _workspace({"a.py": person.get("/api/me").json()["user"]["email"].encode()}))
+        _verify(host, 1)
+    week = store.get("competitions", cid)
+    assert competitions.close_week(store, week) == []  # still open
+    assert competitions.close_week(store, week, at=week["ends_at"] + 60) == []  # in the grace for late verdicts
+    later = week["ends_at"] + competitions.CLOSE_GRACE_SEC + 1
+    monkeypatch.setattr(competitions, "now", lambda: later)
+    competitions.clear_cache()
+    # Next week's first visitor closes last week: both best attempts are queued for a second look, once.
+    page = ann.get(f"/api/env/competitions/{cid}", headers=H).json()
+    assert page["final"] == {"closed": True, "started": True, "checked": 0, "of": 2, "final": False}
+    assert competitions.close_week(store, store.get("competitions", cid)) == []
+    _verify(host, 1)
+    _verify(host, 1)
+    competitions.clear_cache()
+    assert ann.get(f"/api/env/competitions/{cid}", headers=H).json()["final"]["final"] is True

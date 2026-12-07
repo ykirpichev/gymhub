@@ -42,7 +42,11 @@ def _page(store, competition: dict, who: Principal, view: str) -> dict:
     found = (competitions.team_attempts(store, who.agent.entrant_id, cid) if who.agent
              else competitions.attempts(store, who.user.uid, cid))
     mine = sorted(found, key=lambda doc: -doc.get("created_at", 0))
+    if not competitions.is_open(competition) and not competition.get("final_check_at"):
+        if competitions.close_week(store, competition):  # a closed week someone looks at: its final check starts
+            competition = {**competition, "final_check_at": competitions.now()}
     return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
+            "final": competitions.final_status(store, competition),
             "now": competitions.now(), "standings": board,
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
             "past": competitions.recent(store)}

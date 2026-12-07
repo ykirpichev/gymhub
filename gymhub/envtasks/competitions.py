@@ -152,7 +152,62 @@ def ensure_week(store: Store, at: float | None = None) -> dict | None:
 
 def current(store: Store) -> dict | None:
     competition_id = week_id()
-    return _cached(f"competition:{competition_id}", lambda: ensure_week(store))
+
+    def load():
+        week = ensure_week(store)
+        try:  # last week's final check, once, by whichever instance gets here first after it closed
+            previous = store.get("competitions", week_id(now() - WEEK))
+            if previous:
+                close_week(store, previous)
+        except Exception:  # noqa: BLE001 - the page serves either way; the admin button is still there
+            import logging
+
+            logging.getLogger("gymhub.envtasks").exception("could not start last week's final check")
+        return week
+
+    return _cached(f"competition:{competition_id}", load)
+
+
+# ---- closing a week: the final check -------------------------------------------------------------------
+
+FINAL_TOP = 10  # entrants whose best attempts are checked again when a week closes
+CLOSE_GRACE_SEC = 15 * 60  # verifications of last-minute submissions finish first
+
+
+def close_week(store: Store, competition: dict, at: float | None = None) -> list[str]:
+    """Once a week is over (plus a grace for verifications in flight), re-run the hidden tests on the top
+    FINAL_TOP entrants' best attempts (`reverify`, threat T3), once. Returns the jobs queued."""
+    at = now() if at is None else at
+    if at < float(competition.get("ends_at") or 0) + CLOSE_GRACE_SEC:
+        return []
+    competition_id = competition["competition_id"]
+    claimed = []
+
+    def mark(doc: dict | None) -> dict:
+        claimed.clear()
+        doc = dict(doc or competition)
+        if not doc.get("final_check_at"):
+            doc["final_check_at"] = at
+            claimed.append(True)
+        return doc
+
+    store.transact("competitions", competition_id, mark)
+    if not claimed:
+        return []
+    _forget(f"competition:{competition_id}")
+    return reverify(store, {**competition, "final_check_at": at}, FINAL_TOP, by="week close")
+
+
+def final_status(store: Store, competition: dict) -> dict:
+    """How far the closed week's final check is: the top attempts checked again, of how many."""
+    closed = float(competition.get("ends_at") or 0) <= now()
+    order = [t["task_version_id"] for t in competition.get("tasks") or []]
+    doc = _cached(f"standings:{competition['competition_id']}", lambda: store.get("standings", competition["competition_id"])) or {}
+    attempts = [a for _eid, row in _ranked(doc, order)[:FINAL_TOP] for a in row["tasks"].values()]
+    checked = sum(1 for a in attempts if a.get("reverify"))
+    started = bool(competition.get("final_check_at"))
+    return {"closed": closed, "started": started, "checked": checked, "of": len(attempts),
+            "final": closed and started and checked == len(attempts)}
 
 
 def get(store: Store, competition_id: str) -> dict | None:

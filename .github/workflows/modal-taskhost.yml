@@ -1,18 +1,26 @@
 name: Modal task host
-# Deploys the staging board's task host to Modal (deploy/modal/taskhost.py, M2 step 1): it verifies
-# environment-task submissions in Modal sandboxes. Staging only. Needs the repository secrets
-# MODAL_TOKEN_ID / MODAL_TOKEN_SECRET, STAGING_TASKHOST_API (the worker API URL from the staging board's
-# "Add a worker" command) and STAGING_TASKHOST_CODE (its one-time code, used once); skips without them.
+# Deploys a board's task host to Modal (deploy/modal/taskhost.py): it verifies environment-task submissions
+# and runs browser workspaces in Modal sandboxes. A push to main deploys staging's (gymhub-taskhost-staging).
+# Production's (gymhub-taskhost-prod) is deployed only by hand: Run workflow, target production, from the
+# ref production runs (docs/design/stateful-tasks/prod-pilot.md). Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET
+# and, per target, <TARGET>_TASKHOST_API (the worker API URL from that board's "Add a worker" command) and
+# <TARGET>_TASKHOST_CODE (its one-time code, used once): STAGING_* or PRODUCTION_*. Skips without them.
 on:
   push:
     branches: [main]
     paths: ["gymhub/envtasks/**", "gymhub/runner/backends.py", "gymhub/runner/register.py", "deploy/modal/**", "gyms.lock",
             ".github/workflows/modal-taskhost.yml"]
   workflow_dispatch:
+    inputs:
+      target:
+        description: "staging or production"
+        type: choice
+        options: [staging, production]
+        default: staging
 permissions:
   contents: read
 concurrency:
-  group: modal-taskhost
+  group: modal-taskhost-${{ inputs.target || 'staging' }}
   cancel-in-progress: false
 jobs:
   deploy:
@@ -21,14 +29,16 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      TASKHOST_API: ${{ secrets.STAGING_TASKHOST_API }}
-      TASKHOST_CODE: ${{ secrets.STAGING_TASKHOST_CODE }}
+      TARGET: ${{ inputs.target || 'staging' }}
+      TASKHOST_API: ${{ (inputs.target || 'staging') == 'production' && secrets.PRODUCTION_TASKHOST_API || secrets.STAGING_TASKHOST_API }}
+      TASKHOST_CODE: ${{ (inputs.target || 'staging') == 'production' && secrets.PRODUCTION_TASKHOST_CODE || secrets.STAGING_TASKHOST_CODE }}
+      GYMHUB_MODAL_APP: ${{ (inputs.target || 'staging') == 'production' && 'gymhub-taskhost-prod' || 'gymhub-taskhost-staging' }}
     steps:
       - name: Check the secrets
         id: have
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$TASKHOST_API" ] || [ -z "$TASKHOST_CODE" ]; then
-            echo "Missing MODAL_TOKEN_ID, STAGING_TASKHOST_API or STAGING_TASKHOST_CODE; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Missing MODAL_TOKEN_ID, or the $TARGET task host's API/CODE secrets; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "ok=0" >> "$GITHUB_OUTPUT"
           else
             echo "ok=1" >> "$GITHUB_OUTPUT"
@@ -44,8 +54,9 @@ jobs:
         run: |
           pip install -q "modal==1.7.0"
           python -m gymhub.gymsfetch
-          modal secret create gymhub-staging-taskhost "GYMHUB_API=$TASKHOST_API" "GYMHUB_CODE=$TASKHOST_CODE" --force > /dev/null
+          secret="$([ "$TARGET" = production ] && echo "$GYMHUB_MODAL_APP" || echo gymhub-staging-taskhost)"
+          modal secret create "$secret" "GYMHUB_API=$TASKHOST_API" "GYMHUB_CODE=$TASKHOST_CODE" --force > /dev/null
           modal deploy deploy/modal/taskhost.py
           # Run it once now: it registers (first deploy) and tells the board its new wake link.
-          python -c "import modal; modal.Function.from_name('gymhub-taskhost-staging', 'drain').spawn()"
-          echo "Deployed gymhub-taskhost-staging (on demand: woken by the board; hourly safety sweep)." >> "$GITHUB_STEP_SUMMARY"
+          python -c "import modal, os; modal.Function.from_name(os.environ['GYMHUB_MODAL_APP'], 'drain').spawn()"
+          echo "Deployed $GYMHUB_MODAL_APP from $GITHUB_REF_NAME (on demand: woken by the board; hourly safety sweep)." >> "$GITHUB_STEP_SUMMARY"
