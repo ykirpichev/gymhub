@@ -144,3 +144,79 @@ def test_pin_records_a_digest_image_and_catches_a_stale_one(tmp_path, capsys):
     (problem / "task" / "environment" / "Dockerfile").write_text("FROM python:3.13-slim\n")
     assert any("rebuild and pin" in e for e in packages.validate(packages.load(gym)))
     assert cli(["pin", str(problem), image]) == 1
+
+
+# --- RFC 002 team tasks: the public `team` block and parts/<id>.sh ------------------------------------
+
+TEAM = {"parts": [{"id": "limiter", "title": "The limiter", "paths": ["ratelimit/limiter.py"], "weight": 0.4},
+                  {"id": "clock", "title": "The clock", "paths": ["ratelimit/clock.py"], "weight": 0.4}],
+        "system": {"title": "The whole service", "weight": 0.2}, "suggested_team": [2, 3]}
+
+
+def _team_gym(tmp_path, team=TEAM, scripts=("limiter", "clock")) -> Path:
+    gym = _imported(tmp_path)
+    problem = gym / "problems" / "fix_rate_limiter"
+    meta = json.loads((problem / "problem.json").read_text())
+    (problem / "problem.json").write_text(json.dumps({**meta, "team": team}))
+    (problem / "parts").mkdir()
+    for pid in scripts:
+        (problem / "parts" / f"{pid}.sh").write_text("#!/bin/bash\ntrue\n")
+    return gym
+
+
+def test_team_block_is_public_and_reaches_the_task_version(tmp_path):
+    from gymhub.envtasks import catalog, contracts
+
+    package = packages.load(_team_gym(tmp_path))
+    assert packages.validate(package) == []
+    problem = packages.public_catalog(package)["problems"][0]
+    assert problem["team"] == TEAM
+    assert all("parts" not in path.relative_to(package.problem_dir("fix_rate_limiter")).parts
+               for path in package.public_files("fix_rate_limiter"))  # the part fixes stay private
+    version = catalog.versions(package)[0]
+    pinned = {**version, "image": "ghcr.io/example/task@sha256:" + "a" * 64}
+    assert version["team"] == TEAM and contracts.TaskVersion.from_dict(pinned).team == TEAM
+    assert "team" in contracts.schema_summary()["TaskVersion"]
+
+
+@pytest.mark.parametrize("team,scripts,message", [
+    ({**TEAM, "parts": TEAM["parts"][:1]}, ("limiter",), "2 to 6 parts"),
+    (TEAM, ("limiter",), "parts/clock.sh is missing"),
+    ({**TEAM, "system": {"title": "x", "weight": 0.5}}, ("limiter", "clock"), "add up to 1.3"),
+    ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "id": "limiter"}]}, ("limiter",), "used twice"),
+    ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "paths": ["../etc/passwd"]}]}, ("limiter", "clock"), "paths"),
+    ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "id": "Clock!"}]}, ("limiter",), "lowercase"),
+    ({**TEAM, "system": None}, ("limiter", "clock"), "team.system"),
+])
+def test_bad_team_blocks_are_refused(tmp_path, team, scripts, message):
+    errors = packages.validate(packages.load(_team_gym(tmp_path, team, scripts)))
+    assert any(message in error for error in errors), errors
+
+
+def test_check_runs_each_part_fix_and_wants_only_its_part(tmp_path, monkeypatch):
+    """importer.check with a fake Docker: parts/<id>.sh must score part_<id> = 1, no other part, reward < 1."""
+    from gymhub.envtasks import docker
+
+    gym = _team_gym(tmp_path)
+    problem = gym / "problems" / "fix_rate_limiter"
+    (problem / "parts" / "limiter.sh").write_text("fix limiter\n")
+    (problem / "parts" / "clock.sh").write_text("fix limiter\nfix clock\n")  # fixes too much: not a part on its own
+    scripts = {}
+    monkeypatch.setattr(docker, "build", lambda *a, **k: "img")
+    monkeypatch.setattr(docker, "start", lambda image, config: f"c{len(scripts)}")
+    monkeypatch.setattr(docker, "run", lambda name, script: scripts.__setitem__(name, script))
+    monkeypatch.setattr(docker, "snapshot_of", lambda name, workdir: scripts.pop(name, ""))
+    monkeypatch.setattr(docker, "remove", lambda name: None)
+
+    def verify(image, tests, snap, config):
+        if "solve" in snap or "rate" in snap:  # the reference (solve.sh of the spike task)
+            return {"status": "passed", "reward": 1.0, "components": {"part_limiter": 1, "part_clock": 1, "system": 1}}
+        comps = {"part_limiter": int("fix limiter" in snap), "part_clock": int("fix clock" in snap), "system": 0}
+        reward = 0.4 * comps["part_limiter"] + 0.4 * comps["part_clock"]
+        return {"status": "failed", "reward": reward, "components": comps}
+
+    monkeypatch.setattr(docker, "verify", verify)
+    result = importer.check(problem)
+    by = {c["check"]: c for c in result["checks"]}
+    assert by["parts/limiter.sh"]["ok"] and by["parts/limiter.sh"]["expected"] == "part limiter only"
+    assert not by["parts/clock.sh"]["ok"] and not result["ok"]

@@ -246,6 +246,7 @@ def public_catalog(package: Package) -> dict:
                 "tests_hash": package.tests_hash(slug),
                 **{key: meta[key] for key in PUBLIC_FIELDS if key in meta},
                 **({"env": meta["env"]} if meta.get("kind") == ENV_KIND and isinstance(meta.get("env"), dict) else {}),
+                **({"team": meta["team"]} if meta.get("kind") == ENV_KIND and isinstance(meta.get("team"), dict) else {}),
             }
         )
     gym = {key: package.manifest.get(key) for key in ("title", "description", "langs", "order", "requires", "runtime")}

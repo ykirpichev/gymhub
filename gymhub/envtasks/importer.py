@@ -10,6 +10,13 @@ Each exercise keeps the Harbor task untouched under `task/`, so Harbor's own too
     problems/<slug>/EDITORIAL.md   public after an attempt, optional
     problems/<slug>/task/          private: task.toml, instruction.md, environment/, tests/, solution/
     problems/<slug>/wrong/*.sh     private: plausible wrong answers; each must fail (RFC 001 §6)
+    problems/<slug>/parts/<id>.sh  private, team tasks only: the fix of one part (RFC 002); alone it must
+                                   score that part's component part_<id> = 1, no other part, reward < 1
+
+A team task (docs/design/rfc-002-teams-and-swarms.md) adds a public `team` block to problem.json:
+{"parts": [{"id", "title", "paths": [...], "weight"}], "system": {"title", "weight"}, "shared": [...],
+"suggested_team": [min, max]}. Its verifier writes reward.json with part_<id> and system (0 or 1) and
+reward = the weighted sum.
 
     python -m gymhub.envtasks import <harbor task dir> <gym dir> <slug> --title ... [--difficulty easy]
     python -m gymhub.envtasks check <gym dir>/problems/<slug>       # Docker: starter fails, reference passes,
@@ -30,6 +37,8 @@ SKIP = {".git", "__pycache__", ".pytest_cache", ".venv", "node_modules", "dist.t
 MAX_TASK_BYTES = 32 * 1024 * 1024
 MAX_TASK_FILES = 2000
 KIND = "env"
+PART_ID = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+MAX_PARTS = 6
 
 
 class TaskImportError(ValueError):
@@ -148,14 +157,63 @@ def errors(problem_dir: Path, meta: dict) -> list[str]:
             stale = _stale(problem_dir, image)
             if stale:
                 out.append(stale)
+    if "team" in meta:
+        out.extend(team_errors(problem_dir, meta["team"]))
     for path in problem_dir.rglob("*"):
         if path.is_symlink():
             out.append(f"{path.relative_to(problem_dir)}: symlinks are not allowed")
     return out
 
 
+def _weight(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value <= 1
+
+
+def team_errors(problem_dir: Path, team) -> list[str]:
+    """A team task's public `team` block (RFC 002 §1, §7)."""
+    if not isinstance(team, dict):
+        return ['problem.json: "team" must be an object']
+    out = []
+    parts = team.get("parts")
+    if not isinstance(parts, list) or not 2 <= len(parts) <= MAX_PARTS:
+        return [f"problem.json: team.parts must list 2 to {MAX_PARTS} parts"]
+    ids, total = [], 0.0
+    for i, part in enumerate(parts):
+        where = f"problem.json: team.parts[{i}]"
+        if not isinstance(part, dict):
+            out.append(f"{where} must be an object")
+            continue
+        pid = part.get("id")
+        if not isinstance(pid, str) or not PART_ID.match(pid):
+            out.append(f"{where}.id must be lowercase letters, digits and _ (got {pid!r})")
+        elif pid in ids:
+            out.append(f"{where}.id {pid!r} is used twice")
+        else:
+            ids.append(pid)
+            if not (Path(problem_dir) / "parts" / f"{pid}.sh").is_file():
+                out.append(f"parts/{pid}.sh is missing: nothing proves part {pid!r} is scored on its own")
+        if not str(part.get("title") or "").strip():
+            out.append(f"{where}.title is missing")
+        paths = part.get("paths")
+        if not isinstance(paths, list) or not paths or not all(isinstance(x, str) and x and not x.startswith("/") and ".." not in x for x in paths):
+            out.append(f"{where}.paths must list the part's files, relative to the workdir")
+        if not _weight(part.get("weight")):
+            out.append(f"{where}.weight must be a number in (0, 1]")
+        else:
+            total += part["weight"]
+    system = team.get("system")
+    if not isinstance(system, dict) or not _weight(system.get("weight")) or not str(system.get("title") or "").strip():
+        out.append("problem.json: team.system needs a title and a weight in (0, 1]")
+    else:
+        total += system["weight"]
+    if not out and abs(total - 1.0) > 1e-6:
+        out.append(f"problem.json: the part and system weights add up to {total:g}, not 1")
+    return out
+
+
 def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker") -> dict:
-    """In Docker: the starter fails, the reference passes, every wrong/*.sh fails. Builds the image
+    """In Docker: the starter fails, the reference passes, every wrong/*.sh fails, and (team tasks) every
+    parts/<id>.sh scores its own part and no other. Builds the image
     from task/environment when `image` is not given (development; task hosts pull by digest).
     `verify_on="modal"`: the workspaces still run here, the checks run in Modal sandboxes from the
     task's pinned image (problem.json env.image), as the Modal task host runs them."""
@@ -179,6 +237,9 @@ def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker"
         verifier = docker.verify
     runs = [("starter", None, "failed"), ("reference", (task / "solution" / "solve.sh").read_text(), "passed")]
     runs += [(f"wrong/{p.name}", p.read_text(), "failed") for p in sorted((problem_dir / "wrong").glob("*.sh"))]
+    team = (json.loads((problem_dir / "problem.json").read_text()).get("team") or {}) if (problem_dir / "problem.json").is_file() else {}
+    part_ids = [part["id"] for part in team.get("parts") or []]
+    runs += [(f"parts/{pid}.sh", (problem_dir / "parts" / f"{pid}.sh").read_text(), f"part {pid} only") for pid in part_ids]
     checks = []
     for label, script, expected in runs:
         name = docker.start(image, config)
@@ -189,9 +250,15 @@ def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker"
         finally:
             docker.remove(name)
         result = verifier(image, task / "tests", snap, config)
+        ok = result["status"] == expected
+        if expected.startswith("part "):  # a team task's part fix: that part's component, no other, reward < 1
+            pid = expected.split()[1]
+            components = result.get("components") or {}
+            ok = (result["status"] == "failed" and components.get(f"part_{pid}") == 1
+                  and all(components.get(f"part_{other}") == 0 for other in part_ids if other != pid))
         checks.append({"check": label, "expected": expected, "status": result["status"], "reward": result["reward"],
-                       "ok": result["status"] == expected, "error": result.get("error", ""),
-                       "verify_ms": result.get("verify_ms")})
+                       "ok": ok, "error": result.get("error", ""), "verify_ms": result.get("verify_ms"),
+                       **({"components": result.get("components") or {}} if part_ids else {})})
         if not checks[-1]["ok"]:  # the author's own check: the verifier's output says why
             checks[-1]["log"] = (result.get("log") or "")[-2000:]
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "image": image,
