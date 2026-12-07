@@ -59,4 +59,4 @@ jobs:
           modal deploy deploy/modal/taskhost.py
           # Run it once now: it registers (first deploy) and tells the board its new wake link.
           python -c "import modal, os; modal.Function.from_name(os.environ['GYMHUB_MODAL_APP'], 'drain').spawn()"
-          echo "Deployed $GYMHUB_MODAL_APP from $GITHUB_REF_NAME (on demand: woken by the board; hourly safety sweep)." >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed $GYMHUB_MODAL_APP from $GITHUB_REF_NAME (on demand only: woken by the board, no schedule)." >> "$GITHUB_STEP_SUMMARY"
