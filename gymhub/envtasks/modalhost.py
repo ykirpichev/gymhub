@@ -374,7 +374,7 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                     str(job.get("action", "")).startswith("session_") and sessions_enabled())
                 running.discard(job["id"])
 
-    idle_since, watched, open_sessions = time.monotonic(), 0.0, 0
+    idle_since, watched, open_sessions = time.monotonic(), float("-inf"), 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
             if time.monotonic() - watched > 20:

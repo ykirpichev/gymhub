@@ -403,3 +403,37 @@ def test_without_ttyd_the_host_only_verifies(fake_modal, tmp_path, monkeypatch):
     modalhost.serve(backend, _gyms(tmp_path), idle_s=0.05, log=lambda *_: None)
     assert "remote_sessions" not in backend.beats[0]["capabilities"]
     assert backend.completed["sst_1"]["status"] == "error" and not _Box.made
+
+
+def test_the_host_stays_while_a_workspace_is_open_then_exits(fake_modal, tmp_path, monkeypatch):
+    monkeypatch.setattr(modalhost.time, "sleep", lambda s: None)
+    clock = {"t": 0.0}
+    monkeypatch.setattr(modalhost.time, "monotonic", lambda: clock.__setitem__("t", clock["t"] + 1) or clock["t"])
+    backend = _Backend()
+    box = _Box.create("sh")
+    live = {"ses_1": {"sandbox_id": box.object_id, "started": modalhost.time.time(), "wall": 2700}}
+    beats = []
+
+    def lease(gyms):
+        beats.append(1)
+        if len(beats) == 200:  # Modal's idle_timeout ends the workspace after a while
+            box.exit = 0
+        return None
+
+    backend.lease = lease
+    modalhost.serve(backend, _gyms(tmp_path), idle_s=5, log=lambda *_: None, live=live)
+    assert len(beats) > 200  # did not leave while the workspace was open
+    assert backend.ended == [("ses_1", "idle")] and not live
+
+
+def test_a_wakeable_host_counts_as_available_between_its_hourly_sweeps(board, tmp_path):
+    _gym, owner, _ann, _eve = _setup(board, tmp_path)
+    _modal_host(board, owner)
+    store = board.store
+    (worker_id, _doc), = store.where("runners", "name", "modal")
+    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 2 * 3600}, merge=True)
+    remote._hosts.clear()
+    assert remote.available(store)
+    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 4 * 3600}, merge=True)
+    remote._hosts.clear()
+    assert not remote.available(store)
