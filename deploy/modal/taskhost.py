@@ -25,7 +25,12 @@ import modal
 
 # Inside the Modal container this file is /root/taskhost.py and the repository is at /repo (added below).
 REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo")
+# staging (default) or production: `GYMHUB_MODAL_APP=gymhub-taskhost-prod modal deploy ...` (the "Modal task
+# host" workflow, target production). The name is baked into the images below, so the container that runs
+# knows which app, Dicts and secret it belongs to (its own environment has no GYMHUB_MODAL_APP).
 NAME = os.environ.get("GYMHUB_MODAL_APP", "gymhub-taskhost-staging")
+SECRET = os.environ.get("GYMHUB_MODAL_SECRET") or ("gymhub-staging-taskhost" if NAME == "gymhub-taskhost-staging" else NAME)
+BAKED = {"GYMHUB_MODAL_APP": NAME, "GYMHUB_MODAL_SECRET": SECRET}
 SKIP = ["**/__pycache__/**", "**/solution/**", "**/wrong/**", "**/solutions/**", "**/progress.json"]
 
 
@@ -49,14 +54,14 @@ TTYD_SHA256 = "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55"
 image = (modal.Image.debian_slim(python_version="3.12").apt_install("curl").pip_install("modal==1.7.0")
          .run_commands(f"mkdir -p /opt/gymhub && curl -fsSL -o /opt/gymhub/ttyd {TTYD_URL} "
                        f"&& echo '{TTYD_SHA256}  /opt/gymhub/ttyd' | sha256sum -c - && chmod 755 /opt/gymhub/ttyd"))
-image = image.add_local_dir(REPO / "gymhub", "/repo/gymhub", ignore=SKIP)
+image = image.env(BAKED).add_local_dir(REPO / "gymhub", "/repo/gymhub", ignore=SKIP)
 for gym in env_gyms():
     image = image.add_local_dir(gym, f"/repo/gyms/{gym.name}", ignore=SKIP)
 
 app = modal.App(NAME, image=image)
 state = modal.Dict.from_name(f"{NAME}-state", create_if_missing=True)  # token, wake key, last drain
 live = modal.Dict.from_name(f"{NAME}-live", create_if_missing=True)  # session id -> its running sandbox
-wake_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]==0.115.12")
+wake_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]==0.115.12").env(BAKED)
 
 
 @app.function(image=wake_image, cpu=0.125, memory=256, max_containers=2)
@@ -82,7 +87,7 @@ def wake(k: str = "") -> dict:
 # queued; it runs while there is work or an open workspace, then exits. The hourly run is only a safety
 # sweep (a wake that never arrived, a sandbox that ended unnoticed) and keeps the board's view of the
 # host fresh; idle, it costs about 20 s of an eighth of a core an hour.
-@app.function(secrets=[modal.Secret.from_name("gymhub-staging-taskhost")], schedule=modal.Period(hours=1),
+@app.function(secrets=[modal.Secret.from_name(SECRET)], schedule=modal.Period(hours=1),
               timeout=3600, cpu=0.125, memory=512, max_containers=1)
 def drain() -> int:
     sys.path.insert(0, "/repo")
