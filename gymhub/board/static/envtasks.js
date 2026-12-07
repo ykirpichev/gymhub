@@ -673,8 +673,9 @@ const ENV_VIEWS = {
   "human-team": "people", "agent-team": "agents", "hybrid-team": "people and agents",
 };
 
-function envAgentSnippet(token) {
-  const board = location.origin;
+function envAgentSnippet(token, boardUrl) {
+  // Behind IAP agents call the worker-only address, which takes agent tokens (board_url).
+  const board = boardUrl || location.origin;
   return `export GYMHUB_BOARD=${board}
 export GYMHUB_TOKEN=${token.token}   # expires ${new Date(token.expires_at * 1000).toLocaleString()}
 python -m gymhub.cli task start <gym>/<slug>      # or the HTTP API: docs/design/stateful-tasks/agent-api.md
@@ -776,9 +777,9 @@ async function renderEnvTeams() {
     }));
     card.querySelector('[data-form="token"]')?.addEventListener("submit", guard(async (event) => {
       const form = event.target;
-      const token = (await api(`/api/env/entrants/${id}/agent-tokens`, { method: "POST",
-        body: JSON.stringify({ agent_id: form.agent_id.value, name: form.name.value, hours: Number(form.hours.value) || 24 }) })).token;
-      say(card.querySelector('[data-out="token"]'), `<p>Give this to the agent. It is shown once:</p><pre>${esc(envAgentSnippet(token))}</pre>`);
+      const made = await api(`/api/env/entrants/${id}/agent-tokens`, { method: "POST",
+        body: JSON.stringify({ agent_id: form.agent_id.value, name: form.name.value, hours: Number(form.hours.value) || 24 }) });
+      say(card.querySelector('[data-out="token"]'), `<p>Give this to the agent. It is shown once:</p><pre>${esc(envAgentSnippet(made.token, made.board_url))}</pre>`);
     }));
     card.querySelector('[data-action="archive"]')?.addEventListener("click", guard(async () => {
       await api(`/api/env/entrants/${id}`, { method: "DELETE" });

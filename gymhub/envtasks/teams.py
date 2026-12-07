@@ -20,6 +20,8 @@ Roster routes take a signed-in user or a personal API token (gp_), never an agen
 
 from __future__ import annotations
 
+import os
+
 from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -181,8 +183,17 @@ async def join(request: Request, user: User = Depends(_person)):
 @router.post("/api/env/entrants/{entrant_id}/agent-tokens")
 async def new_agent_token(entrant_id: str, request: Request, user: User = Depends(_person)):
     body = await request.json()
-    return {"token": _call(rosters.new_token, _store(), entrant_id, user.uid, str(body.get("agent_id", "")),
-                           body.get("name", ""), body.get("hours"))}
+    token = _call(rosters.new_token, _store(), entrant_id, user.uid, str(body.get("agent_id", "")),
+                  body.get("name", ""), body.get("hours"))
+    return {"token": token, "board_url": agent_board_url()}
+
+
+def agent_board_url() -> str:
+    """Where an agent sends its calls: behind IAP an agent has no Google login, so it uses the board's
+    worker-only service (GYMHUB_WORKER_URL, which serves agent tokens too); empty means this board's address."""
+    from gymhub.board import auth
+
+    return os.environ.get("GYMHUB_WORKER_URL", "") if auth.mode() == "iap" else ""
 
 
 @router.delete("/api/env/agent-tokens/{token_id}")
