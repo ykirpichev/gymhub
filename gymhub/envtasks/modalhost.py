@@ -30,7 +30,7 @@ also says `remote_sessions` and runs session_start / session_snapshot / session_
     it when no terminal has been connected (no TCP connection over the tunnel) for 5 minutes
   - Submit tars the workdir and uploads it (the board verifies it in a fresh sandbox, as above),
     then the sandbox is terminated at once; Give up terminates it at once
-  - each drain checks the sandboxes it started (`live`) and tells the board about any that ended
+  - the host stays up while a workspace it started is open (`live`), and tells the board when one ends
 """
 
 from __future__ import annotations
@@ -332,7 +332,7 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
 def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
           live=None, wake_url: str = "", workers: int = WORKERS) -> int:
     """Lease verify_env (and, with ttyd, session_*) jobs and run them, up to `workers` at once, until
-    none has come for `idle_s` and none is running. Returns how many ran."""
+    none has come for `idle_s`, none is running and no workspace it started is open. Returns how many ran."""
     from concurrent.futures import ThreadPoolExecutor
 
     live = {} if live is None else live
@@ -374,15 +374,16 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                     str(job.get("action", "")).startswith("session_") and sessions_enabled())
                 running.discard(job["id"])
 
-    idle_since, watched = time.monotonic(), 0.0
+    idle_since, watched, open_sessions = time.monotonic(), 0.0, 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
             if time.monotonic() - watched > 20:
                 watched = time.monotonic()
                 watch(backend, live, log)
+                open_sessions = len(list(live.keys()))
             with lock:
                 busy = len(running)
-            if busy:
+            if busy or open_sessions:  # an open workspace: stay, to report when it ends (idle, time up)
                 idle_since = time.monotonic()
             elif time.monotonic() - idle_since >= idle_s:
                 break

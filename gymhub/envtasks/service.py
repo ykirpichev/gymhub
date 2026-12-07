@@ -36,6 +36,9 @@ def queue_verification(store: Store, *, uid: str, gym: str, slug: str, session_i
             "session_id": session_id, "submission_id": sub.submission_id, "snapshot": sub.snapshot,
             "snapshot_key": sub.snapshot_ref, "task_digest": task_digest,
         })
+        from gymhub.envtasks import remote
+
+        remote.wake_hosts(store)  # an on-demand (Modal) task host starts now
     return job_id
 
 
