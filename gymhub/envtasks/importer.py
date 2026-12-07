@@ -154,16 +154,29 @@ def errors(problem_dir: Path, meta: dict) -> list[str]:
     return out
 
 
-def check(problem_dir: Path, image: str | None = None) -> dict:
+def check(problem_dir: Path, image: str | None = None, verify_on: str = "docker") -> dict:
     """In Docker: the starter fails, the reference passes, every wrong/*.sh fails. Builds the image
-    from task/environment when `image` is not given (development; task hosts pull by digest)."""
+    from task/environment when `image` is not given (development; task hosts pull by digest).
+    `verify_on="modal"`: the workspaces still run here, the checks run in Modal sandboxes from the
+    task's pinned image (problem.json env.image), as the Modal task host runs them."""
     from gymhub.envtasks import docker
 
     problem_dir = Path(problem_dir).resolve()
     task = problem_dir / "task"
     config = harbor.load(task)
     workdir = (config.get("environment") or {}).get("workdir") or "/app"
+    if verify_on == "modal" and not image:
+        image = (json.loads((problem_dir / "problem.json").read_text()).get("env") or {}).get("image") or ""
+        if not image:
+            raise TaskImportError("verifying on Modal needs a pinned image in problem.json (env.image)")
     image = image or docker.build(task / "environment", f"gymhub-envtask/{problem_dir.name}:dev")
+    if verify_on == "modal":
+        from gymhub.envtasks import modalhost
+
+        docker.docker("pull", "-q", image, timeout=1800)
+        verifier = modalhost.verify
+    else:
+        verifier = docker.verify
     runs = [("starter", None, "failed"), ("reference", (task / "solution" / "solve.sh").read_text(), "passed")]
     runs += [(f"wrong/{p.name}", p.read_text(), "failed") for p in sorted((problem_dir / "wrong").glob("*.sh"))]
     checks = []
@@ -175,9 +188,10 @@ def check(problem_dir: Path, image: str | None = None) -> dict:
             snap = docker.snapshot_of(name, workdir)
         finally:
             docker.remove(name)
-        result = docker.verify(image, task / "tests", snap, config)
+        result = verifier(image, task / "tests", snap, config)
         checks.append({"check": label, "expected": expected, "status": result["status"], "reward": result["reward"],
-                       "ok": result["status"] == expected, "error": result.get("error", "")})
+                       "ok": result["status"] == expected, "error": result.get("error", ""),
+                       "verify_ms": result.get("verify_ms")})
         if not checks[-1]["ok"]:  # the author's own check: the verifier's output says why
             checks[-1]["log"] = (result.get("log") or "")[-2000:]
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "image": image,

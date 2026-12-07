@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["examples/modal-spike/**", ".github/workflows/modal-spike.yml"]
+    paths: ["examples/modal-spike/**", ".github/workflows/modal-spike.yml", "gymhub/envtasks/modalhost.py"]
 permissions:
   contents: read
 concurrency:
@@ -46,3 +46,12 @@ jobs:
           name: modal-spike
           path: spike.json
           if-no-files-found: ignore
+      - name: Verify the pilot tasks on Modal (as the Modal task host)
+        if: steps.token.outputs.have == '1'
+        run: |
+          python -m gymhub.gymsfetch
+          for p in gyms/terminal/problems/*/; do
+            python -m gymhub.envtasks check "$p" --verify-on modal > check.json || status=1
+            python -c "import json; d = json.load(open('check.json')); [print(('ok  ' if c['ok'] else 'BAD ') + c['check'] + ': ' + c['status'] + ' ' + str(c.get('verify_ms')) + ' ms ' + (c.get('error') or '')) for c in d['checks']]" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
+          exit ${status:-0}
