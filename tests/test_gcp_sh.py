@@ -131,6 +131,8 @@ def test_a_ci_deploy_never_puts_an_open_board_back_behind_iap(gcp):
 
 
 def test_environment_tasks_are_on_for_staging_only(gcp):
+    if not shutil.which("rsync"):
+        pytest.skip("gcp.sh deploy stages the board image with rsync")
     gcp.service_env.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
         {"name": "GYMHUB_AUTH", "value": "iap"}]}]}}}}))
     _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
