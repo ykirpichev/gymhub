@@ -905,3 +905,6 @@ figure.diagram { margin-inline: 0; }
 .bet-result { color: var(--muted); }
 .run-chart .chart-target.next { opacity: 1; stroke: var(--run); }
 .wins { margin: 8px 0 4px; display: grid; gap: 4px; }
+.env-diff-text { max-height: 360px; overflow: auto; font-size: 12px; }
+.env-diff-text .add { color: #137333; }
+.env-diff-text .del { color: #b3261e; }

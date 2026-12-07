@@ -223,13 +223,15 @@ function envTeamPanel(team, me) {
       actions.push(`<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="1">Approve</button>`,
         `<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="">Reject</button>`);
     }
+    if (!["conflict", "error"].includes(merge.state)) actions.push(`<button class="small-button" data-diff="${esc(merge.merge_id)}">Changes</button>`);
     if (merge.state === "regressed" && lead) actions.push(`<button class="small-button" data-force="${esc(merge.merge_id)}">Take it anyway</button>`);
     const why = merge.conflicts?.length ? `conflicts in ${merge.conflicts.map(esc).join(", ")}`
       : merge.regressions?.length ? `lowers ${merge.regressions.map(esc).join(", ")}` : esc(merge.error || "");
     return `<tr><td>#${esc(merge.seq)}</td><td>${who(merge.author)}${merge.part ? ` <span class="muted small">${esc(merge.part)}</span>` : ""}</td>
       <td><span class="badge ${ENV_MERGE_BADGES[merge.state] || ""}">${esc(String(merge.state).replace("_", " "))}</span>
         ${merge.reward != null ? `<span class="small">reward ${esc(merge.reward)}</span>` : ""} <span class="muted small">${why}</span></td>
-      <td>${actions.join(" ")}</td></tr>`;
+      <td>${actions.join(" ")}</td></tr>
+      <tr class="env-diff" data-diff-for="${esc(merge.merge_id)}" hidden><td colspan="4"></td></tr>`;
   }).join("");
   const log = (team.log || []).slice(-8).reverse().map((event) => `<li><span class="muted">${esc(ago(event.at))}</span>
       <b>${who(event.by)}</b> ${esc(event.text)}</li>`).join("");
@@ -275,6 +277,21 @@ async function envTeamWire(session, rerender) {
   box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => act(api(
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
     { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve) }) }))));
+  box.querySelectorAll("[data-diff]").forEach((button) => button.addEventListener("click", async () => {
+    const row = box.querySelector(`[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
+    if (!row.hidden) { row.hidden = true; return; }
+    row.hidden = false;
+    row.firstElementChild.innerHTML = `<p class="muted small">Loading…</p>`;
+    try {
+      const diff = await api(`/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.diff)}/diff`);
+      row.firstElementChild.innerHTML = `<p class="muted small">Against main rev ${esc(diff.against_rev)}: ${diff.files.length} file${diff.files.length === 1 ? "" : "s"}</p>` +
+        diff.files.map((file) => `<details class="fold" open><summary><code>${esc(file.path)}</code> <span class="muted small">${esc(file.status)}</span></summary>
+          ${file.diff ? `<pre class="env-diff-text">${file.diff.split("\n").map((line) => `<span class="${line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : ""}">${esc(line)}</span>`).join("\n")}</pre>`
+            : `<p class="muted small">${esc(file.note || "")}</p>`}</details>`).join("");
+    } catch (error) {
+      row.firstElementChild.innerHTML = `<p class="error-text small">${esc(error.message)}</p>`;
+    }
+  }));
   box.querySelectorAll("[data-force]").forEach((button) => button.addEventListener("click", () => act(api(
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.force)}/force`, { method: "POST", body: "{}" }))));
   document.getElementById("env-team-submit")?.addEventListener("click", (event) => {
