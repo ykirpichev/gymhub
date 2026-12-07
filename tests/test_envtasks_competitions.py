@@ -1,0 +1,211 @@
+"""The weekly challenge and its leaderboard (gymhub/envtasks/competitions.py, competition_routes.py)."""
+
+import sys
+from datetime import datetime, timezone
+
+import pytest
+
+from gymhub.envtasks import competitions, contracts
+from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
+from tests.test_envtasks_sessions import _host, _setup, _submit, _workspace
+
+pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]
+
+
+@pytest.fixture(autouse=True)
+def _env_tasks_on(monkeypatch):
+    monkeypatch.setenv("GYMHUB_ENV_TASKS", "1")
+    competitions.clear_cache()
+    yield
+    competitions.clear_cache()
+
+
+def _second_task(store):
+    pointer = store.get("env_tasks", "systems__fix_rate_limiter")
+    version = store.get("task_versions", pointer["version"])
+    store.set("task_versions", "systems__log_report__0", {**version, "id": "systems__log_report__0", "task_id": "log_report",
+                                                          "title": "Log report"})
+    store.set("env_tasks", "systems__log_report", {**pointer, "slug": "log_report", "version": "systems__log_report__0",
+                                                  "title": "Log report", "order": 2})
+
+
+def _verify(host, reward, status=None):
+    job = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    final = {"status": "done", "ok": True, "output": "",
+             "result": {"status": status or ("passed" if reward >= 1 else "failed"), "reward": reward,
+                        "components": {"reward": reward}}}
+    host.post(f"/v1/worker/jobs/{job['id']}/complete", json={"final": final, "lease_id": job["lease_id"]})
+    return job
+
+
+def test_weeks_are_iso_weeks_in_utc():
+    at = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc).timestamp()  # a Wednesday
+    assert competitions.week_id(at) == "week-2026-W50"
+    start, end = competitions.week_window(at)
+    assert datetime.fromtimestamp(start, timezone.utc) == datetime(2026, 12, 7, tzinfo=timezone.utc)
+    assert end - start == 7 * 24 * 3600
+    assert competitions.week_id(datetime(2027, 1, 1, tzinfo=timezone.utc).timestamp()) == "week-2026-W53"
+
+
+def test_the_rotation_moves_on_each_week(board, tmp_path, monkeypatch):
+    _setup(board, tmp_path)
+    _second_task(board.store)
+    monkeypatch.setenv("GYMHUB_WEEKLY_TASKS", "1")
+    week = 7 * 24 * 3600
+    at = datetime(2026, 12, 9, tzinfo=timezone.utc).timestamp()
+    picks = [competitions.pick_tasks(board.store, at + n * week, 1)[0]["slug"] for n in range(4)]
+    assert sorted(set(picks)) == ["fix_rate_limiter", "log_report"] and picks[0] != picks[1] and picks[0] == picks[2]
+    first = competitions.ensure_week(board.store, at)
+    assert competitions.ensure_week(board.store, at)["created_at"] == first["created_at"]  # made once
+    contracts.Competition.from_dict(first)  # a valid M0 Competition
+
+
+def test_a_weekly_attempt_ranks_by_reward_then_time_and_filters_by_view(board, tmp_path):
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    store = board.store
+    page = ann.get("/api/env/competitions/current", headers=H).json()
+    competition = page["competition"]
+    assert page["open"] and competition["competition_id"] == competitions.week_id()
+    assert [t["slug"] for t in competition["tasks"]] == ["fix_rate_limiter"]
+    assert page["standings"]["rows"] == []
+
+    cid = competition["competition_id"]
+    # Practice and the weekly attempt are separate sessions on the same task.
+    practice = ann.post("/api/env/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    started = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H)
+    assert started.status_code == 200, started.text
+    attempt = started.json()["session"]
+    assert attempt["session_id"] != practice["session_id"] and attempt["competition_id"] == cid
+    assert attempt["deadline"] <= competition["ends_at"]
+    assert store.get("sessions", attempt["session_id"])["mode"] == "competition"
+    assert ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "nope"}, headers=H).status_code == 404
+
+    host = _host(board, owner)
+    _submit(ann, attempt["session_id"], _workspace({"a.py": b"half"}))
+    _verify(host, 0.5)
+    eve_attempt = eve.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    _submit(eve, eve_attempt["session_id"], _workspace({"a.py": b"full"}))
+    _verify(host, 1)
+    # A practice result never enters the weekly standings.
+    _submit(ann, practice["session_id"], _workspace({"a.py": b"practice"}))
+    _verify(host, 1)
+
+    rows = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"]
+    assert [(r["rank"], r["name"], r["reward"], r["solved"], r["mine"]) for r in rows] == [
+        (1, "Eve", 1.0, 1, False), (2, "Ann", 0.5, 0, True)]
+    assert rows[0]["view"] == "human" and rows[0]["tasks"][0]["reward"] == 1.0
+    text = ann.get(f"/api/env/competitions/{cid}", headers=H).text
+    assert "owner_uid" not in text and "example.com" not in text
+
+    # Ann tries again and gets the full reward, slower than Eve: reward ties, time decides.
+    again = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    store.set("sessions", again["session_id"], {"started_at": again["started_at"] - 600}, merge=True)
+    _submit(ann, again["session_id"], _workspace({"a.py": b"full too"}))
+    _verify(host, 1)
+    rows = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"]
+    assert [(r["name"], r["reward"]) for r in rows] == [("Eve", 1.0), ("Ann", 1.0)]
+    assert rows[1]["elapsed_ms"] >= 600_000
+
+    # Views: an agent entrant (as the rosters work freezes it into a session) shows only under agent.
+    session = store.get("sessions", eve_attempt["session_id"])
+    result = dict(store.get("results", session["submission_id"]))
+    agent = {"entrant_id": "ent_bot", "name": "Eve's bot", "view": "agent",
+             "members": [{"kind": "agent", "id": "bot", "name": "bot", "model": "m1", "harness": "h1"}]}
+    competitions.record(store, {**result, "submission_id": "sub_bot", "reward": 0.75, "status": "failed"},
+                        {**session, "entrant": agent})
+    by_view = {view: [r["name"] for r in ann.get(f"/api/env/competitions/{cid}/standings?view={view}", headers=H).json()["rows"]]
+               for view in ("all", "human", "agent", "hybrid", "agent-team")}
+    assert by_view == {"all": ["Eve", "Ann", "Eve's bot"], "human": ["Eve", "Ann"], "agent": ["Eve's bot"],
+                       "hybrid": [], "agent-team": []}
+    bot = ann.get(f"/api/env/competitions/{cid}/standings?view=agent", headers=H).json()["rows"][0]
+    assert bot["agents_detail"] == [{"name": "bot", "model": "m1", "harness": "h1", "declared": True}] and bot["agent_cost_usd"] is None
+    assert ann.get(f"/api/env/competitions/{cid}/standings?view=robots", headers=H).status_code == 400
+
+
+def test_errors_and_self_reported_results_never_rank(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    cid = ann.get("/api/env/competitions/current", headers=H).json()["competition"]["competition_id"]
+    attempt = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    _submit(ann, attempt["session_id"], _workspace({"a.py": b"x"}))
+    host = _host(board, owner)
+    job = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    host.post(f"/v1/worker/jobs/{job['id']}/complete",
+              json={"final": {"status": "error", "ok": False, "output": "Docker failed"}, "lease_id": job["lease_id"]})
+    assert store.get("standings", cid) is None
+    session = store.get("sessions", attempt["session_id"])
+    self_reported = {"submission_id": "sub_x", "status": "passed", "reward": 1, "tier": "self_reported"}
+    assert competitions.record(store, self_reported, session) is False
+    assert ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"] == []
+
+
+def test_closed_weeks_attempt_limits_and_admin_picks(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    _second_task(store)
+    cid = competitions.week_id()
+    assert ann.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "log_report"}]}, headers=H).status_code == 403
+    set_ = owner.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "fix_rate_limiter"}],
+                                                          "title": "Rate limits week", "attempt_limit": 1}, headers=H)
+    assert set_.status_code == 200, set_.text
+    page = ann.get("/api/env/competitions/current", headers=H).json()
+    assert page["competition"]["title"] == "Rate limits week" and page["competition"]["attempt_limit"] == 1
+    assert owner.put("/api/env/competitions/nope", json={"tasks": []}, headers=H).status_code == 400
+
+    first = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    _submit(ann, first["session_id"], _workspace({"a.py": b"x"}))
+    again = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H)
+    assert again.status_code == 429
+
+    past = "week-2020-W01"
+    owner.put(f"/api/env/competitions/{past}", json={"tasks": [{"gym": "systems", "slug": "log_report"}]}, headers=H)
+    closed = ann.post(f"/api/env/competitions/{past}/sessions", json={"gym": "systems", "slug": "log_report"}, headers=H)
+    assert closed.status_code == 409
+    ids = [c["competition_id"] for c in ann.get("/api/env/competitions", headers=H).json()["competitions"]]
+    assert ids == [cid, past]
+
+
+def test_the_leaderboard_costs_one_read_per_instance_per_cache_window(board, tmp_path):
+    _gym, _owner, ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    ann.get("/api/env/competitions/current/standings", headers=H)
+    reads = []
+    real_get = store.get
+
+    def counting_get(collection, doc_id):
+        reads.append((collection, doc_id))
+        return real_get(collection, doc_id)
+
+    store.get = counting_get
+    try:
+        for view in ("all", "human", "agent", "hybrid"):
+            assert ann.get(f"/api/env/competitions/current/standings?view={view}", headers=H).status_code == 200
+    finally:
+        store.get = real_get
+    assert not [r for r in reads if r[0] in ("competitions", "standings")]
+
+
+def test_an_agent_token_plays_the_week_for_its_team_and_ranks_under_agents(board, tmp_path):
+    from tests.test_envtasks_rosters import _agent_client, _team, _token
+
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    team = _team(ann, "Ann's bots", include_me=False, agents=["claude"])
+    agent_id = team["members"][0]["id"]
+    agent = _agent_client(board, _token(ann, team["entrant_id"], agent_id)["token"])
+    cid = agent.get("/api/env/competitions/current").json()["competition"]["competition_id"]
+    task = {"gym": "systems", "slug": "fix_rate_limiter"}
+    assert agent.post(f"/api/env/competitions/{cid}/sessions", json={**task, "entrant_id": "solo_x"}).status_code == 403
+    assert eve.post(f"/api/env/competitions/{cid}/sessions", json={**task, "entrant_id": team["entrant_id"]}, headers=H).status_code == 404
+    started = agent.post(f"/api/env/competitions/{cid}/sessions", json=task)
+    assert started.status_code == 200, started.text
+    session = started.json()["session"]
+    assert session["entrant_id"] == team["entrant_id"] and session["started_by"]["kind"] == "agent"
+    reply = agent.post(f"/api/env/sessions/{session['session_id']}/submit", content=_workspace({"a.py": b"bot"}),
+                       headers={"Idempotency-Key": "k", "Content-Type": "application/x-tar", "X-Agent-Cost-Usd": "0.25"})
+    assert reply.status_code == 200, reply.text
+    _verify(_host(board, owner), 1)
+    page = agent.get(f"/api/env/competitions/{cid}").json()
+    assert [s["session_id"] for s in page["sessions"]] == [session["session_id"]]
+    rows = ann.get(f"/api/env/competitions/{cid}/standings?view=agent", headers=H).json()["rows"]
+    assert [(r["name"], r["view"], r["agent_cost_usd"], r["mine"]) for r in rows] == [("Ann's bots", "agent", 0.25, True)]
+    assert ann.get(f"/api/env/competitions/{cid}/standings?view=human", headers=H).json()["rows"] == []

@@ -29,7 +29,7 @@ router = APIRouter()
 router.include_router(teams.router)
 
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
-                  "deadline", "submission_id", "fault", "error", "entrant_id", "started_by")
+                  "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id")
 RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "env", "gym_title", "track", "license", "source_url", "digest", "image")
@@ -101,6 +101,24 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]]}
 
 
+def playing_as(store, who: Principal, wanted: str) -> dict | None:
+    """The entrant a new session plays for: an agent token always plays for its own team; a person for
+    a team they are a human member of, or alone (None)."""
+    if who.agent:
+        if wanted and wanted != who.agent.entrant_id:
+            raise HTTPException(403, "An agent token plays only for its own team")
+        entrant = rosters.get(store, who.agent.entrant_id)
+        if not entrant:
+            raise HTTPException(401, "This agent's team was archived")
+        return entrant
+    if wanted and wanted != rosters.SOLO_PREFIX + who.user.uid:
+        entrant = rosters.get(store, wanted)
+        if not entrant or not any(m["kind"] == "human" and m["id"] == who.user.uid for m in entrant["members"]):
+            raise HTTPException(404, "No such team, or you are not on it")
+        return entrant
+    return None
+
+
 @router.post("/api/env/sessions")
 async def new_session(request: Request, who: Principal = Depends(_runner)):
     body = await request.json()
@@ -110,19 +128,7 @@ async def new_session(request: Request, who: Principal = Depends(_runner)):
         raise HTTPException(409, "This task is not open for practice")
     user = who.user
     name = user.name or user.email.split("@")[0]
-    wanted = str(body.get("entrant_id") or "")
-    if who.agent:
-        if wanted and wanted != who.agent.entrant_id:
-            raise HTTPException(403, "An agent token plays only for its own team")
-        entrant = rosters.get(store, who.agent.entrant_id)
-    elif wanted and wanted != rosters.SOLO_PREFIX + user.uid:
-        entrant = rosters.get(store, wanted)
-        if not entrant or not any(m["kind"] == "human" and m["id"] == user.uid for m in entrant["members"]):
-            raise HTTPException(404, "No such team, or you are not on it")
-    else:
-        entrant = None
-    if who.agent and not entrant:
-        raise HTTPException(401, "This agent's team was archived")
+    entrant = playing_as(store, who, str(body.get("entrant_id") or ""))
     try:
         session = service.create_session(store, user.uid, name, version, entrant=entrant, started_by=who.started_by)
     except service.SessionError as exc:

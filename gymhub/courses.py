@@ -1,7 +1,7 @@
 """The repository's courses on a local board: `python -m gymhub.cli gym seed`.
 
 The courses in gyms/ marked "publish": "upload" (ml-coding, ml-fundamentals, llm-fundamentals,
-gpu-interview, pytorch-numpy, ml-system-design) reach a board only as uploaded versions, never from a runner's local files. On a hosted board you
+gpu-interview, pytorch-numpy, ml-system-design, slo) reach a board only as uploaded versions, never from a runner's local files. On a hosted board you
 push them (gyms/README.md). On a local board (GYMHUB_STORE=sqlite:...) nobody would, so a direct
 runner seeds them at start, and this module is what it calls:
 

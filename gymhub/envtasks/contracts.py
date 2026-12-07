@@ -200,6 +200,7 @@ class Session(_Doc):
     error: str = ""  # for failed: what went wrong, and whose fault (`fault`)
     fault: str = ""  # "user" | "infra" | ""
     history: list = field(default_factory=list)  # [{"from", "to", "at", "by"}]
+    competition_id: str = ""  # competitions/{id} when the attempt is part of one (mode "competition")
 
     def validate(self) -> None:
         from gymhub.envtasks import states

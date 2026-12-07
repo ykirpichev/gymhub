@@ -66,6 +66,16 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     ).to_dict()
     doc.update(uid=job.get("uid"), gym=job.get("gym"), slug=job.get("slug"), session_id=job.get("session_id"),
                finished_at=now())
+    session = store.get("sessions", str(job.get("session_id") or "")) or {}
+    submission = store.get("submissions", submission_id) or {}
+    entrant = session.get("entrant") or {}
+    submitted_at = float(submission.get("submitted_at") or 0)
+    if submitted_at and session.get("started_at"):
+        doc["elapsed_ms"] = max(0, int((submitted_at - float(session["started_at"])) * 1000))
+    cost = submission.get("agent_cost_usd")
+    doc.update(competition_id=session.get("competition_id") or "", entrant_id=entrant.get("entrant_id") or "",
+               view=entrant.get("view") or "", submitted_at=submitted_at,
+               agent_cost_usd=float(cost) if isinstance(cost, (int, float)) else None)
 
     def keep_first(current: dict | None) -> dict:
         if current and current.get("status") in ("passed", "failed"):
@@ -74,6 +84,10 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
     stored = store.transact("results", submission_id, keep_first)
     _close_session(store, str(job.get("session_id") or ""), stored)
+    if session.get("competition_id"):  # idempotent: a repeat never beats the same attempt
+        from gymhub.envtasks import competitions
+
+        competitions.record(store, stored, session)
     return stored
 
 
@@ -104,7 +118,8 @@ def active_sessions(store: Store, uid: str) -> list[dict]:
 
 
 def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice", *,
-                   entrant: dict | None = None, started_by: dict | None = None) -> dict:
+                   entrant: dict | None = None, started_by: dict | None = None,
+                   competition_id: str = "") -> dict:
     """A local session for the task version `version` (a task_versions doc).
 
     `uid` is the accountable person (the starter, or the entrant's owner when an agent starts it): the
@@ -117,7 +132,8 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
     for doc in active_sessions(store, uid):
         expired = refresh(store, doc)
         if (expired.get("state") in ("ready", "running") and doc.get("task_version_id") == version["id"]
-                and doc.get("entrant_id", rosters.SOLO_PREFIX + uid) == entrant["entrant_id"]):
+                and doc.get("entrant_id", rosters.SOLO_PREFIX + uid) == entrant["entrant_id"]
+                and (doc.get("competition_id") or "") == competition_id):
             return expired  # one active workspace per task and entrant: the same session again
     if len([d for d in active_sessions(store, uid) if d.get("state") in ("ready", "running")]) >= MAX_ACTIVE_SESSIONS:
         raise SessionError(429, f"At most {MAX_ACTIVE_SESSIONS} open sessions at a time: submit or cancel one first")
@@ -130,7 +146,7 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
         session_id=new_session_id(), task_version_id=version["id"], entrant=frozen.snapshot(), mode=mode,
         state="ready", worker_id="local", created_at=at, started_at=at, deadline=at + wall, last_activity_at=at,
         budget={"wall_sec": wall, **{k: v for k, v in (version.get("requires") or {}).items() if k in ("cpus", "memory_mb")}},
-        history=[{"from": "", "to": "ready", "at": at, "by": "entrant"}],
+        history=[{"from": "", "to": "ready", "at": at, "by": "entrant"}], competition_id=competition_id,
     ).to_dict()
     session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
                    member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
