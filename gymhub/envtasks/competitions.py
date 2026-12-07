@@ -1,0 +1,334 @@
+"""The weekly challenge and its leaderboard (RFC 001 M2), on the M0 Competition contract.
+
+    competitions/{week-YYYY-Www}   contracts.Competition for one ISO week (Monday 00:00 UTC to the next
+                                   Monday), plus `tasks`: [{gym, slug, title, difficulty, minutes,
+                                   task_version_id}] so the page needs no other read. Made the first time
+                                   anyone asks for the week, from the published tasks in rotation
+                                   (GYMHUB_WEEKLY_TASKS of them, default 2), unless an admin set it.
+    standings/{competition_id}     every entrant's best verified result per task, in ONE document:
+                                   {entries: {entrant_id: {name, view, humans, agents, agents_detail,
+                                   owner_uid, tasks: {task_version_id: {reward, elapsed_ms, submitted_at,
+                                   submission_id, agent_cost_usd}}}}}. Updated by transaction when a
+                                   rankable result lands (service.finish), so a leaderboard is one read.
+
+Ranking rule "reward-desc,elapsed-asc,submission-asc@1": the sum of each task's best reward, highest
+first; then the sum of those attempts' elapsed time (session ready to submit), lowest first; then who
+submitted their last best first. A task's best is its highest reward, then its shortest elapsed time.
+Only `Result.rankable()` results count (trusted task host, passed or failed): errors never rank.
+
+Views (RFC 001 §5): the roster's view is frozen into the session at start. `view=human|agent|hybrid`
+groups them (human: human, human-team; agent: agent, agent-team; hybrid: human+agent, hybrid-team);
+an exact view name filters to that one.
+
+Reads: the current competition and each standings document are cached per board instance for a few
+seconds (CACHE_SEC), so a busy leaderboard costs about one Firestore read per instance per 15 s.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+
+from gymhub.envtasks import contracts
+from gymhub.store import Store, now
+
+WEEK = 7 * 24 * 3600
+CACHE_SEC = 15
+VIEW_GROUPS = {
+    "human": ("human", "human-team"),
+    "agent": ("agent", "agent-team"),
+    "hybrid": ("human+agent", "hybrid-team"),
+}
+VIEWS = ("human", "agent", "human+agent", "human-team", "agent-team", "hybrid-team")
+RULE = "reward-desc,elapsed-asc,submission-asc@1"
+
+_cache: dict[str, tuple[float, object]] = {}
+_lock = threading.Lock()
+
+
+class CompetitionError(ValueError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+def _cached(key: str, load, ttl: float = CACHE_SEC):
+    with _lock:
+        hit = _cache.get(key)
+    if hit and hit[0] > time.monotonic():
+        return hit[1]
+    value = load()
+    with _lock:
+        _cache[key] = (time.monotonic() + ttl, value)
+    return value
+
+
+def _forget(*keys: str) -> None:
+    with _lock:
+        for key in keys:
+            _cache.pop(key, None)
+
+
+def clear_cache() -> None:
+    with _lock:
+        _cache.clear()
+
+
+# ---- weeks ----------------------------------------------------------------------------------------
+
+def week_id(at: float | None = None) -> str:
+    year, week, _day = datetime.fromtimestamp(now() if at is None else at, timezone.utc).isocalendar()
+    return f"week-{year}-W{week:02d}"
+
+
+def week_window(at: float | None = None) -> tuple[float, float]:
+    day = datetime.fromtimestamp(now() if at is None else at, timezone.utc)
+    monday = (day - timedelta(days=day.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    return monday.timestamp(), monday.timestamp() + WEEK
+
+
+def weekly_task_count() -> int:
+    try:
+        return max(1, min(5, int(os.environ.get("GYMHUB_WEEKLY_TASKS", "2"))))
+    except ValueError:
+        return 2
+
+
+def _task_entry(store: Store, gym: str, slug: str) -> dict | None:
+    pointer = store.get("env_tasks", f"{gym}__{slug}")
+    version = store.get("task_versions", pointer["version"]) if pointer else None
+    if not version:
+        return None
+    return {"gym": gym, "slug": slug, "title": version.get("title") or slug, "difficulty": version.get("difficulty", ""),
+            "minutes": version.get("minutes"), "task_version_id": version["id"]}
+
+
+def pick_tasks(store: Store, at: float, count: int) -> list[dict]:
+    """The week's tasks: the published list in a fixed order, `count` at a time, moving on each week."""
+    listed = sorted((doc for _id, doc in store.recent("env_tasks", "order", 500)),
+                    key=lambda doc: (doc.get("gym", ""), doc.get("order", 0), doc.get("slug", "")))
+    if not listed:
+        return []
+    count = min(count, len(listed))
+    start = (int(week_window(at)[0] // WEEK) * count) % len(listed)
+    chosen = [listed[(start + n) % len(listed)] for n in range(count)]
+    return [entry for doc in chosen if (entry := _task_entry(store, doc["gym"], doc["slug"]))]
+
+
+def _competition_doc(competition_id: str, title: str, tasks: list[dict], starts_at: float, ends_at: float,
+                     attempt_limit: int = 0, source: str = "rotation") -> dict:
+    doc = contracts.Competition(
+        competition_id=competition_id, title=title, task_versions=[t["task_version_id"] for t in tasks],
+        starts_at=starts_at, ends_at=ends_at, eligibility={"views": list(VIEWS), "invite_only": False},
+        attempt_limit=attempt_limit, ranking_rule=RULE,
+    ).to_dict()
+    doc.update(tasks=tasks, kind="weekly", source=source, created_at=now())
+    return doc
+
+
+def ensure_week(store: Store, at: float | None = None) -> dict | None:
+    """This week's competition, made from the rotation the first time anyone asks. None when no task
+    is published."""
+    at = now() if at is None else at
+    competition_id = week_id(at)
+    existing = store.get("competitions", competition_id)
+    if existing:
+        return existing
+    tasks = pick_tasks(store, at, weekly_task_count())
+    if not tasks:
+        return None
+    starts_at, ends_at = week_window(at)
+    _year, week, _ = datetime.fromtimestamp(at, timezone.utc).isocalendar()
+    doc = _competition_doc(competition_id, f"Weekly challenge, week {week}", tasks, starts_at, ends_at)
+    # Two instances may race on a new week: the first write stands.
+    return store.transact("competitions", competition_id, lambda current: current or doc)
+
+
+def current(store: Store) -> dict | None:
+    competition_id = week_id()
+    return _cached(f"competition:{competition_id}", lambda: ensure_week(store))
+
+
+def get(store: Store, competition_id: str) -> dict | None:
+    return _cached(f"competition:{competition_id}", lambda: store.get("competitions", competition_id))
+
+
+def recent(store: Store, limit: int = 12) -> list[dict]:
+    def load():
+        rows = [doc for _id, doc in store.recent("competitions", "starts_at", limit)]
+        return [{key: doc.get(key) for key in ("competition_id", "title", "starts_at", "ends_at")} for doc in rows]
+
+    return _cached("competitions:recent", load, ttl=60)
+
+
+def set_week(store: Store, competition_id: str, tasks: list[tuple[str, str]], title: str = "",
+             attempt_limit: int = 0) -> dict:
+    """An admin chooses a week's tasks (before or during it). Standings already recorded stay."""
+    if not competition_id.startswith("week-"):
+        raise CompetitionError(400, "A weekly challenge id looks like week-2026-W50")
+    try:
+        year, week = competition_id.removeprefix("week-").split("-W")
+        monday = datetime.fromisocalendar(int(year), int(week), 1).replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise CompetitionError(400, "A weekly challenge id looks like week-2026-W50") from None
+    entries = []
+    for gym, slug in tasks:
+        entry = _task_entry(store, gym, slug)
+        if not entry:
+            raise CompetitionError(404, f"No published task {gym}/{slug}")
+        entries.append(entry)
+    if not entries:
+        raise CompetitionError(400, "Pick at least one task")
+    doc = _competition_doc(competition_id, title or f"Weekly challenge, week {int(week)}", entries,
+                           monday.timestamp(), monday.timestamp() + WEEK, max(0, int(attempt_limit)), source="admin")
+    store.set("competitions", competition_id, doc)
+    _forget(f"competition:{competition_id}", "competitions:recent")
+    return doc
+
+
+# ---- taking part ----------------------------------------------------------------------------------
+
+def is_open(competition: dict, at: float | None = None) -> bool:
+    at = now() if at is None else at
+    return competition["starts_at"] <= at < competition["ends_at"]
+
+
+def attempts(store: Store, uid: str, competition_id: str) -> list[dict]:
+    """The caller's sessions in a competition (equality filters only: no composite index needed)."""
+    return [doc for _id, doc in store.where_all("sessions", {"uid": uid, "competition_id": competition_id})]
+
+
+def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: str, **session_kwargs) -> dict:
+    """A competition session on the task version the week pinned, its clock capped at the week's end."""
+    from gymhub.envtasks import service, states
+
+    if not is_open(competition):
+        raise CompetitionError(409, "This challenge is not open")
+    entry = next((t for t in competition.get("tasks") or [] if t["gym"] == gym and t["slug"] == slug), None)
+    if not entry:
+        raise CompetitionError(404, "That task is not part of this challenge")
+    version = store.get("task_versions", entry["task_version_id"])
+    if not version:
+        raise CompetitionError(404, "That task version is no longer published")
+    limit = int(competition.get("attempt_limit") or 0)
+    if limit:
+        used = [doc for doc in attempts(store, uid, competition["competition_id"])
+                if doc.get("task_version_id") == version["id"] and doc.get("submission_id")]
+        if len(used) >= limit:
+            raise CompetitionError(429, f"You have used all {limit} attempts at this task this week")
+    session = service.create_session(store, uid, name, version, mode="competition",
+                                     competition_id=competition["competition_id"], **session_kwargs)
+    if session.get("deadline", 0) > competition["ends_at"] and session.get("state") in states.ACTIVE:
+        session["deadline"] = competition["ends_at"]
+        store.set("sessions", session["session_id"], {"deadline": competition["ends_at"]}, merge=True)
+    return session
+
+
+# ---- standings ------------------------------------------------------------------------------------
+
+def public_roster(snapshot: dict) -> dict:
+    """Name, view and member counts of a frozen roster, with no uids or emails."""
+    try:
+        from gymhub.envtasks import rosters  # the rosters work (agent API) provides the canonical one
+
+        return rosters.public_roster(snapshot)
+    except (ImportError, AttributeError):
+        pass
+    members = snapshot.get("members") or []
+    humans = [m for m in members if m.get("kind") == "human"]
+    agents = [m for m in members if m.get("kind") == "agent"]
+    return {"name": snapshot.get("name") or "", "view": snapshot.get("view") or contracts.roster_view(len(humans), len(agents)),
+            "humans": len(humans), "agents": len(agents),
+            "agents_detail": [{"name": m.get("name", ""), "model": m.get("model", ""), "harness": m.get("harness", "")} for m in agents]}
+
+
+def _better(new: dict, old: dict | None) -> bool:
+    if old is None:
+        return True
+    if new["reward"] != old["reward"]:
+        return new["reward"] > old["reward"]
+    return new["elapsed_ms"] < old["elapsed_ms"]
+
+
+def record(store: Store, result: dict, session: dict) -> bool:
+    """Fold a finished result into its competition's standings. True when it changed them."""
+    competition_id = session.get("competition_id") or ""
+    if not competition_id:
+        return False
+    try:
+        if not contracts.Result.from_dict(result).rankable():
+            return False
+    except contracts.BadDocument:
+        return False
+    entrant = session.get("entrant") or {}
+    entrant_id = entrant.get("entrant_id") or f"solo_{session.get('uid')}"
+    attempt = {"reward": float(result["reward"]), "elapsed_ms": int(result.get("elapsed_ms") or 0),
+               "submitted_at": float(result.get("submitted_at") or result.get("finished_at") or now()),
+               "submission_id": result["submission_id"], "agent_cost_usd": result.get("agent_cost_usd")}
+    task = session["task_version_id"]
+    changed = []
+
+    def fold(doc: dict | None) -> dict:
+        doc = dict(doc or {"competition_id": competition_id, "rule": RULE, "entries": {}})
+        entries = dict(doc.get("entries") or {})
+        row = dict(entries.get(entrant_id) or {**public_roster(entrant), "owner_uid": session.get("uid", ""), "tasks": {}})
+        tasks = dict(row.get("tasks") or {})
+        changed.clear()
+        if _better(attempt, tasks.get(task)):
+            tasks[task] = attempt
+            changed.append(True)
+        row["tasks"] = tasks
+        entries[entrant_id] = row
+        doc["entries"] = entries
+        doc["updated_at"] = now()
+        return doc
+
+    store.transact("standings", competition_id, fold)
+    _forget(f"standings:{competition_id}")
+    return bool(changed)
+
+
+def _view_filter(view: str) -> tuple[str, ...] | None:
+    if not view or view == "all":
+        return None
+    if view in VIEW_GROUPS:
+        return VIEW_GROUPS[view]
+    if view in VIEWS:
+        return (view,)
+    raise CompetitionError(400, f"view must be all, human, agent, hybrid or one of {', '.join(VIEWS)}")
+
+
+def standings(store: Store, competition: dict, view: str = "", uid: str = "", limit: int = 100) -> dict:
+    """Ranked rows for a competition, optionally one view group. No uids leave this function: the
+    caller's own rows are marked `mine`."""
+    views = _view_filter(view)
+    competition_id = competition["competition_id"]
+    doc = _cached(f"standings:{competition_id}", lambda: store.get("standings", competition_id)) or {}
+    order = [t["task_version_id"] for t in competition.get("tasks") or []]
+    rows = []
+    for _entrant_id, row in (doc.get("entries") or {}).items():
+        if views and row.get("view") not in views:
+            continue
+        tasks = {tv: attempt for tv, attempt in (row.get("tasks") or {}).items() if tv in order}
+        if not tasks:
+            continue
+        costs = [a.get("agent_cost_usd") for a in tasks.values()]
+        rows.append({
+            "name": row.get("name") or "", "view": row.get("view") or "", "humans": row.get("humans", 0),
+            "agents": row.get("agents", 0), "agents_detail": row.get("agents_detail") or [],
+            "reward": round(sum(a["reward"] for a in tasks.values()), 6),
+            "solved": sum(1 for a in tasks.values() if a["reward"] >= 1),
+            "elapsed_ms": sum(a["elapsed_ms"] for a in tasks.values()),
+            "last_best_at": max(a["submitted_at"] for a in tasks.values()),
+            "agent_cost_usd": None if any(c is None for c in costs) else round(sum(costs), 4),
+            "tasks": [{"reward": tasks[tv]["reward"], "elapsed_ms": tasks[tv]["elapsed_ms"]} if tv in tasks else None
+                      for tv in order],
+            "mine": bool(uid) and row.get("owner_uid") == uid,
+        })
+    rows.sort(key=lambda r: (-r["reward"], r["elapsed_ms"], r["last_best_at"]))
+    for rank, row in enumerate(rows, 1):
+        row["rank"] = rank
+    shown = rows[:limit] + [row for row in rows[limit:] if row["mine"]]
+    return {"competition_id": competition_id, "rule": RULE, "view": view or "all", "total": len(rows), "rows": shown}

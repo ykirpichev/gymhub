@@ -77,3 +77,32 @@ production gets it only with `PRODUCTION_ENV_TASKS=1`. The pilot gym is `termina
 (`log_report`, `fix_rate_limiter`); its images are built for amd64 and arm64 by that repository's
 **Task images** workflow and pinned by digest. Verification needs a task host the staging admin owns
 (the Spark's staging worker with the two flags above) until M2 verifies on Modal ([m2-modal.md](m2-modal.md)).
+
+## Weekly challenge and leaderboard (M2)
+
+`#/challenge` on a board with `GYMHUB_ENV_TASKS=1` (linked from **Tasks**). Code:
+`gymhub/envtasks/competitions.py`, `competition_routes.py`; tests `tests/test_envtasks_competitions.py`.
+
+- **A week** is an ISO week in UTC, Monday 00:00 to the next Monday: `competitions/week-YYYY-Www`, an M0
+  `Competition` plus the task list for the page. The first request in a week makes it from the
+  published tasks in rotation, `GYMHUB_WEEKLY_TASKS` of them (default 2), pinning each task's current
+  version. An admin can choose instead: `PUT /api/env/competitions/week-2026-W50` with
+  `{"tasks": [{"gym": "terminal", "slug": "log_report"}], "title": "...", "attempt_limit": 3}`.
+- **An attempt** is a local session with `mode: "competition"` and `competition_id`
+  (`POST /api/env/competitions/{id}/sessions`), separate from practice on the same task, its clock capped
+  at the week's end. It is submitted and verified like any session.
+- **Ranking** (`reward-desc,elapsed-asc,submission-asc@1`): per entrant, each task's best verified
+  reward (ties: shorter elapsed time, session ready to submit); entrants by the sum of those rewards,
+  then the sum of their elapsed times, then who submitted their last best first. Only
+  `Result.rankable()` results count: trusted task host, passed or failed. Infra and verifier errors
+  and self-reported results never rank.
+- **Views**: `?view=human|agent|hybrid` groups the six roster views (human: human, human-team; agent:
+  agent, agent-team; hybrid: human+agent, hybrid-team); an exact view name also works. The view comes
+  from the roster frozen into the session at start (`Entrant.snapshot()`); rows show names, views,
+  member counts, declared agents (name, model, harness) and summed `agent_cost_usd` (unknown if any
+  attempt did not report one), never uids or emails.
+- **Cost**: `service.finish` folds a rankable result into one `standings/{competition_id}` document by
+  transaction (one read and one write per verification). A leaderboard request reads that document and
+  the competition through a 15 s per-instance cache, plus the caller's own sessions in the week
+  (equality filters, no composite index). One standings document holds a few thousand entrants
+  (Firestore's 1 MiB limit), enough for the pilot.

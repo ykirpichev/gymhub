@@ -1503,7 +1503,7 @@ async function route() {
       location.replace("#/gyms");
       return;
     }
-    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : ["task", "tasks"].includes(parts[0]) ? "tasks" : "home";
+    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : ["task", "tasks", "challenge"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account") await renderAccount();
@@ -1515,6 +1515,7 @@ async function route() {
     else if (parts[0] === "compute") await renderCompute();
     else if (parts[0] === "tasks" && state.me.env_tasks) await renderEnvTasks();
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
+    else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen

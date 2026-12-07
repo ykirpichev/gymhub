@@ -23,7 +23,7 @@ from gymhub.envtasks import service
 router = APIRouter()
 
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
-                  "deadline", "submission_id", "fault", "error")
+                  "deadline", "submission_id", "fault", "error", "competition_id")
 RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "env", "gym_title", "track", "license", "source_url", "digest", "image")
