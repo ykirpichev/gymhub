@@ -1,0 +1,225 @@
+"""Human + agent team end to end on Modal: a person leads and reviews, two agents fix parts of a team task
+in browser workspaces of their own, through the agent API only.
+
+Runs a real board (local, SQLite) with the real Modal task host (gymhub/envtasks/modalhost.py, in a
+thread) and the weekly challenge set to one team task (default teams/inference_slo):
+
+  1. the person (the board's admin, GYMHUB_AUTH=dev) makes a team of themselves and two agents, starts a
+     browser session of the team task in the challenge, and takes lead + reviewer
+  2. each agent, on its own agent token: POST .../team/workspace, waits for its sandbox, types its parts'
+     fixes at its terminal (ttyd websocket), then POST .../team/workspace/save {part}: into the merge queue
+  3. the board checks each merge on Modal; the person reads the diff and approves; main's score goes up
+  4. the lead submits main; a fresh sandbox runs the hidden tests; the leaderboard shows the team under
+     "hybrid" with who did the work, and the brackets table
+
+The agents are scripted (they type the task's own per-part fixes, parts/<id>.sh): this checks the
+platform path a hybrid team takes, not anyone's skill. Needs MODAL_TOKEN_ID/SECRET and GYMHUB_TTYD.
+
+    python examples/modal-spike/team_e2e.py --gym teams --slug inference_slo --out team.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import os
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from agent_e2e import REPO, Http, free_port, type_lines  # noqa: E402
+
+sys.path.insert(0, str(REPO))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gym", default="teams")
+    parser.add_argument("--slug", default="inference_slo")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    report: dict = {"task": f"{args.gym}/{args.slug}"}
+    failures: list[str] = []
+    workdir = Path(tempfile.mkdtemp())
+    os.environ.update(GYMHUB_STORE=f"sqlite:{workdir / 'board.db'}", GYMHUB_AUTH="dev", GYMHUB_ENV_TASKS="1",
+                      GYMHUB_SEED_COURSES="0", GYMHUB_ADMIN_EMAILS="local-dev", GYMHUB_BLOBS=f"file:{workdir / 'blobs'}",
+                      GYMHUB_MODAL_APP=os.environ.get("GYMHUB_MODAL_APP", "gymhub-m2-spike"))
+
+    import json
+
+    import uvicorn
+
+    from gymhub import packages
+    from gymhub.blobs import open_blobs
+    from gymhub.board import app as board
+    from gymhub.envtasks import catalog, modalhost, teamwork
+    from gymhub.runner.backends import ApiBackend
+
+    gym_dir = REPO / "gyms" / args.gym
+    problem = gym_dir / "problems" / args.slug
+    package = packages.load(gym_dir)
+    catalog.publish(board.store, package)
+    teamwork.publish_bases(open_blobs(), package)
+    board.store.set("users", "local-dev", {"email": "local-dev", "name": "Local dev", "role": "admin", "status": "active"})
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(board.app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    while not server.started:
+        time.sleep(0.1)
+
+    person = Http(base)  # GYMHUB_AUTH=dev: the board's admin, a person on the team
+    worker_token = person.call("POST", "/api/workers", {"name": "modal"})["token"]
+    cid = person.call("GET", "/api/env/competitions/current")["competition"]["competition_id"]
+    person.call("PUT", f"/api/env/competitions/{cid}", {"tasks": [{"gym": args.gym, "slug": args.slug}]})
+    team = person.call("POST", "/api/env/entrants", {"name": "E2E person + agents", "include_me": True, "agents": [
+        {"name": "agent-a", "model": "scripted", "harness": "team_e2e.py"},
+        {"name": "agent-b", "model": "scripted", "harness": "team_e2e.py"}]})["entrant"]
+    agents = {}
+    for member in team["members"]:
+        if member["kind"] == "agent":
+            token = person.call("POST", f"/api/env/entrants/{team['entrant_id']}/agent-tokens", {"agent_id": member["id"], "name": "e2e"})
+            agents[member["name"]] = (member["id"], Http(base, token["token"]["token"]))
+
+    stop = threading.Event()
+    live: dict = {}
+
+    def host() -> None:  # the Modal task host, as deployed, but in this process
+        while not stop.is_set():
+            modalhost.serve(ApiBackend(base, worker_token), REPO / "gyms", name="modal", idle_s=5, live=live,
+                            log=lambda line: print("host:", line))
+
+    threading.Thread(target=host, daemon=True).start()
+    time.sleep(2)
+
+    spec = json.loads((problem / "problem.json").read_text())["team"]
+    parts = [p["id"] for p in spec["parts"]]
+    plan = {"agent-a": parts[: len(parts) // 2], "agent-b": parts[len(parts) // 2:]}
+    started = time.monotonic()
+    timings: dict = {}
+
+    def team_view(client: Http, sid: str) -> dict:
+        return client.call("GET", f"/api/env/sessions/{sid}/team")
+
+    try:
+        session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
+                              {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
+        sid = session["session_id"]
+        view = team_view(person, sid)
+        lead = next(m for m, r in view["team"]["roles"].items() if "lead" in r)
+        roles = {lead: ["lead", "reviewer"], **{mid: ["worker"] for mid, _ in agents.values()}}
+        person.call("POST", f"/api/env/sessions/{sid}/team/roles", {"roles": roles})
+        for name, (mid, _client) in agents.items():
+            for part in plan[name]:
+                person.call("POST", f"/api/env/sessions/{sid}/team/assign", {"part": part, "member": mid})
+
+        def agent_work(name: str) -> None:
+            mid, client = agents[name]
+            t0 = time.monotonic()
+            client.call("POST", f"/api/env/sessions/{sid}/team/workspace", {})
+            while True:
+                ws = team_view(client, sid)["me"]["workspace"] or {}
+                if ws.get("state") == "ready" and ws.get("terminal_url"):
+                    break
+                if ws.get("state") in ("failed", "ended"):
+                    raise RuntimeError(f"{name}: workspace {ws}")
+                time.sleep(0.5)
+            timings[f"{name}_workspace_ready_s"] = round(time.monotonic() - t0, 1)
+            lines = ["cd /app && ls serve"]
+            for part in plan[name]:
+                fix = (problem / "parts" / f"{part}.sh").read_bytes()
+                lines.append(f"echo {base64.b64encode(fix).decode()} | base64 -d > /tmp/{part}.sh && bash /tmp/{part}.sh && echo fixed-{part}")
+            printed = asyncio.run(type_lines(ws["terminal_url"], lines))
+            report[f"{name}_terminal_tail"] = printed[-300:]
+            client.call("POST", f"/api/env/sessions/{sid}/team/workspace/save", {"part": plan[name][0]})
+
+        workers = [threading.Thread(target=agent_work, args=(name,)) for name in agents]
+        errors: list[str] = []
+        for thread in workers:
+            thread.start()
+        for thread in workers:
+            thread.join(timeout=300)
+
+        # The person reviews: approve each checked request (after reading its diff) until main passes every part.
+        reviewed = set()
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            team_doc = team_view(person, sid)["team"]
+            main_doc = team_doc["main"]
+            for merge in team_doc["merges"]:
+                if merge["state"] == "awaiting_review" and merge["merge_id"] not in reviewed:
+                    diff = person.call("GET", f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff")
+                    # The person trusts their own agents' requests; the task's scripted teammate plants a wrong one.
+                    approve = merge["author"] in {mid for mid, _ in agents.values()} and bool(diff["files"])
+                    person.call("POST", f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/review",
+                                {"approve": approve, "comment": "e2e review"})
+                    reviewed.add(merge["merge_id"])
+            states = [m["state"] for m in team_doc["merges"]]
+            if all(main_doc.get("components", {}).get(f"part_{p}") == 1 for p in parts) and "checking" not in states and "queued" not in states:
+                break
+            if states and all(s in ("merged", "rejected", "conflict", "error", "over_budget", "no_change") for s in states) and len(states) >= len(agents):
+                break
+            time.sleep(1)
+        team_doc = team_view(person, sid)["team"]
+        report["main"] = {k: team_doc["main"].get(k) for k in ("rev", "reward", "components")}
+        report["merges"] = [{k: m.get(k) for k in ("seq", "author", "state", "reward", "part")} for m in team_doc["merges"]]
+        report["planted_revealed"] = None  # filled after the session ends
+        timings["to_main_s"] = round(time.monotonic() - started, 1)
+
+        submitted = time.monotonic()
+        person.call("POST", f"/api/env/sessions/{sid}/team/submit", raw=b"", headers={"Idempotency-Key": "e2e-submit"})
+        while True:
+            session = person.call("GET", f"/api/env/sessions/{sid}")["session"]
+            if session.get("result") or session["state"] in ("failed", "expired", "cancelled"):
+                break
+            time.sleep(1)
+        timings["submit_to_verdict_s"] = round(time.monotonic() - submitted, 1)
+        result = session.get("result") or {}
+        report["planted_revealed"] = [m.get("planted") for m in team_view(person, sid)["team"]["merges"] if m.get("planted")]
+        report["result"] = {k: result.get(k) for k in ("status", "reward", "tier", "components", "usage")}
+        standings = person.call("GET", f"/api/env/competitions/{cid}/standings?view=hybrid")
+        report["standings"] = {"rows": [{k: r.get(k) for k in ("rank", "name", "view", "humans", "agents", "reward", "work", "cost_usd")}
+                                        for r in standings["rows"]], "brackets": standings.get("brackets")}
+        if errors:
+            failures += errors
+        if result.get("status") != "passed" or result.get("reward") != 1:
+            failures.append(f"main did not pass: {report['result']}")
+        if result.get("tier") != "trusted_worker":
+            failures.append(f"tier {result.get('tier')}")
+        rows = standings["rows"]
+        if not rows or rows[0]["view"] != "hybrid-team" or (rows[0].get("work") or {}).get("merged_by_agents", 0) < 1:
+            failures.append(f"standings: {report['standings']}")
+        time.sleep(3)
+        if live:
+            failures.append(f"sandboxes still open: {list(live)}")
+        from gymhub.envtasks import spend
+
+        today = board.store.get("modal_spend", spend.day()) or {}
+        report["modal_spend"] = {"usd": today.get("usd"), "by_kind": today.get("by_kind")}
+    except Exception as exc:  # noqa: BLE001
+        failures.append(f"{type(exc).__name__}: {exc}")
+    finally:
+        stop.set()
+        import modal
+
+        for info in list(live.values()):
+            try:
+                modal.Sandbox.from_id(info["sandbox_id"]).terminate()
+            except Exception:  # noqa: BLE001
+                pass
+    report["timings"] = timings
+    report["failures"] = failures
+    text = json.dumps(report, indent=2, default=str)
+    print(text)
+    if args.out:
+        args.out.write_text(text)
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
