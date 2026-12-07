@@ -437,3 +437,17 @@ def test_a_wakeable_host_counts_as_available_between_its_hourly_sweeps(board, tm
     store.set("runners", worker_id, {"heartbeat_at": remote.now() - 4 * 3600}, merge=True)
     remote._hosts.clear()
     assert not remote.available(store)
+
+
+def test_daily_verification_cap(board, tmp_path, monkeypatch):
+    _gym, _owner, ann, _eve = _setup(board, tmp_path)
+    monkeypatch.setenv("GYMHUB_VERIFICATIONS_PER_DAY", "1")
+    first = ann.post("/api/env/sessions", json=TASK, headers=H).json()["session"]["session_id"]
+    ok = ann.post(f"/api/env/sessions/{first}/submit", content=_workspace({"a": b"x"}),
+                  headers={**H, "Idempotency-Key": "a", "Content-Type": "application/x-tar"})
+    assert ok.status_code == 200
+    second = ann.post("/api/env/sessions", json=TASK, headers=H).json()["session"]["session_id"]
+    capped = ann.post(f"/api/env/sessions/{second}/submit", content=_workspace({"a": b"y"}),
+                      headers={**H, "Idempotency-Key": "b", "Content-Type": "application/x-tar"})
+    assert capped.status_code == 429 and "a day" in capped.json()["detail"]
+    assert _view(ann, second)["state"] == "ready"  # still open: nothing was taken from the attempt

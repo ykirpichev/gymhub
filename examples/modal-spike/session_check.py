@@ -124,9 +124,11 @@ def main() -> int:
             "(python3 -c \"import urllib.request; urllib.request.urlopen('https://example.com', timeout=6)\" "
             ">/dev/null 2>&1 && echo HTTPS-OPEN || echo HTTPS-BLOCKED)",
             "pwd",
+            "(getent hosts example.com >/dev/null && echo DNS-RESOLVES || echo DNS-BLOCKED)",
         ]))
         report["keystroke_ms"] = {"p50": pct(rtts[:10], 0.5), "p95": pct(rtts[:10], 0.95)}
         check("cwd_is_workdir", "/app" in printed, printed[-200:])
+        report["dns"] = "resolves" if "DNS-RESOLVES\r" in printed else "blocked"  # recorded, not a failure
         check("outbound_blocked", "TCP-BLOCKED" in printed and "HTTPS-BLOCKED" in printed and "OPEN\r" not in printed,
               printed[-300:])
 
