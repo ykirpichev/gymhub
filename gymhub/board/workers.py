@@ -672,6 +672,7 @@ async def job_workspace(job_id: str, request: Request, worker: Worker = Depends(
 
 class SessionEnded(BaseModel):
     reason: Literal["idle", "timeout", "exited"] = "exited"
+    usage: dict | None = None  # the sandbox's run, for the daily Modal estimate (envtasks/spend.py)
 
 
 @router.post("/v1/worker/sessions/{session_id}/ended")
@@ -680,6 +681,10 @@ def session_ended(session_id: str, body: SessionEnded, worker: Worker = Depends(
     from gymhub.envtasks import remote
 
     session = remote.ended(_store(), session_id, worker.id, body.reason)
+    if body.usage and session is not None:
+        from gymhub.envtasks import spend
+
+        spend.charge(_store(), body.usage, str(session.get("gym") or ""), str(session.get("slug") or ""))
     return {"state": (session or {}).get("state")}
 
 

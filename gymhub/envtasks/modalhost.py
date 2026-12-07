@@ -136,17 +136,19 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
         except Exception:  # noqa: BLE001 - the hard timeout ends it anyway
             pass
     verify_ms = int((time.monotonic() - started) * 1000)
+    usage = {"kind": "verify", "seconds": round(verify_ms / 1000, 3), "cpu": float(venv.get("cpus") or 1),
+             "memory_mb": int(venv.get("memory_mb") or 1024)}
     log = files.get("test-stdout.txt", b"").decode(errors="replace")[-docker.MAX_LOG:]
     if timed_out and "reward.json" not in files and "reward.txt" not in files:
         return {"status": "verifier_error", "reward": None, "components": {}, "verify_ms": verify_ms,
-                "log": log, "error": f"verifier timed out after {timeout:.0f} s"}
+                "log": log, "error": f"verifier timed out after {timeout:.0f} s", "usage": usage}
     try:
         reward, components = harbor.parse_reward(files.get("reward.json"), files.get("reward.txt"))
     except harbor.VerifierError as exc:
         return {"status": "verifier_error", "reward": None, "components": {}, "verify_ms": verify_ms,
-                "log": log, "error": str(exc)}
+                "log": log, "error": str(exc), "usage": usage}
     return {"status": "passed" if reward >= 1.0 else "failed", "reward": reward, "components": components,
-            "verify_ms": verify_ms, "log": log}
+            "verify_ms": verify_ms, "log": log, "usage": usage}
 
 
 def _no_egress(modal) -> dict:
@@ -284,23 +286,35 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             _problem, _meta, config = _task(gyms_dir, job)
             wall = int(job.get("wall_sec") or (config.get("agent") or {}).get("timeout_sec") or 2700)
             info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id)
-            live[session_id] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall}
+            env = config.get("environment") or {}
+            live[session_id] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
+                                "cpu": float(env.get("cpus") or 1), "memory_mb": int(env.get("memory_mb") or 1024)}
             return {"status": "done", "ok": True, "output": "workspace ready\n", "session": info}
         if action == remote.SNAPSHOT:
             _problem, _meta, config = _task(gyms_dir, job)
             data = save_workspace(str(job.get("sandbox_id") or ""), config, service.MAX_SNAPSHOT_UPLOAD)
             backend.upload_workspace(job, data)
             stop_session(str(job.get("sandbox_id") or ""))
-            live.pop(session_id, None)
-            return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n"}
+            usage = _usage(live.pop(session_id, None))
+            return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n", **({"usage": usage} if usage else {})}
         if action == remote.STOP:
             stop_session(str(job.get("sandbox_id") or ""))
+            usage = None
             if (live.get(session_id) or {}).get("sandbox_id") == job.get("sandbox_id"):
-                live.pop(session_id, None)
-            return {"status": "done", "ok": True, "output": "stopped\n"}
+                usage = _usage(live.pop(session_id, None))
+            return {"status": "done", "ok": True, "output": "stopped\n", **({"usage": usage} if usage else {})}
     except (ModalError, ValueError) as exc:
         return {"status": "error", "ok": False, "output": f"{exc}\n"}
     return {"status": "error", "ok": False, "output": f"unknown action {action!r}\n"}
+
+
+def _usage(info: dict | None, until: float | None = None) -> dict | None:
+    """A workspace's run so far, as the board's daily Modal estimate wants it (envtasks/spend.py)."""
+    if not info or not info.get("started"):
+        return None
+    seconds = max(0.0, (until or time.time()) - float(info["started"]))
+    return {"kind": "session", "seconds": round(min(seconds, float(info.get("wall") or seconds) + GRACE_S), 1),
+            "cpu": float(info.get("cpu") or 1), "memory_mb": int(info.get("memory_mb") or 1024)}
 
 
 def watch(backend, live, log=print) -> None:
@@ -311,7 +325,7 @@ def watch(backend, live, log=print) -> None:
             continue
         reason = "timeout" if time.time() - float(info.get("started") or 0) >= float(info.get("wall") or 0) else "idle"
         try:
-            backend.session_ended(session_id, reason)
+            backend.session_ended(session_id, reason, _usage(info))
             live.pop(session_id, None)
             log(f"session {session_id}: ended ({reason})")
         except Exception as exc:  # noqa: BLE001 - try again on the next pass

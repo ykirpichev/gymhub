@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.board.auth import User, can_run
+from gymhub.board.auth import User, can_run, require_admin
 from gymhub.envtasks import rosters, service, teams
 from gymhub.envtasks.teams import Principal, principal
 
@@ -215,3 +215,11 @@ def cancel(session_id: str, who: Principal = Depends(principal)):
     session = _own_session(store, session_id, who)
     _writable(session, who)
     return {"session": _session_view(store, service.cancel(store, session))}
+
+
+@router.get("/api/env/admin/pilot")
+def pilot_report(_admin: User = Depends(require_admin)):
+    """Pilot analytics and the Modal estimate (envtasks/spend.py), for the admin's Tasks page."""
+    from gymhub.envtasks import spend
+
+    return spend.report(_store())

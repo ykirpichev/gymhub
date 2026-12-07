@@ -131,6 +131,11 @@ def _day() -> str:
 
 def take_slot(store: Store, uid: str) -> str:
     """Count a new remote session against today's limits; '' when allowed, else why not."""
+    from gymhub.envtasks import spend
+
+    paused = spend.over_limit(store)  # the daily Modal fuse (spend.py)
+    if paused:
+        return paused
     return count_day(store, "remote_session_days", uid, per_person_per_day(), board_per_day(),
                      f"At most {per_person_per_day()} browser workspaces a day. Try again tomorrow (UTC), "
                      "or run the task in your own Docker.",

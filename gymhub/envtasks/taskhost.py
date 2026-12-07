@@ -115,10 +115,11 @@ def verify_job(job: dict, fetch_snapshot, gyms_dir: Path, runtime: str | None = 
         return _error(f"Docker failed: {exc}")
     result = {key: outcome.get(key) for key in ("status", "reward", "components", "verify_ms", "error")}
     result["image"] = image
+    usage = outcome.get("usage")  # Modal only: the board's daily estimate (envtasks/spend.py)
     summary = f"{outcome['status']}: reward {outcome['reward']}" if outcome.get("reward") is not None else outcome["status"]
     # The verifier's own output can name hidden cases: the participant sees it only when the task says so
     # ([metadata] show_verifier_log = true in task.toml), as practice tasks may.
     log = (outcome.get("log") or "") if (config.get("metadata") or {}).get("show_verifier_log") is True else ""
     return {"status": "done", "ok": outcome["status"] == "passed", "exit_code": 0 if outcome["status"] == "passed" else 1,
             "output": log + f"\n{summary}\n" + (f"{outcome['error']}\n" if outcome.get("error") else ""),
-            "result": result}
+            "result": result, **({"usage": usage} if usage else {})}
