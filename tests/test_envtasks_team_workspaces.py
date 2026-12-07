@@ -1,0 +1,137 @@
+"""RFC 002: a browser workspace of one's own for each member of a remote team session
+(gymhub/envtasks/remote.py member jobs, teamwork.start_workspace / save_workspace, modalhost live keys)."""
+
+import sys
+
+import pytest
+
+from gymhub import packages
+from gymhub.envtasks import catalog, modalhost, remote, teamwork
+from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
+from tests.test_envtasks_remote import (IMAGE, _Backend, _Box, _complete, _env, _gyms, _lease, _modal_host,  # noqa: F401
+                                        _started, fake_modal)
+from tests.test_envtasks_rosters import _join, _team
+from tests.test_envtasks_teamwork import _env_tasks_on, _files, _gym, _tar  # noqa: F401
+
+pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]
+
+
+def _remote_team(board, tmp_path):
+    from gymhub.blobs import open_blobs
+
+    package = packages.load(_gym(tmp_path))
+    assert catalog.publish(board.store, package) and teamwork.publish_bases(open_blobs(), package)
+    pointer = board.store.get("env_tasks", "systems__pair")
+    board.store.set("task_versions", pointer["version"], {"image": IMAGE}, merge=True)
+    owner, ann, eve, outsider = client(board), client(board), client(board), client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"], "members_can_run": True}, headers=H)
+    for person, name in ((ann, "ann"), (eve, "eve"), (outsider, "late")):
+        sign_in(person, name)
+    host = _modal_host(board, owner)
+    team = _team(ann, "Pair")
+    _join(ann, eve, team["entrant_id"])
+    sid = ann.post("/api/env/sessions", json={"gym": "systems", "slug": "pair", "entrant_id": team["entrant_id"], "where": "remote"},
+                   headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), "sb-main")
+    return sid, owner, ann, eve, outsider, host
+
+
+def test_each_member_gets_a_workspace_from_main_that_feeds_the_merge_queue(board, tmp_path):
+    sid, owner, ann, eve, outsider, host = _remote_team(board, tmp_path)
+    url = f"/api/env/sessions/{sid}/team"
+    started = eve.post(f"{url}/workspace", headers=H)
+    assert started.status_code == 200, started.text
+    assert eve.post(f"{url}/workspace", headers=H).json()["workspace"]["state"] == "queued"  # pressed twice: one start
+    assert outsider.post(f"{url}/workspace", headers=H).status_code == 404
+    job = _lease(host)
+    assert job["action"] == "session_start" and job["member_id"] and job["id"].startswith("sst_") and "__" in job["id"]
+    assert _lease(host) is None
+    eve_id = job["member_id"]
+    # main is still rev 0: the start begins from the image, nothing to fetch
+    assert job["snapshot_key"] == ""
+    _started(host, job, "sb-eve")
+    mine = eve.get(url, headers=H).json()["me"]["workspace"]
+    assert mine["state"] == "ready" and mine["terminal_url"] == "https://t.modal.host/sb-eve-secret/"
+    team = ann.get(url, headers=H).json()
+    assert team["me"]["workspace"] is None and "terminal_url" not in team["team"]["workspaces"][eve_id]  # only Eve's link
+
+    # Eve saves: the host uploads her workspace, which becomes a merge request; the workspace keeps running.
+    assert eve.post(f"{url}/workspace/save", json={"part": "limiter"}, headers=H).status_code == 200
+    save = _lease(host)
+    assert save["action"] == "session_snapshot" and save["member_id"] == eve_id and save["sandbox_id"] == "sb-eve"
+    base = _files(ann.get(f"{url}/base", headers=H).content)
+    up = host.post(f"/v1/worker/jobs/{save['id']}/workspace", content=_tar({**base, "ratelimit/limiter.py": b"# eve\n"}))
+    assert up.status_code == 200, up.text
+    _complete(host, save, {"status": "done", "ok": True, "output": "saved"})
+    merges = ann.get(url, headers=H).json()["team"]["merges"]
+    assert [(m["author"], m["part"]) for m in merges] == [(eve_id, "limiter")]
+    assert eve.get(url, headers=H).json()["me"]["workspace"]["state"] == "ready"
+    check = _lease(host)
+    assert check["action"] == "verify_env" and check.get("merge_id")
+    final = {"status": "done", "ok": True, "output": "", "result": {"status": "failed", "reward": 0.4,
+                                                                    "components": {"part_limiter": 1, "part_smoke": 0, "system": 0}}}
+    _complete(host, check, final)
+    assert ann.get(url, headers=H).json()["team"]["main"]["rev"] == 1
+
+    # Ann's own workspace now starts from main rev 1: the host fetches it like a snapshot.
+    ann.post(f"{url}/workspace", headers=H)
+    job = _lease(host)
+    assert job["snapshot_key"] and job["member_id"] != eve_id
+    files = _files(host.post(f"/v1/worker/jobs/{job['id']}/snapshot").content)
+    assert files["ratelimit/limiter.py"] == b"# eve\n"
+    _started(host, job, "sb-ann")
+
+    # The lead submits main: the session's workspace and every member's are stopped, each by its own job.
+    assert ann.post(f"{url}/submit", headers={**H, "Idempotency-Key": "s"}).status_code == 200
+    stops = []
+    while (job := _lease(host)) is not None:
+        if job["action"] == "session_stop":
+            stops.append((job.get("member_id", ""), job["sandbox_id"]))
+        _complete(host, job, {"status": "done", "ok": True, "output": ""})
+    assert sorted(s[1] for s in stops) == ["sb-ann", "sb-eve", "sb-main"]
+    spaces = ann.get(url, headers=H).json()["team"]["workspaces"]
+    assert {w["state"] for w in spaces.values()} == {"ended"}
+
+
+def test_member_workspaces_count_against_the_day_and_end_when_idle(board, tmp_path, monkeypatch):
+    sid, owner, ann, eve, outsider, host = _remote_team(board, tmp_path)
+    url = f"/api/env/sessions/{sid}/team"
+    monkeypatch.setattr(remote, "per_person_per_day", lambda: 1)  # Ann used hers on the session itself
+    assert ann.post(f"{url}/workspace", headers=H).status_code == 429
+    assert eve.post(f"{url}/workspace", headers=H).status_code == 200
+    job = _lease(host)
+    _started(host, job, "sb-eve")
+    ended = host.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle", "member_id": job["member_id"],
+                                                                "usage": {"kind": "session", "seconds": 60, "cpu": 1, "memory_mb": 1024}})
+    assert ended.status_code == 200
+    mine = eve.get(url, headers=H).json()["me"]["workspace"]
+    assert mine["state"] == "ended" and "minutes" in mine["error"]
+    assert ann.get(f"/api/env/sessions/{sid}", headers=H).json()["session"]["state"] == "ready"  # the session lives on
+
+
+def test_the_host_keys_member_sandboxes_apart_and_reports_each_once(fake_modal, tmp_path):
+    class Backend(_Backend):
+        def fetch_snapshot(self, job):
+            return _tar({"a.py": b"main"})
+
+        def session_ended(self, session_id, reason, usage=None, member_id=""):
+            self.ended.append((session_id, member_id, reason, bool(usage)))
+
+    gyms, live, backend = _gyms(tmp_path), {}, Backend()
+    base = {"gym": "terminal", "slug": "t", "session_id": "ses_1"}
+    main = modalhost.session_job({**base, "id": "sst_1", "action": "session_start"}, backend, gyms, live)
+    eve = modalhost.session_job({**base, "id": "sst_1__eve", "action": "session_start", "member_id": "eve", "snapshot_key": "k"},
+                                backend, gyms, live)
+    assert set(live) == {"ses_1", "ses_1::eve"}
+    box = _Box.by_id[eve["session"]["sandbox_id"]]
+    assert box.files["/opt/gymhub/main.tar"] and any("main.tar" in " ".join(e) for e in box.execs)
+    saved = modalhost.session_job({**base, "id": "snp_1__eve_1", "action": "session_snapshot", "member_id": "eve",
+                                   "sandbox_id": box.object_id}, backend, gyms, live)
+    assert saved["status"] == "done" and "usage" not in saved and not box.terminated  # keeps running
+    assert backend.uploads["snp_1__eve_1"]
+    box.exit = 0  # Eve's workspace ends by itself: reported with her member id, once
+    modalhost.watch(backend, live, log=lambda *_: None)
+    assert backend.ended == [("ses_1", "eve", "idle", True)] and set(live) == {"ses_1"}
+    stop = {**base, "id": "stp_1", "action": "session_stop", "sandbox_id": main["session"]["sandbox_id"]}
+    assert "usage" in modalhost.session_job(stop, backend, gyms, live) and live == {}

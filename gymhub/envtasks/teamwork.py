@@ -523,7 +523,87 @@ def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_
     submission = service.submit(store, blobs, session, data, key or f"team-main-{team['main']['rev']}", submitted_by=submitted_by,
                                 agent_cost_usd=agent_cost_usd)
     log(store, session["session_id"], mid, "submit", f"main rev {team['main']['rev']} submitted")
+    if session.get("where") == "remote":  # the session's own workspace and every member's end now
+        from gymhub.envtasks import remote
+
+        fresh = store.get("sessions", session["session_id"]) or session
+        if fresh.get("sandbox_id"):
+            remote.queue(store, remote.STOP, fresh)
+        else:
+            remote.stop_members(store, fresh)
     return submission
+
+
+# ---- a workspace of one's own (remote team sessions; remote.py runs them) -------------------------
+
+def start_workspace(store: Store, session: dict, mid: str, uid: str) -> dict:
+    """A browser workspace for this member, starting from main as it is now."""
+    from gymhub.envtasks import remote
+
+    team = _team(session)
+    _open(session)
+    if session.get("where") != "remote":
+        raise TeamError(409, "Workspaces of your own are for browser sessions: with your own Docker, use task start --session")
+    if mid not in (team.get("roles") or {}):
+        raise TeamError(403, "Only the team's members have workspaces")
+    ws = (team.get("workspaces") or {}).get(mid) or {}
+    if ws.get("state") in ("queued", "ready"):
+        return ws
+    if not remote.available(store):
+        raise TeamError(409, "No machine can start browser workspaces right now")
+    refused = remote.take_slot(store, uid)
+    if refused:
+        raise TeamError(429, refused)
+    main = team.get("main") or {}
+    left = int(max(60, float(session.get("deadline") or 0) - now())) if session.get("deadline") else 2700
+    remote.set_workspace(store, session["session_id"], mid, {
+        "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "",
+        "error": "", "saves": int(ws.get("saves") or 0)})
+    remote.queue(store, remote.START, session, member_id=mid, snapshot_key=str(main.get("snapshot_key") or ""),
+                 wall_sec=left, idle_sec=remote.IDLE_SEC)
+    log(store, session["session_id"], mid, "workspace", f"started a workspace from main rev {int(main.get('rev') or 0)}")
+    return (store.get("sessions", session["session_id"])["team"]["workspaces"])[mid]
+
+
+def save_workspace(store: Store, session: dict, mid: str, part: str = "") -> dict:
+    """Send this member's browser workspace to the merge queue (it keeps running)."""
+    from gymhub.envtasks import remote
+
+    team = _team(session)
+    _open(session)
+    ws = (team.get("workspaces") or {}).get(mid) or {}
+    if ws.get("state") != "ready":
+        raise TeamError(409, "Your workspace is not running")
+    if ws.get("saving"):
+        return ws
+    saves = int(ws.get("saves") or 0) + 1
+    remote.set_workspace(store, session["session_id"], mid, {"saving": True, "saves": saves, "error": ""})
+    remote.queue(store, remote.SNAPSHOT, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid, save=saves,
+                 part=str(part or "")[:40], from_rev=int(ws.get("rev") or 0))
+    return store.get("sessions", session["session_id"])["team"]["workspaces"][mid]
+
+
+def stop_workspace(store: Store, session: dict, mid: str) -> None:
+    from gymhub.envtasks import remote
+
+    ws = ((_team(session).get("workspaces") or {}).get(mid)) or {}
+    if ws.get("state") not in ("queued", "ready"):
+        return
+    remote.set_workspace(store, session["session_id"], mid, {"state": "ended", "error": ""})
+    if ws.get("sandbox_id"):
+        remote.queue(store, remote.STOP, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid)
+    else:
+        store.claim("jobs", remote._job_id("sst", session["session_id"], mid), {"status": "queued"},
+                    {"status": "cancelled", "finished_at": now()})
+
+
+def saved(store: Store, blobs, job: dict, data: bytes) -> dict:
+    """A member's workspace from the task host (workers.job_workspace): into the merge queue."""
+    session = store.get("sessions", str(job.get("session_id") or "")) or {}
+    mid = str(job["member_id"])
+    merge = request_merge(store, blobs, session, mid, data, f"ws-{job['id']}", part=str(job.get("part") or ""),
+                          from_rev=int(job.get("from_rev") or 0))
+    return merge
 
 
 MAX_DIFF_FILE = 64 * 1024
@@ -584,5 +664,7 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
             "parts": ((version or {}).get("team") or {}).get("parts") or [],
             "system": ((version or {}).get("team") or {}).get("system") or None,
             "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")},
+            "workspaces": {m: {k: w.get(k) for k in ("state", "rev", "error", "saving", "saves")}
+                           for m, w in (team.get("workspaces") or {}).items()},
             "merges": [{k: m.get(k) for k in keep} for m in merges[-50:]],
             "log": (log_doc.get("events") or [])[-100:]}

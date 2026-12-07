@@ -31,6 +31,12 @@ also says `remote_sessions` and runs session_start / session_snapshot / session_
   - Submit tars the workdir and uploads it (the board verifies it in a fresh sandbox, as above),
     then the sandbox is terminated at once; Give up terminates it at once
   - the host stays up while a workspace it started is open (`live`), and tells the board when one ends
+
+Team tasks (RFC 002): jobs with `member_id` are a team member's own workspace. `live` keys them
+"<session id>::<member id>" (live_key); a member's start writes the team's main into the workdir
+(fetched like a snapshot) before the terminal opens; a member's save uploads the workspace for the
+merge queue and leaves it running; a member's stop ends only that sandbox. Each sandbox's usage goes out
+once: in its stop (or the session's save) job, or in session_ended when it ends by itself.
 """
 
 from __future__ import annotations
@@ -175,7 +181,17 @@ def _wait_http(url: str, seconds: float = 20) -> None:
     raise ModalError(f"the terminal did not answer: {last}")
 
 
-def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, session_id: str = "") -> dict:
+def live_key(session_id: str, member_id: str = "") -> str:
+    return f"{session_id}::{member_id}" if member_id else session_id
+
+
+def _split(key: str) -> tuple[str, str]:
+    session_id, _, member_id = key.partition("::")
+    return session_id, member_id
+
+
+def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, session_id: str = "",
+                  files: bytes = b"") -> dict:
     """A live workspace with a terminal; returns {"sandbox_id", "terminal_url"}. Raises ModalError."""
     if "@sha256:" not in image:
         raise ModalError(f"image {image!r} is not pinned by digest")
@@ -203,6 +219,13 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
         sandbox.filesystem.write_bytes(ttyd_path().read_bytes(), "/opt/gymhub/ttyd")
         sandbox.filesystem.write_bytes(run.encode(), "/opt/gymhub/run.sh")
         sandbox.exec("chmod", "755", "/opt/gymhub/ttyd").wait()
+        if files:  # a team member starts from the team's main: it replaces the image's workdir
+            from gymhub.envtasks import snapshot
+
+            snapshot.safe_members(files)
+            sandbox.filesystem.write_bytes(files, "/opt/gymhub/main.tar")
+            sandbox.exec("sh", "-c", f"rm -rf {shlex.quote(workdir)} && mkdir -p {shlex.quote(workdir)} && "
+                                     f"tar -xf /opt/gymhub/main.tar -C {shlex.quote(workdir)} && rm -f /opt/gymhub/main.tar").wait()
         sandbox.filesystem.write_bytes(b"", "/opt/gymhub/go")
         url = f"{sandbox.tunnels(timeout=30)[PORT].url.rstrip('/')}/{secret}/"
         _wait_http(url)
@@ -281,27 +304,32 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
     from gymhub.envtasks import remote, service
 
     action, session_id = job.get("action"), str(job.get("session_id") or "")
+    member_id = str(job.get("member_id") or "")
+    key = live_key(session_id, member_id)
     try:
         if action == remote.START:
             _problem, _meta, config = _task(gyms_dir, job)
             wall = int(job.get("wall_sec") or (config.get("agent") or {}).get("timeout_sec") or 2700)
-            info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id)
+            files = backend.fetch_snapshot(job) if member_id and job.get("snapshot_key") else b""
+            info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id, files)
             env = config.get("environment") or {}
-            live[session_id] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
+            live[key] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
                                 "cpu": float(env.get("cpus") or 1), "memory_mb": int(env.get("memory_mb") or 1024)}
             return {"status": "done", "ok": True, "output": "workspace ready\n", "session": info}
         if action == remote.SNAPSHOT:
             _problem, _meta, config = _task(gyms_dir, job)
             data = save_workspace(str(job.get("sandbox_id") or ""), config, service.MAX_SNAPSHOT_UPLOAD)
             backend.upload_workspace(job, data)
+            if member_id:  # into the team's merge queue: the member keeps working
+                return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes for the merge queue\n"}
             stop_session(str(job.get("sandbox_id") or ""))
             usage = _usage(live.pop(session_id, None))
             return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n", **({"usage": usage} if usage else {})}
         if action == remote.STOP:
             stop_session(str(job.get("sandbox_id") or ""))
             usage = None
-            if (live.get(session_id) or {}).get("sandbox_id") == job.get("sandbox_id"):
-                usage = _usage(live.pop(session_id, None))
+            if (live.get(key) or {}).get("sandbox_id") == job.get("sandbox_id"):
+                usage = _usage(live.pop(key, None))
             return {"status": "done", "ok": True, "output": "stopped\n", **({"usage": usage} if usage else {})}
     except (ModalError, ValueError) as exc:
         return {"status": "error", "ok": False, "output": f"{exc}\n"}
@@ -319,15 +347,19 @@ def _usage(info: dict | None, until: float | None = None) -> dict | None:
 
 def watch(backend, live, log=print) -> None:
     """Tell the board about workspaces that ended by themselves (idle or the wall clock)."""
-    for session_id in list(live.keys()):
-        info = live.get(session_id) or {}
+    for key in list(live.keys()):
+        info = live.get(key) or {}
         if not ended(str(info.get("sandbox_id") or "")):
             continue
         reason = "timeout" if time.time() - float(info.get("started") or 0) >= float(info.get("wall") or 0) else "idle"
+        session_id, member_id = _split(key)
         try:
-            backend.session_ended(session_id, reason, _usage(info))
-            live.pop(session_id, None)
-            log(f"session {session_id}: ended ({reason})")
+            if member_id:
+                backend.session_ended(session_id, reason, _usage(info), member_id=member_id)
+            else:
+                backend.session_ended(session_id, reason, _usage(info))
+            live.pop(key, None)
+            log(f"session {key}: ended ({reason})")
         except Exception as exc:  # noqa: BLE001 - try again on the next pass
             log(f"session {session_id}: could not report the end: {exc}")
 
