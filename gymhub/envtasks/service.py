@@ -47,6 +47,10 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     repeat (a retried complete, a re-verification after a lost lease) never replaces a stored score."""
     from gymhub import leaderboard
 
+    if job.get("merge_id"):  # a team's merge check (teamwork.py): a live team score, not a submission
+        from gymhub.envtasks import teamwork
+
+        return teamwork.checked(store, job, final)
     submission_id = job.get("submission_id")
     if not submission_id:
         return None
@@ -172,6 +176,10 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
                    member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
                                                   + [m["id"] for m in entrant["members"] if m["kind"] == "human"])),
                    started_by={"kind": started_by["kind"], "id": started_by["id"]}, where=where)
+    from gymhub.envtasks import teamwork
+
+    if teamwork.is_team(version):  # RFC 002: roles, a team main and a merge queue
+        session["team"] = teamwork.init(session, version)
     store.set("sessions", session["session_id"], session)
     if remote:
         remote_sessions.queue(store, remote_sessions.START, session, wall_sec=wall, idle_sec=REMOTE_IDLE_SEC)

@@ -1,0 +1,530 @@
+"""Team tasks, RFC 002 step 2: roles, a team log, and a merge queue with a live team score.
+
+A team session (a session of a task version with a `team` block, started for any entrant) holds one
+team `main`: a workspace snapshot that starts as the task's starting workspace (the merge base,
+`task/environment/app`, stored at publish as team_base/<digest>.tar). Members work in their own
+workspaces (each their own `task start --session`, or the board's browser workspace later) and ask to
+merge a snapshot of theirs. The board merges it into main file by file, three ways against the main
+revision the member's workspace started from (`from_rev`: 0 is the starting workspace; `task sync`
+moves a workspace to the latest main), never running anything; a conflict goes back to the member. A merged tree that changes main is checked
+by the task's own sealed verifier (an ordinary verify_env job with `merge_id` instead of a submission,
+so any task host, Docker or Modal, runs it), and the per-part scores of the check are the live team
+score. With a reviewer on the team, a checked merge waits for the reviewer's approval; a merge that
+would lower a part that main already passes waits for the lead to force it. The lead submits main:
+one ordinary submission, verified and ranked as any other.
+
+    sessions/{id}.team          {"roles": {member: [role]}, "assignments": {part: member},
+                                 "main": {"rev", "snapshot_key", "components", "reward", "merge_id"},
+                                 "revs": {"<rev>": snapshot_key}  (every main revision, for merge bases)
+                                 "merges": n, "checks": n, "requires_reviewer": bool}
+    merges/{mrg_...}            one merge request: author, part, snapshot, state, base_rev, check result
+    session_log/{session id}    {"events": [{"at", "by", "kind", "text"}]}, newest last, at most 500
+
+Merge states: queued -> checking -> merged | awaiting_review -> merged | rejected; checking ->
+regressed -> merged (lead forces) ; queued -> conflict | no_change | over_budget ; checking -> error.
+A merge whose check ran against an older main is checked again (queued). Members are roster ids:
+a person's uid, an agent's id.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import posixpath
+import re
+import tarfile
+from pathlib import Path
+
+from gymhub.store import Store, now
+
+ROLES = ("lead", "worker", "reviewer")
+MAX_MERGE_CHECKS = 20  # verifier runs per session: each reveals per-part pass/fail, so probing is bounded
+MAX_LOG = 500
+MAX_NOTE = 500
+BASE_PREFIX = "team_base/"
+MERGE_PREFIX = "team_merges/"
+OPEN_STATES = ("queued", "checking", "awaiting_review", "regressed")
+
+
+class TeamError(ValueError):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+# ---- the merge base -------------------------------------------------------------------------------
+
+COPY_APP = re.compile(r"^\s*COPY\s+app/?\s+(\S+?)/?\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def base_errors(problem_dir: Path) -> list[str]:
+    """A team task's starting workspace must be environment/app copied to the workdir, so the board
+    knows the merge base without running the image."""
+    env = Path(problem_dir) / "task" / "environment"
+    dockerfile = env / "Dockerfile"
+    if not (env / "app").is_dir() or not dockerfile.is_file() or not COPY_APP.search(dockerfile.read_text()):
+        return ["a team task's workspace must be environment/app, copied to the workdir by the Dockerfile "
+                "(COPY app/ /app/): it is the merge base"]
+    return []
+
+
+def base_snapshot(problem_dir: Path) -> bytes:
+    """The starting workspace as a normalized snapshot (the same bytes a fresh container's snapshot has)."""
+    from gymhub.envtasks import snapshot
+
+    app = Path(problem_dir) / "task" / "environment" / "app"
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        tar.add(app, arcname="app")
+    return snapshot.normalize(out.getvalue(), strip="app")
+
+
+def base_key(task_digest: str) -> str:
+    return BASE_PREFIX + task_digest.split(":", 1)[-1] + ".tar"
+
+
+def publish_bases(blobs, package) -> list[str]:
+    """Store the merge base of every team task of an env gym (catalog.publish_bundles)."""
+    from gymhub.envtasks import catalog
+
+    keys = []
+    for slug in package.slugs():
+        problem = package.problem_dir(slug)
+        if not package.meta(slug).get("team") or base_errors(problem):
+            continue
+        key = base_key(catalog.task_digest(problem))
+        blobs.put(key, base_snapshot(problem))
+        keys.append(key)
+    return keys
+
+
+# ---- three-way merge of snapshots (pure, no code runs) ---------------------------------------------
+
+def tree(snap: bytes) -> dict[str, tuple]:
+    """path -> ("f", mode, bytes) or ("l", target): files and symlinks of a normalized snapshot."""
+    from gymhub.envtasks import snapshot
+
+    snapshot.safe_members(snap)
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(snap), mode="r:") as tar:
+        for info in tar:
+            if info.isfile():
+                out[info.name] = ("f", info.mode, tar.extractfile(info).read())
+            elif info.issym():
+                out[info.name] = ("l", info.linkname)
+    return out
+
+
+def pack(files: dict[str, tuple]) -> bytes:
+    from gymhub.envtasks import snapshot
+
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as tar:
+        for name in sorted(files):
+            entry = files[name]
+            info = tarfile.TarInfo(name)
+            if entry[0] == "l":
+                info.type, info.linkname = tarfile.SYMTYPE, entry[1]
+                tar.addfile(info)
+            else:
+                info.mode, info.size = entry[1], len(entry[2])
+                tar.addfile(info, io.BytesIO(entry[2]))
+    return snapshot.normalize(out.getvalue())
+
+
+def merge3(base: dict, main: dict, branch: dict) -> tuple[dict, list[str]]:
+    """File-level three-way merge: a path the branch changed (or deleted) since the base is taken from
+    the branch unless main changed it too, differently: then it is a conflict. Returns (merged, conflicts)."""
+    merged, conflicts = {}, []
+    for path in sorted(set(base) | set(main) | set(branch)):
+        b, m, s = base.get(path), main.get(path), branch.get(path)
+        if s == b or s == m:
+            pick = m
+        elif m == b:
+            pick = s
+        else:
+            conflicts.append(path)
+            pick = m
+        if pick is not None:
+            merged[path] = pick
+    return merged, conflicts
+
+
+def changed(base: dict, other: dict) -> list[str]:
+    return sorted(p for p in set(base) | set(other) if base.get(p) != other.get(p))
+
+
+# ---- the team block of a session ------------------------------------------------------------------
+
+def is_team(version: dict | None) -> bool:
+    return bool(((version or {}).get("team") or {}).get("parts"))
+
+
+def init(session: dict, version: dict) -> dict:
+    """The team block a new session of a team task starts with: the starter leads, every other member
+    is a worker; no reviewer until the lead names one (the weekly team challenge requires one)."""
+    starter = (session.get("started_by") or {}).get("id") or session.get("uid")
+    roles = {starter: ["lead"]}
+    for member in (session.get("entrant") or {}).get("members") or []:
+        roles.setdefault(member["id"], ["worker"])
+    return {"roles": roles, "assignments": {}, "merges": 0, "checks": 0,
+            "requires_reviewer": bool(session.get("competition_id")),
+            "main": {"rev": 0, "snapshot_key": "", "components": {}, "reward": None, "merge_id": ""}}
+
+
+def member_id(session: dict, who) -> str:
+    """The roster id a request acts as; the team's owner (who may not play) acts as the lead's stand-in."""
+    mid = who.started_by["id"]
+    team = session.get("team") or {}
+    if mid in team.get("roles", {}):
+        return mid
+    if not who.agent and who.user.uid == (session.get("entrant") or {}).get("owner_uid"):
+        return next((m for m, r in team.get("roles", {}).items() if "lead" in r), mid)
+    return mid
+
+
+def roles_of(session: dict, mid: str) -> list[str]:
+    return list(((session.get("team") or {}).get("roles") or {}).get(mid) or [])
+
+
+def _need(session: dict, mid: str, role: str) -> None:
+    if role not in roles_of(session, mid):
+        raise TeamError(403, f"Only the team's {role} can do that")
+
+
+def _team(session: dict) -> dict:
+    team = session.get("team")
+    if not team:
+        raise TeamError(404, "This session is not a team task")
+    return team
+
+
+def _open(session: dict) -> None:
+    if session.get("state") not in ("ready", "running"):
+        raise TeamError(409, f"This session is {session.get('state')}")
+
+
+def log(store: Store, session_id: str, by: str, kind: str, text: str) -> None:
+    event = {"at": now(), "by": by, "kind": kind, "text": text[:MAX_NOTE]}
+
+    def add(doc):
+        events = list((doc or {}).get("events") or []) + [event]
+        return {"session_id": session_id, "events": events[-MAX_LOG:]}
+
+    store.transact("session_log", session_id, add)
+
+
+def set_roles(store: Store, session: dict, mid: str, roles: dict) -> dict:
+    team = _team(session)
+    _open(session)
+    _need(session, mid, "lead")
+    if team.get("merges"):
+        raise TeamError(409, "Roles are fixed once the first merge was asked for")
+    members = set(team["roles"])
+    if not isinstance(roles, dict) or set(roles) - members:
+        raise TeamError(400, "Roles name only members of this session's roster")
+    clean = {}
+    for member in members:
+        given = roles.get(member, team["roles"][member])
+        if not isinstance(given, list) or not given or any(r not in ROLES for r in given):
+            raise TeamError(400, f"Each member needs one or more of {', '.join(ROLES)}")
+        clean[member] = sorted(set(given), key=ROLES.index)
+    if sum("lead" in r for r in clean.values()) != 1:
+        raise TeamError(400, "A team has exactly one lead")
+    store.set("sessions", session["session_id"], {"team": {**team, "roles": clean}}, merge=True)
+    log(store, session["session_id"], mid, "roles", ", ".join(f"{m}: {'/'.join(r)}" for m, r in sorted(clean.items())))
+    return clean
+
+
+def assign(store: Store, session: dict, version: dict, mid: str, part: str, member: str) -> dict:
+    team = _team(session)
+    _open(session)
+    _need(session, mid, "lead")
+    if part not in {p["id"] for p in version["team"]["parts"]}:
+        raise TeamError(400, "No such part")
+    if member and member not in team["roles"]:
+        raise TeamError(400, "Not a member of this session's roster")
+    assignments = {**team.get("assignments", {})}
+    if member:
+        assignments[part] = member
+    else:
+        assignments.pop(part, None)
+    store.set("sessions", session["session_id"], {"team": {**team, "assignments": assignments}}, merge=True)
+    log(store, session["session_id"], mid, "assign", f"{part} -> {member or 'nobody'}")
+    return assignments
+
+
+def note(store: Store, session: dict, mid: str, text: str) -> None:
+    _team(session)
+    if mid not in session["team"]["roles"]:
+        raise TeamError(403, "Only the team writes in its log")
+    text = str(text or "").strip()
+    if not text:
+        raise TeamError(400, "An empty note")
+    log(store, session["session_id"], mid, "note", text)
+
+
+# ---- the merge queue ------------------------------------------------------------------------------
+
+def merge_doc_id(session_id: str, key: str) -> str:
+    return "mrg_" + hashlib.sha256(f"{session_id}\n{key}".encode()).hexdigest()[:24]
+
+
+def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key: str, part: str = "",
+                  from_rev: int = 0) -> dict:
+    """A member asks to merge their workspace's snapshot. The same Idempotency-Key returns the same request."""
+    from gymhub.envtasks import service, snapshot
+
+    team = _team(session)
+    if not key or len(key) > 120:
+        raise TeamError(400, "Send an Idempotency-Key header (any id, the same for retries)")
+    doc_id = merge_doc_id(session["session_id"], key)
+    existing = store.get("merges", doc_id)
+    if existing:
+        return existing
+    _open(session)
+    if not set(roles_of(session, mid)) & {"lead", "worker"}:
+        raise TeamError(403, "Only the lead and workers ask to merge")
+    if not isinstance(from_rev, int) or not 0 <= from_rev <= int(team["main"]["rev"]):
+        raise TeamError(400, f"from_rev must be a main revision (0 to {team['main']['rev']}): the one your workspace last synced to")
+    if len(data) > service.MAX_SNAPSHOT_UPLOAD:
+        raise TeamError(413, f"The snapshot is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
+    try:
+        snap = snapshot.normalize(data)
+    except snapshot.BadSnapshot as exc:
+        raise TeamError(400, f"Not a usable snapshot: {exc}") from None
+    digest = snapshot.digest(snap)
+    blob = MERGE_PREFIX + digest.split(":", 1)[-1] + ".tar"
+    blobs.put(blob, snap)
+
+    def bump(doc):
+        doc = dict(doc or {})
+        doc["team"] = {**doc.get("team", {}), "merges": int(doc.get("team", {}).get("merges") or 0) + 1}
+        return doc
+
+    seq = store.transact("sessions", session["session_id"], bump)["team"]["merges"]
+    merge = {"merge_id": doc_id, "session_id": session["session_id"], "seq": seq, "author": mid,
+             "part": str(part or "")[:40], "from_rev": from_rev, "snapshot": digest, "snapshot_key": blob, "state": "queued",
+             "created_at": now(), "base_rev": None, "components": {}, "reward": None, "conflicts": [],
+             "review": None, "forced": False, "member_uids": session.get("member_uids") or []}
+    store.set("merges", doc_id, merge)
+    log(store, session["session_id"], mid, "merge", f"#{seq} asked{f' for part {part}' if part else ''}")
+    advance(store, blobs, session["session_id"])
+    return store.get("merges", doc_id)
+
+
+def _base(store: Store, blobs, session: dict) -> bytes:
+    from gymhub.blobs import BlobMissing
+
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    try:
+        return blobs.get(base_key(version.get("digest") or ""))
+    except (BlobMissing, ValueError):
+        raise TeamError(503, "This task's starting workspace is not on the board (republish the gym)") from None
+
+
+def main_snapshot(store: Store, blobs, session: dict) -> bytes:
+    main = _team(session)["main"]
+    return blobs.get(main["snapshot_key"]) if main.get("snapshot_key") else _base(store, blobs, session)
+
+
+def base_snapshot_of(store: Store, blobs, session: dict) -> bytes:
+    return _base(store, blobs, session)
+
+
+def rev_snapshot(store: Store, blobs, session: dict, rev: int) -> bytes:
+    key = ((session.get("team") or {}).get("revs") or {}).get(str(rev))
+    return blobs.get(key) if rev and key else _base(store, blobs, session)
+
+
+def merges_of(store: Store, session_id: str) -> list[dict]:
+    return sorted((doc for _id, doc in store.where("merges", "session_id", session_id)), key=lambda d: d["seq"])
+
+
+def advance(store: Store, blobs, session_id: str) -> None:
+    """Start the next queued merge: merge it into main and queue its check. One check at a time."""
+    from gymhub.envtasks import service, snapshot
+
+    while True:
+        session = store.get("sessions", session_id) or {}
+        team = session.get("team") or {}
+        merges = merges_of(store, session_id)
+        if any(m["state"] == "checking" for m in merges):
+            return
+        queued = [m for m in merges if m["state"] == "queued"]
+        if not queued:
+            return
+        merge = queued[0]
+        if session.get("state") not in ("ready", "running"):
+            store.set("merges", merge["merge_id"], {"state": "closed"}, merge=True)
+            continue
+        try:
+            base = tree(rev_snapshot(store, blobs, session, int(merge.get("from_rev") or 0)))
+            main = tree(main_snapshot(store, blobs, session))
+            branch = tree(blobs.get(merge["snapshot_key"]))
+        except (TeamError, snapshot.BadSnapshot) as exc:
+            store.set("merges", merge["merge_id"], {"state": "error", "error": str(exc)}, merge=True)
+            continue
+        merged, conflicts = merge3(base, main, branch)
+        rev = team["main"]["rev"]
+        if conflicts:
+            store.set("merges", merge["merge_id"], {"state": "conflict", "conflicts": conflicts[:50], "base_rev": rev}, merge=True)
+            log(store, session_id, merge["author"], "conflict", f"#{merge['seq']}: {', '.join(conflicts[:5])}")
+            continue
+        if merged == main:
+            store.set("merges", merge["merge_id"], {"state": "no_change", "base_rev": rev}, merge=True)
+            continue
+        if int(team.get("checks") or 0) >= MAX_MERGE_CHECKS:
+            store.set("merges", merge["merge_id"], {"state": "over_budget", "base_rev": rev}, merge=True)
+            log(store, session_id, merge["author"], "merge", f"#{merge['seq']}: no merge checks left ({MAX_MERGE_CHECKS})")
+            continue
+        if not store.claim("merges", merge["merge_id"], {"state": "queued"}, {"state": "checking", "base_rev": rev}):
+            continue
+        candidate = pack(merged)
+        digest = snapshot.digest(candidate)
+        key = MERGE_PREFIX + "tree-" + digest.split(":", 1)[-1] + ".tar"
+        blobs.put(key, candidate)
+        store.set("merges", merge["merge_id"], {"candidate_key": key, "candidate": digest,
+                                                "files": changed(main, merged)[:50]}, merge=True)
+        store.transact("sessions", session_id, lambda doc: {**doc, "team": {**doc["team"], "checks": int(doc["team"].get("checks") or 0) + 1}})
+        version = store.get("task_versions", session["task_version_id"]) or {}
+        job_id = "mck_" + merge["merge_id"].removeprefix("mrg_") + f"_{rev}"
+        if store.get("jobs", job_id) is None:
+            store.set("jobs", job_id, {
+                "action": service.ACTION, "gym": session["gym"], "slug": session["slug"], "lang": "",
+                "uid": session["uid"], "created_by": "", "status": "queued", "created_at": now(), "env": True,
+                "requires": {"gpu": False, "tools": [], "task_host": True}, "session_id": session_id,
+                "merge_id": merge["merge_id"], "snapshot": digest, "snapshot_key": key,
+                "task_digest": version.get("digest", ""),
+            })
+            from gymhub.envtasks import remote
+
+            remote.wake_hosts(store)
+        return
+
+
+def _regressions(before: dict, after: dict) -> list[str]:
+    return sorted(k for k, v in (before or {}).items() if k != "reward" and v == 1 and (after or {}).get(k) != 1)
+
+
+def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
+    """The verifier's answer for a merge check (service.finish hands it here)."""
+    from gymhub.blobs import open_blobs
+
+    blobs = blobs or open_blobs()
+    merge = store.get("merges", str(job.get("merge_id") or ""))
+    if not merge or merge.get("state") != "checking":
+        return merge
+    result = final.get("result") if isinstance(final.get("result"), dict) else {}
+    status = result.get("status") if final.get("status") == "done" else "infra_error"
+    session = store.get("sessions", merge["session_id"]) or {}
+    team = session.get("team") or {}
+    if status not in ("passed", "failed") or not isinstance(result.get("reward"), (int, float)):
+        store.set("merges", merge["merge_id"], {"state": "error", "error": str(result.get("error") or status)[:300]}, merge=True)
+        advance(store, blobs, merge["session_id"])
+        return store.get("merges", merge["merge_id"])
+    components = {k: v for k, v in (result.get("components") or {}).items() if isinstance(v, (int, float))}
+    fields = {"components": components, "reward": float(result["reward"]), "checked_at": now()}
+    if team.get("main", {}).get("rev") != merge.get("base_rev"):
+        fields["state"] = "queued"  # main moved on while this was checked: check it again on the new main
+    elif _regressions(team["main"].get("components"), components) and not merge.get("forced"):
+        fields["state"] = "regressed"
+        fields["regressions"] = _regressions(team["main"].get("components"), components)
+    elif any("reviewer" in r for r in team.get("roles", {}).values()) and not (merge.get("review") or {}).get("approve"):
+        fields["state"] = "awaiting_review"
+    store.set("merges", merge["merge_id"], fields, merge=True)
+    merge = {**merge, **fields}
+    if "state" not in fields:
+        _land(store, merge)
+    else:
+        log(store, merge["session_id"], "board", "check", f"#{merge['seq']}: reward {fields['reward']:g}, {fields['state'].replace('_', ' ')}")
+    advance(store, blobs, merge["session_id"])
+    return store.get("merges", merge["merge_id"])
+
+
+def _land(store: Store, merge: dict) -> None:
+    def apply(doc):
+        team = doc["team"]
+        main = {"rev": int(team["main"]["rev"]) + 1, "snapshot_key": merge["candidate_key"],
+                "components": merge.get("components") or {}, "reward": merge.get("reward"), "merge_id": merge["merge_id"],
+                "at": now()}
+        revs = {**(team.get("revs") or {}), str(main["rev"]): merge["candidate_key"]}
+        return {**doc, "team": {**team, "main": main, "revs": revs}}
+
+    store.transact("sessions", merge["session_id"], apply)
+    store.set("merges", merge["merge_id"], {"state": "merged", "merged_at": now()}, merge=True)
+    log(store, merge["session_id"], merge["author"], "merged", f"#{merge['seq']}: main reward {merge.get('reward')}")
+
+
+def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve: bool, comment: str = "") -> dict:
+    _team(session)
+    _open(session)
+    _need(session, mid, "reviewer")
+    merge = store.get("merges", merge_id)
+    if not merge or merge.get("session_id") != session["session_id"]:
+        raise TeamError(404, "No such merge")
+    if merge["author"] == mid:
+        raise TeamError(403, "Nobody reviews their own merge")
+    if merge["state"] != "awaiting_review":
+        raise TeamError(409, f"This merge is {merge['state'].replace('_', ' ')}")
+    rev = {"by": mid, "approve": bool(approve), "comment": str(comment or "")[:MAX_NOTE], "at": now()}
+    if not approve:
+        store.set("merges", merge_id, {"state": "rejected", "review": rev}, merge=True)
+        log(store, session["session_id"], mid, "review", f"#{merge['seq']} rejected: {rev['comment']}")
+        return store.get("merges", merge_id)
+    current = store.get("sessions", session["session_id"])["team"]["main"]["rev"]
+    if current != merge.get("base_rev"):
+        store.set("merges", merge_id, {"state": "queued", "review": rev}, merge=True)  # main moved: check again
+    else:
+        store.set("merges", merge_id, {"review": rev}, merge=True)
+        _land(store, {**merge, "review": rev})
+    log(store, session["session_id"], mid, "review", f"#{merge['seq']} approved{': ' + rev['comment'] if rev['comment'] else ''}")
+    advance(store, blobs, session["session_id"])
+    return store.get("merges", merge_id)
+
+
+def force(store: Store, blobs, session: dict, mid: str, merge_id: str) -> dict:
+    """The lead takes a merge that lowers a part main already passed (recorded as a regression)."""
+    _team(session)
+    _open(session)
+    _need(session, mid, "lead")
+    merge = store.get("merges", merge_id)
+    if not merge or merge.get("session_id") != session["session_id"] or merge["state"] != "regressed":
+        raise TeamError(409, "Only a merge that lowers a part can be forced")
+    store.set("merges", merge_id, {"forced": True, "state": "queued"}, merge=True)
+    log(store, session["session_id"], mid, "force", f"#{merge['seq']}: forced despite {', '.join(merge.get('regressions') or [])}")
+    advance(store, blobs, session["session_id"])
+    return store.get("merges", merge_id)
+
+
+def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_by: dict) -> dict:
+    """The lead submits main: an ordinary submission of main's snapshot."""
+    from gymhub.envtasks import service
+
+    team = _team(session)
+    _need(session, mid, "lead")
+    if not team["main"].get("rev"):
+        raise TeamError(409, "Nothing is merged yet: main is still the starting workspace")
+    if team.get("requires_reviewer") and not any("reviewer" in r for r in team["roles"].values()):
+        raise TeamError(409, "This challenge needs a reviewer on the team: name one before the first merge")
+    data = blobs.get(team["main"]["snapshot_key"])
+    submission = service.submit(store, blobs, session, data, key or f"team-main-{team['main']['rev']}", submitted_by=submitted_by)
+    log(store, session["session_id"], mid, "submit", f"main rev {team['main']['rev']} submitted")
+    return submission
+
+
+def view(store: Store, session: dict, version: dict | None) -> dict:
+    team = session.get("team") or {}
+    merges = merges_of(store, session["session_id"])
+    keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
+            "review", "forced", "regressions", "error", "base_rev")
+    log_doc = store.get("session_log", session["session_id"]) or {}
+    return {"roles": team.get("roles") or {}, "assignments": team.get("assignments") or {},
+            "main": {k: team.get("main", {}).get(k) for k in ("rev", "components", "reward", "merge_id")},
+            "checks": int(team.get("checks") or 0), "max_checks": MAX_MERGE_CHECKS,
+            "requires_reviewer": bool(team.get("requires_reviewer")),
+            "parts": ((version or {}).get("team") or {}).get("parts") or [],
+            "system": ((version or {}).get("team") or {}).get("system") or None,
+            "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")},
+            "merges": [{k: m.get(k) for k in keep} for m in merges[-50:]],
+            "log": (log_doc.get("events") or [])[-100:]}

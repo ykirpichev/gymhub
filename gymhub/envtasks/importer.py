@@ -208,6 +208,9 @@ def team_errors(problem_dir: Path, team) -> list[str]:
         total += system["weight"]
     if not out and abs(total - 1.0) > 1e-6:
         out.append(f"problem.json: the part and system weights add up to {total:g}, not 1")
+    from gymhub.envtasks import teamwork
+
+    out.extend(teamwork.base_errors(problem_dir))
     return out
 
 
