@@ -881,3 +881,26 @@ figure.diagram { margin-inline: 0; }
 .badge.boss { color: var(--run); }
 .track-badge { font-size: 13px; font-weight: 600; }
 .gym-badges { margin: 6px 0 2px; }
+
+/* Ladders, bets and the run chart (gymhub/medals.py) */
+.toolbar .bet { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.toolbar .bet input { width: 58px; padding: 4px 6px; }
+.ladder { border: 1px solid var(--border, #e3e5ea); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; }
+.ladder p { margin: 6px 0; }
+.ladder-head { display: flex; gap: 8px; align-items: baseline; }
+.rungs { display: grid; gap: 4px; margin-top: 6px; }
+.rung { padding: 4px 0; }
+.rung > summary { cursor: pointer; list-style: none; }
+.rung.locked { color: var(--muted); }
+.rung-mark { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 999px; background: var(--code-bg); font-size: 12px; margin-right: 6px; }
+.rung.done .rung-mark { color: var(--good); }
+.rung.current .rung-mark { color: var(--run); }
+.rung-text { margin: 6px 0 4px 26px; }
+.run-chart { display: block; max-width: 100%; height: auto; margin: 4px 0; }
+.run-chart .chart-target { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; opacity: .6; }
+.run-chart .chart-label { fill: var(--muted); font-size: 9px; }
+.run-chart .chart-line { fill: none; stroke: var(--run); stroke-width: 1.5; }
+.run-chart .chart-dot { fill: var(--run); }
+.run-chart .chart-bet { fill: none; stroke: var(--bad); stroke-width: 1.2; }
+.bet-result { color: var(--muted); }
+.run-chart .chart-target.next { opacity: 1; stroke: var(--run); }

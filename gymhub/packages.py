@@ -415,6 +415,10 @@ def validate(package: Package) -> list[str]:
         if kind == "code":
             if "medals" in meta:
                 errors.extend(f"{place}/problem.json: {error}" for error in medals.threshold_errors(meta["medals"]))
+            if "ladder" in meta:
+                errors.extend(f"{place}/problem.json: {error}" for error in medals.ladder_errors(meta["ladder"]))
+                if not manifest.get("medals"):
+                    errors.append(f"{place}/problem.json: a ladder needs medals in gym.json (its targets are speed ratios)")
             if not package.starters(slug):
                 errors.append(f"{place}: no starter file for any language ({', '.join(l['file'] for l in package.langs)})")
             if not (package.problem_dir(slug) / "problem.py").is_file():

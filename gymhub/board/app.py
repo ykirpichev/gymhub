@@ -934,7 +934,16 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc),
-            "medals": medals.for_gym(store, user.uid, gym) if doc.get("medals") else {}}
+            **_medal_fields(user, gym, doc)}
+
+
+def _medal_fields(user: User, gym: str, doc: dict) -> dict:
+    """The user's medals in a gym (slug -> best, without the run list) and their bets' calibration."""
+    if not doc.get("medals"):
+        return {"medals": {}, "calibration": None}
+    mine = medals.for_gym(store, user.uid, gym)
+    return {"medals": {slug: {key: value for key, value in entry.items() if key != "runs"} for slug, entry in mine.items()},
+            "calibration": medals.calibration(mine)}
 
 
 def _path_links(user: User, gym: str, doc: dict) -> dict:
@@ -1159,6 +1168,8 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     options = {key: value for key, value in request.options.items() if key in {"runs", "count"} and isinstance(value, int)}
     if request.action == "bench" and request.options.get("profile") is True:
         options["profile"] = True
+    if request.action == "bench" and medals.bet_value(request.options.get("bet")) is not None:
+        options["bet"] = medals.bet_value(request.options["bet"])  # the learner's guess at the speedup
     if review:
         options["review"] = True
     if request.action == "run" and request.options.get("cases"):
