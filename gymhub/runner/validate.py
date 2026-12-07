@@ -64,6 +64,7 @@ def _test(root: Path, slug: str, lang: str, file: Path, scratch: Path, runtime: 
         env["GPU_GYM_GRADE_STARTER"] = "1"  # a starter is graded, not skipped as "not started"
         command = [sys.executable, "-m", "gpu_gym", "test", slug, "--lang", lang, "--file", str(file)]
     else:
+        env["GYMKIT_GRADE_STARTER"] = "1"  # likewise for gymkit
         command = [sys.executable, "-m", "gymkit", str(root), "test", slug, "--lang", lang, "--file", str(file)]
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=CHECK_TIMEOUT, env=env)
@@ -146,9 +147,9 @@ def validate(root: Path) -> dict:
             # A warm-up's starter is a worked, solved example (gpu's playground): it is meant to pass.
             for lang in sorted(package.starters(slug)) if slug not in package.manifest.get("warmup", []) else []:
                 name = next(l["file"] for l in package.langs if l["id"] == lang)
-                # Grade the starter's code itself: gymkit skips a file that still is the marked starter
-                # ("not started"), which would make this check pass without running a single test. (gpu_gym
-                # needs no marker; GPU_GYM_GRADE_STARTER makes it grade the starter.)
+                # Grade the starter's code itself: a file that still is the starter is "not started" and skipped,
+                # which would make this check pass without running a single test, so _test sets
+                # GYMKIT_GRADE_STARTER / GPU_GYM_GRADE_STARTER. Older starters' GYM_STARTER line is dropped.
                 text = (package.problem_dir(slug) / "starter" / name).read_text()
                 file = scratch / f"starter-{slug}-{lang}" / name
                 file.parent.mkdir(parents=True, exist_ok=True)

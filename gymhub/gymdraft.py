@@ -177,8 +177,6 @@ def write_exercise(directory: Path, item: dict) -> None:
     if hints:
         (directory / "HINTS.md").write_text("".join(f"## Hint {n}\n\n{_text(hint, 5000)}\n\n" for n, hint in enumerate(hints, start=1)))
     starter = _text(item["starter"])
-    if "GYM_STARTER" not in starter:
-        starter = "# GYM_STARTER\n" + starter
     (directory / "starter" / "solution.py").write_text(starter.rstrip() + "\n")
     if "def solve" in str(item.get("solution") or ""):
         (directory / "solution").mkdir()

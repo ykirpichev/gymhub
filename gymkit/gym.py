@@ -11,7 +11,19 @@ from pathlib import Path
 
 from gymkit.spec import Problem
 
+# Starters used to begin with a `# GYM_STARTER` line marking the blank file. They no longer do: a file is "not
+# started" while it holds the same code as its starter. Files saved from older starters still carry the line, so
+# comparisons ignore it.
 STARTER_MARK = "GYM_STARTER"
+
+
+def same_code(a: str, b: str) -> bool:
+    """Whether two files hold the same code, ignoring a `GYM_STARTER` line and surrounding whitespace."""
+
+    def strip(text: str) -> str:
+        return "".join(line for line in text.splitlines(keepends=True) if STARTER_MARK not in line).strip()
+
+    return strip(a) == strip(b)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GYMS_DIR = REPO_ROOT / "gyms"
 
@@ -123,8 +135,7 @@ class Gym:
         starter = self.starter_path(slug, lang_id)
         if not path.is_file() or not starter.is_file():
             return False
-        text = path.read_text()
-        return text == starter.read_text() and STARTER_MARK in text
+        return same_code(path.read_text(), starter.read_text())
 
     def statement(self, slug: str) -> str:
         path = self.problems_dir / slug / "PROBLEM.md"
