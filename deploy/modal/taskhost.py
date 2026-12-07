@@ -1,9 +1,9 @@
 """The staging board's task host on Modal (M2 step 1, docs/design/stateful-tasks/m2-modal.md).
 
-Every minute one small function (0.25 core, at most one at a time) leases the board's verify_env jobs
-over the worker API and verifies each snapshot in a fresh, network-less Modal sandbox
-(gymhub/envtasks/modalhost.py), then exits once nothing has come for 45 s. Idle cost: about two
-seconds of a quarter core a minute.
+Every minute (and at once when the board pings `wake`) one small function (0.25 core, at most one at a
+time) leases the board's verify_env and session_* jobs over the worker API: it verifies each snapshot
+in a fresh, network-less Modal sandbox and runs browser workspaces (terminal sandboxes, ttyd) for
+gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py), then exits once nothing has come for 45 s.
 
 It is an ordinary worker of the board: registered once with a one-time code from the staging board's
 Compute page ("Add a worker"), its token kept in a Modal Dict. Remove the worker on the board to cut it
@@ -16,6 +16,8 @@ or known-wrong answers.
 
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 import modal
@@ -35,13 +37,41 @@ def env_gyms() -> list[Path]:
     return out
 
 
-image = modal.Image.debian_slim(python_version="3.12").pip_install("modal==1.7.0")
+# ttyd (MIT), the terminal of browser workspaces (gymhub/envtasks/remote.py): the static release binary,
+# checked against the release's own SHA256SUMS, copied into each workspace sandbox by the host.
+TTYD_URL = "https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64"
+TTYD_SHA256 = "8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55"
+
+image = (modal.Image.debian_slim(python_version="3.12").apt_install("curl").pip_install("modal==1.7.0")
+         .run_commands(f"mkdir -p /opt/gymhub && curl -fsSL -o /opt/gymhub/ttyd {TTYD_URL} "
+                       f"&& echo '{TTYD_SHA256}  /opt/gymhub/ttyd' | sha256sum -c - && chmod 755 /opt/gymhub/ttyd"))
 image = image.add_local_dir(REPO / "gymhub", "/repo/gymhub", ignore=SKIP)
 for gym in env_gyms():
     image = image.add_local_dir(gym, f"/repo/gyms/{gym.name}", ignore=SKIP)
 
 app = modal.App(NAME, image=image)
-state = modal.Dict.from_name(f"{NAME}-state", create_if_missing=True)
+state = modal.Dict.from_name(f"{NAME}-state", create_if_missing=True)  # token, wake key, last drain
+live = modal.Dict.from_name(f"{NAME}-live", create_if_missing=True)  # session id -> its running sandbox
+wake_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]==0.115.12")
+
+
+@app.function(image=wake_image, cpu=0.125, memory=256, max_containers=2)
+@modal.fastapi_endpoint(method="POST")
+def wake(k: str = "") -> dict:
+    """The board pings this when it queues a session step or a verification, so it starts within
+    seconds instead of at the next scheduled drain. Needs the key the host gave the board; does
+    nothing while a drain is already running."""
+    import hmac
+    import time
+
+    key = state.get("wake_key") or ""
+    if not key or not hmac.compare_digest(str(k), key):
+        return {"ok": False}
+    if time.time() - float(state.get("alive_at") or 0) < 20:
+        return {"ok": True, "running": True}
+    state["alive_at"] = time.time()  # one spawn per burst of pings
+    drain.spawn()
+    return {"ok": True}
 
 
 @app.function(secrets=[modal.Secret.from_name("gymhub-staging-taskhost")], schedule=modal.Period(minutes=1),
@@ -61,10 +91,31 @@ def drain() -> int:
         print(f"registered as worker {reply.get('name')}")
     os.environ["GYMHUB_TASK_HOST"] = "modal"
     os.environ["GYMHUB_MODAL_APP"] = NAME
+    key = state.get("wake_key")
+    if not key:
+        import secrets
+
+        key = secrets.token_urlsafe(24)
+        state["wake_key"] = key
     try:
-        count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=45)
+        wake_url = f"{wake.get_web_url()}?k={key}"
+    except Exception as exc:  # noqa: BLE001 - without it jobs wait for the next scheduled drain
+        print(f"no wake link: {exc}")
+        wake_url = ""
+    stop = threading.Event()
+
+    def alive() -> None:  # tells `wake` a drain is running
+        while not stop.wait(5):
+            state["alive_at"] = time.time()
+
+    threading.Thread(target=alive, daemon=True).start()
+    try:
+        count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=45, live=live,
+                                wake_url=wake_url)
         print(f"verified {count} submission(s)")
         return count
     except TokenRevoked:  # removed on the board: forget the token, so a new code can register again
         state.pop("token", None)
         raise
+    finally:
+        stop.set()

@@ -68,6 +68,18 @@ def competition_standings(competition_id: str, view: str = "", who: Principal = 
         raise HTTPException(exc.status, str(exc)) from None
 
 
+def _where(store, body: dict) -> str:
+    where = str(body.get("where") or "local")
+    if where not in ("local", "remote"):
+        raise HTTPException(400, 'where is "local" or "remote"')
+    if where == "remote":
+        from gymhub.envtasks import remote
+
+        if not remote.available(store):
+            raise HTTPException(503, "Browser workspaces are not available on this board right now: run the task in your own Docker")
+    return where
+
+
 @router.post("/api/env/competitions/{competition_id}/sessions")
 async def start_attempt(competition_id: str, request: Request, who: Principal = Depends(_runner)):
     """A person (alone or for a team they are on) or an agent token (for its own team) starts an attempt."""
@@ -81,7 +93,7 @@ async def start_attempt(competition_id: str, request: Request, who: Principal = 
     try:
         session = competitions.start(store, user.uid, user.name or user.email.split("@")[0], competition,
                                      str(body.get("gym", "")), str(body.get("slug", "")),
-                                     entrant=entrant, started_by=who.started_by)
+                                     entrant=entrant, started_by=who.started_by, where=_where(store, body))
     except (competitions.CompetitionError, service.SessionError) as exc:
         raise HTTPException(exc.status, str(exc)) from None
     version = store.get("task_versions", session["task_version_id"]) or {}

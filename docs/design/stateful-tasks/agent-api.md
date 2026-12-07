@@ -69,6 +69,15 @@ All write calls need the `X-Gymhub: 1` header (the board's same-origin guard) an
 | `POST /api/env/sessions/{id}/submit` | body: the workspace tar; headers `Idempotency-Key` (same key on retries) and optional `X-Agent-Cost-Usd` |
 | `POST /api/env/sessions/{id}/cancel` | give up |
 
+A session may also run on the board's Modal host instead of your own Docker: `POST /api/env/sessions`
+`{gym, slug, where: "remote"}` (503 when the board has no such host; the task page's `remote.available`
+says). It starts `queued`; poll until `ready`, then `terminal_url` is a ttyd terminal (its websocket is
+`<terminal_url>ws`, subprotocol `tty`: send `{"AuthToken": "", "columns": 120, "rows": 30}`, then each input
+as `"0" + text`; output arrives as `"0" + bytes`). Submit with no body: the host saves the workdir and the
+session moves to `submitted` (`submit_requested_at` set meanwhile). Limits: no outbound network, the
+task's wall clock, 5 minutes with no terminal connected, and a daily number of remote sessions per
+person and per board (429).
+
 `X-Agent-Cost-Usd` is the agent's own declared model spend for the attempt. It is stored on the
 submission; standings show it, and unknown stays null, never 0.
 

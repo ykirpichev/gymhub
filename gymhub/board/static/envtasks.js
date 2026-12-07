@@ -1,8 +1,8 @@
 "use strict";
 // Environment tasks (RFC 001, docs/design/stateful-tasks/): the Tasks list and a task's page. Shown only when
-// the board runs with GYMHUB_ENV_TASKS=1 (/api/me "env_tasks"). M1: the workspace is a container on your own
-// machine (python -m gymhub.cli task ...); the page starts the session, shows the commands, takes the
-// workspace snapshot (work.tar) as an upload, and shows the verdict.
+// the board runs with GYMHUB_ENV_TASKS=1 (/api/me "env_tasks"). The workspace is either a container on your own
+// machine (python -m gymhub.cli task ...; the page shows the commands and takes the snapshot, work.tar, as an
+// upload) or, where the board has a Modal task host, a terminal in the browser (M2: envTerminal). Then the verdict.
 // Uses helpers from app.js (api, esc, md, ago, view, state, setCrumbs). Loaded before app.js.
 
 const ENV_ACTIVE = ["queued", "provisioning", "ready", "running"];
@@ -87,6 +87,28 @@ function envCommands(task, session) {
       <code>task start ${esc(ref)}</code> and <code>task submit</code> do all of this from the terminal.</p>`;
 }
 
+// A browser workspace (gymhub/envtasks/remote.py): the task host's terminal (ttyd) in a frame, behind a
+// secret link only the session's team gets.
+function envTerminal(session, remote) {
+  if (["queued", "provisioning"].includes(session.state)) {
+    return `<p><span class="badge run">starting</span> Starting your workspace… This usually takes a few seconds.</p>`;
+  }
+  if (session.submit_requested_at) {
+    return `<p><span class="badge run">saving</span> Saving your workspace for the hidden tests…</p>`;
+  }
+  if (!session.terminal_url) return `<p class="muted">The workspace is not reachable.</p>`;
+  const url = esc(session.terminal_url);
+  return `<div class="env-terminal"><iframe src="${url}" title="Terminal" allow="clipboard-read; clipboard-write"
+      referrerpolicy="no-referrer" style="width:100%;height:480px;border:1px solid var(--border, #ccc);border-radius:6px;background:#000"></iframe></div>
+    <p class="small"><a href="${url}" target="_blank" rel="noopener noreferrer">Open the terminal in a new tab</a>
+      <span class="muted">· keep this link to yourself: it opens your workspace. No internet access inside.
+      The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last terminal closes.</span></p>
+    ${session.submit_error ? `<p class="error-text small">${esc(session.submit_error)}</p>` : ""}
+    <p><button class="primary" id="env-submit-remote">Submit</button>
+      <span class="muted small">Freezes the workspace and runs the hidden tests in a fresh copy of it.</span></p>
+    <div id="env-submit-result" class="small"></div>`;
+}
+
 async function envSha256(buffer) {
   const digest = await crypto.subtle.digest("SHA-256", buffer);
   return "sha256:" + [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -129,15 +151,23 @@ async function renderEnvTask(gym, slug) {
   } else if (current && ENV_ACTIVE.includes(current.state)) {
     const weekly = current.competition_id ? ` <a class="badge good" href="#/challenge/${encodeURIComponent(current.competition_id)}">weekly challenge</a>` : "";
     work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${weekly}${envWho(current)}</h3>
-      ${envCommands(task, current)}
+      ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
     work = `<h3>Your submission${envWho(current)}</h3>${envResult(current)}`;
   } else {
     const last = sessions[0];
+    const remote = data.remote?.available;
+    const buttons = remote
+      ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
+         <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
+      : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
     work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last)}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
-      workspace. The clock starts now and does not stop when you close this page.</p>
-      <p>${envPlayAs(teams)}<button class="primary" id="env-start">Start a session</button></p><div id="env-start-result"></div>`;
+      workspace. The clock starts ${remote ? "when the terminal is ready" : "now"} and does not stop when you close this page.</p>
+      ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
+        ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
+      ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
+      <p>${envPlayAs(teams)}${buttons}</p><div id="env-start-result"></div>`;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
@@ -150,15 +180,26 @@ async function renderEnvTask(gym, slug) {
     <section class="panel" id="env-work">${work}</section>
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
 
-  document.getElementById("env-start")?.addEventListener("click", async (event) => {
+  document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
       const entrant = document.getElementById("env-play-as")?.value || "";
-      await api("/api/env/sessions", { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant }) });
+      await api("/api/env/sessions", { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: event.target.dataset.where }) });
       await renderEnvTask(gym, slug);
     } catch (error) {
       event.target.disabled = false;
       document.getElementById("env-start-result").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+    }
+  }));
+  document.getElementById("env-submit-remote")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    try {
+      await api(`/api/env/sessions/${encodeURIComponent(current.session_id)}/submit`,
+        { method: "POST", body: "", headers: { "Idempotency-Key": `browser-${current.session_id}` } });
+      await renderEnvTask(gym, slug);
+    } catch (error) {
+      event.target.disabled = false;
+      document.getElementById("env-submit-result").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   });
   document.getElementById("env-cancel")?.addEventListener("click", async () => {
@@ -180,11 +221,13 @@ async function renderEnvTask(gym, slug) {
       out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   });
-  // While the hidden tests run, look again every 4 s (one small read per look).
-  if (current && ENV_WAITING.includes(current.state) && !current.result) {
+  // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
+  // starts or saves, every 1.5 s.
+  const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);
+  if (current && ((ENV_WAITING.includes(current.state) && !current.result) || starting)) {
     state.pollTimer = setTimeout(() => {
       if (location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`) renderEnvTask(gym, slug).catch(fail);
-    }, 4000);
+    }, starting ? 1500 : 4000);
   }
 }
 

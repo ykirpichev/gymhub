@@ -2,11 +2,13 @@
 
     GET  /api/env/tasks                          the published tasks (env_tasks/)
     GET  /api/env/tasks/{gym}/{slug}             one task's public page + your sessions and results
-    POST /api/env/sessions                       {gym, slug}: a local session (your own Docker)
+    POST /api/env/sessions                       {gym, slug, where}: "local" (your own Docker, the default) or
+                                                 "remote" (a browser terminal on the board's Modal host, remote.py)
     GET  /api/env/sessions/{id}                  its state, submission and result
     POST /api/env/sessions/{id}/submit           body: the workspace tar (`gymhub.cli task submit`, or the
                                                  file `gymhub.cli task snapshot` wrote, uploaded on the
-                                                 task page); header Idempotency-Key
+                                                 task page); header Idempotency-Key. A remote session
+                                                 sends no body: its host saves the workspace.
     POST /api/env/sessions/{id}/cancel
 
 Signed-in users, a personal API token (`publisher`), or an agent token (ga_..., teams.py) acting for
@@ -29,7 +31,8 @@ router = APIRouter()
 router.include_router(teams.router)
 
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
-                  "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id")
+                  "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
+                  "where", "submit_requested_at", "submit_error")
 RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "env", "gym_title", "track", "license", "source_url", "digest", "image")
@@ -70,6 +73,9 @@ def _writable(session: dict, who: Principal) -> None:
 
 def _session_view(store, session: dict) -> dict:
     out = {key: session.get(key) for key in SESSION_FIELDS}
+    out["where"] = session.get("where") or "local"
+    # The terminal link is the key to the live workspace: only while it is open (readers only reach here).
+    out["terminal_url"] = session.get("terminal_url") if session.get("state") in ("ready", "running") else None
     out["entrant"] = rosters.public_roster(session.get("entrant") or {})
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
@@ -97,8 +103,13 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
         found = list(found.items())
     mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug),
                   key=lambda doc: -doc.get("created_at", 0))
+    from gymhub.envtasks import remote
+
     return {"task": {key: version.get(key) for key in VERSION_FIELDS},
-            "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]]}
+            "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
+            "remote": {"available": remote.available(store) and bool(version.get("image")),
+                       "wall_sec": int((version.get("limits") or {}).get("wall_sec") or 2700),
+                       "idle_sec": remote.IDLE_SEC}}
 
 
 def playing_as(store, who: Principal, wanted: str) -> dict | None:
@@ -129,8 +140,17 @@ async def new_session(request: Request, who: Principal = Depends(_runner)):
     user = who.user
     name = user.name or user.email.split("@")[0]
     entrant = playing_as(store, who, str(body.get("entrant_id") or ""))
+    where = str(body.get("where") or "local")
+    if where not in ("local", "remote"):
+        raise HTTPException(400, 'where is "local" or "remote"')
+    if where == "remote":
+        from gymhub.envtasks import remote
+
+        if not remote.available(store):
+            raise HTTPException(503, "Browser workspaces are not available on this board right now: run the task in your own Docker")
     try:
-        session = service.create_session(store, user.uid, name, version, entrant=entrant, started_by=who.started_by)
+        session = service.create_session(store, user.uid, name, version, entrant=entrant, started_by=who.started_by,
+                                         where=where)
     except service.SessionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     return {"session": _session_view(store, session), "task": {key: version.get(key) for key in ("id", "image", "env", "digest")}}
@@ -163,6 +183,14 @@ async def submit(session_id: str, request: Request, who: Principal = Depends(_ru
     store = _store()
     session = _own_session(store, session_id, who)
     _writable(session, who)
+    if session.get("where") == "remote":
+        try:
+            session = service.request_snapshot(store, session, request.headers.get("idempotency-key", ""),
+                                               submitted_by=who.started_by, agent_cost_usd=_cost(request))
+        except service.SessionError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        return {"submission_id": session.get("submission_id") or None, "snapshot": None,
+                "session": _session_view(store, store.get("sessions", session_id))}
     length = int(request.headers.get("content-length") or 0)
     if length > service.MAX_SNAPSHOT_UPLOAD:
         raise HTTPException(413, f"The snapshot is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")

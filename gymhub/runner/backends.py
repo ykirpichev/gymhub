@@ -207,6 +207,28 @@ class ApiBackend:
         """An environment task's snapshot, only while this task host holds the verification."""
         return self._fetch(f"/v1/worker/jobs/{job['id']}/snapshot")
 
+    def upload_workspace(self, job: dict, data: bytes) -> dict:
+        """A browser workspace's files for Submit (gymhub/envtasks/remote.py), while this host holds the save."""
+        request = urllib.request.Request(
+            f"{self.base}/v1/worker/jobs/{job['id']}/workspace", data=data, method="POST",
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/x-tar", "User-Agent": "gymhub-runner"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise TokenRevoked(f"The board refused this worker's token ({exc.code})") from exc
+            detail = exc.read().decode(errors="replace")[:300]
+            try:
+                detail = json.loads(detail).get("detail") or detail
+            except ValueError:
+                pass
+            raise ValueError(f"The board did not take the workspace: {detail}") from exc
+
+    def session_ended(self, session_id: str, reason: str) -> None:
+        self._call(f"sessions/{session_id}/ended", {"reason": reason})
+
     def _fetch(self, path: str) -> bytes:
         request = urllib.request.Request(
             f"{self.base}{path}", data=b"{}", method="POST",

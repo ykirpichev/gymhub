@@ -19,11 +19,25 @@ Same contract as docker.verify: {"status": passed|failed|verifier_error, "reward
     GYMHUB_MODAL_APP            the Modal app sandboxes belong to (default gymhub-taskhost)
 
     serve(ApiBackend(api, token), gyms_dir)   lease and verify until idle (deploy/modal/taskhost.py)
+
+Browser workspaces (M2 step 2, gymhub/envtasks/remote.py): with a ttyd binary at GYMHUB_TTYD the host
+also says `remote_sessions` and runs session_start / session_snapshot / session_stop jobs:
+
+  - a sandbox from the task's pinned image whose main process is ttyd (a terminal over a websocket),
+    served through a Modal tunnel (TLS) under a 128-bit secret path: the link is the key
+  - no outbound network (an outbound policy that blocks every route: block_network refuses open ports)
+  - hard `timeout` = the task's wall clock + GRACE_S, and `idle_timeout` = remote.IDLE_SEC: Modal ends
+    it when no terminal has been connected (no TCP connection over the tunnel) for 5 minutes
+  - Submit tars the workdir and uploads it (the board verifies it in a fresh sandbox, as above),
+    then the sandbox is terminated at once; Give up terminates it at once
+  - each drain checks the sandboxes it started (`live`) and tells the board about any that ended
 """
 
 from __future__ import annotations
 
 import os
+import secrets
+import shlex
 import threading
 import time
 from pathlib import Path
@@ -33,6 +47,21 @@ GRACE_S = 30
 MAX_FILE = 1_000_000
 CAPABILITIES = {"gpus": [], "tools": [], "arch": "x86_64", "bundles": False, "sandbox": False, "task_host": True,
                 "task_runtime": "modal"}
+
+
+PORT = 7681  # ttyd
+WORKERS = 4  # jobs at once on one host (a verification takes seconds; a start about one)
+# Waits for the host to copy ttyd in, then becomes it; exits at once on SIGTERM either way.
+SESSION_MAIN = ("sh", "-c", "trap 'exit 0' TERM; while [ ! -f /opt/gymhub/go ]; do sleep 0.1; done; "
+                "exec sh /opt/gymhub/run.sh")
+
+
+def ttyd_path() -> Path:
+    return Path(os.environ.get("GYMHUB_TTYD", "/opt/gymhub/ttyd"))
+
+
+def sessions_enabled() -> bool:
+    return ttyd_path().is_file()
 
 
 class ModalError(RuntimeError):
@@ -120,40 +149,250 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
             "verify_ms": verify_ms, "log": log}
 
 
-def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print) -> int:
-    """Lease verify_env jobs and verify them until none has come for `idle_s`. Returns how many ran."""
+def _no_egress(modal) -> dict:
+    """No outbound connections at all, with the terminal's port still open (block_network refuses ports)."""
+    policy, route = getattr(modal, "OutboundPolicy", None), getattr(modal, "OutboundRoute", None)
+    if policy is not None and route is not None:
+        return {"outbound_policy": policy(routes=[route.any().block()])}
+    return {"outbound_cidr_allowlist": ["127.0.0.1/32"]}  # Modal before 1.7
+
+
+def _wait_http(url: str, seconds: float = 20) -> None:
+    import urllib.request
+
+    deadline = time.monotonic() + seconds
+    last: Exception | None = None
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as reply:
+                if reply.status == 200:
+                    return
+        except Exception as exc:  # noqa: BLE001 - not up yet
+            last = exc
+        time.sleep(0.3)
+    raise ModalError(f"the terminal did not answer: {last}")
+
+
+def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, session_id: str = "") -> dict:
+    """A live workspace with a terminal; returns {"sandbox_id", "terminal_url"}. Raises ModalError."""
+    if "@sha256:" not in image:
+        raise ModalError(f"image {image!r} is not pinned by digest")
+    env = config.get("environment") or {}
+    workdir = env.get("workdir") or "/app"
+    secret = secrets.token_urlsafe(16)  # 128 bits: the link is the only key
+    run = ("trap 'kill $T 2>/dev/null; exit 0' TERM\n"
+           f"cd {shlex.quote(workdir)} 2>/dev/null || cd /\n"
+           f"/opt/gymhub/ttyd -W -p {PORT} -b /{secret} -w {shlex.quote(workdir)} -m 3 "
+           "-t titleFixed=GymHub -t disableLeaveAlert=true -t fontSize=14 bash -l &\n"
+           "T=$!\nwait $T\n")
+    try:
+        import modal
+
+        app = modal.App.lookup(app_name(), create_if_missing=True)
+        sandbox = modal.Sandbox.create(
+            *SESSION_MAIN, app=app, image=modal.Image.from_registry(image), encrypted_ports=[PORT],
+            cpu=float(env.get("cpus") or 1), memory=int(env.get("memory_mb") or 1024),
+            timeout=int(wall_sec) + GRACE_S, idle_timeout=int(idle_sec),
+            tags={"gymhub": "session", "session": session_id[:60]}, **_no_egress(modal))
+    except Exception as exc:  # noqa: BLE001
+        raise ModalError(f"could not start a sandbox: {type(exc).__name__}: {exc}") from exc
+    try:
+        sandbox.exec("mkdir", "-p", "/opt/gymhub").wait()
+        sandbox.filesystem.write_bytes(ttyd_path().read_bytes(), "/opt/gymhub/ttyd")
+        sandbox.filesystem.write_bytes(run.encode(), "/opt/gymhub/run.sh")
+        sandbox.exec("chmod", "755", "/opt/gymhub/ttyd").wait()
+        sandbox.filesystem.write_bytes(b"", "/opt/gymhub/go")
+        url = f"{sandbox.tunnels(timeout=30)[PORT].url.rstrip('/')}/{secret}/"
+        _wait_http(url)
+    except Exception as exc:  # noqa: BLE001 - never leave a half-started sandbox running
+        try:
+            sandbox.terminate()
+        except Exception:  # noqa: BLE001
+            pass
+        raise ModalError(f"could not start the terminal: {type(exc).__name__}: {exc}") from exc
+    return {"sandbox_id": sandbox.object_id, "terminal_url": url}
+
+
+def save_workspace(sandbox_id: str, config: dict, limit: int) -> bytes:
+    """The workdir of a live workspace as a tar. Raises ModalError (gone, or too big: then the message
+    says so, and the workspace lives on so the participant can make room and submit again)."""
+    workdir = (config.get("environment") or {}).get("workdir") or "/app"
+    try:
+        import modal
+
+        sandbox = modal.Sandbox.from_id(sandbox_id)
+        if sandbox.poll() is not None:
+            raise ModalError("the workspace already ended (idle or out of time)")
+        process = sandbox.exec("sh", "-c", f"tar -C {shlex.quote(workdir)} -cf /tmp/.gymhub-workspace.tar . "
+                                           "&& wc -c < /tmp/.gymhub-workspace.tar", timeout=120)
+        size = int((process.stdout.read() or "0").strip() or 0)
+        if process.wait() != 0:
+            raise ModalError("could not pack the workspace (tar failed)")
+        if size > limit:
+            raise ModalError(f"the workspace is {size / 2**20:.1f} MiB, over the {limit // 2**20} MiB limit: "
+                             "delete what the task does not need and submit again")
+        return bytes(sandbox.filesystem.read_bytes("/tmp/.gymhub-workspace.tar"))
+    except ModalError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ModalError(f"could not save the workspace: {type(exc).__name__}: {exc}") from exc
+
+
+def stop_session(sandbox_id: str) -> None:
+    if not sandbox_id:
+        return
+    try:
+        import modal
+
+        modal.Sandbox.from_id(sandbox_id).terminate()
+    except Exception:  # noqa: BLE001 - already gone; its timeouts end it anyway
+        pass
+
+
+def ended(sandbox_id: str) -> bool:
+    try:
+        import modal
+
+        return modal.Sandbox.from_id(sandbox_id).poll() is not None
+    except Exception:  # noqa: BLE001 - unknown to Modal: gone
+        return True
+
+
+def _task(gyms_dir: Path, job: dict) -> tuple[Path, dict, dict]:
+    import json
+
+    from gymhub.envtasks import harbor, taskhost
+
+    gym, slug = str(job.get("gym", "")), str(job.get("slug", ""))
+    if "/" in gym or "/" in slug or gym.startswith(".") or slug.startswith(".") or not gym or not slug:
+        raise ModalError(f"bad task name {gym!r}/{slug!r}")
+    problem = Path(gyms_dir) / gym / "problems" / slug
+    if not (problem / "task" / "task.toml").is_file():
+        raise ModalError(f"this task host has no task {gym}/{slug}")
+    meta = json.loads((problem / "problem.json").read_text())
+    return problem, meta, harbor.load(problem / "task") | {"_image": taskhost.image_for(problem, meta, "modal")}
+
+
+def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
+    """A session_* job -> the `final` it completes with. `live`: session id -> {"sandbox_id", ...}
+    (a modal.Dict on the deployed host), the sandboxes this host watches."""
+    from gymhub.envtasks import remote, service
+
+    action, session_id = job.get("action"), str(job.get("session_id") or "")
+    try:
+        if action == remote.START:
+            _problem, _meta, config = _task(gyms_dir, job)
+            wall = int(job.get("wall_sec") or (config.get("agent") or {}).get("timeout_sec") or 2700)
+            info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id)
+            live[session_id] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall}
+            return {"status": "done", "ok": True, "output": "workspace ready\n", "session": info}
+        if action == remote.SNAPSHOT:
+            _problem, _meta, config = _task(gyms_dir, job)
+            data = save_workspace(str(job.get("sandbox_id") or ""), config, service.MAX_SNAPSHOT_UPLOAD)
+            backend.upload_workspace(job, data)
+            stop_session(str(job.get("sandbox_id") or ""))
+            live.pop(session_id, None)
+            return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n"}
+        if action == remote.STOP:
+            stop_session(str(job.get("sandbox_id") or ""))
+            if (live.get(session_id) or {}).get("sandbox_id") == job.get("sandbox_id"):
+                live.pop(session_id, None)
+            return {"status": "done", "ok": True, "output": "stopped\n"}
+    except (ModalError, ValueError) as exc:
+        return {"status": "error", "ok": False, "output": f"{exc}\n"}
+    return {"status": "error", "ok": False, "output": f"unknown action {action!r}\n"}
+
+
+def watch(backend, live, log=print) -> None:
+    """Tell the board about workspaces that ended by themselves (idle or the wall clock)."""
+    for session_id in list(live.keys()):
+        info = live.get(session_id) or {}
+        if not ended(str(info.get("sandbox_id") or "")):
+            continue
+        reason = "timeout" if time.time() - float(info.get("started") or 0) >= float(info.get("wall") or 0) else "idle"
+        try:
+            backend.session_ended(session_id, reason)
+            live.pop(session_id, None)
+            log(f"session {session_id}: ended ({reason})")
+        except Exception as exc:  # noqa: BLE001 - try again on the next pass
+            log(f"session {session_id}: could not report the end: {exc}")
+
+
+def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
     from gymhub.envtasks import taskhost
 
+    if job.get("action") == "verify_env":
+        return taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
+    if str(job.get("action", "")).startswith("session_") and sessions_enabled():
+        return session_job(job, backend, gyms_dir, live)
+    # never ours: give it back as an error, not a verdict
+    return {"status": "error", "ok": False, "output": "This host only verifies environment tasks and runs their workspaces.\n"}
+
+
+def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
+          live=None, wake_url: str = "", workers: int = WORKERS) -> int:
+    """Lease verify_env (and, with ttyd, session_*) jobs and run them, up to `workers` at once, until
+    none has come for `idle_s` and none is running. Returns how many ran."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    live = {} if live is None else live
+    capabilities = dict(CAPABILITIES)
+    if sessions_enabled():
+        capabilities["remote_sessions"] = True
+        if wake_url:
+            capabilities["wake_url"] = wake_url
     backend.heartbeat({"name": name, "host": name, "gpu": "none", "platform": "Modal", "gyms": [], "busy": None,
-                       "repo": str(gyms_dir), "capabilities": dict(CAPABILITIES)})
-    done_count, idle_since = 0, time.monotonic()
-    while time.monotonic() - idle_since < idle_s:
-        job = backend.lease([])
-        if not job:
-            time.sleep(3)
-            continue
-        if job.get("action") != "verify_env":  # never ours: give it back as an error, not a verdict
-            backend.complete(job["id"], {"status": "error", "ok": False, "output": "This host only verifies environment tasks.\n"})
-            continue
-        log(f"job {job['id']}: verify_env {job.get('gym')}/{job.get('slug')}")
+                       "repo": str(gyms_dir), "capabilities": capabilities})
+    counter = {"done": 0}
+    running: set = set()
+    lock = threading.Lock()
+
+    def handle(job: dict) -> None:
+        log(f"job {job['id']}: {job.get('action')} {job.get('gym')}/{job.get('slug')}")
         finished = threading.Event()
 
-        def keep_lease(job_id=job["id"]) -> None:
+        def keep_lease() -> None:
             while not finished.wait(30):
                 try:
-                    backend.update(job_id, "verifying...\n")
+                    backend.update(job["id"], "working...\n")
                 except Exception:  # noqa: BLE001
                     pass
 
         threading.Thread(target=keep_lease, daemon=True).start()
         try:
-            final = taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
+            final = _run(job, backend, gyms_dir, live, log)
         except Exception as exc:  # noqa: BLE001
             final = {"status": "error", "ok": False, "output": f"task host error: {type(exc).__name__}: {exc}\n"}
         finally:
             finished.set()
-        backend.complete(job["id"], final)
-        log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
-        done_count += 1
-        idle_since = time.monotonic()
-    return done_count
+        try:
+            backend.complete(job["id"], final)
+        finally:
+            log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
+            with lock:  # a job given back (not ours) does not count
+                counter["done"] += job.get("action") == "verify_env" or (
+                    str(job.get("action", "")).startswith("session_") and sessions_enabled())
+                running.discard(job["id"])
+
+    idle_since, watched = time.monotonic(), 0.0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while True:
+            if time.monotonic() - watched > 20:
+                watched = time.monotonic()
+                watch(backend, live, log)
+            with lock:
+                busy = len(running)
+            if busy:
+                idle_since = time.monotonic()
+            elif time.monotonic() - idle_since >= idle_s:
+                break
+            job = backend.lease([]) if busy < workers else None
+            if not job:
+                time.sleep(1 if busy else 3)
+                continue
+            with lock:
+                running.add(job["id"])
+            pool.submit(handle, job)
+            idle_since = time.monotonic()
+    watch(backend, live, log)
+    return counter["done"]
