@@ -2040,7 +2040,9 @@ async function renderAdmin() {
           value="${Number(settings.signups_per_day ?? 100)}"></label>
         <label class="check"><input type="checkbox" name="approve_signups" ${settings.approve_signups ? "checked" : ""}>
           Approve every new account: open sign-up puts people on a waitlist, and you let them in here (Users, status <b>active</b>).
-          Invite links still let people in at once.</label>
+          This overrides the two numbers above: nobody gets in by themselves. Invite links still let people in at once.</label>
+        ${settings.open_signup && settings.approve_signups ? `<p class="invite-note"><b>Every new account waits for you.</b>
+          To let the first ${Number(settings.signups_total ?? 50) || "any number of"} open sign-ups in by themselves, untick "Approve every new account" and save.</p>` : ""}
         <label class="check"><input type="checkbox" name="members_can_run" ${settings.members_can_run ? "checked" : ""}>
           Members can run code. ${state.me?.pools
             ? "Their jobs run on the compute pool, in containers: no network, no access to the machine owner's files, limited memory and processes."
