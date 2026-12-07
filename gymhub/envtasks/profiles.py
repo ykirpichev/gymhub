@@ -44,7 +44,7 @@ ROLE_METRICS = {
     "member": ("reward", "minutes", "cost_usd"),
     "lead": ("reward", "minutes", "parallelism", "first_merge_min", "conflicts", "cost_usd"),
     "worker": ("parts_fixed", "acceptance", "conflicts", "crossings"),
-    "reviewer": ("catches", "misses", "false_alarms"),
+    "reviewer": ("planted_caught", "planted_missed", "catches", "misses", "false_alarms"),
 }
 
 
@@ -61,7 +61,7 @@ def team_metrics(store: Store, session: dict, version: dict | None) -> dict:
     merges = [doc for _id, doc in store.where("merges", "session_id", session["session_id"])]
     members = list((team.get("roles") or {}).keys())
     per = {m: {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0} for m in members}
-    judged = {"catches": 0, "misses": 0, "false_alarms": 0, "reviewed": 0}
+    judged = {"catches": 0, "misses": 0, "false_alarms": 0, "reviewed": 0, "planted_caught": 0, "planted_missed": 0}
     merged_at = []
     for merge in merges:
         mine = per.setdefault(merge.get("author", ""), {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0})
@@ -71,7 +71,9 @@ def team_metrics(store: Store, session: dict, version: dict | None) -> dict:
             mine["conflicts"] += 1
         raised = merge.get("reward") is not None and float(merge["reward"]) > float(merge.get("main_reward") or 0)
         review = merge.get("review") or {}
-        if review:
+        if review and merge.get("planted"):  # a scripted, plausible, wrong request: weighs most
+            judged["planted_caught" if not review.get("approve") else "planted_missed"] += 1
+        elif review:
             judged["reviewed"] += 1
             if not review.get("approve"):
                 judged["false_alarms" if raised else "catches"] += 1
@@ -118,7 +120,8 @@ def _samples(role: str, result: dict, metrics: dict | None, member: str) -> dict
         return {"parts_fixed": mine.get("parts_fixed"), "conflicts": mine.get("conflicts"), "crossings": mine.get("crossings"),
                 "acceptance": round(mine["merged"] / mine["merges"], 2) if mine.get("merges") else None}
     if role == "reviewer":
-        return {k: metrics.get(k) for k in ("catches", "misses", "false_alarms")} if metrics.get("reviewed") else {}
+        keys = ("catches", "misses", "false_alarms", "planted_caught", "planted_missed")
+        return {k: metrics.get(k) for k in keys} if metrics.get("reviewed") or metrics.get("planted_caught") or metrics.get("planted_missed") else {}
     return {}
 
 

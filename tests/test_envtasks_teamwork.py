@@ -288,3 +288,61 @@ def test_a_reviewer_sees_what_a_merge_request_changes(board, tmp_path):
     assert "not shown" in files["blob.bin"]["note"]
     assert outsider.get(f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff", headers=H).status_code == 404
     assert ann.get(f"/api/env/sessions/{sid}/team/merges/mrg_nope/diff", headers=H).status_code == 404
+
+
+def test_a_planted_request_tests_the_reviewer_and_is_revealed_when_the_session_ends(board, tmp_path, monkeypatch):
+    import json as _json
+
+    from gymhub.envtasks import profiles
+
+    real_gym = _gym
+
+    def gym_with_plant(tmp_path):
+        gym = real_gym(tmp_path)
+        plant = gym / "problems" / "pair" / "task" / "planted" / "loose_smoke"
+        (plant / "files").mkdir(parents=True)
+        (plant / "planted.json").write_text(_json.dumps({"title": "Looser smoke test", "part": "smoke",
+                                                          "message": "smoke test: skip the slow window case"}))
+        (plant / "files" / "test_smoke.py").write_text("# skips the window case\n")
+        return gym
+
+    monkeypatch.setattr(sys.modules[__name__], "_gym", gym_with_plant)
+    sid, ann, eve, outsider, host, base, ann_id, eve_id = _setup(board, tmp_path, reviewer=True)
+    url = f"/api/env/sessions/{sid}/team"
+    merge = _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# fix\n"}, "e1", part="limiter").json()["merge"]
+    _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    ann.post(f"{url}/merges/{merge['merge_id']}/review", json={"approve": True}, headers=H)
+    # The scripted teammate asks next, for a part main does not pass: its check shows no regression.
+    team = ann.get(url, headers=H).json()["team"]
+    bot = team["merges"][-1]
+    assert bot["author"] == teamwork.BOT and team["names"][teamwork.BOT] == "Teammate (bot)"
+    assert bot["part"] == "smoke" and "skip the slow window" in bot["message"] and "planted" not in bot
+    _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    assert ann.get(url, headers=H).json()["team"]["merges"][-1]["state"] == "awaiting_review"
+    files = {f["path"]: f for f in ann.get(f"{url}/merges/{bot['merge_id']}/diff", headers=H).json()["files"]}
+    assert "+# skips the window case" in files["test_smoke.py"]["diff"]
+    assert ann.post(f"{url}/merges/{bot['merge_id']}/review", json={"approve": False}, headers=H).json()["merge"]["state"] == "rejected"
+    assert len(ann.get(url, headers=H).json()["team"]["merges"]) == 2  # one plant per attempt
+    metrics = profiles.team_metrics(board.store, board.store.get("sessions", sid),
+                                    board.store.get("task_versions", board.store.get("sessions", sid)["task_version_id"]))
+    assert metrics["planted_caught"] == 1 and metrics["planted_missed"] == 0 and metrics["reviewed"] == 1
+    ann.post(f"/api/env/sessions/{sid}/cancel", json={}, headers=H)
+    assert ann.get(url, headers=H).json()["team"]["merges"][-1]["planted"] == "loose_smoke"
+
+
+def test_planted_requests_are_validated(tmp_path):
+    import json as _json
+
+    problem = tmp_path / "p"
+    assert teamwork.planted_errors(problem, {"a"}) == []  # none: fine
+    plant = problem / "task" / "planted" / "x"
+    plant.mkdir(parents=True)
+    assert any("planted.json" in e for e in teamwork.planted_errors(problem, {"a"}))
+    (plant / "planted.json").write_text(_json.dumps({"title": "t", "part": "nope", "message": "m"}))
+    errors = teamwork.planted_errors(problem, {"a"})
+    assert any("part must be" in e for e in errors) and any("files" in e for e in errors)
+    (plant / "planted.json").write_text(_json.dumps({"title": "t", "part": "a", "message": "m"}))
+    (plant / "files").mkdir()
+    (plant / "files" / "f.py").write_text("x")
+    assert teamwork.planted_errors(problem, {"a"}) == []
+    assert teamwork.planted_of(problem)[0]["files"] == {"f.py": "eA=="}
