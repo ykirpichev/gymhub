@@ -25,7 +25,7 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 |---|---|---|---|
 | T1 | Participant reads tests or solution | **Met.** Tests go only into the verify sandbox, which is fresh and network-less. The workspace sandbox never receives them. The Modal host image carries tests, never `solution/` or `wrong/`. | `modalhost.verify`; `deploy/modal/taskhost.py` SKIP; `test_slices` |
 | T2 | Forging reward files from the session | **Met.** Only the workdir tar crosses over, into a fresh sandbox. | `modalhost.verify` writes `/in/snapshot.tar` into a new sandbox |
-| T3 | Reward forged by code inside the verifier | **Met for the pilot tasks.** The harness pattern applies: uid 65534, `timeout -s KILL`. Re-verifying top results with fresh random cases is **open (M3)**. | gyms CI wrong-answer checks; harbor spike |
+| T3 | Reward forged by code inside the verifier | **Met for the pilot tasks.** The harness pattern applies: uid 65534, `timeout -s KILL`. Re-verifying top results: **built** (Admin, `POST /api/env/competitions/{id}/reverify`; the harnesses draw fresh random cases each run; the lower reward stands, marked on the standings). | gyms CI wrong-answer checks; harbor spike; `test_top_results_are_verified_again_and_the_lower_reward_stands` |
 | T4 | Snapshot attacks | **Met.** `snapshot.normalize` / `safe_members` runs on the board for both upload paths. The 16 MiB cap is checked in the sandbox before reading. | `tests/test_envtasks.py`; `test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it` |
 | T5 | Snapshot taken with a trojaned `tar` | **Accepted, changed.** The tar runs in the participant's own sandbox, so they can replace it. That only changes *their own* snapshot, which is then normalized and verified fresh. It cannot touch the verifier, the tests or anyone else. Same outcome as uploading any tar. | design note |
 | T6 | Escape to the host | **Met for Modal.** gVisor; no secrets, volumes or GPU in workspace sandboxes; hard `timeout`; `idle_timeout`. No public sessions on plain Docker (local mode runs on the participant's own machine). | `test_a_workspace_sandbox_is_locked_down_and_bounded`; `session_check.py` |
@@ -35,7 +35,7 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 | T10 | Stale or duplicate results | **Met.** Lease fencing, idempotency keys, one save job per Submit, the first result stands. | `test_a_browser_workspace_from_start_to_a_verified_submission` |
 | T11 | Infra failure scored as zero | **Met.** Failed starts or saves are `fault=infra` or retriable; Modal errors become `infra_error`. | `test_idle_wall_clock_and_a_start_nobody_took` |
 | T12 | Cross-tenant access | **Met.** Session reads go through the roster. The terminal link is returned only to readers, only while the session is open. | `test_envtasks_rosters.py`; remote tests |
-| T13 | Cost abuse | **Met (new caps).** 2 open sessions per person; 10 browser workspaces per person per day and 100 per board; **40 submissions per person per day and 400 per board** (added in this change); workspaces end 5 min after the last terminal closes; host on demand only. A **dollar fuse from Modal's own billing is open**. | `test_daily_limits`, `test_daily_verification_cap` |
+| T13 | Cost abuse | **Met (new caps).** 2 open sessions per person; 10 browser workspaces per person per day and 100 per board; **40 submissions per person per day and 400 per board** (added in this change); workspaces end 5 min after the last terminal closes; host on demand only. **Daily dollar fuse built**: the host reports each sandbox's seconds, the board prices them at Modal's sandbox rates (`envtasks/spend.py`) and pauses new browser workspaces at `GYMHUB_DAILY_MODAL_USD` (default $3) until 00:00 UTC. Modal's own account limit is still for Yury to set. | `test_daily_limits`, `test_daily_verification_cap`, `test_modal_spend_is_estimated_per_day_and_pauses_new_workspaces` |
 | T14 | Credential leaks | **Met.** No secrets in workspace or verify sandboxes. The host's worker token lives in a Modal Dict, never in a sandbox. Verifier output is shown only when the task opts in. | `verify_job` `show_verifier_log` |
 | T15 | Private tasks in standings | **Met** for public task versions (M2 competitions). | competitions tests |
 | T16 | Rosters lie about AI | **Accepted**, shown as declared. | UI copy |
@@ -57,9 +57,10 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 1. **Independent review** (threat model gate for public execution). Someone other than the
    implementer reads `gymhub/envtasks/`, `deploy/modal/` and this document, and tries to break a staging
    workspace. Yury picks the reviewer.
-2. **A dollar fuse.** Add a daily Modal spend limit, using the Modal workspace's own spending limit
-   (Yury sets it in Modal's settings), plus `GYMHUB_DAILY_MODAL_USD` from the counted sandbox-seconds.
-3. **Re-verify top results** with fresh random cases before a weekly standing is final (T3).
+2. **A dollar fuse.** The board's daily estimate and `GYMHUB_DAILY_MODAL_USD` are built. Still open: Yury
+   sets the Modal workspace's own spending limit (Modal settings), above the board's daily limit times 30.
+3. ~~Re-verify top results~~: built. An admin runs it before a week's standings are announced
+   ([runbooks.md](runbooks.md), [pilot.md](pilot.md)).
 4. **DNS** inside workspaces: block it, or accept it for the pilot (it is the participant's own data).
 5. **A human browser session on staging** (Yury), and the same flow for an invited pilot user.
 6. **Teams and swarms (M2.5)** are designed in their own thread. Each new route there needs the T12 and

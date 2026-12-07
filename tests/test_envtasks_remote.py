@@ -331,7 +331,7 @@ class _Backend:
         self.uploads[job["id"]] = data
         return {"submission_id": "sub_1"}
 
-    def session_ended(self, session_id, reason):
+    def session_ended(self, session_id, reason, usage=None):
         self.ended.append((session_id, reason))
 
 
@@ -451,3 +451,61 @@ def test_daily_verification_cap(board, tmp_path, monkeypatch):
                       headers={**H, "Idempotency-Key": "b", "Content-Type": "application/x-tar"})
     assert capped.status_code == 429 and "a day" in capped.json()["detail"]
     assert _view(ann, second)["state"] == "ready"  # still open: nothing was taken from the attempt
+
+
+# ---- the daily Modal estimate and fuse (gymhub/envtasks/spend.py) ---------------------------------
+
+
+def test_modal_spend_is_estimated_per_day_and_pauses_new_workspaces(board, tmp_path, monkeypatch):
+    from gymhub.envtasks import spend
+
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    # One hour of a 1-core, 1 GiB sandbox at the sandbox rates: about 17 cents.
+    hour = spend.price({"kind": "session", "seconds": 3600, "cpu": 1, "memory_mb": 1024})
+    assert 0.16 < hour < 0.17
+    for bad in ({"kind": "session"}, {"kind": "x", "seconds": 1}, {"kind": "verify", "seconds": -1},
+                {"kind": "verify", "seconds": float("nan")}, {"kind": "verify", "seconds": 1, "cpu": 1000}, "nope"):
+        assert spend.charge(board.store, bad) == 0.0
+
+    # A workspace's usage comes with the job that ended it; a verification's with its verdict.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), sandbox="sb-9")
+    ann.post(f"/api/env/sessions/{sid}/cancel", headers=H)
+    stop = _lease(host)
+    _complete(host, stop, {"status": "done", "ok": True, "usage": {"kind": "session", "seconds": 1800, "cpu": 1, "memory_mb": 1024}})
+    today = board.store.get("modal_spend", spend.day())
+    assert abs(today["usd"] - hour / 2) < 1e-6 and today["by_kind"]["session"]["count"] == 1
+    assert today["by_task"] == {"systems/fix_rate_limiter": pytest.approx(hour / 2)}
+    # A workspace that ended by itself is charged through its "ended" report.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), sandbox="sb-10")
+    host.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle", "usage": {"kind": "session", "seconds": 600}})
+    assert board.store.get("modal_spend", spend.day())["by_kind"]["session"]["count"] == 2
+
+    # At the day's limit, new browser workspaces wait for tomorrow; your own Docker does not.
+    monkeypatch.setenv("GYMHUB_DAILY_MODAL_USD", "0.05")
+    refused = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H)
+    assert refused.status_code == 429 and "spending limit" in refused.json()["detail"]
+    assert ann.post("/api/env/sessions", json=TASK, headers=H).status_code == 200
+    monkeypatch.setenv("GYMHUB_DAILY_MODAL_USD", "0")  # no limit
+    assert spend.over_limit(board.store) == ""
+
+    # Admins see the pilot report; members don't.
+    assert ann.get("/api/env/admin/pilot", headers=H).status_code == 403
+    report = owner.get("/api/env/admin/pilot", headers=H).json()
+    (row,) = [r for r in report["tasks"] if r["task"] == "systems/fix_rate_limiter"]
+    assert row["starts"] == 3 and row["remote"] == 2 and row["people"] == 1 and row["modal_usd_14d"] > 0
+    assert row["start_wait_s_median"] is not None
+    assert report["spent_today_usd"] > 0 and len(report["spend"]) == 14
+
+
+def test_the_host_reports_each_sandbox_once(fake_modal, tmp_path):
+    gyms, live, backend = _gyms(tmp_path), {}, _Backend()
+    start = {"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "ses_1"}
+    sandbox = modalhost.session_job(start, backend, gyms, live)["session"]["sandbox_id"]
+    stop = {"id": "stp_1", "action": "session_stop", "gym": "terminal", "slug": "t", "session_id": "ses_1", "sandbox_id": sandbox}
+    usage = modalhost.session_job(stop, backend, gyms, live)["usage"]
+    assert usage["kind"] == "session" and usage["seconds"] >= 0 and usage["cpu"] > 0
+    assert "usage" not in modalhost.session_job(stop, backend, gyms, live)  # a repeat costs nothing new

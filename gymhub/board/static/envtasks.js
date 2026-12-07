@@ -32,7 +32,30 @@ async function renderEnvTasks() {
       ${rows.length ? `<p><a class="primary-link" href="#/challenge">This week's challenge and leaderboard →</a></p>` : ""}
       <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
         an agent its own token for the agent API.</p></section>
-    ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}`;
+    ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}
+    ${state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3><p class="muted small">Loading…</p></section>` : ""}`;
+  if (state.me?.user?.is_admin) envPilotPanel().catch(() => {});
+}
+
+// Admins: pilot analytics and the board's Modal estimate (gymhub/envtasks/spend.py, /api/env/admin/pilot).
+async function envPilotPanel() {
+  const panel = document.getElementById("env-pilot");
+  if (!panel) return;
+  const data = await api("/api/env/admin/pilot");
+  const usd = (value) => `$${Number(value || 0).toFixed(2)}`;
+  const seconds = (value) => (value == null ? "–" : `${Number(value).toFixed(1)} s`);
+  const rows = data.tasks.map((task) => `<tr><td>${esc(task.task)}</td><td>${task.starts}</td><td>${task.remote}</td>
+      <td>${task.people}</td><td>${task.submitted}</td><td>${task.passed}</td><td>${task.best_reward ?? "–"}</td>
+      <td>${task.infra_failures}</td><td>${seconds(task.start_wait_s_median)} / ${seconds(task.start_wait_s_max)}</td>
+      <td>${task.verify_ms_median == null ? "–" : seconds(task.verify_ms_median / 1000)}</td><td>${usd(task.modal_usd_14d)}</td></tr>`).join("");
+  const week = data.spend.slice(0, 7).map((day) => `<span class="badge">${esc(day.day.slice(5))} ${usd(day.usd)}</span>`).join(" ");
+  panel.innerHTML = `<h3>Pilot (admins)</h3>
+    <p class="small">Modal today: <b>${usd(data.spent_today_usd)}</b> of ${data.limit_usd ? usd(data.limit_usd) : "no limit"}
+      (new browser workspaces pause at the limit until 00:00 UTC). Last 7 days: ${week}</p>
+    <p class="muted small">${data.people} people in the last ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions. An estimate at Modal's sandbox rates; check the Modal dashboard for the bill.</p>
+    <table class="table"><thead><tr><th>task</th><th>starts</th><th>browser</th><th>people</th><th>submitted</th><th>passed</th>
+      <th>best</th><th>infra fails</th><th>start wait (median / max)</th><th>verify</th><th>Modal 14 d</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="11" class="muted">No sessions yet.</td></tr>`}</tbody></table>`;
 }
 
 function envMinutesLeft(session) {
@@ -395,11 +418,19 @@ function envStandings(board, competition) {
   const cost = rows.some((row) => row.agent_cost_usd != null);
   const head = `<tr><th>#</th><th>who</th><th>reward</th>${perTask ? tasks.map((task) => `<th>${esc(task.title)}</th>`).join("") : ""}<th>time</th>${cost ? "<th>agent cost</th>" : ""}</tr>`;
   const body = rows.map((row) => `
-    <tr class="${row.mine ? "me" : ""}"><td>${row.rank}</td><td>${envEntrant(row)}</td><td>${Number(row.reward).toFixed(2)}</td>
-      ${perTask ? row.tasks.map((task) => `<td>${task ? Number(task.reward).toFixed(2) : "–"}</td>`).join("") : ""}
+    <tr class="${row.mine ? "me" : ""}"><td>${row.rank}</td><td>${envEntrant(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
+      ${perTask ? row.tasks.map((task) => `<td>${task ? `${Number(task.reward).toFixed(2)}${envChecked(task)}` : "–"}</td>`).join("") : ""}
       <td>${esc(envDuration(row.elapsed_ms))}</td>${cost ? `<td>${row.agent_cost_usd == null ? "–" : `$${Number(row.agent_cost_usd).toFixed(2)}`}</td>` : ""}</tr>`).join("");
   const more = board.total > rows.length ? `<p class="muted small">${board.total} entrants; the first ${rows.length} shown.</p>` : "";
   return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
+}
+
+// A top result the board checked again with fresh hidden cases (competitions.reverify): ✓, or ↓ when it scored lower.
+function envChecked(task) {
+  if (!task?.checked) return "";
+  return task.lowered
+    ? ` <span class="badge bad" title="Checked again with fresh hidden tests: scored lower, and the lower score stands">↓ rechecked</span>`
+    : ` <span class="badge good" title="Checked again with fresh hidden tests">✓</span>`;
 }
 
 async function renderEnvChallenge(id = "current", chosen = "all") {
@@ -443,8 +474,20 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     <section class="panel"><h3>Leaderboard</h3>
       <div class="tabs" id="env-views">${ENV_VIEW_TABS.map(([key, label]) => `<button data-view="${key}" class="${key === shown ? "active" : ""}">${label}</button>`).join("")}</div>
       ${envStandings(data.standings, competition)}
-      <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.</p></section>
+      <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
+        Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
+      ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
     ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
+  document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    try {
+      const done = await api(`/api/env/competitions/${encodeURIComponent(cid)}/reverify`, { method: "POST", body: JSON.stringify({ top: 10 }) });
+      document.getElementById("env-reverify-result").textContent = done.queued ? `${done.queued} checks queued; refresh in a minute.` : "Nothing new to check.";
+    } catch (error) {
+      document.getElementById("env-reverify-result").textContent = error.message;
+      event.target.disabled = false;
+    }
+  });
   document.querySelectorAll("#env-views button").forEach((button) => button.addEventListener("click", () => {
     renderEnvChallenge(id, button.dataset.view).catch(fail);
   }));

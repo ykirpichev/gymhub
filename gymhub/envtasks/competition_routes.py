@@ -101,6 +101,15 @@ async def start_attempt(competition_id: str, request: Request, who: Principal = 
             "task": {key: version.get(key) for key in ("id", "image", "env", "digest")}}
 
 
+@router.post("/api/env/competitions/{competition_id}/reverify")
+async def reverify_top(competition_id: str, request: Request, admin: User = Depends(require_admin)):
+    """Run the hidden tests again on the top entrants' best attempts (threat T3); the lower reward stands."""
+    body = await request.json() if (await request.body()) else {}
+    store = _store()
+    jobs = competitions.reverify(store, _competition(store, competition_id), int(body.get("top") or 10), admin.email or "")
+    return {"queued": len(jobs), "jobs": jobs}
+
+
 @router.put("/api/env/competitions/{competition_id}")
 async def set_competition(competition_id: str, request: Request, _admin: User = Depends(require_admin)):
     body = await request.json()

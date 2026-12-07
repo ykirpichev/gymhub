@@ -69,6 +69,23 @@ Ask these (a form, a reply to the invite email, or a call for the first five peo
 
 Answers to 3 and 4 go straight into fixes; RFC 001's M4 go/no-go reads 1, 2 and 5.
 
+## Spending
+
+The Modal host reports how long each sandbox ran; the board prices that at Modal's sandbox rates
+(`gymhub/envtasks/spend.py`: $0.00003942 per core second, $0.00000667 per GiB second, 7 Dec 2026) into
+`modal_spend/{day}`. A 45-minute workspace at 1 core and 1 GiB is about $0.12; a verification about
+$0.0002. At `GYMHUB_DAILY_MODAL_USD` (default $3, so at most about $90 a month) new browser workspaces
+pause until 00:00 UTC; open ones and verifications go on. Admin > Tasks shows today's estimate, the last
+7 days and the estimate per task, next to starts, completions, infra failures and start waits. It is an
+estimate: Modal's own account spending limit is the real cap.
+
+## Before announcing a week's standings
+
+On the week's challenge page, an admin presses **Check the top 10 again**: the hidden tests run again on
+the top entrants' best attempts, with fresh random cases (threat T3). A result that scores lower keeps the
+lower reward and shows ↓ on the leaderboard; one that holds shows ✓. Do it after the week closes and
+before you share the standings.
+
 ## Before inviting anyone
 
 The M3 gate is in [security-review.md](security-review.md). Still open as of 7 Dec 2026: one human

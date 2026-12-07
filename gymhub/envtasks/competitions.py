@@ -297,6 +297,93 @@ def record(store: Store, result: dict, session: dict) -> bool:
     return bool(changed)
 
 
+def _ranked(doc: dict, order: list[str]) -> list[tuple[str, dict]]:
+    """(entrant_id, row) best first, by the same rule as `standings`."""
+    ranked = []
+    for entrant_id, row in (doc.get("entries") or {}).items():
+        tasks = {tv: a for tv, a in (row.get("tasks") or {}).items() if tv in order}
+        if tasks:
+            key = (-sum(a["reward"] for a in tasks.values()), sum(a["elapsed_ms"] for a in tasks.values()),
+                   max(a["submitted_at"] for a in tasks.values()))
+            ranked.append((key, entrant_id, {**row, "tasks": tasks}))
+    ranked.sort(key=lambda item: item[0])
+    return [(entrant_id, row) for _key, entrant_id, row in ranked]
+
+
+def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> list[str]:
+    """Threat T3 (docs/design/stateful-tasks/security-review.md): run the hidden tests again on the best
+    attempts of the top `top` entrants. The task harnesses draw fresh random cases each run, so a
+    solution that only fitted one draw (or a lucky verifier) shows. The standings keep the lower of the
+    two rewards. Returns the job ids queued (an attempt already checked or queued is skipped)."""
+    from gymhub.envtasks import service
+
+    competition_id = competition["competition_id"]
+    order = [t["task_version_id"] for t in competition.get("tasks") or []]
+    doc = store.get("standings", competition_id) or {}
+    queued = []
+    for _entrant_id, row in _ranked(doc, order)[:max(1, min(int(top), 100))]:
+        for version_id, attempt in row["tasks"].items():
+            if attempt.get("reverify"):
+                continue
+            submission = store.get("submissions", attempt["submission_id"])
+            if not submission:
+                continue
+            job_id = "rev_" + attempt["submission_id"].removeprefix("sub_")
+            if store.get("jobs", job_id) is not None:
+                continue
+            version = store.get("task_versions", version_id) or {}
+            store.set("jobs", job_id, {
+                "action": service.ACTION, "gym": version.get("gym_id") or submission.get("gym", ""),
+                "slug": version.get("task_id") or submission.get("slug", ""), "lang": "", "uid": submission.get("uid", ""),
+                "created_by": by, "status": "queued", "created_at": now(), "env": True,
+                "requires": {"gpu": False, "tools": [], "task_host": True}, "reverify": True,
+                "competition_id": competition_id, "session_id": submission.get("session_id", ""),
+                "submission_id": attempt["submission_id"], "snapshot": submission.get("snapshot", ""),
+                "snapshot_key": submission.get("snapshot_ref", ""), "task_digest": version.get("digest", ""),
+            })
+            queued.append(job_id)
+    if queued:
+        from gymhub.envtasks import remote
+
+        remote.wake_hosts(store)
+    return queued
+
+
+def apply_reverify(store: Store, competition_id: str, submission_id: str, check: dict) -> bool:
+    """Record a re-verification on the attempt it checked. A trusted, scored check lower than the
+    attempt's reward replaces it (the original stays in `reverify.original`). True when the standings changed."""
+    if not competition_id:
+        return False
+    changed = []
+
+    def fold(doc: dict | None) -> dict:
+        doc = dict(doc or {"competition_id": competition_id, "rule": RULE, "entries": {}})
+        entries = dict(doc.get("entries") or {})
+        changed.clear()
+        for entrant_id, row in entries.items():
+            tasks = dict(row.get("tasks") or {})
+            for version_id, attempt in tasks.items():
+                if attempt.get("submission_id") != submission_id:
+                    continue
+                attempt = dict(attempt)
+                note = {k: check.get(k) for k in ("status", "reward", "trusted", "finished_at")}
+                scored = check.get("trusted") and check.get("status") in ("passed", "failed") and check.get("reward") is not None
+                if scored and float(check["reward"]) < attempt["reward"]:
+                    note["original"] = attempt["reward"]
+                    attempt["reward"] = float(check["reward"])
+                    changed.append(True)
+                attempt["reverify"] = note
+                tasks[version_id] = attempt
+                entries[entrant_id] = {**row, "tasks": tasks}
+        doc["entries"] = entries
+        doc["updated_at"] = now()
+        return doc
+
+    store.transact("standings", competition_id, fold)
+    _forget(f"standings:{competition_id}")
+    return bool(changed)
+
+
 def _view_filter(view: str) -> tuple[str, ...] | None:
     if not view or view == "all":
         return None
@@ -330,8 +417,9 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
             "elapsed_ms": sum(a["elapsed_ms"] for a in tasks.values()),
             "last_best_at": max(a["submitted_at"] for a in tasks.values()),
             "agent_cost_usd": None if any(c is None for c in costs) else round(sum(costs), 4),
-            "tasks": [{"reward": tasks[tv]["reward"], "elapsed_ms": tasks[tv]["elapsed_ms"]} if tv in tasks else None
-                      for tv in order],
+            "tasks": [{"reward": tasks[tv]["reward"], "elapsed_ms": tasks[tv]["elapsed_ms"],
+                       **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if tasks[tv].get("reverify") else {})}
+                      if tv in tasks else None for tv in order],
             "mine": bool(uid) and row.get("owner_uid") == uid,
         })
     rows.sort(key=lambda r: (-r["reward"], r["elapsed_ms"], r["last_best_at"]))

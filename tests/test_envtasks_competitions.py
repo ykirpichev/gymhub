@@ -209,3 +209,33 @@ def test_an_agent_token_plays_the_week_for_its_team_and_ranks_under_agents(board
     rows = ann.get(f"/api/env/competitions/{cid}/standings?view=agent", headers=H).json()["rows"]
     assert [(r["name"], r["view"], r["agent_cost_usd"], r["mine"]) for r in rows] == [("Ann's bots", "agent", 0.25, True)]
     assert ann.get(f"/api/env/competitions/{cid}/standings?view=human", headers=H).json()["rows"] == []
+
+
+def test_top_results_are_verified_again_and_the_lower_reward_stands(board, tmp_path):
+    """Threat T3: an admin re-runs the hidden tests (fresh random cases) on the top attempts."""
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    store = board.store
+    cid = ann.get("/api/env/competitions/current", headers=H).json()["competition"]["competition_id"]
+    host = _host(board, owner)
+    for person, reward in ((ann, 1), (eve, 1)):
+        attempt = person.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+        _submit(person, attempt["session_id"], _workspace({"a.py": person.get("/api/me").json()["user"]["email"].encode()}))
+        _verify(host, reward)
+    assert ann.post(f"/api/env/competitions/{cid}/reverify", json={"top": 5}, headers=H).status_code == 403
+    queued = owner.post(f"/api/env/competitions/{cid}/reverify", json={"top": 5}, headers=H).json()
+    assert queued["queued"] == 2
+    assert owner.post(f"/api/env/competitions/{cid}/reverify", json={"top": 5}, headers=H).json()["queued"] == 0  # once
+
+    first = _verify(host, 1)       # holds up
+    assert first["reverify"] and first["id"].startswith("rev_")
+    second = _verify(host, 0.25)   # fitted one draw of the hidden cases
+    rows = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"]
+    by_reward = sorted((r["reward"], r["tasks"][0]["checked"], r["tasks"][0]["lowered"]) for r in rows)
+    assert by_reward == [(0.25, True, True), (1.0, True, False)]
+    # The submission's own result is untouched: the re-check lives on the standings.
+    lowered = store.get("results", second["submission_id"])
+    assert lowered["reward"] == 1 and lowered["status"] == "passed"
+    # A check that could not score changes nothing.
+    competitions.apply_reverify(store, cid, first["submission_id"], {"status": "infra_error", "reward": None, "trusted": True})
+    rows = ann.get(f"/api/env/competitions/{cid}/standings", headers=H).json()["rows"]
+    assert sorted(r["reward"] for r in rows) == [0.25, 1.0]

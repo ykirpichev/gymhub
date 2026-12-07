@@ -54,6 +54,8 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     submission_id = job.get("submission_id")
     if not submission_id:
         return None
+    if job.get("reverify"):  # a second look at a top result (competitions.reverify): never its first score
+        return _finish_reverify(store, job, final)
     result = final.get("result") if isinstance(final.get("result"), dict) else {}
     status = result.get("status") if final.get("status") == "done" else "infra_error"
     if status not in contracts.RESULT_STATUSES:
@@ -96,6 +98,24 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
         competitions.record(store, stored, session)
     return stored
+
+
+def _finish_reverify(store: Store, job: dict, final: dict) -> dict:
+    from gymhub import leaderboard
+    from gymhub.envtasks import competitions
+
+    result = final.get("result") if isinstance(final.get("result"), dict) else {}
+    status = result.get("status") if final.get("status") == "done" else "infra_error"
+    if status not in contracts.RESULT_STATUSES:
+        status = "infra_error"
+    reward = result.get("reward") if status in ("passed", "failed") else None
+    if status in ("passed", "failed") and not isinstance(reward, (int, float)):
+        status, reward = "verifier_error", None
+    trusted = leaderboard.trusted(store, job.get("runner"), store.get("gyms", job.get("gym", "")))
+    check = {"status": status, "reward": float(reward) if reward is not None else None, "trusted": trusted,
+             "job": str(job.get("id") or ""), "finished_at": now(), "error": str(result.get("error") or "")[:300]}
+    competitions.apply_reverify(store, str(job.get("competition_id") or ""), str(job["submission_id"]), check)
+    return check
 
 
 def new_session_id() -> str:
