@@ -502,6 +502,14 @@ function envStandings(board, competition) {
   return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}${budget}`;
 }
 
+// A closed week: its final check (competitions.close_week) re-runs the hidden tests on the top 10.
+function envFinal(final) {
+  if (!final?.closed) return "";
+  if (final.final) return `<p><span class="badge good">final</span> <span class="muted small">The top results were checked again with fresh hidden tests.</span></p>`;
+  if (final.started) return `<p><span class="badge run">final check</span> <span class="muted small">${final.checked} of ${final.of} top results checked again so far.</span></p>`;
+  return `<p><span class="badge wait">closed</span> <span class="muted small">The final check starts 15 minutes after the week ends.</span></p>`;
+}
+
 // A top result the board checked again with fresh hidden cases (competitions.reverify): ✓, or ↓ when it scored lower.
 function envChecked(task) {
   if (!task?.checked) return "";
@@ -550,6 +558,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       <ul class="env-list">${tasks}</ul></section>
     <section class="panel"><h3>Leaderboard</h3>
       <div class="tabs" id="env-views">${ENV_VIEW_TABS.map(([key, label]) => `<button data-view="${key}" class="${key === shown ? "active" : ""}">${label}</button>`).join("")}</div>
+      ${envFinal(data.final)}
       ${envStandings(data.standings, competition)}
       <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
         Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
