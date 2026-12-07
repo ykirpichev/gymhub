@@ -67,6 +67,15 @@ def _tests_section(problem: Problem) -> str:
 
     require_cuda()
     lines = ["## Tests", ""]
+    if problem.buggy is not None:
+        lines.append("The buggy kernel passes these tests (the reference agrees with it on each one):")
+        lines.append("")
+        for case in problem.functional_cases():
+            lines.append(f"- **{case.get('_name', 'case')}**: `{_case_summary(problem, case)}`")
+        lines.append("")
+        lines.append(f"Your case breaks it when an output differs from the reference by more than `atol={problem.atol:g}`, "
+                     f"`rtol={problem.rtol:g}`. At most {problem.max_case_elements:,} tensor elements in all.")
+        return "\n".join(lines)
     lines.append(f"Checked against the PyTorch reference with `atol={problem.atol:g}`, `rtol={problem.rtol:g}`.")
     lines.append("")
     for case in problem.functional_cases():

@@ -192,3 +192,56 @@ def test_a_gpu_gym_catalog_lists_lessons(tmp_path):
     problems = runner_catalog.build(gym)["problems"]
     assert [item["slug"] for item in problems] == ["intro_lesson", "scale"]
     assert "benchable" not in problems[0] and problems[1]["benchable"]
+
+
+def _break_it(tmp_path, monkeypatch, case_source):
+    """The example's scale problem as a "break it" exercise: a buggy kernel that is wrong only for N > 100."""
+    torch = pytest.importorskip("torch")
+    from gpu_gym import inputs, progress, runner
+    from gpu_gym.catalog import load_problem
+
+    monkeypatch.setattr(inputs, "DEVICE", "cpu")
+    monkeypatch.setattr(runner, "require_cuda", lambda: None)
+    monkeypatch.setattr(runner, "_check_case", lambda problem, case: None)
+    monkeypatch.setattr(runner, "_coerce_case", lambda problem, case: case)
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
+    recorded = []
+    monkeypatch.setattr(progress, "record_test", lambda slug, lang, passed: recorded.append(passed))
+    monkeypatch.setattr(progress, "is_solved", lambda data, slug, lang=None: False)
+    monkeypatch.setattr(progress, "load", lambda: {"exercises": {}})
+    gym = tmp_path / "gym"
+    shutil.copytree(EXAMPLE, gym)
+    problem = load_problem(gym / "problems" / "scale")
+
+    def buggy(X, Y, N):
+        Y.copy_(X * (2 if N <= 100 else 3))
+
+    problem.buggy, problem.performance_case = buggy, None
+    mine = tmp_path / "solution.py"
+    mine.write_text("import torch\n\n\ndef make_case():\n" + case_source)
+    return runner, problem, mine, recorded
+
+
+def test_break_it_passes_when_the_buggy_kernel_is_wrong(tmp_path, monkeypatch, capsys):
+    runner, problem, mine, recorded = _break_it(
+        tmp_path, monkeypatch, "    return {'X': torch.ones(200), 'Y': torch.empty(200), 'N': 200}\n")
+    assert runner.run_functional(problem, "pytorch", path=mine)
+    assert "broken" in capsys.readouterr().out and recorded == [True]
+
+
+def test_break_it_fails_when_the_buggy_kernel_is_right(tmp_path, monkeypatch, capsys):
+    runner, problem, mine, recorded = _break_it(
+        tmp_path, monkeypatch, "    return {'X': torch.ones(50), 'Y': torch.empty(50), 'N': 50}\n")
+    assert not runner.run_functional(problem, "pytorch", path=mine)
+    assert "got this case right" in capsys.readouterr().out and recorded == [False]
+
+
+def test_break_it_rejects_bad_cases(tmp_path, monkeypatch, capsys):
+    runner, problem, mine, recorded = _break_it(tmp_path, monkeypatch, "    return [1, 2]\n")
+    assert not runner.run_functional(problem, "pytorch", path=mine)
+    assert "must return a dict" in capsys.readouterr().out
+    problem.max_case_elements = 10
+    mine.write_text("import torch\n\n\ndef make_case():\n    return {'X': torch.ones(200), 'Y': torch.empty(200), 'N': 200}\n")
+    assert not runner.run_functional(problem, "pytorch", path=mine)
+    assert "too large" in capsys.readouterr().out
+    assert recorded == [False, False]

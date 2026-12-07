@@ -58,7 +58,7 @@ class Problem:
     params: list[Param]
     reference: ReferenceFn
     functional_cases: CaseFn
-    performance_case: PerfFn
+    performance_case: PerfFn | None  # None only for a "break it" exercise (buggy, below)
     traffic_bytes: BytesFn | None = None
     # Floating point operations for one call. Set it for compute-bound problems.
     flops: FlopsFn | None = None
@@ -70,6 +70,12 @@ class Problem:
     # only when the solution, on the performance case, takes at most `speed_gate` times the baseline's time
     # (both medians, measured in the same run on the same GPU, so the target means the same on any card).
     speed_gate: float | None = None
+    # A "break it" exercise: `buggy` is a subtly wrong kernel (a function like `reference`). The learner's
+    # file defines make_case() -> {param: value} instead of solve(); `test` passes when the buggy kernel and
+    # the reference disagree on that case. The statement shows the buggy code; functional_cases are the
+    # obvious tests it passes. performance_case is None (nothing to time).
+    buggy: ReferenceFn | None = None
+    max_case_elements: int = 1 << 24
     directory: Path | None = None
 
     def __post_init__(self) -> None:

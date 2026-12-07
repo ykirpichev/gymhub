@@ -45,16 +45,16 @@ def is_unsolved(problem: Problem, lang: str, path: Path | None = None) -> bool:
 
 
 
-def _load_python(path: Path):
+def _load_python(path: Path, function: str = "solve"):
     name = f"gpu_gym_user_{path.parent.name}_{path.stem}_{path.stat().st_mtime_ns}"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load {path}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    if not hasattr(module, "solve"):
-        raise RuntimeError(f"{path} does not define solve()")
-    return module.solve
+    if not hasattr(module, function):
+        raise RuntimeError(f"{path} does not define {function}()")
+    return getattr(module, function)
 
 
 def load_solution(problem: Problem, lang: str, debug: bool, path: Path | None = None):
@@ -279,6 +279,8 @@ def run_functional(
         print(f"  Edit {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path.name}")
         print(dim("  The file is still the blank starter."))
         return False
+    if problem.buggy is not None:
+        return run_break(problem, lang, path, record=record)
     try:
         solve = load_solution(problem, lang, debug=debug, path=path)
     except Exception as exc:
@@ -329,6 +331,77 @@ def run_functional(
     return True
 
 
+def _coerce_case(problem: Problem, case: dict) -> dict:
+    """A learner's case: ints and floats as the parameters say, tensors moved to the GPU in the right dtype."""
+    out = dict(case)
+    for param in problem.params:
+        if param.name not in out:
+            continue
+        value = out[param.name]
+        if param.kind == "int" and isinstance(value, (int, float)) and not isinstance(value, bool) and float(value).is_integer():
+            out[param.name] = int(value)
+        elif param.kind == "float" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            out[param.name] = float(value)
+        elif param.kind == "tensor" and isinstance(value, torch.Tensor):
+            out[param.name] = value.to(device="cuda", dtype=param.torch_dtype).contiguous()
+    return out
+
+
+def run_break(problem: Problem, lang: str, path: Path, record: bool = True) -> bool:
+    """A "break it" exercise: pass when the buggy kernel and the reference disagree on the learner's case."""
+    tag = _tag(problem, lang)
+
+    def fail(*lines: str) -> bool:
+        print(f"{tag}  {red('FAIL')}  {lines[0]}")
+        for line in lines[1:]:
+            print(f"  {line}")
+        if record:
+            progress.record_test(problem.slug, lang, passed=False)
+        return False
+
+    try:
+        make_case = _load_python(path, "make_case")
+        case = make_case()
+    except Exception as exc:
+        return fail("make_case() did not run", str(exc))
+    if not isinstance(case, dict):
+        return fail("make_case() must return a dict: {parameter name: value}")
+    case = _coerce_case(problem, case)
+    try:
+        _check_case(problem, case)
+    except (TypeError, KeyError) as exc:
+        return fail("the case does not fit the kernel's parameters", str(exc))
+    elements = sum(case[param.name].numel() for param in problem.params if param.kind == "tensor")
+    if elements > problem.max_case_elements:
+        return fail(f"the case is too large: {elements:,} elements, at most {problem.max_case_elements:,}")
+    print(dim(f"  your case: {_case_summary(problem, case)}"))
+    user, reference = _split(problem, case)
+    try:
+        problem.reference(*(reference[param.name] for param in problem.params))
+        torch.cuda.synchronize()
+    except Exception as exc:
+        return fail("the reference rejects this case, so it is not a valid input", str(exc))
+    try:
+        problem.buggy(*(user[param.name] for param in problem.params))
+        torch.cuda.synchronize()
+    except Exception as exc:
+        return fail("the buggy kernel crashed on this case",
+                    "A crash is not a wrong answer we can show: find a valid input where it returns wrong values.", str(exc))
+    try:
+        _compare(problem, user, reference)
+    except AssertionError as exc:
+        print(f"{tag}  {green('pass')}  broken: the buggy kernel is wrong on your case")
+        for line in str(exc).splitlines():
+            print(f"  {line}")
+        if record:
+            first = not progress.is_solved(progress.load(), problem.slug, lang)
+            progress.record_test(problem.slug, lang, passed=True)
+            if first:
+                print(green(f"  Solved {problem.slug} for the first time: you found the bug."))
+        return True
+    return fail("the buggy kernel got this case right", "Its answer matches the reference here. Which inputs make the bug show?")
+
+
 def _measure(solve, problem: Problem, runs: int, warmup: int) -> list[float]:
     for seed in range(warmup):
         case = problem.performance_case(10_000 + seed)
@@ -354,6 +427,9 @@ def run_bench(
     path: Path | None = None,
 ) -> bool:
     require_cuda()
+    if problem.performance_case is None:
+        print(f"{_tag(problem, lang)}  has nothing to time (a \"break it\" exercise): use test")
+        return False
     gated = problem.speed_gate is not None
     # A gated problem's bench times and profiles a correct but slow kernel too; only `test` decides "solved".
     if not run_functional(problem, lang, debug=debug, path=path, gate=not gated, record=not gated):
@@ -475,6 +551,8 @@ def run_debug(
     path = path or solution_path(problem, lang)
     tag = _tag(problem, lang)
     print(dim(f"{problem.slug} [{lang}]  run mode: every case, outputs shown, nothing recorded"))
+    if problem.buggy is not None:
+        return run_break(problem, lang, path, record=False)
     try:
         solve = load_solution(problem, lang, debug=debug, path=path)
     except Exception as exc:
