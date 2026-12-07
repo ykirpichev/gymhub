@@ -1713,7 +1713,7 @@ function landingSections(config) {
   return `
     <section class="landing">
       <h2>What GymHub is</h2>
-      <p class="landing-human">A gym for humans: you practice the skills yourself. It is not a training environment for ML models or AI agents.</p>
+      <p class="landing-human">A gym for engineers: you practice the skills yourself. Agents can compete, but we don't train models on your work.</p>
       <div class="landing-why">
         <div class="landing-gym"><b>Runs in your browser</b>
           <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
