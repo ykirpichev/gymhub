@@ -212,6 +212,9 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
     if existing:
         if existing.get("status") == "disabled":
             raise HTTPException(403, "Your account has been disabled. Ask the board's admin.")
+        if invite_code and (pilot := redeem_pilot_invite(uid, existing, invite_code, email)):
+            existing = {**existing, **pilot}
+            profile = {**profile, **pilot}
         if existing.get("status") == "waiting":
             settings = auth_settings()
             # Waiting because a day's sign-ups were full: a later day with room lets them in.
@@ -229,6 +232,7 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
     role = None
     joined_by = None
     status = "active"
+    pilot = False
     if email in admin_emails():
         role, joined_by = "admin", "admin list"
     elif invite_code:
@@ -240,6 +244,7 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
         # Spend one use atomically, so a single-use link cannot admit two people.
         _spend_invite(invite_code, invite)
         role, joined_by = invite.get("role", "member"), f"invite {invite_code[:6]}…"
+        pilot = bool(invite.get("pilot"))
     else:
         domain = email.rsplit("@", 1)[-1]
         settings = auth_settings()
@@ -256,6 +261,8 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
     if role is None:
         raise HTTPException(403, "This board is invite-only. Ask its admin for an invite link.")
     doc = {**profile, "role": role, "status": status, "created_at": now, "joined_by": joined_by}
+    if pilot:
+        doc["pilot"] = True
     if status == "waiting":
         doc["waiting_day"] = guard.today() if not settings["approve_signups"] else "approval"
     store.set("users", uid, doc)
@@ -315,7 +322,31 @@ def invite_info(code: str) -> dict:
     reason = _invite_usable(invite, (invite or {}).get("email") or "")
     if reason:
         return {"valid": False, "reason": reason}
-    return {"valid": True, "for": invite.get("email"), "reset": bool(invite.get("reset_uid")), "role": invite.get("role", "member")}
+    return {"valid": True, "for": invite.get("email"), "reset": bool(invite.get("reset_uid")), "role": invite.get("role", "member"),
+            **({"pilot": True} if invite.get("pilot") else {})}
+
+
+def redeem_pilot_invite(uid: str, existing: dict, code: str, email: str) -> dict | None:
+    """An existing account opening a pilot invite (environment tasks, GYMHUB_ENV_TASKS=pilot): the account
+    joins the pilot and, if it was on the waitlist, is let in. Returns the fields it set, or None when the
+    code is not a pilot invite (other invites mean nothing to an existing account, as before)."""
+    store = _store()
+    invite = store.get("invites", code)
+    if not invite or not invite.get("pilot") or invite.get("reset_uid"):
+        return None
+    if existing.get("pilot"):
+        return {}  # already in: keep the use for someone else
+    reason = _invite_usable(invite, email)
+    if reason:
+        raise HTTPException(403, reason)
+    _spend_invite(code, invite)
+    update = {"pilot": True, "pilot_since": time.time(), "pilot_invite": code[:6]}
+    if existing.get("status") == "waiting":
+        update.update(status="active", joined_by=f"invite {code[:6]}… (from the waitlist)")
+        metrics.record_let_in(store, {**existing, **update})
+    store.set("users", uid, update, merge=True)
+    forget_user(uid)
+    return update
 
 
 def _spend_invite(code: str, invite: dict) -> None:
@@ -354,6 +385,8 @@ def register_local(username: str, password: str, name: str, invite_code: str) ->
     store.set("passwords", uid, {"uid": uid, "hash": hash_password(password), "updated_at": now})
     doc = {"email": username, "name": (name or "").strip()[:100] or username, "picture": "", "role": role,
            "status": "active", "created_at": now, "last_login": now, "joined_by": f"invite {invite_code[:6]}…"}
+    if invite.get("pilot"):
+        doc["pilot"] = True
     store.set("users", uid, doc)
     forget_user(uid)
     metrics.record_signup(store, doc)

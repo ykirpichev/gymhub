@@ -230,9 +230,12 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   settings="$(board_settings)"
   env="$env$settings"
   # Environment tasks (docs/design/stateful-tasks/): a preview on staging only. STAGING_ENV_TASKS=0 turns it
-  # off; production gets it only when PRODUCTION_ENV_TASKS=1 is set on purpose.
-  if [[ "$target" == staging && "${STAGING_ENV_TASKS:-1}" == 1 ]] || [[ "$target" == production && "${PRODUCTION_ENV_TASKS:-0}" == 1 ]]; then
-    env="$env|GYMHUB_ENV_TASKS=1"
+  # off; production gets it only when PRODUCTION_ENV_TASKS is set on purpose: 1 (every member) or pilot
+  # (admins and members with a pilot invite; docs/design/stateful-tasks/pilot.md). Same values for staging.
+  local env_tasks=""
+  if [[ "$target" == staging ]]; then env_tasks="${STAGING_ENV_TASKS:-1}"; else env_tasks="${PRODUCTION_ENV_TASKS:-0}"; fi
+  if [[ "$env_tasks" == 1 || "$env_tasks" == pilot ]]; then
+    env="$env|GYMHUB_ENV_TASKS=$env_tasks"
   fi
   # Production at your own domain (deploy/gcp.sh domain): the links the board hands out (install.sh) use it.
   if [[ "$target" == production && -n "${DOMAIN:-}" && -z "${GYMHUB_PUBLIC_URL:-}" ]]; then
