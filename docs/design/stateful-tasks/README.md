@@ -74,7 +74,8 @@ for that session (`task start <gym>/<slug> --session <id> --image <pinned image>
 ## Staging (M1 preview)
 
 `deploy/gcp.sh` deploys staging with `GYMHUB_ENV_TASKS=1` (`STAGING_ENV_TASKS=0` turns it off);
-production gets it only with `PRODUCTION_ENV_TASKS=1`. The pilot gym is `terminal` in gymhub-gyms
+production gets it only with `PRODUCTION_ENV_TASKS=1` or `pilot` (admins and invited pilot members only;
+[pilot.md](pilot.md)). The pilot gym is `terminal` in gymhub-gyms
 (`log_report`, `fix_rate_limiter`); its images are built for amd64 and arm64 by that repository's
 **Task images** workflow and pinned by digest. Verification needs a task host the staging admin owns
 (the Spark's staging worker with the two flags above) until M2 verifies on Modal ([m2-modal.md](m2-modal.md)).

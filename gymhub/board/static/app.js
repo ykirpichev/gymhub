@@ -1674,6 +1674,14 @@ async function boot() {
     fail(error);
     return;
   }
+  const leftover = pendingInvite();
+  if (leftover) {
+    // Already signed in: a pilot invite still opens environment tasks for this account.
+    try { sessionStorage.removeItem("gymhub:invite"); } catch {}
+    const joined = await api("/api/me/invite", { method: "POST", body: JSON.stringify({ invite: leftover }) }).catch((error) => ({ error: error.message }));
+    if (joined.pilot && !me.env_tasks) return boot();
+    if (joined.error) alert(joined.error);
+  }
   state.me = me;
   document.getElementById("nav-tasks")?.classList.toggle("hidden", !me.env_tasks);
   renderUserMenu(me);
@@ -2061,6 +2069,7 @@ async function renderAdmin() {
   const settings = users.settings;
   const base = `${location.origin}${location.pathname}#/invite/`;
   const local = state.me.auth === "local";
+  const pilotMode = users.env_tasks === "pilot";  // GYMHUB_ENV_TASKS=pilot: tasks only for pilot members
   const userRows = users.users
     .map(
       (user) => `<tr data-uid="${esc(user.uid)}">
@@ -2068,6 +2077,7 @@ async function renderAdmin() {
         <td>${esc(user.email)}</td>
         <td><select data-field="role"><option ${user.role === "member" ? "selected" : ""}>member</option><option ${user.role === "admin" ? "selected" : ""}>admin</option></select></td>
         <td><select data-field="status"><option ${user.status === "active" ? "selected" : ""}>active</option><option ${user.status === "disabled" ? "selected" : ""}>disabled</option>${user.status === "waiting" ? `<option selected>waiting</option>` : ""}</select></td>
+        ${pilotMode ? `<td><select data-field="pilot"><option value="no" ${user.pilot ? "" : "selected"}>no</option><option value="yes" ${user.pilot ? "selected" : ""}>yes</option></select></td>` : ""}
         <td class="muted small">${esc(user.joined_by || "")}</td>
         <td class="muted small">${user.role === "admin" ? "no limits" : `${Math.round((user.usage?.seconds_today || 0) / 60)} min today · ${user.usage?.jobs_this_hour || 0} runs this hour`}</td>
         <td class="muted small">${user.last_login ? ago(user.last_login) : "never"}</td>
@@ -2081,7 +2091,7 @@ async function renderAdmin() {
       const state_ = expired ? "expired" : used ? "used up" : `${invite.uses_left} of ${invite.uses_total} left`;
       return `<tr data-code="${esc(invite.code)}">
         <td><input class="invite-link" readonly value="${esc(base + invite.code)}"></td>
-        <td>${esc(invite.email || "anyone")}</td><td class="muted small">${esc(invite.note || "")}</td>
+        <td>${esc(invite.email || "anyone")}${invite.pilot ? ` <span class="muted small">(pilot)</span>` : ""}</td><td class="muted small">${esc(invite.note || "")}</td>
         <td>${esc(state_)}</td><td class="muted small">${expired ? "expired" : `expires ${new Date(invite.expires_at * 1000).toLocaleDateString()}`}</td>
         <td class="row-actions"><button class="small-button" data-copy>Copy</button> <button class="small-button ghost" data-revoke>Revoke</button></td></tr>`;
     })
@@ -2100,6 +2110,7 @@ async function renderAdmin() {
         <label>Uses <input name="uses" type="number" min="1" max="1000" value="1"></label>
         <label>Valid for (days) <input name="days" type="number" min="1" max="365" value="14"></label>
         <label>Note <input name="note" placeholder="optional"></label>
+        ${pilotMode ? `<label class="check"><input type="checkbox" name="pilot"> Pilot: also opens environment tasks (works for existing accounts too)</label>` : ""}
         <button class="primary">Create invite link</button>
       </form>
       <table class="table"><thead><tr><th>link</th><th>for</th><th>note</th><th>uses</th><th>expiry</th><th></th></tr></thead>
@@ -2108,7 +2119,7 @@ async function renderAdmin() {
     <section class="panel"><h3>Users</h3>
       ${users.users.some((user) => user.status === "waiting")
         ? `<p class="invite-note">${users.users.filter((user) => user.status === "waiting").length} waiting to join. Set a status to <b>active</b> to let them in.</p>` : ""}
-      <table class="table" id="users-table"><thead><tr><th>name</th><th>email</th><th>role</th><th>status</th><th>joined via</th><th>usage</th><th>last sign-in</th>${local ? "<th></th>" : ""}</tr></thead>
+      <table class="table" id="users-table"><thead><tr><th>name</th><th>email</th><th>role</th><th>status</th>${pilotMode ? "<th>tasks pilot</th>" : ""}<th>joined via</th><th>usage</th><th>last sign-in</th>${local ? "<th></th>" : ""}</tr></thead>
         <tbody>${userRows || `<tr><td colspan="7" class="muted">Nobody has signed in yet.</td></tr>`}</tbody></table>
       <p class="muted small">Always admins (set on the server): ${esc(users.admin_emails.join(", ") || "none")}</p>
     </section>
@@ -2198,7 +2209,7 @@ async function renderAdmin() {
     try {
       const invite = await api("/api/admin/invites", {
         method: "POST",
-        body: JSON.stringify({ email: form.get("email") || null, role: form.get("role") || "member", uses: Number(form.get("uses")), days: Number(form.get("days")), note: form.get("note") || "" }),
+        body: JSON.stringify({ email: form.get("email") || null, role: form.get("role") || "member", uses: Number(form.get("uses")), days: Number(form.get("days")), note: form.get("note") || "", pilot: form.get("pilot") === "on" }),
       });
       await navigator.clipboard?.writeText(base + invite.code).catch(() => {});
       renderAdmin();
@@ -2243,7 +2254,7 @@ async function renderAdmin() {
     select.addEventListener("change", async () => {
       const uid = select.closest("tr").dataset.uid;
       try {
-        await api(`/api/admin/users/${encodeURIComponent(uid)}`, { method: "POST", body: JSON.stringify({ [select.dataset.field]: select.value }) });
+        await api(`/api/admin/users/${encodeURIComponent(uid)}`, { method: "POST", body: JSON.stringify({ [select.dataset.field]: select.dataset.field === "pilot" ? select.value === "yes" : select.value }) });
       } catch (error) {
         alert(error.message);
         renderAdmin();

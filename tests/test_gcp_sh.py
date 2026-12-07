@@ -143,3 +143,5 @@ def test_environment_tasks_are_on_for_staging_only(gcp):
     _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
     deploys = [call for call in calls if call.startswith("run deploy")]
     assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
+    _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", PRODUCTION_ENV_TASKS="pilot")
+    assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=pilot" in call for call in calls)

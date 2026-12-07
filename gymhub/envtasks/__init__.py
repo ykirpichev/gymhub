@@ -13,6 +13,32 @@ new routes and runtime on in M1; unset (the default) leaves every existing gym, 
 import os
 
 
+def mode() -> str:
+    """GYMHUB_ENV_TASKS: "1" for every member, "pilot" for admins and pilot members only, "" (off) otherwise."""
+    value = os.environ.get("GYMHUB_ENV_TASKS", "").strip().lower()
+    return value if value in ("1", "pilot") else ""
+
+
 def enabled() -> bool:
-    """Environment tasks are off unless GYMHUB_ENV_TASKS=1."""
-    return os.environ.get("GYMHUB_ENV_TASKS", "") == "1"
+    """Environment tasks are mounted (GYMHUB_ENV_TASKS=1 or pilot); who may use them is `allowed`."""
+    return mode() != ""
+
+
+def allowed(user, doc: dict | None = None) -> bool:
+    """May this person use environment tasks? In pilot mode only admins and users marked `pilot: true`
+    (by a pilot invite or an admin, docs/design/stateful-tasks/pilot.md)."""
+    current = mode()
+    if current == "1":
+        return True
+    if current != "pilot" or user is None:
+        return False
+    if getattr(user, "is_admin", False):
+        return True
+    if doc is None:
+        from gymhub.board.auth import load_user
+
+        doc = load_user(user.uid) or {}
+    return bool(doc.get("pilot"))
+
+
+PILOT_ONLY = "Environment tasks are in a closed pilot. Ask the board's admin for a pilot invite."

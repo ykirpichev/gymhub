@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gymhub.board.auth import User, load_user, publisher
+from gymhub import envtasks
 from gymhub.envtasks import rosters
 
 router = APIRouter()
@@ -62,14 +63,23 @@ def principal(request: Request) -> Principal:
         owner = load_user(agent.owner_uid)
         if not owner or owner.get("status") != "active":
             raise HTTPException(401, "The owner of this agent's team is disabled")
-        return Principal(user=_user_from(agent.owner_uid, owner), agent=agent)
-    return Principal(user=publisher(request))
+        user = _user_from(agent.owner_uid, owner)
+        _pilot_gate(user, owner)  # a token works only while its owner may use environment tasks
+        return Principal(user=user, agent=agent)
+    return Principal(user=_pilot_gate(publisher(request)))
+
+
+def _pilot_gate(user: User, doc: dict | None = None) -> User:
+    """GYMHUB_ENV_TASKS=pilot: only admins and pilot members get past (envtasks.allowed)."""
+    if not envtasks.allowed(user, doc):
+        raise HTTPException(403, envtasks.PILOT_ONLY)
+    return user
 
 
 def _person(request: Request) -> User:
     if request.headers.get("authorization", "").startswith("Bearer ga_"):
         raise HTTPException(403, "Agent tokens can only start, submit and read sessions")
-    return publisher(request)
+    return _pilot_gate(publisher(request))
 
 
 def _call(fn, *args, **kwargs):

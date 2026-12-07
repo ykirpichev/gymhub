@@ -45,8 +45,8 @@ app.include_router(seo.router)
 
 
 def _mount_env_tasks() -> None:
-    """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1."""
-    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1":
+    """Environment tasks (RFC 001, docs/design/stateful-tasks/): only with GYMHUB_ENV_TASKS=1 or pilot."""
+    if os.environ.get("GYMHUB_ENV_TASKS", "").strip().lower() not in ("1", "pilot"):  # envtasks.mode()
         return
     from gymhub.envtasks import competition_routes, routes
 
@@ -109,7 +109,9 @@ app.router.on_startup.append(_seed_courses_at_start)
 def publish_env_tasks() -> dict:
     """GYMHUB_ENV_TASKS=1: publish the deploy's packed environment-task gyms (<GYMHUB_COURSES_DIR>/env)."""
     folder = os.environ.get("GYMHUB_COURSES_DIR")
-    if os.environ.get("GYMHUB_ENV_TASKS", "") != "1" or not folder or os.environ.get("GYMHUB_SURFACE") == "workers":
+    from gymhub import envtasks
+
+    if not envtasks.enabled() or not folder or os.environ.get("GYMHUB_SURFACE") == "workers":
         return {}
     from gymhub.envtasks import catalog as env_catalog
 
@@ -371,6 +373,16 @@ def accept_invite(body: AcceptInvite, request: Request):
     return {"ok": True}
 
 
+@app.post("/api/me/invite")
+def redeem_invite(body: AcceptInvite, user: User = Depends(current_user)):
+    """A signed-in member opening an invite link: a pilot invite opens environment tasks for them."""
+    doc = store.get("users", user.uid) or {}
+    update = auth.redeem_pilot_invite(user.uid, doc, body.invite, (user.email or "").lower())
+    if update is None:
+        return {"ok": True, "pilot": bool(doc.get("pilot")), "note": "You already have an account here."}
+    return {"ok": True, "pilot": True}
+
+
 class LocalSignIn(BaseModel):
     username: str = Field(max_length=64)
     password: str = Field(max_length=200)
@@ -428,13 +440,25 @@ def sign_out(response: Response):
     return {"ok": True}
 
 
+def _env_tasks_allowed(user: User) -> bool:
+    from gymhub import envtasks
+
+    return envtasks.allowed(user)
+
+
+def _env_tasks_mode() -> str:
+    from gymhub import envtasks
+
+    return envtasks.mode()
+
+
 @app.get("/api/me")
 def me(user: User = Depends(current_user)):
     # Every page load starts here: wake this user's own workers now, so they already poll fast by the
     # time the first test is submitted (gymhub/board/workers.py; at most one write a minute).
     workers.record_activity(user)
     me = {"user": user.public(), "auth": mode(), "can_run": auth.can_run(user), "owner": is_owner(user),
-          "pools": workers.pools_enabled(), "env_tasks": os.environ.get("GYMHUB_ENV_TASKS", "") == "1",
+          "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if not user.is_admin:
         me["usage"] = quotas.usage(store, user.uid)
@@ -515,7 +539,7 @@ def admin_users(_admin: User = Depends(require_admin)):
         user["usage"] = quotas.usage(store, user["uid"])
     return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
             "ai": {"enabled": tutor.enabled(), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store)},
-            "guard": fuse.report()}
+            "guard": fuse.report(), "env_tasks": _env_tasks_mode()}
 
 
 @app.get("/api/admin/metrics")
@@ -527,6 +551,7 @@ def admin_metrics(_admin: User = Depends(require_admin)):
 class UserUpdate(BaseModel):
     role: str | None = None
     status: str | None = None
+    pilot: bool | None = None  # environment tasks with GYMHUB_ENV_TASKS=pilot
 
 
 @app.post("/api/admin/users/{uid}")
@@ -543,6 +568,8 @@ def admin_update_user(uid: str, body: UserUpdate, admin: User = Depends(require_
         if body.status not in {"active", "disabled", "waiting"}:
             raise HTTPException(400, "Status must be active, disabled or waiting")
         update["status"] = body.status
+    if body.pilot is not None:
+        update["pilot"] = body.pilot
     if uid == admin.uid and (update.get("role") == "member" or update.get("status") == "disabled"):
         raise HTTPException(400, "You cannot demote or disable yourself")
     store.set("users", uid, update, merge=True)
@@ -564,6 +591,7 @@ class InviteRequest(BaseModel):
     uses: int = Field(default=1, ge=1, le=1000)
     days: int = Field(default=14, ge=1, le=365)
     note: str = Field(default="", max_length=200)
+    pilot: bool = False  # also opens environment tasks (GYMHUB_ENV_TASKS=pilot), for new and existing accounts
 
 
 @app.post("/api/admin/invites")
@@ -580,6 +608,8 @@ def admin_create_invite(body: InviteRequest, admin: User = Depends(require_admin
     }
     if body.role == "admin":
         doc["role"] = "admin"
+    if body.pilot:
+        doc["pilot"] = True
     store.set("invites", code, doc)
     return {"code": code, **doc}
 
