@@ -21,11 +21,11 @@ COURSE_IDS = sorted(
 
 
 def test_there_are_five_courses():
-    assert COURSE_IDS == ["cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
+    assert COURSE_IDS == ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
 
 
-# A new course may start small: few, deep exercises (slo grades whole policies in a simulation).
-MIN_EXERCISES = {"slo": 12}
+# A new course may start small: few, deep exercises (slo and consensus grade whole policies or nodes in a simulation).
+MIN_EXERCISES = {"slo": 12, "consensus": 14}
 
 
 @pytest.mark.parametrize("course", COURSE_IDS)
