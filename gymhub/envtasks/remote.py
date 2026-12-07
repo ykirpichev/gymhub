@@ -33,7 +33,8 @@ START, SNAPSHOT, STOP = "session_start", "session_snapshot", "session_stop"
 ACTIONS = (START, SNAPSHOT, STOP)
 IDLE_SEC = 300
 START_WAIT_SEC = 180  # a start nobody leased by then fails (not the participant's fault)
-HOST_ONLINE_SEC = 15 * 60  # a Modal host heartbeats only while it drains (each minute, or when woken)
+HOST_ONLINE_SEC = 15 * 60  # a host without a wake link: as for any machine
+WAKEABLE_SEC = 3 * 3600  # one with a wake link runs on demand and heartbeats at least hourly (its sweep)
 
 
 def per_person_per_day() -> int:
@@ -91,12 +92,16 @@ def hosts(store: Store) -> list[dict]:
 
 
 def available(store: Store) -> bool:
-    return any(now() - float(doc.get("heartbeat_at") or 0) < HOST_ONLINE_SEC for doc in hosts(store))
+    def fresh(doc: dict) -> bool:
+        wakeable = bool((doc.get("capabilities") or {}).get("wake_url"))
+        return now() - float(doc.get("heartbeat_at") or 0) < (WAKEABLE_SEC if wakeable else HOST_ONLINE_SEC)
+
+    return any(fresh(doc) for doc in hosts(store))
 
 
 def wake_hosts(store: Store) -> None:
-    """Ping each host's wake link (a Modal web endpoint that starts its drain at once), in the background:
-    without it a job waits for the host's next scheduled run, up to a minute."""
+    """Ping each host's wake link (a Modal web endpoint that starts its drain at once), in the background.
+    The Modal host runs only when woken (and an hourly safety sweep), so every job it takes is announced."""
     urls = [str((doc.get("capabilities") or {}).get("wake_url") or "") for doc in hosts(store)]
     urls = [url for url in urls if url.startswith("https://") and ".modal.run/" in url]
     if urls:

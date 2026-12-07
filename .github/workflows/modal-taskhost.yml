@@ -46,4 +46,6 @@ jobs:
           python -m gymhub.gymsfetch
           modal secret create gymhub-staging-taskhost "GYMHUB_API=$TASKHOST_API" "GYMHUB_CODE=$TASKHOST_CODE" --force > /dev/null
           modal deploy deploy/modal/taskhost.py
-          echo "Deployed gymhub-taskhost-staging (verifies every minute)." >> "$GITHUB_STEP_SUMMARY"
+          # Run it once now: it registers (first deploy) and tells the board its new wake link.
+          python -c "import modal; modal.Function.from_name('gymhub-taskhost-staging', 'drain').spawn()"
+          echo "Deployed gymhub-taskhost-staging (on demand: woken by the board; hourly safety sweep)." >> "$GITHUB_STEP_SUMMARY"

@@ -1,9 +1,10 @@
 """The staging board's task host on Modal (M2 step 1, docs/design/stateful-tasks/m2-modal.md).
 
-Every minute (and at once when the board pings `wake`) one small function (0.25 core, at most one at a
-time) leases the board's verify_env and session_* jobs over the worker API: it verifies each snapshot
+When the board pings `wake` (and once an hour as a safety sweep) one small function (1/8 core, at most
+one at a time) leases the board's verify_env and session_* jobs over the worker API: it verifies each snapshot
 in a fresh, network-less Modal sandbox and runs browser workspaces (terminal sandboxes, ttyd) for
-gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py), then exits once nothing has come for 45 s.
+gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py). It stays while a workspace is open (to tell
+the board when one ends) and exits 20 s after the last job. Nothing runs while nobody uses tasks.
 
 It is an ordinary worker of the board: registered once with a one-time code from the staging board's
 Compute page ("Add a worker"), its token kept in a Modal Dict. Remove the worker on the board to cut it
@@ -77,8 +78,12 @@ def wake(k: str = "") -> dict:
     return {"ok": True}
 
 
-@app.function(secrets=[modal.Secret.from_name("gymhub-staging-taskhost")], schedule=modal.Period(minutes=1),
-              timeout=900, cpu=0.25, memory=512, max_containers=1)
+# On demand: the board wakes it (`wake`) when a workspace starts, Submit is pressed or a verification is
+# queued; it runs while there is work or an open workspace, then exits. The hourly run is only a safety
+# sweep (a wake that never arrived, a sandbox that ended unnoticed) and keeps the board's view of the
+# host fresh; idle, it costs about 20 s of an eighth of a core an hour.
+@app.function(secrets=[modal.Secret.from_name("gymhub-staging-taskhost")], schedule=modal.Period(hours=1),
+              timeout=3600, cpu=0.125, memory=512, max_containers=1)
 def drain() -> int:
     sys.path.insert(0, "/repo")
     from gymhub.envtasks import modalhost
@@ -102,7 +107,7 @@ def drain() -> int:
         state["wake_key"] = key
     try:
         wake_url = f"{wake.get_web_url()}?k={key}"
-    except Exception as exc:  # noqa: BLE001 - without it jobs wait for the next scheduled drain
+    except Exception as exc:  # noqa: BLE001 - without it jobs wait for the hourly sweep
         print(f"no wake link: {exc}")
         wake_url = ""
     stop = threading.Event()
@@ -113,7 +118,7 @@ def drain() -> int:
 
     threading.Thread(target=alive, daemon=True).start()
     try:
-        count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=45, live=live,
+        count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=20, live=live,
                                 wake_url=wake_url)
         print(f"verified {count} submission(s)")
         return count
