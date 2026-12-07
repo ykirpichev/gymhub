@@ -1,0 +1,169 @@
+"""HTTP API of team tasks (RFC 002 step 2; rules in teamwork.py). Off unless GYMHUB_ENV_TASKS=1, like
+every /api/env route. A session's roster (people and its agents' tokens) and its owner reach these;
+nobody else learns the session exists (404).
+
+    GET  /api/env/sessions/{id}/team                     roles, assignments, live main score, merges, log
+    POST /api/env/sessions/{id}/team/roles               {roles: {member: [lead|worker|reviewer]}}  lead, before the first merge
+    POST /api/env/sessions/{id}/team/assign              {part, member}  lead
+    POST /api/env/sessions/{id}/team/notes               {text}  any member
+    POST /api/env/sessions/{id}/team/merges              body: a workspace tar; Idempotency-Key; X-Part;
+                                                         X-From-Rev (the main revision it started from)  lead or worker
+    POST /api/env/sessions/{id}/team/merges/{mid}/review {approve, comment}  reviewer (not the author)
+    POST /api/env/sessions/{id}/team/merges/{mid}/force  lead: take a merge that lowers a part
+    GET  /api/env/sessions/{id}/team/main[?rev=N]        main's snapshot (tar; X-Main-Rev), for `task sync`
+    GET  /api/env/sessions/{id}/team/base                the starting workspace (tar), the merge base
+    POST /api/env/sessions/{id}/team/submit              lead: submit main (Idempotency-Key)
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+
+from gymhub.envtasks import service, teamwork
+from gymhub.envtasks.teams import Principal, principal
+
+router = APIRouter()
+
+
+def _ctx(session_id: str, who: Principal, write: bool = False):
+    from gymhub.envtasks import routes
+
+    store = routes._store()
+    session = routes._own_session(store, session_id, who)
+    if write:
+        routes._writable(session, who)
+    if not session.get("team"):
+        raise HTTPException(404, "This session is not a team task")
+    return store, session, teamwork.member_id(session, who)
+
+
+def _fail(exc: teamwork.TeamError | service.SessionError):
+    raise HTTPException(exc.status, str(exc)) from None
+
+
+def _blobs():
+    from gymhub.blobs import open_blobs
+
+    return open_blobs()
+
+
+@router.get("/api/env/sessions/{session_id}/team")
+def team(session_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    version = store.get("task_versions", session["task_version_id"])
+    return {"team": teamwork.view(store, session, version), "me": {"member": mid, "roles": teamwork.roles_of(session, mid)}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/roles")
+async def roles(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        return {"roles": teamwork.set_roles(store, session, mid, (await request.json()).get("roles"))}
+    except teamwork.TeamError as exc:
+        _fail(exc)
+
+
+@router.post("/api/env/sessions/{session_id}/team/assign")
+async def assign(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    body = await request.json()
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    try:
+        return {"assignments": teamwork.assign(store, session, version, mid, str(body.get("part") or ""), str(body.get("member") or ""))}
+    except teamwork.TeamError as exc:
+        _fail(exc)
+
+
+@router.post("/api/env/sessions/{session_id}/team/notes")
+async def notes(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        teamwork.note(store, session, mid, (await request.json()).get("text"))
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return {"ok": True}
+
+
+@router.post("/api/env/sessions/{session_id}/team/merges")
+async def merge(session_id: str, request: Request, who: Principal = Depends(principal)):
+    from gymhub.board.auth import can_run
+
+    if not can_run(who.user):
+        raise HTTPException(403, "Running code is not enabled for your account on this board")
+    store, session, mid = _ctx(session_id, who, write=True)
+    if int(request.headers.get("content-length") or 0) > service.MAX_SNAPSHOT_UPLOAD:
+        raise HTTPException(413, f"The snapshot is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
+    data = await request.body()
+    try:
+        from_rev = int(request.headers.get("x-from-rev") or 0)
+    except ValueError:
+        raise HTTPException(400, "X-From-Rev must be a number") from None
+    try:
+        doc = teamwork.request_merge(store, _blobs(), session, mid, data, request.headers.get("idempotency-key", ""),
+                                     part=request.headers.get("x-part", ""), from_rev=from_rev)
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    from gymhub.board import workers
+
+    workers.record_activity()  # wake the task hosts: a check may be waiting
+    return {"merge": {k: doc.get(k) for k in ("merge_id", "seq", "state", "conflicts")}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/merges/{merge_id}/review")
+async def review(session_id: str, merge_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    body = await request.json()
+    try:
+        doc = teamwork.review(store, _blobs(), session, mid, merge_id, bool(body.get("approve")), str(body.get("comment") or ""))
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return {"merge": {k: doc.get(k) for k in ("merge_id", "seq", "state")}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/merges/{merge_id}/force")
+def force(session_id: str, merge_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        doc = teamwork.force(store, _blobs(), session, mid, merge_id)
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return {"merge": {k: doc.get(k) for k in ("merge_id", "seq", "state")}}
+
+
+@router.get("/api/env/sessions/{session_id}/team/main")
+def main(session_id: str, rev: int | None = None, who: Principal = Depends(principal)):
+    store, session, _mid = _ctx(session_id, who)
+    current = int(session["team"]["main"]["rev"])
+    if rev is not None and not 0 <= rev <= current:
+        raise HTTPException(404, "No such main revision")
+    try:
+        data = teamwork.rev_snapshot(store, _blobs(), session, current if rev is None else rev)
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return Response(content=data, media_type="application/x-tar",
+                    headers={"X-Main-Rev": str(current if rev is None else rev)})
+
+
+@router.get("/api/env/sessions/{session_id}/team/base")
+def base(session_id: str, who: Principal = Depends(principal)):
+    store, session, _mid = _ctx(session_id, who)
+    try:
+        return Response(content=teamwork.base_snapshot_of(store, _blobs(), session), media_type="application/x-tar")
+    except teamwork.TeamError as exc:
+        _fail(exc)
+
+
+@router.post("/api/env/sessions/{session_id}/team/submit")
+def submit(session_id: str, request: Request, who: Principal = Depends(principal)):
+    from gymhub.envtasks import routes
+
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        sub = teamwork.submit(store, _blobs(), session, mid, request.headers.get("idempotency-key", ""),
+                              submitted_by=who.started_by)
+    except (teamwork.TeamError, service.SessionError) as exc:
+        _fail(exc)
+    from gymhub.board import workers
+
+    workers.record_activity()
+    return {"submission_id": sub["submission_id"], "session": routes._session_view(store, store.get("sessions", session_id))}

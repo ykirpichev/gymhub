@@ -30,9 +30,18 @@ from gymhub.envtasks.teams import Principal, principal
 router = APIRouter()
 router.include_router(teams.router)
 
+
+def _team_routes():
+    from gymhub.envtasks import team_routes  # RFC 002: roles and the merge queue of team tasks
+
+    return team_routes.router
+
+
+router.include_router(_team_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
-                  "where", "submit_requested_at", "submit_error")
+                  "where", "submit_requested_at", "submit_error", "team")
 RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "env", "gym_title", "track", "license", "source_url", "digest", "image", "team")

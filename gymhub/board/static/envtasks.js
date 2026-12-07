@@ -142,6 +142,108 @@ async function envUpload(sessionId, file) {
   return body;
 }
 
+// A team task's shared main (gymhub/envtasks/teamwork.py, RFC 002 step 2): live score, roles, who does which
+// part, the merge queue (review, force), notes, and the lead's "Submit main".
+const ENV_MERGE_BADGES = { merged: "good", queued: "run", checking: "run", awaiting_review: "run", conflict: "bad",
+  regressed: "bad", rejected: "bad", error: "bad", over_budget: "bad", no_change: "" };
+
+function envTeamPanel(team, me) {
+  const roles = team.roles || {};
+  const lead = (me.roles || []).includes("lead");
+  const reviewer = (me.roles || []).includes("reviewer");
+  const members = Object.keys(roles);
+  const main = team.main || {};
+  const who = (member) => esc((team.names || {})[member] || member);
+  const rows = members.map((member) => `<tr><td>${who(member)}${member === me.member ? " <span class=\"muted small\">(you)</span>" : ""}</td>
+      <td>${esc((roles[member] || []).join(", "))}</td>
+      <td class="small">${esc(Object.entries(team.assignments || {}).filter(([, who]) => who === member).map(([part]) => part).join(", "))}</td></tr>`).join("");
+  const assign = lead && team.parts.length ? `<form id="env-team-assign" class="admin-form inline">
+      <select name="part">${team.parts.map((part) => `<option value="${esc(part.id)}">${esc(part.title || part.id)}</option>`).join("")}</select>
+      <select name="member">${members.map((member) => `<option value="${esc(member)}">${who(member)}</option>`).join("")}</select>
+      <button class="small-button">Assign</button></form>` : "";
+  const merges = (team.merges || []).slice().reverse().slice(0, 20).map((merge) => {
+    const actions = [];
+    if (merge.state === "awaiting_review" && reviewer && merge.author !== me.member) {
+      actions.push(`<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="1">Approve</button>`,
+        `<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="">Reject</button>`);
+    }
+    if (merge.state === "regressed" && lead) actions.push(`<button class="small-button" data-force="${esc(merge.merge_id)}">Take it anyway</button>`);
+    const why = merge.conflicts?.length ? `conflicts in ${merge.conflicts.map(esc).join(", ")}`
+      : merge.regressions?.length ? `lowers ${merge.regressions.map(esc).join(", ")}` : esc(merge.error || "");
+    return `<tr><td>#${esc(merge.seq)}</td><td>${who(merge.author)}${merge.part ? ` <span class="muted small">${esc(merge.part)}</span>` : ""}</td>
+      <td><span class="badge ${ENV_MERGE_BADGES[merge.state] || ""}">${esc(String(merge.state).replace("_", " "))}</span>
+        ${merge.reward != null ? `<span class="small">reward ${esc(merge.reward)}</span>` : ""} <span class="muted small">${why}</span></td>
+      <td>${actions.join(" ")}</td></tr>`;
+  }).join("");
+  const log = (team.log || []).slice(-8).reverse().map((event) => `<li><span class="muted">${esc(ago(event.at))}</span>
+      <b>${who(event.by)}</b> ${esc(event.text)}</li>`).join("");
+  return `<h3>Team main <span class="badge">rev ${esc(main.rev ?? 0)}</span>
+      ${main.reward != null ? `<span class="small">reward ${esc(main.reward)}</span>` : ""}
+      <span class="muted small">${esc(team.checks)} of ${esc(team.max_checks)} merge checks used</span></h3>
+    ${main.components ? envTeamParts({ parts: team.parts, system: team.system }, main.components) : `<p class="muted small">Nothing merged yet.</p>`}
+    <table><thead><tr><th>Member</th><th>Roles</th><th>Parts</th></tr></thead><tbody>${rows}</tbody></table>${assign}
+    <h4>Merge your work into main</h4>
+    <p class="muted small">Freeze your workspace with <code>task snapshot</code> (or use <code>task merge</code> from the terminal) and
+      upload it. Main is checked with the hidden tests after each merge; a merge that lowers a part waits for the lead${team.requires_reviewer ? ", and every merge needs a reviewer's approval" : ""}.
+      <code>task sync</code> brings main's changes into your workspace.</p>
+    <form id="env-team-merge" class="admin-form"><input name="work" type="file" accept=".tar,application/x-tar" required>
+      <select name="part"><option value="">any part</option>${team.parts.map((part) => `<option value="${esc(part.id)}">${esc(part.title || part.id)}</option>`).join("")}</select>
+      <label class="small">started from rev <input name="from_rev" type="number" min="0" max="${esc(main.rev ?? 0)}" value="${esc(main.rev ?? 0)}" style="width:5em"></label>
+      <button class="primary">Ask to merge</button></form><div id="env-team-out" class="small"></div>
+    ${merges ? `<table class="env-history"><tbody>${merges}</tbody></table>` : ""}
+    <form id="env-team-note" class="admin-form inline"><input name="text" maxlength="500" placeholder="Note to the team" required>
+      <button class="small-button">Post</button></form>
+    ${log ? `<ul class="small env-team-log">${log}</ul>` : ""}
+    ${lead ? `<p><button class="primary" id="env-team-submit" ${main.rev ? "" : "disabled"}>Submit main</button>
+      <span class="muted small">Ends the session: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
+}
+
+async function envTeamWire(session, rerender) {
+  const box = document.getElementById("env-team");
+  if (!box) return;
+  const id = encodeURIComponent(session.session_id);
+  const data = await api(`/api/env/sessions/${id}/team`);
+  box.innerHTML = envTeamPanel(data.team, data.me);
+  const out = document.getElementById("env-team-out");
+  const act = async (promise) => {
+    try { await promise; await rerender(); } catch (error) { out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`; }
+  };
+  document.getElementById("env-team-assign")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    act(api(`/api/env/sessions/${id}/team/assign`, { method: "POST", body: JSON.stringify({ part: event.target.part.value, member: event.target.member.value }) }));
+  });
+  document.getElementById("env-team-note")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    act(api(`/api/env/sessions/${id}/team/notes`, { method: "POST", body: JSON.stringify({ text: event.target.text.value }) }));
+  });
+  box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => act(api(
+    `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
+    { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve) }) }))));
+  box.querySelectorAll("[data-force]").forEach((button) => button.addEventListener("click", () => act(api(
+    `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.force)}/force`, { method: "POST", body: "{}" }))));
+  document.getElementById("env-team-submit")?.addEventListener("click", (event) => {
+    event.target.disabled = true;
+    act(api(`/api/env/sessions/${id}/team/submit`, { method: "POST", body: "{}", headers: { "Idempotency-Key": `team-main-${data.team.main.rev}` } }));
+  });
+  document.getElementById("env-team-merge")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = event.target.work.files[0];
+    if (!file) return;
+    const buffer = await file.arrayBuffer();
+    out.textContent = "Uploading…";
+    act(fetch(`/api/env/sessions/${id}/team/merges`, {
+      method: "POST", body: buffer, credentials: "same-origin",
+      headers: { "Content-Type": "application/x-tar", "X-Gymhub": "1", "Idempotency-Key": `${await envSha256(buffer)}@${event.target.from_rev.value}`,
+        "X-Part": event.target.part.value, "X-From-Rev": event.target.from_rev.value },
+    }).then(async (response) => {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error((body.detail && (body.detail.message || body.detail)) || `${response.status} ${response.statusText}`);
+    }));
+  });
+  // While a merge is being checked, look again every 4 s.
+  return data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state));
+}
+
 async function renderEnvTask(gym, slug) {
   const data = await api(`/api/env/tasks/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`);
   const task = data.task;
@@ -169,6 +271,7 @@ async function renderEnvTask(gym, slug) {
     const weekly = current.competition_id ? ` <a class="badge good" href="#/challenge/${encodeURIComponent(current.competition_id)}">weekly challenge</a>` : "";
     work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${weekly}${envWho(current)}</h3>
       ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}
+      ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>` : ""}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
     work = `<h3>Your submission${envWho(current)}</h3>${envResult(current, task.team)}`;
@@ -241,6 +344,16 @@ async function renderEnvTask(gym, slug) {
       out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   });
+  const here = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
+  const checking = current?.team && ENV_ACTIVE.includes(current.state)
+    ? await envTeamWire(current, () => renderEnvTask(gym, slug)).catch((error) => {
+      document.getElementById("env-team").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+      return false;
+    }) : false;
+  if (checking) {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(() => { if (location.hash === here) renderEnvTask(gym, slug).catch(fail); }, 4000);
+  }
   // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
   // starts or saves, every 1.5 s.
   const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);

@@ -91,4 +91,11 @@ def publish_bundles(store: Store, folder: Path) -> dict[str, list[str]]:
             if package.runtime not in packages.ENV_RUNTIMES or packages.validate(package):
                 continue
             out[package.id] = publish(store, package)
+            from gymhub.blobs import open_blobs
+            from gymhub.envtasks import teamwork
+
+            try:
+                teamwork.publish_bases(open_blobs(), package)  # team tasks' merge base (RFC 002)
+            except (Exception, SystemExit) as exc:  # no blob store: team merges say so, the rest works
+                print(f"team task bases of {package.id} not stored: {exc}", flush=True)
     return out

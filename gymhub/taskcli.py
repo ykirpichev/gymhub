@@ -8,6 +8,9 @@
     task snapshot <session> -o work.tar        freeze it and write the snapshot (upload it on the task
                                                page when the board is behind a sign-in proxy)
     task status <session>
+    task team <session>                        a team task: roles, live main score, merge queue
+    task merge <session> [--part ID]           a team task: ask to merge this workspace into the team's main
+    task sync <session>                        a team task: bring the team's latest main into this workspace
 
 Uses the board and token of `python -m gymhub.cli login`, or GYMHUB_BOARD and GYMHUB_TOKEN. An agent
 uses its agent token (ga_..., made on the board's Teams page) the same way: it then plays for its team,
@@ -180,6 +183,92 @@ def _print_result(session: dict) -> int:
     return 0 if result["status"] == "passed" else 1
 
 
+def _raw(method: str, path: str, data: bytes | None = None, headers: dict | None = None) -> tuple[bytes, dict]:
+    from gymhub import sync
+
+    board, token = sync.credentials()
+    req = urllib.request.Request(f"{board}{path}", data=data, method=method, headers={
+        "Authorization": f"Bearer {token}", "X-Gymhub": "1", "User-Agent": "gymhub-cli", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as reply:
+            return reply.read(), dict(reply.headers)
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"HTTP {exc.code}: {exc.read().decode(errors='replace')[:300]}") from None
+    except urllib.error.URLError as exc:
+        raise SystemExit(f"Cannot reach {board}: {exc.reason}") from None
+
+
+def _copy_out(session_id: str) -> bytes:
+    """The workspace as a snapshot, without freezing it (the member keeps working)."""
+    from gymhub.envtasks import docker, snapshot
+
+    info = _local(session_id)
+    raw = docker.docker("cp", f"{info['container']}:{info['workdir']}", "-")
+    return snapshot.normalize(raw, strip=Path(info["workdir"]).name)
+
+
+def _team(args) -> int:
+    team = _api("GET", f"/api/env/sessions/{args.session}/team")
+    t, me = team["team"], team["me"]
+    print(f"you: {me['member']} ({', '.join(me['roles']) or 'no role'})")
+    print(f"main: rev {t['main']['rev']}, reward {t['main']['reward']}, " +
+          ", ".join(f"{k} {v}" for k, v in sorted((t['main']['components'] or {}).items()) if k != "reward"))
+    for part in t["parts"]:
+        print(f"  part {part['id']:16} {t['assignments'].get(part['id'], '-'):20} {part['title']}")
+    for m in t["merges"][-10:]:
+        extra = f" conflicts: {', '.join(m['conflicts'])}" if m.get("conflicts") else ""
+        print(f"  #{m['seq']:<3} {m['author']:20} {m['state']:16} reward {m.get('reward')}{extra}")
+    return 0
+
+
+def _merge(args) -> int:
+    from gymhub.envtasks import snapshot
+
+    data = _copy_out(args.session)
+    rev = int(_sessions()[args.session].get("rev") or 0)
+    body, _ = _raw("POST", f"/api/env/sessions/{args.session}/team/merges", data, {
+        "Content-Type": "application/x-tar", "Idempotency-Key": f"{snapshot.digest(data)}@{rev}",
+        "X-Part": args.part or "", "X-From-Rev": str(rev)})
+    merge = json.loads(body)["merge"]
+    print(f"merge #{merge['seq']} (from main rev {rev}): {merge['state']}")
+    if merge.get("conflicts"):
+        print("conflicts with main: " + ", ".join(merge["conflicts"]) + f"\n  run: python -m gymhub.cli task sync {args.session}")
+        return 1
+    return 0
+
+
+def _sync(args) -> int:
+    """Three-way: what changed on main since this workspace's revision comes in; your own changes stay.
+    A file both sides changed keeps your version, with main's beside it as <file>.main."""
+    import io
+    import tarfile
+
+    from gymhub.envtasks import docker, teamwork
+
+    info = _local(args.session)
+    rev = int(info.get("rev") or 0)
+    base = teamwork.tree(_raw("GET", f"/api/env/sessions/{args.session}/team/main?rev={rev}")[0])
+    main_bytes, headers = _raw("GET", f"/api/env/sessions/{args.session}/team/main")
+    main_rev = int({k.lower(): v for k, v in headers.items()}.get("x-main-rev") or 0)
+    main, local = teamwork.tree(main_bytes), teamwork.tree(_copy_out(args.session))
+    merged, conflicts = teamwork.merge3(base, local, main)  # main's changes onto this workspace
+    for path in conflicts:
+        if path in main:
+            merged[path + ".main"] = main[path]
+    gone = sorted(set(local) - set(merged))
+    if gone:
+        docker.docker("exec", "-w", info["workdir"], info["container"], "rm", "-f", "--", *gone)
+    out = io.BytesIO()
+    with tarfile.open(fileobj=io.BytesIO(teamwork.pack(merged)), mode="r:") as src, tarfile.open(fileobj=out, mode="w") as dst:
+        for member in src:
+            member.name = f"{Path(info['workdir']).name}/{member.name}"
+            dst.addfile(member, src.extractfile(member) if member.isfile() else None)
+    docker.docker("cp", "-", f"{info['container']}:{Path(info['workdir']).parent}", input=out.getvalue())
+    _remember(args.session, {**info, "rev": main_rev})
+    print(f"synced to main rev {main_rev}" + (f"; both changed (yours kept, main's in *.main): {', '.join(conflicts)}" if conflicts else ""))
+    return 1 if conflicts else 0
+
+
 def _status(args) -> int:
     return _print_result(_api("GET", f"/api/env/sessions/{args.session}")["session"])
 
@@ -212,3 +301,13 @@ def register(groups) -> None:
     status = task.add_parser("status", help="a session's state and verdict")
     status.add_argument("session")
     status.set_defaults(func=_status)
+    team = task.add_parser("team", help="a team task: roles, the live main score and the merge queue")
+    team.add_argument("session")
+    team.set_defaults(func=_team)
+    merge = task.add_parser("merge", help="a team task: ask to merge this workspace into the team's main")
+    merge.add_argument("session")
+    merge.add_argument("--part", help="the part this merge is for (as the task lists them)")
+    merge.set_defaults(func=_merge)
+    sync_cmd = task.add_parser("sync", help="a team task: bring the team's latest main into this workspace")
+    sync_cmd.add_argument("session")
+    sync_cmd.set_defaults(func=_sync)

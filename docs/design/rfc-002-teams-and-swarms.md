@@ -132,6 +132,27 @@ plausible wrong answer fails):
 - **Local and self-hosted boards** (D1): the same flow works with a member's local container and a
   `task merge` that uploads a bundle; merge checks run on the board's task host. Modal is not required.
 
+**As built in step 2 (file-level, no git in the sandbox).** The first cut keeps the host unchanged and
+moves whole workspace snapshots instead of git bundles: simpler, and nothing in a sandbox has to trust
+git hooks or configs.
+
+- `main` is a list of revisions on the session (`team.revs`, rev 0 = the task's `environment/app`, stored
+  as blob `team_base/<digest>.tar` when the task is published; a team task's Dockerfile must `COPY app/`).
+- A merge request is a workspace tar plus the revision it started from (`X-From-Rev`). The **board**
+  does a file-level 3-way merge (that revision, the request, current `main`): pure data, it never runs
+  code. Both sides changing the same file differently is a conflict (files listed; nothing merges).
+- The merged candidate is checked by an ordinary `verify_env` job carrying `merge_id`, so any task host,
+  Docker or Modal, runs it unchanged (on demand: the board wakes the host). One check at a time per
+  session; if `main` moved while it ran, the request is re-merged and re-checked. Cap: 20 checks.
+- A check that lowers any part of `main` from 1 is `regressed` until the lead forces it; with a reviewer
+  on the team it is `awaiting_review` (the reviewer cannot approve their own request).
+- `task merge` / `task sync` in the CLI do this for a local `task start --session` container
+  (`sync` 3-way-merges `main` into the workspace and keeps the member's side of a conflict, writing
+  `<file>.main` next to it). The task page has the same: live score, roles, merges with
+  Approve / Reject / Take it anyway, notes and the lead's **Submit main**.
+- Not yet: per-member browser sandboxes on Modal (needs `session_start` per member in the M2 host) and
+  diffs for the reviewer in the page.
+
 ## 4. Swarms are a budget, not a headcount
 
 A team may add **N agent workers**, but every agent-minute and every dollar counts against a cap that is
@@ -239,8 +260,9 @@ Prerequisite: RFC 001 M2 done as written (one real human session and one real ag
    Two draft team tasks in the `teams` gym (below). Playable today as a normal session by one person,
    an agent, or a team sharing one session (a remote workspace's terminal takes 3 clients, and every
    member on the roster sees its link).
-2. **Roles and the merge queue on Modal**: workspaces, bundles, merge sandboxes, live team score,
-   reviewer approval, team log; local `task merge` for D1 boards.
+2. **Roles and the merge queue** *(built: file-level, see §3 "As built")*: roles, assignments, team log,
+   merge queue with checks on any task host, live team score, reviewer approval, lead force and submit,
+   `task merge` / `task sync`, the team panel. Still to do: per-member browser sandboxes on Modal.
 3. **Swarm budget and cost**: usage on the session, budget enforcement, brackets, cost-ranked rule.
 4. **Metrics and the skill profile**: `team_metrics`, planted patches, `profiles/`, the profile page.
 5. **Live co-editing** (shared terminal or editor in one sandbox): nice to have, not required.
