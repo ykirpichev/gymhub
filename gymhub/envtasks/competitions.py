@@ -43,6 +43,8 @@ VIEW_GROUPS = {
 }
 VIEWS = ("human", "agent", "human+agent", "human-team", "agent-team", "hybrid-team")
 RULE = "reward-desc,elapsed-asc,submission-asc@1"
+COST_RULE = "reward-desc,cost-asc,elapsed-asc@2"  # RFC 002 §4: agent and human + agent views
+COST_VIEWS = ("agent", "hybrid", "agent-team", "human+agent", "hybrid-team")
 
 _cache: dict[str, tuple[float, object]] = {}
 _lock = threading.Lock()
@@ -118,13 +120,15 @@ def pick_tasks(store: Store, at: float, count: int) -> list[dict]:
 
 
 def _competition_doc(competition_id: str, title: str, tasks: list[dict], starts_at: float, ends_at: float,
-                     attempt_limit: int = 0, source: str = "rotation") -> dict:
+                     attempt_limit: int = 0, source: str = "rotation", budget: dict | None = None) -> dict:
+    from gymhub.envtasks import budget as budgets
+
     doc = contracts.Competition(
         competition_id=competition_id, title=title, task_versions=[t["task_version_id"] for t in tasks],
         starts_at=starts_at, ends_at=ends_at, eligibility={"views": list(VIEWS), "invite_only": False},
         attempt_limit=attempt_limit, ranking_rule=RULE,
     ).to_dict()
-    doc.update(tasks=tasks, kind="weekly", source=source, created_at=now())
+    doc.update(tasks=tasks, kind="weekly", source=source, created_at=now(), budget=budgets.normalize(budget))
     return doc
 
 
@@ -164,7 +168,7 @@ def recent(store: Store, limit: int = 12) -> list[dict]:
 
 
 def set_week(store: Store, competition_id: str, tasks: list[tuple[str, str]], title: str = "",
-             attempt_limit: int = 0) -> dict:
+             attempt_limit: int = 0, budget: dict | None = None) -> dict:
     """An admin chooses a week's tasks (before or during it). Standings already recorded stay."""
     if not competition_id.startswith("week-"):
         raise CompetitionError(400, "A weekly challenge id looks like week-2026-W50")
@@ -181,8 +185,15 @@ def set_week(store: Store, competition_id: str, tasks: list[tuple[str, str]], ti
         entries.append(entry)
     if not entries:
         raise CompetitionError(400, "Pick at least one task")
+    from gymhub.envtasks import budget as budgets
+
+    try:
+        budgets.normalize(budget)
+    except budgets.BudgetError as exc:
+        raise CompetitionError(400, str(exc)) from None
     doc = _competition_doc(competition_id, title or f"Weekly challenge, week {int(week)}", entries,
-                           monday.timestamp(), monday.timestamp() + WEEK, max(0, int(attempt_limit)), source="admin")
+                           monday.timestamp(), monday.timestamp() + WEEK, max(0, int(attempt_limit)), source="admin",
+                           budget=budget)
     store.set("competitions", competition_id, doc)
     _forget(f"competition:{competition_id}", "competitions:recent")
     return doc
@@ -273,7 +284,8 @@ def record(store: Store, result: dict, session: dict) -> bool:
     entrant_id = entrant.get("entrant_id") or f"solo_{session.get('uid')}"
     attempt = {"reward": float(result["reward"]), "elapsed_ms": int(result.get("elapsed_ms") or 0),
                "submitted_at": float(result.get("submitted_at") or result.get("finished_at") or now()),
-               "submission_id": result["submission_id"], "agent_cost_usd": result.get("agent_cost_usd")}
+               "submission_id": result["submission_id"], "agent_cost_usd": result.get("agent_cost_usd"),
+               "cost_usd": (result.get("usage") or {}).get("cost_usd"), "over": list((result.get("usage") or {}).get("over") or [])}
     task = session["task_version_id"]
     changed = []
 
@@ -409,6 +421,12 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
         if not tasks:
             continue
         costs = [a.get("agent_cost_usd") for a in tasks.values()]
+        # Older attempts (before budgets) have no cost_usd: their declared spend, else unknown.
+        totals = [a["cost_usd"] if "cost_usd" in a else a.get("agent_cost_usd") if row.get("agents") else (a.get("agent_cost_usd") or 0.0)
+                  for a in tasks.values()]
+        over = sorted({key for a in tasks.values() for key in a.get("over") or []})
+        reward = round(sum(a["reward"] for a in tasks.values()), 6)
+        cost = None if any(c is None for c in totals) else round(sum(totals), 4)
         rows.append({
             "name": row.get("name") or "", "view": row.get("view") or "", "humans": row.get("humans", 0),
             "agents": row.get("agents", 0), "agents_detail": row.get("agents_detail") or [],
@@ -417,13 +435,28 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
             "elapsed_ms": sum(a["elapsed_ms"] for a in tasks.values()),
             "last_best_at": max(a["submitted_at"] for a in tasks.values()),
             "agent_cost_usd": None if any(c is None for c in costs) else round(sum(costs), 4),
+            "cost_usd": cost, "value": round(reward / cost, 2) if cost else None, "over_budget": over,
             "tasks": [{"reward": tasks[tv]["reward"], "elapsed_ms": tasks[tv]["elapsed_ms"],
                        **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if tasks[tv].get("reverify") else {})}
                       if tv in tasks else None for tv in order],
             "mine": bool(uid) and row.get("owner_uid") == uid,
         })
-    rows.sort(key=lambda r: (-r["reward"], r["elapsed_ms"], r["last_best_at"]))
-    for rank, row in enumerate(rows, 1):
-        row["rank"] = rank
+    # Over budget: shown, not ranked (after everyone ranked). Cost views rank cheaper first on a tie in
+    # reward, unknown cost last.
+    by_cost = view in COST_VIEWS
+    rule = COST_RULE if by_cost else RULE
+    if by_cost:
+        rows.sort(key=lambda r: (bool(r["over_budget"]), -r["reward"], r["cost_usd"] is None, r["cost_usd"] or 0,
+                                 r["elapsed_ms"], r["last_best_at"]))
+    else:
+        rows.sort(key=lambda r: (bool(r["over_budget"]), -r["reward"], r["elapsed_ms"], r["last_best_at"]))
+    rank = 0
+    for row in rows:
+        if row["over_budget"]:
+            row["rank"] = None
+        else:
+            rank += 1
+            row["rank"] = rank
     shown = rows[:limit] + [row for row in rows[limit:] if row["mine"]]
-    return {"competition_id": competition_id, "rule": RULE, "view": view or "all", "total": len(rows), "rows": shown}
+    return {"competition_id": competition_id, "rule": rule, "view": view or "all", "total": len(rows), "rows": shown,
+            "budget": competition.get("budget") or None}

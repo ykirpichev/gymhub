@@ -21,7 +21,7 @@ from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
 
-PUBLIC = ("competition_id", "title", "starts_at", "ends_at", "attempt_limit", "ranking_rule", "tasks", "kind")
+PUBLIC = ("competition_id", "title", "starts_at", "ends_at", "attempt_limit", "ranking_rule", "tasks", "kind", "budget")
 
 
 def _competition(store, competition_id: str) -> dict:
@@ -116,7 +116,8 @@ async def set_competition(competition_id: str, request: Request, _admin: User = 
     tasks = [(str(t.get("gym", "")), str(t.get("slug", ""))) for t in body.get("tasks") or [] if isinstance(t, dict)]
     try:
         doc = competitions.set_week(_store(), competition_id, tasks, str(body.get("title") or ""),
-                                    int(body.get("attempt_limit") or 0))
+                                    int(body.get("attempt_limit") or 0),
+                                    budget=body.get("budget") if isinstance(body.get("budget"), dict) else None)
     except competitions.CompetitionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     return {"competition": {key: doc.get(key) for key in PUBLIC}}

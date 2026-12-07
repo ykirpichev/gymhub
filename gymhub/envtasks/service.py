@@ -85,6 +85,10 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     doc.update(competition_id=session.get("competition_id") or "", entrant_id=entrant.get("entrant_id") or "",
                view=entrant.get("view") or "", submitted_at=submitted_at,
                agent_cost_usd=float(cost) if isinstance(cost, (int, float)) else None)
+    from gymhub.envtasks import budget  # RFC 002 step 3: what the attempt used and cost, and caps it went over
+
+    doc["usage"] = budget.summary(store, session, doc.get("elapsed_ms") or 0, doc["agent_cost_usd"],
+                                  submitter=str((submission.get("submitted_by") or {}).get("id") or ""))
 
     def keep_first(current: dict | None) -> dict:
         if current and current.get("status") in ("passed", "failed"):
