@@ -203,7 +203,28 @@ async function envUpload(sessionId, file) {
 const ENV_MERGE_BADGES = { merged: "good", queued: "run", checking: "run", awaiting_review: "run", conflict: "bad",
   regressed: "bad", rejected: "bad", error: "bad", over_budget: "bad", no_change: "" };
 
-function envTeamPanel(team, me) {
+// Remote team sessions: a browser workspace of your own, started from main, saved into the merge queue.
+function envMyWorkspace(team, me) {
+  const ws = me.workspace;
+  const parts = `<select id="env-ws-part"><option value="">any part</option>${team.parts.map((part) => `<option value="${esc(part.id)}">${esc(part.title || part.id)}</option>`).join("")}</select>`;
+  if (!ws || ["ended", "failed"].includes(ws.state)) {
+    return `<h4>Your workspace</h4>${ws?.error ? `<p class="muted small">${esc(ws.error)}</p>` : ""}
+      <p><button class="primary" id="env-ws-start">Start my workspace</button>
+      <span class="muted small">A terminal of your own, starting from main as it is now (rev ${esc(team.main?.rev ?? 0)}). It counts as one of today's browser workspaces.</span></p>`;
+  }
+  if (ws.state === "queued") return `<h4>Your workspace</h4><p><span class="badge run">starting</span> Starting your workspace…</p>`;
+  const url = esc(ws.terminal_url || "");
+  return `<h4>Your workspace <span class="muted small">from main rev ${esc(ws.rev)}</span></h4>
+    <div class="env-terminal"><iframe src="${url}" title="Your terminal" allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer"
+      style="width:100%;height:380px;border:1px solid var(--border, #ccc);border-radius:6px;background:#000"></iframe></div>
+    <p class="small"><a href="${url}" target="_blank" rel="noopener noreferrer">Open in a new tab</a>
+      <span class="muted">· only you have this link. It ends after ${esc(Math.round(300 / 60))} minutes with no terminal open.</span></p>
+    ${ws.error ? `<p class="error-text small">${esc(ws.error)}</p>` : ""}
+    <p>${parts} <button class="primary" id="env-ws-save" ${ws.saving ? "disabled" : ""}>${ws.saving ? "Saving…" : "Ask to merge my workspace"}</button>
+      <button class="small-button" id="env-ws-stop">End my workspace</button></p>`;
+}
+
+function envTeamPanel(team, me, where = "local") {
   const roles = team.roles || {};
   const lead = (me.roles || []).includes("lead");
   const reviewer = (me.roles || []).includes("reviewer");
@@ -235,7 +256,10 @@ function envTeamPanel(team, me) {
   }).join("");
   const log = (team.log || []).slice(-8).reverse().map((event) => `<li><span class="muted">${esc(ago(event.at))}</span>
       <b>${who(event.by)}</b> ${esc(event.text)}</li>`).join("");
-  return `<h3>Team main <span class="badge">rev ${esc(main.rev ?? 0)}</span>
+  const spaces = Object.entries(team.workspaces || {}).filter(([, ws]) => ["queued", "ready"].includes(ws.state))
+    .map(([member]) => who(member));
+  const open = where === "remote" && spaces.length ? `<p class="muted small">Workspaces open: ${spaces.join(", ")}</p>` : "";
+  return `${open}<h3>Team main <span class="badge">rev ${esc(main.rev ?? 0)}</span>
       ${main.reward != null ? `<span class="small">reward ${esc(main.reward)}</span>` : ""}
       <span class="muted small">${esc(team.checks)} of ${esc(team.max_checks)} merge checks used</span></h3>
     ${main.components ? envTeamParts({ parts: team.parts, system: team.system }, main.components) : `<p class="muted small">Nothing merged yet.</p>`}
@@ -256,15 +280,37 @@ function envTeamPanel(team, me) {
       <span class="muted small">Ends the session: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
 }
 
+// Look at the team again (only the team panel: the page's terminals stay connected), every 4 s while a
+// merge is checked or a workspace starts or saves.
+function envTeamPoll(session, rerender, delay = 4000) {
+  const here = location.hash;
+  clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(async () => {
+    if (location.hash !== here || !document.getElementById("env-team")) return;
+    const again = await envTeamWire(session, rerender).catch(() => false);
+    if (again) envTeamPoll(session, rerender);
+  }, delay);
+}
+
 async function envTeamWire(session, rerender) {
   const box = document.getElementById("env-team");
   if (!box) return;
   const id = encodeURIComponent(session.session_id);
   const data = await api(`/api/env/sessions/${id}/team`);
-  box.innerHTML = envTeamPanel(data.team, data.me);
+  // Your own terminal lives in its own box, redrawn only when it changes (a redraw would reconnect it).
+  if (!box.querySelector("#env-team-body")) box.innerHTML = `<div id="env-ws-box"></div><div id="env-team-body"></div>`;
+  const wsBox = box.querySelector("#env-ws-box");
+  const ws = data.me.workspace || {};
+  const sign = session.where === "remote" ? JSON.stringify([ws.state, ws.terminal_url, ws.saving, ws.error, data.team.main?.rev]) : "";
+  if (wsBox.dataset.sign !== sign) {
+    wsBox.dataset.sign = sign;
+    wsBox.innerHTML = session.where === "remote" ? envMyWorkspace(data.team, data.me) : "";
+  }
+  box.querySelector("#env-team-body").innerHTML = envTeamPanel(data.team, data.me, session.where);
   const out = document.getElementById("env-team-out");
-  const act = async (promise) => {
-    try { await promise; await rerender(); } catch (error) { out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`; }
+  const refresh = () => envTeamPoll(session, rerender, 0);
+  const act = async (promise, whole = false) => {
+    try { await promise; await (whole ? rerender() : refresh()); } catch (error) { out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`; }
   };
   document.getElementById("env-team-assign")?.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -277,6 +323,15 @@ async function envTeamWire(session, rerender) {
   box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => act(api(
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
     { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve) }) }))));
+  document.getElementById("env-ws-start")?.addEventListener("click", (event) => {
+    event.target.disabled = true;
+    act(api(`/api/env/sessions/${id}/team/workspace`, { method: "POST", body: "{}" }));
+  });
+  document.getElementById("env-ws-save")?.addEventListener("click", (event) => {
+    event.target.disabled = true;
+    act(api(`/api/env/sessions/${id}/team/workspace/save`, { method: "POST", body: JSON.stringify({ part: document.getElementById("env-ws-part").value }) }));
+  });
+  document.getElementById("env-ws-stop")?.addEventListener("click", () => act(api(`/api/env/sessions/${id}/team/workspace/stop`, { method: "POST", body: "{}" })));
   box.querySelectorAll("[data-diff]").forEach((button) => button.addEventListener("click", async () => {
     const row = box.querySelector(`[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
     if (!row.hidden) { row.hidden = true; return; }
@@ -296,7 +351,7 @@ async function envTeamWire(session, rerender) {
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.force)}/force`, { method: "POST", body: "{}" }))));
   document.getElementById("env-team-submit")?.addEventListener("click", (event) => {
     event.target.disabled = true;
-    act(api(`/api/env/sessions/${id}/team/submit`, { method: "POST", body: "{}", headers: { "Idempotency-Key": `team-main-${data.team.main.rev}` } }));
+    act(api(`/api/env/sessions/${id}/team/submit`, { method: "POST", body: "{}", headers: { "Idempotency-Key": `team-main-${data.team.main.rev}` } }), true);
   });
   document.getElementById("env-team-merge")?.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -314,7 +369,8 @@ async function envTeamWire(session, rerender) {
     }));
   });
   // While a merge is being checked, look again every 4 s.
-  return data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state));
+  return data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state))
+    || data.me.workspace?.state === "queued" || Boolean(data.me.workspace?.saving);
 }
 
 // After a scored attempt: the pilot's five questions (gymhub/envtasks/feedback.py, pilot.md), once per session.
@@ -455,16 +511,12 @@ async function renderEnvTask(gym, slug) {
       out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   });
-  const here = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const checking = current?.team && ENV_ACTIVE.includes(current.state)
     ? await envTeamWire(current, () => renderEnvTask(gym, slug)).catch((error) => {
       document.getElementById("env-team").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
       return false;
     }) : false;
-  if (checking) {
-    clearTimeout(state.pollTimer);
-    state.pollTimer = setTimeout(() => { if (location.hash === here) renderEnvTask(gym, slug).catch(fail); }, 4000);
-  }
+  if (checking) envTeamPoll(current, () => renderEnvTask(gym, slug));
   // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
   // starts or saves, every 1.5 s.
   const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);

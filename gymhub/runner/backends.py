@@ -226,8 +226,9 @@ class ApiBackend:
                 pass
             raise ValueError(f"The board did not take the workspace: {detail}") from exc
 
-    def session_ended(self, session_id: str, reason: str, usage: dict | None = None) -> None:
-        self._call(f"sessions/{session_id}/ended", {"reason": reason, **({"usage": usage} if usage else {})})
+    def session_ended(self, session_id: str, reason: str, usage: dict | None = None, member_id: str = "") -> None:
+        self._call(f"sessions/{session_id}/ended", {"reason": reason, **({"usage": usage} if usage else {}),
+                                                    **({"member_id": member_id} if member_id else {})})
 
     def _fetch(self, path: str) -> bytes:
         request = urllib.request.Request(

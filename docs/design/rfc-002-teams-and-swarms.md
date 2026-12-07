@@ -150,8 +150,15 @@ git hooks or configs.
   (`sync` 3-way-merges `main` into the workspace and keeps the member's side of a conflict, writing
   `<file>.main` next to it). The task page has the same: live score, roles, merges with
   Approve / Reject / Take it anyway, notes and the lead's **Submit main**.
-- Not yet: per-member browser sandboxes on Modal (needs `session_start` per member in the M2 host) and
-  diffs for the reviewer in the page.
+- Reviewers see each request's diff (per text file, against main as checked) in the page.
+- **Per-member browser workspaces** (remote team sessions): each member can start a workspace of their
+  own from main as it is then (the host writes main's snapshot into the workdir), save it into the merge
+  queue while it keeps running, and end it. Same `session_start / session_snapshot / session_stop` jobs
+  with `member_id` (in the job id too); state in `session.team.workspaces`; the host's live Dict keys
+  them `<session>::<member>`; each sandbox's usage is reported once (its stop job, or `session_ended`
+  with the member). Ending the session stops every member workspace with its own stop job. A member
+  workspace takes one of the day's slots (a team of N uses N). No sync into a running workspace yet:
+  start a new one from main (unmerged work in the old one is lost unless merged first).
 
 ## 4. Swarms are a budget, not a headcount
 

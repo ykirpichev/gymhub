@@ -14,6 +14,9 @@ nobody else learns the session exists (404).
     POST /api/env/sessions/{id}/team/merges/{mid}/force  lead: take a merge that lowers a part
     GET  /api/env/sessions/{id}/team/main[?rev=N]        main's snapshot (tar; X-Main-Rev), for `task sync`
     GET  /api/env/sessions/{id}/team/base                the starting workspace (tar), the merge base
+    POST /api/env/sessions/{id}/team/workspace           remote sessions: a browser workspace of your own, from main
+    POST /api/env/sessions/{id}/team/workspace/save      {part}: send it to the merge queue (it keeps running)
+    POST /api/env/sessions/{id}/team/workspace/stop      end it
     POST /api/env/sessions/{id}/team/submit              lead: submit main (Idempotency-Key)
 """
 
@@ -53,7 +56,43 @@ def _blobs():
 def team(session_id: str, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who)
     version = store.get("task_versions", session["task_version_id"])
-    return {"team": teamwork.view(store, session, version), "me": {"member": mid, "roles": teamwork.roles_of(session, mid)}}
+    mine = ((session.get("team") or {}).get("workspaces") or {}).get(mid) or None
+    if mine:  # your own terminal link: only to you, only while it runs
+        mine = {k: mine.get(k) for k in ("state", "rev", "error", "saving", "saves")} | (
+            {"terminal_url": mine.get("terminal_url")} if mine.get("state") == "ready" else {})
+    return {"team": teamwork.view(store, session, version),
+            "me": {"member": mid, "roles": teamwork.roles_of(session, mid), "workspace": mine}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/workspace")
+def workspace_start(session_id: str, who: Principal = Depends(principal)):
+    from gymhub.board.auth import can_run
+
+    if not can_run(who.user):
+        raise HTTPException(403, "Running code is not enabled for your account on this board")
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        return {"workspace": teamwork.start_workspace(store, session, mid, who.user.uid)}
+    except teamwork.TeamError as exc:
+        _fail(exc)
+
+
+@router.post("/api/env/sessions/{session_id}/team/workspace/save")
+async def workspace_save(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    body = await request.json() if (await request.body()) else {}
+    try:
+        ws = teamwork.save_workspace(store, session, mid, str(body.get("part") or ""))
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return {"workspace": {k: ws.get(k) for k in ("state", "saving", "saves")}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/workspace/stop")
+def workspace_stop(session_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    teamwork.stop_workspace(store, session, mid)
+    return {"ok": True}
 
 
 @router.post("/api/env/sessions/{session_id}/team/roles")

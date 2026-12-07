@@ -16,6 +16,14 @@ The terminal link is the session's private key to its workspace: shown only to t
 (Modal `timeout`) and after IDLE_SEC with no connection (Modal `idle_timeout`); the host reports that
 (POST /v1/worker/sessions/{id}/ended) and the session expires.
 
+Team tasks (RFC 002): each member of a remote team session can have a workspace of their own. The
+same three jobs carry `member_id` (and the member in their job id): a member's start begins from the
+team's main as it is then (`snapshot_key`: the host writes it into the workdir); a member's save sends
+the workspace to the merge queue (teamwork.request_merge) and leaves it running; a member's stop ends
+it. State lives in session.team.workspaces[member_id]. Ending the session (submit, give up, expire)
+stops every member's workspace too, each with its own stop job, so each sandbox's usage is reported once.
+Each member workspace takes one of the day's slots (a team of N uses N).
+
 Limits on what it can cost: per person MAX_PER_DAY remote sessions a day, the whole board
 BOARD_PER_DAY (GYMHUB_REMOTE_SESSIONS_PER_DAY / GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY), on top of the
 open-session limit (service.MAX_ACTIVE_SESSIONS).
@@ -45,18 +53,27 @@ def board_per_day() -> int:
     return int(os.environ.get("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "100"))
 
 
-def _job_id(prefix: str, session_id: str) -> str:
-    return f"{prefix}_{session_id.removeprefix('ses_')}"
+def _job_id(prefix: str, session_id: str, member_id: str = "") -> str:
+    member = "".join(ch for ch in member_id if ch.isalnum() or ch in "-_")[-40:]
+    return f"{prefix}_{session_id.removeprefix('ses_')}" + (f"__{member}" if member else "")
 
 
-def queue(store: Store, action: str, session: dict, **fields) -> str:
-    """One job per action and session: asking again returns the same job."""
+def queue(store: Store, action: str, session: dict, member_id: str = "", **fields) -> str:
+    """One job per action, session and member: asking again returns the same job. Ending the session's
+    own workspace (stop or save for Submit) also stops every member's (team tasks)."""
     prefix = {START: "sst", SNAPSHOT: "snp", STOP: "stp"}[action]
-    job_id = _job_id(prefix, session["session_id"])
+    job_id = _job_id(prefix, session["session_id"], member_id)
     if action == STOP:  # one per sandbox (a start that finishes after Give up has its own to end)
         job_id += "_" + "".join(ch for ch in session.get("sandbox_id", "") if ch.isalnum())[-12:]
-    if action == SNAPSHOT and session.get("submit_attempts"):  # a failed save may be tried again
+    if action == SNAPSHOT and session.get("submit_attempts") and not member_id:  # a failed save may be tried again
         job_id += f"_{int(session['submit_attempts'])}"
+    if action == SNAPSHOT and member_id:  # a member saves for the merge queue many times
+        job_id += f"_{int(fields.get('save') or 0)}"
+    if member_id:
+        fields["member_id"] = member_id
+    else:
+        if action in (STOP, SNAPSHOT):
+            stop_members(store, session)
     if store.get("jobs", job_id) is None:
         store.set("jobs", job_id, {
             "action": action, "gym": session["gym"], "slug": session["slug"], "lang": "", "uid": session["uid"],
@@ -73,6 +90,29 @@ def queue(store: Store, action: str, session: dict, **fields) -> str:
             pass
         wake_hosts(store)
     return job_id
+
+
+def stop_members(store: Store, session: dict) -> None:
+    """End every member workspace of a team session that is starting or open."""
+    fresh = store.get("sessions", session["session_id"]) or session
+    for member_id, ws in ((fresh.get("team") or {}).get("workspaces") or {}).items():
+        if ws.get("state") in ("queued", "ready"):
+            set_workspace(store, session["session_id"], member_id, {"state": "ended", "error": "The session ended."})
+            if ws.get("sandbox_id"):
+                queue(store, STOP, {**fresh, "sandbox_id": ws["sandbox_id"]}, member_id=member_id)
+            else:  # not started yet: withdraw the start (a host that already holds it stops what it starts)
+                store.claim("jobs", _job_id("sst", session["session_id"], member_id), {"status": "queued"},
+                            {"status": "cancelled", "finished_at": now()})
+
+
+def set_workspace(store: Store, session_id: str, member_id: str, fields: dict) -> dict:
+    def apply(doc):
+        team = dict(doc.get("team") or {})
+        spaces = dict(team.get("workspaces") or {})
+        spaces[member_id] = {**(spaces.get(member_id) or {}), **fields, "updated_at": now()}
+        return {**doc, "team": {**team, "workspaces": spaces}}
+
+    return store.transact("sessions", session_id, apply)
 
 
 # ---- whether this board can start one ------------------------------------------------------------
@@ -179,6 +219,9 @@ def job_done(store: Store, job: dict, final: dict) -> None:
         return
     action = job.get("action")
     ok = final.get("status") == "done" and final.get("ok", True) is not False
+    if job.get("member_id"):
+        _member_done(store, session, job, final, ok)
+        return
     if action == START:
         info = final.get("session") if isinstance(final.get("session"), dict) else {}
         sandbox_id, url = str(info.get("sandbox_id") or ""), str(info.get("terminal_url") or "")
@@ -212,11 +255,45 @@ def job_done(store: Store, job: dict, final: dict) -> None:
                        "submit_attempts": int(session.get("submit_attempts") or 0) + 1}, merge=True)
 
 
-def ended(store: Store, session_id: str, worker_id: str, reason: str) -> dict | None:
-    """The host saw the session's sandbox end by itself (idle, wall clock, crashed)."""
+def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) -> None:
+    member_id = str(job["member_id"])
+    ws = ((session.get("team") or {}).get("workspaces") or {}).get(member_id) or {}
+    action = job.get("action")
+    if action == START:
+        info = final.get("session") if isinstance(final.get("session"), dict) else {}
+        sandbox_id, url = str(info.get("sandbox_id") or ""), str(info.get("terminal_url") or "")
+        if session.get("state") not in ("ready", "running") or ws.get("state") != "queued":
+            if sandbox_id:  # the session or this workspace ended meanwhile
+                queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
+            return
+        if not ok or not sandbox_id or not url.startswith("https://"):
+            error = str(final.get("output") or "the workspace did not start").strip()[-300:]
+            set_workspace(store, session["session_id"], member_id, {"state": "failed", "error": error})
+            if sandbox_id:
+                queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
+            return
+        set_workspace(store, session["session_id"], member_id, {
+            "state": "ready", "sandbox_id": sandbox_id, "terminal_url": url, "started_at": now(),
+            "worker_id": str(job.get("runner") or ""), "error": ""})
+    elif action == SNAPSHOT:
+        set_workspace(store, session["session_id"], member_id, {
+            "saving": False, "error": "" if ok else (str(final.get("output") or "").strip()[-300:] or "Saving failed: try again.")})
+
+
+def ended(store: Store, session_id: str, worker_id: str, reason: str, member_id: str = "") -> dict | None:
+    """The host saw the session's sandbox (or a member's) end by itself (idle, wall clock, crashed)."""
     from gymhub.envtasks import states
 
     session = store.get("sessions", session_id)
+    if member_id:
+        ws = (((session or {}).get("team") or {}).get("workspaces") or {}).get(member_id) or {}
+        if not session or ws.get("worker_id") != worker_id:
+            return None
+        if ws.get("state") == "ready":
+            set_workspace(store, session_id, member_id, {
+                "state": "ended", "error": {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
+                                            "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")})
+        return store.get("sessions", session_id)
     if not session or session.get("where") != "remote" or session.get("worker_id") != worker_id:
         return None
     if session.get("state") not in ("ready", "running"):
@@ -227,4 +304,5 @@ def ended(store: Store, session_id: str, worker_id: str, reason: str) -> dict | 
     updated["error"] = {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
                         "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")
     store.set("sessions", session_id, updated)
+    stop_members(store, updated)
     return updated

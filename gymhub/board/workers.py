@@ -631,7 +631,8 @@ def job_snapshot(job_id: str, worker: Worker = Depends(current_worker)):
     from gymhub.blobs import BlobMissing, open_blobs
 
     job = _store().get("jobs", job_id)
-    if not job or job.get("runner") != worker.id or job.get("status") != "running" or job.get("action") != "verify_env":
+    member_start = job and job.get("action") == "session_start" and job.get("member_id")  # a team member's start: main
+    if not job or job.get("runner") != worker.id or job.get("status") != "running" or not (job.get("action") == "verify_env" or member_start):
         raise HTTPException(409, "This worker does not hold that verification")
     try:
         data = open_blobs().get(str(job.get("snapshot_key") or ""))
@@ -657,6 +658,14 @@ async def job_workspace(job_id: str, request: Request, worker: Worker = Depends(
     session = store.get("sessions", str(job.get("session_id") or ""))
     if not session:
         raise HTTPException(404, "No such session")
+    if job.get("member_id"):  # a team member's workspace: into the merge queue (RFC 002), not a submission
+        from gymhub.envtasks import teamwork
+
+        try:
+            merge = teamwork.saved(store, open_blobs(), {**job, "id": job_id}, data)
+        except teamwork.TeamError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        return {"merge_id": merge["merge_id"]}
     try:
         submission = service.submit(store, open_blobs(), session, data, str(job.get("idempotency_key") or job_id),
                                     submitted_by=job.get("submitted_by"), agent_cost_usd=job.get("agent_cost_usd"),
@@ -673,6 +682,7 @@ async def job_workspace(job_id: str, request: Request, worker: Worker = Depends(
 class SessionEnded(BaseModel):
     reason: Literal["idle", "timeout", "exited"] = "exited"
     usage: dict | None = None  # the sandbox's run, for the daily Modal estimate (envtasks/spend.py)
+    member_id: str = Field(default="", max_length=80)  # a team member's own workspace (RFC 002)
 
 
 @router.post("/v1/worker/sessions/{session_id}/ended")
@@ -680,7 +690,7 @@ def session_ended(session_id: str, body: SessionEnded, worker: Worker = Depends(
     """The task host saw a browser workspace's sandbox end by itself: the session expires."""
     from gymhub.envtasks import remote
 
-    session = remote.ended(_store(), session_id, worker.id, body.reason)
+    session = remote.ended(_store(), session_id, worker.id, body.reason, body.member_id)
     if body.usage and session is not None:
         from gymhub.envtasks import spend
 
