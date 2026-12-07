@@ -16,7 +16,8 @@ that holds a uid or an email (gymhub/store.py lists them). What deletion does, b
     gym_versions they uploaded     to another owner's gym: kept (the gym needs its history), with the
     tombstones of their gyms       uploader's email replaced by "deleted account"
     workers (machines)             revoked and deleted; their runners stop being listed
-    profiles                       deleted: their skill profile and their agents' (RFC 002 step 4)
+    environment tasks              sessions, submissions, results, feedback, teams, agent tokens,
+                                   standings rows, profiles: see gymhub/envtasks/accountdata.py
 
 Kept: board invites an admin created (admins cannot delete themselves here while on the admin list)
 and the per-attempt throttle documents, which hold no email and expire within a day by themselves.
@@ -60,16 +61,10 @@ def export(store: Store, uid: str) -> dict:
     data["gym_versions_uploaded"] = {doc_id: doc for doc_id, doc in store.where("gym_versions", "uid", uid)}
     data["gym_invites"] = {doc_id: doc for doc_id, doc in store.where("gym_invites", "email", email)} if email else {}
     data["machines"] = {doc_id: _strip(doc) for doc_id, doc in store.where("workers", "owner_uid", uid)}
-    data["profiles"] = _profiles(store, uid)
+    from gymhub.envtasks import accountdata  # environment tasks: sessions, teams, standings, profiles
+
+    data.update(accountdata.export(store, uid))
     return data
-
-
-def _profiles(store: Store, uid: str) -> dict:
-    """Their skill profile and their agents' (gymhub/envtasks/profiles.py: owner_uid)."""
-    found = dict(store.where("profiles", "owner_uid", uid))
-    if store.get("profiles", uid) is not None:
-        found[uid] = store.get("profiles", uid)
-    return found
 
 
 def preview(store: Store, uid: str) -> dict:
@@ -136,7 +131,8 @@ def delete(store: Store, uid: str, blobs=None) -> dict:
             gone(collection, doc_id)
     if store.get("usage", uid) is not None:
         gone("usage", uid)
-    for profile_id in _profiles(store, uid):
-        gone("profiles", profile_id)
+    from gymhub.envtasks import accountdata
+
+    accountdata.delete(store, uid, gone, blobs)
     gone("users", uid)
     return counts
