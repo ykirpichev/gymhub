@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, seo, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
@@ -304,6 +304,22 @@ async def guard_requests(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def count_active_members(request: Request, call_next):
+    """Product metrics (gymhub/metrics.py): members seen are kept in memory and written about once a minute."""
+    response = await call_next(request)
+    if metrics.activity.due():
+        asyncio.get_running_loop().run_in_executor(None, metrics.activity.flush, store)
+    return response
+
+
+def _flush_metrics_at_exit() -> None:
+    metrics.activity.flush(store)  # Cloud Run stops an idle instance: keep the members it saw
+
+
+app.router.on_shutdown.append(_flush_metrics_at_exit)
+
+
 # ---- sign-in -------------------------------------------------------------------------------------
 
 
@@ -501,6 +517,12 @@ def admin_users(_admin: User = Depends(require_admin)):
             "guard": fuse.report()}
 
 
+@app.get("/api/admin/metrics")
+def admin_metrics(_admin: User = Depends(require_admin)):
+    """Product metrics for the admin dashboard: sign-ups, activations, active members, completions."""
+    return metrics.report(store)
+
+
 class UserUpdate(BaseModel):
     role: str | None = None
     status: str | None = None
@@ -524,6 +546,8 @@ def admin_update_user(uid: str, body: UserUpdate, admin: User = Depends(require_
         raise HTTPException(400, "You cannot demote or disable yourself")
     store.set("users", uid, update, merge=True)
     auth.forget_user(uid)
+    if doc.get("status") == "waiting" and update.get("status") == "active":
+        metrics.record_let_in(store, {**doc, **update})
     return {"ok": True}
 
 

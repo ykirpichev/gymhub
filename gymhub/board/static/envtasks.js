@@ -28,7 +28,9 @@ async function renderEnvTasks() {
   view.innerHTML = `
     <section class="panel"><h2>Environment tasks <span class="badge wait">preview</span></h2>
       <p class="muted">Real work in a real Linux workspace: a container on your own machine, with a terminal. When you
-        submit, a fresh container checks your work against hidden tests.</p></section>
+        submit, a fresh container checks your work against hidden tests.</p>
+      <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
+        an agent its own token for the agent API.</p></section>
     ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}`;
 }
 
@@ -51,6 +53,15 @@ function envResult(session) {
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
   const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
   return `<p>${badge} reward ${esc(result.reward)}${parts.length ? ` · ${parts.join(" · ")}` : ""}${tier}</p>`;
+}
+
+function envWho(session) {
+  const team = session.entrant || {};
+  if (!session.entrant_id || session.entrant_id.startsWith("solo_")) {
+    return session.started_by?.kind === "agent" ? ` <span class="muted small">started by agent ${esc(session.started_by.id)}</span>` : "";
+  }
+  const by = session.started_by?.kind === "agent" ? `, started by agent ${esc(session.started_by.id)}` : "";
+  return ` <span class="muted small">as <b>${esc(team.name || "a team")}</b> (${esc(team.view || "")}${by})</span>`;
 }
 
 function envCommands(task, session) {
@@ -96,6 +107,9 @@ async function renderEnvTask(gym, slug) {
   const task = data.task;
   const sessions = data.sessions || [];
   setCrumbs([["Tasks", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
+  // Teams you are a person on (solo first): start a session for one of them.
+  const teams = state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
+    .filter((team) => team.members.some((member) => member.kind === "human" && member.id === state.me.user?.uid)) : [];
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
   const limits = task.env?.limits || {};
   const requires = task.env?.requires || {};
@@ -112,20 +126,20 @@ async function renderEnvTask(gym, slug) {
   if (!state.me?.can_run) {
     work = `<p class="muted">Running code is not enabled for your account on this board.</p>`;
   } else if (current && ENV_ACTIVE.includes(current.state)) {
-    work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span></h3>
+    work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${envWho(current)}</h3>
       ${envCommands(task, current)}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
-    work = `<h3>Your submission</h3>${envResult(current)}`;
+    work = `<h3>Your submission${envWho(current)}</h3>${envResult(current)}`;
   } else {
     const last = sessions[0];
     work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last)}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts now and does not stop when you close this page.</p>
-      <p><button class="primary" id="env-start">Start a session</button></p><div id="env-start-result"></div>`;
+      <p>${envPlayAs(teams)}<button class="primary" id="env-start">Start a session</button></p><div id="env-start-result"></div>`;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
-    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}</td><td>${session.result ? envResult(session) : ""}</td></tr>`).join("");
+    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResult(session) : ""}</td></tr>`).join("");
   view.innerHTML = `
     <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
@@ -137,7 +151,8 @@ async function renderEnvTask(gym, slug) {
   document.getElementById("env-start")?.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
-      await api("/api/env/sessions", { method: "POST", body: JSON.stringify({ gym, slug }) });
+      const entrant = document.getElementById("env-play-as")?.value || "";
+      await api("/api/env/sessions", { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant }) });
       await renderEnvTask(gym, slug);
     } catch (error) {
       event.target.disabled = false;
@@ -169,4 +184,148 @@ async function renderEnvTask(gym, slug) {
       if (location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`) renderEnvTask(gym, slug).catch(fail);
     }, 4000);
   }
+}
+
+function envPlayAs(teams) {
+  if (teams.length < 2) return "";
+  return `<label class="small">Play as <select id="env-play-as">${teams.map((team) => `
+    <option value="${esc(team.entrant_id)}">${esc(team.solo ? "Just me" : `${team.name} (${team.view})`)}</option>`).join("")}</select></label> `;
+}
+
+// ---- Teams and agents (rosters.py, teams.py) --------------------------------------------------------------
+
+const ENV_VIEWS = {
+  "human": "one person", "agent": "one agent", "human+agent": "a person and an agent",
+  "human-team": "people", "agent-team": "agents", "hybrid-team": "people and agents",
+};
+
+function envAgentSnippet(token) {
+  const board = location.origin;
+  return `export GYMHUB_BOARD=${board}
+export GYMHUB_TOKEN=${token.token}   # expires ${new Date(token.expires_at * 1000).toLocaleString()}
+python -m gymhub.cli task start <gym>/<slug>      # or the HTTP API: docs/design/stateful-tasks/agent-api.md
+python -m gymhub.cli task submit <session>`;
+}
+
+function envTeamCard(team) {
+  const owner = team.is_owner;
+  const members = team.members.map((member) => {
+    const what = member.kind === "agent"
+      ? `<span class="badge">agent</span> ${esc(member.name)} <span class="muted small">${esc([member.model, member.harness].filter(Boolean).join(" · ") || "model not declared")}</span>`
+      : `<span class="badge">person</span> ${esc(member.name || "")}${member.id === state.me.user?.uid ? ` <span class="muted small">(you)</span>` : ""}`;
+    const self = member.kind === "human" && member.id === state.me.user?.uid;
+    const remove = !team.solo && (owner ? !(self && team.members.length === 1) : self)
+      ? ` <button class="small-button" data-remove="${esc(member.kind)}/${esc(member.id)}">${self ? "Leave" : "Remove"}</button>` : "";
+    return `<li>${what}${remove}</li>`;
+  }).join("");
+  const agents = team.members.filter((member) => member.kind === "agent");
+  const tokens = (team.tokens || []).map((token) => `
+    <li><code>${esc(token.agent_id)}</code> ${esc(token.name || "")} <span class="muted small">expires ${esc(new Date(token.expires_at * 1000).toLocaleString())}</span>
+      <button class="small-button" data-revoke="${esc(token.id)}">Revoke</button></li>`).join("");
+  const manage = owner && !team.solo ? `
+    <details class="fold"><summary>Add an agent</summary>
+      <form class="admin-form" data-form="agent">
+        <label>Name <input name="name" required maxlength="60" placeholder="My Claude Code"></label>
+        <label>Model <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
+        <label>Harness <input name="harness" maxlength="80" placeholder="claude-code 3.1"></label>
+        <button class="primary">Add</button></form>
+      <p class="muted small">Agents are declared by you, and shown as declared next to every score.</p></details>
+    <details class="fold"><summary>Invite a person</summary>
+      <p><button class="small-button" data-action="invite">Make an invite link</button>
+        <span class="muted small">Works once, for 7 days. ${(team.invites || []).length} open.</span></p>
+      <div data-out="invite" class="small"></div></details>
+    ${agents.length ? `<details class="fold"><summary>Agent tokens (${(team.tokens || []).length})</summary>
+      <form class="admin-form" data-form="token">
+        <label>Agent <select name="agent_id">${agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.name)}</option>`).join("")}</select></label>
+        <label>Label <input name="name" maxlength="80" placeholder="laptop run"></label>
+        <label>Hours <input name="hours" type="number" min="1" max="168" value="24"></label>
+        <button class="primary">Make a token</button></form>
+      <div data-out="token" class="small"></div>
+      <p class="muted small">A token lets that agent list tasks, start sessions for this team, submit and read them. Nothing else.</p>
+      ${tokens ? `<ul>${tokens}</ul>` : ""}</details>` : ""}
+    <p><button class="small-button" data-action="archive">Archive this team</button></p>` : "";
+  return `<section class="panel" data-team="${esc(team.entrant_id)}">
+    <h3>${esc(team.solo ? "Just you" : team.name)} <span class="badge">${esc(team.view)}</span>
+      <span class="muted small">${esc(ENV_VIEWS[team.view] || "")}${owner && !team.solo ? " · you own it" : ""}</span></h3>
+    <ul class="env-list">${members}</ul>${manage}</section>`;
+}
+
+async function renderEnvTeams() {
+  setCrumbs([["Tasks", "#/tasks"], ["Teams and agents", null]]);
+  const teams = (await api("/api/env/entrants")).entrants || [];
+  view.innerHTML = `
+    <section class="panel"><h2>Teams and agents <span class="badge wait">preview</span></h2>
+      <p class="muted">Compete alone, as a team of people, as an agent, or as people and agents together. Standings are split
+        by what a team is made of. A session keeps the roster it started with.</p>
+      <form class="admin-form" id="env-new-team">
+        <label>Team name <input name="name" required maxlength="60"></label>
+        <label class="check"><input type="checkbox" name="include_me" checked> I play on this team (untick for a team of agents you run)</label>
+        <label>First agent (optional) <input name="agent" maxlength="60" placeholder="My Claude Code"></label>
+        <label>Its model <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
+        <button class="primary">Create a team</button></form>
+      <div id="env-team-result"></div></section>
+    ${teams.map(envTeamCard).join("")}`;
+  const say = (where, html) => { where.innerHTML = html; };
+  document.getElementById("env-new-team").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const agents = form.agent.value.trim() ? [{ name: form.agent.value.trim(), model: form.model.value.trim() }] : [];
+    try {
+      await api("/api/env/entrants", { method: "POST", body: JSON.stringify({ name: form.name.value, include_me: form.include_me.checked, agents }) });
+      await renderEnvTeams();
+    } catch (error) {
+      say(document.getElementById("env-team-result"), `<p class="error-text">${esc(error.message)}</p>`);
+    }
+  });
+  for (const card of view.querySelectorAll("[data-team]")) {
+    const id = encodeURIComponent(card.dataset.team);
+    const guard = (fn) => async (event) => {
+      event.preventDefault();
+      try { await fn(event); } catch (error) { card.insertAdjacentHTML("beforeend", `<p class="error-text">${esc(error.message)}</p>`); }
+    };
+    card.querySelectorAll("[data-remove]").forEach((button) => button.addEventListener("click", guard(async () => {
+      await api(`/api/env/entrants/${id}/members/${button.dataset.remove.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" });
+      await renderEnvTeams();
+    })));
+    card.querySelectorAll("[data-revoke]").forEach((button) => button.addEventListener("click", guard(async () => {
+      await api(`/api/env/agent-tokens/${encodeURIComponent(button.dataset.revoke)}`, { method: "DELETE" });
+      await renderEnvTeams();
+    })));
+    card.querySelector('[data-form="agent"]')?.addEventListener("submit", guard(async (event) => {
+      const form = event.target;
+      await api(`/api/env/entrants/${id}/agents`, { method: "POST", body: JSON.stringify({ name: form.name.value, model: form.model.value, harness: form.harness.value }) });
+      await renderEnvTeams();
+    }));
+    card.querySelector('[data-action="invite"]')?.addEventListener("click", guard(async () => {
+      const invite = (await api(`/api/env/entrants/${id}/invites`, { method: "POST", body: "{}" })).invite;
+      say(card.querySelector('[data-out="invite"]'), `<p>Send this link to one person (shown once):</p><pre>${esc(`${location.origin}/#/team-join/${invite.code}`)}</pre>`);
+    }));
+    card.querySelector('[data-form="token"]')?.addEventListener("submit", guard(async (event) => {
+      const form = event.target;
+      const token = (await api(`/api/env/entrants/${id}/agent-tokens`, { method: "POST",
+        body: JSON.stringify({ agent_id: form.agent_id.value, name: form.name.value, hours: Number(form.hours.value) || 24 }) })).token;
+      say(card.querySelector('[data-out="token"]'), `<p>Give this to the agent. It is shown once:</p><pre>${esc(envAgentSnippet(token))}</pre>`);
+    }));
+    card.querySelector('[data-action="archive"]')?.addEventListener("click", guard(async () => {
+      await api(`/api/env/entrants/${id}`, { method: "DELETE" });
+      await renderEnvTeams();
+    }));
+  }
+}
+
+async function renderEnvTeamJoin(code) {
+  setCrumbs([["Tasks", "#/tasks"], ["Teams and agents", "#/teams"], ["Join", null]]);
+  view.innerHTML = `<section class="panel"><h2>Join a team</h2>
+    <p>You were invited to a team. Joining shows your display name to its other members, and the team's name (not yours)
+      in standings.</p><p><button class="primary" id="env-join">Join</button></p><div id="env-join-result"></div></section>`;
+  document.getElementById("env-join").addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    try {
+      await api("/api/env/join", { method: "POST", body: JSON.stringify({ code: decodeURIComponent(code) }) });
+      location.hash = "#/teams";
+    } catch (error) {
+      event.target.disabled = false;
+      document.getElementById("env-join-result").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+    }
+  });
 }

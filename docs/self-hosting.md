@@ -149,6 +149,10 @@ size. What the board does to stay inside it:
   database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
   written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
   minutes after the last one written.
+- **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
+  first pass adds one transaction to a request that already writes; each member is written once a day
+  as active (kept in memory, flushed at most once a minute per instance); the dashboard reads about 100
+  documents and is cached for 5 minutes. About 2 writes per active member a day.
 
 Measured per request (tests/test_poll_cost.py keeps them there): Home 4 to 6 reads, an exercise page about 8,
 a submitted job about 10, the runner-status refresh 1, an idle worker's poll 0. An active member costs
@@ -181,7 +185,7 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
   default, Admin → Access settings, which shows how many so far; 0 for no limit): after that every new
   account waits until an admin sets it to *active* or raises the number. *Approve every new account* puts
-  every open sign-up on that waitlist. Admins and invite links always get in, and don't count.
+  every open sign-up on that waitlist and overrides both numbers (leave it off for "first 50 get in"). Admins and invite links always get in, and don't count.
 - **The kill switch** (`deploy/gcp.sh guard 5`, once, from your machine): a small function
   (`deploy/killswitch/`) that closes the boards (Cloud Run ingress "internal": visitors are turned away
   before they reach the board) when the month's bill reaches the budget, or at once when a board passes

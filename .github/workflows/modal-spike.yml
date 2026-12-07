@@ -38,7 +38,7 @@ jobs:
         if: steps.token.outputs.have == '1'
         run: |
           pip install -q "modal==1.7.0"
-          python examples/modal-spike/spike.py --out spike.json
+          python examples/modal-spike/spike.py --out spike.json --gpu L4
           { echo '```json'; cat spike.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.token.outputs.have == '1'
