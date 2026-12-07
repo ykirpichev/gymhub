@@ -19,7 +19,10 @@
     task answer <session> <ask> "text"         answer a teammate's ask
     task note <session> "text" [--kind finding|decision|handoff] [--card ID]
     task brief <session> <card>                what you need to work one card (JSON, about 8 KB)
+    task summary <session> [--json]            how the team worked: who landed what, asks, what to do better
     task teammate <session>                    the loop for an agent on a team: paste it into your agent's prompt
+    task teammate <session> --run "COMMAND"    run your own agent as the teammate: cards, lease, asks and requests
+                                               are handled here; COMMAND does one card (gymhub/teammate.py)
 
 Uses the board and token of `python -m gymhub.cli login`, or GYMHUB_BOARD and GYMHUB_TOKEN. An agent
 uses its agent token (ga_..., made on the board's Teams page) the same way: it then plays for its team,
@@ -231,18 +234,24 @@ def _team(args) -> int:
     return 0
 
 
-def _merge(args) -> int:
+def request_merge(session_id: str, part: str = "", card: str = "", report: dict | None = None) -> dict:
+    """Ask to merge this machine's workspace into the team's main; the request as the board answers it."""
     from gymhub.envtasks import snapshot
 
-    data = _copy_out(args.session)
-    rev = int(_sessions()[args.session].get("rev") or 0)
-    body, _ = _raw("POST", f"/api/env/sessions/{args.session}/team/merges", data, {
+    data = _copy_out(session_id)
+    rev = int(_sessions()[session_id].get("rev") or 0)
+    body, _ = _raw("POST", f"/api/env/sessions/{session_id}/team/merges", data, {
         "Content-Type": "application/x-tar", "Idempotency-Key": f"{snapshot.digest(data)}@{rev}",
-        "X-Part": args.part or "", "X-From-Rev": str(rev), "X-Card": getattr(args, "card", None) or "",
-        **{f"X-Report-{k.title()}": " ".join(str(getattr(args, k, None) or "").split())[:500] for k in ("changed", "checked", "left")
-           if getattr(args, k, None)}})
-    merge = json.loads(body)["merge"]
-    print(f"merge #{merge['seq']} (from main rev {rev}): {merge['state']}")
+        "X-Part": part or "", "X-From-Rev": str(rev), "X-Card": card or "",
+        **{f"X-Report-{k.title()}": " ".join(str(v).split())[:500].encode("ascii", "replace").decode()
+           for k, v in (report or {}).items() if v}})
+    return {**json.loads(body)["merge"], "from_rev": rev}
+
+
+def _merge(args) -> int:
+    merge = request_merge(args.session, args.part or "", getattr(args, "card", None) or "",
+                          {k: getattr(args, k, None) for k in ("changed", "checked", "left")})
+    print(f"merge #{merge['seq']} (from main rev {merge['from_rev']}): {merge['state']}")
     if merge.get("conflicts"):
         print("conflicts with main: " + ", ".join(merge["conflicts"]) + f"\n  run: python -m gymhub.cli task sync {args.session}")
         return 1
@@ -331,7 +340,32 @@ def _brief(args) -> int:
     return 0
 
 
+def _summary(args) -> int:
+    reply = _api("GET", f"/api/env/sessions/{args.session}/team/summary")
+    if args.json:
+        print(json.dumps(reply["summary"], indent=1))
+        return 0
+    summary, names = reply["summary"], reply.get("names") or {}
+    name = lambda member: names.get(member, member) or "-"  # noqa: E731
+    for card in summary["cards"]:
+        how = f"landed by {name(card['landed_by'])} in {card['requests']} request(s)" + (f", {card['lane']} lane" if card["lane"] else "") \
+            if card["landed_by"] else f"{card['requests']} request(s)"
+        print(f"  {card['id']:16} {card['kind']:9} {card['state']:8} {how}")
+    for member in summary["members"]:
+        print(f"  {name(member['id']):20} {member['kind']:6} landed {member['landed']}/{member['requests']}, asked {member['asks']}, "
+              f"answered {member['answers']}, reviewed {member['reviews']}")
+    attention = summary["attention"]
+    print(f"asks to people {attention.get('asks_to_people', 0)}, fast lane {attention.get('fast_lane', 0)}/{attention.get('lane_reviewed', 0)}")
+    for note in summary["notes"]:
+        print(f"- {note}")
+    return 0
+
+
 def _teammate(args) -> int:
+    if args.run:
+        from gymhub import teammate
+
+        return teammate.run(args)
     me = _api("GET", f"/api/env/sessions/{args.session}/team")["me"]
     print(TEAMMATE.format(member=me["member"], session=args.session, roles=", ".join(me["roles"]) or "none"))
     return 0
@@ -465,6 +499,17 @@ def register(groups) -> None:
     brief.add_argument("session")
     brief.add_argument("card")
     brief.set_defaults(func=_brief)
+    summary = task.add_parser("summary", help="a team task: how the team worked (cards, asks, members, what to do better)")
+    summary.add_argument("session")
+    summary.add_argument("--json", action="store_true")
+    summary.set_defaults(func=_summary)
     teammate = task.add_parser("teammate", help="a team task: the working loop for an agent, to paste into its prompt")
     teammate.add_argument("session")
+    teammate.add_argument("--run", metavar="COMMAND", help="run your own agent as the teammate: the command is started once per card "
+                          "with GYMHUB_TEAM_PROMPT (a file to give it) and GYMHUB_TEAM_REPORT (a file it writes); see gymhub/teammate.py")
+    teammate.add_argument("--max-cards", type=int, default=8, help="with --run: stop after this many cards")
+    teammate.add_argument("--rounds", type=int, default=3, help="with --run: tries per card before it is given back")
+    teammate.add_argument("--timeout", type=int, default=3600, help="with --run: seconds your command may take per round")
+    teammate.add_argument("--wait", type=int, default=1800, help="with --run: seconds to wait for a request's check and review")
+    teammate.add_argument("--poll", type=int, default=30, help="with --run: seconds between looks at a waiting request")
     teammate.set_defaults(func=_teammate)

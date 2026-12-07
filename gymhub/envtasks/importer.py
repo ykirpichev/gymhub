@@ -14,8 +14,9 @@ Each exercise keeps the Harbor task untouched under `task/`, so Harbor's own too
                                    score that part's component part_<id> = 1, no other part, reward < 1
 
 A team task (docs/design/rfc-002-teams-and-swarms.md) adds a public `team` block to problem.json:
-{"parts": [{"id", "title", "paths": [...], "weight"}], "system": {"title", "weight"}, "shared": [...],
-"suggested_team": [min, max]}. Its verifier writes reward.json with part_<id> and system (0 or 1) and
+{"parts": [{"id", "title", "paths": [...], "weight", "kind"}], "system": {"title", "weight"}, "shared": [...],
+"suggested_team": [min, max]}. A part's optional "kind" is "exact" (the default) or "judgment": the part's
+work card starts as that kind, and a judgment card's requests are approved by a person (RFC 003). Its verifier writes reward.json with part_<id> and system (0 or 1) and
 reward = the weighted sum.
 
     python -m gymhub.envtasks import <harbor task dir> <gym dir> <slug> --title ... [--difficulty easy]
@@ -197,6 +198,9 @@ def team_errors(problem_dir: Path, team) -> list[str]:
         paths = part.get("paths")
         if not isinstance(paths, list) or not paths or not all(isinstance(x, str) and x and not x.startswith("/") and ".." not in x for x in paths):
             out.append(f"{where}.paths must list the part's files, relative to the workdir")
+        if part.get("kind", "exact") not in ("exact", "judgment"):
+            out.append(f'{where}.kind must be "exact" (well specified: fits an agent, may be reviewed by one) or "judgment" '
+                       f"(a policy or trade-off call: a person approves it), got {part.get('kind')!r}")
         if not _weight(part.get("weight")):
             out.append(f"{where}.weight must be a number in (0, 1]")
         else:

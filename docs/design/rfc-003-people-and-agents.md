@@ -85,12 +85,25 @@ team page looks again every 20 s while its tab is shown.
 2. Asks with a default, the record, the brief, the inbox *(built)*.
 3. Requests name a card and carry a report and assumptions; lanes; the same-sponsor rule *(built)*.
 4. The teammate loop: `task inbox | claim | release | hand | ask | answer | note | brief | teammate` *(built)*.
-   Still to do: a real Modal run of a mixed team that uses asks and the fast lane.
+   A real Modal run of a mixed team uses asks and the fast lane (`examples/modal-spike/team_e2e.py`).
 5. Measures *(built)*: `teamboard.metrics` folds into `Result.team_metrics`: asks, asks agents put to people,
    the share of defaults a person confirmed, median minutes to an answer, requests landed through the fast
    lane, and per member asks, confirmed, overturned, answers and cards given back. The leaderboard row shows
    "fast lane 2 of 3 · 4 asks to people" next to the work split; profiles gain `defaults_confirmed` and
    `given_back` (worker) and `answer_min` and `asks_to_people` (lead). Rework stays RFC 002's acceptance rate.
+
+6. Second round *(built)*:
+   - `task teammate <session> --run "<command>"` (`gymhub/teammate.py`) runs a member's own agent as a
+     teammate on their machine: the runner holds the board token and does the protocol (claim, lease,
+     brief, asks from the agent's report, the request, rework after a rejection, a conflict or an
+     overturned default, giving a card back); the command holds the model key and does one card.
+   - A task author marks a part `"kind": "judgment"` in `problem.json`; its card starts in the person lane.
+   - The team page counts what waits on you in the tab's title and, if the browser allows it, notifies
+     you when an ask, a review or a rejection arrives while the tab is in the background.
+   - `GET .../team/summary` (`task summary`, and "How the team worked" under the last attempt): who landed
+     each card in how many requests, every ask and its answer, what each member did, and plain
+     observations (overturned defaults, asks nobody answered, judgment cards an agent landed without
+     asking, cards that took several requests, fast-lane requests a person approved, cards given back).
 
 ## Decisions (7 Dec 2026, Yury: "both as recommended")
 
