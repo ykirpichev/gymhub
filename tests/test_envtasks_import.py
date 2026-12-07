@@ -187,10 +187,21 @@ def test_team_block_is_public_and_reaches_the_task_version(tmp_path):
     ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "paths": ["../etc/passwd"]}]}, ("limiter", "clock"), "paths"),
     ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "id": "Clock!"}]}, ("limiter",), "lowercase"),
     ({**TEAM, "system": None}, ("limiter", "clock"), "team.system"),
+    ({**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "kind": "vibes"}]}, ("limiter", "clock"), '"judgment"'),
 ])
 def test_bad_team_blocks_are_refused(tmp_path, team, scripts, message):
     errors = packages.validate(packages.load(_team_gym(tmp_path, team, scripts)))
     assert any(message in error for error in errors), errors
+
+
+def test_a_part_the_author_marks_as_judgment_starts_as_a_judgment_card(tmp_path):
+    from gymhub.envtasks import catalog, teamboard
+
+    team = {**TEAM, "parts": [TEAM["parts"][0], {**TEAM["parts"][1], "kind": "judgment"}]}
+    package = packages.load(_team_gym(tmp_path, team, ("limiter", "clock")))
+    assert packages.validate(package) == []
+    cards = teamboard._seed({"session_id": "s"}, catalog.versions(package)[0])["cards"]
+    assert {cid: card["kind"] for cid, card in cards.items()} == {"limiter": "exact", "clock": "judgment"}
 
 
 def test_check_runs_each_part_fix_and_wants_only_its_part(tmp_path, monkeypatch):

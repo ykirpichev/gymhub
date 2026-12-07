@@ -107,7 +107,7 @@ function envTeamParts(team, components) {
   const parts = team?.parts || [];
   if (!parts.length) return "";
   const mark = (key) => (components ? (components[key] === 1 ? `<span class="badge good">fixed</span>` : `<span class="badge bad">not yet</span>`) : "");
-  const rows = parts.map((part) => `<tr><td>${esc(part.title)}</td><td class="muted small">${(part.paths || []).map((path) => `<code>${esc(path)}</code>`).join(" ")}</td>
+  const rows = parts.map((part) => `<tr><td>${esc(part.title)}${part.kind === "judgment" ? ` <span class="badge wait" title="A policy or trade-off call: a person approves this part's requests">judgment</span>` : ""}</td><td class="muted small">${(part.paths || []).map((path) => `<code>${esc(path)}</code>`).join(" ")}</td>
       <td class="small">${Math.round(Number(part.weight) * 100)}%</td><td>${mark(`part_${part.id}`)}</td></tr>`).join("");
   const system = team.system ? `<tr><td><b>${esc(team.system.title)}</b></td><td class="muted small">needs every part</td>
       <td class="small">${Math.round(Number(team.system.weight) * 100)}%</td><td>${mark("system")}</td></tr>` : "";
@@ -357,7 +357,9 @@ function envBoardPanel(board, team, me) {
   const open = (board.asks || []).filter((ask) => ask.state === "open" && ask.by === me.member).map((ask) => `<li class="muted small">You asked: ${esc(ask.text)} (going on with: ${esc(ask.default || "waiting")})
       <button class="small-button" data-withdraw="${esc(ask.id)}">Withdraw</button></li>`).join("");
   const cardOptions = `<option value="">no card</option>${cards.filter((card) => card.state !== "done").map((card) => `<option value="${esc(card.id)}">${esc(card.title)}</option>`).join("")}`;
-  return `<h3>Needs you ${todo ? `<span class="badge wait">${(board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind)).length}</span>` : ""}</h3>
+  const bell = "Notification" in window && Notification.permission === "default"
+    ? ` <button class="small-button" id="env-needs-allow" title="A browser notification when an ask or a review arrives while this tab is in the background">Notify me</button>` : "";
+  return `<h3>Needs you ${todo ? `<span class="badge wait">${(board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind)).length}</span>` : ""}${bell}</h3>
     ${todo ? `<ul class="env-inbox">${todo}</ul>` : `<p class="muted small">Nothing is waiting on you. Agents ask here when they need a decision, and reviews show up here.</p>`}
     <h3>Cards</h3>
     <p class="muted small">One owner per card. An agent holds one card and loses it if it stops for ${Math.round((board.limits?.agent_lease_seconds || 300) / 60)} minutes; a person holds up to two until they let go.</p>
@@ -404,9 +406,80 @@ function envBoardWire(box, id, act) {
     document.activeElement?.blur();
     post(path, body);
   });
+  document.getElementById("env-needs-allow")?.addEventListener("click", async (event) => {
+    const result = await Notification.requestPermission();
+    event.target.outerHTML = `<span class="muted small">${result === "granted" ? "Notifications are on for this browser." : "Notifications are off in this browser."}</span>`;
+  });
   submit("env-card-add", "/cards", (form) => ({ title: form.title.value, kind: form.kind.value }));
   submit("env-ask", "/asks", (form) => ({ to: form.to.value, card: form.card.value, text: form.text.value, default: form.default.value, blocking: form.blocking.checked }));
   submit("env-record", "/record", (form) => ({ kind: form.kind.value, card: form.card.value, text: form.text.value }));
+}
+
+// After a team attempt: the board, read-only, and how the team worked (teamboard.summary).
+function envSummaryPanel(summary, names) {
+  const who = (member) => esc(names[member] || member || "nobody");
+  const tag = (kind) => (kind === "agent" ? ` <span class="badge">agent</span>` : "");
+  const kinds = Object.fromEntries(summary.members.map((member) => [member.id, member.kind]));
+  const notes = summary.notes.map((note) => `<li>${esc(note)}</li>`).join("");
+  const cards = summary.cards.map((card) => `<tr><td><b>${esc(card.title)}</b> <span class="badge ${card.kind === "judgment" ? "wait" : ""}">${esc(card.kind)}</span></td>
+      <td>${card.landed_by ? `${who(card.landed_by)}${tag(card.landed_by_kind)}` : card.owner ? `${who(card.owner)}${tag(kinds[card.owner])} <span class="muted small">(held)</span>` : `<span class="muted">nobody</span>`}</td>
+      <td class="small">${card.state === "done" ? `<span class="badge good">done</span>` : `<span class="badge bad">not done</span>`} ${esc(card.requests)} request${card.requests === 1 ? "" : "s"}${card.rejected ? `, ${esc(card.rejected)} rejected` : ""}</td>
+      <td class="muted small">${card.approved_by ? `approved by ${who(card.approved_by)}${card.lane ? ` (${esc(card.lane)} lane)` : ""}` : ""}${card.given_back_by ? ` given back by ${who(card.given_back_by)}` : ""}</td></tr>`).join("");
+  const members = summary.members.map((member) => `<tr><td>${who(member.id)}${tag(member.kind)} <span class="muted small">${esc((member.roles || []).join(", "))}</span></td>
+      <td class="small">${esc(member.landed)} of ${esc(member.requests)} landed</td><td class="small">${esc(member.asks)} asked · ${esc(member.answers)} answered</td><td class="small">${esc(member.reviews)} reviewed</td></tr>`).join("");
+  const asks = summary.asks.map((ask) => `<li><b>${who(ask.by)}</b>${tag(ask.by_kind)}: ${esc(ask.text)}
+      <div class="muted small">${ask.default ? `Went on with: ${esc(ask.default)}. ` : ""}${ask.answer
+    ? `${who(ask.answered_by)} answered after ${esc(ask.wait_min)} min: <b>${esc(ask.answer)}</b>${ask.confirmed === false ? ` <span class="badge bad">default overturned</span>` : ask.confirmed === true ? ` <span class="badge good">default confirmed</span>` : ""}`
+    : `<span class="badge wait">never answered</span>`}</div></li>`).join("");
+  const decisions = (summary.decisions || []).map((entry) => `<li><b>${who(entry.by)}</b>: ${esc(entry.text)}</li>`).join("");
+  const attention = summary.attention || {};
+  const facts = [`${esc(attention.asks_to_people || 0)} ask${attention.asks_to_people === 1 ? "" : "s"} to people`,
+    attention.answer_min == null ? "" : `answered in ${esc(attention.answer_min)} min (median)`,
+    attention.lane_reviewed ? `${esc(attention.fast_lane || 0)} of ${esc(attention.lane_reviewed)} landings through the fast lane` : "",
+    attention.review_wait_min == null ? "" : `a person's review took ${esc(attention.review_wait_min)} min (median)`].filter(Boolean).join(" · ");
+  return `<details class="fold" open><summary><b>How the team worked</b></summary>
+    <p class="muted small">${facts}</p>
+    ${notes ? `<ul class="env-inbox">${notes}</ul>` : `<p class="muted small">Nothing stands out: no overturned defaults, no unanswered asks, no card given back.</p>`}
+    <table><thead><tr><th>Card</th><th>Landed by</th><th>Requests</th><th></th></tr></thead><tbody>${cards}</tbody></table>
+    <table class="env-history"><tbody>${members}</tbody></table>
+    ${asks ? `<h4>Asks</h4><ul class="small">${asks}</ul>` : ""}${decisions ? `<h4>Decisions</h4><ul class="small">${decisions}</ul>` : ""}</details>`;
+}
+
+async function envSummaryLoad(box) {
+  if (!box) return;
+  try {
+    const data = await api(`/api/env/sessions/${encodeURIComponent(box.dataset.session)}/team/summary`);
+    box.innerHTML = envSummaryPanel(data.summary, data.names || {});
+  } catch {
+    /* played alone, or not a member of that attempt's team: nothing to show */
+  }
+}
+
+// A person should not have to watch the page: the tab's title counts what waits on them, and a new ask,
+// review or rejection that arrives while the tab is in the background raises a browser notification
+// (if allowed; notify.js). Nothing is stored: what was already seen is kept per page load.
+const envNeeds = { session: "", seen: null, title: "" };
+function envNeedsYou(session, board, team) {
+  const items = (board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind));
+  const key = (item) => `${item.kind}:${item.ask?.id || item.merge || item.card || ""}`;
+  if (!envNeeds.title) {
+    envNeeds.title = document.title;
+    window.addEventListener("hashchange", () => { document.title = envNeeds.title; envNeeds.session = ""; });
+  }
+  document.title = items.length ? `(${items.length}) ${envNeeds.title}` : envNeeds.title;
+  const fresh = envNeeds.session === session.session_id && envNeeds.seen ? items.filter((item) => !envNeeds.seen.has(key(item))) : [];
+  envNeeds.session = session.session_id;
+  envNeeds.seen = new Set(items.map(key));
+  if (!fresh.length || !document.hidden || typeof notify !== "function") return fresh;
+  const who = (member) => (team.names || {})[member] || member;
+  const item = fresh[0];
+  const text = item.kind === "ask" ? [`${who(item.ask.by)} asks${item.ask.blocking ? " and is waiting" : ""}`, item.ask.text + (item.ask.default ? ` (default: ${item.ask.default})` : "")]
+    : item.kind === "review" ? [`Review #${item.n} by ${who(item.author)}`, item.lane === "fast" ? "Fast lane" : (item.reasons || []).join("; ")]
+      : item.kind === "quiet" ? ["A card has gone quiet", `Held by ${who(item.owner)}`]
+        : item.kind === "regressed" ? [`Request #${item.n} lowers a check`, (item.regressions || []).join(", ")]
+          : [`Your request #${item.n} ${item.kind === "conflict" ? "conflicts with main" : "was rejected"}`, item.comment || (item.files || []).join(", ")];
+  notify(fresh.length > 1 ? `${fresh.length} things need you on the team task` : text[0], String(text[1] || "").slice(0, 160), location.hash);
+  return fresh;
 }
 
 // Look at the team again (only the team panel: the page's terminals stay connected), every 4 s while a
@@ -444,6 +517,7 @@ async function envTeamWire(session, rerender) {
   if (board && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))) {
     boardBox.innerHTML = envBoardPanel(board.board, data.team, { ...data.me, kind: board.me.kind });
   }
+  if (board && ["ready", "running"].includes(session.state)) envNeedsYou(session, board.board, data.team);
   box.querySelector("#env-team-body").innerHTML = envTeamPanel(data.team, data.me, session.where, board?.board.lanes || {});
   const out = document.getElementById("env-team-out");
   const refresh = () => envTeamPoll(session, rerender, 0);
@@ -589,7 +663,7 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the terminal is ready" : "now"} and does not stop when you close this page.</p>
       ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
@@ -610,6 +684,7 @@ async function renderEnvTask(gym, slug) {
     <section class="panel" id="env-work">${work}</section>
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
 
+  envSummaryLoad(document.getElementById("env-summary"));
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {

@@ -6,6 +6,7 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
     GET   /api/env/sessions/{id}/team/inbox[?after=SEQ]     what needs you now (ranked) + what happened since SEQ;
                                                             an agent's poll also renews its card leases
     GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
+    GET   /api/env/sessions/{id}/team/summary               how the team worked: cards, asks, members, observations
     POST  /api/env/sessions/{id}/team/cards                 {title, goal, done_when, kind, paths, depends_on, part}  a person or the lead
     PATCH /api/env/sessions/{id}/team/cards/{card}          {title, goal, done_when, kind, depends_on}  a person or the lead
     POST  /api/env/sessions/{id}/team/cards/{card}/claim
@@ -69,6 +70,14 @@ def board(session_id: str, who: Principal = Depends(principal)):
 def inbox(session_id: str, after: int = 0, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who)
     return {"inbox": _do(teamboard.inbox, store, session, mid, after)}
+
+
+@router.get(BASE + "/summary")
+def summary(session_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    merges = [m for _id, m in store.where("merges", "session_id", session_id)]
+    return {"summary": _do(teamboard.summary, store, session, mid, merges),
+            "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")}}
 
 
 @router.get(BASE + "/brief")

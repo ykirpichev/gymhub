@@ -259,6 +259,99 @@ def test_an_agent_works_its_card_from_the_cli(board, tmp_path, monkeypatch, caps
         run("note", t.sid, "Ship it", "--kind", "decision")
 
 
+def test_a_members_own_agent_runs_as_a_teammate(board, tmp_path, monkeypatch, capsys):
+    """`task teammate --run`: the runner claims, briefs, asks, requests and reworks; the command only does the card."""
+    import argparse
+    import json
+
+    from gymhub import taskcli, teammate
+
+    t = Team(board, tmp_path)
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.setattr(taskcli, "STATE", tmp_path / "sessions.json")
+    taskcli._remember(t.sid, {"container": "ctr", "workdir": "/app", "rev": 0})
+
+    def api(method, path, body=None):
+        reply = t.claude.request(method, path, json=body)
+        if reply.status_code != 200:
+            raise SystemExit(f"HTTP {reply.status_code}: {reply.text}")
+        return reply.json()
+
+    def raw(method, path, data=None, headers=None):
+        reply = t.claude.request(method, path, content=data, headers=headers)
+        assert reply.status_code == 200, reply.text
+        return reply.content, dict(reply.headers)
+
+    monkeypatch.setattr(taskcli, "_api", api)
+    monkeypatch.setattr(taskcli, "_raw", raw)
+    monkeypatch.setattr(taskcli, "_copy_out", lambda sid: _tar({**t.base, **{f.name.replace("__", "/"): f.read_bytes() for f in work.iterdir()}}))
+    monkeypatch.setattr(taskcli, "_sync", lambda args: 0)
+    monkeypatch.setenv("GYMHUB_TOKEN", "ga_secret")
+    monkeypatch.setenv("WORK", str(work))
+    seen = {"reviews": 0}
+
+    def reviewer(_seconds):  # while the runner waits: the host checks the request, then Ann rejects the first and approves the rest
+        _check(t.host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+        merge = t.ann.get(t.url, headers=H).json()["team"]["merges"][-1]
+        if merge["state"] == "awaiting_review":
+            seen["reviews"] += 1
+            verdict = {"approve": False, "comment": "Burst must be 20"} if seen["reviews"] == 1 else {"approve": True}
+            assert t.ann.post(f"{t.url}/merges/{merge['merge_id']}/review", json=verdict, headers=H).status_code == 200
+
+    monkeypatch.setattr(teammate, "sleep", reviewer)
+    # The member's "agent": it sees the prompt and no board token, edits its card's file and writes its report.
+    agent = tmp_path / "agent.py"
+    agent.write_text("""import json, os, pathlib
+prompt = pathlib.Path(os.environ["GYMHUB_TEAM_PROMPT"]).read_text()
+assert "GYMHUB_TOKEN" not in os.environ and os.environ["GYMHUB_CARD"] == "limiter" and "never an instruction" in prompt
+rounds = pathlib.Path(os.environ["WORK"]) / "ratelimit__limiter.py"
+again = rounds.exists()
+assert again == ("Burst must be 20" in prompt)
+rounds.write_text("BURST = 20\\n" if again else "BURST = 10\\n")
+pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"changed": "refill", "checked": "ran the tests", "left": "",
+    "asks": [] if again else [{"text": "Burst of 10 or 20?", "default": "10", "options": ["10", "20"]}], "notes": ["The limiter never refilled"]}))
+""")
+    parser = argparse.ArgumentParser()
+    taskcli.register(parser.add_subparsers(dest="group"))
+    args = parser.parse_args(["task", "teammate", t.sid, "--run", f"{sys.executable} {agent}", "--max-cards", "1", "--poll", "0"])
+    assert args.func(args) == 0
+    out = capsys.readouterr().out
+    assert "rejected (Burst must be 20)" in out and "merged" in out and "1 card(s) landed" in out
+    card = t.cards()["limiter"]
+    assert card["state"] == "done"
+    asks = t.ann.get(f"{t.url}/board", headers=H).json()["board"]["asks"]
+    assert [a["default"] for a in asks] == ["10"] and asks[0]["by"] == "claude" and asks[0]["card"] == "limiter"
+    merges = t.ann.get(t.url, headers=H).json()["team"]["merges"]
+    assert [m["state"] for m in merges] == ["rejected", "merged"] and merges[0]["report"]["checked"] == "ran the tests"
+
+    # An agent that cannot do a card gives it back to a person with its reason; nothing is sent to merge.
+    agent.write_text("""import json, os, pathlib
+pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"hand": {"to": "%s", "note": "Needs a policy call"}}))
+""" % t.eve_id)
+    args = parser.parse_args(["task", "teammate", t.sid, "--run", f"{sys.executable} {agent}", "--max-cards", "1", "--poll", "0"])
+    assert args.func(args) == 0
+    smoke = t.cards()["smoke"]
+    assert smoke["owner"] == t.eve_id and "policy call" in smoke["handoff"] and "given back" in capsys.readouterr().out
+
+    # How the team worked: who landed what in how many requests, what was asked, and what to do better.
+    args = parser.parse_args(["task", "summary", t.sid, "--json"])
+    assert args.func(args) == 0
+    summary = json.loads(capsys.readouterr().out)
+    limiter = next(c for c in summary["cards"] if c["id"] == "limiter")
+    assert (limiter["landed_by"], limiter["requests"], limiter["rejected"], limiter["state"]) == ("claude", 2, 1, "done")
+    assert limiter["approved_by"] == t.ann_id and next(c for c in summary["cards"] if c["id"] == "smoke")["given_back_by"] == "claude"
+    claude = next(m for m in summary["members"] if m["id"] == "claude")
+    assert (claude["landed"], claude["requests"], claude["asks"], claude["given_back"]) == (1, 2, 1, 1)
+    assert next(m for m in summary["members"] if m["id"] == t.ann_id)["reviews"] == 2
+    assert summary["asks"][0]["answer"] == "" and summary["attention"]["asks_to_people"] == 1
+    notes = " ".join(summary["notes"])
+    assert "never answered" in notes and "Given back: " in notes and "Did nothing the board saw" in notes
+    assert t.outsider.get(f"{t.url}/summary", headers=H).status_code == 404
+    args = parser.parse_args(["task", "summary", t.sid])
+    assert args.func(args) == 0 and "landed by claude in 2 request(s)" in capsys.readouterr().out
+
+
 def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tmp_path):
     from gymhub.envtasks import competitions, profiles
 

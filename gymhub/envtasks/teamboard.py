@@ -650,6 +650,114 @@ def metrics(store: Store, session: dict, merges: list[dict]) -> dict:
             "members": per}
 
 
+def _s(items) -> str:
+    return " was" if len(items) == 1 else "s were"
+
+
+def summary(store: Store, session: dict, mid: str, merges: list[dict]) -> dict:
+    """After (or during) an attempt: who did which card and in how many requests, what was asked and
+    how it was answered, what each member did, and a few plain observations about how the team used
+    people's attention. Built from the board and the merge queue; nothing new is stored."""
+    import statistics
+
+    _member(session, mid)
+    doc = store.get(COLLECTION, session["session_id"]) or {"cards": {}, "asks": {}, "record": [], "events": []}
+    passed = ((session.get("team") or {}).get("main") or {}).get("components") or {}
+    for card in doc["cards"].values():  # as the board would show it: a part main passes is done
+        if card.get("part") and passed.get(f"part_{card['part']}") == 1:
+            card["state"] = "done"
+    merges = sorted((m for m in merges if not m.get("planted") and m.get("state") != "withdrawn"), key=lambda m: m.get("seq") or 0)
+    kind = lambda member: member_kind(session, member)  # noqa: E731
+    name = lambda member: str((_members(session).get(member) or {}).get("name") or member)  # noqa: E731
+    members = {m: {"id": m, "kind": kind(m), "roles": roles, "landed": 0, "requests": 0, "asks": 0, "answers": 0, "reviews": 0,
+                   "given_back": 0} for m, roles in ((session.get("team") or {}).get("roles") or {}).items()}
+    cards = {c["id"]: {"id": c["id"], "title": c["title"], "kind": c["kind"], "state": c["state"], "owner": c.get("owner") or "",
+                       "requests": 0, "rejected": 0, "landed_by": "", "landed_by_kind": "", "approved_by": "", "lane": "",
+                       "given_back_by": c.get("given_back_by") or "", "handoff": c.get("handoff") or ""}
+             for c in sorted(doc["cards"].values(), key=lambda c: c.get("order", 0))}
+    review_waits, people_fast = [], 0
+    for merge in merges:
+        author, review = merge.get("author", ""), merge.get("review") or {}
+        if author in members:
+            members[author]["requests"] += 1
+        if review.get("by") in members:
+            members[review["by"]]["reviews"] += 1
+            if kind(review["by"]) == "human" and merge.get("checked_at") and review.get("at"):
+                review_waits.append(max(0.0, (review["at"] - merge["checked_at"]) / 60))
+            if kind(review["by"]) == "human" and review.get("lane") == "fast" and review.get("approve"):
+                people_fast += 1
+        row = cards.get((card_of(doc, merge) or {}).get("id", ""))
+        if row:
+            row["requests"] += 1
+            row["rejected"] += merge.get("state") == "rejected"
+        if merge.get("state") == "merged":
+            if author in members:
+                members[author]["landed"] += 1
+            if row:
+                row.update(landed_by=author, landed_by_kind=kind(author), approved_by=review.get("by") or "", lane=review.get("lane") or "")
+    asks = []
+    for entry in sorted(doc["asks"].values(), key=lambda a: a["created_at"]):
+        if entry["state"] == "withdrawn":
+            continue
+        answer = entry.get("answer") or {}
+        if entry["by"] in members:
+            members[entry["by"]]["asks"] += 1
+        if answer.get("by") in members:
+            members[answer["by"]]["answers"] += 1
+        asks.append({"id": entry["id"], "by": entry["by"], "by_kind": entry["by_kind"], "card": entry.get("card") or "", "text": entry["text"],
+                     "default": entry.get("default") or "", "answer": answer.get("text") or "", "answered_by": answer.get("by") or "",
+                     "wait_min": round((answer["at"] - entry["created_at"]) / 60, 1) if answer else None,
+                     "confirmed": entry.get("confirmed")})
+    for row in cards.values():
+        if row["given_back_by"] in members:
+            members[row["given_back_by"]]["given_back"] += 1
+    lapsed = sum(1 for e in doc.get("events") or [] if e.get("kind") == "lease_expired")
+
+    notes = []
+    overturned = [a for a in asks if a["confirmed"] is False]
+    if overturned:
+        notes.append(f"{len(overturned)} default{_s(overturned)} overturned by a person ({', '.join(sorted({name(a['by']) for a in overturned}))}): "
+                     "that work was redone. A decision written down before the card starts avoids it.")
+    silent = [a for a in asks if not a["answer"] and a["default"]]
+    if silent:
+        notes.append(f"{len(silent)} ask{_s(silent)} never answered, so the work went in on the asker's own default. Check those choices.")
+    confirmed = [a for a in asks if a["confirmed"] is True and a["by_kind"] == "agent"]
+    if len(confirmed) >= 3 and not overturned:
+        notes.append(f"All {len(confirmed)} answered agent defaults were confirmed: the agents judged well, and some of those "
+                     "questions could have gone without a person.")
+    alone = [c for c in cards.values() if c["kind"] == "judgment" and c["landed_by_kind"] == "agent"
+             and not any(a["card"] == c["id"] and a["by"] == c["landed_by"] for a in asks)]
+    if alone:
+        notes.append("An agent landed a judgment card without asking anything: " + ", ".join(c["title"] for c in alone[:3]) +
+                     ". The person who approved it was the only check on that call.")
+    hard = [c for c in cards.values() if c["requests"] >= 3 or c["rejected"] >= 2]
+    if hard:
+        notes.append("Took several requests: " + ", ".join(f"{c['title']} ({c['requests']})" for c in hard[:3]) +
+                     ". Such a card needs a clearer brief, a decision up front, or a person.")
+    if people_fast >= 2 and any("reviewer" in m["roles"] and m["kind"] == "agent" for m in members.values()):
+        notes.append(f"People approved {people_fast} fast-lane requests that an agent reviewer could have taken.")
+    if review_waits and statistics.median(review_waits) >= 5:
+        notes.append(f"Requests waited a median of {round(statistics.median(review_waits), 1)} minutes for a person's review.")
+    back = [c for c in cards.values() if c["given_back_by"]]
+    if back:
+        notes.append("Given back: " + ", ".join(f"{c['title']} by {name(c['given_back_by'])}" for c in back[:3]) + ".")
+    if lapsed:
+        notes.append(f"{lapsed} card lease{'' if lapsed == 1 else 's'} ran out: an agent stopped without a handoff note.")
+    undone = [c for c in cards.values() if c["state"] != "done"]
+    if undone and session.get("state") not in ("ready", "running"):
+        notes.append("Not finished: " + ", ".join(c["title"] for c in undone[:4]) + ".")
+    holding = {c["owner"] for c in cards.values()}
+    idle = [name(m["id"]) for m in members.values() if m["id"] not in holding
+            and not (m["landed"] or m["requests"] or m["answers"] or m["reviews"] or m["asks"] or m["given_back"])]
+    if idle and len(idle) < len(members):
+        notes.append("Did nothing the board saw: " + ", ".join(idle[:4]) + ".")
+    return {"state": session.get("state"), "cards": list(cards.values()), "asks": asks[-30:], "members": list(members.values()),
+            "decisions": [e for e in doc.get("record") or [] if e["kind"] == "decision"][-15:],
+            "attention": {**{k: v for k, v in metrics(store, session, merges).items() if k != "members"},
+                          "review_wait_min": round(statistics.median(review_waits), 1) if review_waits else None},
+            "notes": notes[:8], "note": DATA_NOTE}
+
+
 # ---- what a member sees ---------------------------------------------------------------------------
 
 def _renew(store: Store, session: dict, doc: dict, mid: str) -> dict:
