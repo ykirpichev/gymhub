@@ -23,6 +23,12 @@ can get a copy or delete it. Questions go to {{contact}}.</p>
     you add (we keep only a hash of each token's secret).</li>
   <li><b>Usage counts.</b> How many jobs you ran and for how long, and how much of the AI tutor you used,
     so we can apply fair-use limits.</li>
+  <li><b>Product counts.</b> To see whether the board is useful, the board itself counts, per day: new
+    accounts, people who passed their first task, how many times each task was passed for the first time,
+    and how many members used the board. To count members who come back, it keeps for each day a list of
+    pseudonymous ids (a keyed hash of your account id, not your name or email), deleted after 70 days;
+    the daily totals are kept. Admins see only these totals. There is no page-view tracking, no third-party
+    analytics and no extra cookie, and admins are not counted.</li>
   <li><b>Technical logs.</b> Like most web services, our hosting records requests (time, page, IP address,
     browser) and errors. We use these to keep the board running and secure.</li>
 </ul>
@@ -33,6 +39,8 @@ cookie, which keeps you signed in.</p>
 <ul>
   <li>To run the service you asked for: sign you in, grade your code, save your progress and show it back
     to you. (Legal basis in the EU/UK: performing our agreement with you.)</li>
+  <li>To understand, in totals only, whether people find the board useful and come back, so we can improve
+    it. (Legitimate interests.)</li>
   <li>To keep the board fair and safe: rate limits, quotas, preventing abuse, fixing bugs. (Legitimate
     interests.)</li>
   <li>To meet legal obligations, if any apply.</li>
@@ -57,7 +65,8 @@ standard data-protection terms.</p>
 
 <h2>How long we keep it</h2>
 <p>We keep your account and your work until you delete your account. Scratch runs are deleted within a
-day, saves and hints after 30 days, rate-limit counters within days. Server logs are kept by our hosting
+day, saves and hints after 30 days, rate-limit counters within days, the pseudonymous daily activity
+ids after 70 days. Product totals (counts with nobody in them) are kept. Server logs are kept by our hosting
 provider for a limited time (typically 30 days).</p>
 
 <h2>Your choices and rights</h2>
@@ -65,7 +74,8 @@ provider for a limited time (typically 30 days).</p>
   <li><b>Get a copy.</b> On <a href="/#/account">Your data</a> you can download everything the board holds
     about you as a JSON file.</li>
   <li><b>Delete your account.</b> On the same page you can delete your account. This removes your profile,
-    progress, saved code, submissions, tokens and machines straight away, and deletes the gyms you own for
+    progress, saved code, submissions, tokens and machines straight away (the pseudonymous activity ids,
+which the board cannot link back to you without your account, expire on their own), and deletes the gyms you own for
     everyone. Copies in backups and logs disappear when those expire.</li>
   <li>You can also ask us at {{contact}} to correct your data, or object to or restrict how we use it.
     If you are in the EU or UK you may complain to your local data-protection authority.</li>
