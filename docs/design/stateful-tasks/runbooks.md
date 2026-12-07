@@ -21,8 +21,9 @@ Symptom: "Starting your workspace…" for minutes, then the session fails with a
 1. Status workflow: `registered: false` means the host never got its worker token. Re-run the
    **Modal task host** workflow (it deploys and starts a drain).
 2. `last_drain_seconds_ago` large while a start is queued: the wake ping did not reach the host. The
-   board only pings a `wake_url` from an admin-owned machine's heartbeat; the next hourly sweep picks the
-   job up. Run the **Modal task host** workflow to drain now.
+   board only pings a `wake_url` from an admin-owned machine's heartbeat. The host has no schedule:
+   press **Wake the task host** on the Tasks page (admins), or open the waiting session (the board wakes
+   the host again when it sees one waiting), or re-run the **Modal task host** workflow.
 3. The drain runs but the job fails: its log line says why (`could not start a sandbox`, an image
    that is not pinned, a missing task in the host image). An image problem means the gymhub-gyms
    **Task images** workflow and the `gyms.lock` bump.

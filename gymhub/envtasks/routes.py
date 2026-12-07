@@ -257,6 +257,16 @@ def pilot_report(_admin: User = Depends(require_admin)):
     return {**spend.report(store), "feedback": feedback.summary(store)}
 
 
+@router.post("/api/env/admin/wake")
+def wake_task_hosts(_admin: User = Depends(require_admin)):
+    """Start the on-demand task hosts now (they have no schedule): picks up anything a lost wake left."""
+    from gymhub.envtasks import remote
+
+    store = _store()
+    remote.wake_hosts(store)
+    return {"hosts": len([doc for doc in remote.hosts(store) if (doc.get("capabilities") or {}).get("wake_url")])}
+
+
 @router.post("/api/env/sessions/{session_id}/feedback")
 async def give_feedback(session_id: str, request: Request, who: Principal = Depends(principal)):
     """A person's answers after a scored attempt (envtasks/feedback.py), and optionally a call with us."""

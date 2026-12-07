@@ -261,6 +261,12 @@ def refresh(store: Store, session: dict) -> dict:
         store.claim("jobs", "sst_" + session["session_id"].removeprefix("ses_"), {"status": "queued"},
                     {"status": "cancelled", "finished_at": now()})
         return updated
+    if session.get("where") == "remote" or state in ("submitted", "verifying"):
+        waiting_since = float(session.get("submit_requested_at") or 0) if state in ("ready", "running") else (
+            float(session.get("created_at") or 0) if state in ("queued", "provisioning") else
+            float(session.get("last_activity_at") or session.get("created_at") or 0) if state in ("submitted", "verifying") else 0)
+        if waiting_since and now() - waiting_since > 20:
+            remote.nudge(store)  # its wake may have been lost: the on-demand host has no schedule
     return session
 
 

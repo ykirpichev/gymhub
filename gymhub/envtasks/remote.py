@@ -42,7 +42,8 @@ ACTIONS = (START, SNAPSHOT, STOP)
 IDLE_SEC = 300
 START_WAIT_SEC = 180  # a start nobody leased by then fails (not the participant's fault)
 HOST_ONLINE_SEC = 15 * 60  # a host without a wake link: as for any machine
-WAKEABLE_SEC = 3 * 3600  # one with a wake link runs on demand and heartbeats at least hourly (its sweep)
+WAKEABLE_SEC = 30 * 24 * 3600  # one with a wake link runs only when woken: its last heartbeat may be days old
+NUDGE_SEC = 30  # at most one "is anything waiting?" wake per board instance this often (nudge)
 
 
 def per_person_per_day() -> int:
@@ -141,7 +142,7 @@ def available(store: Store) -> bool:
 
 def wake_hosts(store: Store) -> None:
     """Ping each host's wake link (a Modal web endpoint that starts its drain at once), in the background.
-    The Modal host runs only when woken (and an hourly safety sweep), so every job it takes is announced."""
+    The Modal host runs only when woken, never on a schedule, so every job it takes is announced."""
     urls = [str((doc.get("capabilities") or {}).get("wake_url") or "") for doc in hosts(store)]
     urls = [url for url in urls if url.startswith("https://") and ".modal.run/" in url]
     if urls:
@@ -158,8 +159,24 @@ def _ping(urls: list[str]) -> None:
     for url in urls:
         try:
             urllib.request.urlopen(urllib.request.Request(url, data=b"", method="POST"), timeout=5).read()
-        except Exception:  # noqa: BLE001 - the host's own schedule picks the job up anyway
+        except Exception:  # noqa: BLE001 - the next look at a waiting session wakes it again (nudge)
             pass
+
+
+_nudged = [0.0]
+_nudge_lock = threading.Lock()
+
+
+def nudge(store: Store) -> bool:
+    """A session someone looks at is still waiting for the host (its wake may have been lost): wake the
+    hosts again, at most once per NUDGE_SEC per board instance. The Modal host has no schedule, so this
+    and the admin's button are what recover a lost wake."""
+    with _nudge_lock:
+        if time.time() - _nudged[0] < NUDGE_SEC:
+            return False
+        _nudged[0] = time.time()
+    wake_hosts(store)
+    return True
 
 
 # ---- the day's counts ----------------------------------------------------------------------------

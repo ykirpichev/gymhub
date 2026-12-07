@@ -29,6 +29,7 @@ def _env(monkeypatch):
     monkeypatch.setattr(remote, "_ping", lambda urls: pings.extend(urls))
     monkeypatch.setattr(remote, "_background", lambda fn, *args: fn(*args))
     remote._hosts.clear()
+    remote._nudged[0] = 1e18  # tests that want nudges reset it
     return pings
 
 
@@ -426,17 +427,42 @@ def test_the_host_stays_while_a_workspace_is_open_then_exits(fake_modal, tmp_pat
     assert backend.ended == [("ses_1", "idle")] and not live
 
 
-def test_a_wakeable_host_counts_as_available_between_its_hourly_sweeps(board, tmp_path):
+def test_a_wakeable_host_has_no_schedule_and_stays_available_between_wakes(board, tmp_path):
+    # Yury (2026-12-07): the Modal host runs only when woken. Its last heartbeat may be days old.
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "deploy" / "modal" / "taskhost.py").read_text()
+    assert "schedule=" not in source and "Period(" not in source and "Cron(" not in source
     _gym, owner, _ann, _eve = _setup(board, tmp_path)
     _modal_host(board, owner)
     store = board.store
     (worker_id, _doc), = store.where("runners", "name", "modal")
-    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 2 * 3600}, merge=True)
+    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 5 * 24 * 3600}, merge=True)
     remote._hosts.clear()
     assert remote.available(store)
-    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 4 * 3600}, merge=True)
+    store.set("runners", worker_id, {"heartbeat_at": remote.now() - 31 * 24 * 3600}, merge=True)
     remote._hosts.clear()
-    assert not remote.available(store)
+    assert not remote.available(store)  # a registration nobody has woken for a month
+
+
+def test_a_session_still_waiting_for_the_host_wakes_it_again_and_admins_can_wake_it(board, tmp_path, _env, monkeypatch):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    _modal_host(board, owner)
+    remote._nudged[0] = 0.0
+    session = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]
+    assert _env == [WAKE]  # the start woke it
+    _view(ann, session["session_id"])
+    assert _env == [WAKE]  # just started: no second ping
+    later = remote.now() + 25
+    monkeypatch.setattr(service, "now", lambda: later)
+    _view(ann, session["session_id"])
+    assert _env == [WAKE, WAKE]  # still queued after 20 s: the wake may have been lost
+    _view(ann, session["session_id"])
+    assert _env == [WAKE, WAKE]  # at most once per NUDGE_SEC per instance
+    assert ann.post("/api/env/admin/wake", headers=H).status_code == 403
+    assert owner.post("/api/env/admin/wake", headers=H).json() == {"hosts": 1}
+    assert _env == [WAKE, WAKE, WAKE]
 
 
 def test_daily_verification_cap(board, tmp_path, monkeypatch):
