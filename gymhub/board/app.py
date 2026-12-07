@@ -941,7 +941,8 @@ def home(user: User = Depends(current_user)):
         _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
     ][:10]
     return {"gyms": gyms, "runners": _usable_runners(user, runner_docs), "jobs": jobs,
-            "reviews": reviews.queue(store, user.uid, gyms)}
+            "reviews": reviews.queue(store, user.uid, gyms),
+            "medals": medals.by_gym(store, user.uid) if any(gym.get("medals") for gym in gyms) else {}}
 
 
 def _public_gym(doc: dict, user: User) -> dict:

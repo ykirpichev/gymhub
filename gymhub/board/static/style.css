@@ -904,3 +904,4 @@ figure.diagram { margin-inline: 0; }
 .run-chart .chart-bet { fill: none; stroke: var(--bad); stroke-width: 1.2; }
 .bet-result { color: var(--muted); }
 .run-chart .chart-target.next { opacity: 1; stroke: var(--run); }
+.wins { margin: 8px 0 4px; display: grid; gap: 4px; }

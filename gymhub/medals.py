@@ -157,3 +157,9 @@ def ladder_errors(value) -> list[str]:
 def for_gym(store: Store, uid: str, gym: str) -> dict:
     """slug -> best entry, for one user and gym (one read)."""
     return (store.get("medals", f"{uid}__{gym}") or {}).get("by_slug") or {}
+
+
+def by_gym(store: Store, uid: str) -> dict:
+    """gym -> slug -> medal, for the Home page (one query over the user's medal documents)."""
+    return {doc.get("gym"): {slug: entry.get("medal") for slug, entry in (doc.get("by_slug") or {}).items()}
+            for _id, doc in store.where("medals", "uid", uid) if doc.get("gym")}
