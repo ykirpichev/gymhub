@@ -277,6 +277,15 @@ the role, review. Only the lead submits. "Solo with swarm" is this with one pers
   people with agents (human+agent, hybrid-team), and the uplift of together over each (reward points;
   null when a bracket has no attempt). Over-budget rows don't count. `#/challenge` shows it as "Humans,
   agents, together" above the leaderboard.
+- Every week has a team task next to the solo ones: `pick_tasks` rotates `GYMHUB_WEEKLY_TASKS` solo
+  tasks and, separately, `GYMHUB_WEEKLY_TEAM_TASKS` (default 1; 0 turns it off) team tasks. Task entries
+  of team tasks carry `team: {parts, suggested}`; the challenge page badges them and says to pick a team.
+- A planted request that conflicts with the team's own merges is withdrawn (hidden), and the next
+  landing may plant another (`team.planted_tried`, never the same one twice).
+- Real Modal: `examples/modal-spike/team_e2e.py` (workflow "Modal hybrid team end to end"): the person
+  leads and reviews, two scripted agents fix two parts each in their own browser workspaces, the lead
+  submits. First run (7 Dec): reward 1 trusted, 4 merge checks, ranked under hybrid with
+  "agents landed 2 of 2", Modal spend $0.004.
 
 ## 7. Data model (additive, `schema: 1` stays)
 

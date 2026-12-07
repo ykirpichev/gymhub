@@ -346,3 +346,40 @@ def test_planted_requests_are_validated(tmp_path):
     (plant / "files" / "f.py").write_text("x")
     assert teamwork.planted_errors(problem, {"a"}) == []
     assert teamwork.planted_of(problem)[0]["files"] == {"f.py": "eA=="}
+
+
+def test_a_planted_request_that_goes_stale_is_withdrawn_and_may_be_planted_again(board, tmp_path, monkeypatch):
+    import json as _json
+
+    real_gym = _gym
+
+    def gym_with_plants(tmp_path):
+        gym = real_gym(tmp_path)
+        for pid, part, path in (("loose_smoke", "smoke", "test_smoke.py"), ("lax_limiter", "limiter", "ratelimit/limiter.py")):
+            plant = gym / "problems" / "pair" / "task" / "planted" / pid
+            (plant / "files" / Path(path).parent).mkdir(parents=True, exist_ok=True)
+            (plant / "planted.json").write_text(_json.dumps({"title": pid, "part": part, "message": f"{pid} tweak"}))
+            (plant / "files" / path).write_text(f"# {pid}\n")
+        return gym
+
+    monkeypatch.setattr(sys.modules[__name__], "_gym", gym_with_plants)
+    sid, ann, eve, outsider, host, base, ann_id, eve_id = _setup(board, tmp_path, reviewer=True)
+    url = f"/api/env/sessions/{sid}/team"
+    # Eve asks for two merges from the base: the limiter is checked first; the smoke fix waits in the queue.
+    first = _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# fix\n"}, "e1", part="limiter").json()["merge"]
+    second = _merge(eve, sid, {**base, "test_smoke.py": b"# eve smoke\n"}, "e2", part="smoke").json()["merge"]
+    _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    ann.post(f"{url}/merges/{first['merge_id']}/review", json={"approve": True}, headers=H)
+    # Landing plants the smoke plant (smoke still fails); Eve's smoke fix, checked against the old main,
+    # is checked again first and lands.
+    _check(host, {"part_limiter": 0, "part_smoke": 1, "system": 0})
+    _check(host, {"part_limiter": 1, "part_smoke": 1, "system": 1})
+    ann.post(f"{url}/merges/{second['merge_id']}/review", json={"approve": True}, headers=H)
+    # The plant was checked meanwhile against the old main; checked again on the new one, it conflicts with
+    # the file Eve just changed: withdrawn, hidden, and nothing else to plant (every part passes now).
+    _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    merges = ann.get(url, headers=H).json()["team"]["merges"]
+    assert [m["author"] for m in merges] == [eve_id, eve_id]
+    team = board.store.get("sessions", sid)["team"]
+    # The next landing may plant another one (never the same one again).
+    assert team["planted_tried"] == ["loose_smoke"] and team["planted_done"] is False
