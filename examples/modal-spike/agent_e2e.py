@@ -92,7 +92,7 @@ def main() -> int:
     failures: list[str] = []
     workdir = Path(tempfile.mkdtemp())
     os.environ.update(GYMHUB_STORE=f"sqlite:{workdir / 'board.db'}", GYMHUB_AUTH="dev", GYMHUB_ENV_TASKS="1",
-                      GYMHUB_SEED_COURSES="0", GYMHUB_MODAL_APP=os.environ.get("GYMHUB_MODAL_APP", "gymhub-m2-spike"))
+                      GYMHUB_SEED_COURSES="0", GYMHUB_ADMIN_EMAILS="local-dev", GYMHUB_MODAL_APP=os.environ.get("GYMHUB_MODAL_APP", "gymhub-m2-spike"))
 
     import uvicorn
 
