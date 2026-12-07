@@ -224,6 +224,18 @@ def main():
         out["fail_to_terminated_s"] = round(time.perf_counter() - t, 2)
         out["fail_exit_code"] = p.returncode
 
+        # Same with a main process that exits on SIGTERM (a bare `sleep` as PID 1 ignores it, so Modal waits
+        # out its grace period before killing).
+        sb = keep(modal.Sandbox.create("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done",
+                                       app=app, image=image, block_network=True, **LIMITS))
+        p = sb.exec("python", "-c", "import sys; sys.exit('syntax error in submission')")
+        p.wait()
+        t = time.perf_counter()
+        sb.terminate()
+        while sb.poll() is None and time.perf_counter() - t < 60:
+            time.sleep(0.2)
+        out["fail_to_terminated_with_trap_s"] = round(time.perf_counter() - t, 2)
+
         # No outbound network but an open port (the terminal): block_network refuses ports, so try an
         # outbound allowlist holding only loopback.
         try:
