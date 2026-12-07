@@ -58,6 +58,7 @@ _mount_env_tasks()
 
 
 WORKER_PATHS = ("/v1/", "/install.sh")
+AGENT_PATHS = "/api/env/"  # agent tokens only (docs/design/stateful-tasks/agent-api.md, "Boards behind IAP")
 
 
 @app.middleware("http")
@@ -66,9 +67,13 @@ async def worker_surface(request: Request, call_next):
 
     Behind IAP the board is reachable only with a Google login, which a machine should not hold. The
     same image is deployed a second time without IAP and with this surface, so machines reach the
-    board with their worker token alone (deploy/gcp.sh)."""
+    board with their worker token alone (deploy/gcp.sh). Agents are machines too: a request with an agent
+    token (Bearer ga_...) also reaches the environment-task routes, which give such a token only its own
+    team's sessions (envtasks/teams.py). Nothing else (no cookie, no IAP header, no gp_ token) gets past."""
     if os.environ.get("GYMHUB_SURFACE") == "workers" and not request.url.path.startswith(WORKER_PATHS):
-        return JSONResponse({"detail": "Not found"}, status_code=404)
+        agent = request.url.path.startswith(AGENT_PATHS) and request.headers.get("authorization", "").startswith("Bearer ga_")
+        if not agent:
+            return JSONResponse({"detail": "Not found"}, status_code=404)
     return await call_next(request)
 
 
