@@ -277,9 +277,103 @@ def report(store: Store, days: int = 30) -> dict:
         "dau": len(active.get(today(), ())), "wau": len(this_week), "active_30d": len(union(0, 29)),
         "weekly_returners": len(this_week & last_week), "paying": None,
     }
+    plan = validation_settings(store)
+    if plan.get("paying") is not None:
+        summary["paying"] = plan["paying"]
     result = {
         "since": total.get("since"), "today": today(), "summary": summary, "targets": TARGETS,
         "daily": series, "weeks": weeks, "gyms": gyms, "tasks": tasks,
+        "validation": go_no_go(summary, plan),
     }
     _cache["report"] = (time.monotonic(), result)
     return result
+
+
+# ---- RFC 001 M4: go / no-go -------------------------------------------------------------------------------
+
+VALIDATION = ("settings", "validation")
+DEFAULT_WEEKS = 6  # the strategy memo's time box
+
+
+def validation_settings(store: Store) -> dict:
+    """What the admin set: the validation window's first day (YYYYMMDD), its length in weeks, and how
+    many people pay (there is no payment system yet, so it is counted by hand)."""
+    return dict(store.get(*VALIDATION) or {})
+
+
+def set_validation(store: Store, started: str | None = None, weeks: int | None = None, paying: int | None = None,
+                   note: str | None = None) -> dict:
+    update: dict = {"updated_at": time.time()}
+    if started is not None:
+        datetime.strptime(started, "%Y%m%d")  # ValueError for a bad day
+        update["started"] = started
+    if weeks is not None:
+        if not 1 <= int(weeks) <= 52:
+            raise ValueError("weeks is from 1 to 52")
+        update["weeks"] = int(weeks)
+    if paying is not None:
+        if not 0 <= int(paying) <= 1_000_000:
+            raise ValueError("paying is a count of people")
+        update["paying"] = int(paying)
+    if note is not None:
+        update["note"] = str(note)[:500]
+    store.set(*VALIDATION, update, merge=True)
+    _cache.clear()
+    return validation_settings(store)
+
+
+def go_no_go(summary: dict, plan: dict, on: str | None = None) -> dict:
+    """Each target against the window: met, on track (at least the share of the target that the share of
+    the window gone by asks for), or behind; and the verdict: go when every target is met, no-go when the
+    window is over without that, else in progress. Signups and paying count since the board started
+    counting; active and returners are the current 30-day and 7-day windows."""
+    day = on or today()
+    started = plan.get("started")
+    weeks = int(plan.get("weeks") or DEFAULT_WEEKS)
+    if not started:
+        elapsed, share, left = None, None, None
+    else:
+        gone = (datetime.strptime(day, "%Y%m%d") - datetime.strptime(started, "%Y%m%d")).days + 1
+        elapsed = max(0, min(gone, weeks * 7))
+        share = elapsed / (weeks * 7)
+        left = max(0, weeks * 7 - max(gone, 0))
+    rows = []
+    for name, target in TARGETS.items():
+        value = summary.get(name)
+        if value is None:
+            status = "unknown"
+        elif value >= target:
+            status = "met"
+        elif share is None:
+            status = "behind"
+        else:
+            status = "on_track" if value >= target * share else "behind"
+        rows.append({"name": name, "value": value, "target": target, "status": status,
+                     "pace": None if share is None else round(target * share, 1)})
+    met = sum(row["status"] == "met" for row in rows)
+    if met == len(rows):
+        verdict = "go"
+    elif left == 0:
+        verdict = "no_go"
+    else:
+        verdict = "in_progress"
+    return {"started": started, "weeks": weeks, "days_elapsed": elapsed, "days_left": left, "rows": rows,
+            "met": met, "on_track": sum(row["status"] == "on_track" for row in rows), "verdict": verdict,
+            "note": plan.get("note", ""), "text": _go_no_go_text(rows, verdict, started, weeks, elapsed, left, day)}
+
+
+LABELS = {"signups": "sign-ups", "active_30d": "active in the last 30 days",
+          "weekly_returners": "weekly returners", "paying": "paying"}
+
+
+def _go_no_go_text(rows, verdict, started, weeks, elapsed, left, day) -> str:
+    """The same as Markdown, to paste into an update."""
+    head = {"go": "GO: every target is met.", "no_go": "NO-GO: the window ended with targets missed.",
+            "in_progress": "In progress."}[verdict]
+    when = (f"Window: {weeks} weeks from {started}, day {elapsed} of {weeks * 7}, {left} days left."
+            if started else "Window not started (set its first day on Admin > Product metrics).")
+    lines = [f"**GymHub go/no-go, {day}.** {head} {when}", "", "| target | now | goal | pace today | status |", "|---|---|---|---|---|"]
+    for row in rows:
+        lines.append(f"| {LABELS[row['name']]} | {'–' if row['value'] is None else row['value']} | {row['target']} | "
+                     f"{'–' if row['pace'] is None else row['pace']} | {row['status'].replace('_', ' ')} |")
+    return "\n".join(lines)

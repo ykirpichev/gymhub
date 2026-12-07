@@ -67,7 +67,18 @@ Ask these (a form, a reply to the invite email, or a call for the first five peo
 4. Did anything break (terminal, saving, submit, verdict)? When, roughly?
 5. Would you do another one next week? Would you pay for a new set every month?
 
-Answers to 3 and 4 go straight into fixes; RFC 001's M4 go/no-go reads 1, 2 and 5.
+The task page asks these itself after each scored attempt (once per session, `gymhub/envtasks/feedback.py`)
+and offers a 20-minute call; answers and the call list are on Admin > Tasks. Answers to 3 and 4 go
+straight into fixes; RFC 001's M4 go/no-go reads 1, 2 and 5. The call script is [interviews.md](interviews.md).
+
+## Go / no-go (M4)
+
+Admin > Product metrics shows each RFC target (100 sign-ups, 30 active in 30 days, 15 weekly returners,
+5 paying) against the validation window: met, on track (at or above the share of the target that the
+share of the window gone by asks for), or behind, and the verdict (go when all are met, no-go when the
+window ends without that). Set the window's first day and length (default 6 weeks) there; there is no
+payment system, so enter the number of paying people by hand. "Copy as Markdown" gives the table for an
+update. The pilot's feedback (would do another, would pay) sits next to it.
 
 ## Spending
 

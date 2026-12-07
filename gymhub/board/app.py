@@ -544,8 +544,32 @@ def admin_users(_admin: User = Depends(require_admin)):
 
 @app.get("/api/admin/metrics")
 def admin_metrics(_admin: User = Depends(require_admin)):
-    """Product metrics for the admin dashboard: sign-ups, activations, active members, completions."""
-    return metrics.report(store)
+    """Product metrics for the admin dashboard: sign-ups, activations, active members, completions, and
+    RFC 001 M4's go/no-go against the targets (with the pilot's task feedback where environment tasks are on)."""
+    out = dict(metrics.report(store))
+    if _env_tasks_mode():
+        from gymhub.envtasks import feedback
+
+        pilot = feedback.summary(store, limit=300)
+        out["pilot_feedback"] = {key: pilot[key] for key in ("answers", "people", "again", "would_pay")}
+        out["pilot_feedback"]["interviews"] = len(pilot["interviews"])
+    return out
+
+
+class ValidationUpdate(BaseModel):
+    started: str | None = Field(default=None, pattern=r"^\d{8}$")
+    weeks: int | None = None
+    paying: int | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+@app.put("/api/admin/validation")
+def admin_validation(body: ValidationUpdate, _admin: User = Depends(require_admin)):
+    """The go/no-go window (first day YYYYMMDD, weeks) and the hand-counted number of paying people."""
+    try:
+        return metrics.set_validation(store, body.started, body.weeks, body.paying, body.note)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
 
 
 class UserUpdate(BaseModel):
