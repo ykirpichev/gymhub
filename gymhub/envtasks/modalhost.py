@@ -21,7 +21,7 @@ Same contract as docker.verify: {"status": passed|failed|verifier_error, "reward
     serve(ApiBackend(api, token), gyms_dir)   lease and verify until idle (deploy/modal/taskhost.py)
 
 Browser workspaces (M2 step 2, gymhub/envtasks/remote.py): with a ttyd binary at GYMHUB_TTYD the host
-also says `remote_sessions` and runs session_start / session_snapshot / session_stop jobs:
+also says `remote_sessions` and runs session_start / session_snapshot / session_sync / session_stop jobs:
 
   - a sandbox from the task's pinned image whose main process is ttyd (a terminal over a websocket),
     served through a Modal tunnel (TLS) under a 128-bit secret path: the link is the key
@@ -263,6 +263,43 @@ def save_workspace(sandbox_id: str, config: dict, limit: int) -> bytes:
         raise ModalError(f"could not save the workspace: {type(exc).__name__}: {exc}") from exc
 
 
+def sync_workspace(sandbox_id: str, config: dict, limit: int, base: bytes, main: bytes) -> list[str]:
+    """Bring the team's main into a live workspace: what changed on main since `base` comes in, the
+    member's own changes stay, and a file both changed keeps theirs with main's beside it as
+    <file>.main. Returns those files. Raises ModalError (the workspace is then as it was)."""
+    from gymhub.envtasks import snapshot, teamwork
+
+    workdir = (config.get("environment") or {}).get("workdir") or "/app"
+    local = teamwork.tree(save_workspace(sandbox_id, config, limit))
+    theirs = teamwork.tree(main)
+    merged, conflicts = teamwork.merge3(teamwork.tree(base), local, theirs)
+    for path in conflicts:
+        if path in theirs:
+            merged[path + ".main"] = theirs[path]
+    changed = {path: entry for path, entry in merged.items() if local.get(path) != entry}
+    gone = sorted(set(local) - set(merged))
+    if not changed and not gone:
+        return list(conflicts)
+    data = teamwork.pack(changed)
+    snapshot.safe_members(data)
+    try:
+        import modal
+
+        sandbox = modal.Sandbox.from_id(sandbox_id)
+        sandbox.filesystem.write_bytes(data, "/opt/gymhub/sync.tar")
+        sandbox.filesystem.write_bytes("".join(f"{path}\0" for path in gone).encode(), "/opt/gymhub/sync.gone")
+        process = sandbox.exec("sh", "-c", f"cd {shlex.quote(workdir)} && xargs -0 -r rm -f -- < /opt/gymhub/sync.gone && "
+                                           f"tar -xf /opt/gymhub/sync.tar -C {shlex.quote(workdir)}; code=$?; "
+                                           "rm -f /opt/gymhub/sync.tar /opt/gymhub/sync.gone; exit $code", timeout=120)
+        if process.wait() != 0:
+            raise ModalError("could not write main's changes into the workspace")
+    except ModalError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ModalError(f"could not bring main into the workspace: {type(exc).__name__}: {exc}") from exc
+    return list(conflicts)
+
+
 def stop_session(sandbox_id: str) -> None:
     if not sandbox_id:
         return
@@ -325,6 +362,11 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             stop_session(str(job.get("sandbox_id") or ""))
             usage = _usage(live.pop(session_id, None))
             return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n", **({"usage": usage} if usage else {})}
+        if action == remote.SYNC:
+            _problem, _meta, config = _task(gyms_dir, job)
+            both = sync_workspace(str(job.get("sandbox_id") or ""), config, service.MAX_SNAPSHOT_UPLOAD,
+                                  backend.fetch_snapshot(job, "base"), backend.fetch_snapshot(job, "main"))
+            return {"status": "done", "ok": True, "output": f"main rev {job.get('to_rev')} brought in\n", "sync": {"conflicts": both[:20]}}
         if action == remote.STOP:
             stop_session(str(job.get("sandbox_id") or ""))
             usage = None

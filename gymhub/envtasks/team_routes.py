@@ -16,6 +16,7 @@ nobody else learns the session exists (404).
     GET  /api/env/sessions/{id}/team/base                the starting workspace (tar), the merge base
     POST /api/env/sessions/{id}/team/workspace           remote sessions: a browser workspace of your own, from main
     POST /api/env/sessions/{id}/team/workspace/save      {part}: send it to the merge queue (it keeps running)
+    POST /api/env/sessions/{id}/team/workspace/sync      bring the team's latest main into it (it keeps running)
     POST /api/env/sessions/{id}/team/workspace/stop      end it
     POST /api/env/sessions/{id}/team/submit              lead: submit main (Idempotency-Key)
 """
@@ -58,7 +59,7 @@ def team(session_id: str, who: Principal = Depends(principal)):
     version = store.get("task_versions", session["task_version_id"])
     mine = ((session.get("team") or {}).get("workspaces") or {}).get(mid) or None
     if mine:  # your own terminal link: only to you, only while it runs
-        mine = {k: mine.get(k) for k in ("state", "rev", "error", "saving", "saves")} | (
+        mine = {k: mine.get(k) for k in ("state", "rev", "error", "saving", "saves", "syncing", "sync_note")} | (
             {"terminal_url": mine.get("terminal_url")} if mine.get("state") == "ready" else {})
     return {"team": teamwork.view(store, session, version),
             "me": {"member": mid, "roles": teamwork.roles_of(session, mid), "workspace": mine}}
@@ -86,6 +87,16 @@ async def workspace_save(session_id: str, request: Request, who: Principal = Dep
     except teamwork.TeamError as exc:
         _fail(exc)
     return {"workspace": {k: ws.get(k) for k in ("state", "saving", "saves")}}
+
+
+@router.post("/api/env/sessions/{session_id}/team/workspace/sync")
+def workspace_sync(session_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    try:
+        ws = teamwork.sync_workspace(store, session, mid)
+    except (teamwork.TeamError, service.SessionError) as exc:
+        _fail(exc)
+    return {"workspace": {k: ws.get(k) for k in ("state", "rev", "syncing", "syncs")}}
 
 
 @router.post("/api/env/sessions/{session_id}/team/workspace/stop")

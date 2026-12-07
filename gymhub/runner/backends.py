@@ -114,9 +114,14 @@ class DirectBackend:
 
         return open_blobs().get(job["bundle"]["key"])
 
-    def fetch_snapshot(self, job: dict) -> bytes:
+    def fetch_snapshot(self, job: dict, which: str = "") -> bytes:
         from gymhub.blobs import open_blobs
 
+        if which:  # a member's session_sync: main at the workspace's revision (base) or at the job's (main)
+            from gymhub.envtasks import teamwork
+
+            session = self.store.get("sessions", str(job.get("session_id") or "")) or {}
+            return teamwork.rev_snapshot(self.store, open_blobs(), session, int(job.get("from_rev" if which == "base" else "to_rev") or 0))
         return open_blobs().get(job["snapshot_key"])
 
     def update(self, job_id: str, output: str | None, host: str | None = None) -> bool:
@@ -203,9 +208,10 @@ class ApiBackend:
         """Only while this worker holds the job's lease: the board checks that before answering."""
         return self._fetch(f"/v1/worker/jobs/{job['id']}/bundle")
 
-    def fetch_snapshot(self, job: dict) -> bytes:
-        """An environment task's snapshot, only while this task host holds the verification."""
-        return self._fetch(f"/v1/worker/jobs/{job['id']}/snapshot")
+    def fetch_snapshot(self, job: dict, which: str = "") -> bytes:
+        """An environment task's snapshot, only while this task host holds the verification (`which`:
+        base or main, for a member's session_sync)."""
+        return self._fetch(f"/v1/worker/jobs/{job['id']}/snapshot" + (f"?which={which}" if which else ""))
 
     def upload_workspace(self, job: dict, data: bytes) -> dict:
         """A browser workspace's files for Submit (gymhub/envtasks/remote.py), while this host holds the save."""

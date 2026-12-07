@@ -718,10 +718,37 @@ def save_workspace(store: Store, session: dict, mid: str, part: str = "") -> dic
         raise TeamError(409, "Your workspace is not running")
     if ws.get("saving"):
         return ws
+    if ws.get("syncing"):
+        raise TeamError(409, "Main is being brought into your workspace: try again in a moment")
     saves = int(ws.get("saves") or 0) + 1
     remote.set_workspace(store, session["session_id"], mid, {"saving": True, "saves": saves, "error": ""})
     remote.queue(store, remote.SNAPSHOT, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid, save=saves,
                  part=str(part or "")[:40], from_rev=int(ws.get("rev") or 0))
+    return store.get("sessions", session["session_id"])["team"]["workspaces"][mid]
+
+
+def sync_workspace(store: Store, session: dict, mid: str) -> dict:
+    """Bring the team's latest main into this member's running browser workspace (what `task sync` does
+    for a workspace in one's own Docker). The task host merges inside the sandbox; the member keeps working."""
+    from gymhub.envtasks import remote
+
+    team = _team(session)
+    _open(session)
+    ws = (team.get("workspaces") or {}).get(mid) or {}
+    if ws.get("state") != "ready":
+        raise TeamError(409, "Your workspace is not running")
+    if ws.get("saving"):
+        raise TeamError(409, "Your workspace is being saved for the merge queue: try again in a moment")
+    if ws.get("syncing"):
+        return ws
+    rev = int((team.get("main") or {}).get("rev") or 0)
+    if rev <= int(ws.get("rev") or 0):
+        raise TeamError(409, f"Your workspace already has main rev {rev}")
+    syncs = int(ws.get("syncs") or 0) + 1
+    remote.set_workspace(store, session["session_id"], mid, {"syncing": True, "syncs": syncs, "error": "", "sync_note": ""})
+    remote.queue(store, remote.SYNC, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid, sync=syncs,
+                 from_rev=int(ws.get("rev") or 0), to_rev=rev)
+    log(store, session["session_id"], mid, "workspace", f"brings main rev {rev} into their workspace")
     return store.get("sessions", session["session_id"])["team"]["workspaces"][mid]
 
 
@@ -809,7 +836,7 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
             "system": ((version or {}).get("team") or {}).get("system") or None,
             "names": {BOT: "Teammate (bot)",
                       **{m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")}},
-            "workspaces": {m: {k: w.get(k) for k in ("state", "rev", "error", "saving", "saves")}
+            "workspaces": {m: {k: w.get(k) for k in ("state", "rev", "error", "saving", "saves", "syncing")}
                            for m, w in (team.get("workspaces") or {}).items()},
             "merges": [{k: m.get(k) for k in keep} for m in merges[-50:]],
             "log": (log_doc.get("events") or [])[-100:]}

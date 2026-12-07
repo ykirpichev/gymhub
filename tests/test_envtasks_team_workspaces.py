@@ -135,3 +135,72 @@ def test_the_host_keys_member_sandboxes_apart_and_reports_each_once(fake_modal, 
     assert backend.ended == [("ses_1", "eve", "idle", True)] and set(live) == {"ses_1"}
     stop = {**base, "id": "stp_1", "action": "session_stop", "sandbox_id": main["session"]["sandbox_id"]}
     assert "usage" in modalhost.session_job(stop, backend, gyms, live) and live == {}
+
+
+def test_a_member_brings_the_teams_new_main_into_a_running_workspace(board, tmp_path):
+    sid, owner, ann, eve, outsider, host = _remote_team(board, tmp_path)
+    url = f"/api/env/sessions/{sid}/team"
+    eve.post(f"{url}/workspace", headers=H)
+    _started(host, _lease(host), "sb-eve")
+    assert eve.post(f"{url}/workspace/sync", headers=H).status_code == 409  # nothing new on main yet
+    assert ann.post(f"{url}/workspace/sync", headers=H).status_code == 409  # Ann has no workspace
+
+    # Ann lands a change (uploaded from her own Docker): main moves to rev 1.
+    base = _files(ann.get(f"{url}/base", headers=H).content)
+    merged = ann.post(f"{url}/merges", content=_tar({**base, "ratelimit/limiter.py": b"# ann\n"}),
+                      headers={**H, "Idempotency-Key": "a1", "X-Part": "limiter", "X-From-Rev": "0", "Content-Type": "application/x-tar"})
+    assert merged.status_code == 200, merged.text
+    final = {"status": "done", "ok": True, "output": "", "result": {"status": "failed", "reward": 0.4,
+                                                                    "components": {"part_limiter": 1, "part_smoke": 0, "system": 0}}}
+    _complete(host, _lease(host), final)
+    assert ann.get(url, headers=H).json()["team"]["main"]["rev"] == 1
+
+    asked = eve.post(f"{url}/workspace/sync", headers=H)
+    assert asked.status_code == 200 and asked.json()["workspace"]["syncing"] is True
+    assert eve.post(f"{url}/workspace/sync", headers=H).json()["workspace"]["syncs"] == 1  # pressed twice: one job
+    assert eve.post(f"{url}/workspace/save", json={}, headers=H).status_code == 409  # not while main comes in
+    job = _lease(host)
+    assert (job["action"], job["sandbox_id"], job["from_rev"], job["to_rev"]) == ("session_sync", "sb-eve", 0, 1) and _lease(host) is None
+    # The host reads both revisions, and only with this job in hand.
+    assert _files(host.post(f"/v1/worker/jobs/{job['id']}/snapshot?which=base").content)["ratelimit/limiter.py"] == base["ratelimit/limiter.py"]
+    assert _files(host.post(f"/v1/worker/jobs/{job['id']}/snapshot?which=main").content)["ratelimit/limiter.py"] == b"# ann\n"
+    assert host.post(f"/v1/worker/jobs/{job['id']}/snapshot").status_code == 400
+    _complete(host, job, {"status": "done", "ok": True, "output": "", "sync": {"conflicts": ["test_smoke.py"]}})
+    mine = eve.get(url, headers=H).json()["me"]["workspace"]
+    assert mine["rev"] == 1 and not mine["syncing"] and "test_smoke.py" in mine["sync_note"] and mine["state"] == "ready"
+    assert host.post(f"/v1/worker/jobs/{job['id']}/snapshot?which=main").status_code == 409  # the job is over
+
+    # Her next request to merge starts from rev 1, so Ann's change is not undone or reported as a conflict.
+    eve.post(f"{url}/workspace/save", json={"part": "smoke"}, headers=H)
+    assert _lease(host)["from_rev"] == 1
+
+
+def test_the_host_merges_main_into_the_sandbox_and_keeps_the_members_changes(fake_modal, tmp_path):
+    class Backend(_Backend):
+        def fetch_snapshot(self, job, which=""):
+            return {"": _tar({"a.py": b"main"}), "base": _tar({"a.py": b"old", "b.py": b"1", "gone.py": b"1", "c.py": b"1"}),
+                    "main": _tar({"a.py": b"theirs", "b.py": b"2", "c.py": b"1", "new.py": b"n"})}[which]
+
+    gyms, live, backend = _gyms(tmp_path), {}, Backend()
+    base = {"gym": "terminal", "slug": "t", "session_id": "ses_1"}
+    eve = modalhost.session_job({**base, "id": "sst_1__eve", "action": "session_start", "member_id": "eve", "snapshot_key": "k"},
+                                backend, gyms, live)
+    box = _Box.by_id[eve["session"]["sandbox_id"]]
+    # In the sandbox: Eve changed a.py (so did main) and c.py; b.py and gone.py are as they were.
+    local = _tar({"a.py": b"mine", "b.py": b"1", "gone.py": b"1", "c.py": b"eve"})
+    real_exec = box.exec
+
+    def run(*args, **kwargs):
+        done = real_exec(*args, **kwargs)
+        if args[:2] == ("sh", "-c") and "wc -c" in args[2]:
+            box.files["/tmp/.gymhub-workspace.tar"] = local
+        return done
+
+    box.exec = run
+    synced = modalhost.session_job({**base, "id": "syn_1__eve_1", "action": "session_sync", "member_id": "eve", "from_rev": 0, "to_rev": 1,
+                                    "sandbox_id": box.object_id}, backend, gyms, live)
+    assert synced["status"] == "done" and synced["sync"] == {"conflicts": ["a.py"]} and not box.terminated
+    written = _files(box.files["/opt/gymhub/sync.tar"])
+    assert written == {"a.py.main": b"theirs", "b.py": b"2", "new.py": b"n"}  # a.py and c.py stay Eve's
+    assert box.files["/opt/gymhub/sync.gone"] == b"gone.py\0"
+    assert any("xargs -0" in " ".join(map(str, e)) for e in box.execs)

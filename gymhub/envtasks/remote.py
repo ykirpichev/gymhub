@@ -10,6 +10,10 @@ Modal task host (gymhub/envtasks/modalhost.py, deploy/modal/taskhost.py):
     session_snapshot   Submit: tar the sandbox's workdir, upload it (/v1/worker/jobs/{id}/workspace:
                        service.submit stores it and queues the verification), then end the sandbox.
     session_stop       Give up, expired, or cancelled before it started: end the sandbox.
+    session_sync       Team tasks, a member's workspace: bring the team's latest main into the running
+                       sandbox (three-way, file level; the member's own changes stay, a file both changed
+                       keeps theirs with main's beside it as <file>.main). The host reads the two
+                       revisions with /v1/worker/jobs/{id}/snapshot?which=base|main.
 
 The terminal link is the session's private key to its workspace: shown only to the session's readers
 (its roster), only while it is ready or running. The sandbox ends by itself after the wall clock
@@ -37,7 +41,7 @@ import time
 
 from gymhub.store import Store, now
 
-START, SNAPSHOT, STOP = "session_start", "session_snapshot", "session_stop"
+START, SNAPSHOT, STOP, SYNC = "session_start", "session_snapshot", "session_stop", "session_sync"
 ACTIONS = (START, SNAPSHOT, STOP)
 IDLE_SEC = 300
 START_WAIT_SEC = 180  # a start nobody leased by then fails (not the participant's fault)
@@ -62,7 +66,7 @@ def _job_id(prefix: str, session_id: str, member_id: str = "") -> str:
 def queue(store: Store, action: str, session: dict, member_id: str = "", **fields) -> str:
     """One job per action, session and member: asking again returns the same job. Ending the session's
     own workspace (stop or save for Submit) also stops every member's (team tasks)."""
-    prefix = {START: "sst", SNAPSHOT: "snp", STOP: "stp"}[action]
+    prefix = {START: "sst", SNAPSHOT: "snp", STOP: "stp", SYNC: "syn"}[action]
     job_id = _job_id(prefix, session["session_id"], member_id)
     if action == STOP:  # one per sandbox (a start that finishes after Give up has its own to end)
         job_id += "_" + "".join(ch for ch in session.get("sandbox_id", "") if ch.isalnum())[-12:]
@@ -70,6 +74,8 @@ def queue(store: Store, action: str, session: dict, member_id: str = "", **field
         job_id += f"_{int(session['submit_attempts'])}"
     if action == SNAPSHOT and member_id:  # a member saves for the merge queue many times
         job_id += f"_{int(fields.get('save') or 0)}"
+    if action == SYNC:  # one per sandbox and time it is asked
+        job_id += "_" + "".join(ch for ch in session.get("sandbox_id", "") if ch.isalnum())[-12:] + f"_{int(fields.get('sync') or 0)}"
     if member_id:
         fields["member_id"] = member_id
     else:
@@ -295,6 +301,19 @@ def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) 
     elif action == SNAPSHOT:
         set_workspace(store, session["session_id"], member_id, {
             "saving": False, "error": "" if ok else (str(final.get("output") or "").strip()[-300:] or "Saving failed: try again.")})
+    elif action == SYNC:
+        if ws.get("sandbox_id") != job.get("sandbox_id"):  # that workspace ended meanwhile
+            return
+        info = final.get("sync") if isinstance(final.get("sync"), dict) else {}
+        both = [str(path)[:200] for path in info.get("conflicts") or []][:20]
+        if ok:
+            note = f"Main rev {int(job.get('to_rev') or 0)} is in your workspace." + (
+                " Both changed (yours kept, main's beside it as <file>.main): " + ", ".join(both) if both else "")
+            set_workspace(store, session["session_id"], member_id, {"syncing": False, "rev": int(job.get("to_rev") or 0),
+                                                                    "sync_note": note, "error": ""})
+        else:
+            set_workspace(store, session["session_id"], member_id, {
+                "syncing": False, "error": str(final.get("output") or "").strip()[-300:] or "Bringing in main failed: try again."})
 
 
 def ended(store: Store, session_id: str, worker_id: str, reason: str, member_id: str = "") -> dict | None:

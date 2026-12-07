@@ -1684,6 +1684,7 @@ async function boot() {
   }
   state.me = me;
   document.getElementById("nav-tasks")?.classList.toggle("hidden", !me.env_tasks);
+  if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds();
   renderUserMenu(me);
   watchMachines();
   if (!booted) {

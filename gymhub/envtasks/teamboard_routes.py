@@ -6,6 +6,7 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
     GET   /api/env/sessions/{id}/team/inbox[?after=SEQ]     what needs you now (ranked) + what happened since SEQ;
                                                             an agent's poll also renews its card leases
     GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
+    GET   /api/env/team/needs                               a person: what waits on them in every running team attempt
     GET   /api/env/sessions/{id}/team/summary               how the team worked: cards, asks, members, observations
     POST  /api/env/sessions/{id}/team/cards                 {title, goal, done_when, kind, paths, depends_on, part}  a person or the lead
     PATCH /api/env/sessions/{id}/team/cards/{card}          {title, goal, done_when, kind, depends_on}  a person or the lead
@@ -70,6 +71,31 @@ def board(session_id: str, who: Principal = Depends(principal)):
 def inbox(session_id: str, after: int = 0, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who)
     return {"inbox": _do(teamboard.inbox, store, session, mid, after)}
+
+
+@router.get("/api/env/team/needs")
+def needs(who: Principal = Depends(principal)):
+    """For the navigation: asks, reviews and rejections waiting on this person in their running team
+    attempts (usually none or one). One query for the sessions, then a board and its requests each."""
+    from gymhub.envtasks import routes, teamwork
+
+    if who.agent:
+        return {"count": 0, "sessions": []}
+    store = routes._store()
+    rows = []
+    for _id, session in store.where_contains("sessions", "member_uids", who.user.uid):
+        if session.get("state") not in ("ready", "running") or not (session.get("team") or {}).get("roles"):
+            continue
+        mid = teamwork.member_id(session, who)
+        try:
+            todo = teamboard.inbox(store, session, mid, 1 << 60)["todo"]
+        except teamboard.BoardError:
+            continue
+        waiting = [item for item in todo if item["kind"] not in ("card", "open_card")]
+        if waiting:
+            rows.append({"session_id": session["session_id"], "gym": session.get("gym"), "slug": session.get("slug"),
+                         "count": len(waiting), "blocking": sum(1 for item in waiting if item["rank"] == 1)})
+    return {"count": sum(row["count"] for row in rows), "sessions": rows[:10]}
 
 
 @router.get(BASE + "/summary")
