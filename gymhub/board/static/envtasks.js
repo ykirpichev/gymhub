@@ -37,6 +37,27 @@ async function renderEnvTasks() {
   if (state.me?.user?.is_admin) envPilotPanel().catch(() => {});
 }
 
+function envFeedbackSummary(f) {
+  if (!f) return "";
+  const pct = (value) => (value == null ? "–" : `${Math.round(value * 100)}%`);
+  const rows = f.tasks.map((t) => `<tr><td>${esc(t.task)}</td><td>${t.answers}</td><td>${t.realistic}</td>
+      <td>${t.size.too_short} / ${t.size.right} / ${t.size.too_long}</td><td>${pct(t.verdict_matched)}</td><td>${pct(t.again)}</td>
+      <td>${t.would_pay.yes} / ${t.would_pay.maybe} / ${t.would_pay.no}</td></tr>`).join("");
+  const comments = f.comments.map((c) => `<li><span class="muted">${esc(c.task)} · ${esc(ago(c.at))}</span>
+      ${c.broke ? `<b>broke:</b> ${esc(c.broke)} ` : ""}${esc(c.comment)}</li>`).join("");
+  const calls = f.interviews.map((r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td class="muted small">${esc(r.from_task)} · ${esc(ago(r.at))}</td>
+      <td><label class="check"><input type="checkbox" data-contacted="${esc(r.uid)}" ${r.contacted ? "checked" : ""}> contacted</label></td></tr>`).join("");
+  return `<h4>Feedback</h4>
+    <p class="small">${f.answers} answers from ${f.people} people. Would do another next week: <b>${pct(f.again)}</b>.
+      Would pay for a monthly set: ${f.would_pay.yes} yes, ${f.would_pay.maybe} maybe, ${f.would_pay.no} no.
+      Interview script: docs/design/stateful-tasks/interviews.md.</p>
+    ${rows ? `<table class="table"><thead><tr><th>task</th><th>answers</th><th>realistic (1–5)</th><th>size short / right / long</th>
+      <th>verdict matched</th><th>again</th><th>pay yes / maybe / no</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+    ${comments ? `<details><summary>Comments</summary><ul class="small">${comments}</ul></details>` : ""}
+    <h4>Asked for a call (${f.interviews.length})</h4>
+    ${calls ? `<table class="table"><tbody>${calls}</tbody></table>` : `<p class="muted small">Nobody yet.</p>`}`;
+}
+
 // Admins: pilot analytics and the board's Modal estimate (gymhub/envtasks/spend.py, /api/env/admin/pilot).
 async function envPilotPanel() {
   const panel = document.getElementById("env-pilot");
@@ -55,7 +76,10 @@ async function envPilotPanel() {
     <p class="muted small">${data.people} people in the last ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions. An estimate at Modal's sandbox rates; check the Modal dashboard for the bill.</p>
     <table class="table"><thead><tr><th>task</th><th>starts</th><th>browser</th><th>people</th><th>submitted</th><th>passed</th>
       <th>best</th><th>infra fails</th><th>start wait (median / max)</th><th>verify</th><th>Modal 14 d</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="11" class="muted">No sessions yet.</td></tr>`}</tbody></table>`;
+      <tbody>${rows || `<tr><td colspan="11" class="muted">No sessions yet.</td></tr>`}</tbody></table>
+    ${envFeedbackSummary(data.feedback)}`;
+  panel.querySelectorAll("[data-contacted]").forEach((box) => box.addEventListener("change", () =>
+    api(`/api/env/admin/interviews/${encodeURIComponent(box.dataset.contacted)}`, { method: "POST", body: JSON.stringify({ contacted: box.checked }) }).catch(() => {})));
 }
 
 function envMinutesLeft(session) {
@@ -267,6 +291,43 @@ async function envTeamWire(session, rerender) {
   return data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state));
 }
 
+// After a scored attempt: the pilot's five questions (gymhub/envtasks/feedback.py, pilot.md), once per session.
+function envFeedbackForm() {
+  const radios = (name, options) => options.map(([value, label]) =>
+    `<label class="check"><input type="radio" name="${name}" value="${value}"> ${label}</label>`).join(" ");
+  return `<details class="fold" open id="env-feedback"><summary>Two minutes: what did you think?</summary>
+    <form class="admin-form" id="env-feedback-form">
+      <p class="small">How realistic was it? ${radios("realistic", [[1, "1"], [2, "2"], [3, "3"], [4, "4"], [5, "5 (like real work)"]])}</p>
+      <p class="small">The size for the clock: ${radios("size", [["too_short", "too short"], ["right", "about right"], ["too_long", "too long"]])}</p>
+      <p class="small">Did the verdict match what you thought you had done? ${radios("verdict_matched", [["yes", "yes"], ["no", "no"]])}</p>
+      <label class="wide">Did anything break (terminal, saving, submit, verdict)? <input name="broke" maxlength="1000" placeholder="optional"></label>
+      <p class="small">Would you do another one next week? ${radios("again", [["yes", "yes"], ["no", "no"]])}</p>
+      <p class="small">Would you pay for a new set every month? ${radios("would_pay", [["yes", "yes"], ["maybe", "maybe"], ["no", "no"]])}</p>
+      <label class="wide">Anything else? <input name="comment" maxlength="1000" placeholder="what felt fake, what you'd want next"></label>
+      <label class="check"><input type="checkbox" name="interview"> I'm happy to talk for 20 minutes about it (we'll email you)</label>
+      <button class="primary">Send</button> <span id="env-feedback-out" class="small"></span></form></details>`;
+}
+
+function envWireFeedback(session, rerender) {
+  const form = document.getElementById("env-feedback-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const body = {
+      realistic: Number(data.get("realistic")) || null, size: data.get("size"), verdict_matched: data.get("verdict_matched"),
+      again: data.get("again"), would_pay: data.get("would_pay"), broke: data.get("broke") || "", comment: data.get("comment") || "",
+      interview: data.get("interview") === "on",
+    };
+    try {
+      await api(`/api/env/sessions/${encodeURIComponent(session.session_id)}/feedback`, { method: "POST", body: JSON.stringify(body) });
+      document.getElementById("env-feedback").outerHTML = `<p class="small">Thanks: that goes straight into the next tasks.</p>`;
+    } catch (error) {
+      document.getElementById("env-feedback-out").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
+    }
+  });
+}
+
 async function renderEnvTask(gym, slug) {
   const data = await api(`/api/env/tasks/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`);
   const task = data.task;
@@ -305,7 +366,7 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the terminal is ready" : "now"} and does not stop when you close this page.</p>
       ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
@@ -348,6 +409,7 @@ async function renderEnvTask(gym, slug) {
       document.getElementById("env-submit-result").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   });
+  if (!current && sessions[0]?.result) envWireFeedback(sessions[0]);
   document.getElementById("env-cancel")?.addEventListener("click", async () => {
     await api(`/api/env/sessions/${encodeURIComponent(current.session_id)}/cancel`, { method: "POST", body: "{}" });
     await renderEnvTask(gym, slug);

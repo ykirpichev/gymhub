@@ -86,6 +86,7 @@ def _session_view(store, session: dict) -> dict:
     # The terminal link is the key to the live workspace: only while it is open (readers only reach here).
     out["terminal_url"] = session.get("terminal_url") if session.get("state") in ("ready", "running") else None
     out["entrant"] = rosters.public_roster(session.get("entrant") or {})
+    out["feedback_given"] = bool(session.get("feedback_at"))
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
     if result and result.get("status") in ("infra_error", "verifier_error"):
@@ -229,6 +230,39 @@ def cancel(session_id: str, who: Principal = Depends(principal)):
 @router.get("/api/env/admin/pilot")
 def pilot_report(_admin: User = Depends(require_admin)):
     """Pilot analytics and the Modal estimate (envtasks/spend.py), for the admin's Tasks page."""
-    from gymhub.envtasks import spend
+    from gymhub.envtasks import feedback, spend
 
-    return spend.report(_store())
+    store = _store()
+    return {**spend.report(store), "feedback": feedback.summary(store)}
+
+
+@router.post("/api/env/sessions/{session_id}/feedback")
+async def give_feedback(session_id: str, request: Request, who: Principal = Depends(principal)):
+    """A person's answers after a scored attempt (envtasks/feedback.py), and optionally a call with us."""
+    from gymhub.board.auth import load_user
+    from gymhub.envtasks import feedback
+
+    if who.agent:
+        raise HTTPException(403, "Feedback is for the people on the team")
+    store = _store()
+    session = _own_session(store, session_id, who)
+    if not service.may_read(session, uid=who.user.uid, agent=None):  # not an admin's view of someone else's
+        raise HTTPException(404, "No such session")
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Send a JSON object")
+    try:
+        feedback.submit(store, session, who.user.uid, body, load_user(who.user.uid))
+    except feedback.FeedbackError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    return {"ok": True}
+
+
+@router.post("/api/env/admin/interviews/{uid}")
+async def interview_contacted(uid: str, request: Request, _admin: User = Depends(require_admin)):
+    from gymhub.envtasks import feedback
+
+    body = await request.json()
+    if not feedback.mark_contacted(_store(), uid, bool((body or {}).get("contacted"))):
+        raise HTTPException(404, "No such interview request")
+    return {"ok": True}

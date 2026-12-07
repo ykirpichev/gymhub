@@ -2335,6 +2335,52 @@ function dailyBars(daily, field, label) {
     <div class="metric-axis muted small"><span>${shortDay(daily[0].day)}</span><span>${shortDay(daily[n - 1].day)}</span></div></figure>`;
 }
 
+// RFC 001 M4: each target against the validation window, the verdict, and the window's settings.
+function goNoGo(v, pilot) {
+  if (!v) return "";
+  const label = { go: "GO", no_go: "NO-GO", in_progress: "in progress" }[v.verdict];
+  const badge = { go: "good", no_go: "bad", in_progress: "wait" }[v.verdict];
+  const names = { signups: "sign-ups", active_30d: "active (30 days)", weekly_returners: "weekly returners", paying: "paying" };
+  const status = { met: "good", on_track: "run", behind: "bad", unknown: "" };
+  const rows = v.rows.map((r) => `<tr><td>${names[r.name]}</td><td>${r.value ?? "–"}</td><td>${r.target}</td><td>${r.pace ?? "–"}</td>
+      <td><span class="badge ${status[r.status]}">${esc(r.status.replace("_", " "))}</span></td></tr>`).join("");
+  const window_ = v.started ? `Day ${v.days_elapsed} of ${v.weeks * 7}, ${v.days_left} days left.` : "Set the window's first day to see the pace.";
+  const feedback = pilot ? `<p class="small">Pilot feedback: ${pilot.answers} answers from ${pilot.people} people;
+      would do another next week: ${pilot.again == null ? "–" : `${Math.round(pilot.again * 100)}%`};
+      would pay: ${pilot.would_pay.yes} yes, ${pilot.would_pay.maybe} maybe, ${pilot.would_pay.no} no; ${pilot.interviews} asked for a call.</p>` : "";
+  return `<h4>Go / no-go <span class="badge ${badge}">${label}</span> <span class="muted small">${esc(window_)}</span></h4>
+    <table class="table health-table"><thead><tr><th>target</th><th>now</th><th>goal</th><th>pace today</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    ${feedback}
+    <form id="validation-form" class="admin-form">
+      <label>Window starts <input name="started" type="date" value="${v.started ? `${v.started.slice(0, 4)}-${v.started.slice(4, 6)}-${v.started.slice(6)}` : ""}"></label>
+      <label>Weeks <input name="weeks" type="number" min="1" max="52" value="${v.weeks}"></label>
+      <label>Paying (counted by hand) <input name="paying" type="number" min="0" value="${v.rows.find((r) => r.name === "paying").value ?? ""}"></label>
+      <button class="small-button">Save</button> <button type="button" class="small-button ghost" id="validation-copy">Copy as Markdown</button>
+      <span id="validation-saved" class="muted small"></span></form>`;
+}
+
+function wireGoNoGo(v) {
+  const form = document.getElementById("validation-form");
+  if (!form) return;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const body = { weeks: Number(data.get("weeks")) };
+    if (data.get("started")) body.started = String(data.get("started")).replaceAll("-", "");
+    if (data.get("paying") !== "") body.paying = Number(data.get("paying"));
+    try {
+      await api("/api/admin/validation", { method: "PUT", body: JSON.stringify(body) });
+      renderMetrics().catch(() => {});
+    } catch (error) {
+      document.getElementById("validation-saved").textContent = error.message;
+    }
+  });
+  document.getElementById("validation-copy")?.addEventListener("click", async () => {
+    await navigator.clipboard?.writeText(v.text).catch(() => {});
+    document.getElementById("validation-saved").textContent = "Copied.";
+  });
+}
+
 async function renderMetrics() {
   const host = document.getElementById("metrics-panel");
   if (!host) return;
@@ -2354,13 +2400,14 @@ async function renderMetrics() {
       ${tile(s.signups, "sign-ups", t.signups)}
       ${tile(s.active_30d, "active in the last 30 days", t.active_30d)}
       ${tile(s.weekly_returners, "weekly returners (active this week and last)", t.weekly_returners)}
-      ${tile(s.paying, "paying (no payments yet)", t.paying)}
+      ${tile(s.paying, "paying (counted by hand)", t.paying)}
     </div>
     <div class="health-grid">
       ${tile(s.dau, "active today")}${tile(s.wau, "active in the last 7 days")}
       ${tile(s.activations, "activated (passed a first task)")}${tile(s.completions, "task completions")}
       ${tile(s.waitlist, "on the waitlist now")}
     </div>
+    ${goNoGo(m.validation, m.pilot_feedback)}
     ${dailyBars(m.daily, "active", "active members")}
     <details><summary>Weeks</summary>
       <table class="table health-table"><thead><tr><th>7 days</th><th>active</th><th>returners</th><th>sign-ups</th><th>activated</th><th>completions</th></tr></thead><tbody>${weeks}</tbody></table></details>
@@ -2375,6 +2422,7 @@ async function renderMetrics() {
         <tbody>${tasks || `<tr><td colspan="3" class="muted">Nothing yet.</td></tr>`}</tbody></table></details>
     <p class="muted small">Active: used the board while signed in that day. Activated: passed their first task. A completion is a member's first pass of a task (per language).
       Weekly returners were active in the last 7 days and the 7 before. Updated within about a minute, cached for 5. No third-party trackers: see the <a href="/privacy">privacy page</a>.</p>`;
+  wireGoNoGo(m.validation);
 }
 
 // ---------- health (admin) ---------------------------------------------------------------------------
