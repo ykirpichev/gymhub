@@ -1,7 +1,7 @@
 """`python -m gymhub.cli task ...`: work on an environment task in your own Docker (ADR D1).
 
     task list                                  the board's tasks
-    task start <gym>/<slug> [--build DIR]      a session on the board + a hardened container here
+    task start <gym>/<slug> [--build DIR] [--entrant ID]   a session on the board + a hardened container here
     task start <gym>/<slug> --session ID --image IMG   the container for a session started on the task page
     task shell <session>                       a shell in the workspace (docker exec -it)
     task submit <session>                      freeze the workspace, upload it, wait for the verdict
@@ -9,7 +9,9 @@
                                                page when the board is behind a sign-in proxy)
     task status <session>
 
-Uses the board and token of `python -m gymhub.cli login`. Sessions started here are remembered in
+Uses the board and token of `python -m gymhub.cli login`, or GYMHUB_BOARD and GYMHUB_TOKEN. An agent
+uses its agent token (ga_..., made on the board's Teams page) the same way: it then plays for its team,
+and `task submit --cost-usd` declares what the attempt cost it. Sessions started here are remembered in
 ~/.config/gymhub/sessions.json (session id -> container, workdir). The container gets no network,
 no capabilities and no Docker socket; tests and solutions never come to this machine.
 """
@@ -55,13 +57,15 @@ def _api(method: str, path: str, body: dict | None = None) -> dict:
     return sync.request(board, token, method, path, body)
 
 
-def _upload(session_id: str, data: bytes, key: str) -> dict:
+def _upload(session_id: str, data: bytes, key: str, cost_usd: float | None = None) -> dict:
     from gymhub import sync
 
     board, token = sync.credentials()
-    req = urllib.request.Request(f"{board}/api/env/sessions/{session_id}/submit", data=data, method="POST", headers={
-        "Authorization": f"Bearer {token}", "X-Gymhub": "1", "Content-Type": "application/x-tar",
-        "Idempotency-Key": key, "User-Agent": "gymhub-cli"})
+    headers = {"Authorization": f"Bearer {token}", "X-Gymhub": "1", "Content-Type": "application/x-tar",
+               "Idempotency-Key": key, "User-Agent": "gymhub-cli"}
+    if cost_usd is not None:
+        headers["X-Agent-Cost-Usd"] = str(cost_usd)
+    req = urllib.request.Request(f"{board}/api/env/sessions/{session_id}/submit", data=data, method="POST", headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=300) as reply:
             return json.loads(reply.read() or b"{}")
@@ -91,7 +95,10 @@ def _start(args) -> int:
         session = {"session_id": args.session}
         task = {"image": args.image or "", "env": {"workdir": args.workdir}}
     else:
-        reply = _api("POST", "/api/env/sessions", {"gym": gym, "slug": slug})
+        body = {"gym": gym, "slug": slug}
+        if args.entrant:
+            body["entrant_id"] = args.entrant
+        reply = _api("POST", "/api/env/sessions", body)
         session, task = reply["session"], reply["task"]
     image = task.get("image") or ""
     if not image:
@@ -146,7 +153,7 @@ def _submit(args) -> int:
     from gymhub.envtasks import docker, snapshot
 
     data = _freeze(args.session)
-    reply = _upload(args.session, data, snapshot.digest(data))
+    reply = _upload(args.session, data, snapshot.digest(data), args.cost_usd)
     print(f"Submitted {reply['submission_id']} ({snapshot.digest(data)[:19]}); waiting for the verdict...")
     docker.remove(_local(args.session)["container"])
     deadline = time.time() + args.wait
@@ -188,6 +195,7 @@ def register(groups) -> None:
     start.add_argument("--session", help="a session started on the task page (no board call: for boards behind a sign-in proxy)")
     start.add_argument("--image", help="with --session: the task's image (repo@sha256:..., shown on the task page)")
     start.add_argument("--workdir", default="/app", help="with --session: the workspace folder")
+    start.add_argument("--entrant", help="play for this team (ent_..., see the board's Teams page); default: you alone")
     start.set_defaults(func=_start)
     shell = task.add_parser("shell", help="a shell in the workspace")
     shell.add_argument("session")
@@ -195,6 +203,7 @@ def register(groups) -> None:
     submit = task.add_parser("submit", help="freeze the workspace, upload it and wait for the verdict")
     submit.add_argument("session")
     submit.add_argument("--wait", type=int, default=int(os.environ.get("GYMHUB_TASK_WAIT", "300")))
+    submit.add_argument("--cost-usd", type=float, help="agents: what this attempt cost you (model spend), shown in standings")
     submit.set_defaults(func=_submit)
     snap = task.add_parser("snapshot", help="freeze the workspace into a .tar to upload on the task page")
     snap.add_argument("session")
