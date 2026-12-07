@@ -49,7 +49,7 @@ state = modal.Dict.from_name(f"{NAME}-state", create_if_missing=True)
 def drain() -> int:
     sys.path.insert(0, "/repo")
     from gymhub.envtasks import modalhost
-    from gymhub.runner.backends import TokenRevoked
+    from gymhub.runner.backends import ApiBackend, TokenRevoked
     from gymhub.runner.register import register
 
     api = os.environ["GYMHUB_API"]
@@ -59,10 +59,12 @@ def drain() -> int:
         token = reply["token"]
         state["token"] = token
         print(f"registered as worker {reply.get('name')}")
-    os.environ["GYMHUB_WORKER_TOKEN"] = token
+    os.environ["GYMHUB_TASK_HOST"] = "modal"
     os.environ["GYMHUB_MODAL_APP"] = NAME
     try:
-        return modalhost.main(["--api", api, "--gyms", "/repo/gyms", "--idle", "45", "--name", NAME])
+        count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=45)
+        print(f"verified {count} submission(s)")
+        return count
     except TokenRevoked:  # removed on the board: forget the token, so a new code can register again
         state.pop("token", None)
         raise

@@ -18,14 +18,12 @@ Same contract as docker.verify: {"status": passed|failed|verifier_error, "reward
     MODAL_TOKEN_ID/SECRET       Modal's own credentials (in the Modal function: the workspace's)
     GYMHUB_MODAL_APP            the Modal app sandboxes belong to (default gymhub-taskhost)
 
-    python -m gymhub.envtasks.modalhost --api <worker API> [--idle 50]   lease and verify until idle
+    serve(ApiBackend(api, token), gyms_dir)   lease and verify until idle (deploy/modal/taskhost.py)
 """
 
 from __future__ import annotations
 
-import argparse
 import os
-import sys
 import threading
 import time
 from pathlib import Path
@@ -159,26 +157,3 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
         done_count += 1
         idle_since = time.monotonic()
     return done_count
-
-
-def main(argv: list[str] | None = None) -> int:
-    from gymhub.runner.backends import ApiBackend
-
-    parser = argparse.ArgumentParser(prog="python -m gymhub.envtasks.modalhost")
-    parser.add_argument("--api", default=os.environ.get("GYMHUB_API"), required=not os.environ.get("GYMHUB_API"))
-    parser.add_argument("--gyms", default=str(Path(__file__).resolve().parents[2] / "gyms"))
-    parser.add_argument("--idle", type=float, default=50)
-    parser.add_argument("--name", default="modal-taskhost")
-    args = parser.parse_args(argv)
-    token = os.environ.get("GYMHUB_WORKER_TOKEN", "").strip()
-    if not token:
-        print("GYMHUB_WORKER_TOKEN is not set", file=sys.stderr)
-        return 78
-    os.environ["GYMHUB_TASK_HOST"] = "modal"
-    count = serve(ApiBackend(args.api, token), Path(args.gyms), args.name, args.idle)
-    print(f"verified {count} submission(s)")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
