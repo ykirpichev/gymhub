@@ -150,9 +150,22 @@ def wake_hosts(store: Store) -> None:
     """Ping each host's wake link (a Modal web endpoint that starts its drain at once), in the background.
     The Modal host runs only when woken, never on a schedule, so every job it takes is announced."""
     urls = [str((doc.get("capabilities") or {}).get("wake_url") or "") for doc in hosts(store)]
-    urls = [url for url in urls if url.startswith("https://") and ".modal.run/" in url]
+    urls = [url for url in urls if _modal_link(url)]
     if urls:
         _background(_ping, urls)
+
+
+def _modal_link(url: str) -> bool:
+    """An https link to a Modal web endpoint. Modal gives it without a path ("https://x.modal.run"), so
+    the host's link is "https://x.modal.run?k=..."; looking for ".modal.run/" refused it, and no wake was
+    ever sent."""
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and (parts.hostname or "").endswith(".modal.run") and not parts.username
 
 
 def _background(fn, *args) -> None:
