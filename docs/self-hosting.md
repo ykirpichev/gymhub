@@ -149,6 +149,10 @@ size. What the board does to stay inside it:
   database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
   written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
   minutes after the last one written.
+- **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
+  first pass adds one transaction to a request that already writes; each member is written once a day
+  as active (kept in memory, flushed at most once a minute per instance); the dashboard reads about 100
+  documents and is cached for 5 minutes. About 2 writes per active member a day.
 
 Measured per request (tests/test_poll_cost.py keeps them there): Home 4 to 6 reads, an exercise page about 8,
 a submitted job about 10, the runner-status refresh 1, an idle worker's poll 0. An active member costs

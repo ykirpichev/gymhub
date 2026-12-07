@@ -39,7 +39,7 @@ import requests
 from fastapi import Depends, HTTPException, Request, Response
 from google.auth import jwt
 
-from gymhub import guard, gymaccess
+from gymhub import guard, gymaccess, metrics
 
 IAP_CERTS_URL = "https://www.gstatic.com/iap/verify/public_key"
 IAP_ISSUER = "https://cloud.google.com/iap"
@@ -221,6 +221,7 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
                 store.set("users", uid, {**profile, "waiting_day": existing.get("waiting_day") or guard.today()}, merge=True)
                 raise HTTPException(403, WAITING)
             profile = {**profile, "status": "active", "joined_by": "open sign-up (from the waitlist)"}
+            metrics.record_let_in(store, {**existing, **profile})
         store.set("users", uid, profile, merge=True)
         forget_user(uid)
         return uid, {**existing, **profile}
@@ -259,6 +260,7 @@ def admit(claims: dict, invite_code: str | None) -> tuple[str, dict]:
         doc["waiting_day"] = guard.today() if not settings["approve_signups"] else "approval"
     store.set("users", uid, doc)
     forget_user(uid)
+    metrics.record_signup(store, doc)
     if status == "waiting":
         raise HTTPException(403, WAITING)
     gymaccess.claim_invites(store, uid, email)  # gyms shared with this email before they signed in
@@ -354,6 +356,7 @@ def register_local(username: str, password: str, name: str, invite_code: str) ->
            "status": "active", "created_at": now, "last_login": now, "joined_by": f"invite {invite_code[:6]}…"}
     store.set("users", uid, doc)
     forget_user(uid)
+    metrics.record_signup(store, doc)
     gymaccess.claim_invites(store, uid, username)  # gyms shared with this name before the account existed
     return uid, doc
 
@@ -466,6 +469,13 @@ def _iap_user(request: Request) -> User:
 def current_user(request: Request) -> User:
     if mode() == "dev":
         return User(uid="local-dev", email="local-dev", name="Local dev", role="admin")
+    user = _current_user(request)
+    if not user.is_admin:
+        metrics.activity.seen(user.uid)  # in memory; written once a day per member (gymhub/metrics.py)
+    return user
+
+
+def _current_user(request: Request) -> User:
     if mode() == "iap":
         return _iap_user(request)
     token = request.cookies.get(SESSION_COOKIE)
