@@ -5,7 +5,7 @@ that holds a uid or an email (gymhub/store.py lists them). What deletion does, b
 
     users/{uid}                    deleted (email, name, photo URL, role, sign-in times, settings)
     user_progress, workspaces,     deleted: progress, saved code, submissions with their code and
-    jobs, solves, bests, reviews,  output, best times, review queue, leaderboard rows, API tokens,
+    jobs, solves, bests, medals, reviews,  output, best times, review queue, leaderboard rows, API tokens,
     leaderboard, api_tokens,       usage counters, AI tutor spend
     usage, tutor_usage,            reports they filed about gyms
     gym_reports
@@ -29,7 +29,7 @@ DELETED = "deleted account"
 # Collections whose documents carry the member's uid in a "uid" field and belong to nobody else.
 # passwords: a local account's password hash (GYMHUB_AUTH=local; "hash" is never exported).
 # gym_reports: reports this member filed about gyms (moderation, PR #178), with their email.
-OWN_BY_UID = ("user_progress", "workspaces", "jobs", "solves", "bests", "reviews", "leaderboard", "api_tokens", "tutor_usage",
+OWN_BY_UID = ("user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
               "gym_reports", "editorial_views", "passwords")
 SECRET_FIELDS = {"token_hash", "hash"}
 

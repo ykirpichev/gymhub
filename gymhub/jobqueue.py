@@ -263,6 +263,9 @@ def record_best(store: Store, job: dict, output: str) -> None:
     from gymhub import leaderboard
 
     leaderboard.record(store, job, ms)  # only for opted-in gyms and trusted machines
+    from gymhub import medals
+
+    medals.record_bench(store, job, output)  # only for gyms with medals; needs the baseline line
     key = f"{job['uid']}__{job['gym']}__{job['slug']}__{job.get('lang', '')}"
     doc = store.get("bests", key) or {}
     best = doc.get("by_hardware", {}).get(hardware)

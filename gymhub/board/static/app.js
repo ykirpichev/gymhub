@@ -346,6 +346,30 @@ function gymTime(problems) {
   return minutes < 90 ? `about ${Math.max(5, Math.round(minutes / 5) * 5)} min` : `about ${Math.round(minutes / 60)} h`;
 }
 
+// Medals on benchmarked exercises (gymhub/medals.py): bronze solved, silver and gold by speed against the baseline.
+const MEDAL_ICON = { bronze: "🥉", silver: "🥈", gold: "🥇" };
+function medalTag(medal) {
+  return medal ? ` <span class="medal ${medal}" title="${medal} medal">${MEDAL_ICON[medal]}</span>` : "";
+}
+function medalCounts(list) {
+  const count = (medal) => list.filter((item) => item === medal).length;
+  const parts = ["gold", "silver", "bronze"].filter((medal) => count(medal)).map((medal) => `${MEDAL_ICON[medal]} ${count(medal)}`);
+  return parts.length ? ` <span class="muted">· ${parts.join(" ")}</span>` : "";
+}
+
+// The exercise page's medal line: yours, and what the next one takes. Ratio = baseline time / your time.
+function medalLine(medals, solved) {
+  if (!medals?.thresholds) return "";
+  const { silver, gold } = medals.thresholds;
+  const mine = medals.mine;
+  const medal = mine?.medal || (solved ? "bronze" : "");
+  const base = esc(mine?.baseline || "the baseline");
+  const speed = (ratio) => `${Number(ratio).toFixed(2)}x`;
+  const goal = medal === "gold" ? "" : medal === "silver" ? `gold at ${speed(gold)}` : `silver at ${speed(silver)}, gold at ${speed(gold)}`;
+  const yours = mine ? `${speed(mine.ratio)} the speed of ${base}${mine.hardware ? ` on ${esc(mine.hardware)}` : ""}` : solved ? "Bench it to measure your speed" : "Solve it for bronze; Bench measures your speed";
+  return `<span class="medal-line">${medalTag(medal) || "🏁"} ${medal ? `<b>${medal}</b> · ` : ""}${yours}${goal ? ` <span class="muted">· ${goal}</span>` : ""}</span>`;
+}
+
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
 async function renderGym(gymId) {
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
@@ -359,6 +383,10 @@ async function renderGym(gymId) {
   const solved = practice.filter((problem) => problem.status.solved).length;
   const next = path.find((problem) => !problem.status.solved);
   const summaries = Object.fromEntries((gym.tracks || []).map((track) => [track.name, track.summary]));
+  // Track finales (gymhub/medals.py): beating a track's boss earns its badge and counts the whole track as done.
+  const bosses = Object.fromEntries((gym.tracks || []).filter((track) => track.boss).map((track) => [track.name, problems.find((problem) => problem.slug === track.boss)]).filter(([, boss]) => boss));
+  const badges = Object.entries(bosses).filter(([, boss]) => boss.status.solved).map(([track]) => track);
+  const medalOf = (problem) => (gym.medals && (!problem.kind || problem.kind === "code") ? (data.medals?.[problem.slug]?.medal || (problem.status.solved ? "bronze" : "")) : "");
   const tracks = [...new Set(problems.map((problem) => problem.track || ""))];
   const levels = ["easy", "medium", "hard"].filter((level) => problems.some((problem) => problem.difficulty === level));
   const filters = { track: "", level: "", unsolved: false, ...readGymFilters(gym.id) };
@@ -385,6 +413,7 @@ async function renderGym(gymId) {
         ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}</div>
       <div class="gym-intro-side">
         <div class="gym-row-progress"><div class="bar"><span style="width:${percent}%"></span></div><span class="small"><b>${solved}</b> of ${practice.length} solved</span></div>
+        ${Object.keys(bosses).length ? `<div class="small gym-badges" title="Beat a track's boss to earn its badge">🏆 <b>${badges.length}</b> of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
         ${gymTime(path) ? `<div class="muted small gym-time" title="The sum of every exercise's and lesson's rough time">${gymTime(path)} in all</div>` : ""}
         <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}${next ? `<a class="button primary" href="${href(next)}" title="${esc(next.title)}">${solved ? "Continue" : "Start"} →</a>` : `<span class="badge good">all solved</span>`}</div>
       </div>
@@ -418,14 +447,19 @@ async function renderGym(gymId) {
     );
     const row = (problem) => `<a class="ex-row${problem === next ? " next" : ""}" href="${href(problem)}">
         <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}">${problem.status.mark}${problem.status.changed ? "*" : ""}</span>
-        <span class="ex-title">${esc(problem.title)}${problem.warmup ? ` <span class="badge">example</span>` : ""}${problem === next ? ` <span class="badge run">next</span>` : ""}</span>
+        <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === next ? ` <span class="badge run">next</span>` : ""}</span>
         <span class="ex-kind muted small">${[problem.kind && problem.kind !== "code" ? esc(KIND_LABEL[problem.kind] || problem.kind) : "", problem.minutes ? `~${Number(problem.minutes)} min` : ""].filter(Boolean).join(" · ")}</span>
         <span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty)}</span></a>`;
     const groups = filters.track ? [[filters.track, shown]] : tracks.map((track) => [track, shown.filter((problem) => (problem.track || "") === track)]);
     const trackHead = (track) => {
       const counted = practice.filter((problem) => (problem.track || "") === track);
-      const done = counted.filter((problem) => problem.status.solved).length;
-      return `<div class="track-head"><h3 class="track">${esc(track)}</h3><span class="muted small">${done} / ${counted.length}</span>
+      const beaten = badges.includes(track);
+      const done = beaten ? counted.length : counted.filter((problem) => problem.status.solved).length;
+      const boss = bosses[track];
+      const bossLine = boss ? (beaten
+        ? `<span class="track-badge" title="You beat this track's boss">🏆 badge earned</span>`
+        : `<a class="muted small" href="${href(boss)}" title="Already know this? Solve the boss and the whole track counts as done">Know it already? Try the boss →</a>`) : "";
+      return `<div class="track-head"><h3 class="track">${esc(track)}</h3><span class="muted small">${done} / ${counted.length}</span>${bossLine}
         ${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}</div>`;
     };
     $("ex-list").innerHTML =
@@ -871,7 +905,8 @@ async function renderProblem(gymId, slug, review = false) {
     const changed = s.cls === "good" ? data.tests_changed?.[lang] : null;
     $("lang-status").innerHTML = `<span class="mark ${s.cls}">${s.mark}</span> ${esc(title)}` +
       (changed ? ` <span class="tests-changed" title="Your passing submission ran against older tests">· tests changed since you solved${changed.version ? ` (on v${changed.version})` : ""}</span>` : "") +
-      (bests.length ? ` <span class="muted" title="Best bench median per hardware">· ${esc(bests.join(" · "))}</span>` : "");
+      (bests.length ? ` <span class="muted" title="Best bench median per hardware">· ${esc(bests.join(" · "))}</span>` : "") +
+      medalLine(data.medals, s.cls === "good");
   }
   updateLangStatus();
 
@@ -1002,6 +1037,7 @@ async function renderProblem(gymId, slug, review = false) {
     if (!review) current = fresh.problem.current || {};
     data.progress = fresh.progress;
     data.bests = fresh.bests;
+    data.medals = fresh.medals;
     renderHistory(fresh.jobs);
     updateLangStatus();
   }

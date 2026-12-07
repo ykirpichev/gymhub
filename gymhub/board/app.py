@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, metrics, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, seo, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
@@ -933,7 +933,8 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal
     problems.sort(key=lambda problem: problem.get("order", 0))
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
-            "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc)}
+            "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc),
+            "medals": medals.for_gym(store, user.uid, gym) if doc.get("medals") else {}}
 
 
 def _path_links(user: User, gym: str, doc: dict) -> dict:
@@ -1007,9 +1008,11 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         solve = store.get("solves", f"{user.uid}__{gym}__{slug}__{lang}")
         if solve and doc.get("tests_hash") and solve.get("tests_hash") != doc["tests_hash"]:
             tests_changed[lang] = {"version": solve.get("version"), "at": solve.get("at")}
+    thresholds = medals.thresholds_for(gym_doc, doc) if kind == "code" else None
     return {
         "problem": doc, "gym": {**_public_gym(gym_doc, user), "id": gym}, "progress": progress, "jobs": jobs[:20],
         "owner": not uses_workspace(user, gym_doc), "bests": bests, "tests_changed": tests_changed,
+        "medals": {"thresholds": thresholds, "mine": medals.for_gym(store, user.uid, gym).get(slug)} if thresholds else None,
     }
 
 
