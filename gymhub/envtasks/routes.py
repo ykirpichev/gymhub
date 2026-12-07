@@ -39,6 +39,15 @@ def _team_routes():
 
 router.include_router(_team_routes())
 
+
+def _profile_routes():
+    from gymhub.envtasks import profile_routes  # RFC 002 step 4: the skill profile
+
+    return profile_routes.router
+
+
+router.include_router(_profile_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")

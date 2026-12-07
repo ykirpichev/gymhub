@@ -432,7 +432,10 @@ def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
         advance(store, blobs, merge["session_id"])
         return store.get("merges", merge["merge_id"])
     components = {k: v for k, v in (result.get("components") or {}).items() if isinstance(v, (int, float))}
-    fields = {"components": components, "reward": float(result["reward"]), "checked_at": now()}
+    fields = {"components": components, "reward": float(result["reward"]), "checked_at": now(),
+              # main as it was when checked: judgment metrics (profiles.team_metrics) compare against it
+              "main_reward": float(team.get("main", {}).get("reward") or 0),
+              "main_components": dict(team.get("main", {}).get("components") or {})}
     if team.get("main", {}).get("rev") != merge.get("base_rev"):
         fields["state"] = "queued"  # main moved on while this was checked: check it again on the new main
     elif _regressions(team["main"].get("components"), components) and not merge.get("forced"):

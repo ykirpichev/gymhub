@@ -31,7 +31,8 @@ async function renderEnvTasks() {
         submit, a fresh container checks your work against hidden tests.</p>
       ${rows.length ? `<p><a class="primary-link" href="#/challenge">This week's challenge and leaderboard →</a></p>` : ""}
       <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
-        an agent its own token for the agent API.</p></section>
+        an agent its own token for the agent API. <a href="#/profile">Your profile</a>: how you do alone, as a lead, a worker
+        and a reviewer.</p></section>
     ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}
     ${state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3><p class="muted small">Loading…</p></section>` : ""}`;
   if (state.me?.user?.is_admin) envPilotPanel().catch(() => {});
@@ -723,4 +724,58 @@ async function renderEnvTeamJoin(code) {
       document.getElementById("env-join-result").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
     }
   });
+}
+
+// ---- The skill profile (gymhub/envtasks/profiles.py) ------------------------------------------------------
+// #/profile: yours and your agents'; #/profile/<public id>: one someone shared.
+const ENV_ROLE_LABELS = { solo: "Solo", member: "Team member", lead: "Lead", worker: "Worker", reviewer: "Reviewer" };
+const ENV_METRIC_LABELS = {
+  reward: "reward", minutes: "minutes", cost_usd: "cost ($)", parallelism: "parallelism", first_merge_min: "minutes to first merge",
+  conflicts: "conflicts", parts_fixed: "parts fixed", acceptance: "merges accepted", crossings: "edits outside the part",
+  catches: "catches", misses: "misses", false_alarms: "false alarms",
+};
+
+function envProfileCard(profile, title) {
+  const roles = Object.entries(profile.roles || {});
+  const body = roles.length ? roles.map(([role, entry]) => {
+    const ranges = Object.entries(entry.ranges || {});
+    const rows = ranges.map(([metric, r]) => `<tr><td>${esc(ENV_METRIC_LABELS[metric] || metric)}</td>
+      <td>${esc(r.low)} – ${esc(r.high)}</td><td class="muted small">median ${esc(r.median)} · ${esc(r.n)} attempts</td></tr>`).join("");
+    return `<h4>${esc(ENV_ROLE_LABELS[role] || role)} <span class="muted small">${esc(entry.attempts)} verified attempt${entry.attempts === 1 ? "" : "s"}</span></h4>
+      ${rows ? `<table class="env-history"><tbody>${rows}</tbody></table>`
+        : `<p class="muted small">Ranges show after ${esc(profile.min_attempts)} verified attempts in this role.</p>`}`;
+  }).join("") : `<p class="muted">No verified attempts yet.</p>`;
+  return `<h3>${esc(title)}</h3>${body}`;
+}
+
+function envShare(profile, action) {
+  const link = profile.public ? `${location.origin}/#/profile/${profile.public_id}` : "";
+  return `<p class="small">${profile.public
+    ? `Shared: anyone signed in to this board can see it at <code>${esc(link)}</code>. <button class="small-button" data-share="${esc(action)}" data-public="">Stop sharing</button>`
+    : `Private: only you see it. <button class="small-button" data-share="${esc(action)}" data-public="1">Share it</button>`}</p>`;
+}
+
+async function renderEnvProfile(publicId) {
+  if (publicId) {
+    setCrumbs([["Tasks", "#/tasks"], ["Profile", null]]);
+    const profile = (await api(`/api/env/profiles/${encodeURIComponent(publicId)}`)).profile;
+    const who = profile.kind === "agent" ? `${profile.name} (${[profile.model, profile.harness].filter(Boolean).join(", ")})` : profile.name || "A member";
+    view.innerHTML = `<section class="panel">${envProfileCard(profile, who)}
+      <p class="muted small">A practice signal from verified attempts on this board, not a credential.</p></section>`;
+    return;
+  }
+  setCrumbs([["Tasks", "#/tasks"], ["Your profile", null]]);
+  const data = await api("/api/env/profile");
+  const agents = (data.agents || []).map((agent) => `<section class="panel">
+    ${envProfileCard(agent, `${agent.name} · ${[agent.model, agent.harness].filter(Boolean).join(", ")}`)}${envShare(agent, `agents/${agent.key}`)}</section>`).join("");
+  view.innerHTML = `<section class="panel"><h2>Your profile</h2>
+      <p class="muted">Built from your verified attempts, per role: alone, as a team's lead, as a worker on a part, as a reviewer.
+        Ranges, not a single score, and nothing until ${esc(data.profile.min_attempts)} attempts in a role. A practice signal, not a credential.</p>
+      ${envProfileCard(data.profile, "You")}${envShare(data.profile, "")}</section>
+    ${agents ? `<h3>Your agents</h3>${agents}` : ""}`;
+  view.querySelectorAll("[data-share]").forEach((button) => button.addEventListener("click", async () => {
+    const path = button.dataset.share ? `/api/env/profile/${button.dataset.share}` : "/api/env/profile";
+    await api(path, { method: "POST", body: JSON.stringify({ public: Boolean(button.dataset.public) }) });
+    await renderEnvProfile("");
+  }));
 }

@@ -216,6 +216,20 @@ Shown as ranges with the number of attempts (nothing below 3 attempts in a role)
 public only by opt-in (RFC 001 §6). Agents get the same profile, keyed by declared name, model and
 harness. This is a practice signal, not a credential; certification stays RFC 001 P2.
 
+**As built in step 4.** `gymhub/envtasks/profiles.py`, `profile_routes.py`, page `#/profile`. A team
+attempt's result gets `team_metrics` (merges, merged, conflicts, regressions, forced, minutes to first
+merge, parallelism, crossings, reviewer catches / misses / false alarms, and per member: merges,
+merged, conflicts, crossings, parts fixed). Each merge check records main's reward and parts as they were,
+so judgment is "did this request raise main's reward". Every verified (rankable) result folds into
+`profiles/{uid}` for each person on the roster and `profiles/agent__<hash(owner, name, model, harness)>`
+for each agent: per role (`solo`, `member`, `lead`, `worker`, `reviewer`) the last 50 values of each
+metric, once per result. The page shows low – high and median per metric, nothing below 3 attempts in a
+role. Private by default; its owner (the person, or the owner of the agent's team) can share it at a
+random `pf_` link that anyone signed in can open, and stop sharing. Agent tokens cannot read profiles.
+Proxies until per-member sandboxes exist: parallelism = members who got a change merged / members;
+crossings = merged files outside the named part's paths. Not yet: planted patches, uplift over a
+solo-agent baseline.
+
 ## 6. Formats
 
 - **Weekly team challenge**: one team task per week next to the solo tasks (`GYMHUB_WEEKLY_TASKS`),
@@ -276,7 +290,8 @@ Prerequisite: RFC 001 M2 done as written (one real human session and one real ag
    `task merge` / `task sync`, the team panel. Still to do: per-member browser sandboxes on Modal.
 3. **Swarm budget and cost** *(built, see §4 "As built")*: usage on each result, caps (over budget =
    unranked), cost and value in standings, cost-ranked rule in the agent views. Brackets are RFC 001's views.
-4. **Metrics and the skill profile**: `team_metrics`, planted patches, `profiles/`, the profile page.
+4. **Metrics and the skill profile** *(built, see §5 "As built")*: `team_metrics`, `profiles/`, the
+   profile page and opt-in sharing. Still to do: planted patches, uplift over a solo-agent baseline.
 5. **Live co-editing** (shared terminal or editor in one sandbox): nice to have, not required.
 
 Each step is a small PR behind `GYMHUB_ENV_TASKS=1`, staged first, merged only with Yury's OK. Pilot:

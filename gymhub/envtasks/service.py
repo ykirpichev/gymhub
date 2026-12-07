@@ -89,6 +89,10 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
     doc["usage"] = budget.summary(store, session, doc.get("elapsed_ms") or 0, doc["agent_cost_usd"],
                                   submitter=str((submission.get("submitted_by") or {}).get("id") or ""))
+    if session.get("team"):  # RFC 002 step 4: coordination and judgment of a team attempt
+        from gymhub.envtasks import profiles
+
+        doc["team_metrics"] = profiles.team_metrics(store, session, store.get("task_versions", session.get("task_version_id", "")))
 
     def keep_first(current: dict | None) -> dict:
         if current and current.get("status") in ("passed", "failed"):
@@ -101,6 +105,9 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
         from gymhub.envtasks import competitions
 
         competitions.record(store, stored, session)
+    from gymhub.envtasks import profiles  # idempotent too: a profile remembers the results it folded
+
+    profiles.record(store, stored, session)
     return stored
 
 
