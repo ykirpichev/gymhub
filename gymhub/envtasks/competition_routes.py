@@ -1,0 +1,101 @@
+"""The weekly challenge API (RFC 001 M2; gymhub/envtasks/competitions.py). Mounted with GYMHUB_ENV_TASKS=1.
+
+    GET  /api/env/competitions                       the recent weeks
+    GET  /api/env/competitions/current               this week: tasks, window, your attempts, standings
+    GET  /api/env/competitions/{id}                  the same for any week
+    GET  /api/env/competitions/{id}/standings?view=  all | human | agent | hybrid | an exact roster view
+    POST /api/env/competitions/{id}/sessions         {gym, slug}: start an attempt (a local session)
+    PUT  /api/env/competitions/{id}                  admin: {tasks: [{gym, slug}], title, attempt_limit}
+
+Standings never carry uids or emails: names, roster views and member counts only.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from gymhub.board.auth import User, require_admin
+from gymhub.envtasks import competitions
+from gymhub.envtasks.routes import _runner, _session_view, _store, playing_as
+from gymhub.envtasks.teams import Principal, principal
+
+router = APIRouter()
+
+PUBLIC = ("competition_id", "title", "starts_at", "ends_at", "attempt_limit", "ranking_rule", "tasks", "kind")
+
+
+def _competition(store, competition_id: str) -> dict:
+    found = competitions.current(store) if competition_id == "current" else competitions.get(store, competition_id)
+    if not found:
+        raise HTTPException(404, "No such challenge" if competition_id != "current" else "No tasks are published for a weekly challenge yet")
+    return found
+
+
+def _page(store, competition: dict, who: Principal, view: str) -> dict:
+    from gymhub.envtasks import service
+
+    try:
+        board = competitions.standings(store, competition, view, who.user.uid)
+    except competitions.CompetitionError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    cid = competition["competition_id"]
+    found = (competitions.team_attempts(store, who.agent.entrant_id, cid) if who.agent
+             else competitions.attempts(store, who.user.uid, cid))
+    mine = sorted(found, key=lambda doc: -doc.get("created_at", 0))
+    return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
+            "now": competitions.now(), "standings": board,
+            "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
+            "past": competitions.recent(store)}
+
+
+@router.get("/api/env/competitions")
+def list_competitions(_who: Principal = Depends(principal)):
+    return {"competitions": competitions.recent(_store())}
+
+
+@router.get("/api/env/competitions/{competition_id}")
+def competition_page(competition_id: str, view: str = "", who: Principal = Depends(principal)):
+    store = _store()
+    return _page(store, _competition(store, competition_id), who, view)
+
+
+@router.get("/api/env/competitions/{competition_id}/standings")
+def competition_standings(competition_id: str, view: str = "", who: Principal = Depends(principal)):
+    store = _store()
+    try:
+        return competitions.standings(store, _competition(store, competition_id), view, who.user.uid)
+    except competitions.CompetitionError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+@router.post("/api/env/competitions/{competition_id}/sessions")
+async def start_attempt(competition_id: str, request: Request, who: Principal = Depends(_runner)):
+    """A person (alone or for a team they are on) or an agent token (for its own team) starts an attempt."""
+    from gymhub.envtasks import service
+
+    body = await request.json()
+    store = _store()
+    competition = _competition(store, competition_id)
+    entrant = playing_as(store, who, str(body.get("entrant_id") or ""))
+    user = who.user
+    try:
+        session = competitions.start(store, user.uid, user.name or user.email.split("@")[0], competition,
+                                     str(body.get("gym", "")), str(body.get("slug", "")),
+                                     entrant=entrant, started_by=who.started_by)
+    except (competitions.CompetitionError, service.SessionError) as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    return {"session": _session_view(store, session),
+            "task": {key: version.get(key) for key in ("id", "image", "env", "digest")}}
+
+
+@router.put("/api/env/competitions/{competition_id}")
+async def set_competition(competition_id: str, request: Request, _admin: User = Depends(require_admin)):
+    body = await request.json()
+    tasks = [(str(t.get("gym", "")), str(t.get("slug", ""))) for t in body.get("tasks") or [] if isinstance(t, dict)]
+    try:
+        doc = competitions.set_week(_store(), competition_id, tasks, str(body.get("title") or ""),
+                                    int(body.get("attempt_limit") or 0))
+    except competitions.CompetitionError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    return {"competition": {key: doc.get(key) for key in PUBLIC}}
