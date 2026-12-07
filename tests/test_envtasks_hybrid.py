@@ -147,7 +147,9 @@ def test_a_person_leads_and_reviews_two_agents_and_the_team_ranks_as_hybrid(boar
     assert (row["name"], row["view"], row["humans"], row["agents"], row["mine"]) == ("Ann + bots", "hybrid-team", 1, 2, True)
     assert [a["name"] for a in row["agents_detail"]] == ["claude", "codex"]
     # Who did the work: both landed merges came from the agents; the person led and reviewed.
-    assert row["work"] == {"merged_by_humans": 0, "merged_by_agents": 2, "reviews_by_humans": 2, "reviews_by_agents": 0}
+    # Both requests stayed in their cards' files with no open default: the fast lane (RFC 003), no asks.
+    assert row["work"] == {"merged_by_humans": 0, "merged_by_agents": 2, "reviews_by_humans": 2, "reviews_by_agents": 0,
+                           "asks_to_people": 0, "fast_lane": 2, "lane_reviewed": 2}
     # How together compares with humans alone and agents alone on the same task.
     [task] = page["brackets"]["tasks"]
     assert (task["human"]["reward"], task["agent"]["reward"], task["hybrid"]["reward"]) == (0.4, 0.6, 1.0)

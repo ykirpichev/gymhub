@@ -42,8 +42,8 @@ ROLES = ("solo", "member", "lead", "worker", "reviewer")
 ROLE_METRICS = {
     "solo": ("reward", "minutes", "cost_usd"),
     "member": ("reward", "minutes", "cost_usd"),
-    "lead": ("reward", "minutes", "parallelism", "first_merge_min", "conflicts", "cost_usd"),
-    "worker": ("parts_fixed", "acceptance", "conflicts", "crossings"),
+    "lead": ("reward", "minutes", "parallelism", "first_merge_min", "conflicts", "cost_usd", "answer_min", "asks_to_people"),
+    "worker": ("parts_fixed", "acceptance", "conflicts", "crossings", "defaults_confirmed", "given_back"),
     "reviewer": ("planted_caught", "planted_missed", "catches", "misses", "false_alarms"),
 }
 
@@ -93,7 +93,13 @@ def team_metrics(store: Store, session: dict, version: dict | None) -> dict:
         mine["parts_fixed"] += sum(1 for k, v in after.items() if k.startswith("part_") and v == 1 and before.get(k) != 1)
     started = float(session.get("started_at") or session.get("created_at") or 0)
     authors = sum(1 for m in members if per.get(m, {}).get("merged"))
-    return {"merges": len(merges), "merged": sum(p["merged"] for p in per.values()),
+    from gymhub.envtasks import teamboard
+
+    board = teamboard.metrics(store, session, merges)  # RFC 003: asks, defaults, answer time, fast lane
+    for member, numbers in (board.pop("members", None) or {}).items():
+        if member in per:
+            per[member].update(numbers)
+    return {**board, "merges": len(merges), "merged": sum(p["merged"] for p in per.values()),
             "conflicts": sum(p["conflicts"] for p in per.values()),
             "regressions": sum(1 for m in merges if m.get("regressions")),
             "forced": sum(1 for m in merges if m.get("forced")),
@@ -118,10 +124,14 @@ def _samples(role: str, result: dict, metrics: dict | None, member: str) -> dict
     mine = (metrics.get("members") or {}).get(member) or {}
     if role == "lead":
         return {**base, "parallelism": metrics.get("parallelism"), "first_merge_min": metrics.get("first_merge_min"),
-                "conflicts": metrics.get("conflicts")}
+                "conflicts": metrics.get("conflicts"), "answer_min": metrics.get("answer_min"),
+                "asks_to_people": metrics.get("asks_to_people") if metrics.get("asks") else None}
     if role == "worker":
+        judged = int(mine.get("confirmed") or 0) + int(mine.get("overturned") or 0)
         return {"parts_fixed": mine.get("parts_fixed"), "conflicts": mine.get("conflicts"), "crossings": mine.get("crossings"),
-                "acceptance": round(mine["merged"] / mine["merges"], 2) if mine.get("merges") else None}
+                "acceptance": round(mine["merged"] / mine["merges"], 2) if mine.get("merges") else None,
+                "defaults_confirmed": round(mine["confirmed"] / judged, 2) if judged else None,
+                "given_back": mine.get("given_back") if mine.get("asks") or mine.get("given_back") else None}
     if role == "reviewer":
         keys = ("catches", "misses", "false_alarms", "planted_caught", "planted_missed")
         return {k: metrics.get(k) for k in keys} if metrics.get("reviewed") or metrics.get("planted_caught") or metrics.get("planted_missed") else {}

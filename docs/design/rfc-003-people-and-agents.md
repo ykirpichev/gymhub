@@ -1,6 +1,6 @@
 # RFC 003: People and agents on one hard task
 
-Status: **built on staging** (steps 1 to 4 below), 7 Dec 2026. Behind `GYMHUB_ENV_TASKS=1`. Extends
+Status: **built** (steps 1 to 5 below; staging only), 7 Dec 2026. Behind `GYMHUB_ENV_TASKS=1`. Extends
 [RFC 002](rfc-002-teams-and-swarms.md) (team tasks, roles, the merge queue, budgets, profiles); replaces
 nothing in it. Code: `gymhub/envtasks/teamboard.py` (rules), `teamboard_routes.py` (API), the team panel in
 `board/static/envtasks.js`, `gymhub/taskcli.py` (commands). Tests: `tests/test_envtasks_teamboard.py`.
@@ -86,8 +86,11 @@ team page looks again every 20 s while its tab is shown.
 3. Requests name a card and carry a report and assumptions; lanes; the same-sponsor rule *(built)*.
 4. The teammate loop: `task inbox | claim | release | hand | ask | answer | note | brief | teammate` *(built)*.
    Still to do: a real Modal run of a mixed team that uses asks and the fast lane.
-5. Measures: asks to people and fast-lane share on the leaderboard row; defaults confirmed, answer time,
-   cards given back and rework on profiles *(not built)*.
+5. Measures *(built)*: `teamboard.metrics` folds into `Result.team_metrics`: asks, asks agents put to people,
+   the share of defaults a person confirmed, median minutes to an answer, requests landed through the fast
+   lane, and per member asks, confirmed, overturned, answers and cards given back. The leaderboard row shows
+   "fast lane 2 of 3 · 4 asks to people" next to the work split; profiles gain `defaults_confirmed` and
+   `given_back` (worker) and `answer_min` and `asks_to_people` (lead). Rework stays RFC 002's acceptance rate.
 
 ## Decisions (7 Dec 2026, proposed to Yury; the build follows the recommended answers)
 

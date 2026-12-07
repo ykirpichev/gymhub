@@ -610,6 +610,46 @@ def on_merge(store: Store, merge: dict, event: str) -> None:
     _change(store, session, apply)
 
 
+def metrics(store: Store, session: dict, merges: list[dict]) -> dict:
+    """How the team used people's attention (profiles.team_metrics folds this into a result): asks put to
+    people, how often an asker's default stood, how fast answers came, and how much landed through the
+    fast lane. Per member: asks, defaults confirmed and overturned, answers given, cards given back."""
+    import statistics
+
+    doc = store.get(COLLECTION, session["session_id"])
+    if not doc:
+        return {}
+    per: dict[str, dict] = {}
+
+    def of(mid):
+        return per.setdefault(mid, {"asks": 0, "confirmed": 0, "overturned": 0, "answers": 0, "given_back": 0})
+
+    waits, to_people = [], 0
+    for entry in doc["asks"].values():
+        if entry["state"] == "withdrawn":
+            continue
+        of(entry["by"])["asks"] += 1
+        answer = entry.get("answer") or {}
+        if entry["by_kind"] == "agent" and (answer.get("by_kind") == "human" or (not answer and (
+                entry["to"] == "anyone" or member_kind(session, entry["to"]) == "human"))):
+            to_people += 1
+        if answer:
+            of(answer["by"])["answers"] += 1
+            waits.append((answer["at"] - entry["created_at"]) / 60)
+            if entry.get("confirmed") is not None:
+                of(entry["by"])["confirmed" if entry["confirmed"] else "overturned"] += 1
+    for card in doc["cards"].values():
+        if card.get("given_back_by"):
+            of(card["given_back_by"])["given_back"] += 1
+    landed = [m for m in merges if m.get("state") == "merged" and (m.get("review") or {}).get("lane")]
+    judged = sum(p["confirmed"] + p["overturned"] for p in per.values())
+    return {"asks": sum(p["asks"] for p in per.values()), "asks_to_people": to_people,
+            "defaults_confirmed": round(sum(p["confirmed"] for p in per.values()) / judged, 2) if judged else None,
+            "answer_min": round(statistics.median(waits), 1) if waits else None,
+            "fast_lane": sum(1 for m in landed if m["review"]["lane"] == "fast"), "lane_reviewed": len(landed),
+            "members": per}
+
+
 # ---- what a member sees ---------------------------------------------------------------------------
 
 def _renew(store: Store, session: dict, doc: dict, mid: str) -> dict:

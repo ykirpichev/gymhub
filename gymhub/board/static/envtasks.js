@@ -685,7 +685,9 @@ function envWork(row) {
   const merged = work.merged_by_humans + work.merged_by_agents;
   const reviews = work.reviews_by_humans + work.reviews_by_agents;
   const part = (n, of, what) => (of ? `${what} ${n} of ${of}` : "");
-  const text = [part(work.merged_by_agents, merged, "agents landed"), part(work.reviews_by_humans, reviews, "people reviewed")]
+  const text = [part(work.merged_by_agents, merged, "agents landed"), part(work.reviews_by_humans, reviews, "people reviewed"),
+    part(work.fast_lane, work.lane_reviewed, "fast lane"),
+    work.asks_to_people ? `${work.asks_to_people} ask${work.asks_to_people === 1 ? "" : "s"} to people` : ""]
     .filter(Boolean).join(" · ");
   return text ? `<div class="muted small">${esc(text)}</div>` : "";
 }
@@ -1000,7 +1002,8 @@ async function renderEnvTeamJoin(code) {
 const ENV_ROLE_LABELS = { solo: "Solo", member: "Team member", lead: "Lead", worker: "Worker", reviewer: "Reviewer" };
 const ENV_METRIC_LABELS = {
   reward: "reward", minutes: "minutes", cost_usd: "cost ($)", parallelism: "parallelism", first_merge_min: "minutes to first merge",
-  conflicts: "conflicts", parts_fixed: "parts fixed", acceptance: "merges accepted", crossings: "edits outside the part",
+  conflicts: "conflicts", parts_fixed: "parts fixed", defaults_confirmed: "defaults a person confirmed", given_back: "cards given back to a person",
+  answer_min: "minutes to answer an ask", asks_to_people: "asks agents put to people", acceptance: "merges accepted", crossings: "edits outside the part",
   catches: "catches", misses: "misses", false_alarms: "false alarms", planted_caught: "planted bugs caught",
   planted_missed: "planted bugs missed",
 };

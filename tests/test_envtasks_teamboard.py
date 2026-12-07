@@ -257,3 +257,30 @@ def test_an_agent_works_its_card_from_the_cli(board, tmp_path, monkeypatch, caps
     assert "held by" in run("hand", t.sid, "limiter", t.eve_id, "--note", "needs a person: the policy is unclear")
     with pytest.raises(SystemExit, match="403"):
         run("note", t.sid, "Ship it", "--kind", "decision")
+
+
+def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tmp_path):
+    from gymhub.envtasks import competitions, profiles
+
+    t = Team(board, tmp_path)
+    t.claude.post(f"{t.url}/cards/limiter/claim")
+    kept = t.claude.post(f"{t.url}/asks", json={"text": "Burst?", "options": ["10", "20"], "default": "10", "card": "limiter"}).json()["ask"]
+    lost = t.claude.post(f"{t.url}/asks", json={"text": "Window?", "default": "1 s"}).json()["ask"]
+    t.eve.post(f"{t.url}/asks/{kept['id']}/answer", json={"text": "10"}, headers=H)
+    t.ann.post(f"{t.url}/asks/{lost['id']}/answer", json={"text": "60 s"}, headers=H)
+    mid = t.merge(t.claude, {"ratelimit/limiter.py": b"# fixed\n"}, "c1", "limiter")
+    _check(t.host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    assert t.bot.post(f"{t.url}/merges/{mid}/review", json={"approve": True}).json()["merge"]["state"] == "merged"
+    t.codex.post(f"{t.url}/cards/smoke/claim")
+    assert t.codex.post(f"{t.url}/cards/smoke/hand", json={"to": t.eve_id, "note": "needs a person"}).status_code == 200
+
+    session = board.store.get("sessions", t.sid)
+    metrics = profiles.team_metrics(board.store, session, board.store.get("task_versions", session["task_version_id"]))
+    assert (metrics["asks"], metrics["asks_to_people"], metrics["defaults_confirmed"]) == (2, 2, 0.5)
+    assert (metrics["fast_lane"], metrics["lane_reviewed"]) == (1, 1) and metrics["answer_min"] is not None
+    assert metrics["members"]["claude"]["confirmed"] == 1 and metrics["members"]["claude"]["overturned"] == 1
+    assert metrics["members"]["codex"]["given_back"] == 1 and metrics["members"][t.eve_id]["answers"] == 1
+    work = competitions.work_split(metrics, session["entrant"])
+    assert (work["asks_to_people"], work["fast_lane"], work["merged_by_agents"]) == (2, 1, 1)
+    worker = profiles._samples("worker", {}, metrics, "claude")
+    assert worker["defaults_confirmed"] == 0.5 and profiles._samples("lead", {}, metrics, t.ann_id)["asks_to_people"] == 2
