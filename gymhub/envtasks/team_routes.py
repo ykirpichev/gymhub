@@ -10,6 +10,7 @@ nobody else learns the session exists (404).
                                                          X-From-Rev (the main revision it started from);
                                                          X-Agent-Cost-Usd (this member's model spend so far)  lead or worker
     POST /api/env/sessions/{id}/team/merges/{mid}/review {approve, comment}  reviewer (not the author)
+    GET  /api/env/sessions/{id}/team/merges/{mid}/diff   what it changes on main (for the reviewer)
     POST /api/env/sessions/{id}/team/merges/{mid}/force  lead: take a merge that lowers a part
     GET  /api/env/sessions/{id}/team/main[?rev=N]        main's snapshot (tar; X-Main-Rev), for `task sync`
     GET  /api/env/sessions/{id}/team/base                the starting workspace (tar), the merge base
@@ -122,6 +123,15 @@ async def review(session_id: str, merge_id: str, request: Request, who: Principa
     except teamwork.TeamError as exc:
         _fail(exc)
     return {"merge": {k: doc.get(k) for k in ("merge_id", "seq", "state")}}
+
+
+@router.get("/api/env/sessions/{session_id}/team/merges/{merge_id}/diff")
+def merge_diff(session_id: str, merge_id: str, who: Principal = Depends(principal)):
+    store, session, _mid = _ctx(session_id, who)
+    try:
+        return teamwork.diff(store, _blobs(), session, merge_id)
+    except teamwork.TeamError as exc:
+        _fail(exc)
 
 
 @router.post("/api/env/sessions/{session_id}/team/merges/{merge_id}/force")

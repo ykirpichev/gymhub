@@ -272,3 +272,19 @@ def test_cli_sync_brings_main_in_and_keeps_your_side_of_a_conflict(monkeypatch, 
         got = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
     assert got == {"app/a.py": b"a1", "app/b.py": b"b-mine", "app/b.py.main": b"b-main", "app/c.py": b"c-mine"}
     assert taskcli._sessions()["ses_1"]["rev"] == 3
+
+
+def test_a_reviewer_sees_what_a_merge_request_changes(board, tmp_path):
+    sid, ann, eve, outsider, host, base, ann_id, eve_id = _setup(board, tmp_path, reviewer=True)
+    merge = _merge(eve, sid, {**base, "ratelimit/limiter.py": base["ratelimit/limiter.py"] + b"# fixed\n", "blob.bin": b"\0\1"},
+                   "e1", part="limiter").json()["merge"]
+    queued = ann.get(f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff", headers=H).json()
+    assert queued["against_rev"] == 0
+    _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    diff = ann.get(f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff", headers=H).json()
+    files = {f["path"]: f for f in diff["files"]}
+    assert set(files) == {"ratelimit/limiter.py", "blob.bin"}
+    assert "+# fixed" in files["ratelimit/limiter.py"]["diff"] and files["blob.bin"]["status"] == "added"
+    assert "not shown" in files["blob.bin"]["note"]
+    assert outsider.get(f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff", headers=H).status_code == 404
+    assert ann.get(f"/api/env/sessions/{sid}/team/merges/mrg_nope/diff", headers=H).status_code == 404
