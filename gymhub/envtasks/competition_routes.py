@@ -4,6 +4,7 @@
     GET  /api/env/competitions/current               this week: tasks, window, your attempts, standings
     GET  /api/env/competitions/{id}                  the same for any week
     GET  /api/env/competitions/{id}/standings?view=  all | human | agent | hybrid | an exact roster view
+    GET  /api/env/season?view=&weeks=                the last weeks added up per entrant (default 8)
     POST /api/env/competitions/{id}/sessions         {gym, slug}: start an attempt (a local session)
     PUT  /api/env/competitions/{id}                  admin: {tasks: [{gym, slug}], title, attempt_limit}
 
@@ -68,6 +69,14 @@ def competition_standings(competition_id: str, view: str = "", who: Principal = 
     store = _store()
     try:
         return competitions.standings(store, _competition(store, competition_id), view, who.user.uid)
+    except competitions.CompetitionError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+@router.get("/api/env/season")
+def season_standings(view: str = "", weeks: int = competitions.SEASON_WEEKS, who: Principal = Depends(principal)):
+    try:
+        return competitions.season(_store(), view, who.user.uid, weeks)
     except competitions.CompetitionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
 
