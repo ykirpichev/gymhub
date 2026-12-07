@@ -66,6 +66,7 @@ def main():
     ap.add_argument("--starts", type=int, default=5)
     ap.add_argument("--pings", type=int, default=40)
     ap.add_argument("--out")
+    ap.add_argument("--gpu", default="", help="also start one GPU sandbox of this type, e.g. L4 (a few cents)")
     args = ap.parse_args()
 
     app = modal.App.lookup(APP_NAME, create_if_missing=True)
@@ -217,9 +218,52 @@ def main():
         p = sb.exec("python", "-c", "import sys; sys.exit('syntax error in submission')")
         p.wait()
         t = time.perf_counter()
-        sb.terminate(wait=True)
+        sb.terminate()
+        while sb.poll() is None and time.perf_counter() - t < 60:
+            time.sleep(0.2)
         out["fail_to_terminated_s"] = round(time.perf_counter() - t, 2)
         out["fail_exit_code"] = p.returncode
+
+        # No outbound network but an open port (the terminal): block_network refuses ports, so try an
+        # outbound allowlist holding only loopback.
+        try:
+            sb = keep(modal.Sandbox.create(app=app, image=image, encrypted_ports=[8080],
+                                           outbound_cidr_allowlist=["127.0.0.1/32"], **LIMITS))
+            sb.exec("sh", "-c", "nohup python -m http.server 8080 >/dev/null 2>&1 &").wait()
+            url = sb.tunnels(timeout=20)[8080].url
+            time.sleep(2)
+            urllib.request.urlopen(url, timeout=10).read()
+            net = sb.exec("python", "-c", "import urllib.request;urllib.request.urlopen('https://example.com',timeout=5)")
+            net.wait()
+            dns = sb.exec("python", "-c", "import socket;socket.getaddrinfo('example.com',443)")
+            dns.wait()
+            out["allowlist_inbound_ok"] = True
+            out["allowlist_outbound_blocked"] = net.returncode != 0
+            out["allowlist_dns_blocked"] = dns.returncode != 0
+            t = time.perf_counter()
+            sb.terminate()
+            time.sleep(1)
+            try:
+                urllib.request.urlopen(url, timeout=5).read()
+                out["tunnel_after_terminate"] = "still answers"
+            except Exception as e:
+                out["tunnel_after_terminate"] = f"closed ({type(e).__name__})"
+        except Exception as e:
+            out["allowlist"] = f"error: {e!r}"[:300]
+
+        if args.gpu:
+            # One GPU sandbox: start time and that the card is there; terminated at once.
+            t = time.perf_counter()
+            sb = keep(modal.Sandbox.create(app=app, image=image, gpu=args.gpu, cpu=1, memory=2048, timeout=120))
+            p = sb.exec("nvidia-smi", "--query-gpu=name,driver_version", "--format=csv,noheader")
+            p.wait()
+            out["gpu"] = {"type": args.gpu, "start_s": round(time.perf_counter() - t, 2),
+                          "nvidia_smi": p.stdout.read().strip()[:200]}
+            t = time.perf_counter()
+            sb.terminate()
+            while sb.poll() is None and time.perf_counter() - t < 60:
+                time.sleep(0.2)
+            out["gpu"]["terminated_s"] = round(time.perf_counter() - t, 2)
     except Exception as e:
         out["errors"].append(f"fatal: {e!r}")
     finally:
