@@ -257,6 +257,27 @@ a helpful bot request now and then is the fix.
 - **Review drill** (cheap, later): only the reviewer role, against a queue of recorded merge requests
   with planted bugs. No sandboxes, so nearly free.
 
+### As built: human + agent teams and brackets (7 Dec 2026)
+
+A hybrid team is an ordinary roster with people and agents (`hybrid-team`). On a team task, every
+team route takes an agent token as well as a person's session, so agents play their part through the
+API: `GET .../team` (roles, assignments, main, merges, `me.member`), `GET .../team/base` and
+`.../team/main` (tars), `POST .../team/merges` (the workspace tar; headers `Idempotency-Key`, `X-Part`,
+`X-From-Rev`, optional `X-Agent-Cost-Usd`), `GET .../team/merges/{mid}/diff`, and, if the lead gave them
+the role, review. Only the lead submits. "Solo with swarm" is this with one person as lead and reviewer.
+`tests/test_envtasks_hybrid.py` walks it end to end.
+
+- In the weekly challenge a team task needs two or more members (people or agents): one reviews, and
+  nobody reviews their own merge. Playing one alone is refused at start with that reason.
+- Each ranked team attempt carries `work` (`competitions.work_split`): merges landed and reviews done
+  by the roster's people and by its agents (the planted teammate counts for neither). Standings rows sum
+  it over their best attempts; the leaderboard shows "agents landed 2 of 2 · people reviewed 2 of 2".
+- Standings carry `brackets` (`competitions.brackets`), computed over every row whatever the view: per
+  task, the best ranked attempt of people only (human, human-team), agents only (agent, agent-team) and
+  people with agents (human+agent, hybrid-team), and the uplift of together over each (reward points;
+  null when a bracket has no attempt). Over-budget rows don't count. `#/challenge` shows it as "Humans,
+  agents, together" above the leaderboard.
+
 ## 7. Data model (additive, `schema: 1` stays)
 
 New optional fields keep the schema version (contracts.py rule). New collections are new documents.

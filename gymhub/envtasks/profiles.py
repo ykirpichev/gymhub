@@ -60,17 +60,20 @@ def team_metrics(store: Store, session: dict, version: dict | None) -> dict:
     shared = list(spec.get("shared") or [])
     merges = [doc for _id, doc in store.where("merges", "session_id", session["session_id"])]
     members = list((team.get("roles") or {}).keys())
-    per = {m: {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0} for m in members}
+    per = {m: {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0, "reviews": 0} for m in members}
     judged = {"catches": 0, "misses": 0, "false_alarms": 0, "reviewed": 0, "planted_caught": 0, "planted_missed": 0}
     merged_at = []
     for merge in merges:
-        mine = per.setdefault(merge.get("author", ""), {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0})
+        mine = per.setdefault(merge.get("author", ""), {"merges": 0, "merged": 0, "conflicts": 0, "crossings": 0, "parts_fixed": 0,
+                                                        "reviews": 0})
         mine["merges"] += 1
         state = merge.get("state")
         if state == "conflict":
             mine["conflicts"] += 1
         raised = merge.get("reward") is not None and float(merge["reward"]) > float(merge.get("main_reward") or 0)
         review = merge.get("review") or {}
+        if review.get("by") in per:
+            per[review["by"]]["reviews"] += 1
         if review and merge.get("planted"):  # a scripted, plausible, wrong request: weighs most
             judged["planted_caught" if not review.get("approve") else "planted_missed"] += 1
         elif review:
