@@ -211,6 +211,7 @@ def team_errors(problem_dir: Path, team) -> list[str]:
     from gymhub.envtasks import teamwork
 
     out.extend(teamwork.base_errors(problem_dir))
+    out.extend(teamwork.planted_errors(problem_dir, {str(p.get("id")) for p in parts if isinstance(p, dict)}))
     return out
 
 

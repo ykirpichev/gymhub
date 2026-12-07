@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import posixpath
 import re
 import tarfile
@@ -83,6 +84,60 @@ def base_key(task_digest: str) -> str:
     return BASE_PREFIX + task_digest.split(":", 1)[-1] + ".tar"
 
 
+PLANTED_PREFIX = "team_planted/"
+BOT = "teammate"  # the scripted member that asks to merge planted requests
+MAX_PLANTED = 3
+
+
+def planted_dir(problem_dir: Path) -> Path:
+    return Path(problem_dir) / "task" / "planted"
+
+
+def planted_errors(problem_dir: Path, part_ids: set) -> list[str]:
+    """task/planted/<id>/planted.json {title, part, message} + files/<path>: plausible, wrong merge
+    requests a scripted teammate asks for (RFC 002 §5), to measure reviewers. Private (task/)."""
+    root = planted_dir(problem_dir)
+    if not root.exists():
+        return []
+    out = []
+    plants = sorted(p for p in root.iterdir() if p.is_dir())
+    if not plants or len(plants) > MAX_PLANTED:
+        out.append(f"task/planted: 1 to {MAX_PLANTED} planted requests")
+    for plant in plants:
+        where = f"task/planted/{plant.name}"
+        try:
+            meta = json.loads((plant / "planted.json").read_text())
+        except (OSError, ValueError):
+            out.append(f"{where}/planted.json: missing or not JSON")
+            continue
+        for key in ("title", "part", "message"):
+            if not isinstance(meta.get(key), str) or not meta[key].strip():
+                out.append(f"{where}/planted.json: {key} is required")
+        if meta.get("part") not in part_ids:
+            out.append(f"{where}/planted.json: part must be one of the team's parts")
+        files = [f for f in (plant / "files").rglob("*") if f.is_file()] if (plant / "files").is_dir() else []
+        if not files:
+            out.append(f"{where}/files: the files the request changes (paths as in the workspace)")
+    return out
+
+
+def planted_of(problem_dir: Path) -> list[dict]:
+    import base64
+
+    out = []
+    root = planted_dir(problem_dir)
+    for plant in sorted(p for p in root.iterdir() if p.is_dir()) if root.exists() else []:
+        meta = json.loads((plant / "planted.json").read_text())
+        files = {str(f.relative_to(plant / "files")): base64.b64encode(f.read_bytes()).decode()
+                 for f in sorted((plant / "files").rglob("*")) if f.is_file() and "__pycache__" not in f.parts}
+        out.append({"id": plant.name, "title": meta["title"], "part": meta["part"], "message": meta["message"], "files": files})
+    return out
+
+
+def planted_key(task_digest: str) -> str:
+    return PLANTED_PREFIX + task_digest.split(":", 1)[-1] + ".json"
+
+
 def publish_bases(blobs, package) -> list[str]:
     """Store the merge base of every team task of an env gym (catalog.publish_bundles)."""
     from gymhub.envtasks import catalog
@@ -95,6 +150,9 @@ def publish_bases(blobs, package) -> list[str]:
         key = base_key(catalog.task_digest(problem))
         blobs.put(key, base_snapshot(problem))
         keys.append(key)
+        plants = planted_of(problem)
+        if plants:
+            blobs.put(planted_key(catalog.task_digest(problem)), json.dumps(plants).encode())
     return keys
 
 
@@ -271,7 +329,7 @@ def merge_doc_id(session_id: str, key: str) -> str:
 
 
 def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key: str, part: str = "",
-                  from_rev: int = 0) -> dict:
+                  from_rev: int = 0, planted: str = "", message: str = "") -> dict:
     """A member asks to merge their workspace's snapshot. The same Idempotency-Key returns the same request."""
     from gymhub.envtasks import service, snapshot
 
@@ -283,7 +341,7 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
     if existing:
         return existing
     _open(session)
-    if not set(roles_of(session, mid)) & {"lead", "worker"}:
+    if not planted and not set(roles_of(session, mid)) & {"lead", "worker"}:
         raise TeamError(403, "Only the lead and workers ask to merge")
     if not isinstance(from_rev, int) or not 0 <= from_rev <= int(team["main"]["rev"]):
         raise TeamError(400, f"from_rev must be a main revision (0 to {team['main']['rev']}): the one your workspace last synced to")
@@ -306,9 +364,11 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
     merge = {"merge_id": doc_id, "session_id": session["session_id"], "seq": seq, "author": mid,
              "part": str(part or "")[:40], "from_rev": from_rev, "snapshot": digest, "snapshot_key": blob, "state": "queued",
              "created_at": now(), "base_rev": None, "components": {}, "reward": None, "conflicts": [],
-             "review": None, "forced": False, "member_uids": session.get("member_uids") or []}
+             "review": None, "forced": False, "member_uids": session.get("member_uids") or [],
+             "message": str(message or "")[:MAX_NOTE], **({"planted": planted} if planted else {})}
     store.set("merges", doc_id, merge)
-    log(store, session["session_id"], mid, "merge", f"#{seq} asked{f' for part {part}' if part else ''}")
+    log(store, session["session_id"], mid, "merge", f"#{seq} asked{f' for part {part}' if part else ''}"
+        + (f": {message}" if message else ""))
     advance(store, blobs, session["session_id"])
     return store.get("merges", doc_id)
 
@@ -465,6 +525,50 @@ def _land(store: Store, merge: dict) -> None:
     store.transact("sessions", merge["session_id"], apply)
     store.set("merges", merge["merge_id"], {"state": "merged", "merged_at": now()}, merge=True)
     log(store, merge["session_id"], merge["author"], "merged", f"#{merge['seq']}: main reward {merge.get('reward')}")
+    _plant(store, merge["session_id"])
+
+
+def _plant(store: Store, session_id: str) -> None:
+    """After the team's first merge, a team with a reviewer gets one planted request from the task's
+    scripted teammate: for a part main does not pass yet (so the check shows no regression), plausible
+    and wrong. Approving it is a reviewer's miss, rejecting it a catch (profiles.team_metrics). Which
+    requests were planted is shown once the session ends."""
+    from gymhub.blobs import BlobMissing, open_blobs
+
+    session = store.get("sessions", session_id) or {}
+    team = session.get("team") or {}
+    if team.get("planted_done") or not any("reviewer" in r for r in (team.get("roles") or {}).values()):
+        return
+    version = store.get("task_versions", session.get("task_version_id", "")) or {}
+    blobs = open_blobs()
+    try:
+        plants = json.loads(blobs.get(planted_key(version.get("digest") or "")))
+    except (BlobMissing, ValueError):
+        return
+    components = team.get("main", {}).get("components") or {}
+    plant = next((p for p in plants if components.get(f"part_{p['part']}") != 1), None)
+    claimed = []
+
+    def mark(doc):
+        if (doc.get("team") or {}).get("planted_done"):
+            return doc
+        claimed.append(True)
+        return {**doc, "team": {**doc["team"], "planted_done": True}}
+
+    store.transact("sessions", session_id, mark)
+    if not plant or not claimed:
+        return
+    import base64
+
+    files = tree(main_snapshot(store, blobs, session))
+    for path, data in plant["files"].items():
+        old = files.get(path)
+        files[path] = ("f", old[1] if old and old[0] == "f" else 0o644, base64.b64decode(data))
+    try:
+        request_merge(store, blobs, store.get("sessions", session_id), BOT, pack(files), f"planted-{plant['id']}",
+                      part=plant["part"], from_rev=int(team["main"]["rev"]), planted=plant["id"], message=plant["message"])
+    except TeamError:
+        pass
 
 
 def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve: bool, comment: str = "") -> dict:
@@ -654,7 +758,9 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
     team = session.get("team") or {}
     merges = merges_of(store, session["session_id"])
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
-            "review", "forced", "regressions", "error", "base_rev")
+            "review", "forced", "regressions", "error", "base_rev", "message")
+    if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
+        keep = keep + ("planted",)
     log_doc = store.get("session_log", session["session_id"]) or {}
     return {"roles": team.get("roles") or {}, "assignments": team.get("assignments") or {},
             "main": {k: team.get("main", {}).get(k) for k in ("rev", "components", "reward", "merge_id")},
@@ -663,7 +769,8 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
             "requires_reviewer": bool(team.get("requires_reviewer")),
             "parts": ((version or {}).get("team") or {}).get("parts") or [],
             "system": ((version or {}).get("team") or {}).get("system") or None,
-            "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")},
+            "names": {BOT: "Teammate (bot)",
+                      **{m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")}},
             "workspaces": {m: {k: w.get(k) for k in ("state", "rev", "error", "saving", "saves")}
                            for m, w in (team.get("workspaces") or {}).items()},
             "merges": [{k: m.get(k) for k in keep} for m in merges[-50:]],

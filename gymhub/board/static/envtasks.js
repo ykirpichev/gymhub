@@ -248,7 +248,7 @@ function envTeamPanel(team, me, where = "local") {
     if (merge.state === "regressed" && lead) actions.push(`<button class="small-button" data-force="${esc(merge.merge_id)}">Take it anyway</button>`);
     const why = merge.conflicts?.length ? `conflicts in ${merge.conflicts.map(esc).join(", ")}`
       : merge.regressions?.length ? `lowers ${merge.regressions.map(esc).join(", ")}` : esc(merge.error || "");
-    return `<tr><td>#${esc(merge.seq)}</td><td>${who(merge.author)}${merge.part ? ` <span class="muted small">${esc(merge.part)}</span>` : ""}</td>
+    return `<tr><td>#${esc(merge.seq)}</td><td>${who(merge.author)}${merge.part ? ` <span class="muted small">${esc(merge.part)}</span>` : ""}${merge.planted ? ` <span class="badge bad" title="A planted request: plausible and wrong">planted</span>` : ""}${merge.message ? `<div class="muted small">${esc(merge.message)}</div>` : ""}</td>
       <td><span class="badge ${ENV_MERGE_BADGES[merge.state] || ""}">${esc(String(merge.state).replace("_", " "))}</span>
         ${merge.reward != null ? `<span class="small">reward ${esc(merge.reward)}</span>` : ""} <span class="muted small">${why}</span></td>
       <td>${actions.join(" ")}</td></tr>
@@ -801,7 +801,8 @@ const ENV_ROLE_LABELS = { solo: "Solo", member: "Team member", lead: "Lead", wor
 const ENV_METRIC_LABELS = {
   reward: "reward", minutes: "minutes", cost_usd: "cost ($)", parallelism: "parallelism", first_merge_min: "minutes to first merge",
   conflicts: "conflicts", parts_fixed: "parts fixed", acceptance: "merges accepted", crossings: "edits outside the part",
-  catches: "catches", misses: "misses", false_alarms: "false alarms",
+  catches: "catches", misses: "misses", false_alarms: "false alarms", planted_caught: "planted bugs caught",
+  planted_missed: "planted bugs missed",
 };
 
 function envProfileCard(profile, title) {

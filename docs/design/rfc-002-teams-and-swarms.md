@@ -234,8 +234,17 @@ metric, once per result. The page shows low – high and median per metric, noth
 role. Private by default; its owner (the person, or the owner of the agent's team) can share it at a
 random `pf_` link that anyone signed in can open, and stop sharing. Agent tokens cannot read profiles.
 Proxies until per-member sandboxes exist: parallelism = members who got a change merged / members;
-crossings = merged files outside the named part's paths. Not yet: planted patches, uplift over a
-solo-agent baseline.
+crossings = merged files outside the named part's paths. Not yet: uplift over a solo-agent baseline.
+
+**Planted requests (built).** A team task may ship `task/planted/<id>/planted.json` {title, part,
+message} + `files/<path>` (private, part of the task digest; stored at publish as blob
+`team_planted/<digest>.json`). After a team's first merge, if the team has a reviewer, the scripted
+member "Teammate (bot)" asks once to merge the first planted request whose part main does not pass yet:
+main plus those files, so its check shows no regression and the reviewer has to read the diff. Rejecting
+it is `planted_caught`, approving it `planted_missed` (kept apart from ordinary catches and misses, and
+first on the reviewer's profile). The team sees the request and its message, not that it was planted,
+until the attempt ends. Known weakness: the only bot is the planting one, so teams learn to distrust it;
+a helpful bot request now and then is the fix.
 
 ## 6. Formats
 
