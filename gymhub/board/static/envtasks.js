@@ -326,8 +326,20 @@ function envBoardPanel(board, team, me) {
         ${ask.default ? `<div class="muted small">If nobody answers, they go on with: <b>${esc(ask.default)}</b></div>` : ""}<div>${answers}</div></li>`;
     }
     if (item.kind === "review") {
-      return `<li><b>Review #${esc(item.n)}</b> by ${who(item.author)}${tag(item.author)}: ${item.lane === "fast" ? `<span class="badge good">fast lane</span>` : `<span class="badge wait">needs a person</span> <span class="muted small">${item.reasons.map(esc).join("; ")}</span>`}
-        <span class="muted small">${item.may_approve ? "Approve or reject it under Merges below." : esc(item.why_not)}</span></li>`;
+      const merge = (team.merges || []).find((entry) => entry.merge_id === item.merge) || {};
+      const report = [["Changed", merge.report?.changed], ["Checked", merge.report?.checked], ["Left", merge.report?.left]].filter(([, text]) => text)
+        .map(([label, text]) => `<div class="muted small"><b>${label}:</b> ${esc(text)}</div>`).join("");
+      const assumed = (merge.assumptions || []).map((id) => (board.asks || []).find((ask) => ask.id === id)).filter(Boolean)
+        .map((ask) => `<div class="small"><span class="badge wait">not confirmed</span> ${esc(ask.text)} <span class="muted">They went with:</span> <b>${esc(ask.default)}</b></div>`).join("");
+      const act = item.may_approve
+        ? `<div><button class="small-button" data-diff="${esc(item.merge)}">Changes</button>
+            <button class="small-button" data-review="${esc(item.merge)}" data-approve="1">Approve</button>
+            <input data-review-comment maxlength="500" placeholder="Why not (goes to the author)" class="small">
+            <button class="small-button" data-review="${esc(item.merge)}" data-approve="">Reject</button></div>`
+        : `<div><button class="small-button" data-diff="${esc(item.merge)}">Changes</button> <span class="muted small">${esc(item.why_not)}</span></div>`;
+      return `<li><b>Review #${esc(item.n)}</b> by ${who(item.author)}${tag(item.author)}${item.card ? ` <span class="muted small">(${title(item.card)})</span>` : ""}: ${item.lane === "fast" ? `<span class="badge good">fast lane</span>` : `<span class="badge wait">needs a person</span> <span class="muted small">${item.reasons.map(esc).join("; ")}</span>`}
+        ${merge.reward != null ? `<span class="small">main would score ${esc(merge.reward)}</span>` : ""}${report}${assumed}${act}
+        <div class="env-diff" data-diff-for="${esc(item.merge)}" hidden><div></div></div></li>`;
     }
     if (item.kind === "quiet") return `<li><b>${title(item.card)}</b> has been quiet for 10 minutes (held by ${who(item.owner)}). <button class="small-button" data-card-act="release" data-card="${esc(item.card)}">Free the card</button></li>`;
     if (item.kind === "regressed") return `<li><b>#${esc(item.n)}</b> by ${who(item.author)} lowers ${item.regressions.map(esc).join(", ")}: take it or leave it under Merges below.</li>`;
@@ -345,7 +357,11 @@ function envBoardPanel(board, team, me) {
     if (card.state !== "done" && !card.part && (mine || lead)) actions.push(`<button class="small-button" data-card-act="done" data-card="${esc(card.id)}">Done</button>`);
     if (decides && card.state !== "done") actions.push(`<button class="small-button" data-card-kind="${esc(card.id)}" data-kind="${card.kind === "exact" ? "judgment" : "exact"}" title="Exact: well specified, fits an agent, may take the fast lane. Judgment: a person approves it.">Make it ${card.kind === "exact" ? "judgment" : "exact"}</button>`);
     const state = { open: waits.length ? `waits for ${waits.map(title).join(", ")}` : "open", claimed: card.quiet ? "quiet" : "in work", review: "in review", done: "done" }[card.state] || card.state;
+    const edit = decides && card.state !== "done" ? `<details class="fold small"><summary>Edit the brief</summary>
+        <form class="admin-form" data-card-edit="${esc(card.id)}"><input name="goal" maxlength="500" value="${esc(card.goal || "")}" placeholder="Goal: what this card is for">
+          <input name="done_when" maxlength="500" value="${esc(card.done_when || "")}" placeholder="Done when…"><button class="small-button">Save</button></form></details>` : "";
     return `<tr><td><b>${esc(card.title)}</b> <span class="badge ${card.kind === "judgment" ? "wait" : ""}">${esc(card.kind)}</span>
+        ${card.goal ? `<div class="small">${esc(card.goal)}</div>` : ""}${edit}
         ${card.done_when ? `<div class="muted small">Done when: ${esc(card.done_when)}</div>` : ""}${card.handoff && card.state !== "done" ? `<div class="muted small">Handoff: ${esc(card.handoff)}</div>` : ""}</td>
       <td>${card.owner ? `${who(card.owner)}${tag(card.owner)}${mine ? ` <span class="muted small">(you)</span>` : ""}` : `<span class="muted">nobody</span>`}</td>
       <td><span class="badge ${card.state === "done" ? "good" : card.quiet ? "wait" : ""}">${esc(state)}</span></td><td>${actions.join(" ")}</td></tr>`;
@@ -357,11 +373,15 @@ function envBoardPanel(board, team, me) {
   const open = (board.asks || []).filter((ask) => ask.state === "open" && ask.by === me.member).map((ask) => `<li class="muted small">You asked: ${esc(ask.text)} (going on with: ${esc(ask.default || "waiting")})
       <button class="small-button" data-withdraw="${esc(ask.id)}">Withdraw</button></li>`).join("");
   const cardOptions = `<option value="">no card</option>${cards.filter((card) => card.state !== "done").map((card) => `<option value="${esc(card.id)}">${esc(card.title)}</option>`).join("")}`;
+  const busy = new Set(cards.filter((card) => ["claimed", "review"].includes(card.state)).map((card) => card.owner));
+  const idle = members.filter((member) => !busy.has(member) && (team.roles[member] || []).some((role) => ["worker", "lead"].includes(role)));
+  const free = idle.length && cards.some((card) => card.state === "open")
+    ? `<p class="small">Free now: ${idle.map((member) => `${who(member)}${tag(member)}`).join(", ")}. <span class="muted">Hand one of them an open card.</span></p>` : "";
   const bell = "Notification" in window && Notification.permission === "default"
     ? ` <button class="small-button" id="env-needs-allow" title="A browser notification when an ask or a review arrives while this tab is in the background">Notify me</button>` : "";
   return `<h3>Needs you ${todo ? `<span class="badge wait">${(board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind)).length}</span>` : ""}${bell}</h3>
     ${todo ? `<ul class="env-inbox">${todo}</ul>` : `<p class="muted small">Nothing is waiting on you. Agents ask here when they need a decision, and reviews show up here.</p>`}
-    <h3>Cards</h3>
+    <h3>Cards</h3>${free}
     <p class="muted small">One owner per card. An agent holds one card and loses it if it stops for ${Math.round((board.limits?.agent_lease_seconds || 300) / 60)} minutes; a person holds up to two until they let go.</p>
     <table><thead><tr><th>Card</th><th>Owner</th><th>State</th><th></th></tr></thead><tbody>${rows}</tbody></table>${add}
     <div id="env-board-out" class="small"></div>
@@ -410,6 +430,12 @@ function envBoardWire(box, id, act) {
     const result = await Notification.requestPermission();
     event.target.outerHTML = `<span class="muted small">${result === "granted" ? "Notifications are on for this browser." : "Notifications are off in this browser."}</span>`;
   });
+  box.querySelectorAll("[data-card-edit]").forEach((form) => form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const body = { goal: form.goal.value, done_when: form.done_when.value };
+    document.activeElement?.blur();
+    post(`/cards/${encodeURIComponent(form.dataset.cardEdit)}`, body, "PATCH");
+  }));
   submit("env-card-add", "/cards", (form) => ({ title: form.title.value, kind: form.kind.value }));
   submit("env-ask", "/asks", (form) => ({ to: form.to.value, card: form.card.value, text: form.text.value, default: form.default.value, blocking: form.blocking.checked }));
   submit("env-record", "/record", (form) => ({ kind: form.kind.value, card: form.card.value, text: form.text.value }));
@@ -514,7 +540,9 @@ async function envTeamWire(session, rerender) {
   if (!box.querySelector("#env-board-body")) wsBox.insertAdjacentHTML("afterend", `<div id="env-board-body"></div>`);
   const boardBox = box.querySelector("#env-board-body");
   // Don't redraw the board under someone who is typing an answer, an ask or a note.
-  if (board && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))) {
+  // ... or who is reading a request's changes there.
+  if (board && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))
+      && !boardBox.querySelector("[data-diff-for]:not([hidden])")) {
     boardBox.innerHTML = envBoardPanel(board.board, data.team, { ...data.me, kind: board.me.kind });
   }
   if (board && ["ready", "running"].includes(session.state)) envNeedsYou(session, board.board, data.team);
@@ -522,7 +550,11 @@ async function envTeamWire(session, rerender) {
   const out = document.getElementById("env-team-out");
   const refresh = () => envTeamPoll(session, rerender, 0);
   const act = async (promise, whole = false) => {
-    try { await promise; await (whole ? rerender() : refresh()); } catch (error) {
+    try {
+      await promise;
+      boardBox.querySelectorAll("[data-diff-for]").forEach((row) => { row.hidden = true; });  // acted: show the board as it is now
+      await (whole ? rerender() : refresh());
+    } catch (error) {
       for (const where of [out, document.getElementById("env-board-out")]) if (where) where.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   };
@@ -535,9 +567,12 @@ async function envTeamWire(session, rerender) {
     event.preventDefault();
     act(api(`/api/env/sessions/${id}/team/notes`, { method: "POST", body: JSON.stringify({ text: event.target.text.value }) }));
   });
-  box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => act(api(
-    `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
-    { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve) }) }))));
+  box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => {
+    const comment = button.dataset.approve ? "" : button.closest("li, tr")?.querySelector("[data-review-comment]")?.value || "";
+    document.activeElement?.blur();
+    act(api(`/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
+      { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve), comment }) }));
+  }));
   document.getElementById("env-ws-start")?.addEventListener("click", (event) => {
     event.target.disabled = true;
     act(api(`/api/env/sessions/${id}/team/workspace`, { method: "POST", body: "{}" }));
@@ -548,7 +583,8 @@ async function envTeamWire(session, rerender) {
   });
   document.getElementById("env-ws-stop")?.addEventListener("click", () => act(api(`/api/env/sessions/${id}/team/workspace/stop`, { method: "POST", body: "{}" })));
   box.querySelectorAll("[data-diff]").forEach((button) => button.addEventListener("click", async () => {
-    const row = box.querySelector(`[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
+    // The request's own row: under its item in "Needs you", or under its line in the merge queue.
+    const row = button.closest("li")?.querySelector("[data-diff-for]") || box.querySelector(`tr[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
     if (!row.hidden) { row.hidden = true; return; }
     row.hidden = false;
     row.firstElementChild.innerHTML = `<p class="muted small">Loading…</p>`;
