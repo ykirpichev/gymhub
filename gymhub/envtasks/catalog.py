@@ -52,7 +52,7 @@ def versions(package: packages.Package) -> list[dict]:
             runtime=package.runtime, title=problem["title"], source_url=str(source.get("url") or ""),
             source_commit=str(source.get("commit") or ""), license=str(source.get("license") or ""),
             image=str(env.get("image") or ""), requires=dict(env.get("requires") or {}),
-            limits=dict(env.get("limits") or {}), modes=["practice"],
+            limits=dict(env.get("limits") or {}), modes=["practice"], team=dict(problem.get("team") or {}),
         )
         page = {"statement": problem["statement"], "hints": problem["hints"], "editorial": problem["editorial"],
                 "difficulty": problem["difficulty"], "summary": problem.get("summary", ""), "track": problem["track"],

@@ -41,7 +41,19 @@ function envMinutesLeft(session) {
   return left > 0 ? `${left} min left` : "time is up";
 }
 
-function envResult(session) {
+// A team task (RFC 002): its parts, each scored on its own, and the system check on top.
+function envTeamParts(team, components) {
+  const parts = team?.parts || [];
+  if (!parts.length) return "";
+  const mark = (key) => (components ? (components[key] === 1 ? `<span class="badge good">fixed</span>` : `<span class="badge bad">not yet</span>`) : "");
+  const rows = parts.map((part) => `<tr><td>${esc(part.title)}</td><td class="muted small">${(part.paths || []).map((path) => `<code>${esc(path)}</code>`).join(" ")}</td>
+      <td class="small">${Math.round(Number(part.weight) * 100)}%</td><td>${mark(`part_${part.id}`)}</td></tr>`).join("");
+  const system = team.system ? `<tr><td><b>${esc(team.system.title)}</b></td><td class="muted small">needs every part</td>
+      <td class="small">${Math.round(Number(team.system.weight) * 100)}%</td><td>${mark("system")}</td></tr>` : "";
+  return `<table class="env-history env-parts"><tbody>${rows}${system}</tbody></table>`;
+}
+
+function envResult(session, team = null) {
   const result = session.result;
   if (!result) {
     if (ENV_WAITING.includes(session.state)) return `<p><span class="badge run">checking</span> A fresh container is running the hidden tests…</p>`;
@@ -49,6 +61,11 @@ function envResult(session) {
     return "";
   }
   if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>`;
+  if (team?.parts?.length && result.components) {
+    const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
+    const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
+    return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envTeamParts(team, result.components)}`;
+  }
   const parts = Object.entries(result.components || {}).filter(([key]) => key !== "reward")
     .map(([key, value]) => `${esc(key.replace(/_/g, " "))} ${esc(value)}`);
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
@@ -154,7 +171,7 @@ async function renderEnvTask(gym, slug) {
       ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
-    work = `<h3>Your submission${envWho(current)}</h3>${envResult(current)}`;
+    work = `<h3>Your submission${envWho(current)}</h3>${envResult(current, task.team)}`;
   } else {
     const last = sessions[0];
     const remote = data.remote?.available;
@@ -162,7 +179,7 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last)}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the terminal is ready" : "now"} and does not stop when you close this page.</p>
       ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
@@ -175,6 +192,9 @@ async function renderEnvTask(gym, slug) {
   view.innerHTML = `
     <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
+      ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
+        <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
+        ${envTeamParts(task.team, null)}` : ""}
       ${hints.length ? `<details class="fold"><summary>Hints</summary><div class="markdown">${hints.map((hint) => md(typeof hint === "string" ? hint : hint.text || "")).join("")}</div></details>` : ""}
     </section>
     <section class="panel" id="env-work">${work}</section>

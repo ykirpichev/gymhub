@@ -102,6 +102,7 @@ class TaskVersion(_Doc):
     network: str = "none"  # "none" | "allowlist" (public egress is never granted to sessions)
     rubric_version: str = "1"
     modes: list = field(default_factory=lambda: ["practice"])
+    team: dict = field(default_factory=dict)  # RFC 002: {"parts": [{id, title, paths, weight}], "system": {...}}; {} = solo task
 
     @property
     def id(self) -> str:
