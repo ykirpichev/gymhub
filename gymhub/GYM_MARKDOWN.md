@@ -40,7 +40,7 @@ The statement, in Markdown.
 - **Front matter** (between `---` lines) holds `key: value` lines: `id` (3-40 characters: lowercase letters, digits and `-`)
   and `title` are required. Optional: `description` (otherwise the paragraph after the front matter), `langs` (for code:
   `python`, `cpp`, `cuda`, `pytorch`, `triton`; default `python`), `runtime` (`gymkit`, or `gpu_gym` for CUDA gyms),
-  `gpu: true` when exercises need an NVIDIA GPU, `order`, and the learning path: `prerequisites` (gym ids to take
+  `gpu: true` when exercises need an NVIDIA GPU, `order` (a number; lists sort by it), `medals` (see Races below), and the learning path: `prerequisites` (gym ids to take
   first, comma-separated) and `next` (gym ids to take after this one). The board links them on the gym's page and
   lays every gym out as steps on the Gyms page; ids of gyms a board does not have are ignored.
 - **Sources:** lines `- [Title](https://...): note` between the front matter and the first heading list what the gym
@@ -303,6 +303,35 @@ A fenced block in `### Starter` or `### Solution` goes to that language's file (
 `langs:` must include it). `file=<path>` in a fence's info string puts it at that path instead: under `starter/` or
 `solution/` in those sections, under the exercise's directory in `### Files`. `problem.py` defines the grader; see
 `gymkit/spec.py` and `python -m gymhub.cli gym export gyms/ml-coding` for examples.
+
+### Races: medals, bosses and ladders (`gpu_gym` gyms)
+
+A benchmarked exercise is a race against the grader's baseline (torch.compile for Triton) on the learner's own GPU:
+ratio = baseline time / your time. Bronze is solved, silver and gold are ratios.
+
+- `medals: silver 0.67, gold 1` in the front matter turns medals on for the gym; the same field on a code exercise
+  overrides them there.
+- `boss: <exercise id>` on the line right under a `# Track` heading names the track's capstone (a code exercise of that
+  track). Solving it earns the track's badge, and the gym page offers it to learners who already know the material.
+- `### Ladder` on a code exercise cuts its lesson into 2 to 6 rungs. Each list item starts with the rung's target ratio and
+  title; the lines under it are the rung's lesson, shown once the learner reaches the rung before. Targets rise.
+
+````markdown
+# Row kernels
+boss: cross_entropy
+
+Softmax, RMSNorm and friends.
+
+## Softmax in one pass
+difficulty: medium
+medals: silver 0.85, gold 1.1
+
+### Ladder
+1. 0.7x: One program per row
+   Load the row once and keep it in registers.
+2. 1.0x: How many warps?
+   Try `num_warps` 4, 8 and 16.
+````
 
 ## Ids
 
