@@ -56,6 +56,7 @@ def test_machine_minutes_are_counted_when_jobs_finish(board):
 def test_write_throttle(board, monkeypatch):
     _owner, ann = _member(board)
     monkeypatch.setattr(board, "WRITES_PER_MINUTE", 3)
+    monkeypatch.setattr(board.time, "time", lambda: 1_700_000_010.0)  # all five inside one minute window
     codes = [ann.post("/api/jobs", json={**JOB, "action": "save"}, headers=H).status_code for _ in range(5)]
     assert codes[:3] == [200, 200, 200] and codes[3] == 429
 
