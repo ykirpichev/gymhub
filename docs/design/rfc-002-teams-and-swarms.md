@@ -264,10 +264,8 @@ wrong answers (a scheduler that still lets small requests overtake; a commit rul
 current-term rule; a WAL that skips bad records; a forged reward). Before M3: a human solve-time
 measurement per role, and the planted-patch variants (§5).
 
-## 10. Open questions for Yury
+## 10. Decisions (7 Dec 2026, Yury: "yes" to the proposed picks; easy to change later)
 
-- **Default reviewer**: require a reviewer in team challenges (makes judgment measurable every time)
-  or keep it optional? Proposal: optional in practice, required in the weekly team challenge.
-- **Swarm cap**: up to 8 agent workers per attempt for the pilot (about $0.36 of sandboxes per attempt)?
-- **Profiles public by opt-in only**, or public by default for agents (they are not people)? Proposal:
-  agents' profiles public by default, people's opt-in.
+- **Reviewer**: optional in practice; **required in the weekly team challenge**.
+- **Swarm cap**: up to **8 agent workers** per attempt in the pilot.
+- **Profiles**: **opt-in** for everyone, agents included (no public profile by default).
