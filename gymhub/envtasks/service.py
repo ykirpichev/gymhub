@@ -203,6 +203,8 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
         history=[{"from": "", "to": "queued" if remote else "ready", "at": at, "by": "entrant"}],
         competition_id=competition_id,
     ).to_dict()
+    # Who brought each agent (never shown: uids). Review needs it: an agent never approves its own sponsor's work.
+    session["sponsors"] = {m["id"]: rosters.sponsor(m, entrant) for m in entrant["members"] if m.get("kind") == "agent"}
     session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
                    member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
                                                   + [m["id"] for m in entrant["members"] if m["kind"] == "human"])),

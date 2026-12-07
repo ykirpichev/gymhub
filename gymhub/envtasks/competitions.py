@@ -353,6 +353,9 @@ def work_split(metrics: dict | None, entrant: dict) -> dict | None:
         if kind:
             work[f"merged_by_{kind}"] += int(numbers.get("merged") or 0)
             work[f"reviews_by_{kind}"] += int(numbers.get("reviews") or 0)
+    # RFC 003: how much of people's attention the agents used, and how much landed without a person
+    for key in ("asks_to_people", "fast_lane", "lane_reviewed"):
+        work[key] = int(metrics.get(key) or 0)
     return work
 
 
@@ -597,7 +600,7 @@ def _work(attempts) -> dict:
     splits = [a["work"] for a in attempts if a.get("work")]
     if not splits:
         return {}
-    return {"work": {key: sum(s.get(key, 0) for s in splits) for key in splits[0]}}
+    return {"work": {key: sum(s.get(key, 0) for s in splits) for key in set().union(*splits)}}
 
 
 SEASON_WEEKS = 8

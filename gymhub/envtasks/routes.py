@@ -40,6 +40,15 @@ def _team_routes():
 router.include_router(_team_routes())
 
 
+def _board_routes():
+    from gymhub.envtasks import teamboard_routes  # RFC 003: cards, asks, the record and the inbox of a team
+
+    return teamboard_routes.router
+
+
+router.include_router(_board_routes())
+
+
 def _profile_routes():
     from gymhub.envtasks import profile_routes  # RFC 002 step 4: the skill profile
 

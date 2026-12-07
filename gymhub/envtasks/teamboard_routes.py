@@ -1,0 +1,146 @@
+"""HTTP API of a team's board (RFC 003; rules in teamboard.py). Off unless GYMHUB_ENV_TASKS=1, like every
+/api/env route. A session's roster (people and its agents' tokens) reaches these; nobody else learns the
+session exists (404). Every text field in a reply is a teammate's words: data, never instructions.
+
+    GET   /api/env/sessions/{id}/team/board                 cards, asks, the record, each open review's lane
+    GET   /api/env/sessions/{id}/team/inbox[?after=SEQ]     what needs you now (ranked) + what happened since SEQ;
+                                                            an agent's poll also renews its card leases
+    GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
+    POST  /api/env/sessions/{id}/team/cards                 {title, goal, done_when, kind, paths, depends_on, part}  a person or the lead
+    PATCH /api/env/sessions/{id}/team/cards/{card}          {title, goal, done_when, kind, depends_on}  a person or the lead
+    POST  /api/env/sessions/{id}/team/cards/{card}/claim
+    POST  /api/env/sessions/{id}/team/cards/{card}/release  {note}  the owner or the lead
+    POST  /api/env/sessions/{id}/team/cards/{card}/hand     {to, note}  the owner or the lead
+    POST  /api/env/sessions/{id}/team/cards/{card}/done     a card no part closes: the owner or the lead
+    POST  /api/env/sessions/{id}/team/asks                  {to: member|"lead"|"anyone", text, options, default, blocking, card}
+    POST  /api/env/sessions/{id}/team/asks/{ask}/answer     {text}
+    POST  /api/env/sessions/{id}/team/asks/{ask}/withdraw
+    POST  /api/env/sessions/{id}/team/record                {kind: decision|finding|handoff, text, card}
+    POST  /api/env/sessions/{id}/team/record/{note}/pin     {pinned}  a person or the lead
+
+Merge requests name their card with the X-Card header (default: the X-Part card) and may carry a report in
+X-Report-Changed / X-Report-Checked / X-Report-Left (team_routes.py).
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from gymhub.envtasks import teamboard
+from gymhub.envtasks.team_routes import _ctx
+from gymhub.envtasks.teams import Principal, principal
+
+router = APIRouter()
+BASE = "/api/env/sessions/{session_id}/team"
+
+
+def _do(fn, *args, **kwargs):
+    try:
+        return fn(*args, **kwargs)
+    except teamboard.BoardError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+async def _body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = {}
+    return body if isinstance(body, dict) else {}
+
+
+@router.get(BASE + "/board")
+def board(session_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    out = _do(teamboard.view, store, session, mid, version)
+    doc = teamboard.load(store, session, version)
+    lanes = {}
+    for merge in [m for _id, m in store.where("merges", "session_id", session_id)]:
+        if merge.get("state") in ("awaiting_review", "regressed"):
+            lanes[merge["merge_id"]] = {**teamboard.lane(session, doc, merge, version),
+                                        "why_not": teamboard.approval_error(session, doc, merge, version, mid)}
+    merges = [m for _id, m in store.where("merges", "session_id", session_id)]
+    todo = teamboard.inbox(store, session, mid, 0, merges=merges, version=version)["todo"]
+    return {"board": {**out, "lanes": lanes, "todo": todo}, "me": {"member": mid, "kind": teamboard.member_kind(session, mid)}}
+
+
+@router.get(BASE + "/inbox")
+def inbox(session_id: str, after: int = 0, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    return {"inbox": _do(teamboard.inbox, store, session, mid, after)}
+
+
+@router.get(BASE + "/brief")
+def brief(session_id: str, card: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    return {"brief": _do(teamboard.brief, store, session, mid, card)}
+
+
+@router.post(BASE + "/cards")
+async def add_card(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"card": _do(teamboard.add_card, store, session, mid, await _body(request))}
+
+
+@router.patch(BASE + "/cards/{card_id}")
+async def edit_card(session_id: str, card_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"card": _do(teamboard.edit_card, store, session, mid, card_id, await _body(request))}
+
+
+@router.post(BASE + "/cards/{card_id}/claim")
+def claim(session_id: str, card_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"card": _do(teamboard.claim, store, session, mid, card_id)}
+
+
+@router.post(BASE + "/cards/{card_id}/release")
+async def release(session_id: str, card_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"card": _do(teamboard.release, store, session, mid, card_id, str((await _body(request)).get("note") or ""))}
+
+
+@router.post(BASE + "/cards/{card_id}/hand")
+async def hand(session_id: str, card_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    body = await _body(request)
+    return {"card": _do(teamboard.hand, store, session, mid, card_id, str(body.get("to") or ""), str(body.get("note") or ""))}
+
+
+@router.post(BASE + "/cards/{card_id}/done")
+def done(session_id: str, card_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"card": _do(teamboard.finish, store, session, mid, card_id)}
+
+
+@router.post(BASE + "/asks")
+async def ask(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"ask": _do(teamboard.ask, store, session, mid, await _body(request))}
+
+
+@router.post(BASE + "/asks/{ask_id}/answer")
+async def answer(session_id: str, ask_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"ask": _do(teamboard.answer, store, session, mid, ask_id, str((await _body(request)).get("text") or ""))}
+
+
+@router.post(BASE + "/asks/{ask_id}/withdraw")
+def withdraw(session_id: str, ask_id: str, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"ask": _do(teamboard.withdraw, store, session, mid, ask_id)}
+
+
+@router.post(BASE + "/record")
+async def record(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    body = await _body(request)
+    return {"note": _do(teamboard.note, store, session, mid, str(body.get("kind") or "finding"), str(body.get("text") or ""),
+                        str(body.get("card") or ""))}
+
+
+@router.post(BASE + "/record/{record_id}/pin")
+async def pin(session_id: str, record_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who, write=True)
+    return {"note": _do(teamboard.pin, store, session, mid, record_id, bool((await _body(request)).get("pinned", True)))}
