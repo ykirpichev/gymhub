@@ -19,7 +19,7 @@ from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
 
 TEXTS = Path(__file__).parent / "legal"
-LAST_UPDATED = "6 December 2026"
+LAST_UPDATED = "7 December 2026"
 PAGES = {"privacy": "Privacy policy", "terms": "Terms of use"}
 
 router = APIRouter()

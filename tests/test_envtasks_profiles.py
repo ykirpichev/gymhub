@@ -100,3 +100,14 @@ def test_agents_get_a_profile_their_team_owner_controls(board, tmp_path):
     assert key == profiles.agent_key(ann_id, team["members"][0])
     assert eve.post(f"/api/env/profile/agents/{key}", json={"public": True}, headers=H).status_code == 404
     assert ann.post(f"/api/env/profile/agents/{key}", json={"public": True}, headers=H).json()["profile"]["public"]
+
+
+def test_your_data_export_and_account_deletion_cover_profiles(board, tmp_path):
+    from gymhub import accounts
+
+    sid, ann, eve, outsider, ann_id, eve_id = _team_attempt(board, tmp_path)
+    board.store.set("profiles", "agent__x", {"key": "agent__x", "kind": "agent", "owner_uid": eve_id, "roles": {}})
+    assert set(accounts.export(board.store, eve_id)["profiles"]) == {eve_id, "agent__x"}
+    accounts.delete(board.store, eve_id)
+    assert board.store.get("profiles", eve_id) is None and board.store.get("profiles", "agent__x") is None
+    assert board.store.get("profiles", ann_id) is not None
