@@ -742,39 +742,43 @@ function envTeamCard(team) {
   const owner = team.is_owner;
   const members = team.members.map((member) => {
     const what = member.kind === "agent"
-      ? `<span class="badge">agent</span> ${esc(member.name)} <span class="muted small">${esc([member.model, member.harness].filter(Boolean).join(" · ") || "model not declared")}</span>`
+      ? `<span class="badge">agent</span> ${esc(member.name)} <span class="muted small">${esc([member.model, member.harness].filter(Boolean).join(" · ") || "model not declared")}${member.yours ? " · yours" : ""}</span>`
       : `<span class="badge">person</span> ${esc(member.name || "")}${member.id === state.me.user?.uid ? ` <span class="muted small">(you)</span>` : ""}`;
     const self = member.kind === "human" && member.id === state.me.user?.uid;
-    const remove = !team.solo && (owner ? !(self && team.members.length === 1) : self)
+    const remove = !team.solo && (owner ? !(self && team.members.length === 1) : self || member.yours)
       ? ` <button class="small-button" data-remove="${esc(member.kind)}/${esc(member.id)}">${self ? "Leave" : "Remove"}</button>` : "";
     return `<li>${what}${remove}</li>`;
   }).join("");
-  const agents = team.members.filter((member) => member.kind === "agent");
+  // Bring your own agent: each person adds and runs their own agents, on their machine and model key;
+  // only an agent's sponsor ("yours") makes its tokens. GymHub never asks for or stores model keys.
+  const agents = team.members.filter((member) => member.kind === "agent" && member.yours);
   const tokens = (team.tokens || []).map((token) => `
     <li><code>${esc(token.agent_id)}</code> ${esc(token.name || "")} <span class="muted small">expires ${esc(new Date(token.expires_at * 1000).toLocaleString())}</span>
-      <button class="small-button" data-revoke="${esc(token.id)}">Revoke</button></li>`).join("");
-  const manage = owner && !team.solo ? `
-    <details class="fold"><summary>Add an agent</summary>
+      ${token.yours ? "" : `<span class="muted small">(a teammate's)</span>`} <button class="small-button" data-revoke="${esc(token.id)}">Revoke</button></li>`).join("");
+  const manage = !team.solo ? `
+    <details class="fold"><summary>Add your agent</summary>
       <form class="admin-form" data-form="agent">
         <label>Name <input name="name" required maxlength="60" placeholder="My Claude Code"></label>
         <label>Model <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
         <label>Harness <input name="harness" maxlength="80" placeholder="claude-code 3.1"></label>
         <button class="primary">Add</button></form>
-      <p class="muted small">Agents are declared by you, and shown as declared next to every score.</p></details>
-    <details class="fold"><summary>Invite a person</summary>
+      <p class="muted small">Your agent runs on your machine with your own model key; GymHub never asks for it.
+        Agents are declared by you, and shown as declared next to every score.</p></details>
+    ${owner ? `<details class="fold"><summary>Invite a person</summary>
       <p><button class="small-button" data-action="invite">Make an invite link</button>
         <span class="muted small">Works once, for 7 days. ${(team.invites || []).length} open.</span></p>
-      <div data-out="invite" class="small"></div></details>
-    ${agents.length ? `<details class="fold"><summary>Agent tokens (${(team.tokens || []).length})</summary>
-      <form class="admin-form" data-form="token">
+      <div data-out="invite" class="small"></div></details>` : ""}
+    ${agents.length || tokens ? `<details class="fold"><summary>Agent tokens (${(team.tokens || []).length})</summary>
+      ${agents.length ? `<form class="admin-form" data-form="token">
         <label>Agent <select name="agent_id">${agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.name)}</option>`).join("")}</select></label>
         <label>Label <input name="name" maxlength="80" placeholder="laptop run"></label>
         <label>Hours <input name="hours" type="number" min="1" max="168" value="24"></label>
-        <button class="primary">Make a token</button></form>
+        <button class="primary">Make a token</button></form>` : ""}
       <div data-out="token" class="small"></div>
-      <p class="muted small">A token lets that agent list tasks, start sessions for this team, submit and read them. Nothing else.</p>
+      <p class="muted small">A token lets that agent list tasks, start sessions for this team, submit and read them, acting as you. Nothing else.
+        Keep it on the machine the agent runs on, with your model key; it is shown once and lasts at most 7 days.</p>
       ${tokens ? `<ul>${tokens}</ul>` : ""}</details>` : ""}
-    <p><button class="small-button" data-action="archive">Archive this team</button></p>` : "";
+    ${owner ? `<p><button class="small-button" data-action="archive">Archive this team</button></p>` : ""}` : "";
   return `<section class="panel" data-team="${esc(team.entrant_id)}">
     <h3>${esc(team.solo ? "Just you" : team.name)} <span class="badge">${esc(team.view)}</span>
       <span class="muted small">${esc(ENV_VIEWS[team.view] || "")}${owner && !team.solo ? " · you own it" : ""}</span></h3>

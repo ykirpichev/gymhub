@@ -129,7 +129,13 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
         gone("entrants", eid)
         rosters._forget(eid)
     for eid, doc in _member_of(store, uid):
-        members = [m for m in doc.get("members") or [] if not (m.get("kind") == "human" and m.get("id") == uid)]
+        # They leave, and so do the agents they brought (sponsor_uid): those ran on their keys.
+        members = [m for m in doc.get("members") or [] if not (m.get("kind") == "human" and m.get("id") == uid)
+                   and not (m.get("kind") == "agent" and m.get("sponsor_uid") == uid)]
+        for tid, token in store.where("agent_tokens", "entrant_id", eid):
+            if token.get("uid") == uid:
+                store.set("agent_tokens", tid, {"revoked": True}, merge=True)
+                gone("agent_tokens", tid)
         store.set("entrants", eid, {**doc, "members": members,
                                     "member_uids": [u for u in doc.get("member_uids") or [] if u != uid]})
         rosters._forget(eid)

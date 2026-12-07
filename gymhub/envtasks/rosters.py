@@ -128,8 +128,8 @@ def create(store: Store, uid: str, user_name: str, name: str, include_me: bool =
     for agent in agents or []:
         if not isinstance(agent, dict):
             raise RosterError(400, "agents: a list of {name, model, harness}")
-        members.append(_member_dict(_agent(agent.get("name", ""), agent.get("model", ""), agent.get("harness", ""),
-                                           {m["id"] for m in members if m["kind"] == "agent"})))
+        members.append({**_member_dict(_agent(agent.get("name", ""), agent.get("model", ""), agent.get("harness", ""),
+                                              {m["id"] for m in members if m["kind"] == "agent"})), "sponsor_uid": uid})
     if not members:
         raise RosterError(400, "A team needs at least one member: you, or an agent")
     if len(members) > MAX_MEMBERS:
@@ -172,21 +172,35 @@ def rename(store: Store, entrant_id: str, uid: str, name: str) -> dict:
     return _save(store, {**doc, "name": name})
 
 
+def sponsor(member: dict, doc: dict) -> str:
+    """Who brought an agent to the team: the person who runs it, on their own machine and their own model
+    key, and the only one who can make its tokens. Agents added before sponsors existed: the owner."""
+    return member.get("sponsor_uid") or doc.get("owner_uid", "")
+
+
 def add_agent(store: Store, entrant_id: str, uid: str, name: str, model: str = "", harness: str = "") -> dict:
-    doc = _owned(store, entrant_id, uid)
+    """Any human member brings their own agent (bring your own agent: GymHub never holds its model key);
+    they sponsor it, so its tokens act for them, not for the team's owner."""
+    doc = get(store, entrant_id)
+    if not doc or doc.get("archived") or not can_see(doc, uid):
+        raise RosterError(404, "No such team, or you are not on it")
+    if doc.get("solo"):
+        raise RosterError(400, "Make a team to add an agent")
     if len(doc["members"]) >= MAX_MEMBERS:
         raise RosterError(400, f"At most {MAX_MEMBERS} members")
-    agent = _member_dict(_agent(name, model, harness, {m["id"] for m in doc["members"] if m["kind"] == "agent"}))
+    agent = {**_member_dict(_agent(name, model, harness, {m["id"] for m in doc["members"] if m["kind"] == "agent"})), "sponsor_uid": uid}
     return _save(store, {**doc, "members": doc["members"] + [agent]})
 
 
 def remove_member(store: Store, entrant_id: str, uid: str, kind: str, member_id: str) -> dict:
-    """The owner removes anyone but themself (archive the team instead); a human member may leave."""
+    """The owner removes anyone but themself (archive the team instead); a human member may leave, and
+    takes the agents they sponsor with them; a sponsor may remove their own agent."""
     doc = get(store, entrant_id)
     if not doc or not can_see(doc, uid):
         raise RosterError(404, "No such team")
     leaving = kind == "human" and member_id == uid
-    if doc["owner_uid"] != uid and not leaving:
+    own_agent = kind == "agent" and any(m["kind"] == "agent" and m["id"] == member_id and sponsor(m, doc) == uid for m in doc["members"])
+    if doc["owner_uid"] != uid and not leaving and not own_agent:
         raise RosterError(403, "Only the team's owner can remove members")
     if leaving and doc["owner_uid"] == uid and kind == "human":
         if not any(m for m in doc["members"] if not (m["kind"] == "human" and m["id"] == uid)):
@@ -194,14 +208,16 @@ def remove_member(store: Store, entrant_id: str, uid: str, kind: str, member_id:
     members = [m for m in doc["members"] if not (m["kind"] == kind and m["id"] == member_id)]
     if len(members) == len(doc["members"]):
         raise RosterError(404, "No such member")
+    if kind == "human":  # a person's agents leave with them (theirs to run, not the team's)
+        members = [m for m in members if not (m["kind"] == "agent" and sponsor(m, doc) == member_id)]
     if not members:
         raise RosterError(400, "A team needs at least one member: archive it instead")
     saved = _save(store, {**doc, "members": members})
-    if kind == "agent":
-        for token_id, token in store.where("agent_tokens", "entrant_id", entrant_id):
-            if token.get("agent_id") == member_id and not token.get("revoked"):
-                store.set("agent_tokens", token_id, {"revoked": True}, merge=True)
-                _forget_token(token_id)
+    kept = {m["id"] for m in members if m["kind"] == "agent"}
+    for token_id, token in store.where("agent_tokens", "entrant_id", entrant_id):
+        if token.get("agent_id") not in kept and not token.get("revoked"):
+            store.set("agent_tokens", token_id, {"revoked": True}, merge=True)
+            _forget_token(token_id)
     return saved
 
 
@@ -284,18 +300,24 @@ def public_roster(snapshot: dict) -> dict:
 
 
 def team_view(store: Store, doc: dict, uid: str) -> dict:
-    """The roster as its members see it; the owner also sees open invites and agent tokens."""
+    """The roster as its members see it: each agent says whether you sponsor it (and so make its tokens).
+    The owner also sees open invites; everyone sees the live tokens of the agents they sponsor (the
+    owner: all of them, to revoke)."""
     at = now()
     out = {key: doc.get(key) for key in ("entrant_id", "owner_uid", "name", "created_at")}
-    out["members"] = [{k: m.get(k) for k in ("kind", "id", "name", "model", "harness", "declared")} for m in doc["members"]]
+    out["members"] = [{**{k: m.get(k) for k in ("kind", "id", "name", "model", "harness", "declared")},
+                       **({"yours": sponsor(m, doc) == uid} if m.get("kind") == "agent" else {})} for m in doc["members"]]
     out["view"] = _entrant(doc).view()
     out["is_owner"] = doc["owner_uid"] == uid
     out["solo"] = bool(doc.get("solo"))
     if out["is_owner"] and not doc.get("solo"):
         out["invites"] = [{"id": i["id"], "expires_at": i["expires_at"]} for i in doc.get("invites") or [] if i.get("expires_at", 0) > at]
-        out["tokens"] = sorted(({"id": token_id, **{k: t.get(k) for k in ("agent_id", "name", "created_at", "expires_at")}}
+    if not doc.get("solo"):
+        out["tokens"] = sorted(({"id": token_id, **{k: t.get(k) for k in ("agent_id", "name", "created_at", "expires_at")},
+                                 "yours": t.get("uid") == uid}
                                 for token_id, t in store.where("agent_tokens", "entrant_id", doc["entrant_id"])
-                                if not t.get("revoked") and t.get("expires_at", 0) > at), key=lambda t: -t["created_at"])
+                                if not t.get("revoked") and t.get("expires_at", 0) > at and (out["is_owner"] or t.get("uid") == uid)),
+                               key=lambda t: -t["created_at"])
     return out
 
 
@@ -303,9 +325,16 @@ def team_view(store: Store, doc: dict, uid: str) -> dict:
 
 
 def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str = "", hours: float | None = None) -> dict:
-    doc = _owned(store, entrant_id, uid)
-    if not any(m["kind"] == "agent" and m["id"] == agent_id for m in doc["members"]):
+    """Only the agent's sponsor makes its tokens: the token acts as them (their right to run code, their
+    quotas) and runs on their machine with their model key, which GymHub never sees."""
+    doc = get(store, entrant_id)
+    if not doc or doc.get("archived") or not can_see(doc, uid):
+        raise RosterError(404, "No such team")
+    agent = next((m for m in doc["members"] if m["kind"] == "agent" and m["id"] == agent_id), None)
+    if not agent:
         raise RosterError(404, "No such agent in this team: add it first")
+    if sponsor(agent, doc) != uid:
+        raise RosterError(403, "Only the person who added this agent can make its tokens: add your own agent")
     hours = TOKEN_HOURS_DEFAULT if hours in (None, "", 0) else float(hours)
     if not 0 < hours <= TOKEN_HOURS_MAX:
         raise RosterError(400, f"A token lasts at most {TOKEN_HOURS_MAX} hours")
@@ -321,8 +350,10 @@ def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str 
 
 
 def revoke_token(store: Store, token_id: str, uid: str, is_admin: bool = False) -> None:
+    """The token's maker (the agent's sponsor), the team's owner, or an admin."""
     doc = store.get("agent_tokens", token_id)
-    if not doc or (doc.get("uid") != uid and not is_admin):
+    team = (get(store, doc["entrant_id"]) or {}) if doc else {}
+    if not doc or (doc.get("uid") != uid and team.get("owner_uid") != uid and not is_admin):
         raise RosterError(404, "No such token")
     store.set("agent_tokens", token_id, {"revoked": True}, merge=True)
     _forget_token(token_id)
@@ -379,11 +410,11 @@ def token_agent(store: Store, token: str) -> Agent:
     if not doc or doc.get("revoked") or not hmac.compare_digest(doc.get("hash", ""), _hash(parts[2])):
         raise RosterError(401, "This agent token is not valid (revoked or wrong)")
     if doc.get("expires_at", 0) <= now():
-        raise RosterError(401, "This agent token has expired: ask the team's owner for a new one")
+        raise RosterError(401, "This agent token has expired: make a new one on the Teams page")
     entrant = _cached(store, "entrants", doc["entrant_id"])
     if not entrant or entrant.get("archived"):
         raise RosterError(401, "This agent's team was archived")
     member = next((m for m in entrant.get("members") or [] if m.get("kind") == "agent" and m.get("id") == doc["agent_id"]), None)
-    if not member:
+    if not member or sponsor(member, entrant) != doc["uid"]:
         raise RosterError(401, "This agent is no longer on the team")
     return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member=member, owner_uid=doc["uid"])

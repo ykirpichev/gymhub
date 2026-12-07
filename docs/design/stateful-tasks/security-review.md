@@ -18,6 +18,11 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
   per-session tokens (T17).
 - **How the snapshot is taken.** It is taken *inside* the participant's sandbox (`tar` in the
   workspace), not through the Docker daemon (T5).
+- **Agents are brought, not hosted (Dec 7).** GymHub never runs an entrant's agent and never asks for
+  or stores a model key: each member adds their own agent to a team and is its sponsor; only the
+  sponsor makes its `ga_` tokens (hashed, 24 h default, 7 days max, session routes only), which act as
+  the sponsor. A sponsor who leaves or deletes their account takes their agents and tokens with them.
+  The worker-only service (no IAP) serves `/api/env/` to `ga_` tokens only (agent-api.md).
 
 ## Gate checklist
 

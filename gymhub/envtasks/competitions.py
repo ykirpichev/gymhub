@@ -402,7 +402,7 @@ def record(store: Store, result: dict, session: dict) -> bool:
     def fold(doc: dict | None) -> dict:
         doc = dict(doc or {"competition_id": competition_id, "rule": RULE, "entries": {}})
         entries = dict(doc.get("entries") or {})
-        row = dict(entries.get(entrant_id) or {**public_roster(entrant), "owner_uid": session.get("uid", ""), "tasks": {}})
+        row = dict(entries.get(entrant_id) or {**public_roster(entrant), "owner_uid": entrant.get("owner_uid") or session.get("uid", ""), "tasks": {}})
         tasks = dict(row.get("tasks") or {})
         changed.clear()
         if _better(attempt, tasks.get(task)):
