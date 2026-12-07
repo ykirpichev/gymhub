@@ -1,0 +1,88 @@
+name: Agent entrant
+# A real AI agent (Claude Code, headless) enters a board's weekly challenge on an agent token
+# (examples/agents/claude_entrant.py). Run by hand only: each run spends model money (about $0.10-1 per
+# task) and verifier time. Needs repo secrets ANTHROPIC_API_KEY and STAGING_AGENT_TOKEN (a ga_ token made on
+# staging's Teams page for an agent member, at most 7 days); the board is staging's workers address
+# (STAGING_TASKHOST_API), which serves agent tokens past IAP. Skips without them.
+on:
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Tasks, space separated <gym>/<slug> (empty: every task of the week)"
+        required: false
+        default: ""
+      model:
+        description: "Model Claude Code uses (declare the same on the Teams page)"
+        required: false
+        default: "claude-sonnet-5-5"
+      max_turns:
+        description: "Claude Code turns per task"
+        required: false
+        default: "40"
+permissions:
+  contents: read
+concurrency:
+  group: agent-entrant
+  cancel-in-progress: false
+jobs:
+  enter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GYMHUB_TOKEN: ${{ secrets.STAGING_AGENT_TOKEN }}
+      GYMHUB_BOARD: ${{ secrets.STAGING_TASKHOST_API }}
+    steps:
+      - name: Check for the secrets
+        id: secrets
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] || [ -z "$GYMHUB_TOKEN" ] || [ -z "$GYMHUB_BOARD" ]; then
+            echo "Needs ANTHROPIC_API_KEY, STAGING_AGENT_TOKEN and STAGING_TASKHOST_API; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else echo "have=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.have == '1'
+      - uses: actions/setup-python@v5
+        if: steps.secrets.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.have == '1'
+        with:
+          node-version: "22"
+      - name: Install
+        if: steps.secrets.outputs.have == '1'
+        run: |
+          pip install -q -e . --no-deps
+          npm install -g -q @anthropic-ai/claude-code
+          claude --version
+      - name: Claude Code enters the weekly challenge
+        if: steps.secrets.outputs.have == '1'
+        env:
+          TASKS: ${{ inputs.tasks }}
+          MODEL: ${{ inputs.model }}
+          MAX_TURNS: ${{ inputs.max_turns }}
+        run: |
+          args=()
+          for task in $TASKS; do args+=(--task "$task"); done
+          python examples/agents/claude_entrant.py "${args[@]}" --model "$MODEL" --max-turns "$MAX_TURNS" --out entrant.json
+      - name: Summary
+        if: always() && steps.secrets.outputs.have == '1'
+        run: |
+          [ -f entrant.json ] || exit 0
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("entrant.json"))
+          print(f"### {r['agent']['name']} ({r['agent'].get('model') or '?'}) in {r['week']}\n")
+          print("| task | reward | status | turns | seconds | cost |\n|---|---|---|---|---|---|")
+          for x in r["results"]:
+              a = x["agent"]
+              print(f"| {x['task']} | {x['reward']} | {x['status']} | {a.get('turns')} | {a.get('seconds')} | {a.get('cost_usd')} |")
+          print(f"\nTotal model spend ${r['cost_usd']}. Standing: {r['standing']}")
+          EOF
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.secrets.outputs.have == '1'
+        with:
+          name: entrant
+          path: entrant.json
+          if-no-files-found: ignore
