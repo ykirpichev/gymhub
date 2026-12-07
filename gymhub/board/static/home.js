@@ -30,6 +30,29 @@ function isSolved(gym, slug) {
   return Object.values(langs).some((entry) => entry.first_solved);
 }
 
+// Track badges (a track's boss solved), medals per benchmarked exercise, and a boss to try next.
+function achievements(gyms, medalsByGym) {
+  const result = { badges: 0, bossTracks: 0, counts: { gold: 0, silver: 0, bronze: 0 }, nextBoss: null };
+  for (const gym of gyms) {
+    const list = gym.problem_list || [];
+    for (const track of gym.tracks || []) {
+      const boss = track.boss && list.find((problem) => problem.slug === track.boss);
+      if (!boss) continue;
+      result.bossTracks++;
+      if (isSolved(gym, boss.slug)) result.badges++;
+      else if (!result.nextBoss && list.some((problem) => problem.track === track.name && problem.kind !== "lesson" && isSolved(gym, problem.slug)))
+        result.nextBoss = { gym, problem: boss, track: track.name };
+    }
+    if (!gym.medals) continue;
+    for (const problem of list) {
+      if (problem.kind && problem.kind !== "code") continue;
+      const medal = medalsByGym[gym.id]?.[problem.slug] || (isSolved(gym, problem.slug) ? "bronze" : "");
+      if (medal) result.counts[medal]++;
+    }
+  }
+  return result;
+}
+
 // One pass over every gym's progress: what was touched, solved and improved, and when.
 function summarize(gyms) {
   const days = new Map();
@@ -283,6 +306,15 @@ async function renderHome() {
         .join("")}</ul>`
     : "";
 
+  // Track badges and medals (gymhub/medals.py), and the next boss worth trying: one in a track already started.
+  const wins = achievements(data.gyms, data.medals || {});
+  const medalLine = ["gold", "silver", "bronze"].filter((medal) => wins.counts[medal])
+    .map((medal) => `${MEDAL_ICON[medal]} ${wins.counts[medal]}`).join(" ");
+  const winsLine = wins.bossTracks
+    ? `<div class="wins small"><div>🏆 <strong>${wins.badges}</strong> of ${wins.bossTracks} track badges${medalLine ? ` <span class="muted">·</span> ${medalLine}` : ""}</div>${wins.nextBoss
+        ? `<div>Ready for a boss? <a href="#/gym/${esc(wins.nextBoss.gym.id)}/${esc(wins.nextBoss.problem.slug)}">${esc(wins.nextBoss.problem.title)}</a> <span class="muted">· ${esc(wins.nextBoss.track)}</span></div>` : ""}</div>`
+    : "";
+
   // The numbers stay in view; the heatmap and personal bests fold under them.
   const stats = `<section class="panel stats-card">
       <div class="stat-row">
@@ -290,6 +322,7 @@ async function renderHome() {
         <div><b>${summary.solvedThisWeek}</b><span>solved this week</span></div>
         <div><b>${summary.streak}</b><span>day streak</span></div>
       </div>
+      ${winsLine}
       <details class="fold" ${state.homeActivityOpen ? "open" : ""}><summary>Activity${summary.bests.length ? " and personal bests" : ""}</summary>
         ${heatmap(summary.days)}
         <div class="muted small">Activity over the last 16 weeks</div>

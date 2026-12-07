@@ -158,3 +158,12 @@ def test_ladder_validation(tmp_path):
     assert next(p for p in packages.public_catalog(with_medals)["problems"] if p["slug"] == "a")["ladder"][1]["target"] == 1.0
     no_medals = _package(tmp_path / "2", tracks, None, {"a": {"ladder": [rung(0.5), rung(1.0)]}})
     assert [e for e in packages.validate(no_medals) if "ladder needs medals" in e]
+
+
+def test_home_lists_medals_by_gym(board, people):
+    _gym(board, visibility="public", medals={"silver": 0.5, "gold": 1.0})
+    eve = people["eve"]
+    assert eve.get("/api/home").json()["medals"] == {}
+    _bench(board, UIDS["eve"], 1.5, 1.0)  # 0.67x: silver
+    assert eve.get("/api/home").json()["medals"] == {"g1": {"p": "silver"}}
+    assert people["bob"].get("/api/home").json()["medals"] == {}  # personal
