@@ -229,12 +229,18 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
 
 def record_solve(store: Store, job: dict) -> None:
     """Which tests a submission passed, so the board can say "tests changed since you solved".
+    Also counts the pass for the product metrics (gymhub/metrics.py).
 
     solves/{uid}__{gym}__{slug}__{lang}   tests_hash, version, at
     """
-    if not job.get("uid") or not job.get("tests_hash"):
+    if not job.get("uid"):
         return
     key = f"{job['uid']}__{job['gym']}__{job['slug']}__{job.get('lang', '')}"
+    from gymhub import metrics
+
+    metrics.record_pass(store, job, first_for_task=store.get("solves", key) is None)
+    if not job.get("tests_hash"):
+        return
     store.set("solves", key, {
         "uid": job["uid"], "gym": job["gym"], "slug": job["slug"], "lang": job.get("lang"),
         "tests_hash": job["tests_hash"], "version": (job.get("bundle") or {}).get("version"), "at": now(), "job": job.get("id"),

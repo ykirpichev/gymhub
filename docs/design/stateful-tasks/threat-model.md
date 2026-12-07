@@ -39,12 +39,14 @@ environment tasks ([adr.md](adr.md)). Existing gyms keep their own model (`docs/
 | T9 | Malicious task-host owner fakes results or leaks tests | Only admin-owned hosts produce `trusted_worker` results (`leaderboard.trusted` rule); volunteer hosts give `self_reported`; no high-stakes verification on volunteer hosts | `Result.rankable` test |
 | T10 | Stale or duplicate results (retry, lost lease, two workers) | Lease fencing (`lease_id`, as `jobs/` does); deterministic `submission_id` from session and idempotency key; one result per submission; lost verifier lease re-verifies the same snapshot | state machine tests |
 | T11 | Infrastructure failure scored as zero | `fault = infra`, `status = infra_error | verifier_error`, `reward = null`; such results never rank | contract tests |
-| T12 | Cross-tenant access to sessions, snapshots, results | Every session/submission/result read checks the entrant's members or admin; snapshot blob keys are content hashes but only served through an authorized route | M1 API tests |
+| T12 | Cross-tenant access to sessions, snapshots, results | Every session/submission/result read checks the frozen roster (`service.may_read`/`may_write`) or admin; an agent token reads only its own team's sessions; snapshot blob keys are content hashes but only served through an authorized route | M1 + M2 API tests (`test_envtasks_rosters.py`) |
 | T13 | Cost abuse: many sessions, long sessions, huge snapshots, verification storms | Quotas before admission: 2 concurrent sessions per user, daily verification cap, snapshot size cap; the existing daily fuse and kill switch (`guard.py`); local sessions cost us nothing | M1 |
 | T14 | Credential leaks: API keys in workspaces, logs or images | No credentials in session env; agent model calls stay in the participant's own client; verifier output redacted and size-capped before storage | M1 |
 | T15 | Private gyms or tasks leak through standings or public artifacts | Standings only for competitions over public task versions; private task versions never listed | M2 |
 | T16 | Self-declared rosters lie about AI use | Shown as declared; verified execution proves only that the snapshot passes, never the absence of AI help (RFC 001 §5) | UI copy |
 | T17 | Terminal relay (M2) hijack or replay | Per-session short-lived relay tokens, bound to user and session; worker connects outbound; no inbound ports on hosts | M2 |
+| T18 | A leaked or stolen agent token | `ga_` tokens: one agent on one team, 7 days at most (24 h default), hash stored, shown once; only the session routes accept them (no rosters, tokens, settings, gyms, admin); revoke, removing the agent or archiving the team stops them (30 s cache across instances); runs count against the owner's quota | M2 (`agent-api.md`) |
+| T19 | Roster abuse: joining a team uninvited, exposing members | Single-use hashed invite codes, 7 days; only the owner edits; standings and outsiders get `rosters.public_roster` (counts, team name, declared agents; no uids, emails or people's names) | M2 |
 
 ## Residual risks the pilot accepts
 

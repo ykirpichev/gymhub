@@ -1,6 +1,6 @@
 # M2 on Modal Sandboxes: remote sessions and verification
 
-Status: **draft for Yury**, 6 Dec 2026. Yury chose Modal for M2 ("best option I have today") and has
+Status: **draft for Yury**, 6 Dec 2026; measured 7 Dec 2026 (see "Measured"). Yury chose Modal for M2 ("best option I have today") and has
 sponsored Modal credits for a couple of months. This replaces ADR D3 (Cloud Run relay). D1 stays as
 it is for local and self-hosted boards. Nothing here changes prod. Everything runs on staging first.
 
@@ -31,8 +31,32 @@ What has to feel fast, and the target for each:
 | Keystroke echo | p95 < 150 ms | about network RTT to a US region + a few ms | Bytes go browser ↔ Modal edge ↔ sandbox. From Europe this is like SSH to the US: usable. |
 | Submit → result | < 60 s | 2–5 s + the task's own test time | Tar out, start a fresh sandbox, run tests. |
 
-**Not measured yet.** This cloud session has no Modal account, and its network policy blocks
-`api.modal.com`. The spike below measures every row and is ready to run.
+### Measured (7 Dec 2026, from GitHub Actions in the US, Modal 1.7.0, 0.5 core / 1 GiB)
+
+| What | Result |
+|---|---|
+| Start, cached image (sandbox runs its first command) | p50 0.4–0.5 s, p95 0.6–0.9 s (3 runs) |
+| Start, image never built before | 3.0 s (`python:3.12-slim` + one layer) |
+| Start from a session's `snapshot_filesystem` image | 0.6 s (snapshot itself 0.8 s) |
+| Keystroke echo through a running process | p50 48 ms, p95 49–64 ms |
+| HTTP through a connect-token URL / plain tunnel | p50 107 ms, p95 144–147 ms; no token: 401 |
+| Workspace tar out (200 files) | 0.3 s |
+| Fresh `block_network` verifier: write tar, check, reward read back | 1.8–2.4 s; outbound really blocked |
+| L4 GPU sandbox start (to `nvidia-smi` answering) | 1.5–2.0 s |
+| Failed check → sandbox gone | **30 s** with a bare `sleep` as PID 1; **0.4 s** with a main process that exits on SIGTERM |
+| Tunnel after `terminate` | closed |
+
+**Verdict: fast enough.** Every row beats its target. Two findings change the design:
+
+- **PID 1 must exit on SIGTERM.** A process that ignores SIGTERM (a bare `sleep` as PID 1) makes Modal
+  wait out a 30 s grace period on every `terminate`, billed. Every GymHub sandbox runs
+  `sh -c "trap 'exit 0' TERM; while :; do sleep 1; done"` (or the terminal server, which exits on
+  SIGTERM) as its main process. That makes fail-fast real: 0.4 s.
+- **`block_network=True` refuses open ports.** A session with a terminal port uses
+  `outbound_cidr_allowlist=["127.0.0.1/32"]` instead: inbound through the tunnel works and outbound is
+  blocked (checked). DNS lookups still resolve, so DNS is a possible leak channel. That's acceptable for
+  practice; for scored competitions, a resolver-less image or Modal's outbound policy is a follow-up. The
+  verifier has no ports, so it keeps `block_network=True`.
 
 ### Spike (`examples/modal-spike/spike.py`)
 
@@ -220,7 +244,7 @@ under 2 s.
 | Threat | Control |
 |---|---|
 | Escape to host / other tenants | Modal runs sandboxes under gVisor. One sandbox per session, never reused. |
-| Participant reaches the internet or private networks | Tasks are `no-network`: `block_network=True`, or an empty outbound allowlist if inbound needs it (spike). Modal drops private ranges by default. |
+| Participant reaches the internet or private networks | Sessions: `outbound_cidr_allowlist=["127.0.0.1/32"]` (measured: outbound blocked, the terminal port works; DNS still resolves). Verifier: `block_network=True`. Modal drops private ranges by default. |
 | Someone else attaches to my terminal | Tunnel host + 128-bit secret path, given only to the session owner over the authenticated board. Lifetime is one session. Connect tokens carry `user_metadata` (session id) for the CLI. |
 | Secrets leak into the sandbox | No secrets, volumes or OIDC token in session sandboxes. The Modal token lives only in the controller. The controller ↔ board path uses HMAC + a worker token, and both rotate. |
 | Forged reward (T3) | Verification in a fresh sandbox, tests written in after the workspace, root harness never imports `/app`, driver as uid 65534. Unchanged from M0. |

@@ -5,8 +5,9 @@ objective score; humans, agents and teams on the same tasks and standings. Off u
 
 - [audit.md](audit.md): what exists on `main` (367f5e9) and what the RFC reuses
 - [adr.md](adr.md): decisions (where sessions run, Harbor, contracts, lifecycle, API) and the M1 sequence
-- [threat-model.md](threat-model.md): assets, actors, threats T1-T17, gates
+- [threat-model.md](threat-model.md): assets, actors, threats T1-T19, gates
 - [harbor-spike.md](harbor-spike.md): Harbor 0.28.0 pinned; one CPU task end to end
+- [agent-api.md](agent-api.md): M2 teams (entrants of people and agents, the six views), invites, agent tokens and the agent API
 - [m2-modal.md](m2-modal.md): M2 on Modal Sandboxes (remote sessions, verifier, spend caps, fail fast); spike in `examples/modal-spike/`
 
 Code: `gymhub/envtasks/` (contracts, states, adapter, snapshot, harbor), `examples/harbor-spike/`,

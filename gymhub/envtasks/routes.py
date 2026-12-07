@@ -9,21 +9,27 @@
                                                  task page); header Idempotency-Key
     POST /api/env/sessions/{id}/cancel
 
-Signed-in users, or a personal API token (`publisher`), with permission to run code (`can_run`).
-Nothing here returns task/ files, verifier refs or worker details.
+Signed-in users, a personal API token (`publisher`), or an agent token (ga_..., teams.py) acting for
+its team, with permission to run code (`can_run`; an agent's is its team owner's). POST /api/env/sessions
+takes an optional `entrant_id` (a team you are on; an agent token always plays for its own team).
+A session is shared by its frozen roster: any member (or the team's owner) can read, submit and cancel
+it. Rosters and agent tokens: teams.py. Agent clients: docs/design/stateful-tasks/agent-api.md.
+Nothing here returns task/ files, verifier refs, worker details or other people's uids.
 """
 
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.board.auth import User, can_run, publisher
-from gymhub.envtasks import service
+from gymhub.board.auth import User, can_run
+from gymhub.envtasks import rosters, service, teams
+from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
+router.include_router(teams.router)
 
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
-                  "deadline", "submission_id", "fault", "error")
+                  "deadline", "submission_id", "fault", "error", "entrant_id", "started_by")
 RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "env", "gym_title", "track", "license", "source_url", "digest", "image")
@@ -35,10 +41,10 @@ def _store():
     return app.store
 
 
-def _runner(user: User = Depends(publisher)) -> User:
-    if not can_run(user):
+def _runner(who: Principal = Depends(principal)) -> Principal:
+    if not can_run(who.user):
         raise HTTPException(403, "Running code is not enabled for your account on this board")
-    return user
+    return who
 
 
 def _current_version(store, gym: str, slug: str) -> dict:
@@ -49,15 +55,22 @@ def _current_version(store, gym: str, slug: str) -> dict:
     return version
 
 
-def _own_session(store, session_id: str, user: User) -> dict:
+def _own_session(store, session_id: str, who: Principal) -> dict:
     session = store.get("sessions", session_id)
-    if not session or (session.get("uid") != user.uid and not user.is_admin):
+    if not session or not (service.may_read(session, uid=who.user.uid, agent=who.agent)
+                           or (who.user.is_admin and not who.agent)):
         raise HTTPException(404, "No such session")
     return service.refresh(store, session)
 
 
+def _writable(session: dict, who: Principal) -> None:
+    if not service.may_write(session, uid=who.user.uid, agent=who.agent) and not (who.user.is_admin and not who.agent):
+        raise HTTPException(403, "Only the session's team submits or cancels it")
+
+
 def _session_view(store, session: dict) -> dict:
     out = {key: session.get(key) for key in SESSION_FIELDS}
+    out["entrant"] = rosters.public_roster(session.get("entrant") or {})
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
     if result and result.get("status") in ("infra_error", "verifier_error"):
@@ -66,68 +79,105 @@ def _session_view(store, session: dict) -> dict:
 
 
 @router.get("/api/env/tasks")
-def list_tasks(_user: User = Depends(publisher)):
+def list_tasks(_who: Principal = Depends(principal)):
     rows = [doc for _id, doc in _store().recent("env_tasks", "order", 500)]
     rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
     return {"tasks": rows}
 
 
 @router.get("/api/env/tasks/{gym}/{slug}")
-def task_page(gym: str, slug: str, user: User = Depends(publisher)):
+def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
     store = _store()
     version = _current_version(store, gym, slug)
-    mine = sorted((doc for _id, doc in store.where("sessions", "uid", user.uid)
-                   if doc.get("gym") == gym and doc.get("slug") == slug), key=lambda doc: -doc.get("created_at", 0))
+    if who.agent:
+        found = store.where("sessions", "entrant_id", who.agent.entrant_id)
+    else:  # your own and your teams' sessions (member_uids holds the starter, the owner and the members)
+        found = {doc["session_id"]: doc for _id, doc in store.where("sessions", "uid", who.user.uid)}
+        found.update({doc["session_id"]: doc for _id, doc in store.where_contains("sessions", "member_uids", who.user.uid)})
+        found = list(found.items())
+    mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug),
+                  key=lambda doc: -doc.get("created_at", 0))
     return {"task": {key: version.get(key) for key in VERSION_FIELDS},
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]]}
 
 
 @router.post("/api/env/sessions")
-async def new_session(request: Request, user: User = Depends(_runner)):
+async def new_session(request: Request, who: Principal = Depends(_runner)):
     body = await request.json()
     store = _store()
     version = _current_version(store, str(body.get("gym", "")), str(body.get("slug", "")))
     if "practice" not in (version.get("modes") or []):
         raise HTTPException(409, "This task is not open for practice")
+    user = who.user
+    name = user.name or user.email.split("@")[0]
+    wanted = str(body.get("entrant_id") or "")
+    if who.agent:
+        if wanted and wanted != who.agent.entrant_id:
+            raise HTTPException(403, "An agent token plays only for its own team")
+        entrant = rosters.get(store, who.agent.entrant_id)
+    elif wanted and wanted != rosters.SOLO_PREFIX + user.uid:
+        entrant = rosters.get(store, wanted)
+        if not entrant or not any(m["kind"] == "human" and m["id"] == user.uid for m in entrant["members"]):
+            raise HTTPException(404, "No such team, or you are not on it")
+    else:
+        entrant = None
+    if who.agent and not entrant:
+        raise HTTPException(401, "This agent's team was archived")
     try:
-        session = service.create_session(store, user.uid, user.name or user.email.split("@")[0], version)
+        session = service.create_session(store, user.uid, name, version, entrant=entrant, started_by=who.started_by)
     except service.SessionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     return {"session": _session_view(store, session), "task": {key: version.get(key) for key in ("id", "image", "env", "digest")}}
 
 
 @router.get("/api/env/sessions/{session_id}")
-def get_session(session_id: str, user: User = Depends(publisher)):
+def get_session(session_id: str, who: Principal = Depends(principal)):
     store = _store()
-    return {"session": _session_view(store, _own_session(store, session_id, user))}
+    return {"session": _session_view(store, _own_session(store, session_id, who))}
+
+
+def _cost(request: Request) -> float | None:
+    """An agent's own declared spend for the attempt (X-Agent-Cost-Usd); unknown is None, never 0."""
+    raw = request.headers.get("x-agent-cost-usd")
+    if raw in (None, ""):
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise HTTPException(400, "X-Agent-Cost-Usd must be a number of US dollars") from None
+    if not 0 <= value < 1e6:
+        raise HTTPException(400, "X-Agent-Cost-Usd must be between 0 and 1000000")
+    return round(value, 6)
 
 
 @router.post("/api/env/sessions/{session_id}/submit")
-async def submit(session_id: str, request: Request, user: User = Depends(_runner)):
+async def submit(session_id: str, request: Request, who: Principal = Depends(_runner)):
     from gymhub.blobs import open_blobs
 
     store = _store()
-    session = _own_session(store, session_id, user)
-    if session.get("uid") != user.uid:
-        raise HTTPException(403, "Only the session's owner submits")
+    session = _own_session(store, session_id, who)
+    _writable(session, who)
     length = int(request.headers.get("content-length") or 0)
     if length > service.MAX_SNAPSHOT_UPLOAD:
         raise HTTPException(413, f"The snapshot is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
+    cost = _cost(request)
     data = await request.body()
     try:
-        submission = service.submit(store, open_blobs(), session, data, request.headers.get("idempotency-key", ""))
+        submission = service.submit(store, open_blobs(), session, data, request.headers.get("idempotency-key", ""),
+                                    submitted_by=who.started_by, agent_cost_usd=cost)
     except service.SessionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
     from gymhub.board import workers
 
     workers.record_activity()  # wake the task hosts: a verification is waiting
-    workers.record_activity(user)  # and the submitter's own
+    workers.record_activity(who.user)  # and the submitter's own (an agent's: its team owner's)
     return {"submission_id": submission["submission_id"], "snapshot": submission["snapshot"],
             "session": _session_view(store, store.get("sessions", session_id))}
 
 
 @router.post("/api/env/sessions/{session_id}/cancel")
-def cancel(session_id: str, user: User = Depends(publisher)):
+def cancel(session_id: str, who: Principal = Depends(principal)):
     store = _store()
-    return {"session": _session_view(store, service.cancel(store, _own_session(store, session_id, user)))}
-
+    session = _own_session(store, session_id, who)
+    _writable(session, who)
+    return {"session": _session_view(store, service.cancel(store, session))}
