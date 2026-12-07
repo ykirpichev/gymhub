@@ -131,25 +131,34 @@ def _day() -> str:
 
 def take_slot(store: Store, uid: str) -> str:
     """Count a new remote session against today's limits; '' when allowed, else why not."""
+    return count_day(store, "remote_session_days", uid, per_person_per_day(), board_per_day(),
+                     f"At most {per_person_per_day()} browser workspaces a day. Try again tomorrow (UTC), "
+                     "or run the task in your own Docker.",
+                     "The board has started all the browser workspaces it can today. Try again tomorrow (UTC), "
+                     "or run the task in your own Docker.")
+
+
+def count_day(store: Store, collection: str, uid: str, per_person: int, per_board: int,
+              person_full: str, board_full: str) -> str:
+    """Take one of today's slots (UTC day, one document per day in `collection`); '' when allowed,
+    else the message for whichever limit is full."""
     day = _day()
     refused: list[str] = []
 
     def bump(doc: dict | None) -> dict:
         doc = dict(doc or {"day": day, "total": 0, "by_uid": {}})
         by_uid = dict(doc.get("by_uid") or {})
-        if doc.get("total", 0) >= board_per_day():
-            refused.append("The board has started all the browser workspaces it can today. "
-                           "Try again tomorrow (UTC), or run the task in your own Docker.")
+        if doc.get("total", 0) >= per_board:
+            refused.append(board_full)
             return doc
-        if by_uid.get(uid, 0) >= per_person_per_day():
-            refused.append(f"At most {per_person_per_day()} browser workspaces a day. "
-                           "Try again tomorrow (UTC), or run the task in your own Docker.")
+        if by_uid.get(uid, 0) >= per_person:
+            refused.append(person_full)
             return doc
         by_uid[uid] = by_uid.get(uid, 0) + 1
         doc.update(total=doc.get("total", 0) + 1, by_uid=by_uid)
         return doc
 
-    store.transact("remote_session_days", day, bump)
+    store.transact(collection, day, bump)
     return refused[0] if refused else ""
 
 
