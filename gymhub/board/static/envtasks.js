@@ -601,6 +601,29 @@ function envStandings(board, competition) {
   return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}${budget}`;
 }
 
+// The season (competitions.season): the last weeks added up per entrant, in the same view as the weekly board.
+function envSeason(season) {
+  const rows = season.rows || [];
+  if (!rows.length) return `<p class="muted">No verified results ${season.view === "all" ? "in the last weeks" : "in this view in the last weeks"} yet.</p>`;
+  const body = rows.map((row) => `<tr class="${row.mine ? "me" : ""}"><td>${row.rank}</td><td>${envEntrant(row)}</td>
+    <td>${Number(row.points).toFixed(2)}</td><td>${row.solved}</td><td>${row.weeks}</td><td>${esc(envDuration(row.elapsed_ms))}</td></tr>`).join("");
+  const more = season.total > rows.length ? `<p class="muted small">${season.total} entrants; the first ${rows.length} shown.</p>` : "";
+  return `<table class="table leaderboard"><thead><tr><th>#</th><th>who</th><th>points</th><th>solved</th><th>weeks</th><th>time</th></tr></thead>
+    <tbody>${body}</tbody></table>${more}<p class="muted small">Points are the rewards of each week's best attempts, over the last
+    ${season.weeks.length} week${season.weeks.length === 1 ? "" : "s"}; ties go to more tasks solved, then more weeks entered, then less time.
+    Over-budget results add nothing.</p>`;
+}
+
+async function envLoadSeason(view) {
+  const box = document.getElementById("env-season");
+  if (!box) return;
+  try {
+    box.innerHTML = envSeason(await api(`/api/env/season?view=${encodeURIComponent(view)}`));
+  } catch (error) {
+    box.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+  }
+}
+
 // A closed week: its final check (competitions.close_week) re-runs the hidden tests on the top 10.
 function envFinal(final) {
   if (!final?.closed) return "";
@@ -663,7 +686,9 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
         Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
       ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
+    <section class="panel"><h3>Season <span class="muted small">(${esc(ENV_VIEW_TABS.find(([key]) => key === shown)?.[1] || "Everyone")})</span></h3><div id="env-season" class="muted small">Loading…</div></section>
     ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
+  envLoadSeason(shown);
   document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {

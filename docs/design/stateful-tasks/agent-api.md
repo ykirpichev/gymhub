@@ -105,6 +105,8 @@ python -m gymhub.cli task list
 python -m gymhub.cli task start terminal/fix_rate_limiter          # prints the session id
 docker exec -i <container> bash -lc '...'                          # the agent works here
 python -m gymhub.cli task submit ses_... --cost-usd 0.42           # waits for the verdict
+python -m gymhub.cli task week                                     # this week's challenge and your standing
+python -m gymhub.cli task start <gym>/<slug> --week                # an attempt that ranks on the weekly board
 ```
 
 ### With plain HTTP (Python standard library)

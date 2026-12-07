@@ -579,3 +579,44 @@ def _work(attempts) -> dict:
     if not splits:
         return {}
     return {"work": {key: sum(s.get(key, 0) for s in splits) for key in splits[0]}}
+
+
+SEASON_WEEKS = 8
+
+
+def season(store: Store, view: str = "", uid: str = "", weeks: int = SEASON_WEEKS, limit: int = 100) -> dict:
+    """The season: the last `weeks` weekly challenges added up per entrant (one standings read per week,
+    each cached like the weekly board). Points are the sum of each week's task rewards (a week's best per
+    task, as on its board); then tasks solved, then weeks entered. Results shown but not ranked on a weekly
+    board (over its budget) add nothing. Entrants keep their latest name and view; no uids leave."""
+    views = _view_filter(view)
+    weeks = max(1, min(int(weeks or SEASON_WEEKS), 12))  # recent() keeps the last 12
+    listed = [week for week in recent(store, max(12, weeks)) if (week.get("starts_at") or 0) <= now()][:weeks]
+    totals: dict[str, dict] = {}
+    for week in listed:
+        competition = get(store, week["competition_id"]) or {}
+        order = [t["task_version_id"] for t in competition.get("tasks") or []]
+        doc = _cached(f"standings:{week['competition_id']}", lambda cid=week["competition_id"]: store.get("standings", cid)) or {}
+        for entrant_id, row in (doc.get("entries") or {}).items():
+            if views and row.get("view") not in views:
+                continue
+            tasks = [a for tv, a in (row.get("tasks") or {}).items() if tv in order]
+            if not tasks or any(a.get("over") for a in tasks):
+                continue
+            total = totals.setdefault(entrant_id, {"points": 0.0, "solved": 0, "weeks": 0, "elapsed_ms": 0, "latest": -1.0})
+            total["points"] += sum(a["reward"] for a in tasks)
+            total["solved"] += sum(1 for a in tasks if a["reward"] >= 1)
+            total["elapsed_ms"] += sum(a.get("elapsed_ms") or 0 for a in tasks)
+            total["weeks"] += 1
+            if week["starts_at"] > total["latest"]:
+                total.update(latest=week["starts_at"], name=row.get("name") or "", view=row.get("view") or "",
+                             humans=row.get("humans", 0), agents=row.get("agents", 0),
+                             agents_detail=row.get("agents_detail") or [], mine=bool(uid) and row.get("owner_uid") == uid)
+    rows = sorted(totals.values(), key=lambda r: (-r["points"], -r["solved"], -r["weeks"], r["elapsed_ms"]))
+    for rank, row in enumerate(rows, 1):
+        row["rank"] = rank
+        row["points"] = round(row["points"], 4)
+        del row["latest"]
+    shown = rows[:limit] + [row for row in rows[limit:] if row["mine"]]
+    return {"view": view or "all", "weeks": [{"competition_id": w["competition_id"], "title": w["title"]} for w in listed],
+            "total": len(rows), "rows": shown, "rule": "points-desc,solved-desc,weeks-desc,elapsed-asc"}
