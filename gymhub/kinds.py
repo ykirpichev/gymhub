@@ -39,7 +39,7 @@ NON_CODE = {"answer", "choice", "essay", "checklist", "lesson", "order", "match"
 KINDS = {"code"} | NON_CODE
 PUBLIC_FIELDS = {
     "choices", "multiple", "items", "min_words", "max_words", "placeholder", "prompts", "options", "text", "code",
-    "minutes", "concepts", "medals",
+    "minutes", "concepts", "medals", "ladder",
 }
 KEYED = {"answer", "choice", "essay", "order", "match", "fill"}  # need answer.json
 REVEALABLE = {"answer", "choice", "order", "match", "fill"}  # "Show the answer" after a wrong try

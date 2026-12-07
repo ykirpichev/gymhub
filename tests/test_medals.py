@@ -108,3 +108,53 @@ def test_package_boss_and_medals(tmp_path):
     assert _boss_errors(packages.validate(backwards))
     bad_problem = _package(tmp_path / "5", [{"name": "T", "exercises": ["a", "b", "q"]}], None, {"a": {"medals": {"gold": 1}}})
     assert _boss_errors(packages.validate(bad_problem))
+
+
+def _bench_with_bet(board, uid, mine, base, bet):
+    job_id = f"b{time.time_ns()}"
+    board.store.set("jobs", job_id, {"gym": "g1", "slug": "p", "problem": "g1__p", "lang": "python", "action": "bench", "uid": uid,
+                                     "created_by": "x@example.com", "isolated": True, "status": "running", "runner": "direct",
+                                     "hardware": "NVIDIA GB10", "created_at": time.time(), "options": {"bet": bet}})
+    jobqueue.complete(board.store, job_id, "direct", {"status": "done", "ok": True, "output": _output(mine, base)})
+
+
+def test_runs_bets_and_calibration(board, people):
+    _gym(board, visibility="public", medals={"silver": 0.5, "gold": 1.0})
+    eve = people["eve"]
+    _bench_with_bet(board, UIDS["eve"], 2.0, 1.0, 0.4)   # measured 0.5x
+    _bench_with_bet(board, UIDS["eve"], 4.0, 1.0, 0.5)   # measured 0.25x, worse: best stays 0.5x
+    assert eve.get("/api/gyms/g1").json()["calibration"] is None  # fewer than three bets
+    _bench_with_bet(board, UIDS["eve"], 1.0, 1.0, 1.0)   # exact
+    mine = eve.get("/api/gyms/g1/problems/p").json()["medals"]["mine"]
+    assert [run["ratio"] for run in mine["runs"]] == [0.5, 0.25, 1.0] and [run["bet"] for run in mine["runs"]] == [0.4, 0.5, 1.0]
+    assert mine["medal"] == "gold"
+    gym = eve.get("/api/gyms/g1").json()
+    assert gym["calibration"] == {"bets": 3, "within": 25}  # misses 25%, 100%, 0%: median 25%
+    assert "runs" not in gym["medals"]["p"]  # the gym page gets the best only
+    assert medals.bet_value(True) is None and medals.bet_value(0) is None and medals.bet_value(1000) is None
+
+
+def test_bench_jobs_keep_a_sane_bet(board, people):
+    _gym(board, visibility="public", medals={"silver": 0.5, "gold": 1.0})
+    board.store.set("settings", "auth", {**board.store.get("settings", "auth"), "members_can_run": True})
+    eve = people["eve"]
+    for bet, kept in ((0.8, 0.8), ("fast", None), (-1, None)):
+        response = eve.post("/api/jobs", json={"gym": "g1", "slug": "p", "lang": "python", "action": "bench", "code": "x",
+                                               "options": {"bet": bet}}, headers={"X-Gymhub": "1"})
+        assert response.status_code == 200, response.text
+        job = board.store.get("jobs", response.json()["id"])
+        assert job["options"].get("bet") == kept
+
+
+def test_ladder_validation(tmp_path):
+    rung = lambda target, title="Rung": {"title": title, "text": "Some theory.", "target": target}  # noqa: E731
+    assert medals.ladder_errors([rung(0.5), rung(1.0)]) == []
+    assert medals.ladder_errors([rung(0.5)])                          # one rung is not a ladder
+    assert medals.ladder_errors([rung(1.0), rung(0.5)])               # targets climb
+    assert medals.ladder_errors([rung(0.5), {"title": "x", "target": 1}])  # text missing
+    tracks = [{"name": "T", "exercises": ["a", "b", "q"]}]
+    with_medals = _package(tmp_path / "1", tracks, {"silver": 0.67, "gold": 1.0}, {"a": {"ladder": [rung(0.5), rung(1.0)]}})
+    assert _boss_errors(packages.validate(with_medals)) == [] and not [e for e in packages.validate(with_medals) if "ladder" in e]
+    assert next(p for p in packages.public_catalog(with_medals)["problems"] if p["slug"] == "a")["ladder"][1]["target"] == 1.0
+    no_medals = _package(tmp_path / "2", tracks, None, {"a": {"ladder": [rung(0.5), rung(1.0)]}})
+    assert [e for e in packages.validate(no_medals) if "ladder needs medals" in e]

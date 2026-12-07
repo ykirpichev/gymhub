@@ -367,7 +367,51 @@ function medalLine(medals, solved) {
   const speed = (ratio) => `${Number(ratio).toFixed(2)}x`;
   const goal = medal === "gold" ? "" : medal === "silver" ? `gold at ${speed(gold)}` : `silver at ${speed(silver)}, gold at ${speed(gold)}`;
   const yours = mine ? `${speed(mine.ratio)} the speed of ${base}${mine.hardware ? ` on ${esc(mine.hardware)}` : ""}` : solved ? "Bench it to measure your speed" : "Solve it for bronze; Bench measures your speed";
-  return `<span class="medal-line">${medalTag(medal) || "🏁"} ${medal ? `<b>${medal}</b> · ` : ""}${yours}${goal ? ` <span class="muted">· ${goal}</span>` : ""}</span>`;
+  const last = mine?.runs?.[mine.runs.length - 1];
+  const bet = last?.bet ? ` <span class="bet-result" title="Your bet before the last bench, beside what it measured">· last bench: you bet ${last.bet}x, measured ${speed(last.ratio)}</span>` : "";
+  return `<span class="medal-line">${medalTag(medal) || "🏁"} ${medal ? `<b>${medal}</b> · ` : ""}${yours}${goal ? ` <span class="muted">· ${goal}</span>` : ""}${bet}</span>`;
+}
+
+// Ladders (problem.json "ladder", gymhub/medals.py): the exercise's lesson in rungs, each with a speed target.
+// A rung's text shows once the learner reaches it: after the first bench (or "Show me the first idea"), then
+// each time a target is hit. Later rungs show only their title and target.
+const ladderPeek = new Set(); // exercises whose first rung was opened before any bench (this page load)
+function ladderHtml(ladder, medals) {
+  if (!Array.isArray(ladder) || !ladder.length) return "";
+  const mine = medals?.mine;
+  const best = Number(mine?.ratio || 0);
+  const key = location.hash.replace(/^#\/gym\//, "");
+  const started = Boolean(mine?.runs?.length) || ladderPeek.has(decodeURIComponent(key));
+  const reached = ladder.filter((rung) => best >= rung.target).length; // rungs whose target is hit
+  const open = started ? Math.min(ladder.length, reached + 1) : 0;    // rungs whose text is shown
+  const speed = (ratio) => `${Number(ratio).toFixed(2)}x`;
+  const rungs = ladder.map((rung, index) => {
+    const done = index < reached;
+    const head = `<span class="rung-mark">${done ? "✓" : index + 1}</span><b>${esc(rung.title)}</b> <span class="muted small">target ${speed(rung.target)}</span>`;
+    if (index < open) return `<details class="rung${done ? " done" : " current"}" ${done ? "" : "open"}><summary>${head}</summary><div class="rung-text">${md(rung.text)}</div></details>`;
+    return `<div class="rung locked">${head}${index === open && started ? ` <span class="muted small">opens at ${speed(ladder[index - 1]?.target ?? 0)}</span>` : ""}</div>`;
+  }).join("");
+  const intro = started
+    ? reached === ladder.length
+      ? `<p class="small"><b>Top of the ladder.</b> Now the medals: ${medals?.thresholds ? `gold at ${speed(medals.thresholds.gold)}.` : ""}</p>`
+      : `<p class="small">Your best: <b>${best ? speed(best) : "not benched yet"}</b>. Next target: <b>${speed(ladder[reached].target)}</b>. Bench to climb.</p>`
+    : `<p class="small">The starter already works; it is just slow. Submit it, Bench it, and the first idea opens. <button class="small-button ghost" data-ladder-peek>Show me the first idea</button></p>`;
+  return `<section class="ladder" aria-label="Ladder"><div class="ladder-head"><b>Ladder</b> <span class="muted small">${reached} of ${ladder.length} rungs</span></div>
+    ${intro}${runChart(mine?.runs, ladder.map((rung) => rung.target), ladder[reached]?.target)}<div class="rungs">${rungs}</div></section>`;
+}
+
+// Each bench of this exercise as a dot (ratio to the baseline), with the targets as lines and bets as rings.
+function runChart(runs, targets, next) {
+  if (!runs?.length) return "";
+  const width = 320, height = 100, pad = 8;
+  const top = Math.max(1.1, ...runs.map((run) => run.ratio), ...runs.map((run) => run.bet || 0), ...targets) * 1.1;
+  const x = (index) => pad + (runs.length === 1 ? (width - 2 * pad) / 2 : (index * (width - 2 * pad)) / (runs.length - 1));
+  const y = (ratio) => height - pad - (Math.min(ratio, top) / top) * (height - 2 * pad);
+  // Every target is a line; only the next one is labelled (close targets would overlap).
+  const lines = targets.map((target) => `<line x1="0" x2="${width}" y1="${y(target)}" y2="${y(target)}" class="chart-target${target === next ? " next" : ""}"/>${target === next ? `<text x="2" y="${y(target) - 3}" class="chart-label">next ${Number(target).toFixed(2)}x</text>` : ""}`).join("");
+  const path = runs.map((run, index) => `${index ? "L" : "M"}${x(index).toFixed(1)},${y(run.ratio).toFixed(1)}`).join(" ");
+  const dots = runs.map((run, index) => `<circle cx="${x(index)}" cy="${y(run.ratio)}" r="3" class="chart-dot"><title>${Number(run.ratio).toFixed(2)}x${run.bet ? `, you bet ${run.bet}x` : ""}</title></circle>${run.bet ? `<circle cx="${x(index)}" cy="${y(run.bet)}" r="4" class="chart-bet"><title>your bet: ${run.bet}x</title></circle>` : ""}`).join("");
+  return `<svg class="run-chart" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Your benches against the targets">${lines}<path d="${path}" class="chart-line"/>${dots}</svg>`;
 }
 
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
@@ -414,6 +458,7 @@ async function renderGym(gymId) {
       <div class="gym-intro-side">
         <div class="gym-row-progress"><div class="bar"><span style="width:${percent}%"></span></div><span class="small"><b>${solved}</b> of ${practice.length} solved</span></div>
         ${Object.keys(bosses).length ? `<div class="small gym-badges" title="Beat a track's boss to earn its badge">🏆 <b>${badges.length}</b> of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
+        ${data.calibration ? `<div class="small gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">🎯 your bets land within <b>${data.calibration.within}%</b> <span class="muted">(${data.calibration.bets} bets)</span></div>` : ""}
         ${gymTime(path) ? `<div class="muted small gym-time" title="The sum of every exercise's and lesson's rough time">${gymTime(path)} in all</div>` : ""}
         <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}${next ? `<a class="button primary" href="${href(next)}" title="${esc(next.title)}">${solved ? "Continue" : "Start"} →</a>` : `<span class="badge good">all solved</span>`}</div>
       </div>
@@ -678,6 +723,8 @@ async function renderProblem(gymId, slug, review = false) {
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
   const plain = editorKind() === "plain";
+  // Gyms with medals race the baseline: Bench sits beside Submit, with an optional bet.
+  const raced = Boolean(data.medals?.thresholds && problem.benchable);
   // Review: solve again from the starter. Drafts are kept apart and the saved solution is never touched.
   if (review) current = { ...(problem.starters || {}) };
   const draftGym = review ? `review:${gymId}` : gymId;
@@ -694,7 +741,7 @@ async function renderProblem(gymId, slug, review = false) {
           ${gym.tutor ? `<button data-tab="tutor">Tutor</button>` : ""}
           ${gym.leaderboard && problem.benchable ? `<button data-tab="leaderboard">Leaderboard</button>` : ""}
         </div>
-        <div id="tab-statement" class="tab markdown">${exerciseMeta(problem) ? `<p class="ex-meta-line">${exerciseMeta(problem)}</p>` : ""}${md(problem.statement)}</div>
+        <div id="tab-statement" class="tab markdown"><div id="ladder-host"></div>${exerciseMeta(problem) ? `<p class="ex-meta-line">${exerciseMeta(problem)}</p>` : ""}${md(problem.statement)}</div>
         <div id="tab-hints" class="tab hidden"></div>
         <div id="tab-editorial" class="tab hidden"></div>
         <div id="tab-history" class="tab hidden"></div>
@@ -709,9 +756,11 @@ async function renderProblem(gymId, slug, review = false) {
           <select id="run-on" class="run-on hidden" aria-label="Run on"></select>
           <button id="btn-run" title="Ctrl/Cmd+Enter: run every case on the code in the editor and show each output. Nothing is saved or recorded.">Run</button>
           <button id="btn-try" class="hidden">${smallScreen() ? "Try" : "Try in browser"}</button>
+          ${raced ? `<label class="bet" title="Optional: before you bench, guess your speed as a multiple of the baseline's (1 = as fast). The result shows your guess beside the measurement."><span>bet</span><input id="bet" type="number" inputmode="decimal" min="0.01" max="100" step="0.05" placeholder="0.8"><span>x</span></label>
+          <button id="btn-bench" title="Time your kernel against ${esc(data.medals.mine?.baseline || "the baseline")} on the same machine: silver and gold medals">Bench</button>` : ""}
           <button id="btn-test" class="primary" title="Ctrl/Cmd+Shift+Enter: save the file, run the full tests, record progress">Submit</button>
           <details class="menu" id="more-menu"><summary title="More actions" aria-label="More actions">⋯</summary><div>
-            <button id="btn-bench" ${problem.benchable ? "" : "disabled"} title="Time the solution against the reference">Bench</button>
+            ${raced ? "" : `<button id="btn-bench" ${problem.benchable ? "" : "disabled"} title="Time the solution against the reference">Bench</button>`}
             ${gym.runtime === "gpu_gym" && problem.benchable ? `<label class="profile-toggle menu-check" title="After the benchmark, profile one call with Nsight Compute: occupancy, memory and SM load, the main warp stall. Slow."><input type="checkbox" id="bench-profile"> Profile the bench with Nsight Compute</label>` : ""}
             <button id="btn-save" title="Ctrl/Cmd+S: write the file on your machine without running it">Save <span class="muted small">Ctrl/Cmd+S</span></button>
             <button id="btn-cases" title="Your own test cases for Run">Custom cases <span id="cases-count" class="muted"></span></button>
@@ -909,6 +958,16 @@ async function renderProblem(gymId, slug, review = false) {
       medalLine(data.medals, s.cls === "good");
   }
   updateLangStatus();
+  function renderLadder() {
+    const host = $("ladder-host");
+    if (host) host.innerHTML = ladderHtml(problem.ladder, data.medals);
+  }
+  renderLadder();
+  $("ladder-host")?.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-ladder-peek]")) return;
+    ladderPeek.add(`${gymId}/${slug}`);
+    renderLadder();
+  });
 
   // Editor: Monaco, or on phones a plain textarea (Monaco is not loaded at all then).
   const monaco = plain ? null : await loadMonaco();
@@ -1038,6 +1097,7 @@ async function renderProblem(gymId, slug, review = false) {
     data.progress = fresh.progress;
     data.bests = fresh.bests;
     data.medals = fresh.medals;
+    renderLadder();
     renderHistory(fresh.jobs);
     updateLangStatus();
   }
@@ -1086,6 +1146,8 @@ async function renderProblem(gymId, slug, review = false) {
     const body = { gym: gymId, slug, lang, action, ...extra };
     if (["run", "test", "bench", "save"].includes(action)) body.code = editor.getValue();
     if (action === "bench" && $("bench-profile")?.checked) body.options = { ...(body.options || {}), profile: true };
+    const bet = action === "bench" ? Number($("bet")?.value) : NaN;
+    if (bet > 0) body.options = { ...(body.options || {}), bet };
     if (review && action === "test") body.options = { ...(body.options || {}), review: true };
     const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"));
     if (target) body.target = target;
