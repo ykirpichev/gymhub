@@ -44,7 +44,7 @@ def problem_id(gym: str, slug: str) -> str:
 
 # Collections whose documents may carry expire_at. deploy/gcp.sh ttl enables Firestore's TTL policy on
 # each of them (and on their "staging-" twins); tests/test_retention.py checks the two lists agree.
-EXPIRING = ("jobs", "usage", "attempts", "throttle", "registrations", "board_usage")
+EXPIRING = ("jobs", "usage", "attempts", "throttle", "registrations", "board_usage", "metrics_active")
 
 
 def expires_in(seconds: float) -> datetime:

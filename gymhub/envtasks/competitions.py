@@ -200,6 +200,11 @@ def attempts(store: Store, uid: str, competition_id: str) -> list[dict]:
     return [doc for _id, doc in store.where_all("sessions", {"uid": uid, "competition_id": competition_id})]
 
 
+def team_attempts(store: Store, entrant_id: str, competition_id: str) -> list[dict]:
+    """An entrant's sessions in a competition, whoever started them."""
+    return [doc for _id, doc in store.where_all("sessions", {"entrant_id": entrant_id, "competition_id": competition_id})]
+
+
 def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: str, **session_kwargs) -> dict:
     """A competition session on the task version the week pinned, its clock capped at the week's end."""
     from gymhub.envtasks import service, states
@@ -213,8 +218,10 @@ def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: 
     if not version:
         raise CompetitionError(404, "That task version is no longer published")
     limit = int(competition.get("attempt_limit") or 0)
-    if limit:
-        used = [doc for doc in attempts(store, uid, competition["competition_id"])
+    if limit:  # per entrant: a team's attempts count together, whoever started them
+        entrant = session_kwargs.get("entrant") or {}
+        entrant_id = entrant.get("entrant_id") or f"solo_{uid}"
+        used = [doc for doc in team_attempts(store, entrant_id, competition["competition_id"])
                 if doc.get("task_version_id") == version["id"] and doc.get("submission_id")]
         if len(used) >= limit:
             raise CompetitionError(429, f"You have used all {limit} attempts at this task this week")

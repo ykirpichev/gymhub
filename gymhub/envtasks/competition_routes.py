@@ -14,9 +14,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.board.auth import User, publisher, require_admin
+from gymhub.board.auth import User, require_admin
 from gymhub.envtasks import competitions
-from gymhub.envtasks.routes import _runner, _session_view, _store
+from gymhub.envtasks.routes import _runner, _session_view, _store, playing_as
+from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
 
@@ -30,14 +31,17 @@ def _competition(store, competition_id: str) -> dict:
     return found
 
 
-def _page(store, competition: dict, user: User, view: str) -> dict:
+def _page(store, competition: dict, who: Principal, view: str) -> dict:
     from gymhub.envtasks import service
 
     try:
-        board = competitions.standings(store, competition, view, user.uid)
+        board = competitions.standings(store, competition, view, who.user.uid)
     except competitions.CompetitionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
-    mine = sorted(competitions.attempts(store, user.uid, competition["competition_id"]), key=lambda doc: -doc.get("created_at", 0))
+    cid = competition["competition_id"]
+    found = (competitions.team_attempts(store, who.agent.entrant_id, cid) if who.agent
+             else competitions.attempts(store, who.user.uid, cid))
+    mine = sorted(found, key=lambda doc: -doc.get("created_at", 0))
     return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
             "now": competitions.now(), "standings": board,
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
@@ -45,35 +49,39 @@ def _page(store, competition: dict, user: User, view: str) -> dict:
 
 
 @router.get("/api/env/competitions")
-def list_competitions(_user: User = Depends(publisher)):
+def list_competitions(_who: Principal = Depends(principal)):
     return {"competitions": competitions.recent(_store())}
 
 
 @router.get("/api/env/competitions/{competition_id}")
-def competition_page(competition_id: str, view: str = "", user: User = Depends(publisher)):
+def competition_page(competition_id: str, view: str = "", who: Principal = Depends(principal)):
     store = _store()
-    return _page(store, _competition(store, competition_id), user, view)
+    return _page(store, _competition(store, competition_id), who, view)
 
 
 @router.get("/api/env/competitions/{competition_id}/standings")
-def competition_standings(competition_id: str, view: str = "", user: User = Depends(publisher)):
+def competition_standings(competition_id: str, view: str = "", who: Principal = Depends(principal)):
     store = _store()
     try:
-        return competitions.standings(store, _competition(store, competition_id), view, user.uid)
+        return competitions.standings(store, _competition(store, competition_id), view, who.user.uid)
     except competitions.CompetitionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
 
 
 @router.post("/api/env/competitions/{competition_id}/sessions")
-async def start_attempt(competition_id: str, request: Request, user: User = Depends(_runner)):
+async def start_attempt(competition_id: str, request: Request, who: Principal = Depends(_runner)):
+    """A person (alone or for a team they are on) or an agent token (for its own team) starts an attempt."""
     from gymhub.envtasks import service
 
     body = await request.json()
     store = _store()
     competition = _competition(store, competition_id)
+    entrant = playing_as(store, who, str(body.get("entrant_id") or ""))
+    user = who.user
     try:
         session = competitions.start(store, user.uid, user.name or user.email.split("@")[0], competition,
-                                     str(body.get("gym", "")), str(body.get("slug", "")))
+                                     str(body.get("gym", "")), str(body.get("slug", "")),
+                                     entrant=entrant, started_by=who.started_by)
     except (competitions.CompetitionError, service.SessionError) as exc:
         raise HTTPException(exc.status, str(exc)) from None
     version = store.get("task_versions", session["task_version_id"]) or {}

@@ -1503,7 +1503,7 @@ async function route() {
       location.replace("#/gyms");
       return;
     }
-    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : ["task", "tasks", "challenge"].includes(parts[0]) ? "tasks" : "home";
+    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : ["task", "tasks", "teams", "team-join", "challenge"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account") await renderAccount();
@@ -1516,6 +1516,8 @@ async function route() {
     else if (parts[0] === "tasks" && state.me.env_tasks) await renderEnvTasks();
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
+    else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
+    else if (parts[0] === "team-join" && parts.length === 2 && state.me.env_tasks) await renderEnvTeamJoin(parts[1]);
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
@@ -1988,6 +1990,7 @@ async function renderAdmin() {
     .join("");
   view.innerHTML = `
     <h2 class="page-title">Admin</h2>
+    <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
     <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Gyms</a> page.</p>
     <section class="panel"><h3>Invite someone</h3>
@@ -2041,7 +2044,9 @@ async function renderAdmin() {
           value="${Number(settings.signups_per_day ?? 100)}"></label>
         <label class="check"><input type="checkbox" name="approve_signups" ${settings.approve_signups ? "checked" : ""}>
           Approve every new account: open sign-up puts people on a waitlist, and you let them in here (Users, status <b>active</b>).
-          Invite links still let people in at once.</label>
+          This overrides the two numbers above: nobody gets in by themselves. Invite links still let people in at once.</label>
+        ${settings.open_signup && settings.approve_signups ? `<p class="invite-note"><b>Every new account waits for you.</b>
+          To let the first ${Number(settings.signups_total ?? 50) || "any number of"} open sign-ups in by themselves, untick "Approve every new account" and save.</p>` : ""}
         <label class="check"><input type="checkbox" name="members_can_run" ${settings.members_can_run ? "checked" : ""}>
           Members can run code. ${state.me?.pools
             ? "Their jobs run on the compute pool, in containers: no network, no access to the machine owner's files, limited memory and processes."
@@ -2087,6 +2092,7 @@ async function renderAdmin() {
     }),
   );
 
+  renderMetrics().catch(() => {});
   renderHealth().catch(() => {});
   document.getElementById("invite-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -2196,6 +2202,71 @@ async function renderAdmin() {
       alert(error.message);
     }
   });
+}
+
+// ---------- product metrics (admin; gymhub/metrics.py) ---------------------------------------------------
+
+const ymd = (day) => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
+const shortDay = (day) => new Date(`${ymd(day)}T00:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+
+// One series over the last 30 days: thin bars from the baseline, a hover title on each, a table below for exact numbers.
+function dailyBars(daily, field, label) {
+  const width = 600, height = 90, gap = 2, n = daily.length;
+  const max = Math.max(1, ...daily.map((d) => d[field]));
+  const bar = (width - gap * (n - 1)) / n;
+  const bars = daily.map((d, i) => {
+    const h = d[field] ? Math.max(2, (d[field] / max) * (height - 4)) : 0;
+    const x = i * (bar + gap);
+    return `<g><title>${shortDay(d.day)}: ${d[field]} ${label}</title>
+      <rect x="${x}" y="0" width="${bar}" height="${height}" fill="transparent"></rect>
+      ${h ? `<rect x="${x}" y="${height - h}" width="${bar}" height="${h}" rx="2" fill="var(--accent)"></rect>` : ""}</g>`;
+  }).join("");
+  return `<figure class="metric-chart"><figcaption class="small">${label} per day, last ${n} days (UTC) <span class="muted">· peak ${max}</span></figcaption>
+    <svg viewBox="0 0 ${width} ${height + 1}" preserveAspectRatio="none" role="img" aria-label="${label} per day, last ${n} days">
+      ${bars}<line x1="0" x2="${width}" y1="${height + 0.5}" y2="${height + 0.5}" stroke="var(--line)"></line></svg>
+    <div class="metric-axis muted small"><span>${shortDay(daily[0].day)}</span><span>${shortDay(daily[n - 1].day)}</span></div></figure>`;
+}
+
+async function renderMetrics() {
+  const host = document.getElementById("metrics-panel");
+  if (!host) return;
+  const m = await api("/api/admin/metrics");
+  const s = m.summary, t = m.targets;
+  const tile = (value, label, target) => `<div><b>${value == null ? "–" : Number(value).toLocaleString()}${target ? `<small class="muted"> / ${target}</small>` : ""}</b><span>${label}</span></div>`;
+  const weeks = m.weeks.filter((w) => m.since && w.to >= m.since).map((w) => `<tr><td>${shortDay(w.from)} – ${shortDay(w.to)}</td><td>${w.active}</td>
+      <td>${w.returners == null ? "–" : w.returners}</td><td>${w.signups}</td><td>${w.activations}</td><td>${w.completions}</td></tr>`).join("");
+  const gyms = m.gyms.map((g) => `<tr><td>${esc(g.gym)}</td><td>${g.last_30d}</td><td>${g.all}</td></tr>`).join("");
+  const tasks = m.tasks.map((g) => `<tr><td>${esc(g.task)}</td><td>${g.last_30d}</td><td>${g.all}</td></tr>`).join("");
+  const days = [...m.daily].reverse().filter((d) => d.active || d.signups || d.activations || d.completions || d.waitlisted)
+    .map((d) => `<tr><td>${shortDay(d.day)}</td><td>${d.active}</td><td>${d.signups}${d.waitlisted ? ` <span class="muted small">${d.waitlisted} waited</span>` : ""}</td><td>${d.activations}</td><td>${d.completions}</td></tr>`).join("");
+  host.innerHTML = `<h3>Product metrics</h3>
+    <p class="muted small">Counted by the board itself, members only (admins are left out). ${m.since ? `Counting since ${shortDay(m.since)}.` : "Nothing counted yet."}
+      Targets are RFC 001's go/no-go numbers.</p>
+    <div class="health-grid">
+      ${tile(s.signups, "sign-ups", t.signups)}
+      ${tile(s.active_30d, "active in the last 30 days", t.active_30d)}
+      ${tile(s.weekly_returners, "weekly returners (active this week and last)", t.weekly_returners)}
+      ${tile(s.paying, "paying (no payments yet)", t.paying)}
+    </div>
+    <div class="health-grid">
+      ${tile(s.dau, "active today")}${tile(s.wau, "active in the last 7 days")}
+      ${tile(s.activations, "activated (passed a first task)")}${tile(s.completions, "task completions")}
+      ${tile(s.waitlist, "on the waitlist now")}
+    </div>
+    ${dailyBars(m.daily, "active", "active members")}
+    <details><summary>Weeks</summary>
+      <table class="table health-table"><thead><tr><th>7 days</th><th>active</th><th>returners</th><th>sign-ups</th><th>activated</th><th>completions</th></tr></thead><tbody>${weeks}</tbody></table></details>
+    <details><summary>Days</summary>
+      <table class="table health-table"><thead><tr><th>day</th><th>active</th><th>sign-ups</th><th>activated</th><th>completions</th></tr></thead>
+        <tbody>${days || `<tr><td colspan="5" class="muted">Nothing yet.</td></tr>`}</tbody></table></details>
+    <details><summary>Completions per gym</summary>
+      <table class="table health-table"><thead><tr><th>gym</th><th>last 30 days</th><th>all</th></tr></thead>
+        <tbody>${gyms || `<tr><td colspan="3" class="muted">Nothing yet.</td></tr>`}</tbody></table></details>
+    <details><summary>Most completed tasks</summary>
+      <table class="table health-table"><thead><tr><th>task</th><th>last 30 days</th><th>all</th></tr></thead>
+        <tbody>${tasks || `<tr><td colspan="3" class="muted">Nothing yet.</td></tr>`}</tbody></table></details>
+    <p class="muted small">Active: used the board while signed in that day. Activated: passed their first task. A completion is a member's first pass of a task (per language).
+      Weekly returners were active in the last 7 days and the 7 before. Updated within about a minute, cached for 5. No third-party trackers: see the <a href="/privacy">privacy page</a>.</p>`;
 }
 
 // ---------- health (admin) ---------------------------------------------------------------------------

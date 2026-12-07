@@ -117,32 +117,64 @@ def active_sessions(store: Store, uid: str) -> list[dict]:
     return [doc for _id, doc in store.where("sessions", "uid", uid) if doc.get("state") in states.ACTIVE]
 
 
-def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice",
+def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice", *,
+                   entrant: dict | None = None, started_by: dict | None = None,
                    competition_id: str = "") -> dict:
-    """A local session for the task version `version` (a task_versions doc): practice, or an attempt in
-    a competition (competitions.start)."""
-    from gymhub.envtasks import states
+    """A local session for the task version `version` (a task_versions doc).
 
+    `uid` is the accountable person (the starter, or the entrant's owner when an agent starts it): the
+    open-session quota and the verification job count against them. `entrant` is an entrants/ doc
+    (rosters.py; None: the person alone) and `started_by` {"kind": "human"|"agent", "id"}."""
+    from gymhub.envtasks import rosters, states
+
+    entrant = entrant or rosters.solo(uid, name)
+    started_by = started_by or {"kind": "human", "id": uid}
     for doc in active_sessions(store, uid):
         expired = refresh(store, doc)
-        if (expired.get("state") in states.ACTIVE and doc.get("task_version_id") == version["id"]
-                and doc.get("state") in ("ready", "running") and (doc.get("competition_id") or "") == competition_id):
-            return expired  # one active workspace per task: the same session again
+        if (expired.get("state") in ("ready", "running") and doc.get("task_version_id") == version["id"]
+                and doc.get("entrant_id", rosters.SOLO_PREFIX + uid) == entrant["entrant_id"]
+                and (doc.get("competition_id") or "") == competition_id):
+            return expired  # one active workspace per task and entrant: the same session again
     if len([d for d in active_sessions(store, uid) if d.get("state") in ("ready", "running")]) >= MAX_ACTIVE_SESSIONS:
         raise SessionError(429, f"At most {MAX_ACTIVE_SESSIONS} open sessions at a time: submit or cancel one first")
     at = now()
     wall = int((version.get("limits") or {}).get("wall_sec") or 2700)
-    entrant = contracts.Entrant(entrant_id=f"solo_{uid}", owner_uid=uid, name=name,
-                                members=[{"kind": "human", "id": uid, "name": name}])
+    frozen = contracts.Entrant(entrant_id=entrant["entrant_id"], owner_uid=entrant["owner_uid"], name=entrant["name"],
+                               members=[{k: m.get(k) for k in ("kind", "id", "name", "model", "harness", "declared") if k in m}
+                                        for m in entrant["members"]])
     session = contracts.Session(
-        session_id=new_session_id(), task_version_id=version["id"], entrant=entrant.snapshot(), mode=mode,
+        session_id=new_session_id(), task_version_id=version["id"], entrant=frozen.snapshot(), mode=mode,
         state="ready", worker_id="local", created_at=at, started_at=at, deadline=at + wall, last_activity_at=at,
         budget={"wall_sec": wall, **{k: v for k, v in (version.get("requires") or {}).items() if k in ("cpus", "memory_mb")}},
         history=[{"from": "", "to": "ready", "at": at, "by": "entrant"}], competition_id=competition_id,
     ).to_dict()
-    session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"])
+    session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
+                   member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
+                                                  + [m["id"] for m in entrant["members"] if m["kind"] == "human"])),
+                   started_by={"kind": started_by["kind"], "id": started_by["id"]})
     store.set("sessions", session["session_id"], session)
     return session
+
+
+def may_write(session: dict, *, uid: str = "", agent=None) -> bool:
+    """Who may submit or cancel a session: anyone on its frozen roster (a human member, or an agent
+    token of the same entrant for an agent on that roster), and the entrant's owner. Team-scoped."""
+    members = (session.get("entrant") or {}).get("members") or []
+    if agent is not None:
+        return (agent.entrant_id == session.get("entrant_id")
+                and any(m.get("kind") == "agent" and m.get("id") == agent.member["id"] for m in members))
+    if not uid:
+        return False
+    if session.get("uid") == uid or (session.get("entrant") or {}).get("entrant_id") == f"solo_{uid}":
+        return True
+    owner = (session.get("entrant") or {}).get("owner_uid")
+    return uid == owner or any(m.get("kind") == "human" and m.get("id") == uid for m in members)
+
+
+def may_read(session: dict, *, uid: str = "", agent=None) -> bool:
+    if agent is not None:
+        return agent.entrant_id == session.get("entrant_id")
+    return bool(uid) and (session.get("uid") == uid or uid in (session.get("member_uids") or []))
 
 
 def refresh(store: Store, session: dict) -> dict:
@@ -156,7 +188,8 @@ def refresh(store: Store, session: dict) -> dict:
     return session
 
 
-def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str) -> dict:
+def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str, *,
+           submitted_by: dict | None = None, agent_cost_usd: float | None = None) -> dict:
     """Store the snapshot and queue its verification. The same key again returns the same submission."""
     from gymhub.envtasks import snapshot, states
 
@@ -180,7 +213,9 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
     blobs.put(key, snap)
     sub = contracts.Submission(submission_id=submission_id, session_id=session["session_id"], snapshot=digest,
                                snapshot_ref=key, idempotency_key=idempotency_key, submitted_at=now(), size_bytes=len(snap))
-    doc = {**sub.to_dict(), "uid": session["uid"], "gym": session["gym"], "slug": session["slug"]}
+    doc = {**sub.to_dict(), "uid": session["uid"], "gym": session["gym"], "slug": session["slug"],
+           "entrant_id": session.get("entrant_id", ""), "submitted_by": submitted_by or {"kind": "human", "id": session["uid"]},
+           "agent_cost_usd": agent_cost_usd}
     store.set("submissions", submission_id, doc)
     updated = states.transition(session, "submitted", "entrant", now())
     updated["submission_id"] = submission_id

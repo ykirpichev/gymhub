@@ -118,7 +118,7 @@ def test_a_weekly_attempt_ranks_by_reward_then_time_and_filters_by_view(board, t
     assert by_view == {"all": ["Eve", "Ann", "Eve's bot"], "human": ["Eve", "Ann"], "agent": ["Eve's bot"],
                        "hybrid": [], "agent-team": []}
     bot = ann.get(f"/api/env/competitions/{cid}/standings?view=agent", headers=H).json()["rows"][0]
-    assert bot["agents_detail"] == [{"name": "bot", "model": "m1", "harness": "h1"}] and bot["agent_cost_usd"] is None
+    assert bot["agents_detail"] == [{"name": "bot", "model": "m1", "harness": "h1", "declared": True}] and bot["agent_cost_usd"] is None
     assert ann.get(f"/api/env/competitions/{cid}/standings?view=robots", headers=H).status_code == 400
 
 
@@ -183,3 +183,29 @@ def test_the_leaderboard_costs_one_read_per_instance_per_cache_window(board, tmp
     finally:
         store.get = real_get
     assert not [r for r in reads if r[0] in ("competitions", "standings")]
+
+
+def test_an_agent_token_plays_the_week_for_its_team_and_ranks_under_agents(board, tmp_path):
+    from tests.test_envtasks_rosters import _agent_client, _team, _token
+
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    team = _team(ann, "Ann's bots", include_me=False, agents=["claude"])
+    agent_id = team["members"][0]["id"]
+    agent = _agent_client(board, _token(ann, team["entrant_id"], agent_id)["token"])
+    cid = agent.get("/api/env/competitions/current").json()["competition"]["competition_id"]
+    task = {"gym": "systems", "slug": "fix_rate_limiter"}
+    assert agent.post(f"/api/env/competitions/{cid}/sessions", json={**task, "entrant_id": "solo_x"}).status_code == 403
+    assert eve.post(f"/api/env/competitions/{cid}/sessions", json={**task, "entrant_id": team["entrant_id"]}, headers=H).status_code == 404
+    started = agent.post(f"/api/env/competitions/{cid}/sessions", json=task)
+    assert started.status_code == 200, started.text
+    session = started.json()["session"]
+    assert session["entrant_id"] == team["entrant_id"] and session["started_by"]["kind"] == "agent"
+    reply = agent.post(f"/api/env/sessions/{session['session_id']}/submit", content=_workspace({"a.py": b"bot"}),
+                       headers={"Idempotency-Key": "k", "Content-Type": "application/x-tar", "X-Agent-Cost-Usd": "0.25"})
+    assert reply.status_code == 200, reply.text
+    _verify(_host(board, owner), 1)
+    page = agent.get(f"/api/env/competitions/{cid}").json()
+    assert [s["session_id"] for s in page["sessions"]] == [session["session_id"]]
+    rows = ann.get(f"/api/env/competitions/{cid}/standings?view=agent", headers=H).json()["rows"]
+    assert [(r["name"], r["view"], r["agent_cost_usd"], r["mine"]) for r in rows] == [("Ann's bots", "agent", 0.25, True)]
+    assert ann.get(f"/api/env/competitions/{cid}/standings?view=human", headers=H).json()["rows"] == []
