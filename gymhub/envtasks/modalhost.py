@@ -270,7 +270,10 @@ def sync_workspace(sandbox_id: str, config: dict, limit: int, base: bytes, main:
     from gymhub.envtasks import snapshot, teamwork
 
     workdir = (config.get("environment") or {}).get("workdir") or "/app"
-    local = teamwork.tree(save_workspace(sandbox_id, config, limit))
+    try:  # the sandbox's own tar names its files "./path": normalized like every snapshot
+        local = teamwork.tree(snapshot.normalize(save_workspace(sandbox_id, config, limit)))
+    except snapshot.BadSnapshot as exc:
+        raise ModalError(f"the workspace cannot be merged with main: {exc}") from exc
     theirs = teamwork.tree(main)
     merged, conflicts = teamwork.merge3(teamwork.tree(base), local, theirs)
     for path in conflicts:
