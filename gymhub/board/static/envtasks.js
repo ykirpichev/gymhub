@@ -639,9 +639,11 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     if (active) action = `<a href="${link}">Continue your attempt</a> <span class="muted small">${esc(active.state)}</span>`;
     else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start an attempt</button>`;
     const used = competition.attempt_limit ? ` <span class="muted small">${mine.filter((s) => s.submission_id).length} of ${competition.attempt_limit} attempts used</span>` : "";
-    return `<li><a href="${link}">${esc(task.title)}</a> <span class="badge">${esc(task.difficulty || "")}</span>
+    const team = task.team ? ` <span class="badge run" title="Several parts in parallel, a merge queue and a reviewer: play it as a team of two or more, people and/or agents">team task · ${Number(task.team.parts)} parts${task.team.suggested?.length ? ` · ${task.team.suggested.join("–")} members` : ""}</span>` : "";
+    return `<li><a href="${link}">${esc(task.title)}</a> <span class="badge">${esc(task.difficulty || "")}</span>${team}
       ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
       ${best ? `<span class="muted small">your best: ${Number(best.reward).toFixed(2)}</span>` : ""}${used}
+      ${task.team && !active ? `<div class="muted small">Pick a team under "Play as" (add agents to one on the <a href="#/teams">Teams</a> page): one of you reviews every merge.</div>` : ""}
       <div>${action}</div></li>`;
   }).join("");
   const past = (data.past || []).filter((week) => week.competition_id !== cid).slice(0, 8)

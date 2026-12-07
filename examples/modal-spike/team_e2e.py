@@ -110,6 +110,12 @@ def main() -> int:
         session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
                               {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
         sid = session["session_id"]
+        while session["state"] in ("queued", "provisioning"):  # the session's own (the lead's) sandbox starts
+            time.sleep(0.5)
+            session = person.call("GET", f"/api/env/sessions/{sid}")["session"]
+        timings["session_ready_s"] = round(time.monotonic() - started, 1)
+        if session["state"] != "ready":
+            raise RuntimeError(f"session {session['state']}: {session.get('error')}")
         view = team_view(person, sid)
         lead = next(m for m, r in view["team"]["roles"].items() if "lead" in r)
         roles = {lead: ["lead", "reviewer"], **{mid: ["worker"] for mid, _ in agents.values()}}

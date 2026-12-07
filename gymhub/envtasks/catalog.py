@@ -74,6 +74,7 @@ def publish(store: Store, package: packages.Package) -> list[str]:
             "gym": doc["gym_id"], "slug": doc["task_id"], "version": version_id, "title": doc["title"],
             "difficulty": doc["difficulty"], "summary": doc["summary"], "minutes": doc["minutes"],
             "order": doc["order"], "track": doc["track"], "gym_title": doc["gym_title"], "updated_at": now(),
+            "team": bool((doc.get("team") or {}).get("parts")),
         })
         ids.append(version_id)
     return ids

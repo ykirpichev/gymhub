@@ -28,7 +28,7 @@ def _env_tasks_on(monkeypatch, tmp_path):
 def _publish(board, tmp_path):
     from gymhub.blobs import open_blobs
 
-    package = packages.load(_gym(tmp_path))
+    package = packages.load(_gym(tmp_path / "team"))
     assert catalog.publish(board.store, package)
     assert teamwork.publish_bases(open_blobs(), package)
 
@@ -153,3 +153,16 @@ def test_a_person_leads_and_reviews_two_agents_and_the_team_ranks_as_hybrid(boar
     assert (task["human"]["reward"], task["agent"]["reward"], task["hybrid"]["reward"]) == (0.4, 0.6, 1.0)
     assert task["uplift"] == {"over_humans": 0.6, "over_agents": 0.4}
     assert page["brackets"]["entrants"] == {"human": 1, "agent": 1, "hybrid": 1}
+
+
+def test_each_week_has_a_team_task_next_to_the_solo_ones(board, tmp_path, monkeypatch):
+    from tests.test_envtasks_sessions import _setup
+
+    _setup(board, tmp_path)  # publishes the solo task systems/fix_rate_limiter
+    _publish(board, tmp_path)  # and the team task systems/pair
+    at = competitions.now()
+    picked = competitions.pick_tasks(board.store, at, 2)
+    assert [(t["slug"], "team" in t) for t in picked] == [("fix_rate_limiter", False), ("pair", True)]
+    assert picked[1]["team"]["parts"] == 2
+    monkeypatch.setenv("GYMHUB_WEEKLY_TEAM_TASKS", "0")
+    assert [t["slug"] for t in competitions.pick_tasks(board.store, at, 2)] == ["fix_rate_limiter"]
