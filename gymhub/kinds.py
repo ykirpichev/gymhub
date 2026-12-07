@@ -18,7 +18,8 @@
     fill        text: Markdown with [[id]] blanks,          {"blanks": {"id": {"answers", "match", "tolerance",
                 code: true to show it as a code block         "rel_tolerance", "case_sensitive"}}, "explanation"}
 
-Any exercise may also say, publicly, "minutes" (a rough time to solve) and "concepts" (short tags).
+Any exercise may also say, publicly, "minutes" (a rough time to solve) and "concepts" (short tags), and a
+benchmarked one its own "medals" thresholds (gymhub/medals.py).
 
 Essays are graded by Claude against the rubric when the board has ANTHROPIC_API_KEY and has not
 reached its monthly AI cap (gymhub/tutor.py). Otherwise the rubric is shown after submitting and the
@@ -38,7 +39,7 @@ NON_CODE = {"answer", "choice", "essay", "checklist", "lesson", "order", "match"
 KINDS = {"code"} | NON_CODE
 PUBLIC_FIELDS = {
     "choices", "multiple", "items", "min_words", "max_words", "placeholder", "prompts", "options", "text", "code",
-    "minutes", "concepts",
+    "minutes", "concepts", "medals",
 }
 KEYED = {"answer", "choice", "essay", "order", "match", "fill"}  # need answer.json
 REVEALABLE = {"answer", "choice", "order", "match", "fill"}  # "Show the answer" after a wrong try
@@ -149,6 +150,10 @@ def _common_errors(meta: dict) -> list[str]:
         not isinstance(concepts, list) or len(concepts) > 8 or not all(isinstance(c, str) and 0 < len(c.strip()) <= 40 for c in concepts)
     ):
         errors.append('problem.json: "concepts" lists up to 8 short tags')
+    if "medals" in meta:
+        from gymhub.medals import threshold_errors
+
+        errors.extend(f"problem.json: {error}" for error in threshold_errors(meta["medals"]))
     return errors
 
 

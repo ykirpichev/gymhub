@@ -874,3 +874,10 @@ figure.diagram { margin-inline: 0; }
 .env-steps pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
 .env-history td { padding: 4px 10px 4px 0; vertical-align: top; }
 .error-text { color: var(--bad); }
+
+/* Medals and track badges (gymhub/medals.py) */
+.medal { font-size: 14px; line-height: 1; }
+.medal-line { display: block; margin-top: 4px; color: var(--text); }
+.badge.boss { color: var(--run); }
+.track-badge { font-size: 13px; font-weight: 600; }
+.gym-badges { margin: 6px 0 2px; }

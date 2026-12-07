@@ -20,8 +20,11 @@ gym.json:
     problems     exercise directory, relative to the manifest (default "problems")
     requires     {"gpu": bool}: does any exercise need an NVIDIA GPU
     langs        [{"id", "label", "editor" (Monaco language), "file" (solution file name)}]
-    tracks       [{"name", "summary" (optional, one sentence), "exercises": [slug, ...]}]: order and
-                 grouping on the board
+    tracks       [{"name", "summary" (optional, one sentence), "exercises": [slug, ...], "boss" (optional)}]:
+                 order and grouping on the board. "boss" is one of the track's code exercises, its finale:
+                 solving it earns the track's badge and marks the whole track done (gymhub/medals.py)
+    medals       {"silver": ratio, "gold": ratio}: medals on benchmarked exercises, by the baseline's
+                 time over yours in the same run (gymhub/medals.py). problem.json may set its own.
     warmup       [slug, ...]: worked examples, listed but not counted as exercises
     order        position among gyms on the board
     publish      "upload": only ever published by uploading the package (courses with answer or
@@ -53,6 +56,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from gymhub import medals
 from gymhub.kinds import KINDS, PUBLIC_FIELDS, key_errors  # see kinds.py for every non-code kind
 
 REPO = Path(__file__).resolve().parents[1]
@@ -251,7 +255,10 @@ def public_catalog(package: Package) -> dict:
     if not isinstance(gym["order"], (int, float)) or isinstance(gym["order"], bool):
         gym["order"] = 99  # gym.json may leave it out; lists sort by it
     # Track names and summaries for the gym page (which exercise is in which track is on each exercise).
-    gym["tracks"] = [{"name": t.get("name", ""), "summary": t.get("summary", "")} for t in package.manifest.get("tracks", [])]
+    gym["tracks"] = [{"name": t.get("name", ""), "summary": t.get("summary", ""), **({"boss": t["boss"]} if t.get("boss") else {})}
+                     for t in package.manifest.get("tracks", [])]
+    if package.manifest.get("medals"):
+        gym["medals"] = package.manifest["medals"]
     return {"gym": gym, "problems": problems}
 
 
@@ -366,6 +373,11 @@ def validate(package: Package) -> list[str]:
         summary = track.get("summary")
         if summary is not None and (not isinstance(summary, str) or len(summary) > 240):
             errors.append(f"{where}: track {track.get('name')!r}: summary is one sentence, at most 240 characters")
+        boss = track.get("boss")
+        if boss is not None and (boss not in track.get("exercises", []) or (boss in found and _kind(package, boss) != "code")):
+            errors.append(f"{where}: track {track.get('name')!r}: boss is one of the track's own code exercises")
+    if "medals" in manifest:
+        errors.extend(f"{where}: {error}" for error in medals.threshold_errors(manifest["medals"]))
     for slug in package.slugs():
         place = f"{package.root.name}/{slug}"
         if not SLUG.match(slug):
@@ -401,6 +413,8 @@ def validate(package: Package) -> list[str]:
             if (package.problem_dir(slug) / "answer.json").is_file() and package.answer_key(slug) is None:
                 errors.append(f"{place}/answer.json: not valid JSON")
         if kind == "code":
+            if "medals" in meta:
+                errors.extend(f"{place}/problem.json: {error}" for error in medals.threshold_errors(meta["medals"]))
             if not package.starters(slug):
                 errors.append(f"{place}: no starter file for any language ({', '.join(l['file'] for l in package.langs)})")
             if not (package.problem_dir(slug) / "problem.py").is_file():
