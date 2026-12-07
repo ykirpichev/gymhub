@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   push:
     branches: ["claude/**"]
-    paths: ["examples/modal-spike/**", ".github/workflows/modal-spike.yml", "gymhub/envtasks/modalhost.py"]
+    paths: ["examples/modal-spike/**", ".github/workflows/modal-spike.yml", "gymhub/envtasks/modalhost.py",
+            "deploy/modal/**"]
 permissions:
   contents: read
 concurrency:
@@ -55,3 +56,17 @@ jobs:
             python -c "import json; d = json.load(open('check.json')); [print(('ok  ' if c['ok'] else 'BAD ') + c['check'] + ': ' + c['status'] + ' ' + str(c.get('verify_ms')) + ' ms ' + (c.get('error') or '')) for c in d['checks']]" | tee -a "$GITHUB_STEP_SUMMARY"
           done
           exit ${status:-0}
+      - name: A browser workspace on Modal (terminal, no network, save, stop, idle)
+        if: always() && steps.token.outputs.have == '1'
+        env:
+          TTYD_URL: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+          TTYD_SHA256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        run: |
+          pip install -q "websockets==15.0.1"
+          curl -fsSL -o "$RUNNER_TEMP/ttyd" "$TTYD_URL"
+          echo "$TTYD_SHA256  $RUNNER_TEMP/ttyd" | sha256sum -c -
+          export GYMHUB_TTYD="$RUNNER_TEMP/ttyd" GYMHUB_MODAL_APP=gymhub-m2-spike
+          [ -d gyms ] || python -m gymhub.gymsfetch
+          rc=0; python examples/modal-spike/session_check.py gyms/terminal/problems/log_report --out session.json || rc=$?
+          { echo '### Browser workspace'; echo '```json'; cat session.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

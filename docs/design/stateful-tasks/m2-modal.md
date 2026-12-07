@@ -262,10 +262,37 @@ under 2 s.
 1. **S0 spike** (this change): script + workflow. Needs the Modal token as GitHub secrets.
 2. **S1 verifier on Modal**: controller app (verify only), `ModalAdapter.verify`, CI pre-warm of
    task images, staging uses it instead of the Spark task host.
-3. **S2 remote sessions**: sandbox + ttyd + task page terminal (xterm.js), submit from the sandbox,
-   caps, `modal_usd` fuse, reaper.
+3. **S2 remote sessions** (built, `gymhub/envtasks/remote.py`): see "Browser workspaces as built" below.
+   Still to do: a `modal_usd` fuse from Modal's billing, and DNS (still resolves inside).
 4. **S3**: the rest of M2 as in the RFC: rosters, agent tokens (connect tokens), weekly standings.
 5. **S4 GPU, sponsored**: `gpu="L4"` sessions for invited competitions, then batch GPU-gym grading.
+
+## Browser workspaces as built (S2)
+
+- The board never calls Modal. Start, Submit and Give up are jobs (`session_start`, `session_snapshot`,
+  `session_stop`) that only an admin's host that says `remote_sessions` leases: the Modal task host,
+  which says it only when it has ttyd (pinned 1.7.7 static binary, checked against the release's
+  SHA256SUMS when its image is built).
+- `session_start`: a sandbox from the task's pinned image whose PID 1 waits for the host to copy ttyd
+  in, then becomes `ttyd -W -b /<128-bit secret> -w /app bash -l`; port 7681 through an encrypted
+  tunnel; `outbound_policy` that blocks every route (block_network refuses open ports); `timeout` =
+  wall clock + 30 s; `idle_timeout` = 300 s (Modal counts an open tunnel connection as activity, so
+  it ends 5 minutes after the last terminal closes). The host checks the page answers before it
+  reports `{sandbox_id, terminal_url}`; the session is ready and its clock starts then.
+- The link is shown only to the session's roster, only while it is open. The task page frames it,
+  with "open in a new tab".
+- `session_snapshot`: tar of the workdir (16 MiB at most; over that the workspace lives on and the
+  page says so), uploaded to `/v1/worker/jobs/{id}/workspace` (lease holder only), stored and
+  verified exactly as an uploaded snapshot; then the sandbox is terminated.
+- Each drain checks the sandboxes it started (Modal Dict `<app>-live`) and reports any that ended by
+  themselves (`/v1/worker/sessions/{id}/ended`): the session expires with the reason.
+- Waking: the host's heartbeat carries a wake link (a Modal web endpoint with a key); the board pings
+  it whenever it queues a session step or a verification, so a start does not wait for the next
+  scheduled drain. Only an admin's machine may report `remote_sessions` or a wake link.
+- Limits: 2 open sessions per person (as before), 10 remote sessions per person per day, 100 per
+  board per day (`GYMHUB_REMOTE_SESSIONS_PER_DAY`, `GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY`); a start no
+  host takes within 3 minutes fails as ours, not the participant's.
+- Real Modal check: `examples/modal-spike/session_check.py` (the "Modal spike" workflow).
 
 ## Asks for Yury
 

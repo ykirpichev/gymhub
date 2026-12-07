@@ -1,0 +1,405 @@
+"""M2 step 2: browser workspaces (gymhub/envtasks/remote.py). The board's side end to end with a fake
+Modal task host over the worker API, then the host's side (gymhub/envtasks/modalhost.py) against a fake
+`modal` module. The real sandbox, terminal and limits are checked by examples/modal-spike/session_check.py."""
+
+import io
+import sys
+import tarfile
+import types
+
+import pytest
+
+from gymhub.envtasks import modalhost, remote, service
+from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
+from tests.test_envtasks_sessions import _setup, _workspace
+
+pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]
+
+IMAGE = "ghcr.io/x/task:env-0123456789abcdef@sha256:" + "a" * 64
+WAKE = "https://ws--gymhub-taskhost-staging-wake.modal.run/?k=secret"
+MODAL_HOST = {"gpus": [], "tools": [], "arch": "x86_64", "task_host": True, "remote_sessions": True,
+              "task_runtime": "modal", "wake_url": WAKE}
+TASK = {"gym": "systems", "slug": "fix_rate_limiter"}
+
+
+@pytest.fixture(autouse=True)
+def _env(monkeypatch):
+    monkeypatch.setenv("GYMHUB_ENV_TASKS", "1")
+    pings = []
+    monkeypatch.setattr(remote, "_ping", lambda urls: pings.extend(urls))
+    monkeypatch.setattr(remote, "_background", lambda fn, *args: fn(*args))
+    remote._hosts.clear()
+    return pings
+
+
+def _pin_image(board):
+    store = board.store
+    pointer = store.get("env_tasks", "systems__fix_rate_limiter")
+    store.set("task_versions", pointer["version"], {"image": IMAGE}, merge=True)
+
+
+def _modal_host(board, owner, capabilities=MODAL_HOST, name="modal"):
+    import gymhub.board.workers as workers
+
+    token = owner.post("/api/workers", json={"name": name}, headers=H).json()["token"]
+    machine = client(board)
+    machine.headers.update({"Authorization": f"Bearer {token}"})
+    machine.post("/v1/worker/heartbeat", json={"gyms": [], "capabilities": capabilities})
+    workers._capabilities.clear()
+    remote._hosts.clear()
+    return machine
+
+
+def _lease(host):
+    return host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+
+
+def _complete(host, job, final):
+    return host.post(f"/v1/worker/jobs/{job['id']}/complete", json={"final": final, "lease_id": job["lease_id"]})
+
+
+def _started(host, job, sandbox="sb-1"):
+    return _complete(host, job, {"status": "done", "ok": True, "output": "ready",
+                                 "session": {"sandbox_id": sandbox, "terminal_url": f"https://t.modal.host/{sandbox}-secret/"}})
+
+
+def _view(person, session_id):
+    return person.get(f"/api/env/sessions/{session_id}", headers=H).json()["session"]
+
+
+def test_offered_only_when_an_admins_modal_host_is_there(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    page = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
+    assert page["remote"]["available"] is False
+    assert ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).status_code == 503
+    _modal_host(board, owner)
+    page = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
+    assert page["remote"] == {"available": True, "wall_sec": 2700, "idle_sec": 300}
+    assert ann.post("/api/env/sessions", json={**TASK, "where": "moon"}, headers=H).status_code == 400
+
+
+def test_a_browser_workspace_from_start_to_a_verified_submission(board, tmp_path, _env):
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    _pin_image(board)
+    plain = _modal_host(board, owner, {**MODAL_HOST, "remote_sessions": False, "wake_url": ""}, name="docker-host")
+    host = _modal_host(board, owner)
+    started = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]
+    sid = started["session_id"]
+    assert started["state"] == "queued" and started["where"] == "remote" and started["terminal_url"] is None
+    assert started["deadline"] == 0  # the clock starts when the workspace is ready
+    assert _env == [WAKE]  # the host was woken at once
+
+    assert _lease(plain) is None  # a task host that does not run workspaces never gets one
+    job = _lease(host)
+    assert job["action"] == "session_start" and job["session_id"] == sid and job["wall_sec"] == 2700
+    assert job["idle_sec"] == 300
+    _started(host, job)
+    view = _view(ann, sid)
+    assert view["state"] == "ready" and view["terminal_url"] == "https://t.modal.host/sb-1-secret/"
+    assert view["deadline"] - view["started_at"] == 2700
+    assert eve.get(f"/api/env/sessions/{sid}", headers=H).status_code == 404  # the link is the team's only
+
+    # Submit: the host saves the workspace; the board stores it and queues the verification.
+    reply = ann.post(f"/api/env/sessions/{sid}/submit", headers={**H, "Idempotency-Key": "browser-1"})
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["session"]["submit_requested_at"] and reply.json()["session"]["state"] == "ready"
+    ann.post(f"/api/env/sessions/{sid}/submit", headers={**H, "Idempotency-Key": "browser-1"})  # pressed twice
+    save = _lease(host)
+    assert save["action"] == "session_snapshot" and save["sandbox_id"] == "sb-1"
+    assert _lease(host) is None  # one save, however often Submit was pressed
+    assert eve.post(f"/v1/worker/jobs/{save['id']}/workspace", content=b"x").status_code == 401
+    upload = host.post(f"/v1/worker/jobs/{save['id']}/workspace", content=_workspace({"ratelimit/limiter.py": b"# fixed\n"}))
+    assert upload.status_code == 200, upload.text
+    _complete(host, save, {"status": "done", "ok": True, "output": "saved"})
+    view = _view(ann, sid)
+    assert view["state"] == "submitted" and view["submission_id"] == upload.json()["submission_id"]
+    assert view["terminal_url"] is None
+    verify = _lease(host)
+    assert verify["action"] == "verify_env" and verify["session_id"] == sid
+    final = {"status": "done", "ok": True, "output": "", "result": {"status": "passed", "reward": 1, "components": {}}}
+    _complete(host, verify, final)
+    assert _view(ann, sid)["result"]["status"] == "passed"
+
+
+def test_a_failed_save_keeps_the_workspace_and_submit_can_be_pressed_again(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host))
+    ann.post(f"/api/env/sessions/{sid}/submit", headers={**H, "Idempotency-Key": "k"})
+    save = _lease(host)
+    _complete(host, save, {"status": "error", "ok": False, "output": "the workspace is 20.0 MiB, over the 16 MiB limit"})
+    view = _view(ann, sid)
+    assert view["state"] == "ready" and not view["submit_requested_at"] and "16 MiB" in view["submit_error"]
+    ann.post(f"/api/env/sessions/{sid}/submit", headers={**H, "Idempotency-Key": "k"})
+    again = _lease(host)
+    assert again["action"] == "session_snapshot" and again["id"] != save["id"]
+
+
+def test_give_up_ends_the_sandbox_and_a_start_after_give_up_is_ended_too(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    # Given up while starting: the host's late report ends the sandbox it made.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    start = _lease(host)
+    assert ann.post(f"/api/env/sessions/{sid}/cancel", headers=H).json()["session"]["state"] == "cancelled"
+    _started(host, start, sandbox="sb-late")
+    stop = _lease(host)
+    assert stop["action"] == "session_stop" and stop["sandbox_id"] == "sb-late"
+    _complete(host, stop, {"status": "done", "ok": True})
+    # Given up while queued: the start is withdrawn.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    ann.post(f"/api/env/sessions/{sid}/cancel", headers=H)
+    assert _lease(host) is None
+    # Given up while working: ended at once.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), sandbox="sb-3")
+    ann.post(f"/api/env/sessions/{sid}/cancel", headers=H)
+    stop = _lease(host)
+    assert stop["action"] == "session_stop" and stop["sandbox_id"] == "sb-3"
+
+
+def test_idle_wall_clock_and_a_start_nobody_took(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    store = board.store
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host))
+    # The host saw the sandbox end by itself (nobody connected for 5 minutes).
+    other = _modal_host(board, owner, name="other")
+    assert other.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] is None  # not its sandbox
+    assert host.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] == "expired"
+    view = _view(ann, sid)
+    assert view["state"] == "expired" and "5 minutes" in view["error"]
+
+    # Past the deadline: expired on the board, and the sandbox is ended.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), sandbox="sb-wall")
+    store.set("sessions", sid, {"deadline": 1.0}, merge=True)
+    assert _view(ann, sid)["state"] == "expired"
+    assert _lease(host)["sandbox_id"] == "sb-wall"
+
+    # Nobody started it in time: failed, not the participant's fault, and the start is withdrawn.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    store.set("sessions", sid, {"created_at": 1.0}, merge=True)
+    view = _view(ann, sid)
+    assert view["state"] == "failed" and view["fault"] == "infra"
+    assert _lease(host) is None
+
+    # A start the host could not do fails the same way.
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _complete(host, _lease(host), {"status": "error", "ok": False, "output": "could not start a sandbox"})
+    assert _view(ann, sid)["state"] == "failed"
+
+
+def test_daily_limits(board, tmp_path, monkeypatch):
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    _pin_image(board)
+    _modal_host(board, owner)
+    monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_PER_DAY", "1")
+    monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "2")
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    ann.post(f"/api/env/sessions/{sid}/cancel", headers=H)
+    second = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H)
+    assert second.status_code == 429 and "a day" in second.json()["detail"]
+    assert ann.post("/api/env/sessions", json=TASK, headers=H).status_code == 200  # your own Docker is not limited
+    assert eve.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).status_code == 200
+    owner.post("/api/env/sessions", json={**TASK}, headers=H)
+    third = owner.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H)
+    assert third.status_code == 429 and "board" in third.json()["detail"]
+
+
+def test_a_members_machine_cannot_claim_to_run_workspaces(board, tmp_path):
+    import gymhub.board.workers as workers
+
+    _gym, owner, _ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    _modal_host(board, owner, name="mine")
+    (_id, doc), = store.where("runners", "name", "mine")
+    assert doc["capabilities"]["wake_url"] == WAKE  # an admin's host keeps both
+    member = workers.Worker(id="w_member", name="m", owner_uid="u_ann", owner_email="ann@example.com")
+    workers.heartbeat(workers.Heartbeat(capabilities=dict(MODAL_HOST), name="m"), member)
+    caps = store.get("runners", "w_member")["capabilities"]
+    assert "remote_sessions" not in caps and "wake_url" not in caps and caps["task_host"] is True
+
+
+# ---- the host side, against a fake modal ---------------------------------------------------------
+
+
+class _Proc:
+    def __init__(self, out="", code=0):
+        self.stdout = io.StringIO(out)
+        self.code = code
+
+    def wait(self):
+        return self.code
+
+
+class _Box:
+    made: list = []
+    by_id: dict = {}
+    tar_size = 10
+
+    def __init__(self, args, kwargs):
+        self.args, self.kwargs, self.files, self.execs, self.terminated, self.exit = args, kwargs, {}, [], False, None
+        self.object_id = f"sb-{len(_Box.made) + 1}"
+        self.filesystem = types.SimpleNamespace(write_bytes=lambda data, path: self.files.__setitem__(path, bytes(data)),
+                                                read_bytes=lambda path: self.files[path])
+
+    @classmethod
+    def create(cls, *args, **kwargs):
+        box = cls(args, kwargs)
+        cls.made.append(box)
+        cls.by_id[box.object_id] = box
+        return box
+
+    @classmethod
+    def from_id(cls, sandbox_id):
+        return cls.by_id[sandbox_id]
+
+    def exec(self, *args, **kwargs):
+        self.execs.append(args)
+        if args[:2] == ("sh", "-c") and "tar" in args[2]:
+            self.files["/tmp/.gymhub-workspace.tar"] = _workspace({"a.py": b"x"})
+            return _Proc(f"{_Box.tar_size}\n")
+        return _Proc()
+
+    def tunnels(self, timeout=None):
+        return {modalhost.PORT: types.SimpleNamespace(url="https://abc.modal.host")}
+
+    def poll(self):
+        return self.exit
+
+    def terminate(self):
+        self.terminated, self.exit = True, 0
+
+
+class _Route:
+    @staticmethod
+    def any():
+        return types.SimpleNamespace(block=lambda: "block-everything")
+
+
+@pytest.fixture()
+def fake_modal(monkeypatch, tmp_path):
+    module = types.SimpleNamespace(
+        App=types.SimpleNamespace(lookup=lambda name, create_if_missing=False: ("app", name)),
+        Image=types.SimpleNamespace(from_registry=lambda ref: ("image", ref)),
+        Sandbox=_Box, OutboundRoute=_Route, OutboundPolicy=lambda routes: ("policy", tuple(routes)),
+    )
+    monkeypatch.setitem(sys.modules, "modal", module)
+    _Box.made, _Box.by_id, _Box.tar_size = [], {}, 10
+    ttyd = tmp_path / "ttyd"
+    ttyd.write_bytes(b"\x7fELF ttyd")
+    monkeypatch.setenv("GYMHUB_TTYD", str(ttyd))
+    monkeypatch.setattr(modalhost, "_wait_http", lambda url, seconds=20: None)
+    return module
+
+
+def _gyms(tmp_path):
+    import json
+
+    problem = tmp_path / "gyms" / "terminal" / "problems" / "t"
+    (problem / "task" / "tests").mkdir(parents=True)
+    (problem / "task" / "task.toml").write_text('schema_version = "1.4"\n[environment]\nworkdir = "/app"\ncpus = 2\n'
+                                                 'memory_mb = 2048\n[verifier]\ntimeout_sec = 30.0\n')
+    (problem / "problem.json").write_text(json.dumps({"kind": "env", "env": {"image": IMAGE}}))
+    return tmp_path / "gyms"
+
+
+class _Backend:
+    def __init__(self, jobs=()):
+        self.jobs, self.completed, self.beats, self.uploads, self.ended = list(jobs), {}, [], {}, []
+
+    def heartbeat(self, info):
+        self.beats.append(info)
+
+    def lease(self, gyms):
+        return self.jobs.pop(0) if self.jobs else None
+
+    def update(self, job_id, output):
+        return False
+
+    def complete(self, job_id, final):
+        self.completed[job_id] = final
+
+    def upload_workspace(self, job, data):
+        self.uploads[job["id"]] = data
+        return {"submission_id": "sub_1"}
+
+    def session_ended(self, session_id, reason):
+        self.ended.append((session_id, reason))
+
+
+def test_a_workspace_sandbox_is_locked_down_and_bounded(fake_modal, tmp_path):
+    live = {}
+    job = {"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "ses_1",
+           "wall_sec": 2700, "idle_sec": 300}
+    final = modalhost.session_job(job, _Backend(), _gyms(tmp_path), live)
+    assert final["status"] == "done", final
+    (box,) = _Box.made
+    kwargs = box.kwargs
+    assert kwargs["outbound_policy"] == ("policy", ("block-everything",))  # no outbound network at all
+    assert "block_network" not in kwargs and kwargs["encrypted_ports"] == [modalhost.PORT]
+    assert kwargs["timeout"] == 2700 + modalhost.GRACE_S and kwargs["idle_timeout"] == 300
+    assert kwargs["cpu"] == 2.0 and kwargs["memory"] == 2048 and not {"secrets", "volumes", "gpu"} & set(kwargs)
+    assert "trap 'exit 0' TERM" in box.args[2]  # terminate frees it at once
+    run = box.files["/opt/gymhub/run.sh"].decode()
+    url = final["session"]["terminal_url"]
+    secret = url.rstrip("/").rsplit("/", 1)[1]
+    assert url.startswith("https://abc.modal.host/") and len(secret) >= 22 and f"-b /{secret}" in run
+    assert "-W" in run and "-w /app" in run and box.files["/opt/gymhub/ttyd"] == b"\x7fELF ttyd"
+    assert live["ses_1"]["sandbox_id"] == box.object_id
+
+
+def test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it(fake_modal, tmp_path):
+    gyms, live, backend = _gyms(tmp_path), {}, _Backend()
+    start = {"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "ses_1"}
+    sandbox = modalhost.session_job(start, backend, gyms, live)["session"]["sandbox_id"]
+    save = {"id": "snp_1", "action": "session_snapshot", "gym": "terminal", "slug": "t", "session_id": "ses_1",
+            "sandbox_id": sandbox}
+    _Box.tar_size = service.MAX_SNAPSHOT_UPLOAD + 1
+    final = modalhost.session_job(save, backend, gyms, live)
+    assert final["status"] == "error" and "over the 16 MiB limit" in final["output"]
+    assert not _Box.by_id[sandbox].terminated and "snp_1" not in backend.uploads
+    _Box.tar_size = 10
+    assert modalhost.session_job(save, backend, gyms, live)["status"] == "done"
+    assert backend.uploads["snp_1"] and _Box.by_id[sandbox].terminated and "ses_1" not in live
+
+
+def test_a_failed_start_never_leaves_a_sandbox_running(fake_modal, tmp_path, monkeypatch):
+    def down(url, seconds=20):
+        raise modalhost.ModalError("the terminal did not answer")
+
+    monkeypatch.setattr(modalhost, "_wait_http", down)
+    job = {"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "ses_1"}
+    final = modalhost.session_job(job, _Backend(), _gyms(tmp_path), {})
+    assert final["status"] == "error" and _Box.made[0].terminated
+
+
+def test_serve_reports_workspaces_that_ended_and_runs_jobs_side_by_side(fake_modal, tmp_path, monkeypatch):
+    monkeypatch.setattr(modalhost.time, "sleep", lambda s: None)
+    gyms = _gyms(tmp_path)
+    jobs = [{"id": f"sst_{n}", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": f"ses_{n}",
+             "wall_sec": 2700} for n in (1, 2)]
+    backend = _Backend(jobs)
+    live = {}
+    assert modalhost.serve(backend, gyms, idle_s=0.05, log=lambda *_: None, live=live, wake_url=WAKE) == 2
+    caps = backend.beats[0]["capabilities"]
+    assert caps["remote_sessions"] is True and caps["wake_url"] == WAKE
+    assert set(live) == {"ses_1", "ses_2"}
+    _Box.by_id[live["ses_1"]["sandbox_id"]].exit = 0  # Modal's idle_timeout ended it
+    modalhost.watch(backend, live, log=lambda *_: None)
+    assert backend.ended == [("ses_1", "idle")] and set(live) == {"ses_2"}
+
+
+def test_without_ttyd_the_host_only_verifies(fake_modal, tmp_path, monkeypatch):
+    monkeypatch.setenv("GYMHUB_TTYD", str(tmp_path / "missing"))
+    backend = _Backend([{"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "s"}])
+    modalhost.serve(backend, _gyms(tmp_path), idle_s=0.05, log=lambda *_: None)
+    assert "remote_sessions" not in backend.beats[0]["capabilities"]
+    assert backend.completed["sst_1"]["status"] == "error" and not _Box.made

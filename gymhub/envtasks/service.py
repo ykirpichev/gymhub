@@ -102,6 +102,8 @@ def new_session_id() -> str:
 #                    clock runs from then, and it ends with one submitted snapshot.
 
 MAX_ACTIVE_SESSIONS = 2
+OPEN = ("queued", "provisioning", "ready", "running")  # not submitted yet
+REMOTE_IDLE_SEC = 300  # remote.IDLE_SEC
 MAX_SNAPSHOT_UPLOAD = 16 * 1024 * 1024  # below Cloud Run's 32 MiB request limit
 
 
@@ -119,8 +121,10 @@ def active_sessions(store: Store, uid: str) -> list[dict]:
 
 def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice", *,
                    entrant: dict | None = None, started_by: dict | None = None,
-                   competition_id: str = "") -> dict:
-    """A local session for the task version `version` (a task_versions doc).
+                   competition_id: str = "", where: str = "local") -> dict:
+    """A session for the task version `version` (a task_versions doc): `where` "local" (the
+    participant's own Docker; ready at once) or "remote" (a Modal sandbox with a browser terminal,
+    remote.py; queued until a task host started it, and its clock starts then).
 
     `uid` is the accountable person (the starter, or the entrant's owner when an agent starts it): the
     open-session quota and the verification job count against them. `entrant` is an entrants/ doc
@@ -131,12 +135,22 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
     started_by = started_by or {"kind": "human", "id": uid}
     for doc in active_sessions(store, uid):
         expired = refresh(store, doc)
-        if (expired.get("state") in ("ready", "running") and doc.get("task_version_id") == version["id"]
+        if (expired.get("state") in OPEN and doc.get("task_version_id") == version["id"]
                 and doc.get("entrant_id", rosters.SOLO_PREFIX + uid) == entrant["entrant_id"]
-                and (doc.get("competition_id") or "") == competition_id):
+                and (doc.get("competition_id") or "") == competition_id
+                and (doc.get("where") or "local") == where):
             return expired  # one active workspace per task and entrant: the same session again
-    if len([d for d in active_sessions(store, uid) if d.get("state") in ("ready", "running")]) >= MAX_ACTIVE_SESSIONS:
+    if len([d for d in active_sessions(store, uid) if d.get("state") in OPEN]) >= MAX_ACTIVE_SESSIONS:
         raise SessionError(429, f"At most {MAX_ACTIVE_SESSIONS} open sessions at a time: submit or cancel one first")
+    remote = where == "remote"
+    if remote:
+        from gymhub.envtasks import remote as remote_sessions
+
+        if not version.get("image") and not (version.get("env") or {}).get("image"):
+            raise SessionError(409, "This task has no published image yet: run it in your own Docker")
+        refused = remote_sessions.take_slot(store, uid)
+        if refused:
+            raise SessionError(429, refused)
     at = now()
     wall = int((version.get("limits") or {}).get("wall_sec") or 2700)
     frozen = contracts.Entrant(entrant_id=entrant["entrant_id"], owner_uid=entrant["owner_uid"], name=entrant["name"],
@@ -144,15 +158,20 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
                                         for m in entrant["members"]])
     session = contracts.Session(
         session_id=new_session_id(), task_version_id=version["id"], entrant=frozen.snapshot(), mode=mode,
-        state="ready", worker_id="local", created_at=at, started_at=at, deadline=at + wall, last_activity_at=at,
-        budget={"wall_sec": wall, **{k: v for k, v in (version.get("requires") or {}).items() if k in ("cpus", "memory_mb")}},
-        history=[{"from": "", "to": "ready", "at": at, "by": "entrant"}], competition_id=competition_id,
+        state="queued" if remote else "ready", worker_id="" if remote else "local", created_at=at,
+        started_at=0.0 if remote else at, deadline=0.0 if remote else at + wall, last_activity_at=at,
+        budget={"wall_sec": wall, **({"idle_sec": REMOTE_IDLE_SEC} if remote else {}),
+                **{k: v for k, v in (version.get("requires") or {}).items() if k in ("cpus", "memory_mb")}},
+        history=[{"from": "", "to": "queued" if remote else "ready", "at": at, "by": "entrant"}],
+        competition_id=competition_id,
     ).to_dict()
     session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
                    member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
                                                   + [m["id"] for m in entrant["members"] if m["kind"] == "human"])),
-                   started_by={"kind": started_by["kind"], "id": started_by["id"]})
+                   started_by={"kind": started_by["kind"], "id": started_by["id"]}, where=where)
     store.set("sessions", session["session_id"], session)
+    if remote:
+        remote_sessions.queue(store, remote_sessions.START, session, wall_sec=wall, idle_sec=REMOTE_IDLE_SEC)
     return session
 
 
@@ -178,18 +197,52 @@ def may_read(session: dict, *, uid: str = "", agent=None) -> bool:
 
 
 def refresh(store: Store, session: dict) -> dict:
-    """Expire a session past its deadline (idle time is not tracked for local sessions)."""
-    from gymhub.envtasks import states
+    """Expire a session past its deadline (idle time is tracked only for remote sessions: by their task
+    host, remote.ended). A remote session nobody started within remote.START_WAIT_SEC fails (infra)."""
+    from gymhub.envtasks import remote, states
 
-    if session.get("state") in ("ready", "running") and session.get("deadline") and now() >= session["deadline"]:
+    state = session.get("state")
+    if state in ("ready", "running") and session.get("deadline") and now() >= session["deadline"]:
+        if session.get("submit_requested_at") and now() < session["deadline"] + 120:
+            return session  # Submit was pressed in time: the host is saving the workspace
         updated = states.transition(session, "expired", "board", now())
         store.set("sessions", session["session_id"], updated)
+        if session.get("where") == "remote":
+            remote.queue(store, remote.STOP, session)
+        return updated
+    if state in ("queued", "provisioning") and now() - float(session.get("created_at") or 0) > remote.START_WAIT_SEC:
+        updated = states.transition(session, "failed", "board", now(), fault="infra",
+                                    error="No machine could start the workspace in time. Try again in a few minutes.")
+        store.set("sessions", session["session_id"], updated)
+        store.claim("jobs", "sst_" + session["session_id"].removeprefix("ses_"), {"status": "queued"},
+                    {"status": "cancelled", "finished_at": now()})
         return updated
     return session
 
 
+def request_snapshot(store: Store, session: dict, idempotency_key: str, *, submitted_by: dict | None = None,
+                     agent_cost_usd: float | None = None) -> dict:
+    """Submit a remote session: its task host saves the workspace (remote.SNAPSHOT), which then goes
+    through `submit` like an uploaded one. Pressing Submit again while it saves changes nothing."""
+    from gymhub.envtasks import remote
+
+    if not idempotency_key or len(idempotency_key) > 120:
+        raise SessionError(400, "Send an Idempotency-Key header (any id, the same for retries)")
+    session = refresh(store, session)
+    if session.get("state") not in ("ready", "running"):
+        raise SessionError(409, f"This session is {session.get('state')}: start a new one to submit again")
+    if not session.get("submit_requested_at"):
+        session = {**session, "submit_requested_at": now(), "submit_error": ""}
+        store.set("sessions", session["session_id"], {"submit_requested_at": session["submit_requested_at"],
+                                                      "submit_error": ""}, merge=True)
+    remote.queue(store, remote.SNAPSHOT, session, idempotency_key=idempotency_key,
+                 submitted_by=submitted_by or {"kind": "human", "id": session["uid"]}, agent_cost_usd=agent_cost_usd)
+    return session
+
+
 def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str, *,
-           submitted_by: dict | None = None, agent_cost_usd: float | None = None) -> dict:
+           submitted_by: dict | None = None, agent_cost_usd: float | None = None,
+           submitted_at: float | None = None) -> dict:
     """Store the snapshot and queue its verification. The same key again returns the same submission."""
     from gymhub.envtasks import snapshot, states
 
@@ -212,7 +265,8 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
     key = snapshot_key(digest)
     blobs.put(key, snap)
     sub = contracts.Submission(submission_id=submission_id, session_id=session["session_id"], snapshot=digest,
-                               snapshot_ref=key, idempotency_key=idempotency_key, submitted_at=now(), size_bytes=len(snap))
+                               snapshot_ref=key, idempotency_key=idempotency_key, submitted_at=submitted_at or now(),
+                               size_bytes=len(snap))
     doc = {**sub.to_dict(), "uid": session["uid"], "gym": session["gym"], "slug": session["slug"],
            "entrant_id": session.get("entrant_id", ""), "submitted_by": submitted_by or {"kind": "human", "id": session["uid"]},
            "agent_cost_usd": agent_cost_usd}
@@ -227,12 +281,19 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
 
 
 def cancel(store: Store, session: dict) -> dict:
-    from gymhub.envtasks import states
+    from gymhub.envtasks import remote, states
 
-    if session.get("state") not in ("ready", "running"):
+    if session.get("state") not in OPEN:
         return session
     updated = states.transition(session, "cancelled", "entrant", now())
     store.set("sessions", session["session_id"], updated)
+    if session.get("where") == "remote":
+        # Not started yet: the start job is withdrawn (or, if a host already holds it, remote.job_done
+        # ends the sandbox it reports). Started: end the sandbox now.
+        store.claim("jobs", "sst_" + session["session_id"].removeprefix("ses_"), {"status": "queued"},
+                    {"status": "cancelled", "finished_at": now()})
+        if session.get("sandbox_id"):
+            remote.queue(store, remote.STOP, session)
     return updated
 
 

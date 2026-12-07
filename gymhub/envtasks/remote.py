@@ -1,0 +1,211 @@
+"""Remote sessions (RFC 001 M2 step 2): the workspace is a Modal sandbox with a terminal in the browser.
+
+The board never talks to Modal and holds no Modal credentials. Every step is an ordinary job (jobs/)
+that only an admin's task host that says `remote_sessions` may lease (gymhub/board/workers.py), the
+Modal task host (gymhub/envtasks/modalhost.py, deploy/modal/taskhost.py):
+
+    session_start      start the sandbox from the task's pinned image with a terminal (ttyd) behind a
+                       secret link; complete with {"session": {"sandbox_id", "terminal_url"}}.
+                       The session goes queued -> provisioning -> ready and its clock starts then.
+    session_snapshot   Submit: tar the sandbox's workdir, upload it (/v1/worker/jobs/{id}/workspace:
+                       service.submit stores it and queues the verification), then end the sandbox.
+    session_stop       Give up, expired, or cancelled before it started: end the sandbox.
+
+The terminal link is the session's private key to its workspace: shown only to the session's readers
+(its roster), only while it is ready or running. The sandbox ends by itself after the wall clock
+(Modal `timeout`) and after IDLE_SEC with no connection (Modal `idle_timeout`); the host reports that
+(POST /v1/worker/sessions/{id}/ended) and the session expires.
+
+Limits on what it can cost: per person MAX_PER_DAY remote sessions a day, the whole board
+BOARD_PER_DAY (GYMHUB_REMOTE_SESSIONS_PER_DAY / GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY), on top of the
+open-session limit (service.MAX_ACTIVE_SESSIONS).
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+
+from gymhub.store import Store, now
+
+START, SNAPSHOT, STOP = "session_start", "session_snapshot", "session_stop"
+ACTIONS = (START, SNAPSHOT, STOP)
+IDLE_SEC = 300
+START_WAIT_SEC = 180  # a start nobody leased by then fails (not the participant's fault)
+HOST_ONLINE_SEC = 15 * 60  # a Modal host heartbeats only while it drains (each minute, or when woken)
+
+
+def per_person_per_day() -> int:
+    return int(os.environ.get("GYMHUB_REMOTE_SESSIONS_PER_DAY", "10"))
+
+
+def board_per_day() -> int:
+    return int(os.environ.get("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "100"))
+
+
+def _job_id(prefix: str, session_id: str) -> str:
+    return f"{prefix}_{session_id.removeprefix('ses_')}"
+
+
+def queue(store: Store, action: str, session: dict, **fields) -> str:
+    """One job per action and session: asking again returns the same job."""
+    prefix = {START: "sst", SNAPSHOT: "snp", STOP: "stp"}[action]
+    job_id = _job_id(prefix, session["session_id"])
+    if action == STOP:  # one per sandbox (a start that finishes after Give up has its own to end)
+        job_id += "_" + "".join(ch for ch in session.get("sandbox_id", "") if ch.isalnum())[-12:]
+    if action == SNAPSHOT and session.get("submit_attempts"):  # a failed save may be tried again
+        job_id += f"_{int(session['submit_attempts'])}"
+    if store.get("jobs", job_id) is None:
+        store.set("jobs", job_id, {
+            "action": action, "gym": session["gym"], "slug": session["slug"], "lang": "", "uid": session["uid"],
+            "status": "queued", "created_at": now(), "env": True,
+            "requires": {"gpu": False, "tools": [], "remote_sessions": True},
+            "session_id": session["session_id"], "task_version_id": session["task_version_id"],
+            "sandbox_id": session.get("sandbox_id", ""), **fields,
+        })
+        try:  # admins' machines poll fast while there are board jobs (gymhub/board/workers.py)
+            from gymhub.board import workers
+
+            workers.record_activity()
+        except Exception:  # noqa: BLE001 - outside a board (tests of this module alone)
+            pass
+        wake_hosts(store)
+    return job_id
+
+
+# ---- whether this board can start one ------------------------------------------------------------
+
+_hosts: dict[str, tuple[float, list[dict]]] = {}
+
+
+def hosts(store: Store) -> list[dict]:
+    """Admins' task hosts that run remote sessions (runners/ docs), cached for 30 s per instance."""
+    cached = _hosts.get("all")
+    if cached and time.time() - cached[0] < 30:
+        return cached[1]
+    found = [doc for _id, doc in store.recent("runners", "heartbeat_at", 100)
+             if (doc.get("capabilities") or {}).get("remote_sessions")]
+    _hosts["all"] = (time.time(), found)
+    return found
+
+
+def available(store: Store) -> bool:
+    return any(now() - float(doc.get("heartbeat_at") or 0) < HOST_ONLINE_SEC for doc in hosts(store))
+
+
+def wake_hosts(store: Store) -> None:
+    """Ping each host's wake link (a Modal web endpoint that starts its drain at once), in the background:
+    without it a job waits for the host's next scheduled run, up to a minute."""
+    urls = [str((doc.get("capabilities") or {}).get("wake_url") or "") for doc in hosts(store)]
+    urls = [url for url in urls if url.startswith("https://") and ".modal.run/" in url]
+    if urls:
+        _background(_ping, urls)
+
+
+def _background(fn, *args) -> None:
+    threading.Thread(target=fn, args=args, daemon=True).start()
+
+
+def _ping(urls: list[str]) -> None:
+    import urllib.request
+
+    for url in urls:
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, data=b"", method="POST"), timeout=5).read()
+        except Exception:  # noqa: BLE001 - the host's own schedule picks the job up anyway
+            pass
+
+
+# ---- the day's counts ----------------------------------------------------------------------------
+
+
+def _day() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(now()))
+
+
+def take_slot(store: Store, uid: str) -> str:
+    """Count a new remote session against today's limits; '' when allowed, else why not."""
+    day = _day()
+    refused: list[str] = []
+
+    def bump(doc: dict | None) -> dict:
+        doc = dict(doc or {"day": day, "total": 0, "by_uid": {}})
+        by_uid = dict(doc.get("by_uid") or {})
+        if doc.get("total", 0) >= board_per_day():
+            refused.append("The board has started all the browser workspaces it can today. "
+                           "Try again tomorrow (UTC), or run the task in your own Docker.")
+            return doc
+        if by_uid.get(uid, 0) >= per_person_per_day():
+            refused.append(f"At most {per_person_per_day()} browser workspaces a day. "
+                           "Try again tomorrow (UTC), or run the task in your own Docker.")
+            return doc
+        by_uid[uid] = by_uid.get(uid, 0) + 1
+        doc.update(total=doc.get("total", 0) + 1, by_uid=by_uid)
+        return doc
+
+    store.transact("remote_session_days", day, bump)
+    return refused[0] if refused else ""
+
+
+# ---- what the host reports -----------------------------------------------------------------------
+
+
+def job_done(store: Store, job: dict, final: dict) -> None:
+    """jobqueue.complete for a session job (the lease check already passed)."""
+    from gymhub.envtasks import states
+
+    session = store.get("sessions", str(job.get("session_id") or ""))
+    if not session:
+        return
+    action = job.get("action")
+    ok = final.get("status") == "done" and final.get("ok", True) is not False
+    if action == START:
+        info = final.get("session") if isinstance(final.get("session"), dict) else {}
+        sandbox_id, url = str(info.get("sandbox_id") or ""), str(info.get("terminal_url") or "")
+        if session.get("state") not in ("queued", "provisioning"):  # cancelled or expired meanwhile
+            if sandbox_id:
+                queue(store, STOP, {**session, "sandbox_id": sandbox_id})
+            return
+        if not ok or not sandbox_id or not url.startswith("https://"):
+            error = str(final.get("output") or "the workspace did not start").strip()[-300:]
+            store.set("sessions", session["session_id"],
+                      states.transition(session, "failed", "board", now(), fault="infra", error=error))
+            if sandbox_id:
+                queue(store, STOP, {**session, "sandbox_id": sandbox_id})
+            return
+        at = now()
+        updated = states.transition(session, "provisioning", "board", at)
+        updated = states.transition(updated, "ready", "board", at)
+        wall = int((session.get("budget") or {}).get("wall_sec") or 2700)
+        deadline = at + wall
+        if session.get("competition_id"):  # never past the week's end
+            ends = float((store.get("competitions", session["competition_id"]) or {}).get("ends_at") or 0)
+            deadline = min(deadline, ends) if ends else deadline
+        updated.update(started_at=at, deadline=deadline, last_activity_at=at, sandbox_id=sandbox_id,
+                       terminal_url=url, worker_id=str(job.get("runner") or ""), workspace_ref=sandbox_id)
+        store.set("sessions", session["session_id"], updated)
+    elif action == SNAPSHOT and not ok:
+        if session.get("state") in ("ready", "running"):  # the workspace lives on: let them try again
+            error = str(final.get("output") or "").strip()[-300:]
+            store.set("sessions", session["session_id"],
+                      {"submit_requested_at": 0, "submit_error": error or "Saving the workspace failed: submit again.",
+                       "submit_attempts": int(session.get("submit_attempts") or 0) + 1}, merge=True)
+
+
+def ended(store: Store, session_id: str, worker_id: str, reason: str) -> dict | None:
+    """The host saw the session's sandbox end by itself (idle, wall clock, crashed)."""
+    from gymhub.envtasks import states
+
+    session = store.get("sessions", session_id)
+    if not session or session.get("where") != "remote" or session.get("worker_id") != worker_id:
+        return None
+    if session.get("state") not in ("ready", "running"):
+        return session
+    if session.get("submit_requested_at"):  # ended while saving: the snapshot job reports what happened
+        return session
+    updated = states.transition(session, "expired", "board", now())
+    updated["error"] = {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
+                        "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")
+    store.set("sessions", session_id, updated)
+    return updated

@@ -347,6 +347,11 @@ class Heartbeat(BaseModel):
 def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     store = _store()
     fields = body.model_dump(exclude={"stopping", "pool_report"})
+    if isinstance(fields.get("capabilities"), dict) and not worker.owner_is_admin:
+        # Browser workspaces (envtasks/remote.py) run on an admin's Modal host only; the board pings a
+        # host's wake link, so only an admin's machine may give one.
+        fields["capabilities"] = {k: v for k, v in fields["capabilities"].items() if k not in ("remote_sessions", "wake_url")}
+        body.capabilities = fields["capabilities"]
     # Only an admin's machine may tell everyone which pool machines grade their jobs.
     report = poolview.clean_report(body.pool_report) if worker.owner_is_admin else None
     if report is not None:
@@ -523,6 +528,10 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # takes anyone's (trusted results), a member's own host only its owner's (self-reported).
         if job.get("action") == "verify_env":
             return not (worker.owner_is_admin or (uid and uid == worker.owner_uid))
+        # A browser workspace (gymhub/envtasks/remote.py) runs anyone's session: only on an admin's host
+        # that says it runs them (the Modal task host).
+        if str(job.get("action", "")).startswith("session_"):
+            return not (worker.owner_is_admin and (capabilities or {}).get("remote_sessions"))
         # The verdict that publishes a gym comes from the machine that validates it, so only an
         # admin's machine does: never a member's own, or one shared with them. Validating runs the
         # uploader's reference code, so another uploader's version waits for an admin machine shared
@@ -629,6 +638,49 @@ def job_snapshot(job_id: str, worker: Worker = Depends(current_worker)):
     except (BlobMissing, ValueError):
         raise HTTPException(404, "The snapshot is missing from storage") from None
     return Response(content=data, media_type="application/x-tar")
+
+
+@router.post("/v1/worker/jobs/{job_id}/workspace")
+async def job_workspace(job_id: str, request: Request, worker: Worker = Depends(current_worker)):
+    """A browser workspace's files (a tar of its workdir), from the task host saving it for Submit
+    (gymhub/envtasks/remote.py): stored and queued for verification like an uploaded snapshot."""
+    from gymhub.blobs import open_blobs
+    from gymhub.envtasks import service
+
+    store = _store()
+    job = store.get("jobs", job_id)
+    if not job or job.get("runner") != worker.id or job.get("status") != "running" or job.get("action") != "session_snapshot":
+        raise HTTPException(409, "This worker does not hold that save")
+    if int(request.headers.get("content-length") or 0) > service.MAX_SNAPSHOT_UPLOAD:
+        raise HTTPException(413, f"The workspace is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
+    data = await request.body()
+    session = store.get("sessions", str(job.get("session_id") or ""))
+    if not session:
+        raise HTTPException(404, "No such session")
+    try:
+        submission = service.submit(store, open_blobs(), session, data, str(job.get("idempotency_key") or job_id),
+                                    submitted_by=job.get("submitted_by"), agent_cost_usd=job.get("agent_cost_usd"),
+                                    submitted_at=session.get("submit_requested_at") or None)
+    except service.SessionError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    record_activity()  # wake the task hosts: a verification is waiting
+    from gymhub.envtasks import remote
+
+    remote.wake_hosts(store)
+    return {"submission_id": submission["submission_id"]}
+
+
+class SessionEnded(BaseModel):
+    reason: Literal["idle", "timeout", "exited"] = "exited"
+
+
+@router.post("/v1/worker/sessions/{session_id}/ended")
+def session_ended(session_id: str, body: SessionEnded, worker: Worker = Depends(current_worker)):
+    """The task host saw a browser workspace's sandbox end by itself: the session expires."""
+    from gymhub.envtasks import remote
+
+    session = remote.ended(_store(), session_id, worker.id, body.reason)
+    return {"state": (session or {}).get("state")}
 
 
 @router.post("/v1/worker/jobs/{job_id}/complete")

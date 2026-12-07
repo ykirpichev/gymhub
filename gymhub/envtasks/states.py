@@ -39,8 +39,9 @@ FORWARD = {
 # "worker": the worker holding the lease; "board": the board's own sweeps (timeouts, lease expiry);
 # "admin": a board admin.
 ALLOWED_BY = {
-    ("queued", "provisioning"): {"worker"},
-    ("provisioning", "ready"): {"worker"},
+    # "board" here too: recording a task host's fenced session_start job (remote.job_done).
+    ("queued", "provisioning"): {"worker", "board"},
+    ("provisioning", "ready"): {"worker", "board"},
     ("ready", "running"): {"worker", "entrant"},
     ("ready", "submitted"): {"entrant"},
     ("running", "submitted"): {"entrant"},

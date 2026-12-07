@@ -170,6 +170,8 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
     # an older runner that reports nothing.
     if requires.get("task_host") and not (capabilities or {}).get("task_host"):
         return "a task host (a worker with Docker access for environment tasks)"
+    if requires.get("remote_sessions") and not (capabilities or {}).get("remote_sessions"):
+        return "a task host that runs browser workspaces (the Modal task host)"
     if capabilities is None:
         return None  # an older runner that does not report capabilities: trust its gym list
     if requires.get("gpu") and not capabilities.get("gpus"):
