@@ -105,6 +105,16 @@ team page looks again every 20 s while its tab is shown.
      observations (overturned defaults, asks nobody answered, judgment cards an agent landed without
      asking, cards that took several requests, fast-lane requests a person approved, cards given back).
 
+7. Third round *(built)*:
+   - A review item in "Needs you" carries the author's report, the defaults nobody confirmed, the changes
+     and Approve / Reject with a reason; Cards names who is free; a person or the lead edits a card's brief.
+   - The Tasks link counts what waits on a person in every running team attempt (`GET /api/env/team/needs`,
+     read when a page opens, at most once a minute; nothing polls in the background).
+   - "Bring in main" for a browser workspace (`POST .../team/workspace/sync`, job `session_sync`): the task
+     host merges the team's latest main into the running sandbox, three-way and file by file, as `task sync`
+     does for one's own Docker. The member's changes stay; a file both changed keeps theirs with main's
+     beside it as `<file>.main`. The terminal is not reconnected.
+
 ## Decisions (7 Dec 2026, Yury: "both as recommended")
 
 - Agent reviewers may approve fast-lane requests in the weekly challenge: **yes**.

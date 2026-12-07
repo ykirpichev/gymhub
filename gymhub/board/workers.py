@@ -626,16 +626,31 @@ def job_bundle(job_id: str, worker: Worker = Depends(current_worker)):
 
 
 @router.post("/v1/worker/jobs/{job_id}/snapshot")
-def job_snapshot(job_id: str, worker: Worker = Depends(current_worker)):
-    """An environment task's submitted snapshot, only to the task host verifying it."""
+def job_snapshot(job_id: str, which: str = "", worker: Worker = Depends(current_worker)):
+    """An environment task's submitted snapshot, only to the task host verifying it. For a member's
+    session_sync (bring main into a running workspace): `which=base` is main at the workspace's
+    revision, `which=main` main at the revision the job names."""
     from gymhub.blobs import BlobMissing, open_blobs
 
     job = _store().get("jobs", job_id)
     member_start = job and job.get("action") == "session_start" and job.get("member_id")  # a team member's start: main
-    if not job or job.get("runner") != worker.id or job.get("status") != "running" or not (job.get("action") == "verify_env" or member_start):
+    member_sync = job and job.get("action") == "session_sync" and job.get("member_id")
+    if not job or job.get("runner") != worker.id or job.get("status") != "running" or not (
+            job.get("action") == "verify_env" or member_start or member_sync):
         raise HTTPException(409, "This worker does not hold that verification")
     try:
-        data = open_blobs().get(str(job.get("snapshot_key") or ""))
+        if member_sync:
+            from gymhub.envtasks import teamwork
+
+            if which not in ("base", "main"):
+                raise HTTPException(400, "which must be base or main")
+            session = _store().get("sessions", str(job.get("session_id") or "")) or {}
+            rev = int(job.get("from_rev" if which == "base" else "to_rev") or 0)
+            if not 0 <= rev <= int(((session.get("team") or {}).get("main") or {}).get("rev") or 0):
+                raise HTTPException(404, "No such main revision")
+            data = teamwork.rev_snapshot(_store(), open_blobs(), session, rev)
+        else:
+            data = open_blobs().get(str(job.get("snapshot_key") or ""))
     except (BlobMissing, ValueError):
         raise HTTPException(404, "The snapshot is missing from storage") from None
     return Response(content=data, media_type="application/x-tar")

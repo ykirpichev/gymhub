@@ -352,6 +352,20 @@ pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"hand": {"
     assert args.func(args) == 0 and "landed by claude in 2 request(s)" in capsys.readouterr().out
 
 
+def test_the_navigation_counts_what_waits_on_a_person_in_their_running_attempts(board, tmp_path):
+    t = Team(board, tmp_path)
+    assert t.ann.get("/api/env/team/needs", headers=H).json() == {"count": 0, "sessions": []}
+    t.claude.post(f"{t.url}/cards/limiter/claim")
+    t.claude.post(f"{t.url}/asks", json={"text": "Burst?", "default": "10", "to": "lead", "blocking": True})
+    t.merge(t.claude, {"ratelimit/limiter.py": b"# fixed\n"}, "c1", "limiter")
+    _check(t.host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    ann = t.ann.get("/api/env/team/needs", headers=H).json()
+    assert ann["count"] == 2 and ann["sessions"] == [{"session_id": t.sid, "gym": "systems", "slug": "pair", "count": 2, "blocking": 1}]
+    assert t.eve.get("/api/env/team/needs", headers=H).json()["count"] == 0  # the ask went to the lead; Eve does not review
+    assert t.outsider.get("/api/env/team/needs", headers=H).json()["count"] == 0
+    assert t.claude.get("/api/env/team/needs").json()["count"] == 0  # agents read their inbox
+
+
 def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tmp_path):
     from gymhub.envtasks import competitions, profiles
 
