@@ -183,6 +183,14 @@ def main() -> int:
             failures.append(f"tier {solved.get('tier')}")
         if live:
             failures.append(f"sandboxes still open: {list(live)}")
+        # The host reports every sandbox it ran (two workspaces, two verifications): the daily estimate.
+        from gymhub.envtasks import spend
+
+        today = board.store.get("modal_spend", spend.day()) or {}
+        report["modal_spend"] = {"usd": today.get("usd"), "by_kind": today.get("by_kind")}
+        kinds = today.get("by_kind") or {}
+        if (kinds.get("session") or {}).get("count") != 2 or (kinds.get("verify") or {}).get("count") != 2:
+            failures.append(f"sandbox usage not reported: {kinds}")
     except Exception as exc:  # noqa: BLE001
         failures.append(f"{type(exc).__name__}: {exc}")
     finally:
