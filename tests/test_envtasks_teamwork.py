@@ -210,7 +210,9 @@ def test_roles_are_validated_and_merge_checks_are_capped(board, tmp_path, monkey
     assert outsider.post(f"/api/env/sessions/{sid}/team/notes", json={"text": "hi"}, headers=H).status_code == 404
     assert ann.post(f"/api/env/sessions/{sid}/team/submit", headers={**H, "Idempotency-Key": "s"}).status_code == 409  # nothing merged
 
-    monkeypatch.setattr(teamwork, "MAX_MERGE_CHECKS", 1)
+    from gymhub.envtasks import budget
+
+    monkeypatch.setitem(budget.DEFAULT, "merge_checks", 1)
     _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# 1\n"}, "e1")
     _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
     assert _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# 1\n"}, "e2").json()["merge"]["state"] == "no_change"

@@ -76,6 +76,14 @@ function envTeamParts(team, components) {
   return `<table class="env-history env-parts"><tbody>${rows}${system}</tbody></table>`;
 }
 
+// What an attempt used and cost against its budget (gymhub/envtasks/budget.py).
+function envUsage(usage) {
+  if (!usage) return "";
+  const cost = usage.cost_usd == null ? "unknown (no model spend declared)" : `$${Number(usage.cost_usd).toFixed(2)}`;
+  const over = usage.over?.length ? ` <span class="badge bad">over budget: ${esc(usage.over.join(", "))}</span>` : "";
+  return `<p class="muted small">Cost ${esc(cost)} · ${esc(usage.agent_minutes)} agent-minutes · ${esc(usage.merge_checks)} merge checks${over}</p>`;
+}
+
 function envResult(session, team = null) {
   const result = session.result;
   if (!result) {
@@ -87,13 +95,13 @@ function envResult(session, team = null) {
   if (team?.parts?.length && result.components) {
     const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
     const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
-    return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envTeamParts(team, result.components)}`;
+    return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envTeamParts(team, result.components)}${envUsage(result.usage)}`;
   }
   const parts = Object.entries(result.components || {}).filter(([key]) => key !== "reward")
     .map(([key, value]) => `${esc(key.replace(/_/g, " "))} ${esc(value)}`);
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
   const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
-  return `<p>${badge} reward ${esc(result.reward)}${parts.length ? ` · ${parts.join(" · ")}` : ""}${tier}</p>`;
+  return `<p>${badge} reward ${esc(result.reward)}${parts.length ? ` · ${parts.join(" · ")}` : ""}${tier}</p>${envUsage(result.usage)}`;
 }
 
 function envWho(session) {
@@ -415,14 +423,20 @@ function envStandings(board, competition) {
   if (!rows.length) return `<p class="muted">No verified results ${board.view === "all" ? "yet" : "in this view yet"}.</p>`;
   const tasks = competition.tasks || [];
   const perTask = tasks.length > 1;
-  const cost = rows.some((row) => row.agent_cost_usd != null);
-  const head = `<tr><th>#</th><th>who</th><th>reward</th>${perTask ? tasks.map((task) => `<th>${esc(task.title)}</th>`).join("") : ""}<th>time</th>${cost ? "<th>agent cost</th>" : ""}</tr>`;
+  // Cost (RFC 002 §4): sandbox time plus declared model spend; "value" is reward per dollar.
+  const cost = rows.some((row) => row.cost_usd || row.agent_cost_usd != null || row.agents);
+  const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
+  const head = `<tr><th>#</th><th>who</th><th>reward</th>${perTask ? tasks.map((task) => `<th>${esc(task.title)}</th>`).join("") : ""}<th>time</th>${cost ? "<th>cost</th><th>value</th>" : ""}</tr>`;
+  const over = (row) => (row.over_budget?.length
+    ? ` <span class="badge bad" title="Over the budget for ${esc(row.over_budget.join(", "))}: shown, not ranked">over budget</span>` : "");
   const body = rows.map((row) => `
-    <tr class="${row.mine ? "me" : ""}"><td>${row.rank}</td><td>${envEntrant(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
+    <tr class="${row.mine ? "me" : ""}"><td>${row.rank ?? "–"}</td><td>${envEntrant(row)}${over(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
       ${perTask ? row.tasks.map((task) => `<td>${task ? `${Number(task.reward).toFixed(2)}${envChecked(task)}` : "–"}</td>`).join("") : ""}
-      <td>${esc(envDuration(row.elapsed_ms))}</td>${cost ? `<td>${row.agent_cost_usd == null ? "–" : `$${Number(row.agent_cost_usd).toFixed(2)}`}</td>` : ""}</tr>`).join("");
+      <td>${esc(envDuration(row.elapsed_ms))}</td>${cost ? `<td>${money(row.cost_usd)}</td><td class="small">${row.value == null ? "–" : `${esc(row.value)} per $`}</td>` : ""}</tr>`).join("");
   const more = board.total > rows.length ? `<p class="muted small">${board.total} entrants; the first ${rows.length} shown.</p>` : "";
-  return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}`;
+  const budget = board.budget ? `<p class="muted small">Budget per attempt: ${esc(board.budget.agent_minutes)} agent-minutes, $${Number(board.budget.usd).toFixed(2)},
+    ${esc(board.budget.merge_checks)} merge checks. Over budget is shown, not ranked.${board.rule?.includes("cost") ? " In this view a tie on reward goes to the cheaper attempt; unknown cost comes last." : ""}</p>` : "";
+  return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}${budget}`;
 }
 
 // A top result the board checked again with fresh hidden cases (competitions.reverify): ✓, or ↓ when it scored lower.

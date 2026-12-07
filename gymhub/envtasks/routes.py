@@ -88,6 +88,9 @@ def _session_view(store, session: dict) -> dict:
     out["entrant"] = rosters.public_roster(session.get("entrant") or {})
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
+    if result and result.get("usage") and (session.get("competition_id") or session.get("team")
+                                            or any(m.get("kind") == "agent" for m in (session.get("entrant") or {}).get("members") or [])):
+        out["result"]["usage"] = result["usage"]  # RFC 002 §4: cost and budget where they count
     if result and result.get("status") in ("infra_error", "verifier_error"):
         out["result"]["message"] = "The verification failed on our side: this attempt is not scored. Start a new session to try again."
     return out

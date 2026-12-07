@@ -38,7 +38,7 @@ from pathlib import Path
 from gymhub.store import Store, now
 
 ROLES = ("lead", "worker", "reviewer")
-MAX_MERGE_CHECKS = 20  # verifier runs per session: each reveals per-part pass/fail, so probing is bounded
+MAX_MERGE_CHECKS = 20  # the default (budget.DEFAULT); # verifier runs per session: each reveals per-part pass/fail, so probing is bounded
 MAX_LOG = 500
 MAX_NOTE = 500
 BASE_PREFIX = "team_base/"
@@ -341,6 +341,13 @@ def merges_of(store: Store, session_id: str) -> list[dict]:
     return sorted((doc for _id, doc in store.where("merges", "session_id", session_id)), key=lambda d: d["seq"])
 
 
+def max_checks(store: Store, session: dict) -> int:
+    """Merge checks this attempt may use: its budget's (budget.py; MAX_MERGE_CHECKS by default)."""
+    from gymhub.envtasks import budget
+
+    return int(budget.of_session(store, session)["merge_checks"])
+
+
 def advance(store: Store, blobs, session_id: str) -> None:
     """Start the next queued merge: merge it into main and queue its check. One check at a time."""
     from gymhub.envtasks import service, snapshot
@@ -374,9 +381,10 @@ def advance(store: Store, blobs, session_id: str) -> None:
         if merged == main:
             store.set("merges", merge["merge_id"], {"state": "no_change", "base_rev": rev}, merge=True)
             continue
-        if int(team.get("checks") or 0) >= MAX_MERGE_CHECKS:
+        cap = max_checks(store, session)
+        if int(team.get("checks") or 0) >= cap:
             store.set("merges", merge["merge_id"], {"state": "over_budget", "base_rev": rev}, merge=True)
-            log(store, session_id, merge["author"], "merge", f"#{merge['seq']}: no merge checks left ({MAX_MERGE_CHECKS})")
+            log(store, session_id, merge["author"], "merge", f"#{merge['seq']}: no merge checks left ({cap})")
             continue
         if not store.claim("merges", merge["merge_id"], {"state": "queued"}, {"state": "checking", "base_rev": rev}):
             continue
@@ -497,7 +505,8 @@ def force(store: Store, blobs, session: dict, mid: str, merge_id: str) -> dict:
     return store.get("merges", merge_id)
 
 
-def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_by: dict) -> dict:
+def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_by: dict,
+           agent_cost_usd: float | None = None) -> dict:
     """The lead submits main: an ordinary submission of main's snapshot."""
     from gymhub.envtasks import service
 
@@ -508,7 +517,8 @@ def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_
     if team.get("requires_reviewer") and not any("reviewer" in r for r in team["roles"].values()):
         raise TeamError(409, "This challenge needs a reviewer on the team: name one before the first merge")
     data = blobs.get(team["main"]["snapshot_key"])
-    submission = service.submit(store, blobs, session, data, key or f"team-main-{team['main']['rev']}", submitted_by=submitted_by)
+    submission = service.submit(store, blobs, session, data, key or f"team-main-{team['main']['rev']}", submitted_by=submitted_by,
+                                agent_cost_usd=agent_cost_usd)
     log(store, session["session_id"], mid, "submit", f"main rev {team['main']['rev']} submitted")
     return submission
 
@@ -521,7 +531,8 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
     log_doc = store.get("session_log", session["session_id"]) or {}
     return {"roles": team.get("roles") or {}, "assignments": team.get("assignments") or {},
             "main": {k: team.get("main", {}).get(k) for k in ("rev", "components", "reward", "merge_id")},
-            "checks": int(team.get("checks") or 0), "max_checks": MAX_MERGE_CHECKS,
+            "checks": int(team.get("checks") or 0), "max_checks": max_checks(store, session),
+            "declared": {m: float(v) for m, v in (session.get("declared") or {}).items()},
             "requires_reviewer": bool(team.get("requires_reviewer")),
             "parts": ((version or {}).get("team") or {}).get("parts") or [],
             "system": ((version or {}).get("team") or {}).get("system") or None,

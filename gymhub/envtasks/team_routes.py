@@ -7,7 +7,8 @@ nobody else learns the session exists (404).
     POST /api/env/sessions/{id}/team/assign              {part, member}  lead
     POST /api/env/sessions/{id}/team/notes               {text}  any member
     POST /api/env/sessions/{id}/team/merges              body: a workspace tar; Idempotency-Key; X-Part;
-                                                         X-From-Rev (the main revision it started from)  lead or worker
+                                                         X-From-Rev (the main revision it started from);
+                                                         X-Agent-Cost-Usd (this member's model spend so far)  lead or worker
     POST /api/env/sessions/{id}/team/merges/{mid}/review {approve, comment}  reviewer (not the author)
     POST /api/env/sessions/{id}/team/merges/{mid}/force  lead: take a merge that lowers a part
     GET  /api/env/sessions/{id}/team/main[?rev=N]        main's snapshot (tar; X-Main-Rev), for `task sync`
@@ -94,6 +95,9 @@ async def merge(session_id: str, request: Request, who: Principal = Depends(prin
     if int(request.headers.get("content-length") or 0) > service.MAX_SNAPSHOT_UPLOAD:
         raise HTTPException(413, f"The snapshot is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
     data = await request.body()
+    from gymhub.envtasks import budget, routes
+
+    budget.declare(store, session_id, mid, routes._cost(request))  # this member's model spend so far
     try:
         from_rev = int(request.headers.get("x-from-rev") or 0)
     except ValueError:
@@ -160,7 +164,7 @@ def submit(session_id: str, request: Request, who: Principal = Depends(principal
     store, session, mid = _ctx(session_id, who, write=True)
     try:
         sub = teamwork.submit(store, _blobs(), session, mid, request.headers.get("idempotency-key", ""),
-                              submitted_by=who.started_by)
+                              submitted_by=who.started_by, agent_cost_usd=routes._cost(request))
     except (teamwork.TeamError, service.SessionError) as exc:
         _fail(exc)
     from gymhub.board import workers

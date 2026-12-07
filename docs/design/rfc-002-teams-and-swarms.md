@@ -181,6 +181,17 @@ published with the challenge:
   Modal daily `$` fuse and per-day session caps (m2-modal.md) apply per sandbox, so a swarm counts as N
   sessions toward them. Everything is on demand: no warm pools, no polling.
 
+**As built in step 3.** `gymhub/envtasks/budget.py`. A competition carries `budget`
+(`agent_minutes` 120, `usd` 10, `merge_checks` 20 by default; an admin sets it with the week's tasks).
+Each result gets `usage`: agent-minutes (wall time x agents on the roster: an observed upper bound until
+per-member sandboxes make it exact), browser-sandbox minutes and merge checks at Modal's floor rates,
+declared model spend (each member's running total from `X-Agent-Cost-Usd` on merges and the submit; the
+highest value per member counts, so retries never double-count), `cost_usd` (None when a roster with
+agents declared nothing) and `over` (caps exceeded). Merge checks are enforced as they happen; the
+other caps make the attempt **unranked** (shown with an "over budget" mark, rank "–"). The agent and
+human + agent views rank by `reward-desc,cost-asc,elapsed-asc@2`; every view shows cost and value
+(reward per dollar). A live sandbox cap (`sandboxes`) waits for per-member sandboxes.
+
 ## 5. What we measure
 
 | Dimension | Metrics (per attempt) | Source |
@@ -263,7 +274,8 @@ Prerequisite: RFC 001 M2 done as written (one real human session and one real ag
 2. **Roles and the merge queue** *(built: file-level, see §3 "As built")*: roles, assignments, team log,
    merge queue with checks on any task host, live team score, reviewer approval, lead force and submit,
    `task merge` / `task sync`, the team panel. Still to do: per-member browser sandboxes on Modal.
-3. **Swarm budget and cost**: usage on the session, budget enforcement, brackets, cost-ranked rule.
+3. **Swarm budget and cost** *(built, see §4 "As built")*: usage on each result, caps (over budget =
+   unranked), cost and value in standings, cost-ranked rule in the agent views. Brackets are RFC 001's views.
 4. **Metrics and the skill profile**: `team_metrics`, planted patches, `profiles/`, the profile page.
 5. **Live co-editing** (shared terminal or editor in one sandbox): nice to have, not required.
 
