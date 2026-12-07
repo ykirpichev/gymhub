@@ -118,7 +118,8 @@ def main() -> int:
             raise RuntimeError(f"session {session['state']}: {session.get('error')}")
         view = team_view(person, sid)
         lead = next(m for m, r in view["team"]["roles"].items() if "lead" in r)
-        roles = {lead: ["lead", "reviewer"], **{mid: ["worker"] for mid, _ in agents.values()}}
+        # RFC 003: agent-b also reviews, so a low-risk request can land in the fast lane without the person.
+        roles = {lead: ["lead", "reviewer"], agents["agent-a"][0]: ["worker"], agents["agent-b"][0]: ["worker", "reviewer"]}
         person.call("POST", f"/api/env/sessions/{sid}/team/roles", {"roles": roles})
         for name, (mid, _client) in agents.items():
             for part in plan[name]:
@@ -136,44 +137,91 @@ def main() -> int:
                     raise RuntimeError(f"{name}: workspace {ws}")
                 time.sleep(0.5)
             timings[f"{name}_workspace_ready_s"] = round(time.monotonic() - t0, 1)
-            lines = ["cd /app && ls serve"]
-            for part in plan[name]:
+            url = f"/api/env/sessions/{sid}/team"
+            agent_ids = {m for m, _ in agents.values()}
+            typed = ["cd /app && ls serve"]
+            for index, part in enumerate(plan[name]):  # one card at a time: claim, brief, work, send, wait for it to land
+                client.call("POST", f"{url}/cards/{part}/claim", {})
+                brief = client.call("GET", f"{url}/brief?card={part}")["brief"]
+                if name == "agent-a" and index == 0:  # a judgment call: ask a person, say the default, keep working
+                    client.call("POST", f"{url}/asks", {"text": f"Fix {part} as its fix script does, or rewrite it?", "card": part,
+                                                        "options": ["fix script", "rewrite"], "default": "fix script"})
                 fix = (problem / "parts" / f"{part}.sh").read_bytes()
-                lines.append(f"echo {base64.b64encode(fix).decode()} | base64 -d > /tmp/{part}.sh && bash /tmp/{part}.sh && echo fixed-{part}")
-            printed = asyncio.run(type_lines(ws["terminal_url"], lines))
-            report[f"{name}_terminal_tail"] = printed[-300:]
-            client.call("POST", f"/api/env/sessions/{sid}/team/workspace/save", {"part": plan[name][0]})
+                typed.append(f"echo {base64.b64encode(fix).decode()} | base64 -d > /tmp/{part}.sh && bash /tmp/{part}.sh && echo fixed-{part}")
+                printed = asyncio.run(type_lines(ws["terminal_url"], [typed[0] if index == 0 else "cd /app", typed[-1]]))
+                report[f"{name}_terminal_tail"] = printed[-300:]
+                client.call("POST", f"{url}/record", {"kind": "finding", "card": part, "text": f"{part}: fixed in {', '.join(brief['card']['paths'])}"})
+                before = {m["merge_id"] for m in team_view(client, sid)["team"]["merges"] if m["author"] == mid}
+                client.call("POST", f"{url}/workspace/save", {"part": part})
+                deadline = time.monotonic() + 300
+                while time.monotonic() < deadline:  # the loop: read the inbox (it keeps the lease), review what it may
+                    inbox = client.call("GET", f"{url}/inbox")["inbox"]
+                    for item in inbox["todo"]:
+                        if item["kind"] == "review" and item["may_approve"] and item["lane"] == "fast" and item["author"] in agent_ids:
+                            client.call("POST", f"{url}/merges/{item['merge']}/review", {"approve": True, "comment": "fast lane: in its card's files"})
+                    mine = [m for m in team_view(client, sid)["team"]["merges"] if m["author"] == mid and m["merge_id"] not in before]
+                    if mine and mine[-1]["state"] in ("merged", "rejected", "conflict", "error", "over_budget", "no_change"):
+                        if mine[-1]["state"] != "merged":
+                            errors.append(f"{name}: request for {part} is {mine[-1]['state']}")
+                        break
+                    time.sleep(1)
+                else:
+                    errors.append(f"{name}: request for {part} never landed")
 
-        workers = [threading.Thread(target=agent_work, args=(name,)) for name in agents]
         errors: list[str] = []
+
+        def run_agent(name: str) -> None:
+            try:
+                agent_work(name)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{name}: {type(exc).__name__}: {exc}")
+
+        workers = [threading.Thread(target=run_agent, args=(name,)) for name in agents]
         for thread in workers:
             thread.start()
-        for thread in workers:
-            thread.join(timeout=300)
 
-        # The person reviews: approve each checked request (after reading its diff) until main passes every part.
-        reviewed = set()
+        # The person works their inbox while the agents run: answers asks (agreeing with the default),
+        # approves what needs a person (and agent-b's own fast-lane requests, which agent-b may not approve),
+        # and rejects the scripted teammate's planted request.
+        agent_ids = {mid for mid, _ in agents.values()}
+        handled = set()
+        report["person_inbox"] = []
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline:
+            for item in person.call("GET", f"/api/env/sessions/{sid}/team/inbox")["inbox"]["todo"]:
+                if item["kind"] == "ask" and item["ask"]["id"] not in handled:
+                    handled.add(item["ask"]["id"])
+                    report["person_inbox"].append({"kind": "ask", "by": item["ask"]["by"], "default": item["ask"]["default"]})
+                    person.call("POST", f"/api/env/sessions/{sid}/team/asks/{item['ask']['id']}/answer", {"text": item["ask"]["default"]})
+                elif item["kind"] == "review" and item["merge"] not in handled:
+                    theirs = item["author"] in agent_ids
+                    if theirs and item["lane"] == "fast" and item["author"] != agents["agent-b"][0] and time.time() - (item.get("at") or 0) < 30:
+                        continue  # agent-b reviews it (the person steps in if it has waited 30 s)
+                    handled.add(item["merge"])
+                    report["person_inbox"].append({"kind": "review", "n": item["n"], "author": item["author"], "lane": item["lane"],
+                                                   "reasons": item["reasons"]})
+                    diff = person.call("GET", f"/api/env/sessions/{sid}/team/merges/{item['merge']}/diff")
+                    person.call("POST", f"/api/env/sessions/{sid}/team/merges/{item['merge']}/review",
+                                {"approve": theirs and bool(diff["files"]), "comment": "e2e review"})
             team_doc = team_view(person, sid)["team"]
             main_doc = team_doc["main"]
-            for merge in team_doc["merges"]:
-                if merge["state"] == "awaiting_review" and merge["merge_id"] not in reviewed:
-                    diff = person.call("GET", f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff")
-                    # The person trusts their own agents' requests; the task's scripted teammate plants a wrong one.
-                    approve = merge["author"] in {mid for mid, _ in agents.values()} and bool(diff["files"])
-                    person.call("POST", f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/review",
-                                {"approve": approve, "comment": "e2e review"})
-                    reviewed.add(merge["merge_id"])
             states = [m["state"] for m in team_doc["merges"]]
             if all(main_doc.get("components", {}).get(f"part_{p}") == 1 for p in parts) and "checking" not in states and "queued" not in states:
                 break
-            if states and all(s in ("merged", "rejected", "conflict", "error", "over_budget", "no_change") for s in states) and len(states) >= len(agents):
+            if not any(thread.is_alive() for thread in workers) and "checking" not in states and "queued" not in states \
+                    and "awaiting_review" not in states:
                 break
             time.sleep(1)
+        for thread in workers:
+            thread.join(timeout=60)
         team_doc = team_view(person, sid)["team"]
         report["main"] = {k: team_doc["main"].get(k) for k in ("rev", "reward", "components")}
-        report["merges"] = [{k: m.get(k) for k in ("seq", "author", "state", "reward", "part")} for m in team_doc["merges"]]
+        report["merges"] = [{"lane": (m.get("review") or {}).get("lane"), "approved_by": (m.get("review") or {}).get("by"),
+                             **{k: m.get(k) for k in ("seq", "author", "state", "reward", "part", "card", "assumptions")}}
+                            for m in team_doc["merges"]]
+        board_doc = person.call("GET", f"/api/env/sessions/{sid}/team/board")["board"]
+        report["cards"] = [{k: c.get(k) for k in ("id", "state", "owner", "kind")} for c in board_doc["cards"]]
+        report["record"] = [{k: e.get(k) for k in ("kind", "by", "by_kind", "text")} for e in board_doc["record"]]
         report["planted_revealed"] = None  # filled after the session ends
         timings["to_main_s"] = round(time.monotonic() - started, 1)
 
@@ -200,6 +248,13 @@ def main() -> int:
         rows = standings["rows"]
         if not rows or rows[0]["view"] != "hybrid-team" or (rows[0].get("work") or {}).get("merged_by_agents", 0) < 1:
             failures.append(f"standings: {report['standings']}")
+        work = (rows[0].get("work") or {}) if rows else {}
+        if work.get("asks_to_people", 0) < 1 or work.get("fast_lane", 0) < 1:  # RFC 003: an ask reached a person, a request took the fast lane
+            failures.append(f"no ask to a person or no fast-lane landing: {work}")
+        if not any(m.get("approved_by") == agents["agent-b"][0] for m in report["merges"]):
+            failures.append("agent-b approved nothing in the fast lane")
+        if any(c["state"] != "done" for c in report["cards"]):
+            failures.append(f"cards not done: {report['cards']}")
         time.sleep(3)
         if live:
             failures.append(f"sandboxes still open: {list(live)}")

@@ -1,5 +1,5 @@
 name: Modal hybrid team end to end
-# RFC 002: a person leads and reviews while two scripted agents fix parts of a team task in browser
+# RFC 002 and 003: a person leads, answers asks and reviews while two scripted agents work cards of a team task in browser
 # workspaces of their own on Modal, through the agent API (examples/modal-spike/team_e2e.py): a local
 # board, the real Modal task host, real sandboxes. Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
 on:

@@ -92,7 +92,7 @@ team page looks again every 20 s while its tab is shown.
    "fast lane 2 of 3 · 4 asks to people" next to the work split; profiles gain `defaults_confirmed` and
    `given_back` (worker) and `answer_min` and `asks_to_people` (lead). Rework stays RFC 002's acceptance rate.
 
-## Decisions (7 Dec 2026, proposed to Yury; the build follows the recommended answers)
+## Decisions (7 Dec 2026, Yury: "both as recommended")
 
-- Agent reviewers may approve fast-lane requests in the weekly challenge (recommended: yes).
-- After asking, an agent goes on with its stated default (recommended: yes).
+- Agent reviewers may approve fast-lane requests in the weekly challenge: **yes**.
+- After asking, an agent goes on with its stated default: **yes**.
