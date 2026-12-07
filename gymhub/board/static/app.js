@@ -376,12 +376,11 @@ function medalLine(medals, solved) {
 // A rung's text shows once the learner reaches it: after the first bench (or "Show me the first idea"), then
 // each time a target is hit. Later rungs show only their title and target.
 const ladderPeek = new Set(); // exercises whose first rung was opened before any bench (this page load)
-function ladderHtml(ladder, medals) {
+function ladderHtml(ladder, medals, key) {
   if (!Array.isArray(ladder) || !ladder.length) return "";
   const mine = medals?.mine;
   const best = Number(mine?.ratio || 0);
-  const key = location.hash.replace(/^#\/gym\//, "");
-  const started = Boolean(mine?.runs?.length) || ladderPeek.has(decodeURIComponent(key));
+  const started = Boolean(mine?.runs?.length) || ladderPeek.has(key);
   const reached = ladder.filter((rung) => best >= rung.target).length; // rungs whose target is hit
   const open = started ? Math.min(ladder.length, reached + 1) : 0;    // rungs whose text is shown
   const speed = (ratio) => `${Number(ratio).toFixed(2)}x`;
@@ -960,7 +959,7 @@ async function renderProblem(gymId, slug, review = false) {
   updateLangStatus();
   function renderLadder() {
     const host = $("ladder-host");
-    if (host) host.innerHTML = ladderHtml(problem.ladder, data.medals);
+    if (host) host.innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${slug}`);
   }
   renderLadder();
   $("ladder-host")?.addEventListener("click", (event) => {

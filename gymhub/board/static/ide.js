@@ -252,7 +252,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     renderPreviewTabs();
     const problem = data.problem;
     if (ide.preview === "problem") {
-      $("ide-preview").innerHTML = md(problem.statement);
+      // A ladder (app.js ladderHtml) sits above the statement here too: its rungs open as the benches climb.
+      $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`) + md(problem.statement);
+      $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
+        ladderPeek.add(`${gymId}/${ide.slug}`);
+        renderPreview();
+      });
     } else if (ide.preview === "editorial") {
       refreshEditorial($("ide-preview"), gymId, ide.slug, problem);
     } else {

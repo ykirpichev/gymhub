@@ -66,6 +66,14 @@ Each timed run uses fresh inputs and flushes L2 first. Compilation is not timed.
 
 A few exercises start from a kernel that is already correct but slow, and ask you to make it fast: `profile_row_sums`, beside the CUDA course's hands-on profiling track, is the first. Their `problem.py` sets `speed_gate` (for example `2.0`), and then `test` checks speed as well as correctness: after every case passes, it times your solution and the baseline on the benchmark input in the same run (medians of 7 runs, L2 flushed before each) and passes only when your time is at most `speed_gate` times the baseline's. Both run on your GPU, so the target means the same on any card. The starter of such an exercise is never "not started": `bench` and `bench --profile` time and profile it as it is, and only `test` decides whether it is solved.
 
+### Break it
+
+A "break it" exercise shows a subtly wrong kernel and asks for an input that makes it fail; the Triton gym's `softmax_break_it` is the first. Its `problem.py` sets `buggy` (the wrong kernel) and leaves `performance_case` as `None`. Your file defines `make_case()` instead of `solve`, returning one input as `{parameter: value}`. `test` runs the buggy kernel and the reference on it and passes when their outputs differ; a crash or an input the reference rejects does not count. `functional_cases` are the tests the buggy kernel already passes, listed in the statement. `run` shows both outputs.
+
+### Medals, bosses and ladders (board)
+
+On the board, a gym whose `gym.json` sets `medals` gives a bronze medal for a solved exercise and silver or gold for its speed against the baseline in a `bench` (`gymhub/medals.py`). A track's `boss` is its finale: solving it earns the track's badge and counts the whole track as done. An exercise's `ladder` in `problem.json` cuts its lesson into rungs with speed targets, revealed as the learner reaches them.
+
 ## Progress
 
 Each `test` and `bench` run is recorded in `gyms/gpu/progress.json` (plain JSON, gitignored like `solutions/`, so your work stays local). It holds pass/fail per language, attempts, first-solved date, best time, a short benchmark history, and how many hints you've seen.
