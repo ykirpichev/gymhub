@@ -144,7 +144,7 @@ def _canonical(package: packages.Package) -> dict:
 
 @pytest.mark.parametrize("path", [
     "examples/gyms/mixed", "examples/gyms/hello", "examples/gyms/gpu-scale", "gyms/ml-fundamentals", "gyms/llm-fundamentals",
-    "gyms/ml-coding", "gyms/algo", "gyms/gpu", "gyms/llm",
+    "gyms/ml-coding", "gyms/algo", "gyms/gpu", "gyms/llm", "gyms/triton",
 ])
 def test_existing_gyms_round_trip(path, tmp_path):
     original = packages.load(REPO / path)
@@ -191,6 +191,78 @@ def test_a_browser_draft_exports_as_tests(tmp_path):
 def test_mistakes_are_explained_with_their_line(body, line, message):
     _, errors = gymmd.check(_gym(body))
     assert any(message in error["message"] and error["line"] == line for error in errors), errors
+
+
+RACE = """---
+id: race
+title: Race
+medals: silver 0.5, gold 1
+order: 0.5
+---
+
+Kernels against a baseline.
+
+# Rows
+boss: fast_sum
+
+Row kernels.
+
+## Read first
+
+The lesson.
+
+## Fast sum
+difficulty: hard
+medals: silver 0.8, gold 1.2
+
+Sum it.
+
+### Ladder
+1. 0.7x: One pass
+   Read the row **once**.
+2. 1.0x: Wider loads
+   Vectorize.
+
+### Starter
+```python
+def solve(a):
+    pass
+```
+
+### Solution
+```python
+def solve(a):
+    return sum(a)
+```
+
+### Tests
+solve([1, 2]) == 3
+"""
+
+
+def test_medals_bosses_and_ladders(tmp_path):
+    gym, errors = gymmd.check(RACE)
+    assert errors == []
+    assert gym.manifest["medals"] == {"silver": 0.5, "gold": 1.0} and gym.manifest["order"] == 0.5
+    assert gym.manifest["tracks"][0]["boss"] == "fast_sum" and gym.manifest["tracks"][0]["summary"] == "Row kernels."
+    meta = {item.slug: item.meta for item in gym.exercises}["fast_sum"]
+    assert meta["medals"] == {"silver": 0.8, "gold": 1.2}
+    assert meta["ladder"] == [{"title": "One pass", "text": "Read the row **once**.", "target": 0.7},
+                              {"title": "Wider loads", "text": "Vectorize.", "target": 1.0}]
+    package = gymmd.build(RACE, tmp_path / "race")
+    assert gymmd.compile_text(gymmd.export(package)).manifest["tracks"][0]["boss"] == "fast_sum"
+    assert gymmd.export(gymmd.build(gymmd.export(package), tmp_path / "again")) == gymmd.export(package)
+
+
+@pytest.mark.parametrize("old, new, message", [
+    ("boss: fast_sum", "boss: read_first", "must be a code exercise of this track"),
+    ("medals: silver 0.5, gold 1\n", "medals: gold 1\n", "medals: write silver <ratio>, gold <ratio>"),
+    ("1. 0.7x: One pass", "1. One pass", "start each rung with its target"),
+    ("2. 1.0x: Wider loads", "2. 0.5x: Wider loads", "above the previous rung"),
+])
+def test_medal_mistakes(old, new, message):
+    _, errors = gymmd.check(RACE.replace(old, new, 1))
+    assert any(message in error["message"] for error in errors), errors
 
 
 def test_gym_level_mistakes():

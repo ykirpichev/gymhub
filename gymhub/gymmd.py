@@ -44,7 +44,7 @@ import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from gymhub import gymdraft, kinds, packages
+from gymhub import gymdraft, kinds, medals, packages
 
 GUIDE = Path(__file__).with_name("GYM_MARKDOWN.md")
 MAX_TEXT = 2 * 1024 * 1024  # the largest gym in gyms/ exports to 420 KB; compiling 2 MB takes at most a few seconds
@@ -59,17 +59,18 @@ LANGS = {
 }
 LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "cu": "cuda", "torch": "pytorch"}
 
-GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next"}
+GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals"}
+TRACK_KEYS = {"boss"}
 EXERCISE_KEYS = {
     "id", "kind", "difficulty", "summary", "minutes", "concepts", "warmup",
-    "multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params",
+    "multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params", "medals",
 }
 # Interactive widgets the board draws for a ```widget block (gymhub/board/static/widgets.js). The block's
 # first line names one and sets its starting values: occupancy arch=h100 threads=256.
 WIDGETS = ("thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
            "tiling", "streams", "formats", "block-scale")
 SECTIONS = {"hints", "choices", "order", "match", "blanks", "answer", "explanation", "rubric", "checklist",
-            "starter", "solution", "tests", "files", "editorial"}
+            "starter", "solution", "tests", "files", "editorial", "ladder"}
 # A section that only one kind has decides the kind, so "kind:" is rarely needed.
 KIND_OF_SECTION = {"choices": "choice", "order": "order", "match": "match", "blanks": "fill", "answer": "answer",
                    "rubric": "essay", "checklist": "checklist", "tests": "code", "starter": "code", "solution": "code",
@@ -83,14 +84,14 @@ SECTIONS_OF_KIND = {
     "answer": {"answer", "hints", "explanation"},
     "essay": {"rubric", "hints", "explanation"},  # an essay's explanation is its model answer
     "checklist": {"checklist", "hints"},
-    "code": {"starter", "solution", "tests", "files", "hints", "editorial"},
+    "code": {"starter", "solution", "tests", "files", "hints", "editorial", "ladder"},
 }
 KEYS_OF_KIND = {
     "answer": {"placeholder", "case_sensitive", "match"},
     "fill": {"case_sensitive", "match"},
     "choice": {"multiple"},
     "essay": {"words", "pass_score"},
-    "code": {"params"},
+    "code": {"params", "medals"},
 }
 GENERATED = {"problem.json", "PROBLEM.md", "HINTS.md", "answer.json", "EDITORIAL.md"}
 
@@ -410,6 +411,39 @@ def _int(value: str, line: int, where: str | None, errors: list[dict]) -> int | 
         return None
 
 
+def _medals(value: str, line: int, where: str | None, errors: list[dict]) -> dict:
+    """medals: silver 0.67, gold 1.0 -> {"silver": 0.67, "gold": 1.0} (ratios to the grader's baseline)."""
+    out: dict = {}
+    for part in _list(value):
+        name, _, number = part.partition(" ")
+        try:
+            out[name.strip().lower()] = float(number)
+        except ValueError:
+            out[name.strip().lower()] = None
+    problems = medals.threshold_errors(out)
+    if problems:
+        errors.append({"line": line, "exercise": where, "message": f"medals: write silver <ratio>, gold <ratio> ({problems[0]})"})
+    return out
+
+
+RUNG = re.compile(r"^([0-9]*\.?[0-9]+)x\s*[:\u2014-]?\s*(.+)$")
+
+
+def _ladder(section: "_Block", where: str, errors: list[dict]) -> list[dict]:
+    """### Ladder: one list item per rung, "0.7x: Title" on its first line and the rung's lesson under it."""
+    rungs = []
+    for number, text in _items(section.rows, where, "ladder", errors):
+        first, _, body = text.partition("\n")
+        found = RUNG.match(first.strip())
+        if not found:
+            errors.append({"line": number, "exercise": where, "message": "start each rung with its target and title: 1. 0.7x: One program per row"})
+            continue
+        rungs.append({"title": found.group(2).strip(), "text": body.strip(), "target": float(found.group(1))})
+    for problem in medals.ladder_errors(rungs) if rungs else []:
+        errors.append({"line": section.line, "exercise": where, "message": problem})
+    return rungs
+
+
 def _list(value: str) -> list[str]:
     return [part.strip() for part in value.split(",") if part.strip()]
 
@@ -607,11 +641,16 @@ def compile_text(text: str) -> Gym:
     gpu = _bool(get("gpu"), values["gpu"][1], None, errors) if "gpu" in values else manifest["runtime"] == "gpu_gym"
     manifest["requires"] = {"gpu": gpu}
     if "order" in values:
-        manifest["order"] = _int(get("order"), values["order"][1], None, errors)
+        try:  # a number; 0.5 slots a gym between two others
+            manifest["order"] = _number(float(get("order")))
+        except ValueError:
+            errors.append({"line": values["order"][1], "exercise": None, "message": f"order: {get('order')!r} is not a number"})
     if "publish" in values:
         manifest["publish"] = get("publish")
     if sources:
         manifest["sources"] = sources
+    if "medals" in values:
+        manifest["medals"] = _medals(get("medals"), values["medals"][1], None, errors)
     for key in ("prerequisites", "next"):
         if key in values:
             manifest[key] = _list(get(key, ""))
@@ -656,10 +695,18 @@ def compile_text(text: str) -> Gym:
     track_rows = []
     for index, track in enumerate(tracks):
         slugs = [item.slug for item, raw in _paired(exercises, raws, seen) if raw.track == index]
-        summary = " ".join(_dedent(track.rows).split())
+        track_fields, summary_rows = _fields(track.rows, TRACK_KEYS, None, errors)
+        summary = " ".join(_dedent(summary_rows).split())
         if not slugs:
             errors.append({"line": track.line, "exercise": None, "message": f"track {track.title!r} has no exercises"})
-        track_rows.append({"name": track.title, **({"summary": summary} if summary else {}), "exercises": slugs})
+        row = {"name": track.title, **({"summary": summary} if summary else {}), "exercises": slugs}
+        if "boss" in track_fields:
+            boss, number = track_fields["boss"]
+            kind = next((item.meta["kind"] for item in exercises if item.slug == boss), None)
+            if boss not in slugs or kind != "code":
+                errors.append({"line": number, "exercise": None, "message": f"boss: {boss!r} must be a code exercise of this track"})
+            row["boss"] = boss
+        track_rows.append(row)
     loose = [item.slug for item, raw in _paired(exercises, raws, seen) if raw.track < 0]
     if loose:
         track_rows.insert(0, {"name": "Exercises", "exercises": loose})
@@ -713,7 +760,7 @@ def _exercise(raw: _RawExercise, gym_id: str, errors: list[dict]) -> Exercise | 
                            f"its sections: {', '.join(f'### {s.title()}' for s in sorted(SECTIONS_OF_KIND[kind]))}. "
                            "A heading inside the statement uses ####"})
     for key, (_, number) in fields.items():
-        if key in {"multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params"} and key not in KEYS_OF_KIND.get(kind, set()):
+        if key in {"multiple", "placeholder", "case_sensitive", "match", "words", "pass_score", "params", "medals"} and key not in KEYS_OF_KIND.get(kind, set()):
             errors.append({"line": number, "exercise": where, "message": f'"{key}" does not apply to {_a(kind)} exercise'})
 
     difficulty = get("difficulty", "easy" if kind == "lesson" else None)
@@ -731,6 +778,8 @@ def _exercise(raw: _RawExercise, gym_id: str, errors: list[dict]) -> Exercise | 
         meta["_warmup"] = _bool(get("warmup"), line_of("warmup"), where, errors)
     if "placeholder" in fields:
         meta["placeholder"] = get("placeholder")
+    if "medals" in fields:
+        meta["medals"] = _medals(get("medals"), line_of("medals"), where, errors)
     options = {"match": get("match"), "case_sensitive": _bool(get("case_sensitive"), line_of("case_sensitive"), where, errors)
                if "case_sensitive" in fields else False}
     if options["match"] not in {None, "text", "number"}:
@@ -742,6 +791,8 @@ def _exercise(raw: _RawExercise, gym_id: str, errors: list[dict]) -> Exercise | 
     explanation = _dedent(sections["explanation"].rows) if "explanation" in sections else ""
     if "editorial" in sections:
         exercise.editorial = _dedent(sections["editorial"].rows).strip()
+    if "ladder" in sections:
+        meta["ladder"] = _ladder(sections["ladder"], where, errors)
 
     def need(name: str) -> _Block | None:
         if name not in sections:
@@ -1128,18 +1179,21 @@ def export(package: packages.Package) -> str:
     for key in ("prerequisites", "next"):
         if manifest.get(key):
             out.append(f"{key}: {', '.join(manifest[key])}")
+    if manifest.get("medals"):
+        out.append(_medals_text(manifest["medals"]))
     out += ["---", "", manifest.get("description", "").strip(), ""]
     if manifest.get("sources"):
         out += [_source_line(item) for item in manifest["sources"]] + [""]
     warmup = set(manifest.get("warmup", []))
     tracks = manifest.get("tracks") or []
     placed = {slug for track in tracks for slug in track.get("exercises", [])}
-    groups = [(track.get("name", ""), track.get("summary", ""), track.get("exercises", [])) for track in tracks]
+    groups = [(track.get("name", ""), track.get("summary", ""), track.get("exercises", []), track.get("boss"))
+              for track in tracks]
     rest = [slug for slug in package.slugs() if slug not in placed]
     if rest:
-        groups.append(("Your exercises", "", rest))
-    for name, summary, slugs in groups:
-        out += [f"# {name}", ""] + ([summary, ""] if summary else [])
+        groups.append(("Your exercises", "", rest, None))
+    for name, summary, slugs, boss in groups:
+        out += [f"# {name}"] + ([f"boss: {boss}"] if boss else []) + [""] + ([summary, ""] if summary else [])
         for slug in slugs:
             out += [_export_exercise(package, slug, slug in warmup), ""]
     return "\n".join(out).rstrip() + "\n"
@@ -1161,6 +1215,8 @@ def _export_exercise(package: packages.Package, slug: str, warmup: bool) -> str:
         head.append(f"concepts: {', '.join(meta['concepts'])}")
     if warmup:
         head.append("warmup: true")
+    if kind == "code" and meta.get("medals"):
+        head.append(_medals_text(meta["medals"]))
     if meta.get("placeholder"):
         head.append(f"placeholder: {meta['placeholder']}")
     if kind == "essay" and (meta.get("min_words") or meta.get("max_words")):
@@ -1222,6 +1278,9 @@ def _export_exercise(package: packages.Package, slug: str, warmup: bool) -> str:
     elif kind == "code":
         sections += _export_code(package, slug, directory)
 
+    if kind == "code" and meta.get("ladder"):
+        sections.insert(0, ("Ladder", "\n".join(_item(f"{_number(rung['target'])}x: {rung['title']}\n{rung['text']}", f"{n}. ")
+                                                for n, rung in enumerate(meta["ladder"], 1))))
     if package.hints(slug):
         sections.insert(0, ("Hints", "\n".join(_item(hint) for hint in package.hints(slug))))
     if key.get("explanation") and kind in {"choice", "order", "match", "fill", "answer", "essay"}:
@@ -1230,6 +1289,10 @@ def _export_exercise(package: packages.Package, slug: str, warmup: bool) -> str:
         sections.append(("Editorial", package.editorial(slug)))
     parts += [f"### {name}\n\n{body}" for name, body in sections]
     return "\n\n".join(part for part in parts if part)
+
+
+def _medals_text(value: dict) -> str:
+    return f"medals: silver {_number(value['silver'])}, gold {_number(value['gold'])}"
 
 
 def _read_text(path: Path, slug: str) -> str:
