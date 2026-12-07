@@ -323,7 +323,7 @@ def invite_info(code: str) -> dict:
     if reason:
         return {"valid": False, "reason": reason}
     return {"valid": True, "for": invite.get("email"), "reset": bool(invite.get("reset_uid")), "role": invite.get("role", "member"),
-            "pilot": bool(invite.get("pilot"))}
+            **({"pilot": True} if invite.get("pilot") else {})}
 
 
 def redeem_pilot_invite(uid: str, existing: dict, code: str, email: str) -> dict | None:
