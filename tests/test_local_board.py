@@ -143,7 +143,7 @@ def test_seed_records_a_course_that_fails_validation(tmp_path, local):
 
 
 def test_the_repository_has_courses_to_seed():
-    assert sorted(package.id for package in courses.courses()) == ["cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
+    assert sorted(package.id for package in courses.courses()) == ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
 
 
 @pytest.mark.parametrize(
