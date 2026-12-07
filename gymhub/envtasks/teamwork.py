@@ -526,6 +526,50 @@ def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_
     return submission
 
 
+MAX_DIFF_FILE = 64 * 1024
+MAX_DIFF = 256 * 1024
+
+
+def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
+    """What a merge request changes on main, for its reviewer: a unified diff per text file of the
+    checked tree against main as it was when checked (or, before a check, the request against the
+    revision it started from). Binary or large files are listed, not shown."""
+    import difflib
+
+    merge = store.get("merges", merge_id)
+    if not merge or merge.get("session_id") != session["session_id"]:
+        raise TeamError(404, "No such merge")
+    if merge.get("candidate_key"):
+        before = tree(rev_snapshot(store, blobs, session, int(merge.get("base_rev") or 0)))
+        after = tree(blobs.get(merge["candidate_key"]))
+    else:
+        before = tree(rev_snapshot(store, blobs, session, int(merge.get("from_rev") or 0)))
+        after = tree(blobs.get(merge["snapshot_key"]))
+    files, size = [], 0
+    for path in changed(before, after):
+        old, new = before.get(path), after.get(path)
+        entry = {"path": path, "status": "added" if old is None else "deleted" if new is None else "changed"}
+        texts = []
+        for side in (old, new):
+            data = side[2] if side and side[0] == "f" else (f"-> {side[1]}".encode() if side else b"")
+            try:
+                texts.append(data.decode() if len(data) <= MAX_DIFF_FILE and b"\0" not in data else None)
+            except UnicodeDecodeError:
+                texts.append(None)
+        if None in texts:
+            entry["note"] = "binary or over 64 KiB: not shown"
+        elif size < MAX_DIFF:
+            lines = difflib.unified_diff(texts[0].splitlines(keepends=True), texts[1].splitlines(keepends=True),
+                                         f"a/{path}", f"b/{path}", n=3)
+            entry["diff"] = "".join(lines)[: MAX_DIFF - size]
+            size += len(entry["diff"])
+        else:
+            entry["note"] = "diff too long: not shown"
+        files.append(entry)
+    return {"merge_id": merge_id, "seq": merge.get("seq"), "against_rev": int(merge.get("base_rev") if merge.get("candidate_key") else merge.get("from_rev") or 0),
+            "files": files}
+
+
 def view(store: Store, session: dict, version: dict | None) -> dict:
     team = session.get("team") or {}
     merges = merges_of(store, session["session_id"])
