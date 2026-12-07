@@ -35,7 +35,8 @@ def test_off_by_default(monkeypatch):
 # exercise or a verify_env job; adding a place here is a decision, not an accident. board/workers.py: the
 # worker endpoints of browser workspaces (envtasks/remote.py: saving one, and its end).
 ENTRY_POINTS = {"gymhub/packages.py", "gymhub/jobqueue.py", "gymhub/runner/agent.py", "gymhub/runner/backends.py",
-                "gymhub/board/app.py", "gymhub/taskcli.py", "gymhub/board/workers.py"}
+                "gymhub/board/app.py", "gymhub/taskcli.py", "gymhub/board/workers.py",
+                "gymhub/accounts.py"}  # Your data and account deletion cover task data (envtasks/accountdata.py)
 
 
 def test_only_the_known_entry_points_import_envtasks():
