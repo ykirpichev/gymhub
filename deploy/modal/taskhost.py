@@ -22,7 +22,8 @@ from pathlib import Path
 
 import modal
 
-REPO = Path(__file__).resolve().parents[2]
+# Inside the Modal container this file is /root/taskhost.py and the repository is at /repo (added below).
+REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo")
 NAME = os.environ.get("GYMHUB_MODAL_APP", "gymhub-taskhost-staging")
 SKIP = ["**/__pycache__/**", "**/solution/**", "**/wrong/**", "**/solutions/**", "**/progress.json"]
 
@@ -31,6 +32,8 @@ def env_gyms() -> list[Path]:
     import json
 
     out = []
+    if not modal.is_local():  # the image is built from the deploying checkout only
+        return out
     for manifest in sorted((REPO / "gyms").glob("*/gym.json")):
         if json.loads(manifest.read_text()).get("runtime") == "harbor":
             out.append(manifest.parent)

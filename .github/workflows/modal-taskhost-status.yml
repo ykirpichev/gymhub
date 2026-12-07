@@ -1,0 +1,27 @@
+name: Modal task host status
+# Is the staging Modal task host (deploy/modal/taskhost.py) registered with the board, and its recent log.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/modal-spike/host_status.py", ".github/workflows/modal-taskhost-status.yml"]
+permissions:
+  contents: read
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Status
+        run: |
+          pip install -q "modal==1.7.0"
+          python examples/modal-spike/host_status.py | tee -a "$GITHUB_STEP_SUMMARY"
+          # The app's recent output (registration, jobs); tokens are never printed by the host.
+          timeout 25 modal app logs gymhub-taskhost-staging 2>&1 | tail -60 || true
