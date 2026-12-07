@@ -550,6 +550,36 @@ function envEntrant(row) {
   return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
 }
 
+// Who did a team attempt's work (competitions.work_split): merges landed and reviews, people vs agents.
+function envWork(row) {
+  const work = row.work;
+  if (!work || !(row.humans && row.agents)) return "";
+  const merged = work.merged_by_humans + work.merged_by_agents;
+  const reviews = work.reviews_by_humans + work.reviews_by_agents;
+  const part = (n, of, what) => (of ? `${what} ${n} of ${of}` : "");
+  const text = [part(work.merged_by_agents, merged, "agents landed"), part(work.reviews_by_humans, reviews, "people reviewed")]
+    .filter(Boolean).join(" · ");
+  return text ? `<div class="muted small">${esc(text)}</div>` : "";
+}
+
+// Humans alone, agents alone, humans with agents (competitions.brackets): the best of each per task and
+// how far together is ahead. The headline comparison of the human + agent challenge.
+function envBrackets(brackets, competition) {
+  if (!brackets?.tasks?.length) return "";
+  const titles = Object.fromEntries((competition.tasks || []).map((task) => [task.task_version_id, task.title]));
+  const cell = (best) => (best ? `${Number(best.reward).toFixed(2)} <span class="muted small">${esc(best.name)} · ${esc(envDuration(best.elapsed_ms))}</span>` : "–");
+  const delta = (value) => (value == null ? "–" : `<span class="badge ${value > 0 ? "good" : value < 0 ? "bad" : ""}">${value > 0 ? "+" : ""}${Number(value).toFixed(2)}</span>`);
+  const rows = brackets.tasks.map((task) => `<tr><td>${esc(titles[task.task_version_id] || task.task_version_id)}</td>
+    <td>${cell(task.human)}</td><td>${cell(task.agent)}</td><td>${cell(task.hybrid)}</td>
+    <td>${delta(task.uplift.over_humans)}</td><td>${delta(task.uplift.over_agents)}</td></tr>`).join("");
+  const counts = brackets.entrants || {};
+  return `<section class="panel" id="env-brackets"><h3>Humans, agents, together</h3>
+    <p class="muted small">The best verified attempt in each bracket: people only (${counts.human || 0}), agents only (${counts.agent || 0}),
+      and people with agents (${counts.hybrid || 0}). Uplift is how much more (or less) reward people with agents got than each alone.</p>
+    <table class="table"><thead><tr><th>task</th><th>people</th><th>agents</th><th>together</th><th>vs people</th><th>vs agents</th></tr></thead>
+    <tbody>${rows}</tbody></table></section>`;
+}
+
 function envStandings(board, competition) {
   const rows = board.rows || [];
   if (!rows.length) return `<p class="muted">No verified results ${board.view === "all" ? "yet" : "in this view yet"}.</p>`;
@@ -562,7 +592,7 @@ function envStandings(board, competition) {
   const over = (row) => (row.over_budget?.length
     ? ` <span class="badge bad" title="Over the budget for ${esc(row.over_budget.join(", "))}: shown, not ranked">over budget</span>` : "");
   const body = rows.map((row) => `
-    <tr class="${row.mine ? "me" : ""}"><td>${row.rank ?? "–"}</td><td>${envEntrant(row)}${over(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
+    <tr class="${row.mine ? "me" : ""}"><td>${row.rank ?? "–"}</td><td>${envEntrant(row)}${envWork(row)}${over(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
       ${perTask ? row.tasks.map((task) => `<td>${task ? `${Number(task.reward).toFixed(2)}${envChecked(task)}` : "–"}</td>`).join("") : ""}
       <td>${esc(envDuration(row.elapsed_ms))}</td>${cost ? `<td>${money(row.cost_usd)}</td><td class="small">${row.value == null ? "–" : `${esc(row.value)} per $`}</td>` : ""}</tr>`).join("");
   const more = board.total > rows.length ? `<p class="muted small">${board.total} entrants; the first ${rows.length} shown.</p>` : "";
@@ -625,6 +655,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
         and mixed teams each have their own view; whether an agent helped is what each entrant declares.</p>
       ${envPlayAs(teams) ? `<p>${envPlayAs(teams)}</p>` : ""}<div id="env-challenge-start" class="small"></div>
       <ul class="env-list">${tasks}</ul></section>
+    ${envBrackets(data.standings.brackets, competition)}
     <section class="panel"><h3>Leaderboard</h3>
       <div class="tabs" id="env-views">${ENV_VIEW_TABS.map(([key, label]) => `<button data-view="${key}" class="${key === shown ? "active" : ""}">${label}</button>`).join("")}</div>
       ${envFinal(data.final)}

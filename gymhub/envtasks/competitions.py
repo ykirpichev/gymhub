@@ -283,6 +283,10 @@ def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: 
     version = store.get("task_versions", entry["task_version_id"])
     if not version:
         raise CompetitionError(404, "That task version is no longer published")
+    if ((version.get("team") or {}).get("parts")) and len((session_kwargs.get("entrant") or {}).get("members") or []) < 2:
+        # The weekly team challenge needs a reviewer, and nobody reviews their own merge (RFC 002 §10).
+        raise CompetitionError(409, "This is a team task: play it as a team of two or more, people or agents "
+                                    "(one of them reviews). Add agents to a team on the Teams page.")
     limit = int(competition.get("attempt_limit") or 0)
     if limit:  # per entrant: a team's attempts count together, whoever started them
         entrant = session_kwargs.get("entrant") or {}
@@ -317,6 +321,54 @@ def public_roster(snapshot: dict) -> dict:
             "agents_detail": [{"name": m.get("name", ""), "model": m.get("model", ""), "harness": m.get("harness", "")} for m in agents]}
 
 
+def work_split(metrics: dict | None, entrant: dict) -> dict | None:
+    """Who did a team attempt's work: merges landed and reviews done by the roster's people and by its
+    agents (the task's scripted teammate counts for neither). None for attempts without a merge queue."""
+    members = (metrics or {}).get("members")
+    if not isinstance(members, dict):
+        return None
+    kinds = {m.get("id"): m.get("kind") for m in entrant.get("members") or []}
+    work = {"merged_by_humans": 0, "merged_by_agents": 0, "reviews_by_humans": 0, "reviews_by_agents": 0}
+    for member, numbers in members.items():
+        kind = {"human": "humans", "agent": "agents"}.get(kinds.get(member, ""))
+        if kind:
+            work[f"merged_by_{kind}"] += int(numbers.get("merged") or 0)
+            work[f"reviews_by_{kind}"] += int(numbers.get("reviews") or 0)
+    return work
+
+
+BRACKETS = ("human", "agent", "hybrid")
+
+
+def _bracket_of(view: str) -> str:
+    return next((b for b in BRACKETS if view in VIEW_GROUPS[b]), "")
+
+
+def brackets(rows: list[dict], order: list[str]) -> dict:
+    """Humans alone, agents alone and humans with agents on each task (RFC 001 §5 "augmentation uplift",
+    RFC 002 §6 brackets): the best ranked attempt of each, and how far together is ahead of (or behind)
+    the better of the other two. Over-budget rows don't count."""
+    tasks = []
+    for index, version_id in enumerate(order):
+        best = {}
+        for row in rows:
+            attempt = row["tasks"][index] if index < len(row["tasks"]) else None
+            bracket = _bracket_of(row["view"])
+            if attempt is None or not bracket or row["over_budget"]:
+                continue
+            key = (-attempt["reward"], attempt["elapsed_ms"])
+            if bracket not in best or key < best[bracket][0]:
+                best[bracket] = (key, {"name": row["name"], "reward": attempt["reward"], "elapsed_ms": attempt["elapsed_ms"],
+                                       "humans": row["humans"], "agents": row["agents"]})
+        entry = {"task_version_id": version_id, **{b: best[b][1] if b in best else None for b in BRACKETS}}
+        hybrid = entry["hybrid"]
+        entry["uplift"] = {"over_humans": round(hybrid["reward"] - entry["human"]["reward"], 4) if hybrid and entry["human"] else None,
+                           "over_agents": round(hybrid["reward"] - entry["agent"]["reward"], 4) if hybrid and entry["agent"] else None}
+        tasks.append(entry)
+    counts = {b: sum(1 for row in rows if _bracket_of(row["view"]) == b) for b in BRACKETS}
+    return {"tasks": tasks, "entrants": counts}
+
+
 def _better(new: dict, old: dict | None) -> bool:
     if old is None:
         return True
@@ -341,6 +393,9 @@ def record(store: Store, result: dict, session: dict) -> bool:
                "submitted_at": float(result.get("submitted_at") or result.get("finished_at") or now()),
                "submission_id": result["submission_id"], "agent_cost_usd": result.get("agent_cost_usd"),
                "cost_usd": (result.get("usage") or {}).get("cost_usd"), "over": list((result.get("usage") or {}).get("over") or [])}
+    work = work_split(result.get("team_metrics"), entrant)
+    if work:
+        attempt["work"] = work
     task = session["task_version_id"]
     changed = []
 
@@ -470,8 +525,6 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
     order = [t["task_version_id"] for t in competition.get("tasks") or []]
     rows = []
     for _entrant_id, row in (doc.get("entries") or {}).items():
-        if views and row.get("view") not in views:
-            continue
         tasks = {tv: attempt for tv, attempt in (row.get("tasks") or {}).items() if tv in order}
         if not tasks:
             continue
@@ -495,7 +548,10 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
                        **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if tasks[tv].get("reverify") else {})}
                       if tv in tasks else None for tv in order],
             "mine": bool(uid) and row.get("owner_uid") == uid,
+            **_work(tasks.values()),
         })
+    groups = brackets(rows, order)
+    rows = [row for row in rows if not views or row["view"] in views]
     # Over budget: shown, not ranked (after everyone ranked). Cost views rank cheaper first on a tie in
     # reward, unknown cost last.
     by_cost = view in COST_VIEWS
@@ -514,4 +570,12 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
             row["rank"] = rank
     shown = rows[:limit] + [row for row in rows[limit:] if row["mine"]]
     return {"competition_id": competition_id, "rule": rule, "view": view or "all", "total": len(rows), "rows": shown,
-            "budget": competition.get("budget") or None}
+            "budget": competition.get("budget") or None, "brackets": groups}
+
+
+def _work(attempts) -> dict:
+    """A row's work split, summed over its best attempts at team tasks; nothing for rows without one."""
+    splits = [a["work"] for a in attempts if a.get("work")]
+    if not splits:
+        return {}
+    return {"work": {key: sum(s.get(key, 0) for s in splits) for key in splits[0]}}
