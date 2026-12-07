@@ -330,7 +330,7 @@ def merge_doc_id(session_id: str, key: str) -> str:
 
 
 def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key: str, part: str = "",
-                  from_rev: int = 0, planted: str = "", message: str = "") -> dict:
+                  from_rev: int = 0, planted: str = "", message: str = "", card: str = "", report: dict | None = None) -> dict:
     """A member asks to merge their workspace's snapshot. The same Idempotency-Key returns the same request."""
     from gymhub.envtasks import service, snapshot
 
@@ -362,12 +362,20 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
         return doc
 
     seq = store.transact("sessions", session["session_id"], bump)["team"]["merges"]
+    from gymhub.envtasks import teamboard
+
+    board = teamboard.load(store, session)
+    card = str(card or "") if str(card or "") in board["cards"] else (str(part or "") if str(part or "") in board["cards"] else "")
+    report = {k: str((report or {}).get(k) or "").strip()[:MAX_NOTE] for k in ("changed", "checked", "left") if (report or {}).get(k)}
     merge = {"merge_id": doc_id, "session_id": session["session_id"], "seq": seq, "author": mid,
              "part": str(part or "")[:40], "from_rev": from_rev, "snapshot": digest, "snapshot_key": blob, "state": "queued",
              "created_at": now(), "base_rev": None, "components": {}, "reward": None, "conflicts": [],
              "review": None, "forced": False, "member_uids": session.get("member_uids") or [],
-             "message": str(message or "")[:MAX_NOTE], **({"planted": planted} if planted else {})}
+             "message": str(message or "")[:MAX_NOTE], **({"planted": planted} if planted else {}),
+             # RFC 003: the card it is for, the author's report, and the author's defaults nobody confirmed yet
+             "card": card, "report": report, "assumptions": [] if planted else teamboard.assumptions_for(board, mid, card)}
     store.set("merges", doc_id, merge)
+    teamboard.on_merge(store, merge, "asked")
     log(store, session["session_id"], mid, "merge", f"#{seq} asked{f' for part {part}' if part else ''}"
         + (f": {message}" if message else ""))
     advance(store, blobs, session["session_id"])
@@ -444,6 +452,7 @@ def advance(store: Store, blobs, session_id: str) -> None:
         if conflicts:
             store.set("merges", merge["merge_id"], {"state": "conflict", "conflicts": conflicts[:50], "base_rev": rev}, merge=True)
             log(store, session_id, merge["author"], "conflict", f"#{merge['seq']}: {', '.join(conflicts[:5])}")
+            _board(store, {**merge, "conflicts": conflicts[:50]}, "conflict")
             continue
         if merged == main:
             store.set("merges", merge["merge_id"], {"state": "no_change", "base_rev": rev}, merge=True)
@@ -516,6 +525,8 @@ def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
         _land(store, merge)
     else:
         log(store, merge["session_id"], "board", "check", f"#{merge['seq']}: reward {fields['reward']:g}, {fields['state'].replace('_', ' ')}")
+        if fields["state"] in ("awaiting_review", "regressed"):
+            _board(store, merge, "review" if fields["state"] == "awaiting_review" else "regressed")
     advance(store, blobs, merge["session_id"])
     return store.get("merges", merge["merge_id"])
 
@@ -532,7 +543,15 @@ def _land(store: Store, merge: dict) -> None:
     store.transact("sessions", merge["session_id"], apply)
     store.set("merges", merge["merge_id"], {"state": "merged", "merged_at": now()}, merge=True)
     log(store, merge["session_id"], merge["author"], "merged", f"#{merge['seq']}: main reward {merge.get('reward')}")
+    _board(store, merge, "merged")
     _plant(store, merge["session_id"])
+
+
+def _board(store: Store, merge: dict, event: str) -> None:
+    """Tell the team's board (teamboard.py: cards, inbox) what happened to a merge request."""
+    from gymhub.envtasks import teamboard
+
+    teamboard.on_merge(store, merge, event)
 
 
 def _plant(store: Store, session_id: str) -> None:
@@ -591,9 +610,19 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
         raise TeamError(403, "Nobody reviews their own merge")
     if merge["state"] != "awaiting_review":
         raise TeamError(409, f"This merge is {merge['state'].replace('_', ' ')}")
-    rev = {"by": mid, "approve": bool(approve), "comment": str(comment or "")[:MAX_NOTE], "at": now()}
+    from gymhub.envtasks import teamboard
+
+    version = store.get("task_versions", session.get("task_version_id", "")) or {}
+    board = teamboard.load(store, session, version)
+    if approve:  # RFC 003: review by risk (fast lane or a person), and never one's own sponsor's work
+        why_not = teamboard.approval_error(session, board, merge, version, mid)
+        if why_not:
+            raise TeamError(403, why_not)
+    rev = {"by": mid, "approve": bool(approve), "comment": str(comment or "")[:MAX_NOTE], "at": now(),
+           "lane": teamboard.lane(session, board, merge, version)["lane"]}
     if not approve:
         store.set("merges", merge_id, {"state": "rejected", "review": rev}, merge=True)
+        _board(store, {**merge, "review": rev}, "rejected")
         log(store, session["session_id"], mid, "review", f"#{merge['seq']} rejected: {rev['comment']}")
         return store.get("merges", merge_id)
     current = store.get("sessions", session["session_id"])["team"]["main"]["rev"]
@@ -767,7 +796,7 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
     team = session.get("team") or {}
     merges = [m for m in merges_of(store, session["session_id"]) if m.get("state") != "withdrawn"]
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
-            "review", "forced", "regressions", "error", "base_rev", "message")
+            "review", "forced", "regressions", "error", "base_rev", "message", "card", "report", "assumptions")
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
         keep = keep + ("planted",)
     log_doc = store.get("session_log", session["session_id"]) or {}

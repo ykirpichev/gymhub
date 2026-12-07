@@ -4,8 +4,9 @@ What deletion does, by collection:
 
     sessions they started          an open one is cancelled first (a browser workspace is stopped), then
       + submissions, results       the session, its submissions and results, its feedback, team log and
-      + task_feedback, merges,     merge requests are deleted; a snapshot or merge blob is deleted unless
-        session_log, blobs         another submission still points at the same content
+      + task_feedback, merges,     merge requests are deleted (and the team's board: cards, asks, notes);
+        session_log, team_boards,  a snapshot or merge blob is deleted unless another submission still
+        blobs                      points at the same content
     task_feedback they gave        deleted (also on sessions a teammate started)
     interview_requests/{uid}       deleted
     entrants (teams) they own      deleted, with their agent tokens (revoked first, so agents stop)
@@ -70,6 +71,7 @@ def export(store: Store, uid: str) -> dict:
         "task_feedback": dict(store.where("task_feedback", "uid", uid)),
         "task_merges": {mid: m for sid in sessions for mid, m in store.where("merges", "session_id", sid)},
         "task_team_logs": {sid: store.get("session_log", sid) for sid in sessions if store.get("session_log", sid)},
+        "task_team_boards": {sid: store.get("team_boards", sid) for sid in sessions if store.get("team_boards", sid)},
         "interview_request": store.get("interview_requests", uid) or {},
         "teams_owned": {eid: _strip(doc) for eid, doc in entrants.items()},
         "teams_member_of": {eid: {"name": doc.get("name", ""), "owner": "another member"} for eid, doc in _member_of(store, uid)},
@@ -109,7 +111,7 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
             gone("merges", mid)
             drop_blob(merge.get("snapshot_key", ""), "merges", "snapshot", merge.get("snapshot", ""))
             drop_blob(merge.get("candidate_key", ""), "merges", "candidate", merge.get("candidate", ""))
-        for collection in ("session_log", "task_feedback"):
+        for collection in ("session_log", "team_boards", "task_feedback"):
             if store.get(collection, sid) is not None:
                 gone(collection, sid)
         gone("sessions", sid)

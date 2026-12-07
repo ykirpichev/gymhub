@@ -110,9 +110,19 @@ async def assign(session_id: str, request: Request, who: Principal = Depends(pri
     body = await request.json()
     version = store.get("task_versions", session["task_version_id"]) or {}
     try:
-        return {"assignments": teamwork.assign(store, session, version, mid, str(body.get("part") or ""), str(body.get("member") or ""))}
+        assignments = teamwork.assign(store, session, version, mid, str(body.get("part") or ""), str(body.get("member") or ""))
     except teamwork.TeamError as exc:
         _fail(exc)
+    from gymhub.envtasks import teamboard
+
+    try:  # the part's card follows the assignment (RFC 003)
+        if body.get("member"):
+            teamboard.hand(store, session, mid, str(body.get("part") or ""), str(body["member"]))
+        else:
+            teamboard.release(store, session, mid, str(body.get("part") or ""))
+    except teamboard.BoardError:
+        pass  # the card is done, or the member already holds all the cards they may
+    return {"assignments": assignments}
 
 
 @router.post("/api/env/sessions/{session_id}/team/notes")
@@ -144,7 +154,11 @@ async def merge(session_id: str, request: Request, who: Principal = Depends(prin
         raise HTTPException(400, "X-From-Rev must be a number") from None
     try:
         doc = teamwork.request_merge(store, _blobs(), session, mid, data, request.headers.get("idempotency-key", ""),
-                                     part=request.headers.get("x-part", ""), from_rev=from_rev)
+                                     part=request.headers.get("x-part", ""), from_rev=from_rev,
+                                     card=request.headers.get("x-card", ""),
+                                     report={"changed": request.headers.get("x-report-changed", ""),
+                                             "checked": request.headers.get("x-report-checked", ""),
+                                             "left": request.headers.get("x-report-left", "")})
     except teamwork.TeamError as exc:
         _fail(exc)
     from gymhub.board import workers
