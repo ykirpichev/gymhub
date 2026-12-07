@@ -1,6 +1,6 @@
 """The staging board's task host on Modal (M2 step 1, docs/design/stateful-tasks/m2-modal.md).
 
-When the board pings `wake` (and once an hour as a safety sweep) one small function (1/8 core, at most
+When the board pings `wake` (and only then: nothing here runs on a schedule) one small function (1/8 core, at most
 one at a time) leases the board's verify_env and session_* jobs over the worker API: it verifies each snapshot
 in a fresh, network-less Modal sandbox and runs browser workspaces (terminal sandboxes, ttyd) for
 gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py). It stays while a workspace is open (to tell
@@ -68,7 +68,7 @@ wake_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi
 @modal.fastapi_endpoint(method="POST")
 def wake(k: str = "") -> dict:
     """The board pings this when it queues a session step or a verification, so it starts within
-    seconds instead of at the next scheduled drain. Needs the key the host gave the board; does
+    seconds. Nothing else starts it: there is no schedule. Needs the key the host gave the board; does
     nothing while a drain is already running."""
     import hmac
     import time
@@ -83,12 +83,13 @@ def wake(k: str = "") -> dict:
     return {"ok": True}
 
 
-# On demand: the board wakes it (`wake`) when a workspace starts, Submit is pressed or a verification is
-# queued; it runs while there is work or an open workspace, then exits. The hourly run is only a safety
-# sweep (a wake that never arrived, a sandbox that ended unnoticed) and keeps the board's view of the
-# host fresh; idle, it costs about 20 s of an eighth of a core an hour.
-@app.function(secrets=[modal.Secret.from_name(SECRET)], schedule=modal.Period(hours=1),
-              timeout=3600, cpu=0.125, memory=512, max_containers=1)
+# Only on demand, never on a schedule (Yury, 2026-12-07): the board wakes it (`wake`) when a workspace
+# starts, Submit is pressed, a verification or a stop is queued, when someone looks at a session still
+# waiting for the host (a wake that got lost), or from the admin's "Wake the task host" button; the
+# "Modal task host" workflow starts it once after each deploy, so it registers and gives the board its
+# wake link. It runs while there is work or an open workspace, then exits. Idle, it costs nothing.
+# Sandboxes end by themselves (their wall clock and idle timeout), so none outlive a missed wake.
+@app.function(secrets=[modal.Secret.from_name(SECRET)], timeout=3600, cpu=0.125, memory=512, max_containers=1)
 def drain() -> int:
     sys.path.insert(0, "/repo")
     from gymhub.envtasks import modalhost
@@ -112,7 +113,7 @@ def drain() -> int:
         state["wake_key"] = key
     try:
         wake_url = f"{wake.get_web_url()}?k={key}"
-    except Exception as exc:  # noqa: BLE001 - without it jobs wait for the hourly sweep
+    except Exception as exc:  # noqa: BLE001 - without it jobs wait for the next deploy or an admin's wake
         print(f"no wake link: {exc}")
         wake_url = ""
     stop = threading.Event()

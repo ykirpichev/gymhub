@@ -75,10 +75,23 @@ async function envPilotPanel() {
     <p class="small">Modal today: <b>${usd(data.spent_today_usd)}</b> of ${data.limit_usd ? usd(data.limit_usd) : "no limit"}
       (new browser workspaces pause at the limit until 00:00 UTC). Last 7 days: ${week}</p>
     <p class="muted small">${data.people} people in the last ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions. An estimate at Modal's sandbox rates; check the Modal dashboard for the bill.</p>
+    <p class="small"><button class="small-button" id="env-wake">Wake the task host</button>
+      <span class="muted small" id="env-wake-result">It runs only when woken (no schedule): sessions and submissions wake it; use this if one seems stuck.</span></p>
     <table class="table"><thead><tr><th>task</th><th>starts</th><th>browser</th><th>people</th><th>submitted</th><th>passed</th>
       <th>best</th><th>infra fails</th><th>start wait (median / max)</th><th>verify</th><th>Modal 14 d</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="11" class="muted">No sessions yet.</td></tr>`}</tbody></table>
     ${envFeedbackSummary(data.feedback)}`;
+  document.getElementById("env-wake")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    const out = document.getElementById("env-wake-result");
+    try {
+      const done = await api("/api/env/admin/wake", { method: "POST", body: "{}" });
+      out.textContent = done.hosts ? `Woken (${done.hosts} host${done.hosts === 1 ? "" : "s"}).` : "No task host has given the board a wake link yet: deploy it (Modal task host workflow).";
+    } catch (error) {
+      out.textContent = error.message;
+    }
+    event.target.disabled = false;
+  });
   panel.querySelectorAll("[data-contacted]").forEach((box) => box.addEventListener("change", () =>
     api(`/api/env/admin/interviews/${encodeURIComponent(box.dataset.contacted)}`, { method: "POST", body: JSON.stringify({ contacted: box.checked }) }).catch(() => {})));
 }

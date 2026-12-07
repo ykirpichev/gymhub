@@ -287,8 +287,10 @@ under 2 s.
 - Each drain checks the sandboxes it started (Modal Dict `<app>-live`) and reports any that ended by
   themselves (`/v1/worker/sessions/{id}/ended`): the session expires with the reason.
 - Waking: the host's heartbeat carries a wake link (a Modal web endpoint with a key); the board pings
-  it whenever it queues a session step or a verification, so a start does not wait for the next
-  scheduled drain. Only an admin's machine may report `remote_sessions` or a wake link.
+  it whenever it queues a session step or a verification, again (at most every 30 s) when someone looks
+  at a session still waiting for the host, and from the admin's **Wake the task host** button. The host
+  has **no schedule** (Yury, 2026-12-07): nothing runs and nothing is billed while nobody uses tasks.
+  Only an admin's machine may report `remote_sessions` or a wake link.
 - Limits: 2 open sessions per person (as before), 10 remote sessions per person per day, 100 per
   board per day (`GYMHUB_REMOTE_SESSIONS_PER_DAY`, `GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY`); a start no
   host takes within 3 minutes fails as ours, not the participant's.
