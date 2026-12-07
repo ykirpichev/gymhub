@@ -264,6 +264,9 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
         snap = snapshot.normalize(data)
     except snapshot.BadSnapshot as exc:
         raise SessionError(400, f"Not a usable snapshot: {exc}") from None
+    refused = verification_slot(store, session["uid"])
+    if refused:
+        raise SessionError(429, refused)
     digest = snapshot.digest(snap)
     key = snapshot_key(digest)
     blobs.put(key, snap)
@@ -281,6 +284,21 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
     queue_verification(store, uid=session["uid"], gym=session["gym"], slug=session["slug"],
                        session_id=session["session_id"], submission=sub.to_dict(), task_digest=version.get("digest", ""))
     return doc
+
+
+def verification_slot(store: Store, uid: str) -> str:
+    """Every submission is one verification on our machines (or Modal): at most
+    GYMHUB_VERIFICATIONS_PER_DAY a person (default 40) and GYMHUB_VERIFICATIONS_BOARD_PER_DAY a board
+    (default 400) each UTC day. '' when allowed, else why not."""
+    import os
+
+    from gymhub.envtasks import remote
+
+    per_person = int(os.environ.get("GYMHUB_VERIFICATIONS_PER_DAY", "40"))
+    per_board = int(os.environ.get("GYMHUB_VERIFICATIONS_BOARD_PER_DAY", "400"))
+    return remote.count_day(store, "verification_days", uid, per_person, per_board,
+                            f"At most {per_person} submissions a day: try again tomorrow (UTC).",
+                            "The board has checked all the submissions it can today: try again tomorrow (UTC).")
 
 
 def cancel(store: Store, session: dict) -> dict:

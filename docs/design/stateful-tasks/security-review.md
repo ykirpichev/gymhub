@@ -1,0 +1,74 @@
+# Security review gate before the M3 pilot (RFC 001, workstream G)
+
+Status: 7 Dec 2026, first pass, done by the implementer. It is not the independent review the
+[threat model](threat-model.md) asks for before public interactive execution. Scope: what M2 actually
+built, which is browser workspaces and verification on Modal Sandboxes ([m2-modal.md](m2-modal.md)),
+local Docker sessions, rosters and agent tokens ([agent-api.md](agent-api.md)), and the weekly challenge.
+For each threat, it says where the mitigation is and what tests it. The last section lists what is
+open and who has to act.
+
+## What changed since the threat model
+
+The threat model was written for M1, where workspaces ran in Docker on our task hosts behind a relay.
+M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three things changed:
+
+- **The isolation boundary.** It is now gVisor on Modal's machines, not Docker on Spark or Jetson. No
+  participant code runs on a machine we own, which is what T6 asked for.
+- **The terminal.** It is ttyd behind a 128-bit secret path on a Modal TLS tunnel, not a relay with
+  per-session tokens (T17).
+- **How the snapshot is taken.** It is taken *inside* the participant's sandbox (`tar` in the
+  workspace), not through the Docker daemon (T5).
+
+## Gate checklist
+
+| # | Threat | Status on Modal (M2) | Where / evidence |
+|---|---|---|---|
+| T1 | Participant reads tests or solution | **Met.** Tests go only into the verify sandbox, which is fresh and network-less. The workspace sandbox never receives them. The Modal host image carries tests, never `solution/` or `wrong/`. | `modalhost.verify`; `deploy/modal/taskhost.py` SKIP; `test_slices` |
+| T2 | Forging reward files from the session | **Met.** Only the workdir tar crosses over, into a fresh sandbox. | `modalhost.verify` writes `/in/snapshot.tar` into a new sandbox |
+| T3 | Reward forged by code inside the verifier | **Met for the pilot tasks.** The harness pattern applies: uid 65534, `timeout -s KILL`. Re-verifying top results with fresh random cases is **open (M3)**. | gyms CI wrong-answer checks; harbor spike |
+| T4 | Snapshot attacks | **Met.** `snapshot.normalize` / `safe_members` runs on the board for both upload paths. The 16 MiB cap is checked in the sandbox before reading. | `tests/test_envtasks.py`; `test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it` |
+| T5 | Snapshot taken with a trojaned `tar` | **Accepted, changed.** The tar runs in the participant's own sandbox, so they can replace it. That only changes *their own* snapshot, which is then normalized and verified fresh. It cannot touch the verifier, the tests or anyone else. Same outcome as uploading any tar. | design note |
+| T6 | Escape to the host | **Met for Modal.** gVisor; no secrets, volumes or GPU in workspace sandboxes; hard `timeout`; `idle_timeout`. No public sessions on plain Docker (local mode runs on the participant's own machine). | `test_a_workspace_sandbox_is_locked_down_and_bounded`; `session_check.py` |
+| T7 | Docker socket exposure | **Met.** The Modal host has no Docker. Spark task-host mode remains opt-in and admin-only. | ADR D1 |
+| T8 | Malicious or careless author | **Met.** Images built by CI from reviewed PRs, pinned by digest; Modal refuses unpinned images. | `image_for(where="modal")`; gyms CI |
+| T9 | Host fakes results | **Met.** Only admin hosts give `trusted_worker`. Only an admin's machine may claim `remote_sessions` or a wake link. | `test_a_members_machine_cannot_claim_to_run_workspaces` |
+| T10 | Stale or duplicate results | **Met.** Lease fencing, idempotency keys, one save job per Submit, the first result stands. | `test_a_browser_workspace_from_start_to_a_verified_submission` |
+| T11 | Infra failure scored as zero | **Met.** Failed starts or saves are `fault=infra` or retriable; Modal errors become `infra_error`. | `test_idle_wall_clock_and_a_start_nobody_took` |
+| T12 | Cross-tenant access | **Met.** Session reads go through the roster. The terminal link is returned only to readers, only while the session is open. | `test_envtasks_rosters.py`; remote tests |
+| T13 | Cost abuse | **Met (new caps).** 2 open sessions per person; 10 browser workspaces per person per day and 100 per board; **40 submissions per person per day and 400 per board** (added in this change); workspaces end 5 min after the last terminal closes; host on demand only. A **dollar fuse from Modal's own billing is open**. | `test_daily_limits`, `test_daily_verification_cap` |
+| T14 | Credential leaks | **Met.** No secrets in workspace or verify sandboxes. The host's worker token lives in a Modal Dict, never in a sandbox. Verifier output is shown only when the task opts in. | `verify_job` `show_verifier_log` |
+| T15 | Private tasks in standings | **Met** for public task versions (M2 competitions). | competitions tests |
+| T16 | Rosters lie about AI | **Accepted**, shown as declared. | UI copy |
+| T17 | Terminal hijack or replay | **Met with a bearer link.** The 128-bit path is the key, over TLS. It is shown only to the roster, hidden once the session ends, and dead once the sandbox ends. Residual risk: anyone the participant shares the link with (screen share, chat) gets their workspace. That costs no one else anything, since it is their sandbox and the clock still runs. Modal connect tokens (header auth) don't fit a browser frame. | `session_check.py` (wrong path 404, link dead after stop) |
+| T18 | Stolen agent token | **Met.** Scoped, ≤7 days, revocable; remote sessions count against the owner's caps. | `agent-api.md`; rosters tests |
+| T19 | Roster abuse | **Met.** | rosters tests |
+
+### New threats from the Modal design
+
+| # | Threat | Status | Where |
+|---|---|---|---|
+| T20 | Network egress from a workspace (abuse, exfiltration of what the participant brought) | **Met for TCP and HTTPS.** An `outbound_policy` blocks every route. **DNS still resolves** (measured in the spike); the session check now records it. DNS tunnelling only lets a participant move their own data out. Accepted for the pilot, revisit for public. | `session_check.py` `outbound_blocked`, `dns` |
+| T21 | The wake endpoint is abused to burn Modal time | **Met.** It needs a key that only the board sees, and does nothing while a drain is running. The drain runs on 1/8 core with at most one container. | `deploy/modal/taskhost.py` `wake` |
+| T22 | Someone with Modal workspace access (Yury's account) | **Trusted, as an admin.** The Modal Dict holds the host's worker token. Removing the worker on the board cuts it off. | `taskhost.py` |
+| T23 | An orphaned sandbox keeps billing | **Met.** Hard `timeout` = wall clock + 30 s and `idle_timeout` = 5 min on every workspace; terminate on Submit or Give up; the host reports workspaces that ended on their own. | remote tests; `session_check.py` `stop`, `idle_ended` |
+
+## Open before the pilot (M3)
+
+1. **Independent review** (threat model gate for public execution). Someone other than the
+   implementer reads `gymhub/envtasks/`, `deploy/modal/` and this document, and tries to break a staging
+   workspace. Yury picks the reviewer.
+2. **A dollar fuse.** Add a daily Modal spend limit, using the Modal workspace's own spending limit
+   (Yury sets it in Modal's settings), plus `GYMHUB_DAILY_MODAL_USD` from the counted sandbox-seconds.
+3. **Re-verify top results** with fresh random cases before a weekly standing is final (T3).
+4. **DNS** inside workspaces: block it, or accept it for the pilot (it is the participant's own data).
+5. **A human browser session on staging** (Yury), and the same flow for an invited pilot user.
+6. **Teams and swarms (M2.5)** are designed in their own thread. Each new route there needs the T12 and
+   T18 checks above.
+
+## How to re-run the evidence
+
+- `python -m pytest -q tests/test_envtasks*.py`: board and host behaviour with a fake Modal.
+- The "Modal spike" workflow runs `session_check.py` on real Modal: terminal, wrong path, egress, DNS,
+  save, stop, idle.
+- The "Modal agent end to end" workflow runs `agent_e2e.py`: a scripted agent with a team token solves
+  `terminal/log_report` through the API only (reward 1, trusted), and an untouched workspace scores 0.
