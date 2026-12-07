@@ -65,7 +65,7 @@ def test_every_user_has_a_solo_entrant_and_teams_derive_their_view(board, tmp_pa
     # Eve sees the teams she joined, not Ann's others; the owner's extras are the owner's only.
     eves = {e["name"]: e for e in eve.get("/api/env/entrants", headers=H).json()["entrants"]}
     assert {"Humans", "Hybrid"} <= set(eves) and len(eves) == 3  # and her solo entrant
-    assert "invites" not in eves["Humans"] and "tokens" not in eves["Humans"]
+    assert "invites" not in eves["Humans"] and eves["Humans"]["tokens"] == []  # only her own agents' tokens
     assert eve.get(f"/api/env/entrants/{duo['entrant_id']}", headers=H).status_code == 404
 
 

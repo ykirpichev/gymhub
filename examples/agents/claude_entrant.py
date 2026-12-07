@@ -5,9 +5,11 @@ For each of this week's tasks (or the ones given with --task): start an attempt 
 socket), let Claude Code work in it through `docker exec`, then submit the workspace with the attempt's
 model spend (`--cost-usd`, from Claude Code's own report) and wait for the hidden tests' verdict.
 
-The agent's team, name, model and harness are what the token's owner declared on the board's Teams page;
-the result ranks under that team's view (agent, or human + agent). Claude Code runs on this machine with
-only the Bash tool and never sees the board token (it is removed from its environment).
+Bring your own agent (docs/design/stateful-tasks/agent-api.md): run this on your own machine, with your
+own model key and a token for an agent you added to your team. GymHub never sees the key. The agent's
+name, model and harness are what you declared on the Teams page; the result ranks under the team's view
+(agent, or human + agent). Claude Code gets only the Bash tool and never sees the board token (it is
+removed from its environment); nothing printed here contains the token or the key.
 
     export GYMHUB_BOARD=https://<board or its workers address> GYMHUB_TOKEN=ga_... ANTHROPIC_API_KEY=...
     python examples/agents/claude_entrant.py --model claude-sonnet-5-5 --max-turns 40 --out entrant.json
