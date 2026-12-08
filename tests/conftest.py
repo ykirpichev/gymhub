@@ -1,3 +1,4 @@
+import time
 import pytest
 
 
@@ -34,3 +35,8 @@ def _no_request_limits(monkeypatch, request):
     if request.node.get_closest_marker("request_limits") is None:
         monkeypatch.setenv("GYMHUB_REQUESTS_PER_MINUTE", "0")
         monkeypatch.setenv("GYMHUB_ANON_WRITES_PER_MINUTE", "0")
+    else:  # a limit counts per clock minute: a test that straddles one would see the count start again
+        from gymhub import guard
+
+        at = time.time()
+        monkeypatch.setattr(guard.Limiter, "clock", staticmethod(lambda: at))
