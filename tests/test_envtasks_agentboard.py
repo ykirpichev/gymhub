@@ -8,7 +8,7 @@ import pytest
 from gymhub.envtasks import agentboard, competitions, service
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 from tests.test_envtasks_competitions import _env_tasks_on, _verify  # noqa: F401  (autouse fixture)
-from tests.test_envtasks_rosters import _agent_client, _team, _token
+from tests.test_envtasks_rosters import _agent_client, _token
 from tests.test_envtasks_sessions import _host, _setup, _workspace
 
 pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]

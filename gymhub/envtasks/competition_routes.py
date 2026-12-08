@@ -104,13 +104,13 @@ def _agent_board(scope: str, competition: str, task: str, bracket: str, weeks: i
 
 @router.get("/api/env/agents")
 def agent_board(scope: str = "week", competition: str = "", task: str = "", bracket: str = "agent",
-                weeks: int = competitions.SEASON_WEEKS, format: str = "", _who: Principal = Depends(principal)):  # noqa: A002
+                weeks: int = competitions.SEASON_WEEKS, format: str = "", _who: Principal = Depends(principal)):
     return _agent_board(scope, competition, task, bracket, weeks, format)
 
 
 @router.get("/api/env/open/agents")
 def open_agent_board(scope: str = "week", competition: str = "", task: str = "", bracket: str = "agent",
-                     weeks: int = competitions.SEASON_WEEKS, format: str = ""):  # noqa: A002
+                     weeks: int = competitions.SEASON_WEEKS, format: str = ""):
     """No sign-in: setups, counts and rates only (no team or person names). Off unless the admin opens it."""
     from gymhub.envtasks import agentboard
 
