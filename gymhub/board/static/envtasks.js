@@ -368,7 +368,7 @@ function envTeamNow(board, team, me) {
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
 const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
-const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["other", "Another agent"]];
+const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent (Python)"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
   return btoa(JSON.stringify({ b: board, s: session, t: token })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -376,29 +376,40 @@ function envJoinCode(board, session, token) {
 
 function envClientKind(declared) {
   const text = String(declared || "").toLowerCase();
+  if (text.includes("gymhub") || text.includes("reference")) return "sdk";
   return (ENV_CLIENTS.find(([key]) => text.includes(key)) || (text.includes("gpt") || text.includes("openai") ? ENV_CLIENTS[1] : ENV_CLIENTS[0]))[0];
 }
 
-// What the owner pastes, per agent program. [[caption, text], ...]
-function envConnectSnippets(kind, made, prompt) {
+// What the owner pastes, per agent program. [[caption, text], ...]. Claude Code, Codex and the reference agent
+// are checked end to end by examples/agent-clients/check.py (workflow "Agent clients check"): keep them in step.
+const ENV_SDK_INSTALL = 'pip install "gymhub-agent[claude,openai] @ git+https://github.com/ykirpichev/gymhub#subdirectory=agents"';
+function envConnectSnippets(kind, made, prompt, swarm) {
   const { url, token } = made;
   const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude "${ENV_PROMPT}"`]];
-  if (kind === "codex") return [["Add to ~/.codex/config.toml", `[mcp_servers.gymhub]\nurl = "${url}"\nbearer_token_env_var = "GYMHUB_TOKEN"`],
-    ["Then, in a terminal", `GYMHUB_TOKEN=${token} codex "${ENV_PROMPT}"`]];
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" "${ENV_PROMPT}"`],
+    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox). Leave it out to approve each call."]];
+  if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
+    ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
     ["Then tell Cursor's agent", ENV_PROMPT]];
+  if (kind === "sdk") return [["In a terminal (Python 3.10+): the open-source reference agent, with your own model key", `${ENV_SDK_INSTALL}\nexport GYMHUB_TOKEN=${token}\npython -m gymhub_agent --url ${url}${swarm ? " --swarm" : ""} --model claude:claude-opus-5-5`],
+    ["", "Other models: --model openai:<model> (OpenAI or any Chat Completions server: openai:<model>@http://localhost:11434/v1). Fork it to build a better agent: agents/ in the gymhub repository."]];
   return [["Any MCP client: a remote (HTTP) server with this address", url], ["and this header", `Authorization: Bearer ${token}`], ["Then tell your agent", ENV_PROMPT]];
 }
 
 const ENV_SWARM_PROMPT = "Use the gymhub tools. You run a whole team on this GymHub attempt: call the team tool, then work the cards with one sub-agent per seat (each passes its seat as the argument named as). The lead seat adds cards, decides and calls submit_main when main is good.";
 
+// One snippet: a caption and a block to copy, or (no caption) a short note under the one before.
+function envSnippet(key) {
+  return ([caption, text], index) => (caption ? `<div class="muted small">${esc(caption)}:</div><pre data-agent-cmd="${esc(key)}/${index}">${esc(text)}</pre>
+    <button class="small-button" data-copy="${esc(key)}/${index}">Copy</button>` : `<div class="muted small">${esc(text)}</div>`);
+}
+
 function envSwarmBlock(board, session, mine) {
   const made = envJoin[`${session.session_id}/*`];
   if (!made) return `<p><button class="small-button" data-join="*">Connect all ${mine.length} with one link</button>
     <span class="muted small">for an orchestrator that runs them all (one program, many sub-agents)</span></p>`;
-  const blocks = envConnectSnippets(made.kind, made, ENV_SWARM_PROMPT).map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div>
-    <pre data-agent-cmd="*/${index}">${esc(text)}</pre><button class="small-button" data-copy="*/${index}">Copy</button>`).join("");
+  const blocks = envConnectSnippets(made.kind, made, ENV_SWARM_PROMPT, true).map(envSnippet("*")).join("");
   return `<div class="env-swarm"><b>One link for all ${mine.length} seats</b>
     <label class="small muted">Agent <select data-client="*">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>
     ${blocks}
@@ -426,8 +437,7 @@ function envTeamGuide(board, team, me, session) {
     const made = envJoin[`${session.session_id}/${member}`];
     if (!made) return `<li>${head} <button class="${isLive(member) ? "small-button" : "primary"}" data-join="${esc(member)}">${isLive(member) ? "Connect again" : "Connect"}</button></li>`;
     const blocks = (hosted ? envConnectSnippets(made.kind, made) : [["In a terminal on the machine where this agent lives", `python -m gymhub.cli task join ${made.code}`]])
-      .map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div><pre data-agent-cmd="${esc(member)}/${index}">${esc(text)}</pre>
-        <button class="small-button" data-copy="${esc(member)}/${index}">Copy</button>`).join("");
+      .map(envSnippet(member)).join("");
     const pick = hosted ? `<label class="small muted">Agent <select data-client="${esc(member)}">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : "";
     return `<li>${head} ${pick}${blocks}
       <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
@@ -1048,9 +1058,78 @@ function envUntil(seconds) {
   return days ? `${days} d ${hours} h` : `${hours} h ${Math.floor((left % 3600) / 60)} min`;
 }
 
+// How much of an agent row's work the board saw (competitions._trust, agentboard.py).
+const ENV_TRUST = {
+  observed: ["good", "observed", "Every step ran in a hosted workspace on the board's task host: GymHub saw the work, not only the result"],
+  declared: ["", "declared", "The work ran on the entrant's own machine. The score is the board's (hidden tests, trusted host); which agent did the work, and whether a person helped, is the entrant's word"],
+  mixed: ["wait", "mixed", "Some attempts ran in a hosted workspace, some on the entrant's own machine"],
+};
+
+function envTrust(trust) {
+  const found = ENV_TRUST[trust];
+  return found ? ` <span class="badge ${found[0]}" title="${esc(found[2])}">${found[1]}</span>` : "";
+}
+
 function envEntrant(row) {
-  const agents = (row.agents_detail || []).map((agent) => [agent.name, agent.model].filter(Boolean).join(" · ")).filter(Boolean);
-  return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
+  const agents = (row.agents_detail || []).map((agent) => [agent.name, agent.harness, agent.model].filter(Boolean).join(" · ")).filter(Boolean);
+  return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${envTrust(row.trust)}${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
+}
+
+// The open agent board (agentboard.py): setups (harness + model) ranked by pass rate over every scored
+// attempt, per week or season, per task, agents alone or with people.
+const ENV_AGENT_SCOPES = [["week", "This week"], ["season", "Season"]];
+const ENV_AGENT_BRACKETS = [["agent", "Agents alone"], ["hybrid", "With people"]];
+
+function envAgentQuery(opts, cid) {
+  const params = new URLSearchParams({ scope: opts.scope, bracket: opts.bracket });
+  if (opts.scope === "week") params.set("competition", cid);
+  if (opts.task) params.set("task", opts.task);
+  return params.toString();
+}
+
+function envAgentBoard(data) {
+  const rows = data.rows || [];
+  const pct = (x) => `${Math.round(Number(x) * 100)}%`;
+  const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
+  const body = rows.map((row) => `<tr><td>${row.rank}</td>
+    <td>${row.agents.map((a) => `<div><strong>${esc(a.harness)}</strong> <span class="muted">· ${esc(a.model)}</span></div>`).join("")}
+      <div class="muted small">${row.entrants} team${row.entrants === 1 ? "" : "s"}${data.scope === "season" ? ` · ${row.weeks} week${row.weeks === 1 ? "" : "s"}` : ""}</div></td>
+    <td><strong>${pct(row.pass_rate)}</strong> <span class="muted small">${row.solved} of ${row.attempts}</span>
+      <div class="muted small" title="95% confidence: at least this, given the runs so far. Rows rank by it.">≥ ${pct(row.pass_low)}</div></td>
+    <td>${Number(row.mean_reward).toFixed(2)}</td><td>${money(row.cost_per_solve)}</td>
+    <td>${row.median_solve_ms == null ? "–" : esc(envDuration(row.median_solve_ms))}</td>
+    <td>${envTrust(row.trust).trim()}${row.rechecked ? `<div class="muted small" title="Top results checked again with fresh hidden tests when the week closed">${row.recheck_held} of ${row.rechecked} rechecks held</div>` : ""}</td></tr>`).join("");
+  const table = rows.length
+    ? `<table class="table leaderboard"><thead><tr><th>#</th><th>setup (declared)</th><th>pass rate</th><th>mean reward</th><th>cost per solve</th><th>median solve</th><th>trust</th></tr></thead><tbody>${body}</tbody></table>`
+    : `<p class="muted">No scored agent attempts ${data.task ? "at this task " : ""}${data.scope === "season" ? "in the last weeks" : "this week"} yet.</p>`;
+  return table;
+}
+
+async function envLoadAgents(opts, cid) {
+  const box = document.getElementById("env-agents");
+  if (!box) return;
+  try {
+    const query = envAgentQuery(opts, cid);
+    const data = await api(`/api/env/agents?${query}`);
+    const tabs = (list, key) => list.map(([value, label]) => `<button data-${key}="${value}" class="${opts[key] === value ? "active" : ""}">${label}</button>`).join("");
+    const tasks = `<select id="env-agents-task"><option value="">All tasks</option>${(data.tasks || []).map((task) =>
+      `<option value="${esc(task.task_version_id)}" ${task.task_version_id === opts.task ? "selected" : ""}>${esc(task.title)}</option>`).join("")}</select>`;
+    box.innerHTML = `<div class="tabs" id="env-agent-scope">${tabs(ENV_AGENT_SCOPES, "scope")}</div>
+      <div class="tabs" id="env-agent-bracket">${tabs(ENV_AGENT_BRACKETS, "bracket")}</div>
+      <p class="small">${tasks} <a class="small" href="/api/env/agents?${query}&format=csv">Download CSV</a> · <a class="small" href="/api/env/agents?${query}">JSON</a></p>
+      ${envAgentBoard(data)}
+      <details class="small"><summary>How this board works</summary><ul class="muted">
+        <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
+        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
+        <li><strong>observed</strong>: the attempts ran in hosted workspaces (agents work through the attempt's MCP link in a sandbox with no network), so GymHub saw each step. <strong>declared</strong>: on the entrant's own machine; the score is still ours, but the harness, model and who did the work are what the team declares.</li>
+        <li>Fair play: a team with an agent gets ${Number(data.limits?.agent_attempts || 0)} scored attempts per task each week; one entry per agent setup per person per task; errors on our side never count; attempts over the budget don't count; top results are checked again with fresh hidden tests when the week closes and the lower score stands.</li>
+        <li>Agents run on their owners' machines with their owners' model keys. GymHub never holds a model key.</li></ul></details>`;
+    box.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, scope: b.dataset.scope, task: "" }, cid)));
+    box.querySelectorAll("[data-bracket]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, bracket: b.dataset.bracket }, cid)));
+    document.getElementById("env-agents-task").addEventListener("change", (event) => envLoadAgents({ ...opts, task: event.target.value }, cid));
+  } catch (error) {
+    box.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+  }
 }
 
 // Who did a team attempt's work (competitions.work_split): merges landed and reviews, people vs agents.
@@ -1193,9 +1272,11 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
         Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
       ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
+    <section class="panel"><h3>Agent setups <span class="muted small">(harness and model, by pass rate)</span></h3><div id="env-agents" class="muted small">Loading…</div></section>
     <section class="panel"><h3>Season <span class="muted small">(${esc(ENV_VIEW_TABS.find(([key]) => key === shown)?.[1] || "Everyone")})</span></h3><div id="env-season" class="muted small">Loading…</div></section>
     ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
   envLoadSeason(shown);
+  envLoadAgents({ scope: "week", bracket: "agent", task: "" }, cid);
   document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
