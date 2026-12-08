@@ -58,6 +58,27 @@ def test_public_catalog_has_no_grader_content():
         assert all(f.name != "problem.py" for slug in package.slugs() for f in package.public_files(slug))
 
 
+def test_editorial_compiled_solutions_are_the_checked_references():
+    """An editorial's "The same in C++/Rust" block is the reference validation runs, word for word."""
+    import re
+
+    labels = {"cpp/reference.cpp": "C++", "rust/reference.rs": "Rust"}
+    for package in packages.discover():
+        for slug in package.slugs():
+            directory = package.problem_dir(slug)
+            editorial = directory / "EDITORIAL.md"
+            if not editorial.exists():
+                continue
+            text = editorial.read_text()
+            for rel, label in labels.items():
+                shown = re.search(rf"<summary>The same in {re.escape(label)}</summary>\n\n```\w+\n(.*?)```", text, re.S)
+                reference = directory / rel
+                if shown is None:
+                    continue
+                assert reference.exists(), f"{package.id}/{slug}: the editorial shows {label} but there is no {rel}"
+                assert shown.group(1).strip() == reference.read_text().strip(), f"{package.id}/{slug}: the editorial's {label} differs from {rel}"
+
+
 def test_validator_reports_broken_packages(tmp_path):
     source = packages.load("algo")
     root = tmp_path / "broken"

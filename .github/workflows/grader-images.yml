@@ -60,7 +60,7 @@ jobs:
 
   smoke:
     # The cpu image, as a pool agent runs it: read-only root, no network, an unprivileged uid, the
-    # gym slice and the submission at /work. Grades one algo exercise.
+    # gym slice and the submission at /work. Grades one algo exercise in Python, C++ and Rust.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -99,6 +99,18 @@ jobs:
             -e POOL_WORK=/work -e POOL_OUTPUTS=/outputs grader:smoke sh -c \
             'cd "$POOL_WORK" && export PYTHONPATH="$POOL_WORK${PYTHONPATH:+:$PYTHONPATH}" GYMKIT_PROGRESS_FILE="$POOL_OUTPUTS/progress.json" && cp job/progress.json "$POOL_OUTPUTS/progress.json" && exec python3 -m gymkit gyms/algo test edit_distance --lang python --file job/solution.py'
           grep -q '"last_status": "pass"' "$out/progress.json"
+          # The same exercise in C++ and Rust (the checked references), compiled inside the image with
+          # no network and only /tmp writable.
+          for lang in cpp rust; do
+            file=gyms/algo/problems/edit_distance/$([ $lang = cpp ] && echo cpp/reference.cpp || echo rust/reference.rs)
+            rm -f "$out/progress.json" && cp "$work/job/progress.json" "$out/progress.json"
+            chmod a+rw "$out/progress.json"
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --user 12345:12345 --tmpfs /tmp -v "$work:/work:ro" -v "$out:/outputs" \
+              -e POOL_WORK=/work -e POOL_OUTPUTS=/outputs -e GYMKIT_CACHE=/tmp/cache/cpp grader:smoke sh -c \
+              "cd /work && export PYTHONPATH=/work GYMKIT_PROGRESS_FILE=/outputs/progress.json && exec python3 -m gymkit gyms/algo test edit_distance --lang $lang --file $file"
+            grep -q '"last_status": "pass"' "$out/progress.json" || { echo "$lang reference did not pass"; cat "$out/progress.json"; exit 1; }
+          done
 
   build:
     if: github.event_name != 'pull_request'
