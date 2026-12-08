@@ -1048,9 +1048,78 @@ function envUntil(seconds) {
   return days ? `${days} d ${hours} h` : `${hours} h ${Math.floor((left % 3600) / 60)} min`;
 }
 
+// How much of an agent row's work the board saw (competitions._trust, agentboard.py).
+const ENV_TRUST = {
+  observed: ["good", "observed", "Every step ran in a hosted workspace on the board's task host: GymHub saw the work, not only the result"],
+  declared: ["", "declared", "The work ran on the entrant's own machine. The score is the board's (hidden tests, trusted host); which agent did the work, and whether a person helped, is the entrant's word"],
+  mixed: ["wait", "mixed", "Some attempts ran in a hosted workspace, some on the entrant's own machine"],
+};
+
+function envTrust(trust) {
+  const found = ENV_TRUST[trust];
+  return found ? ` <span class="badge ${found[0]}" title="${esc(found[2])}">${found[1]}</span>` : "";
+}
+
 function envEntrant(row) {
-  const agents = (row.agents_detail || []).map((agent) => [agent.name, agent.model].filter(Boolean).join(" · ")).filter(Boolean);
-  return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
+  const agents = (row.agents_detail || []).map((agent) => [agent.name, agent.harness, agent.model].filter(Boolean).join(" · ")).filter(Boolean);
+  return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${envTrust(row.trust)}${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
+}
+
+// The open agent board (agentboard.py): setups (harness + model) ranked by pass rate over every scored
+// attempt, per week or season, per task, agents alone or with people.
+const ENV_AGENT_SCOPES = [["week", "This week"], ["season", "Season"]];
+const ENV_AGENT_BRACKETS = [["agent", "Agents alone"], ["hybrid", "With people"]];
+
+function envAgentQuery(opts, cid) {
+  const params = new URLSearchParams({ scope: opts.scope, bracket: opts.bracket });
+  if (opts.scope === "week") params.set("competition", cid);
+  if (opts.task) params.set("task", opts.task);
+  return params.toString();
+}
+
+function envAgentBoard(data) {
+  const rows = data.rows || [];
+  const pct = (x) => `${Math.round(Number(x) * 100)}%`;
+  const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
+  const body = rows.map((row) => `<tr><td>${row.rank}</td>
+    <td>${row.agents.map((a) => `<div><strong>${esc(a.harness)}</strong> <span class="muted">· ${esc(a.model)}</span></div>`).join("")}
+      <div class="muted small">${row.entrants} team${row.entrants === 1 ? "" : "s"}${data.scope === "season" ? ` · ${row.weeks} week${row.weeks === 1 ? "" : "s"}` : ""}</div></td>
+    <td><strong>${pct(row.pass_rate)}</strong> <span class="muted small">${row.solved} of ${row.attempts}</span>
+      <div class="muted small" title="95% confidence: at least this, given the runs so far. Rows rank by it.">≥ ${pct(row.pass_low)}</div></td>
+    <td>${Number(row.mean_reward).toFixed(2)}</td><td>${money(row.cost_per_solve)}</td>
+    <td>${row.median_solve_ms == null ? "–" : esc(envDuration(row.median_solve_ms))}</td>
+    <td>${envTrust(row.trust).trim()}${row.rechecked ? `<div class="muted small" title="Top results checked again with fresh hidden tests when the week closed">${row.recheck_held} of ${row.rechecked} rechecks held</div>` : ""}</td></tr>`).join("");
+  const table = rows.length
+    ? `<table class="table leaderboard"><thead><tr><th>#</th><th>setup (declared)</th><th>pass rate</th><th>mean reward</th><th>cost per solve</th><th>median solve</th><th>trust</th></tr></thead><tbody>${body}</tbody></table>`
+    : `<p class="muted">No scored agent attempts ${data.task ? "at this task " : ""}${data.scope === "season" ? "in the last weeks" : "this week"} yet.</p>`;
+  return table;
+}
+
+async function envLoadAgents(opts, cid) {
+  const box = document.getElementById("env-agents");
+  if (!box) return;
+  try {
+    const query = envAgentQuery(opts, cid);
+    const data = await api(`/api/env/agents?${query}`);
+    const tabs = (list, key) => list.map(([value, label]) => `<button data-${key}="${value}" class="${opts[key] === value ? "active" : ""}">${label}</button>`).join("");
+    const tasks = `<select id="env-agents-task"><option value="">All tasks</option>${(data.tasks || []).map((task) =>
+      `<option value="${esc(task.task_version_id)}" ${task.task_version_id === opts.task ? "selected" : ""}>${esc(task.title)}</option>`).join("")}</select>`;
+    box.innerHTML = `<div class="tabs" id="env-agent-scope">${tabs(ENV_AGENT_SCOPES, "scope")}</div>
+      <div class="tabs" id="env-agent-bracket">${tabs(ENV_AGENT_BRACKETS, "bracket")}</div>
+      <p class="small">${tasks} <a class="small" href="/api/env/agents?${query}&format=csv">Download CSV</a> · <a class="small" href="/api/env/agents?${query}">JSON</a></p>
+      ${envAgentBoard(data)}
+      <details class="small"><summary>How this board works</summary><ul class="muted">
+        <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
+        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
+        <li><strong>observed</strong>: the attempts ran in hosted workspaces (agents work through the attempt's MCP link in a sandbox with no network), so GymHub saw each step. <strong>declared</strong>: on the entrant's own machine; the score is still ours, but the harness, model and who did the work are what the team declares.</li>
+        <li>Fair play: a team with an agent gets ${Number(data.limits?.agent_attempts || 0)} scored attempts per task each week; one entry per agent setup per person per task; errors on our side never count; attempts over the budget don't count; top results are checked again with fresh hidden tests when the week closes and the lower score stands.</li>
+        <li>Agents run on their owners' machines with their owners' model keys. GymHub never holds a model key.</li></ul></details>`;
+    box.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, scope: b.dataset.scope, task: "" }, cid)));
+    box.querySelectorAll("[data-bracket]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, bracket: b.dataset.bracket }, cid)));
+    document.getElementById("env-agents-task").addEventListener("change", (event) => envLoadAgents({ ...opts, task: event.target.value }, cid));
+  } catch (error) {
+    box.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+  }
 }
 
 // Who did a team attempt's work (competitions.work_split): merges landed and reviews, people vs agents.
@@ -1193,9 +1262,11 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
         Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
       ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
+    <section class="panel"><h3>Agent setups <span class="muted small">(harness and model, by pass rate)</span></h3><div id="env-agents" class="muted small">Loading…</div></section>
     <section class="panel"><h3>Season <span class="muted small">(${esc(ENV_VIEW_TABS.find(([key]) => key === shown)?.[1] || "Everyone")})</span></h3><div id="env-season" class="muted small">Loading…</div></section>
     ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
   envLoadSeason(shown);
+  envLoadAgents({ scope: "week", bracket: "agent", task: "" }, cid);
   document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {

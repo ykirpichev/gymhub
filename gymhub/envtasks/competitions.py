@@ -314,6 +314,9 @@ def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: 
                 if doc.get("task_version_id") == version["id"] and doc.get("submission_id")]
         if len(used) >= limit:
             raise CompetitionError(429, f"You have used all {limit} attempts at this task this week")
+    from gymhub.envtasks import agentboard  # a team with an agent: attempt cap, one entry per agent setup
+
+    agentboard.check_start(store, uid, competition, version, session_kwargs.get("entrant") or {"entrant_id": f"solo_{uid}"})
     session = service.create_session(store, uid, name, version, mode="competition",
                                      competition_id=competition["competition_id"], **session_kwargs)
     if session.get("deadline", 0) > competition["ends_at"] and session.get("state") in states.ACTIVE:
@@ -414,7 +417,8 @@ def record(store: Store, result: dict, session: dict) -> bool:
     attempt = {"reward": float(result["reward"]), "elapsed_ms": int(result.get("elapsed_ms") or 0),
                "submitted_at": float(result.get("submitted_at") or result.get("finished_at") or now()),
                "submission_id": result["submission_id"], "agent_cost_usd": result.get("agent_cost_usd"),
-               "cost_usd": (result.get("usage") or {}).get("cost_usd"), "over": list((result.get("usage") or {}).get("over") or [])}
+               "cost_usd": (result.get("usage") or {}).get("cost_usd"), "over": list((result.get("usage") or {}).get("over") or []),
+               "where": session.get("where") or "local"}
     work = work_split(result.get("team_metrics"), entrant)
     if work:
         attempt["work"] = work
@@ -570,6 +574,7 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
                        **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if tasks[tv].get("reverify") else {})}
                       if tv in tasks else None for tv in order],
             "mine": bool(uid) and row.get("owner_uid") == uid,
+            "trust": _trust(tasks.values()) if row.get("agents") else "",
             **_work(tasks.values()),
         })
     groups = brackets(rows, order)
@@ -593,6 +598,14 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
     shown = rows[:limit] + [row for row in rows[limit:] if row["mine"]]
     return {"competition_id": competition_id, "rule": rule, "view": view or "all", "total": len(rows), "rows": shown,
             "budget": competition.get("budget") or None, "brackets": groups}
+
+
+def _trust(attempts) -> str:
+    """observed: every best attempt ran in a hosted workspace (GymHub saw the steps); declared: on the
+    entrant's own machine (who did the work is their word; the score is still ours); mixed. Attempts from
+    before this was recorded count as declared."""
+    hosted = [a.get("where") == "remote" for a in attempts]
+    return "observed" if all(hosted) else "declared" if not any(hosted) else "mixed"
 
 
 def _work(attempts) -> dict:

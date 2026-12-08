@@ -94,9 +94,13 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
         doc["team_metrics"] = profiles.team_metrics(store, session, store.get("task_versions", session.get("task_version_id", "")))
 
+    fresh = []
+
     def keep_first(current: dict | None) -> dict:
+        fresh.clear()
         if current and current.get("status") in ("passed", "failed"):
             return current
+        fresh.append(True)
         return doc
 
     stored = store.transact("results", submission_id, keep_first)
@@ -105,6 +109,10 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
         from gymhub.envtasks import competitions
 
         competitions.record(store, stored, session)
+        if fresh:  # the agent board counts every scored attempt, so only the first landing of a result
+            from gymhub.envtasks import agentboard
+
+            agentboard.record(store, stored, session)
     from gymhub.envtasks import profiles  # idempotent too: a profile remembers the results it folded
 
     profiles.record(store, stored, session)
