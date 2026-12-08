@@ -16,7 +16,7 @@ from tests.test_envtasks_sessions import _setup, _workspace
 pytestmark = [pytest.mark.workers_only, pytest.mark.skipif(sys.version_info < (3, 11), reason="tomllib is Python 3.11+")]
 
 IMAGE = "ghcr.io/x/task:env-0123456789abcdef@sha256:" + "a" * 64
-WAKE = "https://ws--gymhub-taskhost-staging-wake.modal.run/?k=secret"
+WAKE = "https://ws--gymhub-taskhost-staging-wake.modal.run?k=secret"  # as Modal gives it: no path before the query
 MODAL_HOST = {"gpus": [], "tools": [], "arch": "x86_64", "task_host": True, "remote_sessions": True,
               "task_runtime": "modal", "wake_url": WAKE}
 TASK = {"gym": "systems", "slug": "fix_rate_limiter"}
@@ -535,3 +535,10 @@ def test_the_host_reports_each_sandbox_once(fake_modal, tmp_path):
     usage = modalhost.session_job(stop, backend, gyms, live)["usage"]
     assert usage["kind"] == "session" and usage["seconds"] >= 0 and usage["cpu"] > 0
     assert "usage" not in modalhost.session_job(stop, backend, gyms, live)  # a repeat costs nothing new
+
+
+def test_only_https_links_to_modal_are_pinged_whatever_their_path():
+    assert remote._modal_link("https://ws--app-wake.modal.run?k=s") and remote._modal_link("https://ws--app-wake.modal.run/?k=s")
+    for bad in ("http://ws--app-wake.modal.run?k=s", "https://modal.run.evil.example/?k=s", "https://evil.example/.modal.run/?k=s",
+                "https://user@ws--app-wake.modal.run?k=s", "https://169.254.169.254/latest", "file:///etc/passwd", ""):
+        assert not remote._modal_link(bad), bad

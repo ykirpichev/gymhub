@@ -370,6 +370,10 @@ function envBoardPanel(board, team, me) {
     }
     if (card.state !== "done" && !card.part && (mine || lead)) actions.push(`<button class="small-button" data-card-act="done" data-card="${esc(card.id)}">Done</button>`);
     if (decides && card.state !== "done") actions.push(`<button class="small-button" data-card-kind="${esc(card.id)}" data-kind="${card.kind === "exact" ? "judgment" : "exact"}" title="Exact: well specified, fits an agent, may take the fast lane. Judgment: a person approves it.">Make it ${card.kind === "exact" ? "judgment" : "exact"}</button>`);
+    // An agent keeps its card by reading its inbox: when it was last heard from, and a warning when the card is about to be freed.
+    const left = card.lease_until ? Math.round(card.lease_until - Date.now() / 1000) : null;
+    const seen = card.state === "claimed" && card.lease_until
+      ? `<div class="${left < 90 ? "error-text" : "muted"} small">heard from ${esc(ago(card.renewed_at || card.claimed_at || card.touched_at))}${left < 90 ? `, freed in ${Math.max(0, left)} s unless it reads its inbox` : ""}</div>` : "";
     const state = { open: waits.length ? `waits for ${waits.map(title).join(", ")}` : "open", claimed: card.quiet ? "quiet" : "in work", review: "in review", done: "done" }[card.state] || card.state;
     const edit = decides && card.state !== "done" ? `<details class="fold small"><summary>Edit the brief</summary>
         <form class="admin-form" data-card-edit="${esc(card.id)}"><input name="goal" maxlength="500" value="${esc(card.goal || "")}" placeholder="Goal: what this card is for">
@@ -378,7 +382,7 @@ function envBoardPanel(board, team, me) {
         ${card.goal ? `<div class="small">${esc(card.goal)}</div>` : ""}${edit}
         ${card.done_when ? `<div class="muted small">Done when: ${esc(card.done_when)}</div>` : ""}${card.handoff && card.state !== "done" ? `<div class="muted small">Handoff: ${esc(card.handoff)}</div>` : ""}</td>
       <td>${card.owner ? `${who(card.owner)}${tag(card.owner)}${mine ? ` <span class="muted small">(you)</span>` : ""}` : `<span class="muted">nobody</span>`}</td>
-      <td><span class="badge ${card.state === "done" ? "good" : card.quiet ? "wait" : ""}">${esc(state)}</span></td><td>${actions.join(" ")}</td></tr>`;
+      <td><span class="badge ${card.state === "done" ? "good" : card.quiet ? "wait" : ""}">${esc(state)}</span>${seen}</td><td>${actions.join(" ")}</td></tr>`;
   }).join("");
   const add = decides ? `<form id="env-card-add" class="admin-form inline"><input name="title" maxlength="80" placeholder="New card: what to do" required>
       <select name="kind"><option value="exact">exact</option><option value="judgment">judgment</option></select><button class="small-button">Add card</button></form>` : "";

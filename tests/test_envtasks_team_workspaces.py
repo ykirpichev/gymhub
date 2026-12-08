@@ -187,7 +187,8 @@ def test_the_host_merges_main_into_the_sandbox_and_keeps_the_members_changes(fak
                                 backend, gyms, live)
     box = _Box.by_id[eve["session"]["sandbox_id"]]
     # In the sandbox: Eve changed a.py (so did main) and c.py; b.py and gone.py are as they were.
-    local = _tar({"a.py": b"mine", "b.py": b"1", "gone.py": b"1", "c.py": b"eve"})
+    # (named "./path", as the sandbox's own `tar -C workdir .` names them)
+    local = _tar({"./a.py": b"mine", "./b.py": b"1", "./gone.py": b"1", "./c.py": b"eve", "./__pycache__/a.pyc": b"x"})
     real_exec = box.exec
 
     def run(*args, **kwargs):
