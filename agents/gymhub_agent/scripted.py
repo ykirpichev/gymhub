@@ -47,19 +47,28 @@ class Policy:
                          (-1, None))
         todo = (inbox or {}).get("todo") or []
 
-        # reviews first: they unblock teammates
+        # reviews first: they unblock teammates. Approve only what its merge check says works for its card.
         for item in todo:
             if item.get("kind") == "review" and item.get("may_approve"):
                 n = item.get("n")
+                if any(h["name"] == "review" and h["args"].get("request") == n for h in history):
+                    continue
                 if not any(h["name"] == "diff" and h["args"].get("request") == n for h in history):
                     return _call("diff", request=n)
-                if not any(h["name"] == "review" and h["args"].get("request") == n for h in history):
-                    return _call("review", request=n, approve=True, comment="Scripted reviewer: the diff stays in its card's files.")
+                if last["name"] != "team":
+                    return _call("team")
+                request = next((r for r in (data(last["text"]) or {}).get("requests") or [] if r.get("n") == n), {})
+                checks = request.get("check") or {}
+                part = f"part_{request.get('card') or item.get('card')}"
+                good = checks.get(part, 1) == 1 if part in checks else not any(v == 0 for v in checks.values())
+                return _call("review", request=n, approve=good,
+                             comment="Scripted reviewer: " + ("its check passes for the card." if good else f"its check fails {part}."))
 
         card, taken = self._card(history)
         if card:
-            ran = next((i for i in range(taken, len(history)) if history[i]["name"] == "run" and history[i]["text"].startswith("exit 0")), None)
-            asked = next((i for i in range(taken, len(history)) if history[i]["name"] == "request_merge" and not history[i]["error"]), None)
+            since = max([taken] + [i for i in range(taken, len(history)) if history[i]["name"] == "sync_main" and not history[i]["error"]])
+            ran = next((i for i in range(since, len(history)) if history[i]["name"] == "run" and history[i]["text"].startswith("exit 0")), None)
+            asked = next((i for i in range(since, len(history)) if history[i]["name"] == "request_merge" and not history[i]["error"]), None)
             if ran is None:
                 if card not in self.fixes:
                     return _call("give_back", card=card, note="The scripted agent has no fix for this card.")
@@ -68,6 +77,8 @@ class Policy:
                 return _call("request_merge", card=card, changed=f"the fix for {card}", checked="ran the card's fix script; exit 0",
                              left="nothing")
             state = self._request_state(history, card, asked)
+            if state == "conflict" and sum(h["name"] == "sync_main" for h in history[taken:]) < 3:
+                return _call("sync_main")  # main moved under us: bring it in, redo the fix, ask again
             if state in ("rejected", "conflict", "regressed", "error", "over_budget", "no_change"):
                 return _call("give_back", card=card, note=f"My request came back ({state}); a person should look.")
             if last["name"] == "inbox":  # the inbox does not list a card under review: see the request itself

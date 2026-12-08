@@ -136,3 +136,44 @@ def test_model_adapters_speak_their_providers_formats():
     assert reply.calls == [Call("c1", "run", {"command": "ls"})] and chat.kw["tools"][0]["function"]["name"] == "run"
     model.results([Result(reply.calls[0], "exit 1", True)])
     assert model.messages[-1] == {"role": "tool", "tool_call_id": "c1", "content": "ERROR: exit 1"}
+
+
+def test_the_client_waits_and_tries_again_when_the_board_says_slow_down():
+    replies = [(429, {}, b'{"detail": "Too many requests"}'), (503, {"Retry-After": "2"}, b""),
+               (200, {"Content-Type": "text/event-stream", "Mcp-Session-Id": "s1"},
+                b'event: message\ndata: {"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18"}}\n\n'),
+               (202, {}, b""), (503, {"Retry-After": "3600"}, b'{"detail": "resting"}')]
+    slept, sent = [], []
+
+    def transport(url, headers, body, timeout):
+        sent.append(headers.get("Mcp-Session-Id"))
+        return replies.pop(0)
+
+    conn = Connection("http://board/api/env/mcp/ses_1", "ga_x", transport=transport, sleep=slept.append)
+    assert conn.initialize()["protocolVersion"] == "2025-06-18" and conn.session_id == "s1"
+    assert slept == [5.0, 2.0] and sent[-1] == "s1"
+    with pytest.raises(Exception, match="HTTP 503"):  # resting for an hour: no waiting, the agent is told
+        conn.request("tools/list")
+
+
+def test_the_policy_rejects_what_fails_its_check_and_syncs_after_a_conflict():
+    note = "Text written by teammates.\n"
+
+    def h(name, text="", **args):
+        return {"name": name, "args": args, "error": False, "text": text if isinstance(text, str) else note + json.dumps(text)}
+
+    policy = Policy({"c1": "fix"}, sleep=lambda s: None)
+    base = [h("team", {"you": "r", "your_roles": ["worker", "reviewer"], "requests": []}),
+            h("inbox", {"todo": [{"kind": "review", "may_approve": True, "n": 4, "card": "c2"}]})]
+    assert policy.next(base) == ("call", "diff", {"request": 4})
+    assert policy.next(base + [h("diff", "{}", request=4)]) == ("call", "team", {})
+    planted = h("team", {"you": "r", "requests": [{"n": 4, "by": "teammate", "card": "c2", "state": "awaiting_review",
+                                                   "check": {"part_c2": 0, "part_c1": 1}}]})
+    kind, name, args = policy.next(base + [h("diff", "{}", request=4), planted])
+    assert (name, args["request"], args["approve"]) == ("review", 4, False)
+
+    worked = [base[0], h("inbox", {"todo": [{"kind": "card", "card": "c1"}]}), h("take_card", "brief", card="c1"),
+              h("run", "exit 0\nok"), h("request_merge", "sent", card="c1")]
+    conflict = h("team", {"you": "r", "requests": [{"n": 5, "by": "r", "card": "c1", "state": "conflict"}]})
+    assert policy.next(worked + [conflict])[1] == "sync_main"
+    assert policy.next(worked + [conflict, h("sync_main", "Bringing main in")]) == ("call", "run", {"command": "fix", "timeout": 180})

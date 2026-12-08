@@ -99,7 +99,7 @@ TOOLS = [
      _obj({"card": _S, "note": _S, "to": {"type": "string", "description": "a member id, or empty for anyone"}}, ["card", "note"])),
     ("diff", "What a request to merge changes on main (to review it).", _obj({"request": {"type": "integer", "description": "its number"}}, ["request"])),
     ("team", "The team at a glance: who has which role, who holds which card and what they are doing, main's score, the "
-             "requests to merge, and the sandboxes' cost so far.", _obj({})),
+             "requests to merge (with what their merge check passed, part by part), and the sandboxes' cost so far.", _obj({})),
     ("add_card", "Lead: add a card (a split of a part, or work the parts do not name).",
      _obj({"title": _S, "goal": _S, "done_when": _S, "kind": {"type": "string", "enum": ["exact", "judgment"]},
            "paths": {"type": "array", "items": _S}}, ["title"])),
@@ -250,7 +250,8 @@ def call(store, session: dict, mid: str, who: Principal, name: str, args: dict) 
             "cards": [{k: c.get(k) for k in ("id", "title", "kind", "state", "owner", "part", "depends_on")} for c in board["cards"]],
             "doing": {m: entry.get("text") for m, entry in board["now"].items()}, "heard_seconds_ago": {m: int(teamboard.now() - at) for m, at in board["heard"].items()},
             "main": {k: (team.get("main") or {}).get(k) for k in ("rev", "reward", "components")},
-            "requests": [{"n": m.get("seq"), "by": m.get("author"), "card": m.get("card"), "state": m.get("state")}
+            "requests": [{"n": m.get("seq"), "by": m.get("author"), "card": m.get("card"), "state": m.get("state"),
+                          "check": {k: v for k, v in (m.get("components") or {}).items() if k.startswith("part_") or k == "system"}}
                          for m in teamwork.merges_of(store, sid)[-12:]],
             "merge_checks": {"used": int(team.get("checks") or 0), "most": teamwork.max_checks(store, session)},
             "sandboxes": teamboard.sandboxes(session, version)})

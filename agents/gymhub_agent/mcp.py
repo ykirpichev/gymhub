@@ -15,6 +15,7 @@ from __future__ import annotations
 import itertools
 import json
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -26,8 +27,10 @@ class McpError(RuntimeError):
 
 
 class Connection:
-    def __init__(self, url: str, token: str, seat: str = "", timeout: float = 720, client: str = "gymhub-agent", transport=None):
+    def __init__(self, url: str, token: str, seat: str = "", timeout: float = 720, client: str = "gymhub-agent", transport=None,
+                 retries: int = 6, sleep=time.sleep):
         self.url, self.token, self.as_seat, self.timeout, self.client = url.rstrip("/"), token, seat, timeout, client
+        self.retries, self.sleep = retries, sleep
         self.transport = transport or _urllib  # (url, headers, body, timeout) -> (status, headers, body): swap it in tests
         self.session_id = ""
         self.hello: dict = {}
@@ -40,7 +43,16 @@ class Connection:
                 "Authorization": f"Bearer {self.token}", "MCP-Protocol-Version": self.hello.get("protocolVersion", PROTOCOL)}
         if self.session_id:
             head["Mcp-Session-Id"] = self.session_id
-        status, headers, raw = self.transport(self.url, head, json.dumps(message).encode(), self.timeout)
+        body = json.dumps(message).encode()
+        for attempt in range(self.retries + 1):  # the board limits calls per minute: wait, then try again
+            status, headers, raw = self.transport(self.url, head, body, self.timeout)
+            if status not in (429, 502, 503) or attempt == self.retries:
+                break
+            told = {k.lower(): v for k, v in headers.items()}.get("retry-after", "")
+            wait = float(told) if told.replace(".", "", 1).isdigit() else min(60.0, 5.0 * 2 ** attempt)
+            if wait > 120:  # the board is resting for hours (its daily limits): say so instead of waiting
+                break
+            self.sleep(wait)
         if status >= 400:
             hint = " (the token is wrong or expired: press Connect again on the attempt's page)" if status in (401, 403) else ""
             hint = hint or (" (too many calls: wait a little between inbox polls)" if status == 429 else "")
@@ -101,7 +113,7 @@ class Connection:
     # ---- conveniences ------------------------------------------------------------------------------
     def seat(self, seat: str) -> "Connection":
         """The same link speaking as one seat of a swarm (the `as` argument on every call)."""
-        other = Connection(self.url, self.token, seat, self.timeout, self.client, self.transport)
+        other = Connection(self.url, self.token, seat, self.timeout, self.client, self.transport, self.retries, self.sleep)
         other.hello, other.session_id = self.hello, self.session_id
         return other
 
