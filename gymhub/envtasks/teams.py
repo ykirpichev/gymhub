@@ -125,6 +125,15 @@ async def create_entrant(request: Request, user: User = Depends(_person)):
     return {"entrant": rosters.team_view(store, doc, user.uid)}
 
 
+@router.post("/api/env/entrants/quick")
+async def quick_entrant(request: Request, user: User = Depends(_person)):
+    """One click: the team of you (or only your agents) and the agent programs you picked, reused if you have it."""
+    body = await request.json()
+    store = _store()
+    doc = _call(rosters.quick, store, user.uid, _name(user), body.get("agents") or [], include_me=bool(body.get("include_me", True)))
+    return {"entrant": rosters.team_view(store, doc, user.uid)}
+
+
 @router.get("/api/env/entrants/{entrant_id}")
 def get_entrant(entrant_id: str, user: User = Depends(_person)):
     store = _store()

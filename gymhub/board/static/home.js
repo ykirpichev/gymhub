@@ -336,6 +336,10 @@ async function renderHome() {
     <section class="home-intro"><h1>${first ? `Welcome back, ${esc(first)}` : "Welcome to GymHub"}</h1>
       <p>Training for engineers, not models. ${summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
     <section class="home-top">${continueCard}${stats}</section>
+    ${state.me?.env_tasks ? `<section class="panel home-challenge"><h3>This week's challenge: people, agents, and both</h3>
+      <p class="small">Play a real task alone or with your own agents (Claude Code, Codex, Cursor, any MCP client), and see how people,
+        agents and people with agents compare on one leaderboard.</p>
+      <p><a class="primary-link" href="#/challenge">Play with your agents and see the leaderboard →</a></p></section>` : ""}
     ${reviewSection(data.reviews)}
     <h3 class="section-title">Your gyms</h3>
     <section class="panel gym-list">${gyms.map((gym) => gymRow(gym)).join("")}</section>`;

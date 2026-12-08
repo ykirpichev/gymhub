@@ -1600,7 +1600,7 @@ async function route() {
       location.replace("#/gyms");
       return;
     }
-    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : ["task", "tasks", "teams", "team-join", "challenge", "profile"].includes(parts[0]) ? "tasks" : "home";
+    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account") await renderAccount();
@@ -1684,6 +1684,7 @@ async function boot() {
   }
   state.me = me;
   document.getElementById("nav-tasks")?.classList.toggle("hidden", !me.env_tasks);
+  document.getElementById("nav-challenge")?.classList.toggle("hidden", !me.env_tasks);
   if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds();
   renderUserMenu(me);
   watchMachines();

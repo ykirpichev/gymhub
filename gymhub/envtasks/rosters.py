@@ -140,6 +140,41 @@ def create(store: Store, uid: str, user_name: str, name: str, include_me: bool =
     return _save(store, doc)
 
 
+# The agent programs a person can pick with one click (the board's "Play with your agents"); the page's
+# Connect snippets know each (static/envtasks.js ENV_CLIENTS). Any other agent is added on the Teams page.
+QUICK_AGENTS = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "sdk": "GymHub reference agent"}
+
+
+def _setup(members: list[dict]) -> tuple:
+    people = sorted(m["id"] for m in members if m.get("kind") == "human")
+    agents = sorted((m.get("harness", ""), m.get("model", "")) for m in members if m.get("kind") == "agent")
+    return tuple(people), tuple(agents)
+
+
+def quick(store: Store, uid: str, user_name: str, picks: list, include_me: bool = True) -> dict:
+    """The team for "you (or not) + these agents", made once and reused: picking the same agents again
+    plays as the same team, so a week's standings and the agent board see one entrant per setup.
+    `picks`: [{"kind": "claude"|"codex"|"cursor"|"sdk", "model": "..."}] (model optional, declared)."""
+    if not isinstance(picks, list) or not picks:
+        raise RosterError(400, "Pick at least one agent")
+    agents, seen = [], set()
+    for pick in picks:
+        kind = str((pick or {}).get("kind", "")) if isinstance(pick, dict) else ""
+        if kind not in QUICK_AGENTS:
+            raise RosterError(400, f"agents: one of {', '.join(QUICK_AGENTS)}")
+        if kind in seen:
+            continue
+        seen.add(kind)
+        agents.append({"name": QUICK_AGENTS[kind], "harness": QUICK_AGENTS[kind], "model": _clean(str(pick.get("model") or ""))})
+    want = (tuple([uid] if include_me else []), tuple(sorted((a["harness"], a["model"]) for a in agents)))
+    for _id, doc in store.where("entrants", "owner_uid", uid):
+        if not doc.get("archived") and _setup(doc.get("members") or []) == want:
+            return doc
+    names = ", ".join(a["name"].replace("GymHub reference agent", "reference agent") for a in agents)
+    name = f"{_clean(user_name, 24) or 'Me'} + {names}" if include_me else f"{_clean(user_name, 24) or 'My'}'s agents: {names}"
+    return create(store, uid, user_name, name[:NAME_MAX], include_me=include_me, agents=agents)
+
+
 def get(store: Store, entrant_id: str) -> dict | None:
     if not entrant_id or entrant_id.startswith(SOLO_PREFIX):
         return None
