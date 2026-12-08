@@ -190,3 +190,21 @@ def test_a_failed_upload_is_tried_again_once_per_deploy(board, monkeypatch):
     assert deploy() == {"hello": "uploaded"}
     gym = _validated(store, blobs, "hello")
     assert gym["version"] == 2
+
+
+def test_a_case_template_firestore_cannot_store_is_dropped_not_the_version(board):
+    """ml-fundamentals' shapley_exact has a value function keyed by coalitions, the empty one as "": Firestore
+    refuses a "" field name, so publishing the whole version failed. The template is a hint; the version goes live."""
+    store, blobs, gyms, deploy = board
+    _course(gyms)
+    assert deploy() == {"hello": "uploaded"}
+    version = gymversions.versions(store, "hello")[0]
+    package = packages.unpack(blobs.get(gymversions.bundle_key("hello", version["sha"])), Path(store.path).parent / "unpacked")
+    checks = [{"slug": s, "lang": lang, "what": what, "ok": True} for s, lang, what in packages.required_checks(package)]
+    enrich = {"sum_list": {"case_template": {"n": 1, "v": {"": 0.0, "0": 5.0}}, "benchable": False}}
+    gymversions.finish(store, blobs, store.get("jobs", version["job"]),
+                       {"ok": True, "result": {"ok": True, "checks": checks, "enrich": enrich}})
+    assert store.get("gyms", "hello")["version"] == 1
+    problem = store.get("problems", "hello__sum_list")
+    assert "case_template" not in problem and problem["benchable"] is False
+    assert gymversions._has_empty_key({"a": [{"b": {"": 1}}]}) and not gymversions._has_empty_key({"a": [{"b": 1}]})
