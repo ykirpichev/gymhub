@@ -19,6 +19,7 @@
 #include <exception>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -214,7 +215,13 @@ struct From {
             return json.boolean;
         } else if constexpr (std::is_integral_v<T>) {
             if (json.type != Json::Type::Number) throw std::runtime_error("expected an integer");
-            return static_cast<T>(json.integral ? json.integer : static_cast<long long>(json.number));
+            long long value = json.integral ? json.integer : static_cast<long long>(json.number);
+            // A value that does not fit the parameter's type would wrap around silently: say so.
+            if (value < static_cast<long long>(std::numeric_limits<T>::min()) ||
+                (value > 0 && static_cast<unsigned long long>(value) > static_cast<unsigned long long>(std::numeric_limits<T>::max())))
+                throw std::runtime_error("the input " + std::to_string(value) + " does not fit in a " +
+                                         (sizeof(T) <= 4 ? "32-bit int" : "64-bit integer") + "; use long long");
+            return static_cast<T>(value);
         } else if constexpr (std::is_floating_point_v<T>) {
             if (json.type != Json::Type::Number) throw std::runtime_error("expected a number");
             return static_cast<T>(json.integral ? static_cast<double>(json.integer) : json.number);

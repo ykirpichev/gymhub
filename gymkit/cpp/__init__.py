@@ -89,7 +89,7 @@ def run(exe: Path, cases: list[list], timeout: float, capture_dir: Path | None =
     if capture_dir is not None:
         env["GYMKIT_CAPTURE_DIR"] = str(capture_dir)
     process = subprocess.Popen(
-        [str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+        [str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", env=env,
         start_new_session=True,
     )
     try:

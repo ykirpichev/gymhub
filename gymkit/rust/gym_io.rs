@@ -251,10 +251,15 @@ macro_rules! from_int {
     ($($t:ty),*) => {$(
         impl FromJson for $t {
             fn from_json(json: &Json) -> Self {
-                match json {
-                    Json::Int(v) => *v as $t,
-                    Json::Float(v) if v.fract() == 0.0 => *v as $t,
+                let value: i64 = match json {
+                    Json::Int(v) => *v,
+                    Json::Float(v) if v.fract() == 0.0 => *v as i64,
                     _ => fail(concat!("expected an integer (", stringify!($t), ")")),
+                };
+                // A value that does not fit the parameter's type would wrap around silently: say so.
+                match <$t as std::convert::TryFrom<i64>>::try_from(value) {
+                    Ok(v) => v,
+                    Err(_) => panic!("the input {} does not fit in {}", value, stringify!($t)),
                 }
             }
         }
