@@ -5,6 +5,10 @@
     GET  /api/env/competitions/{id}                  the same for any week
     GET  /api/env/competitions/{id}/standings?view=  all | human | agent | hybrid | an exact roster view
     GET  /api/env/season?view=&weeks=                the last weeks added up per entrant (default 8)
+    GET  /api/env/agents?scope=&competition=&task=&bracket=&format=
+                                                     agent setups (harness + model) ranked by pass rate
+                                                     over every scored attempt (agentboard.py); csv or json
+    GET  /api/env/open/agents?...                    the same without signing in, when GYMHUB_PUBLIC_AGENT_BOARD=1
     POST /api/env/competitions/{id}/sessions         {gym, slug}: start an attempt (a local session)
     PUT  /api/env/competitions/{id}                  admin: {tasks: [{gym, slug}], title, attempt_limit}
 
@@ -14,6 +18,7 @@ Standings never carry uids or emails: names, roster views and member counts only
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 
 from gymhub.board.auth import User, require_admin
 from gymhub.envtasks import competitions
@@ -79,6 +84,39 @@ def season_standings(view: str = "", weeks: int = competitions.SEASON_WEEKS, who
         return competitions.season(_store(), view, who.user.uid, weeks)
     except competitions.CompetitionError as exc:
         raise HTTPException(exc.status, str(exc)) from None
+
+
+def _agent_board(scope: str, competition: str, task: str, bracket: str, weeks: int, fmt: str):
+    from gymhub.envtasks import agentboard
+
+    try:
+        data = agentboard.board(_store(), scope or "week", competition, task, bracket or "agent", weeks)
+    except (agentboard.BoardError, competitions.CompetitionError) as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+    if fmt == "csv":
+        name = f"gymhub-agents-{data['scope']}-{data['bracket']}.csv"
+        return PlainTextResponse(agentboard.to_csv(data), media_type="text/csv",
+                                 headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    if fmt not in ("", "json"):
+        raise HTTPException(400, "format is json or csv")
+    return data
+
+
+@router.get("/api/env/agents")
+def agent_board(scope: str = "week", competition: str = "", task: str = "", bracket: str = "agent",
+                weeks: int = competitions.SEASON_WEEKS, format: str = "", _who: Principal = Depends(principal)):
+    return _agent_board(scope, competition, task, bracket, weeks, format)
+
+
+@router.get("/api/env/open/agents")
+def open_agent_board(scope: str = "week", competition: str = "", task: str = "", bracket: str = "agent",
+                     weeks: int = competitions.SEASON_WEEKS, format: str = ""):
+    """No sign-in: setups, counts and rates only (no team or person names). Off unless the admin opens it."""
+    from gymhub.envtasks import agentboard
+
+    if not agentboard.public_enabled():
+        raise HTTPException(404, "Not found")
+    return _agent_board(scope, competition, task, bracket, weeks, format)
 
 
 def _where(store, body: dict) -> str:
