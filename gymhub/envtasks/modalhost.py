@@ -303,6 +303,74 @@ def sync_workspace(sandbox_id: str, config: dict, limit: int, base: bytes, main:
     return list(conflicts)
 
 
+MAX_TOOL_OUT = 60_000  # bytes of a command's output an agent gets back (the end of it)
+MAX_TOOL_FILE = 256 * 1024
+MAX_TOOL_SEC = 600
+
+
+def tool(sandbox_id: str, op: str, args: dict, workdir: str = "/app") -> dict:
+    """One step of an agent in its own workspace (the MCP tools of gymhub/envtasks/mcp.py): run a command,
+    read a file, write a file. The sandbox has no network; nothing here runs outside it.
+    -> {"ok", "exit", "output"} | {"ok": False, "gone": True} | {"ok": False, "error"}."""
+    import posixpath
+
+    workdir = workdir or "/app"
+
+    def inside(path: str) -> str:
+        path = str(path or "").strip()
+        if not path or "\0" in path:
+            raise ModalError("give a file path")
+        return posixpath.normpath(path if path.startswith("/") else posixpath.join(workdir, path))
+
+    try:
+        import modal
+
+        sandbox = modal.Sandbox.from_id(sandbox_id)
+        if sandbox.poll() is not None:
+            return {"ok": False, "gone": True, "error": "the workspace ended (idle or out of time)"}
+        if op == "run":
+            command = str(args.get("command") or "")
+            if not command.strip():
+                raise ModalError("give a command")
+            seconds = min(max(int(args.get("timeout") or 60), 1), MAX_TOOL_SEC)
+            script = (f"cd {shlex.quote(workdir)} 2>/dev/null || cd /\n( {command}\n) 2>&1 | tail -c {MAX_TOOL_OUT}\n"
+                      "exit ${PIPESTATUS[0]}\n")
+            process = sandbox.exec("bash", "-c", script, timeout=seconds)
+            output = process.stdout.read() or ""
+            code = process.wait()
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", "replace")
+            return {"ok": True, "exit": int(code if code is not None else -1), "output": output[-MAX_TOOL_OUT:]}
+        if op == "read":
+            path = inside(args.get("path"))
+            process = sandbox.exec("sh", "-c", f"head -c {MAX_TOOL_FILE + 1} -- {shlex.quote(path)}", timeout=30)
+            output = process.stdout.read() or ""
+            if process.wait() != 0:
+                return {"ok": True, "exit": 1, "output": f"cannot read {path}"}
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", "replace")
+            more = len(output.encode()) > MAX_TOOL_FILE
+            return {"ok": True, "exit": 0, "output": output[:MAX_TOOL_FILE], "truncated": more}
+        if op == "write":
+            path = inside(args.get("path"))
+            data = str(args.get("content") or "").encode()
+            if len(data) > MAX_TOOL_FILE:
+                raise ModalError(f"a file written this way is at most {MAX_TOOL_FILE // 1024} KiB")
+            sandbox.exec("mkdir", "-p", posixpath.dirname(path) or "/").wait()
+            sandbox.filesystem.write_bytes(data, path)
+            return {"ok": True, "exit": 0, "output": f"wrote {len(data)} bytes to {path}"}
+        raise ModalError(f"unknown step {op!r}")
+    except ModalError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:500]}
+
+
+def owns(live, sandbox_id: str) -> bool:
+    """Is this one of the workspaces this host started and still watches?"""
+    return bool(sandbox_id) and any((live.get(key) or {}).get("sandbox_id") == sandbox_id for key in list(live.keys()))
+
+
 def stop_session(sandbox_id: str) -> None:
     if not sandbox_id:
         return
@@ -421,7 +489,7 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
 
 
 def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
-          live=None, wake_url: str = "", workers: int = WORKERS) -> int:
+          live=None, wake_url: str = "", workers: int = WORKERS, tool_url: str = "") -> int:
     """Lease verify_env (and, with ttyd, session_*) jobs and run them, up to `workers` at once, until
     none has come for `idle_s`, none is running and no workspace it started is open. Returns how many ran."""
     from concurrent.futures import ThreadPoolExecutor
@@ -432,6 +500,8 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
         capabilities["remote_sessions"] = True
         if wake_url:
             capabilities["wake_url"] = wake_url
+        if tool_url:  # agents' steps in their workspaces go straight to this web endpoint (deploy/modal/taskhost.py)
+            capabilities["tool_url"] = tool_url
     backend.heartbeat({"name": name, "host": name, "gpu": "none", "platform": "Modal", "gyms": [], "busy": None,
                        "repo": str(gyms_dir), "capabilities": capabilities})
     counter = {"done": 0}

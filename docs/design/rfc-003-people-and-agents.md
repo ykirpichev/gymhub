@@ -129,6 +129,16 @@ team page looks again every 20 s while its tab is shown.
      agent's owner gets one line, `task join <code>`, from a "Start command" button that makes the token.
      The code packs board, session and token; the command starts the sandbox and runs the teammate loop
      with the declared harness (`teammate.HARNESSES`).
+   - MCP (Yury, 8 Dec: "could MCP be an option? ... It should be easy to start using my own agent"; target:
+     Codex, Claude Code and Cursor on one team with him supervising). Each browser attempt has an MCP
+     server, `POST /api/env/mcp/{session}` (mcp.py; JSON-RPC by hand, no stream, no state). "Connect"
+     makes a token for that attempt only (`agent_tokens.session_id`: it opens only paths that name the
+     attempt) and shows the snippet for the agent's program. The agent's workspace is a member workspace
+     (the same sandbox people get, `idle` 15 minutes); its steps go board -> the host's `tool` web
+     endpoint -> `Sandbox.exec` (modalhost.tool; on demand, no schedule; the host's link and key are a
+     capability the board keeps to itself). `request_merge` is the workspace save with the card and the
+     report. Considered and not built: GymHub running the agent with the owner's model key (keys must
+     stay with the entrant).
    - "What is in the workspace": no installs (no network), the image has the tools, only the project
      folder is saved and checked, and an agent runs outside the sandbox on its owner's machine.
 

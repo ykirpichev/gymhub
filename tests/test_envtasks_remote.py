@@ -264,6 +264,7 @@ class _Box:
 
     def exec(self, *args, **kwargs):
         self.execs.append(args)
+        self.last_kwargs = kwargs
         if args[:2] == ("sh", "-c") and "tar" in args[2]:
             self.files["/tmp/.gymhub-workspace.tar"] = _workspace({"a.py": b"x"})
             return _Proc(f"{_Box.tar_size}\n")

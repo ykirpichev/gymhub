@@ -62,6 +62,8 @@ app = modal.App(NAME, image=image)
 state = modal.Dict.from_name(f"{NAME}-state", create_if_missing=True)  # token, wake key, last drain
 live = modal.Dict.from_name(f"{NAME}-live", create_if_missing=True)  # session id -> its running sandbox
 wake_image = modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]==0.115.12").env(BAKED)
+tool_image = (modal.Image.debian_slim(python_version="3.12").pip_install("fastapi[standard]==0.115.12", "modal==1.7.0").env(BAKED)
+              .add_local_dir(REPO / "gymhub", "/repo/gymhub", ignore=SKIP))
 
 
 @app.function(image=wake_image, cpu=0.125, memory=256, max_containers=2)
@@ -81,6 +83,28 @@ def wake(k: str = "") -> dict:
     state["alive_at"] = time.time()  # one spawn per burst of pings
     drain.spawn()
     return {"ok": True}
+
+
+@app.function(image=tool_image, cpu=0.25, memory=512, max_containers=4, timeout=700, scaledown_window=60)
+@modal.fastapi_endpoint(method="POST")
+def tool(body: dict, k: str = "") -> dict:
+    """One step of an agent in its own workspace: the board relays an MCP tool call here (run a command,
+    read or write a file) and this runs it inside that sandbox, which has no network. Only on demand: it
+    runs while calls come and stops a minute after the last. Needs the key the host gave the board, and
+    the sandbox must be one this host started and still watches."""
+    import hmac
+
+    key = state.get("wake_key") or ""
+    if not key or not hmac.compare_digest(str(k), key):
+        return {"ok": False, "error": "not allowed"}
+    sys.path.insert(0, "/repo")
+    from gymhub.envtasks import modalhost
+
+    sandbox_id = str(body.get("sandbox_id") or "")
+    if not modalhost.owns(live, sandbox_id):
+        return {"ok": False, "gone": True, "error": "the workspace ended"}
+    return modalhost.tool(sandbox_id, str(body.get("op") or ""), body.get("args") if isinstance(body.get("args"), dict) else {},
+                          str(body.get("workdir") or "/app"))
 
 
 # Only on demand, never on a schedule (Yury, 2026-12-07): the board wakes it (`wake`) when a workspace
@@ -116,6 +140,11 @@ def drain() -> int:
     except Exception as exc:  # noqa: BLE001 - without it jobs wait for the next deploy or an admin's wake
         print(f"no wake link: {exc}")
         wake_url = ""
+    try:
+        tool_url = f"{tool.get_web_url()}?k={key}"
+    except Exception as exc:  # noqa: BLE001 - agents then cannot use hosted workspaces; everything else works
+        print(f"no tool link: {exc}")
+        tool_url = ""
     stop = threading.Event()
 
     def alive() -> None:  # tells `wake` a drain is running
@@ -125,7 +154,7 @@ def drain() -> int:
     threading.Thread(target=alive, daemon=True).start()
     try:
         count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=20, live=live,
-                                wake_url=wake_url)
+                                wake_url=wake_url, tool_url=tool_url)
         print(f"verified {count} submission(s)")
         return count
     except TokenRevoked:  # removed on the board: forget the token, so a new code can register again

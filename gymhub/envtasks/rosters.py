@@ -324,7 +324,8 @@ def team_view(store: Store, doc: dict, uid: str) -> dict:
 # ---- agent tokens -------------------------------------------------------------------------------------
 
 
-def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str = "", hours: float | None = None) -> dict:
+def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str = "", hours: float | None = None,
+              session_id: str = "") -> dict:
     """Only the agent's sponsor makes its tokens: the token acts as them (their right to run code, their
     quotas) and runs on their machine with their model key, which GymHub never sees."""
     doc = get(store, entrant_id)
@@ -342,8 +343,12 @@ def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str 
     live = [1 for _id, t in store.where("agent_tokens", "entrant_id", entrant_id) if not t.get("revoked") and t.get("expires_at", 0) > at]
     if len(live) >= MAX_TOKENS_PER_ENTRANT:
         raise RosterError(429, f"At most {MAX_TOKENS_PER_ENTRANT} live agent tokens per team: revoke one first")
+    if session_id:  # a token for one attempt only (the MCP link of that attempt): it opens nothing else
+        session = store.get("sessions", session_id)
+        if not session or session.get("entrant_id") != entrant_id:
+            raise RosterError(404, "No such attempt of this team")
     token_id, secret = secrets.token_hex(8), secrets.token_urlsafe(24)
-    store.set("agent_tokens", token_id, {"uid": uid, "entrant_id": entrant_id, "agent_id": agent_id,
+    store.set("agent_tokens", token_id, {"uid": uid, "entrant_id": entrant_id, "agent_id": agent_id, "session_id": session_id,
                                          "name": _clean(name) or agent_id, "hash": _hash(secret), "created_at": at,
                                          "expires_at": at + hours * 3600, "revoked": False})
     return {"id": token_id, "token": f"ga_{token_id}_{secret}", "expires_at": at + hours * 3600, "agent_id": agent_id}
@@ -399,6 +404,7 @@ class Agent:
     entrant_id: str
     member: dict  # the agent's roster entry
     owner_uid: str
+    session_id: str = ""  # set: the token works for this attempt only
 
 
 def token_agent(store: Store, token: str) -> Agent:
@@ -417,4 +423,5 @@ def token_agent(store: Store, token: str) -> Agent:
     member = next((m for m in entrant.get("members") or [] if m.get("kind") == "agent" and m.get("id") == doc["agent_id"]), None)
     if not member or sponsor(member, entrant) != doc["uid"]:
         raise RosterError(401, "This agent is no longer on the team")
-    return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member=member, owner_uid=doc["uid"])
+    return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member=member, owner_uid=doc["uid"],
+                 session_id=str(doc.get("session_id") or ""))

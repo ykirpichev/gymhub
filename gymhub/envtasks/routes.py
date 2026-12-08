@@ -49,6 +49,15 @@ def _board_routes():
 router.include_router(_board_routes())
 
 
+def _mcp_routes():
+    from gymhub.envtasks import mcp  # RFC 003: an attempt's MCP server, for any agent that speaks MCP
+
+    return mcp.router
+
+
+router.include_router(_mcp_routes())
+
+
 def _profile_routes():
     from gymhub.envtasks import profile_routes  # RFC 002 step 4: the skill profile
 

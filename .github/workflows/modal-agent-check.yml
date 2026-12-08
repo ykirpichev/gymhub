@@ -1,0 +1,49 @@
+name: Modal agent workspace check
+# RFC 003: an agent's steps (run, read, write) in its hosted workspace, inside a real Modal sandbox
+# (examples/modal-agent/tool_check.py). One small sandbox for under a minute. By hand, or when the check
+# itself changes on a claude/ branch. Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/modal-agent/**", ".github/workflows/modal-agent-check.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: modal-agent-check
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      TTYD_URL: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+      TTYD_SHA256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No MODAL_TOKEN_ID/MODAL_TOKEN_SECRET secret; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Run an agent's steps in a workspace on Modal
+        if: steps.token.outputs.have == '1'
+        run: |
+          pip install -q "modal==1.7.0"
+          curl -fsSL -o "$RUNNER_TEMP/ttyd" "$TTYD_URL"
+          echo "$TTYD_SHA256  $RUNNER_TEMP/ttyd" | sha256sum -c -
+          export GYMHUB_TTYD="$RUNNER_TEMP/ttyd" GYMHUB_MODAL_APP=gymhub-m2-spike
+          python -m gymhub.gymsfetch
+          rc=0; python examples/modal-agent/tool_check.py gyms/terminal/problems/log_report --out tool.json || rc=$?
+          { echo '### Agent workspace steps'; echo '```json'; cat tool.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

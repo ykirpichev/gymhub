@@ -62,6 +62,8 @@ def principal(request: Request) -> Principal:
             agent = rosters.token_agent(_store(), header.removeprefix("Bearer ").strip())
         except rosters.RosterError as exc:
             raise HTTPException(exc.status, str(exc)) from None
+        if agent.session_id and f"/{agent.session_id}" not in request.url.path.rstrip("/") + "/":
+            raise HTTPException(403, "This token works for one attempt only")
         owner = load_user(agent.owner_uid)
         if not owner or owner.get("status") != "active":
             raise HTTPException(401, "The owner of this agent's team is disabled")
@@ -184,7 +186,7 @@ async def join(request: Request, user: User = Depends(_person)):
 async def new_agent_token(entrant_id: str, request: Request, user: User = Depends(_person)):
     body = await request.json()
     token = _call(rosters.new_token, _store(), entrant_id, user.uid, str(body.get("agent_id", "")),
-                  body.get("name", ""), body.get("hours"))
+                  body.get("name", ""), body.get("hours"), str(body.get("session_id") or ""))
     return {"token": token, "board_url": agent_board_url()}
 
 

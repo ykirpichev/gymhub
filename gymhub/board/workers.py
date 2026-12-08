@@ -292,7 +292,8 @@ def create_worker(body: NewWorker, admin: User = Depends(require_admin)):
 
 def _machine(doc: dict, runner: dict) -> dict:
     """What the Compute page shows of a worker's machine, from its latest heartbeat (runners/{id})."""
-    caps = runner.get("capabilities") or {}
+    # The host's links carry its key: the board uses them, no page shows them.
+    caps = {k: v for k, v in (runner.get("capabilities") or {}).items() if k not in ("wake_url", "tool_url")}
     online = time.time() - (runner.get("heartbeat_at") or 0) < health.RUNNER_ONLINE_SECONDS
     return {"online": online, "busy": runner.get("busy") if online else None, "gpu": runner.get("gpu"), "platform": runner.get("platform"),
             "capabilities": caps or None, "last_seen": max(doc.get("last_seen") or 0, runner.get("heartbeat_at") or 0) or None,
@@ -350,7 +351,7 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     if isinstance(fields.get("capabilities"), dict) and not worker.owner_is_admin:
         # Browser workspaces (envtasks/remote.py) run on an admin's Modal host only; the board pings a
         # host's wake link, so only an admin's machine may give one.
-        fields["capabilities"] = {k: v for k, v in fields["capabilities"].items() if k not in ("remote_sessions", "wake_url")}
+        fields["capabilities"] = {k: v for k, v in fields["capabilities"].items() if k not in ("remote_sessions", "wake_url", "tool_url")}
         body.capabilities = fields["capabilities"]
     # Only an admin's machine may tell everyone which pool machines grade their jobs.
     report = poolview.clean_report(body.pool_report) if worker.owner_is_admin else None
