@@ -761,17 +761,47 @@ def summary(store: Store, session: dict, mid: str, merges: list[dict]) -> dict:
 # ---- what a member sees ---------------------------------------------------------------------------
 
 def _renew(store: Store, session: dict, doc: dict, mid: str) -> dict:
-    """An agent's poll keeps its leases alive (written at most once per RENEW_AFTER per agent)."""
+    """An agent's poll keeps its leases alive and says it is there (`heard`), written at most once per
+    RENEW_AFTER per agent."""
     mine = [c for c in doc["cards"].values() if c["owner"] == mid and c["state"] == "claimed" and c.get("lease_until")]
-    if not mine or all(now() - (c.get("renewed_at") or 0) < RENEW_AFTER for c in mine):
+    heard = now() - float((doc.get("heard") or {}).get(mid) or 0) < RENEW_AFTER
+    if heard and all(now() - (c.get("renewed_at") or 0) < RENEW_AFTER for c in mine):
         return doc
 
     def apply(current):
+        current.setdefault("heard", {})[mid] = now()
         for card in current["cards"].values():
             if card["owner"] == mid and card["state"] == "claimed" and card.get("lease_until"):
                 card.update(lease_until=now() + AGENT_LEASE, renewed_at=now())
 
     return _change(store, session, apply)
+
+
+MAX_SAY = 200
+SAY_EVERY = 2  # seconds between two different status lines of one member that are stored
+
+
+def say(store: Store, session: dict, mid: str, text: str, card_id: str = "") -> dict:
+    """What a member is doing right now, in one line, for the team page ("running the tests", "waiting
+    for review"). Only the latest is kept; it is teammates' text like any other (data, 200 characters).
+    The runner of `task teammate --run` says each step by itself and relays the agent's own lines."""
+    _member(session, mid)
+    _open(session)
+    text = " ".join(str(text or "").split())[:MAX_SAY]
+    if not text:
+        raise BoardError(400, "Say what you are doing")
+    doc = load(store, session)
+    last = (doc.get("now") or {}).get(mid) or {}
+    entry = {"text": text, "card": card_id if card_id in doc["cards"] else "", "at": now(), "by_kind": member_kind(session, mid)}
+    if now() - float(last.get("at") or 0) < (60 if (last.get("text"), last.get("card")) == (entry["text"], entry["card"]) else SAY_EVERY):
+        return last  # said the same just now, or speaking too fast: not stored
+
+    def apply(current):
+        current.setdefault("now", {})[mid] = entry
+        current.setdefault("heard", {})[mid] = now()
+
+    _change(store, session, apply)
+    return entry
 
 
 def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[dict] | None = None,
@@ -840,7 +870,10 @@ def view(store: Store, session: dict, mid: str, version: dict | None = None) -> 
             "asks": [_ask_view(a) for a in sorted(doc["asks"].values(), key=lambda a: a["created_at"])][-50:],
             "record": list(doc.get("record") or [])[-100:], "seq": int(doc.get("seq") or 0),
             "limits": {"cards": MAX_CARDS, "open_asks": MAX_OPEN_ASKS, "agent_lease_seconds": AGENT_LEASE, "wip": WIP},
-            "kinds": {m: member_kind(session, m) for m in ((session.get("team") or {}).get("roles") or {})}}
+            "kinds": {m: member_kind(session, m) for m in ((session.get("team") or {}).get("roles") or {})},
+            "now": dict(doc.get("now") or {}), "heard": dict(doc.get("heard") or {}),
+            "agents": {m["id"]: {"model": m.get("model") or "", "harness": m.get("harness") or "", "sponsor": sponsor_of(session, m["id"])}
+                       for m in _members(session).values() if m.get("kind") == "agent"}}
 
 
 def brief(store: Store, session: dict, mid: str, card_id: str, merges: list[dict] | None = None,

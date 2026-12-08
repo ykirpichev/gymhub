@@ -871,6 +871,12 @@ figure.diagram { margin-inline: 0; }
 .env-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 .env-list li:last-child { border-bottom: 0; }
 .env-steps li { margin-bottom: 10px; }
+.env-guide { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+.env-guide ol > li > details > summary { cursor: pointer; }
+.env-guide-agents { list-style: none; padding-left: 0; }
+.env-guide-agents > li { margin-bottom: 10px; }
+.env-now td { vertical-align: top; }
+.env-now th { text-align: left; }
 .env-steps pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
 .env-history td { padding: 4px 10px 4px 0; vertical-align: top; }
 .error-text { color: var(--bad); }
