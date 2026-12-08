@@ -19,6 +19,7 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
     POST  /api/env/sessions/{id}/team/asks/{ask}/withdraw
     POST  /api/env/sessions/{id}/team/record                {kind: decision|finding|handoff, text, card}
     POST  /api/env/sessions/{id}/team/record/{note}/pin     {pinned}  a person or the lead
+    POST  /api/env/sessions/{id}/team/status                {text, card}  what you are doing now, one line (the latest is shown)
 
 Merge requests name their card with the X-Card header (default: the X-Part card) and may carry a report in
 X-Report-Changed / X-Report-Checked / X-Report-Left (team_routes.py).
@@ -28,7 +29,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.envtasks import teamboard
+from gymhub.envtasks import teamboard, teams
 from gymhub.envtasks.team_routes import _ctx
 from gymhub.envtasks.teams import Principal, principal
 
@@ -64,7 +65,12 @@ def board(session_id: str, who: Principal = Depends(principal)):
                                         "why_not": teamboard.approval_error(session, doc, merge, version, mid)}
     merges = [m for _id, m in store.where("merges", "session_id", session_id)]
     todo = teamboard.inbox(store, session, mid, 0, merges=merges, version=version)["todo"]
-    return {"board": {**out, "lanes": lanes, "todo": todo}, "me": {"member": mid, "kind": teamboard.member_kind(session, mid)}}
+    # What an agent's owner needs to start it on their own machine (the page builds the commands from this).
+    setup = {"board_url": teams.agent_board_url(), "task": f"{version.get('gym_id', '')}/{version.get('task_id', '')}",
+             "image": version.get("image") or "", "workdir": (version.get("env") or {}).get("workdir") or "",
+             "entrant_id": session.get("entrant_id") or ""}
+    return {"board": {**out, "lanes": lanes, "todo": todo, "setup": setup},
+            "me": {"member": mid, "kind": teamboard.member_kind(session, mid), "uid": who.user.uid}}
 
 
 @router.get(BASE + "/inbox")
@@ -165,6 +171,13 @@ async def answer(session_id: str, ask_id: str, request: Request, who: Principal 
 def withdraw(session_id: str, ask_id: str, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who, write=True)
     return {"ask": _do(teamboard.withdraw, store, session, mid, ask_id)}
+
+
+@router.post(BASE + "/status")
+async def status(session_id: str, request: Request, who: Principal = Depends(principal)):
+    store, session, mid = _ctx(session_id, who)
+    body = await _body(request)
+    return {"now": _do(teamboard.say, store, session, mid, body.get("text", ""), str(body.get("card") or ""))}
 
 
 @router.post(BASE + "/record")

@@ -14,6 +14,10 @@ your own model key. For each card:
 4. waits for the request: merged -> next card; rejected, conflict or an overturned default -> sync and
    run the command again with the new brief (up to --rounds), then gives the card back with a note.
 
+The team page shows what the agent is doing: the runner says each step ("claimed", "agent running",
+"waiting for review"), and relays the last line your agent appends to the file GYMHUB_TEAM_STATUS
+(for example `echo "running the tests" >> "$GYMHUB_TEAM_STATUS"`).
+
 Exit code 0 from your command means "ready to merge"; anything else gives the card back. The model key
 never leaves your command's environment; the board token never enters it.
 """
@@ -33,6 +37,7 @@ from gymhub import taskcli
 
 sleep = time.sleep
 KEEPALIVE = 100  # seconds between inbox polls while the agent works (the lease is 300)
+STATUS_EVERY = 15  # seconds between looks at the agent's own status file
 OVER = ("merged", "rejected", "conflict", "regressed", "error", "no_change", "over_budget", "closed", "withdrawn")
 SECRET_ENV = ("GYMHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 
@@ -55,6 +60,8 @@ When the card's work is ready and you have checked it, write this JSON file and 
   {{"changed": "what you changed", "checked": "how you checked it", "left": "what is left or uncertain",
    "asks": [{{"text": "question", "default": "what you did", "options": ["a", "b"]}}],
    "notes": ["a finding teammates need"]}}
+While you work, say what you are doing so your teammates can see it, one short line at a time:
+  echo "reading the failing test" >> {status}
 If the card needs a person (policy, taste, access you lack), write {{"hand": {{"to": "<member id or
 empty>", "note": "why, and what you found"}}}} instead. The request to merge is sent for you.
 {why}
@@ -67,12 +74,37 @@ def _poll(session: str, after: int) -> dict:
     return taskcli._api("GET", f"/api/env/sessions/{session}/team/inbox?after={int(after)}")["inbox"]
 
 
-def _work(command: str, env: dict, timeout: int, session: str) -> int:
-    """The member's own command, with the inbox polled meanwhile so the card's lease holds."""
+def _say(session: str, text: str, card: str = "") -> None:
+    """One line on the team page about what this member is doing now. Never worth stopping the work for."""
+    try:
+        taskcli._api("POST", f"/api/env/sessions/{session}/team/status", {"text": text[:200], "card": card})
+    except (SystemExit, Exception):  # noqa: BLE001
+        pass
+
+
+def _last_line(path: Path) -> str:
+    try:
+        lines = [line.strip() for line in path.read_text(errors="replace")[-2000:].splitlines() if line.strip()]
+    except OSError:
+        return ""
+    return lines[-1][:200] if lines else ""
+
+
+def _work(command: str, env: dict, timeout: int, session: str, card: str = "", status: Path | None = None) -> int:
+    """The member's own command, with the inbox polled meanwhile so the card's lease holds, and the
+    agent's own status lines (the file `status`) relayed to the team page."""
     stop = threading.Event()
 
     def keep():
-        while not stop.wait(KEEPALIVE):
+        polled, said = time.time(), ""
+        while not stop.wait(STATUS_EVERY if status else KEEPALIVE):
+            line = _last_line(status) if status else ""
+            if line and line != said:
+                said = line
+                _say(session, line, card)
+            if time.time() - polled < KEEPALIVE - 1:
+                continue
+            polled = time.time()
             try:
                 _poll(session, 1 << 60)
             except (SystemExit, Exception):  # noqa: BLE001  (a missed poll is not worth stopping the agent for)
@@ -151,6 +183,7 @@ def run(args) -> int:
     scratch = Path(tempfile.mkdtemp(prefix="gymhub-teammate-"))
     env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
     seq, landed, given, rounds, skip, why = 0, 0, 0, {}, set(), {}
+    _say(session, "Started: looking for a card")
     while landed + given < args.max_cards:
         if taskcli._api("GET", f"/api/env/sessions/{session}")["session"].get("state") not in ("ready", "running"):
             print("the attempt is over")
@@ -166,6 +199,7 @@ def run(args) -> int:
             free = sorted((i for i in todo if i["kind"] == "open_card"), key=lambda i: i.get("card_kind") != "exact")
             if not free:
                 print("no card to take")
+                _say(session, "No card to take: stopped. Hand me a card and start me again.")
                 break
             try:
                 taskcli._api("POST", f"/api/env/sessions/{session}/team/cards/{free[0]['card']}/claim", {})
@@ -178,6 +212,7 @@ def run(args) -> int:
         rounds[card] = rounds.get(card, 0) + 1
         if rounds[card] > args.rounds:
             _give_back(session, card, f"{me['member']} gave this card back after {args.rounds} rounds. Last: {why.get(card, '')}")
+            _say(session, f"Gave the card back after {args.rounds} rounds", card)
             print(f"{card}: given back after {args.rounds} rounds")
             skip.add(card)
             given += 1
@@ -186,18 +221,21 @@ def run(args) -> int:
             why[card] = (why.get(card, "") + " Main changed the same files: main's versions are beside yours as *.main; "
                          "merge them into yours and delete the *.main files.").strip()
         brief = taskcli._api("GET", f"/api/env/sessions/{session}/team/brief?card={card}")["brief"]
-        report_path = scratch / f"{card}-report.json"
+        report_path, status_path = scratch / f"{card}-report.json", scratch / f"{card}-status.txt"
         report_path.unlink(missing_ok=True)
+        status_path.write_text("")
         (scratch / f"{card}-brief.json").write_text(json.dumps(brief, indent=1))
-        prompt = PROMPT.format(member=me["member"], card=card, title=brief["card"].get("title") or "", report=report_path,
+        prompt = PROMPT.format(member=me["member"], card=card, title=brief["card"].get("title") or "", report=report_path, status=status_path,
                                paths=", ".join(brief["card"].get("paths") or []) or "(none given: change as little as you can)",
                                container=info["container"], workdir=info["workdir"], brief=json.dumps(brief, indent=1),
                                why=f"\nThis is round {rounds[card]}. {why[card]}\n" if why.get(card) else "")
         (scratch / f"{card}-prompt.md").write_text(prompt)
         print(f"{card}: round {rounds[card]}, running your agent")
+        _say(session, f"Agent at work, round {rounds[card]}" + (": fixing what came back" if why.get(card) else ""), card)
         code = _work(args.run, {**env, "GYMHUB_TEAM_PROMPT": str(scratch / f"{card}-prompt.md"), "GYMHUB_TEAM_REPORT": str(report_path),
                                 "GYMHUB_TEAM_BRIEF": str(scratch / f"{card}-brief.json"), "GYMHUB_CONTAINER": info["container"],
-                                "GYMHUB_WORKDIR": info["workdir"], "GYMHUB_CARD": card, "GYMHUB_SESSION": session}, args.timeout, session)
+                                "GYMHUB_WORKDIR": info["workdir"], "GYMHUB_CARD": card, "GYMHUB_SESSION": session,
+                                "GYMHUB_TEAM_STATUS": str(status_path)}, args.timeout, session, card, status_path)
         report = _read_report(report_path)
         _post_side(session, card, report)
         hand = report.get("hand") if isinstance(report.get("hand"), dict) else None
@@ -205,6 +243,7 @@ def run(args) -> int:
             note = str((hand or {}).get("note") or report.get("left") or f"The agent stopped (exit {code}) before the card was ready.")
             _give_back(session, card, note, str((hand or {}).get("to") or ""))
             print(f"{card}: given back ({note[:120]})")
+            _say(session, "Gave the card back: " + note[:150], card)
             skip.add(card)
             given += 1
             continue
@@ -212,8 +251,10 @@ def run(args) -> int:
                                       {k: report.get(k) for k in ("changed", "checked", "left")})
         state, reason = merge["state"], ", ".join(merge.get("conflicts") or [])
         if state not in OVER:
+            _say(session, f"Asked to merge (request #{merge.get('seq')}): waiting for the check and a reviewer", card)
             state, reason, seq = _outcome(session, merge["merge_id"], card, seq, args.wait, args.poll)
         print(f"{card}: request #{merge.get('seq')} {state}" + (f" ({reason[:200]})" if reason else ""))
+        _say(session, f"Request #{merge.get('seq')} {state.replace('_', ' ')}" + ("" if state in ("merged", "waiting") else ": working on it again"), card)
         if state == "merged":
             landed += 1
             why.pop(card, None)
@@ -228,5 +269,6 @@ def run(args) -> int:
                          "conflict": f"Your request conflicted with main in: {reason}",
                          "regressed": f"Your request made these checks worse: {reason}. Fix that, or say why it is right."
                          }.get(state, f"Your request ended as {state}: {reason}")
+    _say(session, f"Stopped: {landed} card(s) landed, {given} given back")
     print(f"done: {landed} card(s) landed, {given} given back. Scratch: {scratch}")
     return 0

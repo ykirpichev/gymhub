@@ -259,6 +259,41 @@ def test_an_agent_works_its_card_from_the_cli(board, tmp_path, monkeypatch, caps
         run("note", t.sid, "Ship it", "--kind", "decision")
 
 
+def test_the_team_sees_what_each_agent_is_doing_and_how_to_start_it(board, tmp_path, monkeypatch):
+    """`task say` / POST team/status: one line per member, the latest kept; the board says who each agent
+    is, who brought it, when it was last heard from, and what its owner needs to start it."""
+    t = Team(board, tmp_path)
+    view = t.ann.get(f"{t.url}/board", headers=H).json()
+    assert view["board"]["heard"] == {} and view["board"]["now"] == {}
+    agents = view["board"]["agents"]
+    assert set(agents) == {"claude", "codex", "eve-bot"} and agents["claude"]["sponsor"] == view["me"]["uid"] == t.ann_id
+    assert agents["eve-bot"]["sponsor"] == t.eve_id
+    assert view["board"]["setup"]["task"] == "systems/pair" and "image" in view["board"]["setup"]
+    t.inbox(t.claude)  # an agent's poll alone says it is there
+    assert set(t.ann.get(f"{t.url}/board", headers=H).json()["board"]["heard"]) == {"claude"}
+    assert t.claude.post(f"{t.url}/cards/limiter/claim", headers=H).status_code == 200
+    said = t.claude.post(f"{t.url}/status", json={"text": "  running   the tests " + "x" * 300, "card": "limiter"}, headers=H)
+    assert said.status_code == 200 and said.json()["now"]["text"].startswith("running the tests x") and len(said.json()["now"]["text"]) == 200
+    again = t.claude.post(f"{t.url}/status", json={"text": "next", "card": "nope"}, headers=H).json()["now"]
+    assert again["text"].startswith("running")  # too fast after the last one: not stored
+    monkeypatch.setattr(teamboard, "SAY_EVERY", 0)
+    assert t.claude.post(f"{t.url}/status", json={"text": "next", "card": "nope"}, headers=H).json()["now"] | {"at": 0} == \
+        {"text": "next", "card": "", "at": 0, "by_kind": "agent"}
+    assert t.eve.get(f"{t.url}/board", headers=H).json()["board"]["now"]["claude"]["text"] == "next"
+    assert t.claude.post(f"{t.url}/status", json={"text": " "}, headers=H).status_code == 400
+    assert t.outsider.post(f"{t.url}/status", json={"text": "hi"}, headers=H).status_code == 404
+    import argparse
+
+    from gymhub import taskcli
+
+    monkeypatch.setattr(taskcli, "_api", lambda method, path, body=None: t.eve.request(method, path, json=body, headers=H).json())
+    parser = argparse.ArgumentParser()
+    taskcli.register(parser.add_subparsers(dest="group"))
+    args = parser.parse_args(["task", "say", t.sid, "looking at pricing"])
+    assert args.func(args) == 0
+    assert t.ann.get(f"{t.url}/board", headers=H).json()["board"]["now"][t.eve_id]["by_kind"] == "human"
+
+
 def test_a_members_own_agent_runs_as_a_teammate(board, tmp_path, monkeypatch, capsys):
     """`task teammate --run`: the runner claims, briefs, asks, requests and reworks; the command only does the card."""
     import argparse
@@ -300,6 +335,7 @@ def test_a_members_own_agent_runs_as_a_teammate(board, tmp_path, monkeypatch, ca
             assert t.ann.post(f"{t.url}/merges/{merge['merge_id']}/review", json=verdict, headers=H).status_code == 200
 
     monkeypatch.setattr(teammate, "sleep", reviewer)
+    monkeypatch.setattr(teamboard, "SAY_EVERY", 0)
     # The member's "agent": it sees the prompt and no board token, edits its card's file and writes its report.
     agent = tmp_path / "agent.py"
     agent.write_text("""import json, os, pathlib
@@ -324,6 +360,12 @@ pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"changed":
     assert [a["default"] for a in asks] == ["10"] and asks[0]["by"] == "claude" and asks[0]["card"] == "limiter"
     merges = t.ann.get(t.url, headers=H).json()["team"]["merges"]
     assert [m["state"] for m in merges] == ["rejected", "merged"] and merges[0]["report"]["checked"] == "ran the tests"
+    # The team page shows what the agent's runner said last, and that it was heard from.
+    live = t.ann.get(f"{t.url}/board", headers=H).json()["board"]
+    assert live["now"]["claude"]["text"] == "Stopped: 1 card(s) landed, 0 given back" and live["heard"]["claude"] > 0
+    status = tmp_path / "status.txt"
+    status.write_text("reading the code\n\nrunning the tests\n")
+    assert teammate._last_line(status) == "running the tests" and teammate._last_line(tmp_path / "none") == ""
 
     # An agent that cannot do a card gives it back to a person with its reason; nothing is sent to merge.
     agent.write_text("""import json, os, pathlib

@@ -115,6 +115,19 @@ team page looks again every 20 s while its tab is shown.
      does for one's own Docker. The member's changes stay; a file both changed keeps theirs with main's
      beside it as `<file>.main`. The terminal is not reconnected.
 
+8. Seeing and starting agents *(built)*:
+   - "Team now" on the attempt's page: each member, person or agent, whose machine an agent runs on, the
+     card it holds, when the board last heard from it (`heard`, written by its inbox poll at most every
+     two minutes) and one line on what it is doing (`POST .../team/status` {text, card}, `task say`; the
+     latest only, 200 characters, a teammate's text like any other). The runner of `task teammate --run`
+     says each step and relays the last line its agent appends to `$GYMHUB_TEAM_STATUS`.
+   - "How a team attempt works": five steps with what is done ticked (build the team, start each agent
+     on its owner's machine, send work with cards, coordinate, finish). Step 2 gives each agent's owner
+     the four lines to run, filled in for this attempt and for the agent's harness (Claude Code, Codex
+     CLI, Gemini CLI, or any program). `GET .../team/board` carries what they need in `setup`.
+   - "What is in the workspace": no installs (no network), the image has the tools, only the project
+     folder is saved and checked, and an agent runs outside the sandbox on its owner's machine.
+
 ## Decisions (7 Dec 2026, Yury: "both as recommended")
 
 - Agent reviewers may approve fast-lane requests in the weekly challenge: **yes**.
