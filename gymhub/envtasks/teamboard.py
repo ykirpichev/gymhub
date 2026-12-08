@@ -804,6 +804,20 @@ def say(store: Store, session: dict, mid: str, text: str, card_id: str = "") -> 
     return entry
 
 
+def sandboxes(session: dict, version: dict | None = None) -> dict:
+    """The members' hosted workspaces of this attempt, for the page and a lead agent: how many are open,
+    the sandbox minutes so far and roughly what they cost (the board's own estimate, spend.price; a
+    workspace that was started again counts from its last start)."""
+    from gymhub.envtasks import spend
+
+    needs = ((version or {}).get("env") or {}).get("requires") or {}
+    spaces = ((session.get("team") or {}).get("workspaces") or {}).values()
+    seconds = sum(max(0.0, (now() if ws.get("state") == "ready" else float(ws.get("updated_at") or 0)) - float(ws["started_at"]))
+                  for ws in spaces if ws.get("started_at"))
+    usd = spend.price({"seconds": min(seconds, 86400), "cpu": needs.get("cpus") or 1, "memory_mb": needs.get("memory_mb") or 1024}) or 0.0
+    return {"open": sum(ws.get("state") in ("queued", "ready") for ws in spaces), "minutes": round(seconds / 60, 1), "usd": round(usd, 3)}
+
+
 def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[dict] | None = None,
           version: dict | None = None) -> dict:
     """What needs this member now (`todo`, ranked) and what happened since `after` (`events`). One call

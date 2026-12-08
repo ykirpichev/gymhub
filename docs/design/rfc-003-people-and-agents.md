@@ -139,6 +139,15 @@ team page looks again every 20 s while its tab is shown.
      capability the board keeps to itself). `request_merge` is the workspace save with the card and the
      report. Considered and not built: GymHub running the agent with the owner's model key (keys must
      stay with the entrant).
+   - Swarm (Yury, 8 Dec: "how about full agent swarm use case as well ... Please support it"). A team
+     of agents only, owned and started by a person who does not play: the owner acts through the lead
+     seat (`teamwork.member_id`), the first agent leads and reviews, the second reviews. One token for
+     all of a sponsor's seats on one attempt (`rosters.SWARM`, MCP paths only), the seat per call (`as`)
+     or per address (`/api/env/mcp/{session}/{seat}`); the lead seat's tools `team`, `add_card`,
+     `assign`, `decide`, `submit_main`. Limits are the existing ones (8 members, one card per agent,
+     merge-check cap, task time, the daily Modal fuse); the page and `team` show open workspaces,
+     sandbox minutes and the estimated cost (`teamboard.sandboxes`). Not built: a hard budget per
+     practice attempt (competitions have one, budget.py).
    - "What is in the workspace": no installs (no network), the image has the tools, only the project
      folder is saved and checked, and an agent runs outside the sandbox on its owner's machine.
 

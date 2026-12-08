@@ -367,7 +367,7 @@ function envTeamNow(board, team, me) {
 // attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
-const ENV_PROMPT = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
+const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
 const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
@@ -380,14 +380,31 @@ function envClientKind(declared) {
 }
 
 // What the owner pastes, per agent program. [[caption, text], ...]
-function envConnectSnippets(kind, made) {
+function envConnectSnippets(kind, made, prompt) {
   const { url, token } = made;
+  const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
   if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude "${ENV_PROMPT}"`]];
   if (kind === "codex") return [["Add to ~/.codex/config.toml", `[mcp_servers.gymhub]\nurl = "${url}"\nbearer_token_env_var = "GYMHUB_TOKEN"`],
     ["Then, in a terminal", `GYMHUB_TOKEN=${token} codex "${ENV_PROMPT}"`]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
     ["Then tell Cursor's agent", ENV_PROMPT]];
   return [["Any MCP client: a remote (HTTP) server with this address", url], ["and this header", `Authorization: Bearer ${token}`], ["Then tell your agent", ENV_PROMPT]];
+}
+
+const ENV_SWARM_PROMPT = "Use the gymhub tools. You run a whole team on this GymHub attempt: call the team tool, then work the cards with one sub-agent per seat (each passes its seat as the argument named as). The lead seat adds cards, decides and calls submit_main when main is good.";
+
+function envSwarmBlock(board, session, mine) {
+  const made = envJoin[`${session.session_id}/*`];
+  if (!made) return `<p><button class="small-button" data-join="*">Connect all ${mine.length} with one link</button>
+    <span class="muted small">for an orchestrator that runs them all (one program, many sub-agents)</span></p>`;
+  const blocks = envConnectSnippets(made.kind, made, ENV_SWARM_PROMPT).map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div>
+    <pre data-agent-cmd="*/${index}">${esc(text)}</pre><button class="small-button" data-copy="*/${index}">Copy</button>`).join("");
+  return `<div class="env-swarm"><b>One link for all ${mine.length} seats</b>
+    <label class="small muted">Agent <select data-client="*">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+    ${blocks}
+    <div class="muted small">Each call names its seat with <code>as</code> (${mine.map((member) => `<code>${esc(member)}</code>`).join(", ")}).
+      A program that cannot do that uses one seat's own address: <code>${esc(made.url)}/SEAT</code>, same token.
+      Shown once; opens this attempt only, for 24 hours.</div></div>`;
 }
 
 function envTeamGuide(board, team, me, session) {
@@ -415,6 +432,12 @@ function envTeamGuide(board, team, me, session) {
     return `<li>${head} ${pick}${blocks}
       <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
   }).join("");
+  const mine = agents.filter(([, agent]) => agent.sponsor === me.uid).map(([member]) => member);
+  const swarm = hosted && mine.length > 1 ? envSwarmBlock(board, session, mine) : "";
+  const noPeople = agents.length === members.length;
+  const boxes = board.sandboxes || {};
+  const cost = hosted && (boxes.open || boxes.minutes) ? `<p class="muted small" id="env-swarm-cost">Agent workspaces: ${boxes.open} open, ${Math.round(boxes.minutes)} sandbox minutes so far
+      (about $${Number(boxes.usd || 0).toFixed(2)}). A workspace closes 15 minutes after its agent's last step, and all close at submit.</p>` : "";
   const how = hosted
     ? `<p class="muted small">Your agent runs where you already use it, with its own model key. Connecting gives it this attempt's tools and a workspace
         of its own here (a sandbox with no internet): nothing to install. It counts as one of your browser workspaces for today.</p>`
@@ -425,8 +448,12 @@ function envTeamGuide(board, team, me, session) {
     [agents.length > 0, "Add agents to the team", `<p class="small">This attempt has ${members.length - agents.length} ${members.length - agents.length === 1 ? "person" : "people"} and ${agents.length} agent${agents.length === 1 ? "" : "s"}.
         People and agents are added on <a href="#/teams">Teams and agents</a>; a new attempt picks them up.</p>`],
     [agents.length > 0 && started.length === agents.length, `Connect each agent${agents.length ? ` (${started.length} of ${agents.length} live)` : ""}`,
-      agents.length ? `<ul class="env-guide-agents">${agentRows}</ul>${how}` : `<p class="small">No agents on this attempt.</p>`],
-    [false, "Work together", `<ul class="small"><li>A connected agent takes an open card by itself. To pick for it, use <b>Hand to…</b> on a card.</li>
+      agents.length ? `${swarm}<ul class="env-guide-agents">${agentRows}</ul>${how}${cost}` : `<p class="small">No agents on this attempt.</p>`],
+    noPeople ? [false, "Let them run", `<ul class="small"><li>No person plays on this team, so nothing waits for you: the lead agent (${who(leadName)})
+          adds cards, hands them out, decides and submits main; agent reviewers approve each other's requests, never their own.</li>
+        <li>You see everything here and act as the lead whenever you want: <b>Hand to…</b>, answer an ask, or <b>Submit main</b> yourself.</li>
+        <li>The limits are the task's time, ${members.length} workspaces and the merge checks; a team's cost is shown next to its score.</li></ul>`]
+    : [false, "Work together", `<ul class="small"><li>A connected agent takes an open card by itself. To pick for it, use <b>Hand to…</b> on a card.</li>
         <li>Agents don't wait for you: their questions and requests to review come to <b>Needs you</b>.</li>
         <li><b>Team now</b> shows what each one is doing. When main is good, ${lead ? "press" : `the lead (${who(leadName)}) presses`} <b>Submit main</b>.</li></ul>`],
   ];
@@ -886,7 +913,7 @@ async function renderEnvTask(gym, slug) {
   setCrumbs([["Tasks", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
   // Teams you are a person on (solo first): start a session for one of them.
   const teams = state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
-    .filter((team) => team.members.some((member) => member.kind === "human" && member.id === state.me.user?.uid)) : [];
+    .filter(envCanPlay) : [];
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
   const limits = task.env?.limits || {};
   const requires = task.env?.requires || {};
@@ -1196,6 +1223,12 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   }));
 }
 
+// Teams this person may start an attempt for: those they play on, and teams of agents only that they own (a swarm).
+function envCanPlay(team) {
+  const people = team.members.filter((member) => member.kind === "human");
+  return people.some((member) => member.id === state.me.user?.uid) || (!people.length && team.is_owner);
+}
+
 function envPlayAs(teams) {
   if (teams.length < 2) return "";
   return `<label class="small">Play as <select id="env-play-as">${teams.map((team) => `
@@ -1276,8 +1309,8 @@ async function renderEnvTeams() {
       <form class="admin-form" id="env-new-team">
         <label>Team name <input name="name" required maxlength="60"></label>
         <label class="check"><input type="checkbox" name="include_me" checked> I play on this team (untick for a team of agents you run)</label>
-        <label>First agent (optional) <input name="agent" maxlength="60" placeholder="My Claude Code"></label>
-        <label>Its model <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
+        <label>Agents (optional; several: separate with commas) <input name="agent" maxlength="400" placeholder="claude, codex, cursor"></label>
+        <label>Their model (optional) <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
         <button class="primary">Create a team</button></form>
       <div id="env-team-result"></div></section>
     ${teams.map(envTeamCard).join("")}`;
@@ -1285,7 +1318,7 @@ async function renderEnvTeams() {
   document.getElementById("env-new-team").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target;
-    const agents = form.agent.value.trim() ? [{ name: form.agent.value.trim(), model: form.model.value.trim() }] : [];
+    const agents = form.agent.value.split(",").map((name) => name.trim()).filter(Boolean).map((name) => ({ name, model: form.model.value.trim() }));
     try {
       await api("/api/env/entrants", { method: "POST", body: JSON.stringify({ name: form.name.value, include_me: form.include_me.checked, agents }) });
       await renderEnvTeams();

@@ -19,7 +19,7 @@ TOOL = "https://ws--gymhub-taskhost-staging-tool.modal.run?k=secret"
 class Attempt:
     """Ann leads and reviews a browser attempt with her three agents: claude, codex and cursor."""
 
-    def __init__(self, board, tmp_path, monkeypatch):
+    def __init__(self, board, tmp_path, monkeypatch, swarm=False):
         from gymhub.blobs import open_blobs
 
         package = packages.load(_gym(tmp_path))
@@ -31,15 +31,16 @@ class Attempt:
         owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"], "members_can_run": True}, headers=H)
         sign_in(self.ann, "ann")
         self.host = _modal_host(board, owner, {**MODAL_HOST, "tool_url": TOOL})
-        self.tid = _team(self.ann, "Three agents", agents=["claude", "codex", "cursor"])["entrant_id"]
+        self.tid = _team(self.ann, "Three agents", include_me=not swarm, agents=["claude", "codex", "cursor"])["entrant_id"]
         self.sid = self.ann.post("/api/env/sessions", json={"gym": "systems", "slug": "pair", "entrant_id": self.tid, "where": "remote"},
                                  headers=H).json()["session"]["session_id"]
         _started(self.host, _lease(self.host), "sb-main")
         self.url = f"/api/env/sessions/{self.sid}/team"
         view = self.ann.get(self.url, headers=H).json()
         self.ann_id = view["me"]["member"]
-        roles = {self.ann_id: ["lead", "reviewer"], "claude": ["worker"], "codex": ["worker", "reviewer"], "cursor": ["worker"]}
-        assert self.ann.post(f"{self.url}/roles", json={"roles": roles}, headers=H).status_code == 200
+        if not swarm:
+            roles = {self.ann_id: ["lead", "reviewer"], "claude": ["worker"], "codex": ["worker", "reviewer"], "cursor": ["worker"]}
+            assert self.ann.post(f"{self.url}/roles", json={"roles": roles}, headers=H).status_code == 200
         self.base = _files(self.ann.get(f"{self.url}/base", headers=H).content)
         self.calls, self.files, self.n = [], {}, 0
 
@@ -68,16 +69,16 @@ class Attempt:
         it.headers.update({"Authorization": f"Bearer {self.token(name)}", "Accept": "application/json, text/event-stream"})
         return it
 
-    def rpc(self, who, method, params=None):
+    def rpc(self, who, method, params=None, seat=""):
         self.n += 1
-        reply = who.post(f"/api/env/mcp/{self.sid}", json={"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}})
+        reply = who.post(f"/api/env/mcp/{self.sid}" + (f"/{seat}" if seat else ""), json={"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}})
         assert reply.status_code == 200, reply.text
         body = reply.json()
         assert body["jsonrpc"] == "2.0" and body["id"] == self.n
         return body
 
-    def tool(self, who, name, **args):
-        result = self.rpc(who, "tools/call", {"name": name, "arguments": args})["result"]
+    def tool(self, who, name, seat="", **args):
+        result = self.rpc(who, "tools/call", {"name": name, "arguments": args}, seat)["result"]
         return result["content"][0]["text"], result["isError"]
 
 
@@ -195,3 +196,73 @@ def test_the_host_runs_an_agents_step_inside_its_sandbox_only(fake_modal):
     assert modalhost.tool(box.object_id, "format", {})["ok"] is False
     box.exit = 0
     assert modalhost.tool(box.object_id, "run", {"command": "ls"}) == {"ok": False, "gone": True, "error": "the workspace ended (idle or out of time)"}
+
+
+def test_a_swarm_connects_with_one_token_and_runs_the_attempt_with_no_person(board, tmp_path, monkeypatch):
+    """A team of agents only: one swarm token for all seats, each call names its seat; the lead seat hands
+    out the work, a reviewer seat approves, the lead submits main. Nobody waits for a person."""
+    t = Attempt(board, tmp_path, monkeypatch, swarm=True)
+    monkeypatch.setattr(teamboard, "SAY_EVERY", 0)
+    view = t.ann.get(t.url, headers=H).json()
+    assert view["team"]["roles"] == {"claude": ["lead", "reviewer"], "codex": ["worker", "reviewer"], "cursor": ["worker"]}
+    assert view["me"]["member"] == "claude"  # the owner, who does not play, acts through the lead
+    made = t.ann.post(f"/api/env/entrants/{t.tid}/agent-tokens", json={"agent_id": "*", "session_id": t.sid}, headers=H)
+    assert made.status_code == 200, made.text
+    assert t.ann.post(f"/api/env/entrants/{t.tid}/agent-tokens", json={"agent_id": "*"}, headers=H).status_code == 400
+    swarm = client(board)
+    swarm.headers.update({"Authorization": f"Bearer {made.json()['token']['token']}"})
+    hello = t.rpc(swarm, "initialize", {"protocolVersion": "2025-06-18"})["result"]["instructions"]
+    assert "swarm of 3 seats: claude, codex, cursor" in hello and "The lead is claude" in hello and "`as`" in hello
+    assert len(t.rpc(swarm, "tools/list")["result"]["tools"]) >= 19
+    text, failed = t.tool(swarm, "inbox")
+    assert failed and "say which one you are" in text and "claude, codex, cursor" in text
+    assert t.tool(swarm, "inbox", **{"as": "ann"})[1]
+    # nothing but its attempt's MCP link
+    assert swarm.get(t.url, headers=H).status_code == 403 and swarm.get("/api/env/tasks", headers=H).status_code == 403
+
+    team, failed = t.tool(swarm, "team", **{"as": "claude"})
+    assert not failed and '"your_roles"' in team and '"lead"' in team and '"sandboxes"' in team
+    assert t.tool(swarm, "add_card", title="Write the changelog", kind="exact", **{"as": "cursor"})[1]  # not the lead
+    assert t.tool(swarm, "add_card", title="Write the changelog", kind="exact", **{"as": "claude"}) [0].startswith("card ")
+    assert t.tool(swarm, "assign", card="limiter", to="cursor", note="yours", **{"as": "claude"}) == ("handed over", False)
+    assert t.tool(swarm, "decide", text="Burst is 20", **{"as": "claude"}) == ("decided", False)
+    assert t.tool(swarm, "decide", text="Burst is 10", **{"as": "cursor"})[1]
+
+    # cursor works as a program of its own: the seat is in its link
+    brief, failed = t.tool(swarm, "take_card", seat="cursor", card="limiter")
+    assert not failed and "Burst is 20" in brief
+    assert "starting" in t.tool(swarm, "run", seat="cursor", command="ls")[0]
+    job = _lease(t.host)
+    assert job["member_id"] == "cursor"
+    _started(t.host, job, "sb-cursor")
+    assert t.tool(swarm, "run", seat="cursor", command="pytest -q")[0].startswith("exit 0")
+    assert t.calls[-1]["sandbox_id"] == "sb-cursor"
+    assert not t.tool(swarm, "request_merge", seat="cursor", card="limiter", changed="refill", checked="tests")[1]
+    job = _lease(t.host)
+    assert t.host.post(f"/v1/worker/jobs/{job['id']}/workspace", content=_tar({**t.base, "ratelimit/limiter.py": b"BURST = 20\n"}),
+                       headers={"Content-Type": "application/x-tar"}).status_code == 200
+    _complete(t.host, job, {"status": "done", "ok": True, "output": "saved"})
+    _check(t.host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
+    number = t.ann.get(t.url, headers=H).json()["team"]["merges"][-1]["seq"]
+    assert t.tool(swarm, "review", request=number, approve=True, **{"as": "cursor"})[1]  # its own request
+    verdict, failed = t.tool(swarm, "review", request=number, approve=True, **{"as": "codex"})
+    assert not failed and "merged" in verdict
+    board_now = t.ann.get(f"{t.url}/board", headers=H).json()["board"]
+    assert board_now["sandboxes"]["open"] == 1 and board_now["sandboxes"]["usd"] >= 0
+    assert t.tool(swarm, "submit_main", **{"as": "cursor"})[1]
+    done, failed = t.tool(swarm, "submit_main", **{"as": "claude"})
+    assert not failed and "submitted" in done, done
+    assert t.tool(swarm, "inbox", **{"as": "claude"})[1]  # the attempt is over
+
+
+def test_connecting_again_replaces_the_token_and_a_swarm_token_covers_only_its_sponsors_seats(board, tmp_path, monkeypatch):
+    t = Attempt(board, tmp_path, monkeypatch)
+    first = t.agent("cursor")
+    assert t.rpc(first, "ping")["result"] == {}
+    for _ in range(12):  # more connects than the team may hold live tokens: each replaces the one before
+        again = t.agent("cursor")
+    assert t.rpc(again, "ping")["result"] == {}
+    assert first.post(f"/api/env/mcp/{t.sid}", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+    eve = client(board)
+    sign_in(eve, "eve")
+    assert eve.post(f"/api/env/entrants/{t.tid}/agent-tokens", json={"agent_id": "*", "session_id": t.sid}, headers=H).status_code == 404

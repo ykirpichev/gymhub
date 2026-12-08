@@ -64,6 +64,8 @@ def today() -> str:
 class Limiter:
     """Requests per key per minute, in this instance's memory. Nothing is read or written to check it."""
 
+    clock = staticmethod(time.time)  # tests hold it still: a limit is per clock minute
+
     def __init__(self):
         self._lock = threading.Lock()
         self._window = 0
@@ -72,7 +74,7 @@ class Limiter:
     def allow(self, key: str, limit: int) -> bool:
         if limit <= 0:
             return True
-        window = int(time.time() // 60)
+        window = int(self.clock() // 60)
         with self._lock:
             if window != self._window:  # a new minute: forget the last one (a flood of addresses cannot grow this)
                 self._window, self._counts = window, {}
@@ -82,7 +84,7 @@ class Limiter:
 
     def count(self, key: str) -> int:
         with self._lock:
-            return self._counts.get(key, 0) if self._window == int(time.time() // 60) else 0
+            return self._counts.get(key, 0) if self._window == int(self.clock() // 60) else 0
 
 
 def requests_per_minute() -> int:
