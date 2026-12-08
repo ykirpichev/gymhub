@@ -134,7 +134,8 @@ def _step(store, session: dict, mid: str, who: Principal, op: str, args: dict) -
     if not out.get("ok"):
         raise teamwork.TeamError(502, str(out.get("error") or "the step failed"))
     if op == "run":
-        return f"exit {out.get('exit')}\n{out.get('output') or ''}"
+        late = f"(stopped: no exit within {timeout} s; pass a longer `timeout`, at most 600)\n" if out.get("exit") == -1 else ""
+        return f"exit {out.get('exit')}\n{late}{out.get('output') or ''}"
     return str(out.get("output") or "") + ("\n… (file cut at 256 KiB)" if out.get("truncated") else "")
 
 
