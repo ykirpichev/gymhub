@@ -168,3 +168,45 @@ def test_each_week_has_a_team_task_next_to_the_solo_ones(board, tmp_path, monkey
     assert picked[1]["team"]["parts"] == 2
     monkeypatch.setenv("GYMHUB_WEEKLY_TEAM_TASKS", "0")
     assert [t["slug"] for t in competitions.pick_tasks(board.store, at, 2)] == ["fix_rate_limiter"]
+
+
+def test_play_with_my_agents_is_one_click_from_the_challenge_to_a_ranked_hybrid_result(board, tmp_path):
+    """The board's "Play with your agents" (rosters.quick): pick agent programs, get the team (made once,
+    reused), start this week's team task, and the person already reviews, so agents' merges and the submit
+    need no setup step. The task page says the task counts this week; the challenge page says if browser
+    workspaces are on."""
+    _publish(board, tmp_path)
+    owner, ann, _bob = _people(board)
+    cid = _week(owner)
+    host = _host(board, owner)
+
+    picks = {"agents": [{"kind": "claude", "model": "claude-opus-5-5"}, {"kind": "codex"}, {"kind": "codex"}]}
+    team = ann.post("/api/env/entrants/quick", json=picks, headers=H).json()["entrant"]
+    assert [(m["kind"], m.get("harness", ""), m.get("model", "")) for m in team["members"]] == [
+        ("human", "", ""), ("agent", "Claude Code", "claude-opus-5-5"), ("agent", "Codex", "")]
+    assert team["view"] == "hybrid-team" and team["name"].endswith("+ Claude Code, Codex")
+    # The same picks play as the same team (one entrant per setup); other picks make another.
+    again = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "codex"}, {"kind": "claude", "model": "claude-opus-5-5"}]}, headers=H)
+    assert again.json()["entrant"]["entrant_id"] == team["entrant_id"]
+    alone = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "claude"}, {"kind": "sdk"}], "include_me": False}, headers=H).json()["entrant"]
+    assert alone["entrant_id"] != team["entrant_id"] and alone["view"] == "agent-team"
+    assert ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "gpt-9"}]}, headers=H).status_code == 400
+    assert ann.post("/api/env/entrants/quick", json={"agents": []}, headers=H).status_code == 400
+
+    page = ann.get(f"/api/env/tasks/systems/pair", headers=H).json()
+    assert page["week"] == {"competition_id": cid, "title": page["week"]["title"]}
+    assert ann.get("/api/env/competitions/current", headers=H).json()["remote"] == {"available": False}
+
+    started = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "pair", "entrant_id": team["entrant_id"]}, headers=H)
+    assert started.status_code == 200, started.text
+    sid = started.json()["session"]["session_id"]
+    ids = {m["harness"]: m["id"] for m in team["members"] if m["kind"] == "agent"}
+    view = ann.get(f"/api/env/sessions/{sid}/team", headers=H).json()
+    assert view["team"]["roles"][view["me"]["member"]] == ["lead", "reviewer"]
+    claude = _agent_client(board, _token(ann, team["entrant_id"], ids["Claude Code"])["token"])
+    base = _files(claude.get(f"/api/env/sessions/{sid}/team/base").content)
+    merge = _agent_merge(claude, sid, {**base, "test_smoke.py": b"# claude\n"}, "c1", "smoke").json()["merge"]
+    _check(host, {"part_limiter": 0, "part_smoke": 1, "system": 0})
+    review = ann.post(f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/review", json={"approve": True}, headers=H)
+    assert review.json()["merge"]["state"] == "merged", review.text
+    assert ann.post(f"/api/env/sessions/{sid}/team/submit", headers={**H, "Idempotency-Key": "s"}).status_code == 200

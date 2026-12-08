@@ -37,6 +37,15 @@ def _competition(store, competition_id: str) -> dict:
     return found
 
 
+def _remote_available(store) -> bool:
+    from gymhub.envtasks import remote
+
+    try:
+        return bool(remote.available(store))
+    except Exception:  # noqa: BLE001  the page shows without it
+        return False
+
+
 def _page(store, competition: dict, who: Principal, view: str) -> dict:
     from gymhub.envtasks import service
 
@@ -53,7 +62,7 @@ def _page(store, competition: dict, who: Principal, view: str) -> dict:
             competition = {**competition, "final_check_at": competitions.now()}
     return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
             "final": competitions.final_status(store, competition),
-            "now": competitions.now(), "standings": board,
+            "now": competitions.now(), "standings": board, "remote": {"available": _remote_available(store)},
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
             "past": competitions.recent(store)}
 

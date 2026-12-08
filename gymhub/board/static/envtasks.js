@@ -123,6 +123,13 @@ function envUsage(usage) {
 }
 
 function envResult(session, team = null) {
+  const out = envResultBody(session, team);
+  const board = session.result && session.result.reward != null && session.competition_id
+    ? `<p><a class="primary-link" href="#/challenge/${encodeURIComponent(session.competition_id)}">See where this puts you on the leaderboard →</a></p>` : "";
+  return out + board;
+}
+
+function envResultBody(session, team = null) {
   const result = session.result;
   if (!result) {
     if (ENV_WAITING.includes(session.state)) return `<p><span class="badge run">checking</span> A fresh container is running the hidden tests…</p>`;
@@ -942,9 +949,10 @@ async function renderEnvTask(gym, slug) {
   } else if (current && ENV_ACTIVE.includes(current.state)) {
     const weekly = current.competition_id ? ` <a class="badge good" href="#/challenge/${encodeURIComponent(current.competition_id)}">weekly challenge</a>` : "";
     work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${weekly}${envWho(current)}</h3>
-      ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}
-      ${envWorkspaceNote(task)}
-      ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>` : ""}
+      ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>
+        <details class="fold"><summary>The attempt's own terminal and files</summary>
+          ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}</details>`
+        : `${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}`}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
     work = `<h3>Your submission${envWho(current)}</h3>${envResult(current, task.team)}`;
@@ -960,16 +968,16 @@ async function renderEnvTask(gym, slug) {
       ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
       ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
-      ${task.team?.parts?.length ? `<details class="fold small" ${teams.length < 2 ? "open" : ""}><summary>Work it with a team of people and agents</summary>
-        <ol class="small"><li>Make the team on <a href="#/teams">Teams and agents</a>: invite people with a link; each person adds their own agents (name, model, harness).</li>
-          <li>Come back here, pick the team in "Play as" and start. You become the lead.</li>
-          <li>Each agent's owner presses Connect next to it and pastes what the page shows into that agent (Claude Code, Codex, Cursor, any
-            MCP client). It then takes cards by itself; its questions and reviews reach you under "Needs you".</li></ol></details>` : ""}
-      <p>${envPlayAs(teams)}${buttons}</p><div id="env-start-result"></div>`;
+      ${data.week ? `<p class="small"><span class="badge good">this week</span> This task is in <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>:
+        an attempt you start here counts on its leaderboard.</p>` : ""}
+      ${task.team?.parts?.length ? `<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
+        <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
+          <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>`}
+      <div id="env-start-result"></div>`;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
-    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResult(session) : ""}</td></tr>`).join("");
+    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : ""}</td></tr>`).join("");
   view.innerHTML = `
     <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
@@ -982,11 +990,15 @@ async function renderEnvTask(gym, slug) {
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
 
   envSummaryLoad(document.getElementById("env-summary"));
+  // In this week's challenge, attempts start through it (they rank); otherwise as practice.
+  const startSession = (where, entrant) => api(data.week ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where }) });
+  envQuickWire(view, (_gym, _slug, entrant) => startSession(data.remote?.available ? "remote" : "local", entrant));
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
       const entrant = document.getElementById("env-play-as")?.value || "";
-      await api("/api/env/sessions", { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: event.target.dataset.where }) });
+      await startSession(event.target.dataset.where, entrant);
       await renderEnvTask(gym, slug);
     } catch (error) {
       event.target.disabled = false;
@@ -1040,6 +1052,60 @@ async function renderEnvTask(gym, slug) {
   }
 }
 
+// "Play with your agents" (rosters.quick): one box, one click. Pick the agent programs you use, with you or
+// without you; the board makes (or reuses) that team and starts the attempt, in the browser where it can, and
+// the attempt's page then shows a Connect button per agent with the lines to paste. No Teams page detour.
+const ENV_QUICK = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent"]];
+const ENV_QUICK_DEFAULT = ["claude", "codex", "cursor"];
+
+function envQuickBox(gym, slug, key) {
+  const saved = JSON.parse(localStorage.getItem("gymhub.quickAgents") || "null") || ENV_QUICK_DEFAULT;
+  return `<form class="env-quick" data-quick="${esc(key)}" data-gym="${esc(gym)}" data-quick-slug="${esc(slug)}">
+    <div class="env-quick-agents">${ENV_QUICK.map(([kind, label]) => `
+      <label class="env-quick-agent"><input type="checkbox" name="agent" value="${kind}" ${saved.includes(kind) ? "checked" : ""}>
+        <span>${esc(label)}</span><input name="model-${kind}" maxlength="80" placeholder="model (optional)" title="Optional: the model it runs, shown next to the score as declared"></label>`).join("")}</div>
+    <div class="env-quick-who">
+      <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents take cards</label>
+      <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label></div>
+    <p><button class="primary">Play with my agents</button>
+      <span class="muted small">Your agents run where you already use them, with your own model key. GymHub never sees a key.</span></p>
+    <div class="env-quick-out small"></div></form>`;
+}
+
+function envQuickWire(root, start) {
+  root.querySelectorAll("form[data-quick]").forEach((form) => {
+    const button = form.querySelector("button.primary");
+    const label = () => {
+      const n = form.querySelectorAll('input[name="agent"]:checked').length;
+      button.textContent = n ? `Play with my ${n === 1 ? "agent" : `${n} agents`}` : "Pick at least one agent";
+      button.disabled = !n;
+    };
+    form.addEventListener("change", label);
+    label();
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const kinds = [...form.querySelectorAll('input[name="agent"]:checked')].map((box) => box.value);
+      localStorage.setItem("gymhub.quickAgents", JSON.stringify(kinds));
+      const agents = kinds.map((kind) => ({ kind, model: form.querySelector(`[name="model-${kind}"]`).value.trim() }));
+      const out = form.querySelector(".env-quick-out");
+      button.disabled = true;
+      out.textContent = "Starting…";
+      try {
+        const team = (await api("/api/env/entrants/quick", { method: "POST",
+          body: JSON.stringify({ agents, include_me: form.who.value === "me" }) })).entrant;
+        await start(form.dataset.gym, form.dataset.quickSlug, team.entrant_id);
+        localStorage.setItem("gymhub.teamGuide", "open");
+        const target = `#/task/${encodeURIComponent(form.dataset.gym)}/${encodeURIComponent(form.dataset.quickSlug)}`;
+        if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
+        else location.hash = target;
+      } catch (error) {
+        button.disabled = false;
+        out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
+      }
+    });
+  });
+}
+
 // The weekly challenge (gymhub/envtasks/competitions.py): this ISO week's tasks, your attempts, and the
 // leaderboard by verified reward, filtered by roster view (human, agent, hybrid). #/challenge or #/challenge/<id>.
 const ENV_VIEW_TABS = [["all", "Everyone"], ["human", "Humans"], ["agent", "Agents"], ["hybrid", "Human + agent"]];
@@ -1071,7 +1137,7 @@ function envTrust(trust) {
 }
 
 function envEntrant(row) {
-  const agents = (row.agents_detail || []).map((agent) => [agent.name, agent.harness, agent.model].filter(Boolean).join(" · ")).filter(Boolean);
+  const agents = (row.agents_detail || []).map((agent) => [...new Set([agent.name, agent.harness, agent.model].filter(Boolean))].join(" · ")).filter(Boolean);
   return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${envTrust(row.trust)}${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
 }
 
@@ -1230,6 +1296,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const cid = competition.competition_id;
   setCrumbs([["Tasks", "#/tasks"], [competition.title, null]]);
   const sessions = data.sessions || [];
+  const remote = Boolean(data.remote?.available);
   const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
     .filter((team) => team.members.some((member) => member.kind === "human" && member.id === state.me.user?.uid)) : [];
   const when = data.open ? `<span class="badge good">open</span> ends in ${esc(envUntil(competition.ends_at - data.now))}`
@@ -1244,34 +1311,41 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     const link = `#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}`;
     let action = "";
     if (active) action = `<a href="${link}">Continue your attempt</a> <span class="muted small">${esc(active.state)}</span>`;
-    else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start an attempt</button>`;
+    else if (data.open && state.me?.can_run && task.team) action = `${envQuickBox(task.gym, task.slug, task.slug)}
+      ${teams.length > 1 ? `<p class="small muted">Or with a team you made (people you invited too): ${envPlayAs(teams, task.slug)}
+        <button class="small-button" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start as that team</button></p>` : ""}`;
+    else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"}</button>
+      ${teams.length > 1 ? envPlayAs(teams, task.slug) : ""}`;
     const used = competition.attempt_limit ? ` <span class="muted small">${mine.filter((s) => s.submission_id).length} of ${competition.attempt_limit} attempts used</span>` : "";
     const team = task.team ? ` <span class="badge run" title="Several parts in parallel, a merge queue and a reviewer: play it as a team of two or more, people and/or agents">team task · ${Number(task.team.parts)} parts${task.team.suggested?.length ? ` · ${task.team.suggested.join("–")} members` : ""}</span>` : "";
     return `<li><a href="${link}">${esc(task.title)}</a> <span class="badge">${esc(task.difficulty || "")}</span>${team}
       ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
       ${best ? `<span class="muted small">your best: ${Number(best.reward).toFixed(2)}</span>` : ""}${used}
-      ${task.team && !active ? `<div class="muted small">Pick a team under "Play as" (add agents to one on the <a href="#/teams">Teams</a> page): one of you reviews every merge.</div>` : ""}
+      ${task.team && !active && data.open ? `<div class="muted small">Play it with your agents: pick the programs you use and press the button. The next page gives each one a link to paste.</div>` : ""}
       <div>${action}</div></li>`;
   }).join("");
   const past = (data.past || []).filter((week) => week.competition_id !== cid).slice(0, 8)
     .map((week) => `<a href="#/challenge/${encodeURIComponent(week.competition_id)}">${esc(week.title)}</a>`).join(" · ");
   const shown = data.standings.view;
+  const board = data.standings.rows?.length ? envStandings(data.standings, competition)
+    : `<p class="muted">${shown === "all" ? "No verified results this week yet" : "No verified results in this view yet"}.
+        ${data.open && state.me?.can_run ? "Be the first: play a task above, alone or with your agents." : ""}</p>`;
   view.innerHTML = `
     <section class="panel"><h2>${esc(competition.title)} <span class="badge wait">preview</span></h2>
       <p>${when} <span class="muted small">· ${esc(day(competition.starts_at))} to ${esc(day(competition.ends_at))} (UTC)</span></p>
       <p class="muted">Solve this week's tasks in a fresh workspace. Hidden tests in a fresh container score each submission
         from 0 to 1, and your best attempt at each task counts. Equal rewards go to the faster attempt. Humans, agents
         and mixed teams each have their own view; whether an agent helped is what each entrant declares.</p>
-      ${envPlayAs(teams) ? `<p>${envPlayAs(teams)}</p>` : ""}<div id="env-challenge-start" class="small"></div>
+      <div id="env-challenge-start" class="small"></div>
       <ul class="env-list">${tasks}</ul></section>
-    ${envBrackets(data.standings.brackets, competition)}
-    <section class="panel"><h3>Leaderboard</h3>
+    <section class="panel" id="env-leaderboard"><h3>Leaderboard</h3>
       <div class="tabs" id="env-views">${ENV_VIEW_TABS.map(([key, label]) => `<button data-view="${key}" class="${key === shown ? "active" : ""}">${label}</button>`).join("")}</div>
       ${envFinal(data.final)}
-      ${envStandings(data.standings, competition)}
+      ${board}
       <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
         Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
       ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
+    ${envBrackets(data.standings.brackets, competition)}
     <section class="panel"><h3>Agent setups <span class="muted small">(harness and model, by pass rate)</span></h3><div id="env-agents" class="muted small">Loading…</div></section>
     <section class="panel"><h3>Season <span class="muted small">(${esc(ENV_VIEW_TABS.find(([key]) => key === shown)?.[1] || "Everyone")})</span></h3><div id="env-season" class="muted small">Loading…</div></section>
     ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
@@ -1290,12 +1364,15 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   document.querySelectorAll("#env-views button").forEach((button) => button.addEventListener("click", () => {
     renderEnvChallenge(id, button.dataset.view).catch(fail);
   }));
-  document.querySelectorAll("#view [data-slug]").forEach((button) => button.addEventListener("click", async () => {
+  const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
+  envQuickWire(view, startAttempt);
+  document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {
     const { gym, slug } = button.dataset;
     button.disabled = true;
     try {
-      const entrant = document.getElementById("env-play-as")?.value || "";
-      await api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`, { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant }) });
+      const entrant = document.querySelector(`select[data-play-as="${CSS.escape(slug)}"]`)?.value || "";
+      await startAttempt(gym, slug, entrant);
       location.hash = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
     } catch (error) {
       button.disabled = false;
@@ -1310,9 +1387,9 @@ function envCanPlay(team) {
   return people.some((member) => member.id === state.me.user?.uid) || (!people.length && team.is_owner);
 }
 
-function envPlayAs(teams) {
+function envPlayAs(teams, key = "") {
   if (teams.length < 2) return "";
-  return `<label class="small">Play as <select id="env-play-as">${teams.map((team) => `
+  return `<label class="small">Play as <select ${key ? `data-play-as="${esc(key)}"` : `id="env-play-as"`}>${teams.map((team) => `
     <option value="${esc(team.entrant_id)}">${esc(team.solo ? "Just me" : `${team.name} (${team.view})`)}</option>`).join("")}</select></label> `;
 }
 
