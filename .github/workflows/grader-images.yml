@@ -107,8 +107,8 @@ jobs:
             chmod a+rw "$out/progress.json"
             docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
               --user 12345:12345 --tmpfs /tmp -v "$work:/work:ro" -v "$out:/outputs" \
-              -e POOL_WORK=/work -e POOL_OUTPUTS=/outputs -e GYMKIT_CACHE=/tmp/cache/cpp grader:smoke sh -c \
-              "cd /work && export PYTHONPATH=/work GYMKIT_PROGRESS_FILE=/outputs/progress.json && exec python3 -m gymkit gyms/algo test edit_distance --lang $lang --file $file"
+              -e POOL_WORK=/work -e POOL_OUTPUTS=/outputs -e GYMKIT_CACHE=/tmp/cache/cpp -e LANG_ID=$lang -e FILE=$file grader:smoke sh -c \
+              'cd "$POOL_WORK" && export PYTHONPATH="$POOL_WORK${PYTHONPATH:+:$PYTHONPATH}" GYMKIT_PROGRESS_FILE="$POOL_OUTPUTS/progress.json" && exec python3 -m gymkit gyms/algo test edit_distance --lang "$LANG_ID" --file "$FILE"'
             grep -q '"last_status": "pass"' "$out/progress.json" || { echo "$lang reference did not pass"; cat "$out/progress.json"; exit 1; }
           done
 
