@@ -253,7 +253,9 @@ async def throttle_writes(request: Request, call_next):
 async def same_origin_writes(request: Request, call_next):
     """Cookie sessions: refuse state-changing API calls that come from another site."""
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
-        if request.headers.get("x-gymhub") != "1":
+        # An agent's MCP client sends its token, never a cookie: there is no session another site could ride on.
+        mcp = request.url.path.startswith("/api/env/mcp/") and request.headers.get("authorization", "").startswith("Bearer ga_")
+        if request.headers.get("x-gymhub") != "1" and not mcp:
             return JSONResponse({"detail": "Missing X-Gymhub header"}, status_code=403)
     return await call_next(request)
 

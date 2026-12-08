@@ -76,6 +76,8 @@ def queue(store: Store, action: str, session: dict, member_id: str = "", **field
         job_id += f"_{int(fields.get('save') or 0)}"
     if action == SYNC:  # one per sandbox and time it is asked
         job_id += "_" + "".join(ch for ch in session.get("sandbox_id", "") if ch.isalnum())[-12:] + f"_{int(fields.get('sync') or 0)}"
+    if action == START and member_id and int(fields.get("start") or 1) > 1:  # a member's workspace started again
+        job_id += f"_{int(fields['start'])}"
     if member_id:
         fields["member_id"] = member_id
     else:
@@ -166,6 +168,35 @@ def _modal_link(url: str) -> bool:
     except ValueError:
         return False
     return parts.scheme == "https" and (parts.hostname or "").endswith(".modal.run") and not parts.username
+
+
+class ToolError(Exception):
+    """An agent's step could not reach its workspace (not the agent's fault)."""
+
+
+def tool_call(store: Store, sandbox_id: str, op: str, args: dict, workdir: str = "/app", timeout: float = 90) -> dict:
+    """Relay one step of an agent (run / read / write) to the task host's `tool` web endpoint, which runs
+    it inside the agent's sandbox. The board runs nothing itself and holds no Modal credentials: the link
+    with its key is what the host reported (`tool_url`)."""
+    urls = [str((doc.get("capabilities") or {}).get("tool_url") or "") for doc in hosts(store)]
+    urls = [url for url in urls if _modal_link(url)]
+    if not urls:
+        raise ToolError("No task host can run agents' steps right now")
+    return _post_json(urls[0], {"sandbox_id": sandbox_id, "op": op, "args": args, "workdir": workdir}, timeout)
+
+
+def _post_json(url: str, body: dict, timeout: float) -> dict:
+    import json
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
+            out = json.loads(reply.read() or b"{}")
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise ToolError(f"The workspace did not answer: {type(exc).__name__}") from None
+    return out if isinstance(out, dict) else {"ok": False, "error": "bad answer from the task host"}
 
 
 def _background(fn, *args) -> None:

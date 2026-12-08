@@ -678,8 +678,12 @@ def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_
 
 # ---- a workspace of one's own (remote team sessions; remote.py runs them) -------------------------
 
-def start_workspace(store: Store, session: dict, mid: str, uid: str) -> dict:
-    """A browser workspace for this member, starting from main as it is now."""
+AGENT_IDLE_SEC = 900  # an agent's workspace has no terminal connected: it ends this long after its last step
+
+
+def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool = False) -> dict:
+    """A browser workspace for this member, starting from main as it is now. An agent's (`agent`) is the
+    same sandbox, worked through the MCP tools (mcp.py) instead of the terminal."""
     from gymhub.envtasks import remote
 
     team = _team(session)
@@ -700,14 +704,14 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str) -> dict:
     left = int(max(60, float(session.get("deadline") or 0) - now())) if session.get("deadline") else 2700
     remote.set_workspace(store, session["session_id"], mid, {
         "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "",
-        "error": "", "saves": int(ws.get("saves") or 0)})
+        "error": "", "saves": int(ws.get("saves") or 0), "starts": int(ws.get("starts") or 0) + 1, "agent": bool(agent)})
     remote.queue(store, remote.START, session, member_id=mid, snapshot_key=str(main.get("snapshot_key") or ""),
-                 wall_sec=left, idle_sec=remote.IDLE_SEC)
+                 wall_sec=left, idle_sec=AGENT_IDLE_SEC if agent else remote.IDLE_SEC, start=int(ws.get("starts") or 0) + 1)
     log(store, session["session_id"], mid, "workspace", f"started a workspace from main rev {int(main.get('rev') or 0)}")
     return (store.get("sessions", session["session_id"])["team"]["workspaces"])[mid]
 
 
-def save_workspace(store: Store, session: dict, mid: str, part: str = "") -> dict:
+def save_workspace(store: Store, session: dict, mid: str, part: str = "", card: str = "", report: dict | None = None) -> dict:
     """Send this member's browser workspace to the merge queue (it keeps running)."""
     from gymhub.envtasks import remote
 
@@ -723,7 +727,8 @@ def save_workspace(store: Store, session: dict, mid: str, part: str = "") -> dic
     saves = int(ws.get("saves") or 0) + 1
     remote.set_workspace(store, session["session_id"], mid, {"saving": True, "saves": saves, "error": ""})
     remote.queue(store, remote.SNAPSHOT, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid, save=saves,
-                 part=str(part or "")[:40], from_rev=int(ws.get("rev") or 0))
+                 part=str(part or "")[:40], from_rev=int(ws.get("rev") or 0), card=str(card or "")[:40],
+                 report={k: str(v or "")[:500] for k, v in (report or {}).items() if k in ("changed", "checked", "left")})
     return store.get("sessions", session["session_id"])["team"]["workspaces"][mid]
 
 
@@ -771,7 +776,8 @@ def saved(store: Store, blobs, job: dict, data: bytes) -> dict:
     session = store.get("sessions", str(job.get("session_id") or "")) or {}
     mid = str(job["member_id"])
     merge = request_merge(store, blobs, session, mid, data, f"ws-{job['id']}", part=str(job.get("part") or ""),
-                          from_rev=int(job.get("from_rev") or 0))
+                          from_rev=int(job.get("from_rev") or 0), card=str(job.get("card") or ""),
+                          report=job.get("report") if isinstance(job.get("report"), dict) else None)
     return merge
 
 

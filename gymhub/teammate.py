@@ -41,6 +41,24 @@ STATUS_EVERY = 15  # seconds between looks at the agent's own status file
 OVER = ("merged", "rejected", "conflict", "regressed", "error", "no_change", "over_budget", "closed", "withdrawn")
 SECRET_ENV = ("GYMHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 
+# How each harness is started for one card. It reads the prompt file and must be allowed to run shell
+# commands (docker exec) without asking. Flags as of December 2026.
+HARNESSES = {
+    "claude": 'claude -p "$(cat "$GYMHUB_TEAM_PROMPT")" --allowedTools Bash --max-turns 40',
+    "codex": 'codex exec "$(cat "$GYMHUB_TEAM_PROMPT")" --sandbox danger-full-access --skip-git-repo-check',
+    "gemini": 'gemini -p "$(cat "$GYMHUB_TEAM_PROMPT")" --approval-mode=yolo',
+}
+
+
+def harness_command(declared: str) -> str:
+    """The command for an agent from what its owner declared ("claude-code 3.1", "Codex CLI", "gpt-5"...)."""
+    text = str(declared or "").lower()
+    for key, command in HARNESSES.items():
+        if key in text:
+            return command
+    return HARNESSES["codex"] if "gpt" in text or "openai" in text else HARNESSES["claude"]
+
+
 PROMPT = """You are {member}, one member of a team of people and agents working one task on GymHub.
 Your card: {card} ({title}). Work only this card, and stay in its paths: {paths}.
 

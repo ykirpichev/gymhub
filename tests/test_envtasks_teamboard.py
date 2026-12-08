@@ -294,6 +294,44 @@ def test_the_team_sees_what_each_agent_is_doing_and_how_to_start_it(board, tmp_p
     assert t.ann.get(f"{t.url}/board", headers=H).json()["board"]["now"][t.eve_id]["by_kind"] == "human"
 
 
+def test_one_line_joins_an_agent_to_the_attempt(board, tmp_path, monkeypatch, capsys):
+    """`task join <code>`: the code from the page carries board, session and token; the command signs in,
+    starts the sandbox once and runs the loop with the harness the owner declared."""
+    import argparse
+    import shutil
+
+    from gymhub import taskcli, teammate
+
+    t = Team(board, tmp_path)
+    monkeypatch.setattr(taskcli, "STATE", tmp_path / "sessions.json")
+    monkeypatch.setattr(taskcli, "_api", lambda method, path, body=None: t.codex.request(method, path, json=body).json())
+    calls = []
+    monkeypatch.setattr(taskcli, "_start", lambda args: calls.append(("start", args.task, args.session, args.workdir)) or
+                        taskcli._remember(args.session, {"container": "c", "workdir": "/app"}) or 0)
+    monkeypatch.setattr(teammate, "run", lambda args: calls.append(("run", args.session, args.run)) or 0)
+    monkeypatch.setattr(shutil, "which", lambda program: f"/usr/bin/{program}" if program != "gemini" else None)
+    parser = argparse.ArgumentParser()
+    taskcli.register(parser.add_subparsers(dest="group"))
+    monkeypatch.setenv("GYMHUB_BOARD", "")  # `task join` sets both: put back after the test
+    monkeypatch.setenv("GYMHUB_TOKEN", "")
+    code = taskcli.join_code("https://board.example", t.sid, "ga_abc_secret")
+    assert "ga_" not in code and "=" not in code
+    for extra, program in (([], "claude -p"), (["--agent", "codex"], "codex exec"), (["--run", "./mine.sh"], "./mine.sh")):
+        args = parser.parse_args(["task", "join", code, *extra])
+        assert args.func(args) == 0
+        assert calls[-1][:2] == ("run", t.sid) and calls[-1][2].startswith(program)
+    assert [c for c in calls if c[0] == "start"] == [("start", "systems/pair", t.sid, "/app")]  # the sandbox starts once
+    assert (taskcli.os.environ["GYMHUB_BOARD"], taskcli.os.environ["GYMHUB_TOKEN"]) == ("https://board.example", "ga_abc_secret")
+    with pytest.raises(SystemExit, match="not installed"):
+        args = parser.parse_args(["task", "join", code, "--agent", "gemini"])
+        args.func(args)
+    for bad in ("nonsense", taskcli.join_code("ftp://x", t.sid, "ga_x"), taskcli.join_code("https://b", t.sid, "gp_person")):
+        with pytest.raises(SystemExit, match="join code"):
+            args = parser.parse_args(["task", "join", bad])
+            args.func(args)
+    assert teammate.harness_command("Codex CLI 0.9").startswith("codex") and teammate.harness_command("").startswith("claude")
+
+
 def test_a_members_own_agent_runs_as_a_teammate(board, tmp_path, monkeypatch, capsys):
     """`task teammate --run`: the runner claims, briefs, asks, requests and reworks; the command only does the card."""
     import argparse

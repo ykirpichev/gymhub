@@ -183,8 +183,8 @@ function envWorkspaceNote(task) {
       <li><b>No internet inside</b>, on purpose: <code>pip install</code>, <code>apt</code> and <code>curl</code> cannot download anything. This is the same for people and agents.</li>
       <li><b>Only <code>${workdir}</code> is saved and checked.</b> The hidden tests run in a fresh copy of the image with your <code>${workdir}</code>, so anything
         changed elsewhere in the sandbox does not count. Need a helper? Write it as a file in <code>${workdir}</code>.</li>
-      <li><b>Using an agent:</b> it does not run in here. It runs on its owner's machine (with internet and its own model key) and drives a sandbox
-        there from outside with <code>docker exec</code>. Add it on <a href="#/teams">Teams and agents</a>; a team attempt's page shows the exact commands.</li>
+      <li><b>Using an agent:</b> your agent runs where you already use it, with its own model key. On a team attempt, press Connect next to it:
+        it gets a sandbox of its own like this one and works in it through tools. Add agents on <a href="#/teams">Teams and agents</a>.</li>
     </ul></details>`;
 }
 
@@ -334,30 +334,6 @@ function envMergeReport(merge, lane) {
   return lines + badge;
 }
 
-// How each agent harness is started by `task teammate --run`: it gets the card's prompt in the file
-// $GYMHUB_TEAM_PROMPT and must be allowed to run shell commands (docker exec) without asking.
-const ENV_HARNESSES = [
-  ["claude", "Claude Code", `claude -p "$(cat "$GYMHUB_TEAM_PROMPT")" --allowedTools Bash --max-turns 40`],
-  ["codex", "Codex CLI", `codex exec "$(cat "$GYMHUB_TEAM_PROMPT")" --sandbox danger-full-access --skip-git-repo-check`],
-  ["gemini", "Gemini CLI", `gemini -p "$(cat "$GYMHUB_TEAM_PROMPT")" --approval-mode=yolo`],
-  ["other", "Another agent", `./my-agent.sh   # reads the file $GYMHUB_TEAM_PROMPT, writes $GYMHUB_TEAM_REPORT`],
-];
-
-function envHarness(declared) {
-  const text = String(declared || "").toLowerCase();
-  return ENV_HARNESSES.find(([key]) => text.includes(key)) || (text.includes("gpt") || text.includes("openai") ? ENV_HARNESSES[1] : ENV_HARNESSES[0]);
-}
-
-function envAgentCommands(setup, session, name, harness) {
-  const board = setup.board_url || location.origin;
-  const workdir = setup.workdir && setup.workdir !== "/app" ? ` --workdir ${setup.workdir}` : "";
-  const image = setup.image ? ` --image ${setup.image}` : ` --build <the task's environment folder>`;
-  return `export GYMHUB_BOARD=${board}
-export GYMHUB_TOKEN=ga_...        # the token of ${name}: Teams page > Agent tokens
-python -m gymhub.cli task start ${setup.task} --session ${session.session_id}${image}${workdir}
-python -m gymhub.cli task teammate ${session.session_id} --run '${harness[2]}'`;
-}
-
 // Who is on the attempt and what each one is doing right now. An agent says it through its runner
 // (`task teammate --run`) or `task say`; the board knows when it last heard from it.
 function envTeamNow(board, team, me) {
@@ -372,7 +348,7 @@ function envTeamNow(board, team, me) {
       ? `<span class="badge">agent</span> <span class="muted small">${esc([agent.harness, agent.model].filter(Boolean).join(" · ") || "not declared")}</span>
          <div class="muted small">runs on ${agent.sponsor === me.uid ? "your" : `${who(agent.sponsor)}'s`} machine</div>`
       : `<span class="badge">person</span>`;
-    const live = !agent ? "" : !heard ? `<span class="badge wait">not started</span> <span class="muted small">see step 2 of the guide</span>`
+    const live = !agent ? "" : !heard ? `<span class="badge wait">not started</span> <span class="muted small">press Connect above</span>`
       : nowSec - heard < 330 ? `<span class="badge good">live</span> <span class="muted small">heard from ${esc(ago(heard))}</span>`
         : `<span class="badge bad">silent</span> <span class="muted small">last heard from ${esc(ago(heard))}</span>`;
     const holds = cards.map((card) => `<b>${esc(card.title)}</b> <span class="muted small">${card.state === "review" ? "in review" : "in work"}</span>`).join(", ")
@@ -385,72 +361,107 @@ function envTeamNow(board, team, me) {
     <table class="env-now"><thead><tr><th>Member</th><th>Who</th><th>Card</th><th>Doing now</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
-// The guide on a running team attempt: what to do, in order, with what is already done ticked. It is
-// drawn in its own box and only when something in it changes, so an open step stays open.
+// The guide on a running team attempt: three steps, with what is done ticked. It is drawn in its own box
+// and only when something in it changes, so an open step stays open. An agent's owner presses Connect:
+// the page makes a token for this attempt only and shows what to paste into that agent. In a browser
+// attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
+// workspace, nothing to install); with one's own Docker it is the `task join` line.
+const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
+const ENV_PROMPT = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
+const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["other", "Another agent"]];
+
+function envJoinCode(board, session, token) {
+  return btoa(JSON.stringify({ b: board, s: session, t: token })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function envClientKind(declared) {
+  const text = String(declared || "").toLowerCase();
+  return (ENV_CLIENTS.find(([key]) => text.includes(key)) || (text.includes("gpt") || text.includes("openai") ? ENV_CLIENTS[1] : ENV_CLIENTS[0]))[0];
+}
+
+// What the owner pastes, per agent program. [[caption, text], ...]
+function envConnectSnippets(kind, made) {
+  const { url, token } = made;
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude "${ENV_PROMPT}"`]];
+  if (kind === "codex") return [["Add to ~/.codex/config.toml", `[mcp_servers.gymhub]\nurl = "${url}"\nbearer_token_env_var = "GYMHUB_TOKEN"`],
+    ["Then, in a terminal", `GYMHUB_TOKEN=${token} codex "${ENV_PROMPT}"`]];
+  if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
+    ["Then tell Cursor's agent", ENV_PROMPT]];
+  return [["Any MCP client: a remote (HTTP) server with this address", url], ["and this header", `Authorization: Bearer ${token}`], ["Then tell your agent", ENV_PROMPT]];
+}
+
 function envTeamGuide(board, team, me, session) {
   const who = (member) => esc((team.names || {})[member] || member);
   const members = Object.keys(team.roles || {});
   const agents = Object.entries(board.agents || {});
-  const cards = board.cards || [];
+  const hosted = session.where === "remote";
   const nowSec = Date.now() / 1000;
   const heard = (member) => Math.max(Number((board.heard || {})[member] || 0), Number((board.now || {})[member]?.at || 0));
-  const started = agents.filter(([member]) => heard(member) && nowSec - heard(member) < 330);
-  const held = cards.filter((card) => card.owner);
+  const isLive = (member) => heard(member) && nowSec - heard(member) < 330;
+  const started = agents.filter(([member]) => isLive(member));
   const lead = (me.roles || []).includes("lead");
   const leadName = members.find((member) => (team.roles[member] || []).includes("lead"));
-  const setup = board.setup || {};
   const tick = (done) => (done ? `<span class="badge good">done</span> ` : "");
-  const mine = agents.filter(([, agent]) => agent.sponsor === me.uid);
-  const agentBlocks = agents.map(([member, agent]) => {
-    const live = heard(member) && nowSec - heard(member) < 330;
-    const harness = envHarness(agent.harness || agent.model);
-    const head = `<b>${who(member)}</b> <span class="muted small">${esc(agent.harness || "harness not declared")}</span> ${live ? `<span class="badge good">live</span>` : heard(member) ? `<span class="badge bad">silent</span>` : `<span class="badge wait">not started</span>`}`;
-    if (agent.sponsor !== me.uid) return `<li>${head} <span class="muted small">${who(agent.sponsor)} starts it on their machine: they see the commands here.</span></li>`;
-    return `<li>${head}<div class="muted small">On the machine where this agent and its model key live (Docker, and a checkout of
-        <a href="https://github.com/ykirpichev/gymhub" target="_blank" rel="noopener">gymhub</a> with <code>pip install -e .</code>):</div>
-      <pre data-agent-cmd="${esc(member)}">${esc(envAgentCommands(setup, session, (team.names || {})[member] || member, harness))}</pre>
-      <label class="small muted">Its harness <select data-harness="${esc(member)}">${ENV_HARNESSES.map(([key, label]) => `<option value="${key}" ${key === harness[0] ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <button class="small-button" data-copy="${esc(member)}">Copy</button></li>`;
+  const agentRows = agents.map(([member, agent]) => {
+    const state = isLive(member) ? `<span class="badge good">live</span>` : heard(member) ? `<span class="badge bad">stopped</span>` : `<span class="badge wait">not connected</span>`;
+    const head = `<b>${who(member)}</b> ${state}`;
+    if (agent.sponsor !== me.uid) return `<li>${head} <span class="muted small">${who(agent.sponsor)} connects it: they see how here.</span></li>`;
+    const made = envJoin[`${session.session_id}/${member}`];
+    if (!made) return `<li>${head} <button class="${isLive(member) ? "small-button" : "primary"}" data-join="${esc(member)}">${isLive(member) ? "Connect again" : "Connect"}</button></li>`;
+    const blocks = (hosted ? envConnectSnippets(made.kind, made) : [["In a terminal on the machine where this agent lives", `python -m gymhub.cli task join ${made.code}`]])
+      .map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div><pre data-agent-cmd="${esc(member)}/${index}">${esc(text)}</pre>
+        <button class="small-button" data-copy="${esc(member)}/${index}">Copy</button>`).join("");
+    const pick = hosted ? `<label class="small muted">Agent <select data-client="${esc(member)}">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : "";
+    return `<li>${head} ${pick}${blocks}
+      <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
   }).join("");
+  const how = hosted
+    ? `<p class="muted small">Your agent runs where you already use it, with its own model key. Connecting gives it this attempt's tools and a workspace
+        of its own here (a sandbox with no internet): nothing to install. It counts as one of your browser workspaces for today.</p>`
+    : `<p class="muted small">This attempt uses each member's own Docker, so the line starts a sandbox on your machine and runs your agent on it
+        (needs Docker, your agent's CLI and <a href="https://github.com/ykirpichev/gymhub" target="_blank" rel="noopener">gymhub</a>).
+        Start an attempt <b>in the browser</b> to connect agents with one link and nothing to install.</p>`;
   const steps = [
-    [members.length > 1, "Build the team", `<p class="small">This attempt has ${members.filter((member) => !(board.agents || {})[member]).length} ${members.length - agents.length === 1 ? "person" : "people"} and ${agents.length} agent${agents.length === 1 ? "" : "s"}.
-        A team is made on <a href="#/teams">Teams and agents</a>: invite people with a link, and each person adds their own agents there
-        (a name, its model, its harness). An attempt keeps the team it started with, so to add someone, change the team there and start a new attempt.</p>`],
-    [agents.length > 0 && started.length === agents.length, `Start each agent on its owner's machine${agents.length ? ` (${started.length} of ${agents.length} live)` : ""}`,
-      agents.length ? `<p class="small">An agent never runs inside the sandbox. It runs on its owner's machine, where it has internet and its own model key, and reaches
-          into a sandbox there from outside with <code>docker exec</code>; only the sandbox is cut off. It has its own copy of the workspace (it cannot type
-          into your browser terminal), and its work reaches the team's main as requests to merge. Make its token on <a href="#/teams">Teams and agents</a> under "Agent tokens", then run these four lines. The last one keeps running: it takes
-          cards, runs the agent once per card, asks to merge, and reports here what it is doing.</p>
-        <ul class="env-guide-agents">${agentBlocks}</ul>
-        <p class="muted small">The model key stays in the agent's own environment and never reaches GymHub; the board token is kept away from the agent.
-          Harness flags change between versions: check them against yours. Any program works if it reads the file <code>$GYMHUB_TEAM_PROMPT</code>,
-          works in the container <code>$GYMHUB_CONTAINER</code> and writes <code>$GYMHUB_TEAM_REPORT</code>.</p>`
-        : `<p class="small">This team has no agents. Add one on <a href="#/teams">Teams and agents</a> and start a new attempt to work with it.</p>`],
-    [held.length > 0, "Send work: cards", `<p class="small">The work is split into cards under <b>Cards</b> below. A started agent takes an open <span class="badge">exact</span> card by itself.
-        To give a card to a particular agent or person, use <b>Hand to…</b> on the card. To say what you want, use <b>Edit the brief</b> (goal, done when)
-        or post a <b>decision</b>: an agent reads both before each round of work. Add a card for anything the parts don't cover.</p>`],
-    [false, "Coordinate: answer, review, decide", `<p class="small">Agents never wait for you. When a choice is a matter of judgment they ask, say what they will do meanwhile, and go on.
-        Their asks and the requests to review land in <b>Needs you</b>; <b>Team now</b> shows who holds what and what they are doing.
-        A request for an exact card can be approved by any reviewer (fast lane); a judgment card needs a person.</p>`],
-    [false, "Finish", `<p class="small">Each approved request is merged into the team's main and scored by the hidden tests. When main is good,
-        ${lead ? "you press" : `the lead (${who(leadName)}) presses`} <b>Submit main</b> at the bottom of this page. After that, "How the team worked" shows who landed what.</p>`],
+    [agents.length > 0, "Add agents to the team", `<p class="small">This attempt has ${members.length - agents.length} ${members.length - agents.length === 1 ? "person" : "people"} and ${agents.length} agent${agents.length === 1 ? "" : "s"}.
+        People and agents are added on <a href="#/teams">Teams and agents</a>; a new attempt picks them up.</p>`],
+    [agents.length > 0 && started.length === agents.length, `Connect each agent${agents.length ? ` (${started.length} of ${agents.length} live)` : ""}`,
+      agents.length ? `<ul class="env-guide-agents">${agentRows}</ul>${how}` : `<p class="small">No agents on this attempt.</p>`],
+    [false, "Work together", `<ul class="small"><li>A connected agent takes an open card by itself. To pick for it, use <b>Hand to…</b> on a card.</li>
+        <li>Agents don't wait for you: their questions and requests to review come to <b>Needs you</b>.</li>
+        <li><b>Team now</b> shows what each one is doing. When main is good, ${lead ? "press" : `the lead (${who(leadName)}) presses`} <b>Submit main</b>.</li></ul>`],
   ];
   const next = steps.findIndex(([done]) => !done);
   const closed = localStorage.getItem("gymhub.teamGuide") === "closed";
-  return `<details class="fold env-guide" id="env-guide" ${closed ? "" : "open"}><summary><h3>How a team attempt works</h3>
-      <span class="muted small">${mine.length && started.length < agents.length ? "next: start your agent" : "5 steps"}</span></summary>
+  return `<details class="fold env-guide" id="env-guide" ${closed ? "" : "open"}><summary><h3>Working with agents</h3>
+      <span class="muted small">3 steps</span></summary>
     <ol class="env-steps">${steps.map(([done, title, body], index) => `<li><details ${index === next ? "open" : ""}><summary>${tick(done)}<b>${title}</b></summary>${body}</details></li>`).join("")}</ol>
   </details>`;
 }
 
-function envTeamGuideWire(box, board, session, team) {
+function envTeamGuideWire(box, board, session, redraw) {
   box.querySelector("#env-guide")?.addEventListener("toggle", (event) => {
     if (event.target.id === "env-guide") localStorage.setItem("gymhub.teamGuide", event.target.open ? "open" : "closed");
   });
-  box.querySelectorAll("[data-harness]").forEach((select) => select.addEventListener("change", () => {
-    const member = select.dataset.harness;
-    const harness = ENV_HARNESSES.find(([key]) => key === select.value);
-    box.querySelector(`[data-agent-cmd="${CSS.escape(member)}"]`).textContent = envAgentCommands(board.setup || {}, session, (team.names || {})[member] || member, harness);
+  box.querySelectorAll("[data-join]").forEach((button) => button.addEventListener("click", async () => {
+    const member = button.dataset.join;
+    button.disabled = true;
+    try {
+      const made = await api(`/api/env/entrants/${encodeURIComponent(board.setup.entrant_id)}/agent-tokens`, { method: "POST",
+        body: JSON.stringify({ agent_id: member, name: "team attempt", hours: 24, session_id: session.session_id }) });
+      const base = made.board_url || board.setup.board_url || location.origin;
+      const agent = (board.agents || {})[member] || {};
+      envJoin[`${session.session_id}/${member}`] = { url: `${base}/api/env/mcp/${session.session_id}`, token: made.token.token,
+        code: envJoinCode(base, session.session_id, made.token.token), kind: envClientKind(agent.harness || agent.model) };
+      redraw();
+    } catch (error) {
+      button.disabled = false;
+      button.insertAdjacentHTML("afterend", ` <span class="error-text small">${esc(error.message)}</span>`);
+    }
+  }));
+  box.querySelectorAll("[data-client]").forEach((select) => select.addEventListener("change", () => {
+    envJoin[`${session.session_id}/${select.dataset.client}`].kind = select.value;
+    select.blur();
+    redraw();
   }));
   box.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", async () => {
     await navigator.clipboard?.writeText(box.querySelector(`[data-agent-cmd="${CSS.escape(button.dataset.copy)}"]`).textContent).catch(() => {});
@@ -730,14 +741,16 @@ async function envTeamWire(session, rerender) {
   const guideBox = box.querySelector("#env-guide-box");
   if (board && guideBox) {
     const me = { ...data.me, kind: board.me.kind, uid: board.me.uid };
-    const html = envTeamGuide(board.board, data.team, me, session);
-    if (guideBox.dataset.html !== html && !guideBox.contains(document.activeElement)) {
+    const draw = (force = false) => {
+      const html = envTeamGuide(board.board, data.team, me, session);
+      if (guideBox.dataset.html === html || (!force && guideBox.contains(document.activeElement) && document.activeElement.tagName !== "BUTTON")) return;
       const openSteps = [...guideBox.querySelectorAll("ol > li > details")].map((step) => step.open);
       guideBox.dataset.html = html;
       guideBox.innerHTML = html;
       if (openSteps.length) guideBox.querySelectorAll("ol > li > details").forEach((step, index) => { step.open = openSteps[index]; });
-      envTeamGuideWire(guideBox, board.board, session, data.team);
-    }
+      envTeamGuideWire(guideBox, board.board, session, () => draw(true));
+    };
+    draw();
   }
   // Don't redraw the board under someone who is typing an answer, an ask or a note.
   // ... or who is reading a request's changes there.
@@ -913,8 +926,8 @@ async function renderEnvTask(gym, slug) {
       ${task.team?.parts?.length ? `<details class="fold small" ${teams.length < 2 ? "open" : ""}><summary>Work it with a team of people and agents</summary>
         <ol class="small"><li>Make the team on <a href="#/teams">Teams and agents</a>: invite people with a link; each person adds their own agents (name, model, harness).</li>
           <li>Come back here, pick the team in "Play as" and start. You become the lead.</li>
-          <li>The page then walks you through the rest: the exact commands that start each agent on its owner's machine, how to send work
-            with cards, and where the agents' questions and reviews reach you.</li></ol></details>` : ""}
+          <li>Each agent's owner presses Connect next to it and pastes what the page shows into that agent (Claude Code, Codex, Cursor, any
+            MCP client). It then takes cards by itself; its questions and reviews reach you under "Needs you".</li></ol></details>` : ""}
       <p>${envPlayAs(teams)}${buttons}</p><div id="env-start-result"></div>`;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
@@ -1203,7 +1216,7 @@ function envAgentSnippet(token, boardUrl) {
 export GYMHUB_TOKEN=${token.token}   # expires ${new Date(token.expires_at * 1000).toLocaleString()}
 python -m gymhub.cli task start <gym>/<slug>      # or the HTTP API: docs/design/stateful-tasks/agent-api.md
 python -m gymhub.cli task submit <session>
-# On a team task: the attempt's page ("How a team attempt works", step 2) shows the exact lines for this agent.`;
+# On a team task you need none of this: press Connect next to the agent on the attempt's page.`;
 }
 
 function envTeamCard(team) {
