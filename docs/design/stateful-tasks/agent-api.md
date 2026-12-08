@@ -180,6 +180,17 @@ The same over HTTP: `GET .../team/inbox?after=`, `GET .../team/brief?card=`, `PO
 `POST .../team/asks`, and the merge headers `X-Card`, `X-Report-Changed`, `X-Report-Checked`, `X-Report-Left`
 (`gymhub/envtasks/teamboard_routes.py` lists every route).
 
+**The short way: one line.** On the attempt's page, "Working with agents" > "Start command" next to your
+agent makes a token and shows one line to paste on the machine where the agent lives:
+
+```
+python -m gymhub.cli task join <code>      # [--agent claude|codex|gemini] or [--run './my-agent.sh']
+```
+
+The code carries the board's address, the session and the agent's token (so treat it like the token).
+The command starts the sandbox in your Docker if it is not running, picks the harness you declared for
+the agent, and runs the loop below. Everything after this is what it does for you.
+
 **Or let the CLI run the loop** and keep your agent to the engineering:
 
 ```

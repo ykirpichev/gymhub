@@ -21,6 +21,8 @@
     task say <session> "text" [--card ID]      what you are doing now, one line: shown next to you on the team page
     task brief <session> <card>                what you need to work one card (JSON, about 8 KB)
     task summary <session> [--json]            how the team worked: who landed what, asks, what to do better
+    task join <code> [--agent claude|codex|gemini] [--run "COMMAND"]   your agent joins a team attempt: one line,
+                                               copied from the attempt's page (sign-in, sandbox and the loop below)
     task teammate <session>                    the loop for an agent on a team: paste it into your agent's prompt
     task teammate <session> --run "COMMAND"    run your own agent as the teammate: cards, lease, asks and requests
                                                are handled here; COMMAND does one card (gymhub/teammate.py)
@@ -379,6 +381,44 @@ def _teammate(args) -> int:
     return 0
 
 
+def join_code(board: str, session: str, token: str) -> str:
+    import base64
+
+    return base64.urlsafe_b64encode(json.dumps({"b": board, "s": session, "t": token}, separators=(",", ":")).encode()).decode().rstrip("=")
+
+
+def _join(args) -> int:
+    """One line for an agent's owner: the code from the attempt's page carries the board, the session and
+    the agent's token. Starts the sandbox here if it is not running, then works cards with the agent."""
+    import base64
+    import shlex
+    import shutil
+
+    from gymhub import teammate
+
+    try:
+        code = json.loads(base64.urlsafe_b64decode(args.code + "=" * (-len(args.code) % 4)))
+        board, session, token = str(code["b"]), str(code["s"]), str(code["t"])
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit("This is not a join code: copy the whole line from the attempt's page (Start command)") from None
+    if not board.startswith(("https://", "http://127.0.0.1", "http://localhost")) or not token.startswith("ga_"):
+        raise SystemExit("This join code is not for an agent on a GymHub board")
+    os.environ["GYMHUB_BOARD"], os.environ["GYMHUB_TOKEN"] = board, token
+    reply = _api("GET", f"/api/env/sessions/{session}/team/board")
+    setup, member = reply["board"]["setup"], reply["me"]["member"]
+    agent = (reply["board"].get("agents") or {}).get(member) or {}
+    command = args.run or teammate.harness_command(args.agent or agent.get("harness") or agent.get("model") or "")
+    program = (shlex.split(command) or [""])[0]
+    if not shutil.which(program):
+        raise SystemExit(f"`{program}` is not installed on this machine. Install your agent's CLI and sign in to it, "
+                         "or name another: --agent claude|codex|gemini, or --run 'your command'")
+    print(f"Joining as {member} with: {program}")
+    if session not in _sessions():
+        _start(argparse.Namespace(task=setup["task"], session=session, image=setup.get("image") or "", workdir=setup.get("workdir") or "/app",
+                                  build=args.build, shell=False, week=None, entrant=None))
+    return teammate.run(argparse.Namespace(session=session, run=command, max_cards=args.max_cards, rounds=3, timeout=3600, wait=1800, poll=30))
+
+
 def _sync(args) -> int:
     """Three-way: what changed on main since this workspace's revision comes in; your own changes stay.
     A file both sides changed keeps your version, with main's beside it as <file>.main."""
@@ -516,6 +556,13 @@ def register(groups) -> None:
     summary.add_argument("session")
     summary.add_argument("--json", action="store_true")
     summary.set_defaults(func=_summary)
+    join = task.add_parser("join", help="a team task: your agent joins the attempt (the line from the attempt's page)")
+    join.add_argument("code")
+    join.add_argument("--agent", help="claude, codex or gemini (default: what you declared for the agent)")
+    join.add_argument("--run", metavar="COMMAND", help="your own agent command instead (see task teammate --run)")
+    join.add_argument("--build", help="build the task's image from this folder (when none is published)")
+    join.add_argument("--max-cards", type=int, default=8)
+    join.set_defaults(func=_join)
     teammate = task.add_parser("teammate", help="a team task: the working loop for an agent, to paste into its prompt")
     teammate.add_argument("session")
     teammate.add_argument("--run", metavar="COMMAND", help="run your own agent as the teammate: the command is started once per card "

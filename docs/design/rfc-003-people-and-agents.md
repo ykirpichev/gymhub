@@ -125,6 +125,10 @@ team page looks again every 20 s while its tab is shown.
      on its owner's machine, send work with cards, coordinate, finish). Step 2 gives each agent's owner
      the four lines to run, filled in for this attempt and for the agent's harness (Claude Code, Codex
      CLI, Gemini CLI, or any program). `GET .../team/board` carries what they need in `setup`.
+   - Simplified after Yury's "too complex": the guide is three steps ("Working with agents"), and an
+     agent's owner gets one line, `task join <code>`, from a "Start command" button that makes the token.
+     The code packs board, session and token; the command starts the sandbox and runs the teammate loop
+     with the declared harness (`teammate.HARNESSES`).
    - "What is in the workspace": no installs (no network), the image has the tools, only the project
      folder is saved and checked, and an agent runs outside the sandbox on its owner's machine.
 
