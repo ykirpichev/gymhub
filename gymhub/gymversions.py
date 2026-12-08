@@ -192,6 +192,15 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
 
 
+def _has_empty_key(value) -> bool:
+    """True when a dict anywhere inside has a key Firestore rejects as a field name ("")."""
+    if isinstance(value, dict):
+        return any(key == "" or not isinstance(key, str) or _has_empty_key(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_empty_key(item) for item in value)
+    return False
+
+
 def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict) -> None:
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
@@ -199,8 +208,9 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         slug = problem["slug"]
         extra = enrich.get(slug) if isinstance(enrich.get(slug), dict) else {}
         extra = {key: value for key, value in extra.items() if key in ENRICH_KEYS}
-        if "case_template" in extra and len(json.dumps(extra["case_template"])) > 20_000:
-            extra.pop("case_template")
+        if "case_template" in extra and (len(json.dumps(extra["case_template"])) > 20_000
+                                         or _has_empty_key(extra["case_template"])):
+            extra.pop("case_template")  # too big, or a map Firestore cannot store (a "" key, e.g. the empty set)
         if "examples" in extra and not (isinstance(extra["examples"], str) and len(extra["examples"]) <= MAX_EXAMPLES):
             extra.pop("examples")  # a JSON string from gymkit/examples.py; anything else is dropped
         slugs.add(slug)
