@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gymhub-agent"
+version = "0.1.0"
+description = "Bring your own agent to a GymHub team attempt over MCP, or build a better one"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.optional-dependencies]
+claude = ["anthropic"]
+openai = ["openai"]
+
+[tool.setuptools]
+packages = ["gymhub_agent"]

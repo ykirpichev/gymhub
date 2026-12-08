@@ -368,7 +368,7 @@ function envTeamNow(board, team, me) {
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
 const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
-const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["other", "Another agent"]];
+const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent (Python)"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
   return btoa(JSON.stringify({ b: board, s: session, t: token })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -376,29 +376,40 @@ function envJoinCode(board, session, token) {
 
 function envClientKind(declared) {
   const text = String(declared || "").toLowerCase();
+  if (text.includes("gymhub") || text.includes("reference")) return "sdk";
   return (ENV_CLIENTS.find(([key]) => text.includes(key)) || (text.includes("gpt") || text.includes("openai") ? ENV_CLIENTS[1] : ENV_CLIENTS[0]))[0];
 }
 
-// What the owner pastes, per agent program. [[caption, text], ...]
-function envConnectSnippets(kind, made, prompt) {
+// What the owner pastes, per agent program. [[caption, text], ...]. Claude Code, Codex and the reference agent
+// are checked end to end by examples/agent-clients/check.py (workflow "Agent clients check"): keep them in step.
+const ENV_SDK_INSTALL = 'pip install "gymhub-agent[claude,openai] @ git+https://github.com/ykirpichev/gymhub#subdirectory=agents"';
+function envConnectSnippets(kind, made, prompt, swarm) {
   const { url, token } = made;
   const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude "${ENV_PROMPT}"`]];
-  if (kind === "codex") return [["Add to ~/.codex/config.toml", `[mcp_servers.gymhub]\nurl = "${url}"\nbearer_token_env_var = "GYMHUB_TOKEN"`],
-    ["Then, in a terminal", `GYMHUB_TOKEN=${token} codex "${ENV_PROMPT}"`]];
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" "${ENV_PROMPT}"`],
+    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox). Leave it out to approve each call."]];
+  if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
+    ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
     ["Then tell Cursor's agent", ENV_PROMPT]];
+  if (kind === "sdk") return [["In a terminal (Python 3.10+): the open-source reference agent, with your own model key", `${ENV_SDK_INSTALL}\nexport GYMHUB_TOKEN=${token}\npython -m gymhub_agent --url ${url}${swarm ? " --swarm" : ""} --model claude:claude-opus-5-5`],
+    ["", "Other models: --model openai:<model> (OpenAI or any Chat Completions server: openai:<model>@http://localhost:11434/v1). Fork it to build a better agent: agents/ in the gymhub repository."]];
   return [["Any MCP client: a remote (HTTP) server with this address", url], ["and this header", `Authorization: Bearer ${token}`], ["Then tell your agent", ENV_PROMPT]];
 }
 
 const ENV_SWARM_PROMPT = "Use the gymhub tools. You run a whole team on this GymHub attempt: call the team tool, then work the cards with one sub-agent per seat (each passes its seat as the argument named as). The lead seat adds cards, decides and calls submit_main when main is good.";
 
+// One snippet: a caption and a block to copy, or (no caption) a short note under the one before.
+function envSnippet(key) {
+  return ([caption, text], index) => (caption ? `<div class="muted small">${esc(caption)}:</div><pre data-agent-cmd="${esc(key)}/${index}">${esc(text)}</pre>
+    <button class="small-button" data-copy="${esc(key)}/${index}">Copy</button>` : `<div class="muted small">${esc(text)}</div>`);
+}
+
 function envSwarmBlock(board, session, mine) {
   const made = envJoin[`${session.session_id}/*`];
   if (!made) return `<p><button class="small-button" data-join="*">Connect all ${mine.length} with one link</button>
     <span class="muted small">for an orchestrator that runs them all (one program, many sub-agents)</span></p>`;
-  const blocks = envConnectSnippets(made.kind, made, ENV_SWARM_PROMPT).map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div>
-    <pre data-agent-cmd="*/${index}">${esc(text)}</pre><button class="small-button" data-copy="*/${index}">Copy</button>`).join("");
+  const blocks = envConnectSnippets(made.kind, made, ENV_SWARM_PROMPT, true).map(envSnippet("*")).join("");
   return `<div class="env-swarm"><b>One link for all ${mine.length} seats</b>
     <label class="small muted">Agent <select data-client="*">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>
     ${blocks}
@@ -426,8 +437,7 @@ function envTeamGuide(board, team, me, session) {
     const made = envJoin[`${session.session_id}/${member}`];
     if (!made) return `<li>${head} <button class="${isLive(member) ? "small-button" : "primary"}" data-join="${esc(member)}">${isLive(member) ? "Connect again" : "Connect"}</button></li>`;
     const blocks = (hosted ? envConnectSnippets(made.kind, made) : [["In a terminal on the machine where this agent lives", `python -m gymhub.cli task join ${made.code}`]])
-      .map(([caption, text], index) => `<div class="muted small">${esc(caption)}:</div><pre data-agent-cmd="${esc(member)}/${index}">${esc(text)}</pre>
-        <button class="small-button" data-copy="${esc(member)}/${index}">Copy</button>`).join("");
+      .map(envSnippet(member)).join("");
     const pick = hosted ? `<label class="small muted">Agent <select data-client="${esc(member)}">${ENV_CLIENTS.map(([key, label]) => `<option value="${key}" ${key === made.kind ? "selected" : ""}>${label}</option>`).join("")}</select></label>` : "";
     return `<li>${head} ${pick}${blocks}
       <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;

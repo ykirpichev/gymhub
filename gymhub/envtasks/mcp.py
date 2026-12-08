@@ -42,7 +42,9 @@ MAX_TEXT = 60_000
 INSTRUCTIONS = """You are one member of a team of people and agents working one task on GymHub. These tools are your whole
 interface: the team's board, and a Linux workspace of your own (no internet inside; nothing can or needs to be installed).
 
-Loop until `inbox` shows nothing for you and no open card:
+Loop until `inbox` shows nothing for you and no open card. If your role includes reviewer or lead (see `team`), do not stop
+then: teammates' requests may still need you, so keep calling `inbox` every 30 seconds or so until a tool says the attempt
+is over.
 1. `inbox`. Handle `todo` from the top: `ask` (answer only if you know), `review` (if `may_approve`: read `diff`, then
    `review`), `rejected` / `conflict` (call `sync_main`, fix your card, `request_merge` again), `card` (go on with the card
    you hold), `open_card` (`take_card`, prefer kind `exact`). `events` with kind `overturned`: a person chose differently
@@ -107,6 +109,17 @@ TOOLS = [
     ("review", "Approve or reject a teammate's request you may review (`may_approve` in your inbox).",
      _obj({"request": {"type": "integer"}, "approve": {"type": "boolean"}, "comment": _S}, ["request", "approve"])),
 ]
+
+
+READ_ONLY = {"inbox", "read_file", "diff", "team"}
+
+
+def _hints(name: str) -> dict:
+    """MCP tool annotations. Clients use them to decide what to run without asking (Codex's
+    default_tools_approval_mode = "writes" asks only for tools not marked read-only). Nothing here
+    reaches outside the attempt: every tool acts on the team's board or the agent's own sandbox."""
+    return {"title": name.replace("_", " ").capitalize(), "readOnlyHint": name in READ_ONLY,
+            "destructiveHint": name == "submit_main", "idempotentHint": name in READ_ONLY, "openWorldHint": False}
 
 
 class Wait(Exception):
@@ -314,23 +327,26 @@ async def mcp(session_id: str, request: Request, seat: str = "", who: Principal 
         _store, session, mid = _ctx(session_id, who, write=True)  # 404 unless this attempt's roster; 403 when it is over
     if method == "initialize":
         wanted = str(params.get("protocolVersion") or "")
+        lead = next((m for m, r in ((session.get("team") or {}).get("roles") or {}).items() if "lead" in r), "")
+        seats = [mid] if mid else sorted(m["id"] for m in (session.get("entrant") or {}).get("members") or []
+                                         if m.get("kind") == "agent" and teamboard.sponsor_of(session, m["id"]) == who.agent.owner_uid)
         if mid:
             intro = f"You are {mid}. "
         else:
-            seats = sorted(m["id"] for m in (session.get("entrant") or {}).get("members") or []
-                           if m.get("kind") == "agent" and teamboard.sponsor_of(session, m["id"]) == who.agent.owner_uid)
-            lead = next((m for m, r in ((session.get("team") or {}).get("roles") or {}).items() if "lead" in r), "")
             intro = (f"This link speaks for a swarm of {len(seats)} seats: {', '.join(seats)}. The lead is {lead}. Run one worker "
                      "(a sub-agent, or a separate agent) per seat, and pass that seat's name as the `as` argument of EVERY tool "
                      "call. Start with the lead seat: call `team` as it. Each seat follows the loop below on its own.\n\n")
         return _reply(rid, {"protocolVersion": wanted if wanted in VERSIONS else VERSIONS[0],
                             "capabilities": {"tools": {"listChanged": False}},
                             "serverInfo": {"name": "gymhub", "title": "GymHub team attempt", "version": "1"},
-                            "instructions": intro + INSTRUCTIONS})
+                            "instructions": intro + INSTRUCTIONS,
+                            # for programs (gymhub_agent.Connection.swarm): which seats this link speaks for
+                            "_meta": {"gymhub": {"session": session_id, "you": mid, "seats": seats, "lead": lead}}})
     if method == "ping":
         return _reply(rid, {})
     if method == "tools/list":
-        return _reply(rid, {"tools": [{"name": name, "description": text, "inputSchema": schema} for name, text, schema in TOOLS]})
+        return _reply(rid, {"tools": [{"name": name, "description": text, "inputSchema": schema, "annotations": _hints(name)}
+                                      for name, text, schema in TOOLS]})
     if method == "tools/call":
         name = str(params.get("name") or "")
         args = {k: v for k, v in args.items() if k != "as"}
