@@ -299,6 +299,11 @@ from gymkit.spec import Problem
 ```
 ````
 
+C++ and Rust exercises also need a harness that reads the JSON arguments and calls the solution: `cpp/harness.cpp`
+(`#include "gym_io.hpp"` and `#include "solution.cpp"`, see `gymkit/cpp/gym_io.hpp`) or `rust/harness.rs`
+(`mod gym_io;` and `include!("solution.rs");`, see `gymkit/rust/gym_io.rs`). `cpp/reference.cpp` and
+`rust/reference.rs` are the reference solutions in those languages. Copy one from `gyms/algo`.
+
 A fenced block in `### Starter` or `### Solution` goes to that language's file (the fence names the language; the gym's
 `langs:` must include it). `file=<path>` in a fence's info string puts it at that path instead: under `starter/` or
 `solution/` in those sections, under the exercise's directory in `### Files`. `problem.py` defines the grader; see

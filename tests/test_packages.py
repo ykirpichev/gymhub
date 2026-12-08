@@ -44,8 +44,12 @@ def test_public_catalog_has_no_grader_content():
         for problem in catalog["problems"]:
             # optional public fields (a lesson's minutes and concepts, a choice's options) may come along
             assert PUBLIC_PROBLEM_KEYS <= set(problem) <= PUBLIC_PROBLEM_KEYS | PUBLIC_FIELDS
+            directory = package.problem_dir(problem["slug"])
             for grader in package.grader_files(problem["slug"]):
-                if grader.suffix in {".py", ".cpp"}:
+                # A C++ or Rust reference is the worked solution the editorial shows on purpose.
+                if str(grader.relative_to(directory)) in packages.COMPILED_REFERENCES:
+                    continue
+                if grader.suffix in {".py", ".cpp", ".rs"}:
                     body = grader.read_text()
                     # a distinctive chunk of every grader file must not appear anywhere in what the board gets
                     chunk = max(body.splitlines(), key=len).strip()

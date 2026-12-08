@@ -1,6 +1,6 @@
 # Grader image for GPU jobs on a Jetson (JetPack 6, L4T r36.x, arm64), issue #132: the graders at
 # /opt/gym on top of an L4T image that already has PyTorch for Jetson, CUDA 12.6 with nvcc, numpy
-# and g++. A CUDA image built for x86 cards or a GB10 does not run on a Jetson's L4T userland.
+# and g++; rustc comes from Ubuntu's packages. A CUDA image built for x86 cards or a GB10 does not run on a Jetson's L4T userland.
 #
 # Base: dustynv/l4t-pytorch:r36.4.0 (jetson-containers, arm64, Python 3.10). Override it with
 # --build-arg L4T_IMAGE=... for another L4T release or your own Jetson PyTorch image. Triton is not
@@ -13,6 +13,10 @@ ARG TRITON=
 
 # jetson-containers images point pip at their own index; plain PyPI wheels are enough here.
 ENV PIP_INDEX_URL=https://pypi.org/simple PIP_EXTRA_INDEX_URL=
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rustc \
+ && rm -rf /var/lib/apt/lists/* \
+ && rustc --version
 RUN pip3 install --no-cache-dir ninja rich ${TRITON:+"$TRITON"} \
  && python3 -c "import numpy" \
  && test -x /usr/local/cuda/bin/nvcc

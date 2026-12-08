@@ -119,6 +119,7 @@ button.ide-act { font-size: 16px; padding: 0; }
 .ficon { font-size: 9px; font-weight: 800; min-width: 22px; text-align: center; color: #519aba; }
 .ficon.cuda { color: #76b900; }
 .ficon.cpp { color: #f34b7d; }
+.ficon.rust { color: #dea584; }
 .ficon.pytorch, .ficon.python { color: #e5c07b; }
 .ficon.triton { color: #c678dd; }
 .ficon.md, .ficon.problem { color: #519aba; }

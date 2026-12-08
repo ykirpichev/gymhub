@@ -26,6 +26,7 @@ include = ["gpu_gym*", "gymkit*", "gymhub*", "pool*"]
 
 [tool.setuptools.package-data]
 gymhub = ["GYM_MARKDOWN.md"]  # `gymhub.cli gym guide` and the board's /docs/gym-markdown
+gymkit = ["cpp/gym_io.hpp", "rust/gym_io.rs"]  # harness support compiled with every C++ and Rust solution
 
 [tool.pytest.ini_options]
 # Only the platform's own tests: gyms/ and examples/ hold task workspaces with test files of their own.

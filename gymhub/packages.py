@@ -11,7 +11,7 @@ A package is a directory with a manifest and exercises:
     <problems>/<slug>/starter/*       one starter file per language                 public
     <problems>/<slug>/solution/*      reference solutions, one per language         private
     <problems>/<slug>/...             everything else is the grader: problem.py,   private
-                                      C++ harnesses, data
+                                      C++ and Rust harnesses (cpp/, rust/), data
 
 gym.json:
     schema       1
@@ -68,6 +68,8 @@ RUNTIMES = {"gymkit", "gpu_gym"}
 ENV_RUNTIMES = {"harbor"}
 DIFFICULTIES = {"easy", "medium", "hard"}
 PUBLIC_NAMES = {"problem.json", "PROBLEM.md", "HINTS.md", "EDITORIAL.md"}
+# A compiled language's reference solution, next to its harness: what `bench` compares against.
+COMPILED_REFERENCES = {"cpp/reference.cpp": "cpp", "rust/reference.rs": "rust"}
 MAX_PATH_LINKS = 6
 SLUG = re.compile(r"^[a-z][a-z0-9_]*$")
 GYM_ID = re.compile(r"^[a-z][a-z0-9-]{1,38}[a-z0-9]$")
@@ -185,14 +187,22 @@ class Package:
     def references(self, slug: str) -> dict[str, Path]:
         """Reference solutions (lang -> file) that validation expects to pass."""
         directory = self.problem_dir(slug) / "solution"
-        return {lang["id"]: directory / lang["file"] for lang in self.langs if (directory / lang["file"]).is_file()}
+        found = {lang["id"]: directory / lang["file"] for lang in self.langs if (directory / lang["file"]).is_file()}
+        # A gymkit exercise's C++ and Rust reference sits beside its harness (cpp/, rust/), where the
+        # benchmark finds it too.
+        declared = {lang["id"] for lang in self.langs}
+        for relative, lang in COMPILED_REFERENCES.items() if self.runtime == "gymkit" else ():
+            if lang in declared and lang not in found and (self.problem_dir(slug) / relative).is_file():
+                found[lang] = self.problem_dir(slug) / relative
+        return found
 
     def tests_hash(self, slug: str) -> str:
         """Changes when anything that decides pass or fail changes (the grader files, not the statement)."""
         digest = hashlib.sha256()
         directory = self.problem_dir(slug)
         for path in self.grader_files(slug):
-            if "solution" in path.relative_to(directory).parts[:1] or path.relative_to(directory).parts[:2] == ("task", "solution"):
+            relative = path.relative_to(directory)
+            if "solution" in relative.parts[:1] or relative.parts[:2] == ("task", "solution") or str(relative) in COMPILED_REFERENCES:
                 continue  # a new reference solution does not change the tests
             digest.update(str(path.relative_to(directory)).encode() + b"\0" + path.read_bytes() + b"\0")
         return digest.hexdigest()[:16]
@@ -426,6 +436,8 @@ def validate(package: Package) -> list[str]:
                 errors.append(f"{place}: no grader (problem.py)")
             if "cpp" in package.starters(slug) and not (package.problem_dir(slug) / "cpp" / "harness.cpp").is_file():
                 errors.append(f"{place}: has a C++ starter but no cpp/harness.cpp")
+            if "rust" in package.starters(slug) and not (package.problem_dir(slug) / "rust" / "harness.rs").is_file():
+                errors.append(f"{place}: has a Rust starter but no rust/harness.rs")
     return errors
 
 

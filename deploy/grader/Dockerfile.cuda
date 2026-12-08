@@ -1,5 +1,5 @@
 # Grader image for GPU jobs on x86 cards and on DGX Spark / GB10 (arm64 sbsa), issue #132:
-# nvcc (CUDA devel base), PyTorch with its Triton, numpy, ninja, g++, and the graders at /opt/gym.
+# nvcc (CUDA devel base), PyTorch with its Triton, numpy, ninja, g++, rustc, and the graders at /opt/gym.
 # Not for a Jetson: see Dockerfile.l4t. Two builds of this file:
 #
 #   grader:cuda     CUDA 13.2, torch from cu132      amd64 + arm64   driver >= 580, sm 7.5 (Turing) and newer,
@@ -23,7 +23,7 @@ ARG TORCH_SPEC=torch
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      python3 python3-venv python3-dev g++ make libgomp1 \
+      python3 python3-venv python3-dev g++ make libgomp1 rustc \
  && rm -rf /var/lib/apt/lists/*
 # A venv: Ubuntu 24.04's system Python refuses pip installs (PEP 668).
 RUN python3 -m venv /opt/venv \
@@ -35,6 +35,6 @@ ENV PATH=/opt/venv/bin:${PATH} PYTHONPATH=/opt/gym HOME=/tmp PYTHONDONTWRITEBYTE
 COPY gymkit /opt/gym/gymkit
 COPY gpu_gym /opt/gym/gpu_gym
 # Jobs run as the pool agent's uid on a read-only root: everything must be world-readable.
-RUN chmod -R a+rX /opt/gym && /opt/venv/bin/python -c "import gymkit.cli, gpu_gym.cli"
+RUN chmod -R a+rX /opt/gym && /opt/venv/bin/python -c "import gymkit.cli, gpu_gym.cli" && rustc --version
 
 WORKDIR /work
