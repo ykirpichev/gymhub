@@ -40,6 +40,7 @@ from gymhub.store import Store, new_id, now
 
 MAX_ENTRANTS_PER_OWNER = 10
 MAX_MEMBERS = 8
+SWARM = "*"  # agent_id of a swarm token
 MAX_PENDING_INVITES = 5
 INVITE_SECONDS = 7 * 86400
 MAX_TOKENS_PER_ENTRANT = 10
@@ -331,15 +332,26 @@ def new_token(store: Store, entrant_id: str, uid: str, agent_id: str, name: str 
     doc = get(store, entrant_id)
     if not doc or doc.get("archived") or not can_see(doc, uid):
         raise RosterError(404, "No such team")
-    agent = next((m for m in doc["members"] if m["kind"] == "agent" and m["id"] == agent_id), None)
-    if not agent:
-        raise RosterError(404, "No such agent in this team: add it first")
-    if sponsor(agent, doc) != uid:
-        raise RosterError(403, "Only the person who added this agent can make its tokens: add your own agent")
+    if agent_id == SWARM:  # one token for every agent this person brought, in one attempt (the MCP link names the seat)
+        if not session_id:
+            raise RosterError(400, "A swarm token is for one attempt: name it")
+        if not any(m["kind"] == "agent" and sponsor(m, doc) == uid for m in doc["members"]):
+            raise RosterError(404, "You have no agents in this team: add them first")
+    else:
+        agent = next((m for m in doc["members"] if m["kind"] == "agent" and m["id"] == agent_id), None)
+        if not agent:
+            raise RosterError(404, "No such agent in this team: add it first")
+        if sponsor(agent, doc) != uid:
+            raise RosterError(403, "Only the person who added this agent can make its tokens: add your own agent")
     hours = TOKEN_HOURS_DEFAULT if hours in (None, "", 0) else float(hours)
     if not 0 < hours <= TOKEN_HOURS_MAX:
         raise RosterError(400, f"A token lasts at most {TOKEN_HOURS_MAX} hours")
     at = now()
+    if session_id:  # connecting the same agent to the same attempt again replaces its earlier token
+        for token_id, t in store.where("agent_tokens", "entrant_id", entrant_id):
+            if (t.get("session_id"), t.get("agent_id"), t.get("uid")) == (session_id, agent_id, uid) and not t.get("revoked"):
+                store.set("agent_tokens", token_id, {"revoked": True}, merge=True)
+                _forget_token(token_id)
     live = [1 for _id, t in store.where("agent_tokens", "entrant_id", entrant_id) if not t.get("revoked") and t.get("expires_at", 0) > at]
     if len(live) >= MAX_TOKENS_PER_ENTRANT:
         raise RosterError(429, f"At most {MAX_TOKENS_PER_ENTRANT} live agent tokens per team: revoke one first")
@@ -405,6 +417,7 @@ class Agent:
     member: dict  # the agent's roster entry
     owner_uid: str
     session_id: str = ""  # set: the token works for this attempt only
+    swarm: bool = False  # speaks for every agent its sponsor brought to that attempt; each call names its seat
 
 
 def token_agent(store: Store, token: str) -> Agent:
@@ -420,6 +433,9 @@ def token_agent(store: Store, token: str) -> Agent:
     entrant = _cached(store, "entrants", doc["entrant_id"])
     if not entrant or entrant.get("archived"):
         raise RosterError(401, "This agent's team was archived")
+    if doc["agent_id"] == SWARM:  # the seat is named per call (mcp.py), among this sponsor's agents on the attempt
+        return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member={"id": SWARM, "kind": "agent"}, owner_uid=doc["uid"],
+                     session_id=str(doc.get("session_id") or ""), swarm=True)
     member = next((m for m in entrant.get("members") or [] if m.get("kind") == "agent" and m.get("id") == doc["agent_id"]), None)
     if not member or sponsor(member, entrant) != doc["uid"]:
         raise RosterError(401, "This agent is no longer on the team")

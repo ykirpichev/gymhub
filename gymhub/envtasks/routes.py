@@ -154,7 +154,7 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
 
 def playing_as(store, who: Principal, wanted: str) -> dict | None:
     """The entrant a new session plays for: an agent token always plays for its own team; a person for
-    a team they are a human member of, or alone (None)."""
+    a team they are a human member of, a team of agents only that they own, or alone (None)."""
     if who.agent:
         if wanted and wanted != who.agent.entrant_id:
             raise HTTPException(403, "An agent token plays only for its own team")
@@ -164,7 +164,9 @@ def playing_as(store, who: Principal, wanted: str) -> dict | None:
         return entrant
     if wanted and wanted != rosters.SOLO_PREFIX + who.user.uid:
         entrant = rosters.get(store, wanted)
-        if not entrant or not any(m["kind"] == "human" and m["id"] == who.user.uid for m in entrant["members"]):
+        # ... or for a team of agents only that they own (a swarm they run without playing themselves)
+        swarm = bool(entrant) and entrant.get("owner_uid") == who.user.uid and all(m["kind"] == "agent" for m in entrant["members"])
+        if not entrant or not (swarm or any(m["kind"] == "human" and m["id"] == who.user.uid for m in entrant["members"])):
             raise HTTPException(404, "No such team, or you are not on it")
         return entrant
     return None

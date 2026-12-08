@@ -69,6 +69,7 @@ def board(session_id: str, who: Principal = Depends(principal)):
     setup = {"board_url": teams.agent_board_url(), "task": f"{version.get('gym_id', '')}/{version.get('task_id', '')}",
              "image": version.get("image") or "", "workdir": (version.get("env") or {}).get("workdir") or "",
              "entrant_id": session.get("entrant_id") or ""}
+    out["sandboxes"] = teamboard.sandboxes(session, version)
     return {"board": {**out, "lanes": lanes, "todo": todo, "setup": setup},
             "me": {"member": mid, "kind": teamboard.member_kind(session, mid), "uid": who.user.uid}}
 

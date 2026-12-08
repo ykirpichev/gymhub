@@ -223,9 +223,18 @@ def init(session: dict, version: dict) -> dict:
     """The team block a new session of a team task starts with: the starter leads, every other member
     is a worker; no reviewer until the lead names one (the weekly team challenge requires one)."""
     starter = (session.get("started_by") or {}).get("id") or session.get("uid")
-    roles = {starter: ["lead"]}
-    for member in (session.get("entrant") or {}).get("members") or []:
-        roles.setdefault(member["id"], ["worker"])
+    members = [member["id"] for member in (session.get("entrant") or {}).get("members") or []]
+    if members and starter not in members and all(m.get("kind") == "agent" for m in session["entrant"]["members"]):
+        # A team of agents only, started by its owner who does not play (a swarm): the first seat leads and
+        # reviews, the second reviews too (so the lead's own requests have a reviewer); the owner acts
+        # through the lead (member_id) and is not a member, so no request waits for a person.
+        roles = {members[0]: ["lead", "reviewer"]}
+        if len(members) > 1:
+            roles[members[1]] = ["worker", "reviewer"]
+    else:
+        roles = {starter: ["lead"]}
+    for member in members:
+        roles.setdefault(member, ["worker"])
     return {"roles": roles, "assignments": {}, "merges": 0, "checks": 0,
             "requires_reviewer": bool(session.get("competition_id")),
             "main": {"rev": 0, "snapshot_key": "", "components": {}, "reward": None, "merge_id": ""}}
@@ -237,7 +246,9 @@ def member_id(session: dict, who) -> str:
     team = session.get("team") or {}
     if mid in team.get("roles", {}):
         return mid
-    if not who.agent and who.user.uid == (session.get("entrant") or {}).get("owner_uid"):
+    # session.uid is the accountable person: the starter, or the team's owner when an agent started it
+    # (the roster frozen into the session carries no owner).
+    if not who.agent and who.user.uid in ((session.get("entrant") or {}).get("owner_uid"), session.get("uid")):
         return next((m for m, r in team.get("roles", {}).items() if "lead" in r), mid)
     return mid
 

@@ -64,6 +64,8 @@ def principal(request: Request) -> Principal:
             raise HTTPException(exc.status, str(exc)) from None
         if agent.session_id and f"/{agent.session_id}" not in request.url.path.rstrip("/") + "/":
             raise HTTPException(403, "This token works for one attempt only")
+        if agent.swarm and not request.url.path.startswith(f"/api/env/mcp/{agent.session_id}"):
+            raise HTTPException(403, "A swarm token works only on its attempt's MCP link")
         owner = load_user(agent.owner_uid)
         if not owner or owner.get("status") != "active":
             raise HTTPException(401, "The owner of this agent's team is disabled")
