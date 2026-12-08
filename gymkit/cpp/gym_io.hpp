@@ -12,17 +12,21 @@
 
 #include <chrono>
 #include <cmath>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <unistd.h>
 #include <utility>
@@ -211,7 +215,13 @@ struct From {
             return json.boolean;
         } else if constexpr (std::is_integral_v<T>) {
             if (json.type != Json::Type::Number) throw std::runtime_error("expected an integer");
-            return static_cast<T>(json.integral ? json.integer : static_cast<long long>(json.number));
+            long long value = json.integral ? json.integer : static_cast<long long>(json.number);
+            // A value that does not fit the parameter's type would wrap around silently: say so.
+            if (value < static_cast<long long>(std::numeric_limits<T>::min()) ||
+                (value > 0 && static_cast<unsigned long long>(value) > static_cast<unsigned long long>(std::numeric_limits<T>::max())))
+                throw std::runtime_error("the input " + std::to_string(value) + " does not fit in a " +
+                                         (sizeof(T) <= 4 ? "32-bit int" : "64-bit integer") + "; use long long");
+            return static_cast<T>(value);
         } else if constexpr (std::is_floating_point_v<T>) {
             if (json.type != Json::Type::Number) throw std::runtime_error("expected a number");
             return static_cast<T>(json.integral ? static_cast<double>(json.integer) : json.number);
@@ -242,6 +252,38 @@ struct From<std::pair<A, B>> {
     static std::pair<A, B> get(const Json& json) {
         if (json.type != Json::Type::Array || json.items.size() != 2) throw std::runtime_error("expected a pair");
         return {as<A>(json.items[0]), as<B>(json.items[1])};
+    }
+};
+
+template <typename T, size_t N>
+struct From<std::array<T, N>> {
+    static std::array<T, N> get(const Json& json) {
+        if (json.type != Json::Type::Array || json.items.size() != N)
+            throw std::runtime_error("expected a list of " + std::to_string(N));
+        std::array<T, N> out{};
+        for (size_t i = 0; i < N; ++i) out[i] = as<T>(json.items[i]);
+        return out;
+    }
+};
+
+template <typename... Ts>
+struct From<std::tuple<Ts...>> {
+    static std::tuple<Ts...> get(const Json& json) {
+        if (json.type != Json::Type::Array || json.items.size() != sizeof...(Ts))
+            throw std::runtime_error("expected a list of " + std::to_string(sizeof...(Ts)));
+        return unpack(json, std::index_sequence_for<Ts...>{});
+    }
+    template <size_t... I>
+    static std::tuple<Ts...> unpack(const Json& json, std::index_sequence<I...>) {
+        return std::tuple<Ts...>{as<Ts>(json.items[I])...};
+    }
+};
+
+template <typename T>
+struct From<std::optional<T>> {
+    static std::optional<T> get(const Json& json) {
+        if (json.type == Json::Type::Null) return std::nullopt;
+        return as<T>(json);
     }
 };
 
@@ -323,6 +365,89 @@ struct To<std::pair<A, B>> {
         out += ']';
     }
 };
+
+template <typename T, size_t N>
+struct To<std::array<T, N>> {
+    static void put(std::string& out, const std::array<T, N>& value) {
+        out += '[';
+        for (size_t i = 0; i < N; ++i) {
+            if (i) out += ',';
+            write(out, value[i]);
+        }
+        out += ']';
+    }
+};
+
+template <typename... Ts>
+struct To<std::tuple<Ts...>> {
+    static void put(std::string& out, const std::tuple<Ts...>& value) {
+        out += '[';
+        std::apply([&](const auto&... item) {
+            size_t i = 0;
+            ((out += (i++ ? "," : ""), write(out, item)), ...);
+        }, value);
+        out += ']';
+    }
+};
+
+template <typename T>
+struct To<std::optional<T>> {
+    static void put(std::string& out, const std::optional<T>& value) {
+        if (value) write(out, *value);
+        else out += "null";
+    }
+};
+
+// A JSON value built by a harness (e.g. an object from a struct the solution returns).
+template <>
+struct To<Json> {
+    static void put(std::string& out, const Json& value) {
+        switch (value.type) {
+            case Json::Type::Null: out += "null"; break;
+            case Json::Type::Bool: out += value.boolean ? "true" : "false"; break;
+            case Json::Type::Number:
+                if (value.integral) out += std::to_string(value.integer);
+                else write(out, value.number);
+                break;
+            case Json::Type::String: write_string(out, value.text); break;
+            case Json::Type::Array:
+                out += '[';
+                for (size_t i = 0; i < value.items.size(); ++i) {
+                    if (i) out += ',';
+                    put(out, value.items[i]);
+                }
+                out += ']';
+                break;
+            case Json::Type::Object:
+                out += '{';
+                for (size_t i = 0; i < value.fields.size(); ++i) {
+                    if (i) out += ',';
+                    write_string(out, value.fields[i].first);
+                    out += ':';
+                    put(out, value.fields[i].second);
+                }
+                out += '}';
+                break;
+        }
+    }
+};
+
+// Serialized JSON written as is: lets a harness build an object, e.g. {"cost": 5, "links": [1, 2]}.
+struct Raw {
+    std::string text;
+};
+
+template <>
+struct To<Raw> {
+    static void put(std::string& out, const Raw& value) { out += value.text; }
+};
+
+template <typename T>
+std::string dump(const T& value) {
+    std::string out;
+    write(out, value);
+    return out;
+}
 
 template <typename T>
 void write(std::string& out, const T& value) {

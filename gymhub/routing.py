@@ -1,7 +1,7 @@
 """Which machine may run which job.
 
 A job's requirements come from its gym (does it need an NVIDIA GPU?) and its language (CUDA needs
-nvcc, C++ needs g++). A machine reports its capabilities with each heartbeat
+nvcc, C++ needs g++, Rust needs rustc). A machine reports its capabilities with each heartbeat
 (gymhub/runner/capabilities.py). A machine only leases jobs it can run.
 
 Benchmarks record the hardware they ran on, so best times are compared per GPU, never across GPUs.
@@ -33,8 +33,8 @@ report (`capabilities["pool"]["list"]`) and would grade the job there, and only 
 capabilities. A target only narrows who leases the job (`misses_target`): every other rule still holds.
 """
 
-LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"]}
-TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)"}  # in messages
+LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"]}
+TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)
 
 

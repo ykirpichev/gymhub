@@ -44,14 +44,39 @@ def test_public_catalog_has_no_grader_content():
         for problem in catalog["problems"]:
             # optional public fields (a lesson's minutes and concepts, a choice's options) may come along
             assert PUBLIC_PROBLEM_KEYS <= set(problem) <= PUBLIC_PROBLEM_KEYS | PUBLIC_FIELDS
+            directory = package.problem_dir(problem["slug"])
             for grader in package.grader_files(problem["slug"]):
-                if grader.suffix in {".py", ".cpp"}:
+                # A C++ or Rust reference is the worked solution the editorial shows on purpose.
+                if str(grader.relative_to(directory)) in packages.COMPILED_REFERENCES:
+                    continue
+                if grader.suffix in {".py", ".cpp", ".rs"}:
                     body = grader.read_text()
                     # a distinctive chunk of every grader file must not appear anywhere in what the board gets
                     chunk = max(body.splitlines(), key=len).strip()
                     if len(chunk) > 30:
                         assert chunk not in text, f"{grader} leaked into the public catalog"
         assert all(f.name != "problem.py" for slug in package.slugs() for f in package.public_files(slug))
+
+
+def test_editorial_compiled_solutions_are_the_checked_references():
+    """An editorial's "The same in C++/Rust" block is the reference validation runs, word for word."""
+    import re
+
+    labels = {"cpp/reference.cpp": "C++", "rust/reference.rs": "Rust"}
+    for package in packages.discover():
+        for slug in package.slugs():
+            directory = package.problem_dir(slug)
+            editorial = directory / "EDITORIAL.md"
+            if not editorial.exists():
+                continue
+            text = editorial.read_text()
+            for rel, label in labels.items():
+                shown = re.search(rf"<summary>The same in {re.escape(label)}</summary>\n\n```\w+\n(.*?)```", text, re.S)
+                reference = directory / rel
+                if shown is None:
+                    continue
+                assert reference.exists(), f"{package.id}/{slug}: the editorial shows {label} but there is no {rel}"
+                assert shown.group(1).strip() == reference.read_text().strip(), f"{package.id}/{slug}: the editorial's {label} differs from {rel}"
 
 
 def test_validator_reports_broken_packages(tmp_path):

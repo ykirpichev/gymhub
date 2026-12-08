@@ -37,8 +37,12 @@ class Lang:
 
     @property
     def kind(self) -> str:
-        """How solutions run: "cpp" for compiled C++, "python" otherwise."""
-        return "cpp" if self.file.endswith((".cpp", ".cc")) else "python"
+        """How solutions run: "cpp" for compiled C++, "rust" for Rust, "python" otherwise."""
+        if self.file.endswith((".cpp", ".cc")):
+            return "cpp"
+        if self.file.endswith(".rs"):
+            return "rust"
+        return "python"
 
 
 @dataclass

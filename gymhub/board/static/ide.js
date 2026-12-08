@@ -4,7 +4,7 @@
 // readDraft, writeDraft, state). Loaded before app.js; only called after it has run.
 
 const IDE_GYM_ICONS = { gpu: "GPU", llm: "LLM", algo: "ALG" };
-const FILE_ICONS = { cuda: "CU", cpp: "C++", pytorch: "PY", python: "PY", triton: "TR", md: "M↓", hints: "?", editorial: "✎" };
+const FILE_ICONS = { cuda: "CU", cpp: "C++", rust: "RS", pytorch: "PY", python: "PY", triton: "TR", md: "M↓", hints: "?", editorial: "✎" };
 
 async function renderIde(gymId, slug) {
   document.body.classList.add("ide-mode");
@@ -860,7 +860,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   updateStatus();
 }
 
-// ---------- completions: CUDA, C++, Python, PyTorch, Triton --------------------------------------
+// ---------- completions: CUDA, C++, Rust, Python, PyTorch, Triton --------------------------------------
 
 const COMPLETIONS = {
   cpp: {
@@ -917,6 +917,24 @@ const COMPLETIONS = {
       main: ["using namespace std", "#include <bits/stdc++.h>\nusing namespace std;\n"],
     },
   },
+  rust: {
+    keywords: "as break const continue crate else enum false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while".split(" "),
+    functions: {
+      println: "!(\"{}\", value) print a line", vec: "![value; n] or vec![a, b, c]", format: "!(\"{}\", value)",
+      assert: "!(condition)", unreachable: "!()", panic: "!(\"message\")",
+    },
+    types: "Vec String HashMap HashSet BTreeMap BTreeSet BinaryHeap VecDeque Reverse Option Some None Result Ok Err usize isize i32 i64 u32 u64 f64 bool char".split(" "),
+    constants: "i64::MAX i64::MIN i32::MAX usize::MAX f64::INFINITY".split(" "),
+    qualifiers: [],
+    members: {
+      _default: "len is_empty push pop insert remove get get_mut contains contains_key entry or_insert iter iter_mut into_iter enumerate map filter collect sum min max rev zip sort sort_unstable sort_by_key binary_search extend clear swap last first unwrap unwrap_or clone to_string chars bytes as_bytes split_whitespace peek retain dedup windows chunks".split(" "),
+    },
+    snippets: {
+      for: ["for loop", "for ${1:i} in 0..${2:n} {\n\t$0\n}"],
+      uses: ["common imports", "use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};\nuse std::cmp::Reverse;\n"],
+      heap: ["min-heap", "let mut ${1:heap} = BinaryHeap::new();\n${1:heap}.push(Reverse((${2:dist}, ${3:node})));"],
+    },
+  },
   python: {
     keywords: "and as assert break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield".split(" "),
     functions: {
@@ -956,7 +974,7 @@ function registerCompletions(monaco) {
   const Kind = monaco.languages.CompletionItemKind;
   const Rule = monaco.languages.CompletionItemInsertTextRule;
 
-  for (const language of ["cpp", "python"]) {
+  for (const language of ["cpp", "rust", "python"]) {
     const data = COMPLETIONS[language];
     monaco.languages.registerCompletionItemProvider(language, {
       triggerCharacters: ["."],

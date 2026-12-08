@@ -33,8 +33,10 @@ Every gym is a **package** (`gymhub/packages.py` describes the format):
 gyms/<id>/gym.json                  manifest: title, runtime (gymkit | gpu_gym), requires, langs, tracks
 gyms/<id>/problems/<slug>/
   problem.json  PROBLEM.md  HINTS.md  starter/<file per language>     public: shown on the board
-  problem.py  cpp/harness.cpp  cpp/reference.cpp  ...                  grader: only machines get it
+  problem.py  cpp/harness.cpp  cpp/reference.cpp  rust/harness.rs  rust/reference.rs  ...   grader: only machines get it
 ```
+
+A gymkit gym grades Python, C++ (`solution.cpp`, built with g++) and Rust (`solution.rs`, built with rustc, standard library only). A compiled language needs a harness per exercise that converts the JSON arguments and calls the solution: `#include "solution.cpp"` with `gymkit/cpp/gym_io.hpp`, or `mod gym_io; include!("solution.rs");` with `gymkit/rust/gym_io.rs`. Its `reference.cpp` / `reference.rs` is checked when the gym is validated and is what `bench` compares against.
 
 Copy an exercise from `gyms/llm` or `gyms/algo`, list it in a track, then check the package with `python -m gymhub.packages validate gyms/<id>`. The runner publishes valid gyms on start. The GPU gyms are `gyms/gpu` (the CUDA kernels lab) and `gyms/triton`. Each gym's `solutions/` and `progress.json` are yours and gitignored: a fresh clone copies every `starter/` into `solutions/` on first run.
 

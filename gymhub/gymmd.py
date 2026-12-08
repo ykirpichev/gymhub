@@ -53,11 +53,12 @@ MAX_EXERCISES = 500
 LANGS = {
     "python": {"id": "python", "label": "Python", "editor": "python", "file": "solution.py"},
     "cpp": {"id": "cpp", "label": "C++", "editor": "cpp", "file": "solution.cpp"},
+    "rust": {"id": "rust", "label": "Rust", "editor": "rust", "file": "solution.rs"},
     "cuda": {"id": "cuda", "label": "CUDA", "editor": "cpp", "file": "solution.cu"},
     "pytorch": {"id": "pytorch", "label": "PyTorch", "editor": "python", "file": "solution.py"},
     "triton": {"id": "triton", "label": "Triton", "editor": "python", "file": "triton_solution.py"},
 }
-LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "cu": "cuda", "torch": "pytorch"}
+LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "cu": "cuda", "torch": "pytorch"}
 
 GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals"}
 TRACK_KEYS = {"boss"}
@@ -1347,7 +1348,7 @@ def _export_code(package: packages.Package, slug: str, directory: Path) -> list[
 
 
 def _fence_lang(path: str) -> str:
-    return {".py": "python", ".cpp": "cpp", ".cu": "cuda", ".h": "cpp", ".hpp": "cpp", ".json": "json", ".md": "markdown"}.get(Path(path).suffix, "")
+    return {".py": "python", ".cpp": "cpp", ".rs": "rust", ".cu": "cuda", ".h": "cpp", ".hpp": "cpp", ".json": "json", ".md": "markdown"}.get(Path(path).suffix, "")
 
 
 def guide() -> str:

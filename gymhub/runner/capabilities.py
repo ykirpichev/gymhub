@@ -18,7 +18,7 @@ import shutil
 import subprocess
 from functools import lru_cache
 
-TOOLS = ("nvcc", "g++", "docker", "nvidia-ctk")
+TOOLS = ("nvcc", "g++", "rustc", "docker", "nvidia-ctk")
 
 
 def _run(*command: str) -> str:

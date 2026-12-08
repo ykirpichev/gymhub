@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from gymkit import cpp
+from gymkit import cpp, rust
 from gymkit.compare import _compare_array, _numpy, _short, _torch, default_compare  # noqa: F401 (graders import default_compare from here)
 from gymkit.gym import Gym, same_code
 from gymkit.progress import Progress
@@ -88,7 +88,7 @@ def run_functional(gym: Gym, problem: Problem, lang: str, record: bool = True, p
         print(f"{tag}  not started")
         print(f"  Edit {path.relative_to(gym.root.parent.parent) if path.is_relative_to(gym.root.parent.parent) else path.name}")
         return False
-    if gym.lang(lang).kind == "cpp":
+    if gym.lang(lang).kind in COMPILED:
         return _cpp_functional(gym, problem, lang, path, progress, tag, record)
     try:
         module = load_module(path)
@@ -170,7 +170,7 @@ def run_bench(gym: Gym, problem: Problem, lang: str, runs: int = 7, compare: boo
     if not run_functional(gym, problem, lang, path=path):
         return False
     path = path or gym.solution_path(problem.slug, lang)
-    if gym.lang(lang).kind == "cpp":
+    if gym.lang(lang).kind in COMPILED:
         return _cpp_bench(gym, problem, lang, runs, compare, path)
     module = load_module(path)
     probe = problem.performance_case(0)
@@ -249,7 +249,16 @@ def _finish_bench(gym: Gym, problem: Problem, lang: str, median: float, ref_ms: 
     return ok
 
 
-# ---- C++ ---------------------------------------------------------------------------------------
+# ---- compiled languages: C++ and Rust -----------------------------------------------------------
+# Both build a per-exercise harness around the solution and speak one JSON protocol (gymkit/cpp/gym_io.hpp,
+# gymkit/rust/gym_io.rs), so they share everything below but the build.
+
+COMPILED = {"cpp": cpp, "rust": rust}
+
+
+def _toolchain(path: Path):
+    return rust if path.suffix == ".rs" else cpp
+
 
 
 def _plain_args(problem: Problem, case: dict) -> list:
@@ -259,7 +268,7 @@ def _plain_args(problem: Problem, case: dict) -> list:
 def _cpp_build(problem: Problem, path: Path, mode: str, tag: str):
     assert problem.directory is not None
     try:
-        return cpp.build(problem.directory, path, mode)
+        return _toolchain(path).build(problem.directory, path, mode)
     except cpp.CompileError as exc:
         print(f"{tag}  compile error")
         for line in str(exc).splitlines():
@@ -374,10 +383,11 @@ def _cpp_bench(gym: Gym, problem: Problem, lang: str, runs: int, compare: bool, 
     print(f"  input   {_describe(problem, probe)}")
 
     ref_ms = None
-    reference = cpp.reference_path(problem.directory)
+    toolchain = _toolchain(path)
+    reference = toolchain.reference_path(problem.directory)
     if compare and reference.is_file():
         try:
-            ref_exe = cpp.build(problem.directory, reference, "bench")
+            ref_exe = toolchain.build(problem.directory, reference, "bench")
             ref_samples = [
                 _cpp_time(ref_exe, problem, problem.performance_case(1000 + seed), None)[0]
                 for seed in range(max(3, runs // 2))
@@ -385,7 +395,7 @@ def _cpp_bench(gym: Gym, problem: Problem, lang: str, runs: int, compare: bool, 
             ref_ms = statistics.median(ref_samples)
             ratio = ref_ms / median if median > 0 else float("inf")
             verdict = f"{ratio:.2f}x faster than" if ratio >= 1 else f"{1 / ratio:.2f}x slower than"
-            print(f"  ref     {ref_ms:.4f} ms   you are {verdict} the C++ reference")
+            print(f"  ref     {ref_ms:.4f} ms   you are {verdict} the {gym.lang(lang).label} reference")
         except Exception as exc:
             print(f"  ref     unavailable: {exc}")
     return _finish_bench(gym, problem, lang, median, ref_ms, limit)
@@ -487,7 +497,7 @@ def run_debug(
         print(f"── case {index + 1}/{len(cases)}: {name}")
         print(f"  inputs:   {_describe(problem, case)}", flush=True)
 
-    if gym.lang(lang).kind == "cpp":
+    if gym.lang(lang).kind in COMPILED:
         exe = _cpp_build(problem, path, "test", tag)
         if exe is None:
             return False
