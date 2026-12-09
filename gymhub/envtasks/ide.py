@@ -8,7 +8,7 @@ network (there is no extension marketplace inside it).
 
 What a participant gets, set up for them (SETTINGS, written as the editor's user settings outside the workdir):
   - the task's workdir open as the folder, a bash terminal in it
-  - Python: basedpyright (Pyright's open build): indexing, go to definition, hover, errors as they type,
+  - Python: the Python extension (interpreter, debugger) with basedpyright (Pyright's open build): indexing, go to definition, hover, errors as they type,
     with the image's own python3 and packages
   - C and C++: clangd with a background index (kept out of the saved workspace: modalhost.save_workspace)
   - no telemetry, no update checks, no welcome page, no AI features, no workspace-trust prompt
@@ -43,7 +43,16 @@ CODE_SERVER = ("4.149.1", "https://github.com/coder/code-server/releases/downloa
                "28d330e82b77898d1340e8cc1cd9a811b5e6134e321120a93ae8f92e0241e2fe")
 CLANGD = ("23.1.0", "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-linux-23.1.0.zip",
           "e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd")
-EXTENSIONS = (  # from Open VSX
+EXTENSIONS = (  # from Open VSX, in install order (basedpyright needs the Python extension's interpreter API)
+    ("ms-python.vscode-python-envs", "1.46.0",
+     "https://open-vsx.org/api/ms-python/vscode-python-envs/linux-x64/1.46.0/file/ms-python.vscode-python-envs-1.46.0@linux-x64.vsix",
+     "0f190f6bdad79ea27b108a8d93778d9b201b509f18a57695ba31b74aec74ce09"),
+    ("ms-python.python", "2026.10.0",
+     "https://open-vsx.org/api/ms-python/python/linux-x64/2026.10.0/file/ms-python.python-2026.10.0@linux-x64.vsix",
+     "4a05e50fee8d6c613a4a17f3ee1c9c0e318f0d9bcfa636dbe079d9c8e1506e05"),
+    ("ms-python.debugpy", "2026.6.0",
+     "https://open-vsx.org/api/ms-python/debugpy/linux-x64/2026.6.0/file/ms-python.debugpy-2026.6.0@linux-x64.vsix",
+     "c7744af4bf72978f5792624a71c80e2b622a1118574fada3a903d70ac03d5bca"),
     ("detachhead.basedpyright", "1.40.2",
      "https://open-vsx.org/api/detachhead/basedpyright/1.40.2/file/detachhead.basedpyright-1.40.2.vsix",
      "9c87b0b992714ca2f9298cb7e98bda621612f0ee96121a8e77ee7fcccce2f351"),
@@ -73,6 +82,9 @@ SETTINGS = {
     "files.autoSave": "afterDelay",
     "files.exclude": {"**/.cache/clangd": True, "**/__pycache__": True},
     "files.watcherExclude": {"**/.cache/**": True},
+    "python.languageServer": "None",  # basedpyright is the language server (Pylance is not open source)
+    "python.defaultInterpreterPath": "python3",
+    "python.experiments.enabled": False,
     "basedpyright.analysis.typeCheckingMode": "standard",
     "basedpyright.analysis.diagnosticMode": "workspace",
     "basedpyright.analysis.inlayHints.variableTypes": False,

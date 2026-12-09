@@ -14,18 +14,6 @@ concurrency:
   group: modal-ide-check
   cancel-in-progress: false
 jobs:
-  pins:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Python extension pins (temporary)
-        run: |
-          for ext in ms-python/python ms-python/vscode-python-envs ms-python/debugpy; do
-            for t in linux-x64 ""; do
-              j=$(curl -fsSL "https://open-vsx.org/api/$ext${t:+/$t}" || echo '{}')
-              echo "$ext [$t] $(echo "$j" | jq -c '{version, targetPlatform, d: .files.download, deps: .dependencies, pack: .bundledExtensions, engines}')"
-              u=$(echo "$j" | jq -r '.files.download // empty'); [ -n "$u" ] && curl -fsSL -o x.vsix "$u" && sha256sum x.vsix && unzip -p x.vsix extension/package.json | jq -c '{extensionDependencies, extensionPack, engines}'
-            done
-          done
   ide:
     runs-on: ubuntu-latest
     timeout-minutes: 25
