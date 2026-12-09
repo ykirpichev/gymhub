@@ -4,7 +4,7 @@ When the board pings `wake` (and only then: nothing here runs on a schedule) one
 one at a time) leases the board's verify_env and session_* jobs over the worker API, and with
 GYMHUB_GPU_FALLBACK_IMAGE also members' GPU runs when they have no worker online (gymhub/gpufallback.py,
 one T4 sandbox per run, gymhub/envtasks/modalgpu.py): it verifies each snapshot
-in a fresh, network-less Modal sandbox and runs browser workspaces (terminal sandboxes, ttyd) for
+in a fresh, network-less Modal sandbox and runs browser workspaces (VS Code and a terminal: ttyd, gymhub/envtasks/ide.py) for
 gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py). It stays while a workspace is open (to tell
 the board when one ends) and exits 20 s after the last job. Nothing runs while nobody uses tasks.
 
@@ -157,6 +157,10 @@ def drain() -> int:
             state["alive_at"] = time.time()
 
     threading.Thread(target=alive, daemon=True).start()
+    if modalhost.sessions_enabled():  # VS Code for browser workspaces (gymhub/envtasks/ide.py)
+        from gymhub.envtasks import ide
+
+        ide.warm(NAME)
     try:
         count = modalhost.serve(ApiBackend(api, token), Path("/repo/gyms"), name=NAME, idle_s=20, live=live,
                                 wake_url=wake_url, tool_url=tool_url)

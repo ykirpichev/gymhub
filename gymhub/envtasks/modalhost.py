@@ -193,25 +193,40 @@ def _split(key: str) -> tuple[str, str]:
 
 
 def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, session_id: str = "",
-                  files: bytes = b"") -> dict:
-    """A live workspace with a terminal; returns {"sandbox_id", "terminal_url"}. Raises ModalError."""
+                  files: bytes = b"", with_ide: bool | None = None) -> dict:
+    """A live workspace with a terminal and, with the editor image (gymhub/envtasks/ide.py), VS Code; returns
+    {"sandbox_id", "terminal_url", "ide_url"} ("" when the editor did not start: the terminal still works).
+    Raises ModalError."""
+    from gymhub.envtasks import ide
+
     if "@sha256:" not in image:
         raise ModalError(f"image {image!r} is not pinned by digest")
+    with_ide = ide.enabled() if with_ide is None else with_ide
     env = config.get("environment") or {}
     workdir = env.get("workdir") or "/app"
     secret = secrets.token_urlsafe(16)  # 128 bits: the link is the only key
-    run = ("trap 'kill $T 2>/dev/null; exit 0' TERM\n"
+    ide_secret = secrets.token_urlsafe(16)
+    run = ("trap 'kill $T $I 2>/dev/null; exit 0' TERM\n"
+           "I=''; [ -f /opt/gymhub/ide.sh ] && { sh /opt/gymhub/ide.sh > /tmp/.gymhub-ide.log 2>&1 & I=$!; }\n"
            f"cd {shlex.quote(workdir)} 2>/dev/null || cd /\n"
            f"/opt/gymhub/ttyd -W -p {PORT} -b /{secret} -w {shlex.quote(workdir)} -m 3 "
            "-t titleFixed=GymHub -t disableLeaveAlert=true -t fontSize=14 bash -l &\n"
            "T=$!\nwait $T\n")
+    memory = int(env.get("memory_mb") or 1024)
     try:
         import modal
 
         app = modal.App.lookup(app_name(), create_if_missing=True)
+        editor = None
+        if with_ide:
+            try:
+                editor = ide.built(modal, app)
+            except Exception as exc:  # noqa: BLE001 - a terminal-only workspace is still a workspace
+                print(f"the editor image is not available: {type(exc).__name__}: {exc}")
         sandbox = modal.Sandbox.create(
-            *SESSION_MAIN, app=app, image=modal.Image.from_registry(image), encrypted_ports=[PORT],
-            cpu=float(env.get("cpus") or 1), memory=int(env.get("memory_mb") or 1024),
+            *SESSION_MAIN, app=app, image=modal.Image.from_registry(image),
+            encrypted_ports=[PORT] + ([ide.PORT] if editor is not None else []),
+            cpu=float(env.get("cpus") or 1), memory=max(memory, ide.MEMORY_MB) if editor is not None else memory,
             timeout=int(wall_sec) + GRACE_S, idle_timeout=int(idle_sec),
             tags={"gymhub": "session", "session": session_id[:60]}, **_no_egress(modal))
     except Exception as exc:  # noqa: BLE001
@@ -228,8 +243,17 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
             sandbox.filesystem.write_bytes(files, "/opt/gymhub/main.tar")
             sandbox.exec("sh", "-c", f"rm -rf {shlex.quote(workdir)} && mkdir -p {shlex.quote(workdir)} && "
                                      f"tar -xf /opt/gymhub/main.tar -C {shlex.quote(workdir)} && rm -f /opt/gymhub/main.tar").wait()
+        if editor is not None:
+            try:
+                sandbox.mount_image(ide.MOUNT, editor)
+                sandbox.filesystem.write_bytes(ide.PROXY_JS.encode(), "/opt/gymhub/ide-proxy.js")
+                sandbox.filesystem.write_bytes(ide.script(ide_secret, workdir).encode(), "/opt/gymhub/ide.sh")
+            except Exception as exc:  # noqa: BLE001 - the terminal alone
+                print(f"could not mount the editor: {type(exc).__name__}: {exc}")
+                editor = None
         sandbox.filesystem.write_bytes(b"", "/opt/gymhub/go")
-        url = f"{sandbox.tunnels(timeout=30)[PORT].url.rstrip('/')}/{secret}/"
+        tunnels = sandbox.tunnels(timeout=30)
+        url = f"{tunnels[PORT].url.rstrip('/')}/{secret}/"
         _wait_http(url)
     except Exception as exc:  # noqa: BLE001 - never leave a half-started sandbox running
         try:
@@ -237,7 +261,16 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
         except Exception:  # noqa: BLE001
             pass
         raise ModalError(f"could not start the terminal: {type(exc).__name__}: {exc}") from exc
-    return {"sandbox_id": sandbox.object_id, "terminal_url": url}
+    ide_url = ""
+    if editor is not None and ide.PORT in tunnels:
+        try:
+            candidate = ide.url(tunnels[ide.PORT].url, ide_secret, workdir)
+            _wait_http(candidate, ide.START_WAIT_S)
+            ide_url = candidate
+        except Exception as exc:  # noqa: BLE001 - the terminal alone
+            print(f"the editor did not answer: {exc}")
+    return {"sandbox_id": sandbox.object_id, "terminal_url": url, "ide_url": ide_url,
+            "memory_mb": max(memory, ide.MEMORY_MB) if editor is not None else memory}
 
 
 def save_workspace(sandbox_id: str, config: dict, limit: int) -> bytes:
@@ -250,7 +283,7 @@ def save_workspace(sandbox_id: str, config: dict, limit: int) -> bytes:
         sandbox = modal.Sandbox.from_id(sandbox_id)
         if sandbox.poll() is not None:
             raise ModalError("the workspace already ended (idle or out of time)")
-        process = sandbox.exec("sh", "-c", f"tar -C {shlex.quote(workdir)} -cf /tmp/.gymhub-workspace.tar . "
+        process = sandbox.exec("sh", "-c", f"tar -C {shlex.quote(workdir)} --exclude=./.cache/clangd -cf /tmp/.gymhub-workspace.tar . "
                                            "&& wc -c < /tmp/.gymhub-workspace.tar", timeout=120)
         size = int((process.stdout.read() or "0").strip() or 0)
         if process.wait() != 0:
@@ -423,8 +456,9 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             files = backend.fetch_snapshot(job) if member_id and job.get("snapshot_key") else b""
             info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id, files)
             env = config.get("environment") or {}
+            memory = int(info.pop("memory_mb", 0) or env.get("memory_mb") or 1024)  # with the editor's share
             live[key] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
-                                "cpu": float(env.get("cpus") or 1), "memory_mb": int(env.get("memory_mb") or 1024)}
+                         "cpu": float(env.get("cpus") or 1), "memory_mb": memory}
             return {"status": "done", "ok": True, "output": "workspace ready\n", "session": info}
         if action == remote.SNAPSHOT:
             _problem, _meta, config = _task(gyms_dir, job)
