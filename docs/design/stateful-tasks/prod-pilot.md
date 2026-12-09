@@ -22,11 +22,12 @@ month covers both with room; the board's numbers are estimates and this limit is
 
 ## 3. Board settings (deploy/gcp.env, the `GCP_ENV` secret)
 
-Add these lines, then update the `GCP_ENV` secret from the file:
+Nothing to add: since 2026-12-09 `gcp.sh` deploys production with `PRODUCTION_ENV_TASKS=pilot` unless
+`gcp.env` says otherwise (only admins and people with a pilot invite see Tasks). Optional lines:
 
 ```
-PRODUCTION_ENV_TASKS=pilot      # only admins and people with a pilot invite see Tasks
-GYMHUB_DAILY_MODAL_USD=3        # production's own daily fuse (optional: 3 is the default)
+PRODUCTION_ENV_TASKS=1          # every member sees Tasks (once the host below is verified)
+GYMHUB_DAILY_MODAL_USD=3        # production's own daily fuse (3 is the default)
 ```
 
 ## 4. Deploy production
@@ -52,7 +53,7 @@ new tag, so the host's copy of the tasks matches the board's.
 
 ## Undo
 
-- Pause tasks for everyone: remove `PRODUCTION_ENV_TASKS` from `gcp.env` and deploy. The routes go away;
+- Pause tasks for everyone: set `PRODUCTION_ENV_TASKS=0` in `gcp.env` and deploy. The routes go away;
   data stays.
 - Stop the host now: `modal app stop gymhub-taskhost-prod` (open workspaces end). Remove the worker on
   production's Compute page to revoke its token.

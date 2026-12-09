@@ -229,11 +229,11 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   local settings
   settings="$(board_settings)"
   env="$env$settings"
-  # Environment tasks (docs/design/stateful-tasks/): a preview on staging only. STAGING_ENV_TASKS=0 turns it
-  # off; production gets it only when PRODUCTION_ENV_TASKS is set on purpose: 1 (every member) or pilot
-  # (admins and members with a pilot invite; docs/design/stateful-tasks/pilot.md). Same values for staging.
+  # Environment tasks (docs/design/stateful-tasks/): on for every member of staging (STAGING_ENV_TASKS=0 turns
+  # it off); production runs them as a pilot by default: admins and members with a pilot invite
+  # (docs/design/stateful-tasks/pilot.md). PRODUCTION_ENV_TASKS=1 opens them to every member, 0 turns them off.
   local env_tasks=""
-  if [[ "$target" == staging ]]; then env_tasks="${STAGING_ENV_TASKS:-1}"; else env_tasks="${PRODUCTION_ENV_TASKS:-0}"; fi
+  if [[ "$target" == staging ]]; then env_tasks="${STAGING_ENV_TASKS:-1}"; else env_tasks="${PRODUCTION_ENV_TASKS:-pilot}"; fi
   if [[ "$env_tasks" == 1 || "$env_tasks" == pilot ]]; then
     env="$env|GYMHUB_ENV_TASKS=$env_tasks"
   fi
