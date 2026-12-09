@@ -110,7 +110,7 @@ def test_editor_script_and_link():
     script = ide.script("s3cret", "/app")
     assert "--auth none --bind-addr 127.0.0.1:" in script  # only the proxy reaches code-server
     assert f"ide-proxy.js {ide.PORT} {ide.SERVER_PORT} s3cret" in script
-    assert '"clangd.path": "@IDE@/clangd/bin/clangd"' in script and "sed \"s#@IDE@#$D#g\"" in script
+    assert 'export PATH="$PATH:$D/clangd/bin"' in script
     assert ide.url("https://x.modal.host/", "s3cret", "/app") == "https://x.modal.host/s3cret/?folder=/app"
     assert all(len(sha) == 64 for *_rest, sha in (ide.CODE_SERVER, ide.CLANGD, *ide.EXTENSIONS))
 
