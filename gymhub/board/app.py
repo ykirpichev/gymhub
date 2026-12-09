@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, seo, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
@@ -1273,6 +1273,11 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     else:
         warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
                                       job={"isolated": not owner or review, "bundle": bundle, "action": request.action})
+        if warning and request.action in gpufallback.ACTIONS:
+            # None of their machines can grade it: the cloud GPU may (gymhub/gpufallback.py), started now.
+            routed_job = {**routed, "id": job_id}
+            warning = gpufallback.note(store, routed_job) or warning
+            gpufallback.wake_if_needed(store, routed_job)
     if warning:
         reply["warning"] = warning
     return reply
@@ -1315,9 +1320,10 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     grades only on the pool, which brings its own image."""
     bundle = doc.get("bundle") if gymversions.is_bundle_gym(doc) else None
     job = {"isolated": uses_workspace(user, doc), "action": "test", "gym_public": gymaccess.public(doc)}
-    grader, *_ = _find_grader(user, gym_id, routing.requirements(gym_id, doc, ""), bool(bundle), job, runners)
-    if grader is None:
-        return False
+    requires = routing.requirements(gym_id, doc, "")
+    grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners)
+    if grader is None:  # the cloud GPU grades a GPU gym for anyone without a worker (gymhub/gpufallback.py)
+        return bool(requires.get("gpu")) and gpufallback.available(store)
     full = {"gym": gym_id, "uid": user.uid, "bundle": bundle, **job}
     return doc.get("machine_ready", True) is not False or routing.on_pool(grader.get("capabilities"), full)
 

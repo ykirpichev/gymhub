@@ -1,0 +1,46 @@
+name: Modal GPU fallback check
+# The cloud GPU fallback's host side (gymhub/envtasks/modalgpu.py) on a real Modal T4: three submissions of one
+# CUDA exercise, about $0.01. On demand only (a dispatch, or a claude/** push touching the host code); nothing
+# scheduled. Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["gymhub/envtasks/modalgpu.py", "examples/modal-t4/fallback_check.py", ".github/workflows/modal-gpu-fallback.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: modal-gpu-fallback
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No Modal token; skipping." | tee -a "$GITHUB_STEP_SUMMARY"; echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.have == '1'
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Grade on a T4 as the task host would
+        if: steps.token.outputs.have == '1'
+        shell: bash
+        run: |
+          pip install -q "modal==1.7.0"
+          python -m gymhub.gymsfetch
+          ref=ghcr.io/ykirpichev/gymhub/grader:cuda
+          export GYMHUB_GPU_FALLBACK_IMAGE="${ref%:*}@$(docker buildx imagetools inspect "$ref" | awk '/^Digest:/{print $2; exit}')"
+          PYTHONPATH=. python examples/modal-t4/fallback_check.py | tee check.log
+          { echo '```'; tail -c 20000 check.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

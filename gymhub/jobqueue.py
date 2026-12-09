@@ -197,6 +197,10 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.envtasks import spend  # what the Modal host spent on this job's sandbox
 
         spend.charge(store, final["usage"], str(doc.get("gym") or ""), str(doc.get("slug") or ""))
+    elif isinstance(final.get("usage"), dict) and final["usage"].get("kind") == "gpu" and doc.get("action") in {"run", "test", "bench"}:
+        from gymhub import gpufallback  # a run graded on the cloud GPU: the board's day and the submitter's
+
+        gpufallback.charge(store, str(doc.get("uid") or ""), final["usage"], str(doc.get("gym") or ""), str(doc.get("slug") or ""))
     allowed = {"status", "ok", "exit_code", "output"}
     fields = {key: value for key, value in final.items() if key in allowed}
     # Graded on the compute pool (gymhub/runner/pooled.py): the hardware class of the pool machine that
