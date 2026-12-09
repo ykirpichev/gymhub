@@ -34,14 +34,15 @@ class Attempt:
         self.tid = _team(self.ann, "Three agents", include_me=not swarm, agents=["claude", "codex", "cursor"])["entrant_id"]
         self.sid = self.ann.post("/api/env/sessions", json={"gym": "systems", "slug": "pair", "entrant_id": self.tid, "where": "remote"},
                                  headers=H).json()["session"]["session_id"]
-        _started(self.host, _lease(self.host), "sb-main")
         self.url = f"/api/env/sessions/{self.sid}/team"
+        if not swarm:  # the lead may pick how the agents work while the workspace still starts
+            assert self.ann.post(f"{self.url}/directed", json={"on": False}, headers=H).json() == {"directed": False}
+        _started(self.host, _lease(self.host), "sb-main")
         view = self.ann.get(self.url, headers=H).json()
         self.ann_id = view["me"]["member"]
         if not swarm:
             roles = {self.ann_id: ["lead", "reviewer"], "claude": ["worker"], "codex": ["worker", "reviewer"], "cursor": ["worker"]}
             assert self.ann.post(f"{self.url}/roles", json={"roles": roles}, headers=H).status_code == 200
-            self.ann.post(f"{self.url}/directed", json={"on": False}, headers=H)  # these agents work on their own
         self.base = _files(self.ann.get(f"{self.url}/base", headers=H).content)
         self.calls, self.files, self.n = [], {}, 0
 

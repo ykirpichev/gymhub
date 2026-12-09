@@ -842,9 +842,11 @@ def _instruction(session: dict, by: str, reader: str) -> bool:
 
 
 def set_directed(store: Store, session: dict, mid: str, on: bool) -> dict:
-    """The lead switches directed mode (agents wait for instructions) on or off for this attempt."""
+    """The lead switches directed mode (agents wait for instructions) on or off for this attempt, also
+    while its workspace is still starting (before any agent connects)."""
     _member(session, mid)
-    _open(session)
+    if session.get("state") not in ("queued", "provisioning", "ready", "running"):
+        raise BoardError(409, f"This session is {session.get('state')}")
     if "lead" not in _roles(session, mid):
         raise BoardError(403, "Only the lead switches how the agents work")
     written = store.transact("sessions", session["session_id"], lambda doc: {**doc, "team": {**doc["team"], "directed": bool(on)}})
