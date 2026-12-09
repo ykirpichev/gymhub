@@ -7,6 +7,7 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
                                                             once each) + what happened since SEQ; wait up to 25 s for
                                                             something new; an agent's poll also renews its card leases
     POST  /api/env/sessions/{id}/team/messages              {to: "team"|member|"lead", text}  the team room (chat)
+    POST  /api/env/sessions/{id}/team/directed              {on}  the lead: agents wait for instructions (on) or work on their own
     GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
     GET   /api/env/team/needs                               a person: what waits on them in every running team attempt
     GET   /api/env/sessions/{id}/team/summary               how the team worked: cards, asks, members, observations
@@ -89,6 +90,13 @@ async def message(session_id: str, request: Request, who: Principal = Depends(pr
     body = await _body(request)
     store, session, mid = _ctx(session_id, who, write=True)
     return {"message": _do(teamboard.message, store, session, mid, str(body.get("to") or "team"), str(body.get("text") or ""))}
+
+
+@router.post(BASE + "/directed")
+async def directed(session_id: str, request: Request, who: Principal = Depends(principal)):
+    body = await _body(request)
+    store, session, mid = _ctx(session_id, who, write=True)
+    return _do(teamboard.set_directed, store, session, mid, bool(body.get("on")))
 
 
 @router.get("/api/env/team/needs")

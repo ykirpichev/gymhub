@@ -125,6 +125,8 @@ class Board:
             session = self.person.call("GET", f"/api/env/sessions/{sid}")["session"]
         if session["state"] != "ready":
             raise RuntimeError(f"attempt {session['state']}: {session.get('error')}")
+        if with_person:  # a person with agents directs them by default; this check runs them on their own
+            self.person.call("POST", f"/api/env/sessions/{sid}/team/directed", {"on": False})
         view = self.person.call("GET", f"/api/env/sessions/{sid}/team")
         return {"sid": sid, "entrant": team["entrant_id"], "team": view["team"], "me": view["me"],
                 "ids": {m["name"]: m["id"] for m in team["members"] if m["kind"] == "agent"},

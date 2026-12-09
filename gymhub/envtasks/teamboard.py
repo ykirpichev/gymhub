@@ -274,10 +274,28 @@ def edit_card(store: Store, session: dict, mid: str, card_id: str, fields: dict)
     return out["card"]
 
 
+def directed(session: dict) -> bool:
+    """Agents wait for instructions (the team's person leads them through the chat) instead of taking
+    cards on their own. On by default when a person plays with agents (teamwork.init); the lead can switch."""
+    return bool((session.get("team") or {}).get("directed"))
+
+
+DIRECTED_NOTE = ("Directed mode: do not take cards, start work or review on your own. Wait (inbox with wait=25) "
+                 "and do what a message marked instruction asks; when it is done, say so with `message` to "
+                 "whoever asked, then wait again.")
+
+
+def _instructed(session: dict, doc: dict, mid: str) -> bool:
+    """Has this agent's sponsor or the lead told it anything yet (an instruction to it, or to the team)?"""
+    return any(e["to"] in (mid, TEAM) and _instruction(session, e["by"], mid) for e in doc.get("chat") or [])
+
+
 def claim(store: Store, session: dict, mid: str, card_id: str) -> dict:
     _member(session, mid)
     _open(session)
     out = {}
+    if directed(session) and member_kind(session, mid) == "agent" and not _instructed(session, load(store, session), mid):
+        raise BoardError(409, "Wait for instructions: your sponsor or the lead tells you which card to take. " + DIRECTED_NOTE)
 
     def apply(doc):
         card = _card(doc, card_id)
@@ -823,6 +841,24 @@ def _instruction(session: dict, by: str, reader: str) -> bool:
     return by == sponsor_of(session, reader) or by == _lead(session)
 
 
+def set_directed(store: Store, session: dict, mid: str, on: bool) -> dict:
+    """The lead switches directed mode (agents wait for instructions) on or off for this attempt, also
+    while its workspace is still starting (before any agent connects)."""
+    _member(session, mid)
+    if session.get("state") not in ("queued", "provisioning", "ready", "running"):
+        raise BoardError(409, f"This session is {session.get('state')}")
+    if "lead" not in _roles(session, mid):
+        raise BoardError(403, "Only the lead switches how the agents work")
+    written = store.transact("sessions", session["session_id"], lambda doc: {**doc, "team": {**doc["team"], "directed": bool(on)}})
+    session["team"] = written["team"]
+
+    def apply(doc):
+        _event(doc, "directed" if on else "autonomous", ["*"], mid)
+
+    _change(store, session, apply)
+    return {"directed": bool(on)}
+
+
 def message(store: Store, session: dict, mid: str, to: str, text: str) -> dict:
     """Post to the team ("team") or to one member (a person or an agent)."""
     _member(session, mid)
@@ -932,7 +968,8 @@ def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[di
             todo.append({"rank": 5, "kind": "quiet", "card": card["id"], "owner": card["owner"], "at": card.get("touched_at")})
         if card["owner"] == mid and card["state"] == "claimed":
             todo.append({"rank": 6, "kind": "card", "card": card["id"], "title": card["title"], "at": card.get("claimed_at")})
-    if _held(doc, mid) < WIP[member_kind(session, mid)] and set(roles) & {"lead", "worker"}:
+    waits = directed(session) and member_kind(session, mid) == "agent"
+    if not waits and _held(doc, mid) < WIP[member_kind(session, mid)] and set(roles) & {"lead", "worker"}:
         for card in sorted(doc["cards"].values(), key=lambda c: c.get("order", 0)):
             ready = all(doc["cards"].get(d, {}).get("state") == "done" for d in card.get("depends_on") or [])
             if card["state"] == "open" and ready:
@@ -946,7 +983,8 @@ def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[di
         _mark_read(store, session, mid, max(entry["n"] for entry in unread))
     todo.sort(key=lambda item: (item["rank"], item.get("at") or 0))
     events = [e for e in doc.get("events") or [] if e["seq"] > int(after or 0) and (mid in e["to"] or "*" in e["to"]) and e["by"] != mid]
-    return {"seq": int(doc.get("seq") or 0), "todo": todo[:30], "events": events[-50:], "note": DATA_NOTE}
+    return {"seq": int(doc.get("seq") or 0), "todo": todo[:30], "events": events[-50:],
+            "note": DATA_NOTE + (" " + DIRECTED_NOTE if waits else ""), "directed": directed(session)}
 
 
 WAIT_MAX = 25  # seconds an agent's inbox call may wait for something new

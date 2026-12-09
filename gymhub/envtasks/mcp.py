@@ -59,6 +59,11 @@ needs you, call `inbox` with `wait` 25: it returns as soon as something does (a 
    Then `inbox` every 30 seconds or so until the request is merged or comes back. One card per request.
 6. If a card is beyond you, `give_back` with the reason. Write findings teammates need with `note`.
 
+Directed mode (`inbox` returns directed: true; the usual way a person plays with agents): you do not take cards,
+start work or review on your own. Wait with `inbox` wait 25 and do exactly what a message marked instruction asks (it
+may name a card: then `take_card` it and follow steps 2-6). When it is done or you are stuck, say so with `message` to
+whoever instructed you, then wait again. Until the first instruction arrives, do nothing but wait.
+
 If your role is lead (see `team`): you run the attempt. Split the work with `add_card` when a part is too big, give
 cards to seats with `assign`, settle questions with `decide`, review what you may, and when main scores well call
 `submit_main`. It ends the attempt for everyone, so call it once, when no card is in work.
