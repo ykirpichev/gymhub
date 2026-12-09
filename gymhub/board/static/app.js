@@ -1251,6 +1251,7 @@ function writeRunOn(gymId, target) {
 }
 
 function targetName(target) {
+  if (target?.cloud) return `Cloud ${target.cloud} (Modal)`;
   return target ? target.runner || target.pool_machine || "" : "";
 }
 
@@ -1268,14 +1269,19 @@ async function fillRunOn(select, gymId, slug, lang) {
   const options = [`<option value="">Run on: Auto</option>`];
   for (const choice of choices) {
     const label = `${choice.name} · ${choice.hardware}`;
-    options.push(`<option value="${esc(key(choice.target))}" title="${esc(choice.via ? `Pool machine, via ${choice.via}` : "Your worker")}">${esc(label)}</option>`);
+    const title = choice.kind === "cloud"
+      ? choice.blocked || "The board's cloud GPU on Modal: a fresh sandbox per run, from your daily allowance"
+      : choice.via ? `Pool machine, via ${choice.via}` : "Your worker";
+    options.push(`<option value="${esc(key(choice.target))}" title="${esc(title)}"${choice.blocked ? " disabled" : ""}>${esc(label)}</option>`);
   }
   const known = choices.some((choice) => key(choice.target) === key(saved));
   if (saved && !known) options.push(`<option value="${esc(key(saved))}">${esc(targetName(saved))} · offline</option>`);
   select.innerHTML = options.join("");
   select.value = saved ? key(saved) : "";
   select.classList.toggle("hidden", !choices.length && !saved);
-  select.title = "Run on: Auto picks any machine that can run it";
+  select.title = choices.some((choice) => choice.kind === "cloud")
+    ? "Run on: Auto uses your own worker when one is online, else the cloud GPU (Modal)"
+    : "Run on: Auto picks any machine that can run it";
 }
 
 function runOnTarget(select) {

@@ -293,3 +293,55 @@ def test_the_task_host_says_it_grades_gpu_runs_and_passes_the_progress_on(monkey
     assert caps["gpu_fallback"] == "T4" and caps["bundles"] is True and caps["gpus"][0]["name"] == "Tesla T4 (Modal)"
     final, progress = host.done["j1"]
     assert final["ok"] is True and "user_progress" not in final and progress == {"version": 1}
+
+
+def _targets(person):
+    return person.get("/api/run-targets?gym=gpu&slug=k&lang=cuda").json()["choices"]
+
+
+def _submit_on(person, target):
+    return person.post("/api/jobs", json={"gym": "gpu", "slug": "k", "lang": "cuda", "action": "test", "code": "x",
+                                          "target": target}, headers=H)
+
+
+def test_run_on_offers_the_cloud_gpu_and_it_wins_over_their_own_worker(gpu_board):
+    owner, ann = _people(gpu_board)
+    host = _host(gpu_board, owner)
+    mine = _machine(gpu_board, ann, "ann-gpu", GPU_WORKER)
+    choices = _targets(ann)
+    cloud = [c for c in choices if c["kind"] == "cloud"]
+    assert cloud and cloud[0]["target"] == {"cloud": "T4"} and cloud[0]["name"] == "Cloud T4 (Modal)"
+    assert "$0.20 of $0.20 left" in cloud[0]["hardware"] and not cloud[0]["blocked"]
+    reply = _submit_on(ann, {"cloud": "T4"})
+    assert reply.status_code == 200, reply.text
+    assert "as you chose" in reply.json()["warning"] and gpu_board.pings
+    assert _lease(mine) is None  # sent to the cloud: not her worker
+    assert _lease(host)["id"] == reply.json()["id"]
+
+
+def test_a_job_sent_to_their_worker_never_goes_to_the_cloud(gpu_board):
+    owner, ann = _people(gpu_board)
+    host = _host(gpu_board, owner)
+    mine = _machine(gpu_board, ann, "ann-gpu", GPU_WORKER)
+    worker_id = next(c["target"] for c in _targets(ann) if c["kind"] == "runner")
+    job = _submit_on(ann, worker_id).json()
+    assert _lease(host) is None
+    assert _lease(mine)["id"] == job["id"]
+
+
+def test_the_cloud_choice_is_refused_past_the_allowance(gpu_board, monkeypatch):
+    owner, ann = _people(gpu_board)
+    _host(gpu_board, owner)
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.01")
+    gpufallback.charge(gpu_board.store, "g_2", {"kind": "gpu", "gpu": "T4", "seconds": 60, "cpu": 1, "memory_mb": 4096})
+    assert next(c for c in _targets(ann) if c["kind"] == "cloud")["blocked"]
+    reply = _submit_on(ann, {"cloud": "T4"})
+    assert reply.status_code == 403 and "allowance" in reply.json()["detail"]
+
+
+def test_the_compute_page_tells_members_about_the_cloud_gpu(gpu_board):
+    owner, ann = _people(gpu_board)
+    assert ann.get("/api/my/workers").json()["cloud_gpu"] == {"available": False}
+    _host(gpu_board, owner)
+    cloud = ann.get("/api/my/workers").json()["cloud_gpu"]
+    assert cloud["available"] and cloud["gpu"] == "T4" and cloud["allowance_usd"] == 0.20 and cloud["spent_usd"] == 0

@@ -148,11 +148,42 @@ def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | 
 
 def takes(store: Store, job: dict, host_id: str, cache: dict | None = None) -> bool:
     """May the fallback host grade this job now? (The rest of the lease rules do not apply to it.)"""
-    if not enabled() or not wants_gpu(job) or job.get("target"):
+    if not enabled() or not wants_gpu(job):
         return False
-    if own_grader_online(store, job, exclude=host_id, cache=cache):
+    target = job.get("target")
+    if target and not chosen(job):
+        return False  # sent to one of their machines ("Run on")
+    if not target and own_grader_online(store, job, exclude=host_id, cache=cache):
         return False
     return not over_limit(store, job.get("uid") or "")
+
+
+def chosen(job: dict) -> bool:
+    """Did the learner pick the cloud GPU in "Run on" ({"cloud": "T4"})? Then it runs there even when one
+    of their own workers is online."""
+    target = job.get("target")
+    return isinstance(target, dict) and set(target) == {"cloud"}
+
+
+def choice(store: Store, job: dict) -> dict | None:
+    """The "Run on" entry for the cloud GPU (gymhub/board/runtargets.py), or None when it cannot take this job.
+    `left` is what remains of the member's allowance today, in dollars."""
+    if not wants_gpu(job) or not available(store):
+        return None
+    gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
+    limit = user_daily_usd()
+    left = max(0.0, limit - spent_today(store, job.get("uid") or ""))
+    return {"target": {"cloud": gpu}, "name": f"Cloud {gpu} (Modal)", "kind": "cloud",
+            "hardware": f"{gpu} GPU, ${left:.2f} of ${limit:.2f} left today", "blocked": over_limit(store, job.get("uid") or "")}
+
+
+def status(store: Store, uid: str) -> dict:
+    """For the Compute page: is the cloud GPU on, and how much of today's allowance this member used."""
+    if not available(store):
+        return {"available": False}
+    gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
+    return {"available": True, "gpu": gpu, "allowance_usd": user_daily_usd(), "spent_usd": round(spent_today(store, uid), 4),
+            "blocked": over_limit(store, uid)}
 
 
 def note(store: Store, job: dict) -> str | None:
@@ -160,12 +191,15 @@ def note(store: Store, job: dict) -> str | None:
     `job` is the routed job (gym, uid, requires, action, bundle)."""
     if not wants_gpu(job) or not available(store):
         return None
-    if own_grader_online(store, job):
+    if not chosen(job) and own_grader_online(store, job):
         return None
     blocked = over_limit(store, job.get("uid") or "")
     if blocked:
         return blocked
-    return ("None of your workers is online, so this runs on a cloud T4 GPU (about 15 s to start and grade). "
+    if chosen(job):
+        return ("Running on the cloud T4 GPU (Modal), as you chose in Run on: about 15 s to start and grade. "
+                "Speeds are measured on the T4 and kept apart from your own GPU's.")
+    return ("None of your workers is online, so this runs on the cloud T4 GPU (Modal): about 15 s to start and grade. "
             "Speeds are measured on the T4 and kept apart from your own GPU's.")
 
 
