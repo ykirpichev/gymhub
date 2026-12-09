@@ -283,7 +283,9 @@ def save_workspace(sandbox_id: str, config: dict, limit: int) -> bytes:
         sandbox = modal.Sandbox.from_id(sandbox_id)
         if sandbox.poll() is not None:
             raise ModalError("the workspace already ended (idle or out of time)")
-        process = sandbox.exec("sh", "-c", f"tar -C {shlex.quote(workdir)} --exclude=./.cache/clangd -cf /tmp/.gymhub-workspace.tar . "
+        # the editor's own history (gymhub/envtasks/ide.py) is a `.git` file pointing outside: left out
+        process = sandbox.exec("sh", "-c", f"cd {shlex.quote(workdir)} && X=''; [ -f .git ] && grep -q '^gitdir: /tmp/.gymhub-git' .git && X=--exclude=./.git; "
+                                           f"tar -C {shlex.quote(workdir)} --exclude=./.cache/clangd $X -cf /tmp/.gymhub-workspace.tar . "
                                            "&& wc -c < /tmp/.gymhub-workspace.tar", timeout=120)
         size = int((process.stdout.read() or "0").strip() or 0)
         if process.wait() != 0:

@@ -111,8 +111,33 @@ def test_editor_script_and_link():
     assert "--auth none --bind-addr 127.0.0.1:" in script  # only the proxy reaches code-server
     assert f"ide-proxy.js {ide.PORT} {ide.SERVER_PORT} s3cret" in script
     assert 'ln -s "$D/clangd/bin/clangd" /usr/local/bin/clangd' in script
+    assert "--separate-git-dir=/tmp/.gymhub-git /app" in script and "[ ! -e /app/.git ]" in script  # history outside
     assert ide.url("https://x.modal.host/", "s3cret", "/app") == "https://x.modal.host/s3cret/?folder=/app"
-    assert all(len(sha) == 64 for *_rest, sha in (ide.CODE_SERVER, ide.CLANGD, *ide.EXTENSIONS))
+    assert all(len(sha) == 64 for *_rest, sha in (ide.CODE_SERVER, ide.CLANGD, ide.GIT, ide.ZLIB, *ide.EXTENSIONS))
+
+
+def test_editor_history_stays_out_of_the_saved_workspace(tmp_path):
+    """The workspace's git history (ide.history) is outside the workdir, and save_workspace's tar leaves out
+    the `.git` file pointing to it, but not a task's own repository."""
+    import shutil
+    import subprocess
+
+    from gymhub.envtasks import ide, modalhost
+
+    if not shutil.which("git"):
+        pytest.skip("needs git")
+    app, gitdir = tmp_path / "app", tmp_path / "gitdir"
+    app.mkdir()
+    (app / "main.py").write_text("print(1)\n")
+    script = ide.history(str(app)).replace(ide.GIT_DIR, str(gitdir))
+    subprocess.run(["bash", "-c", script], check=True, env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin:/usr/local/bin"})
+    assert (app / ".git").read_text().startswith(f"gitdir: {gitdir}")
+    log = subprocess.run(["git", "-C", str(app), "log", "--format=%s"], capture_output=True, text=True,
+                         env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin:/usr/local/bin"}).stdout
+    assert log.strip() == "Task start"
+    import inspect
+
+    assert "grep -q '^gitdir: /tmp/.gymhub-git' .git && X=--exclude=./.git" in inspect.getsource(modalhost.save_workspace)
 
 
 def test_a_browser_workspace_from_start_to_a_verified_submission(board, tmp_path, _env):
