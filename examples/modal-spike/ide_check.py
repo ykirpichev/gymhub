@@ -112,13 +112,17 @@ def main() -> int:
             report["workbench_s"] = round(time.monotonic() - started, 1)
             check("workbench", True, page.title())
 
+            page.screenshot(path=str(args.shots / "vscode-open.png"))
+
             def open_file(name: str) -> None:
-                page.keyboard.press("Control+P")
-                page.wait_for_selector(".quick-input-widget input", timeout=10_000)
-                page.keyboard.type(name)
-                page.wait_for_timeout(800)
-                page.keyboard.press("Enter")
-                page.wait_for_selector(f".tab[data-resource-name='{name}']", timeout=10_000)
+                row = page.locator(".explorer-folders-view .monaco-list-row", has_text=name).first
+                try:
+                    row.wait_for(timeout=20_000)
+                    row.click()
+                    page.wait_for_selector(f".tabs-container .tab:has-text('{name}')", timeout=15_000)
+                except Exception:
+                    page.screenshot(path=str(args.shots / f"failed-open-{name}.png"))
+                    raise
 
             open_file("totals.py")
             try:
