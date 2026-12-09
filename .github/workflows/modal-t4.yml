@@ -1,0 +1,58 @@
+name: Modal T4 grading
+# How fast and how expensive is grading the CUDA lab and the Triton gym on Modal's cheapest GPU (T4)?
+# examples/modal-t4/measure.py. On demand only (a dispatch, or a claude/** push touching it); nothing
+# scheduled, every sandbox terminated. Needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET; skips without them.
+on:
+  workflow_dispatch:
+    inputs:
+      billing:
+        description: "Only report this app's Modal bill (no GPU)"
+        type: boolean
+        default: false
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/modal-t4/**", ".github/workflows/modal-t4.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: modal-t4
+  cancel-in-progress: false
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No MODAL_TOKEN_ID/MODAL_TOKEN_SECRET secret; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Measure
+        if: steps.token.outputs.have == '1'
+        run: |
+          pip install -q "modal==1.7.0"
+          if [ "${{ inputs.billing }}" = "true" ]; then
+            python examples/modal-t4/measure.py --billing --out t4.json
+          else
+            python -m gymhub.gymsfetch
+            python examples/modal-t4/measure.py --gyms gyms --out t4.json
+          fi
+          { echo '```json'; head -c 60000 t4.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.token.outputs.have == '1'
+        with:
+          name: modal-t4
+          path: t4.json
+          if-no-files-found: ignore
