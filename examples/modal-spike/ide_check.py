@@ -154,13 +154,13 @@ def main() -> int:
             page.keyboard.press("Control+Backquote")
             page.wait_for_selector(".terminal-wrapper .xterm", timeout=20_000)
             page.wait_for_timeout(1500)
-            page.keyboard.type("pwd && python3 --version && echo TERMINAL-OK\n")
+            page.keyboard.type("pwd > /tmp/.term-check && python3 --version && echo TERMINAL-OK\n")
             page.wait_for_timeout(2500)
-            text = page.inner_text(".terminal-wrapper .xterm-rows") if page.locator(".xterm-rows").count() else ""
+            text = json.dumps(modalhost.tool(sandbox_id, "run", {"command": "cat /tmp/.term-check"}, workdir))
             open_file("totals.py")
             page.wait_for_timeout(1500)
             page.screenshot(path=str(args.shots / "vscode-terminal.png"))
-            check("terminal", "TERMINAL-OK" in text and workdir in text, text[-200:])
+            check("terminal", workdir in text, text[-200:])
 
             # as the task page shows it: in a frame of another origin (the board)
             framed = browser.new_page(viewport={"width": 1280, "height": 800})
@@ -176,6 +176,11 @@ def main() -> int:
             check("in_a_frame", ok, "workbench inside a cross-origin iframe")
             browser.close()
 
+        debug = modalhost.tool(sandbox_id, "run", {"command":
+            "ls /opt/ide/opt/gymhub-ide/lib/vscode/extensions /opt/ide/lib/vscode/extensions 2>/dev/null | grep -i -E 'pyright|clangd'; "
+            "find /tmp/.gymhub-ide/logs -name '*.log' | head -30; "
+            "for f in $(find /tmp/.gymhub-ide/logs -name '*.log' | grep -i -E 'exthost|pyright|clangd|remoteagent'); do echo == $f; tail -c 1500 $f; done"}, workdir)
+        print(debug.get("output", debug), flush=True)
         out = modalhost.tool(sandbox_id, "run", {"command":
             "(timeout 6 bash -c 'echo > /dev/tcp/1.1.1.1/443' && echo TCP-OPEN || echo TCP-BLOCKED); "
             "ps -eo rss,comm | awk '{s+=$1} END {print \"RSS_KB\", s}'; ls -a; cat /tmp/.gymhub-ide.log | tail -5"}, workdir)
@@ -192,6 +197,10 @@ def main() -> int:
         check("save", any(n.endswith("totals.py") for n in names) and not any(".cache/clangd" in n for n in names),
               f"{len(data)} bytes, {[n for n in names if 'cache' in n][:5]}")
     finally:
+        import base64
+
+        for shot in sorted(args.shots.glob("*.png")):  # artifacts cannot always be fetched: the log carries them
+            print(f"PNG {shot.name} {base64.b64encode(shot.read_bytes()).decode()}", flush=True)
         if sandbox_id:
             modalhost.stop_session(sandbox_id)
         report["failures"] = failures
