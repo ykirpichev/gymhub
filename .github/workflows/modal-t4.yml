@@ -11,7 +11,7 @@ on:
         default: false
   push:
     branches: ["claude/**"]
-    paths: ["examples/modal-t4/**", ".github/workflows/modal-t4.yml"]
+    paths: ["examples/modal-t4/measure.py", "examples/modal-t4/inner.py", "examples/modal-t4/wrappers.py", ".github/workflows/modal-t4.yml"]
 permissions:
   contents: read
 concurrency:
