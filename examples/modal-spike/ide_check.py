@@ -200,7 +200,9 @@ def main() -> int:
         import base64
 
         for shot in sorted(args.shots.glob("*.png")):  # artifacts cannot always be fetched: the log carries them
-            print(f"PNG {shot.name} {base64.b64encode(shot.read_bytes()).decode()}", flush=True)
+            data = base64.b64encode(shot.read_bytes()).decode()
+            for n in range(0, len(data), 50_000):
+                print(f"PNG {shot.name} {n // 50_000} {data[n:n + 50_000]}", flush=True)
         if sandbox_id:
             modalhost.stop_session(sandbox_id)
         report["failures"] = failures
