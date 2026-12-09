@@ -80,6 +80,41 @@ def test_offered_only_when_an_admins_modal_host_is_there(board, tmp_path):
     assert ann.post("/api/env/sessions", json={**TASK, "where": "moon"}, headers=H).status_code == 400
 
 
+def test_the_editor_link_comes_with_the_workspace(board, tmp_path, _env):
+    """VS Code (gymhub/envtasks/ide.py): its link is shown like the terminal's, only to the team and only while
+    the workspace is open; a host whose editor did not start gives none (the terminal alone)."""
+    _gym, owner, ann, eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    assert _view(ann, sid)["ide_url"] is None
+    _complete(host, _lease(host), {"status": "done", "ok": True, "output": "ready", "session": {
+        "sandbox_id": "sb-9", "terminal_url": "https://t.modal.host/t-secret/",
+        "ide_url": "https://i.modal.host/i-secret/?folder=/app"}})
+    view = _view(ann, sid)
+    assert view["ide_url"] == "https://i.modal.host/i-secret/?folder=/app" and view["terminal_url"]
+    assert eve.get(f"/api/env/sessions/{sid}", headers=H).status_code == 404
+    ann.post(f"/api/env/sessions/{sid}/cancel", headers=H)
+    assert _view(ann, sid)["ide_url"] is None
+
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    job = next(j for j in iter(lambda: _lease(host), None) if j["action"] == "session_start")
+    _complete(host, job, {"status": "done", "ok": True, "output": "ready", "session": {
+        "sandbox_id": "sb-10", "terminal_url": "https://t.modal.host/t2-secret/", "ide_url": "javascript:alert(1)"}})
+    assert _view(ann, sid)["ide_url"] is None and _view(ann, sid)["terminal_url"]
+
+
+def test_editor_script_and_link():
+    from gymhub.envtasks import ide
+
+    script = ide.script("s3cret", "/app")
+    assert "--auth none --bind-addr 127.0.0.1:" in script  # only the proxy reaches code-server
+    assert f"ide-proxy.js {ide.PORT} {ide.SERVER_PORT} s3cret" in script
+    assert '"clangd.path": "@IDE@/clangd/bin/clangd"' in script and "sed \"s#@IDE@#$D#g\"" in script
+    assert ide.url("https://x.modal.host/", "s3cret", "/app") == "https://x.modal.host/s3cret/?folder=/app"
+    assert all(len(sha) == 64 for *_rest, sha in (ide.CODE_SERVER, ide.CLANGD, *ide.EXTENSIONS))
+
+
 def test_a_browser_workspace_from_start_to_a_verified_submission(board, tmp_path, _env):
     _gym, owner, ann, eve = _setup(board, tmp_path)
     _pin_image(board)
