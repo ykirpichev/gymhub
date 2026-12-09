@@ -101,7 +101,7 @@ SETTINGS = {
     "rust-analyzer.inlayHints.parameterHints.enable": False,
     "rust-analyzer.inlayHints.chainingHints.enable": False,
     "rust-analyzer.showRequestFailedErrorNotification": False,
-    "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=info"],
+    "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=error"],
     "clangd.checkUpdates": False,
     "clangd.onConfigChanged": "restart",
 }
