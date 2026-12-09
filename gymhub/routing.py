@@ -156,6 +156,8 @@ def misses_target(worker: str, capabilities: dict | None, job: dict) -> bool:
         return False
     if "runner" in target:
         return target["runner"] != worker
+    if "cloud" in target:  # "Cloud GPU": only the board's cloud GPU fallback host (gymhub/gpufallback.py)
+        return not (capabilities or {}).get("gpu_fallback")
     name = target_machine(job)
     if name is None:
         return True  # a target we do not understand: nobody takes it (fail closed)

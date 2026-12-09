@@ -625,6 +625,16 @@ function isWorkerRow(worker) {
   return !worker.dispatcher && !worker.pool && worker.kind !== "bridge";
 }
 
+// The board's cloud GPU (gymhub/gpufallback.py): grades GPU runs when none of your workers is online.
+function cloudGpuNote(cloud) {
+  if (!cloud?.available) return "";
+  const left = Math.max(0, cloud.allowance_usd - cloud.spent_usd);
+  return `<div class="notice"><span><b>Cloud GPU (Modal ${esc(cloud.gpu)})</b>: when none of your workers is online, GPU runs are
+    graded on a ${esc(cloud.gpu)} in the cloud, about 15 s each. You can also pick it in an exercise's <b>Run on</b> menu.
+    Today: $${left.toFixed(2)} of your $${Number(cloud.allowance_usd).toFixed(2)} daily allowance left (about ${Math.floor(left / 0.003)} tests).
+    ${cloud.blocked ? `<br>${esc(cloud.blocked)}` : ""}</span></div>`;
+}
+
 async function renderWorkers(registration = null, data = null) {
   const host = document.getElementById("workers");
   if (!host) return;
@@ -669,6 +679,7 @@ async function renderWorkers(registration = null, data = null) {
         command on it, and it is ready. It runs in a Docker container: the runs it grades stay inside the container, not on the machine itself.
         Other people's code never runs on a worker${state.me?.pools ? "; to grade it, use a compute pool (below)" : ": each person adds their own"}.</p>
       ${add}
+      ${cloudGpuNote(data.cloud_gpu)}
       <h4 class="subhead">Your workers</h4>
       <div class="machine-list" id="my-workers">${rows || `<p class="muted small">You have not added a worker.</p>`}</div>
       ${otherRows ? `<h4 class="subhead">Shared with you</h4><div class="machine-list">${otherRows}</div>` : ""}

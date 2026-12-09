@@ -806,7 +806,8 @@ def my_workers(user: User = Depends(current_user)):
                      "dispatcher": bool(caps.get("dispatch_only") or (caps.get("pool") or {}).get("dispatch_only")),
                      "shared_everyone": bool(doc.get("shared_everyone")), "jobs_for_others": for_others})
     mine.sort(key=lambda item: item.get("created_at") or 0)
-    return {"workers": mine, "runs": "only your jobs", "can_add": can_add_machines(), "can_run": auth.can_run(user)}
+    return {"workers": mine, "runs": "only your jobs", "can_add": can_add_machines(), "can_run": auth.can_run(user),
+            "cloud_gpu": gpufallback.status(store, user.uid)}
 
 
 def can_add_machines() -> bool:
