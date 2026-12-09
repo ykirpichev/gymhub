@@ -60,7 +60,8 @@ def team(session_id: str, who: Principal = Depends(principal)):
     mine = ((session.get("team") or {}).get("workspaces") or {}).get(mid) or None
     if mine:  # your own terminal link: only to you, only while it runs
         mine = {k: mine.get(k) for k in ("state", "rev", "error", "saving", "saves", "syncing", "sync_note")} | (
-            {"terminal_url": mine.get("terminal_url")} if mine.get("state") == "ready" else {})
+            {"terminal_url": mine.get("terminal_url"), "ide_url": mine.get("ide_url") or None}
+            if mine.get("state") == "ready" else {})
     return {"team": teamwork.view(store, session, version),
             "me": {"member": mid, "roles": teamwork.roles_of(session, mid), "workspace": mine}}
 

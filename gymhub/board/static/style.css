@@ -953,3 +953,7 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .env-finish { border-left: 4px solid var(--accent); padding-left: 14px; margin-bottom: 12px; }
 .env-finish-next { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .env-finish-next .button { text-decoration: none; }
+
+/* Browser workspaces: VS Code / Terminal tabs above the frames (envtasks.js envWorkspaceFrames) */
+.env-ws-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; }
+.env-ws-tab.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
