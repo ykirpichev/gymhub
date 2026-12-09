@@ -194,7 +194,9 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
 
         if not version.get("image") and not (version.get("env") or {}).get("image"):
             raise SessionError(409, "This task has no published image yet: run it in your own Docker")
-        refused = remote_sessions.take_slot(store, uid)
+    sid = new_session_id()
+    if remote:
+        refused = remote_sessions.take_slot(store, uid, attempt=sid)  # the team's workspaces then count as this one
         if refused:
             raise SessionError(429, refused)
     at = now()
@@ -203,7 +205,7 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
                                members=[{k: m.get(k) for k in ("kind", "id", "name", "model", "harness", "declared") if k in m}
                                         for m in entrant["members"]])
     session = contracts.Session(
-        session_id=new_session_id(), task_version_id=version["id"], entrant=frozen.snapshot(), mode=mode,
+        session_id=sid, task_version_id=version["id"], entrant=frozen.snapshot(), mode=mode,
         state="queued" if remote else "ready", worker_id="" if remote else "local", created_at=at,
         started_at=0.0 if remote else at, deadline=0.0 if remote else at + wall, last_activity_at=at,
         budget={"wall_sec": wall, **({"idle_sec": REMOTE_IDLE_SEC} if remote else {}),

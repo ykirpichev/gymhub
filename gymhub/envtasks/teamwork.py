@@ -711,7 +711,7 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool
         return ws
     if not remote.available(store):
         raise TeamError(409, "No machine can start browser workspaces right now")
-    refused = remote.take_slot(store, uid)
+    refused = remote.take_slot(store, uid, attempt=session["session_id"])
     if refused:
         raise TeamError(429, refused)
     main = team.get("main") or {}
