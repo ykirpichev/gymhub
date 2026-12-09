@@ -30,8 +30,10 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       TARGET: ${{ inputs.target || 'staging' }}
-      TASKHOST_API: ${{ (inputs.target || 'staging') == 'production' && secrets.PRODUCTION_TASKHOST_API || secrets.STAGING_TASKHOST_API }}
-      TASKHOST_CODE: ${{ (inputs.target || 'staging') == 'production' && secrets.PRODUCTION_TASKHOST_CODE || secrets.STAGING_TASKHOST_CODE }}
+      # No `cond && a || b` here: with production's secrets unset it would fall through to staging's and
+      # pair the production host with the staging board.
+      TASKHOST_API: ${{ (inputs.target || 'staging') == 'production' && format('{0}', secrets.PRODUCTION_TASKHOST_API) || '' }}${{ (inputs.target || 'staging') != 'production' && format('{0}', secrets.STAGING_TASKHOST_API) || '' }}
+      TASKHOST_CODE: ${{ (inputs.target || 'staging') == 'production' && format('{0}', secrets.PRODUCTION_TASKHOST_CODE) || '' }}${{ (inputs.target || 'staging') != 'production' && format('{0}', secrets.STAGING_TASKHOST_CODE) || '' }}
       GYMHUB_MODAL_APP: ${{ (inputs.target || 'staging') == 'production' && 'gymhub-taskhost-prod' || 'gymhub-taskhost-staging' }}
     steps:
       - name: Check the secrets
