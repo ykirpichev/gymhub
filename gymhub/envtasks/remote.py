@@ -4,8 +4,10 @@ The board never talks to Modal and holds no Modal credentials. Every step is an 
 that only an admin's task host that says `remote_sessions` may lease (gymhub/board/workers.py), the
 Modal task host (gymhub/envtasks/modalhost.py, deploy/modal/taskhost.py):
 
-    session_start      start the sandbox from the task's pinned image with a terminal (ttyd) behind a
-                       secret link; complete with {"session": {"sandbox_id", "terminal_url"}}.
+    session_start      start the sandbox from the task's pinned image with VS Code (gymhub/envtasks/ide.py)
+                       and a terminal (ttyd), each behind a secret link; complete with
+                       {"session": {"sandbox_id", "terminal_url", "ide_url"}} (ide_url "" when the editor
+                       did not start: the terminal alone).
                        The session goes queued -> provisioning -> ready and its clock starts then.
     session_snapshot   Submit: tar the sandbox's workdir, upload it (/v1/worker/jobs/{id}/workspace:
                        service.submit stores it and queues the verification), then end the sandbox.
@@ -15,7 +17,7 @@ Modal task host (gymhub/envtasks/modalhost.py, deploy/modal/taskhost.py):
                        keeps theirs with main's beside it as <file>.main). The host reads the two
                        revisions with /v1/worker/jobs/{id}/snapshot?which=base|main.
 
-The terminal link is the session's private key to its workspace: shown only to the session's readers
+The terminal and editor links are the session's private keys to its workspace: shown only to the session's readers
 (its roster), only while it is ready or running. The sandbox ends by itself after the wall clock
 (Modal `timeout`) and after IDLE_SEC with no connection (Modal `idle_timeout`); the host reports that
 (POST /v1/worker/sessions/{id}/ended) and the session expires.
@@ -312,7 +314,8 @@ def job_done(store: Store, job: dict, final: dict) -> None:
             ends = float((store.get("competitions", session["competition_id"]) or {}).get("ends_at") or 0)
             deadline = min(deadline, ends) if ends else deadline
         updated.update(started_at=at, deadline=deadline, last_activity_at=at, sandbox_id=sandbox_id,
-                       terminal_url=url, worker_id=str(job.get("runner") or ""), workspace_ref=sandbox_id)
+                       terminal_url=url, ide_url=_ide_url(info), worker_id=str(job.get("runner") or ""),
+                       workspace_ref=sandbox_id)
         store.set("sessions", session["session_id"], updated)
     elif action == SNAPSHOT and not ok:
         if session.get("state") in ("ready", "running"):  # the workspace lives on: let them try again
@@ -320,6 +323,12 @@ def job_done(store: Store, job: dict, final: dict) -> None:
             store.set("sessions", session["session_id"],
                       {"submit_requested_at": 0, "submit_error": error or "Saving the workspace failed: submit again.",
                        "submit_attempts": int(session.get("submit_attempts") or 0) + 1}, merge=True)
+
+
+def _ide_url(info: dict) -> str:
+    """VS Code's link in the workspace (gymhub/envtasks/ide.py), when the editor started; else ''."""
+    url = str(info.get("ide_url") or "")
+    return url if url.startswith("https://") else ""
 
 
 def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) -> None:
@@ -340,7 +349,7 @@ def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) 
                 queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
             return
         set_workspace(store, session["session_id"], member_id, {
-            "state": "ready", "sandbox_id": sandbox_id, "terminal_url": url, "started_at": now(),
+            "state": "ready", "sandbox_id": sandbox_id, "terminal_url": url, "ide_url": _ide_url(info), "started_at": now(),
             "worker_id": str(job.get("runner") or ""), "error": ""})
     elif action == SNAPSHOT:
         set_workspace(store, session["session_id"], member_id, {

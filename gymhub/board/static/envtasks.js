@@ -195,8 +195,44 @@ function envWorkspaceNote(task) {
     </ul></details>`;
 }
 
-// A browser workspace (gymhub/envtasks/remote.py): the task host's terminal (ttyd) in a frame, behind a
-// secret link only the session's team gets.
+// A browser workspace (gymhub/envtasks/remote.py): VS Code (gymhub/envtasks/ide.py) and the task host's
+// terminal (ttyd), each in a frame behind a secret link only the session's team gets. Both frames stay in
+// the page and the tabs only show one or the other, so switching never reconnects either. Without the
+// editor (an older task host, or it did not start) it is the terminal alone, as before.
+function envWorkspaceFrames(termUrl, ideUrl, height, tabsId) {
+  const frame = (url, title, show, extra) => `<iframe ${show ? `src="${esc(url)}"` : `data-src="${esc(url)}"`} title="${title}"
+      allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer" ${extra}
+      style="width:100%;height:${height}px;border:1px solid var(--border, #ccc);border-radius:6px;background:#1f1f1f;${show ? "" : "display:none"}"></iframe>`;
+  if (!ideUrl) {
+    return `<div class="env-terminal">${frame(termUrl, "Terminal", true, "")}</div>
+      <p class="small"><a href="${esc(termUrl)}" target="_blank" rel="noopener noreferrer">Open the terminal in a new tab</a></p>`;
+  }
+  return `<div class="env-ws-tabs" id="${tabsId}" role="tablist">
+      <button class="small-button env-ws-tab active" data-pane="ide" role="tab" aria-selected="true">VS Code</button>
+      <button class="small-button env-ws-tab" data-pane="term" role="tab" aria-selected="false">Terminal only</button>
+      <a class="small" href="${esc(ideUrl)}" target="_blank" rel="noopener noreferrer">Open VS Code in a new tab</a>
+      <span class="muted small">· Python and C/C++ are indexed (go to definition, hover, errors as you type). Ctrl+\` opens a terminal inside it.</span></div>
+    <div class="env-terminal">${frame(ideUrl, "VS Code", true, `data-pane="ide"`)}${frame(termUrl, "Terminal", false, `data-pane="term"`)}</div>`;
+}
+
+// One listener for every workspace's tabs (the boxes are redrawn, the document is not).
+document.addEventListener("click", (event) => {
+  const tab = event.target.closest?.(".env-ws-tab");
+  if (!tab) return;
+  const tabs = tab.closest(".env-ws-tabs");
+  const box = tabs?.nextElementSibling;
+  if (!box) return;
+  tabs.querySelectorAll(".env-ws-tab").forEach((other) => {
+    other.classList.toggle("active", other === tab);
+    other.setAttribute("aria-selected", other === tab ? "true" : "false");
+  });
+  box.querySelectorAll("iframe[data-pane]").forEach((frame) => {
+    const shown = frame.dataset.pane === tab.dataset.pane;
+    if (shown && !frame.getAttribute("src") && frame.dataset.src) frame.setAttribute("src", frame.dataset.src);
+    frame.style.display = shown ? "" : "none";
+  });
+});
+
 function envTerminal(session, remote) {
   if (["queued", "provisioning"].includes(session.state)) {
     return `<p><span class="badge run">starting</span> Starting your workspace… This usually takes a few seconds.</p>`;
@@ -205,12 +241,9 @@ function envTerminal(session, remote) {
     return `<p><span class="badge run">saving</span> Saving your workspace for the hidden tests…</p>`;
   }
   if (!session.terminal_url) return `<p class="muted">The workspace is not reachable.</p>`;
-  const url = esc(session.terminal_url);
-  return `<div class="env-terminal"><iframe src="${url}" title="Terminal" allow="clipboard-read; clipboard-write"
-      referrerpolicy="no-referrer" style="width:100%;height:480px;border:1px solid var(--border, #ccc);border-radius:6px;background:#000"></iframe></div>
-    <p class="small"><a href="${url}" target="_blank" rel="noopener noreferrer">Open the terminal in a new tab</a>
-      <span class="muted">· keep this link to yourself: it opens your workspace. No internet access inside.
-      The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last terminal closes.</span></p>
+  return `${envWorkspaceFrames(session.terminal_url, session.ide_url, session.ide_url ? 640 : 480, "env-ws-tabs-main")}
+    <p class="small muted">Keep these links to yourself: they open your workspace. No internet access inside.
+      The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last editor or terminal closes.</p>
     ${session.submit_error ? `<p class="error-text small">${esc(session.submit_error)}</p>` : ""}
     <p><button class="primary" id="env-submit-remote">Submit</button>
       <span class="muted small">Freezes the workspace and runs the hidden tests in a fresh copy of it.</span></p>
@@ -245,15 +278,12 @@ function envMyWorkspace(team, me) {
   if (!ws || ["ended", "failed"].includes(ws.state)) {
     return `<h4>Your workspace</h4>${ws?.error ? `<p class="muted small">${esc(ws.error)}</p>` : ""}
       <p><button class="primary" id="env-ws-start">Start my workspace</button>
-      <span class="muted small">A terminal of your own, starting from main as it is now (rev ${esc(team.main?.rev ?? 0)}). It counts as one of today's browser workspaces.</span></p>`;
+      <span class="muted small">VS Code and a terminal of your own, starting from main as it is now (rev ${esc(team.main?.rev ?? 0)}). It counts as one of today's browser workspaces.</span></p>`;
   }
   if (ws.state === "queued") return `<h4>Your workspace</h4><p><span class="badge run">starting</span> Starting your workspace…</p>`;
-  const url = esc(ws.terminal_url || "");
   return `<h4>Your workspace</h4>
-    <div class="env-terminal"><iframe src="${url}" title="Your terminal" allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer"
-      style="width:100%;height:380px;border:1px solid var(--border, #ccc);border-radius:6px;background:#000"></iframe></div>
-    <p class="small"><a href="${url}" target="_blank" rel="noopener noreferrer">Open in a new tab</a>
-      <span class="muted">· only you have this link. It ends after ${esc(Math.round(300 / 60))} minutes with no terminal open.</span></p>
+    ${envWorkspaceFrames(ws.terminal_url || "", ws.ide_url, ws.ide_url ? 560 : 380, "env-ws-tabs-mine")}
+    <p class="small muted">Only you have these links. It ends after ${esc(Math.round(300 / 60))} minutes with no editor or terminal open.</p>
     <div id="env-ws-bar"></div>`;
 }
 
@@ -885,7 +915,7 @@ async function envTeamWire(session, rerender) {
   if (!box.querySelector("#env-team-body")) box.innerHTML = `<div id="env-ws-box"></div><div id="env-team-body"></div>`;
   const wsBox = box.querySelector("#env-ws-box");
   const ws = data.me.workspace || {};
-  const sign = session.where === "remote" ? JSON.stringify([ws.state, ws.terminal_url, ws.state === "ready" ? "" : [ws.error, data.team.main?.rev]]) : "";
+  const sign = session.where === "remote" ? JSON.stringify([ws.state, ws.terminal_url, ws.ide_url, ws.state === "ready" ? "" : [ws.error, data.team.main?.rev]]) : "";
   if (wsBox.dataset.sign !== sign) {
     wsBox.dataset.sign = sign;
     wsBox.innerHTML = session.where === "remote" ? envMyWorkspace(data.team, data.me) : "";
@@ -1083,8 +1113,8 @@ async function renderEnvTask(gym, slug) {
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
     work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
-      workspace. The clock starts ${remote ? "when the terminal is ready" : "now"} and does not stop when you close this page.</p>
-      ${remote ? `<p class="muted small">In the browser: a Linux terminal in the task's workspace, with no internet access. It ends
+      workspace. The clock starts ${remote ? "when the workspace is ready" : "now"} and does not stop when you close this page.</p>
+      ${remote ? `<p class="muted small">In the browser: VS Code (Python and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
       ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
       ${data.week ? `<p class="small"><span class="badge good">this week</span> This task is in <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>:

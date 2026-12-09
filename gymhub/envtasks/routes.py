@@ -112,6 +112,7 @@ def _session_view(store, session: dict) -> dict:
     out["where"] = session.get("where") or "local"
     # The terminal link is the key to the live workspace: only while it is open (readers only reach here).
     out["terminal_url"] = session.get("terminal_url") if session.get("state") in ("ready", "running") else None
+    out["ide_url"] = (session.get("ide_url") or None) if session.get("state") in ("ready", "running") else None
     out["entrant"] = rosters.public_roster(session.get("entrant") or {})
     out["feedback_given"] = bool(session.get("feedback_at"))
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None

@@ -157,6 +157,19 @@ def main() -> int:
             page.wait_for_timeout(1500)
             page.screenshot(path=str(args.shots / "vscode-terminal.png"))
             check("terminal", "TERMINAL-OK" in text and workdir in text, text[-200:])
+
+            # as the task page shows it: in a frame of another origin (the board)
+            framed = browser.new_page(viewport={"width": 1280, "height": 800})
+            framed.goto("https://example.com/")
+            framed.set_content(f'<iframe src="{url}" style="width:1200px;height:700px" '
+                               'allow="clipboard-read; clipboard-write" referrerpolicy="no-referrer"></iframe>')
+            try:
+                framed.frame_locator("iframe").locator(".monaco-workbench .explorer-folders-view").wait_for(timeout=60_000)
+                ok = True
+            except Exception:  # noqa: BLE001
+                ok = False
+            framed.screenshot(path=str(args.shots / "vscode-in-frame.png"))
+            check("in_a_frame", ok, "workbench inside a cross-origin iframe")
             browser.close()
 
         out = modalhost.tool(sandbox_id, "run", {"command":

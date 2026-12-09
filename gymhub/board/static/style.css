@@ -950,3 +950,7 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .env-room-form input { flex: 1; min-width: 0; }
 .env-room-tabs { flex-wrap: wrap; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Browser workspaces: VS Code / Terminal tabs above the frames (envtasks.js envWorkspaceFrames) */
+.env-ws-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; }
+.env-ws-tab.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }

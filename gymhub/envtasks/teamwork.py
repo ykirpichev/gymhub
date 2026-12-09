@@ -717,7 +717,7 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool
     main = team.get("main") or {}
     left = int(max(60, float(session.get("deadline") or 0) - now())) if session.get("deadline") else 2700
     remote.set_workspace(store, session["session_id"], mid, {
-        "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "",
+        "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "", "ide_url": "",
         "error": "", "saves": int(ws.get("saves") or 0), "starts": int(ws.get("starts") or 0) + 1, "agent": bool(agent)})
     remote.queue(store, remote.START, session, member_id=mid, snapshot_key=str(main.get("snapshot_key") or ""),
                  wall_sec=left, idle_sec=AGENT_IDLE_SEC if agent else remote.IDLE_SEC, start=int(ws.get("starts") or 0) + 1)

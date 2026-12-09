@@ -40,7 +40,7 @@ jobs:
       - name: VS Code in a browser workspace on Modal
         if: steps.token.outputs.have == '1'
         run: |
-          pip install -q "modal==1.7.0" "playwright==1.56.0"
+          pip install -q "modal==1.7.0" "playwright==1.65.3"
           python -m playwright install --with-deps chromium > /dev/null
           curl -fsSL -o "$RUNNER_TEMP/ttyd" "$TTYD_URL"
           echo "$TTYD_SHA256  $RUNNER_TEMP/ttyd" | sha256sum -c -
