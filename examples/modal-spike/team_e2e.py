@@ -107,8 +107,17 @@ def main() -> int:
         return client.call("GET", f"/api/env/sessions/{sid}/team")
 
     try:
-        session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
-                              {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
+        # The board keeps its list of task hosts for 30 s (remote.hosts), and it read it (empty) when this
+        # script opened the week's page, before the host above sent its first heartbeat: retry the 503.
+        for attempt in range(20):
+            try:
+                session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
+                                      {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
+                break
+            except RuntimeError as exc:
+                if " 503 " not in str(exc) or attempt == 19:
+                    raise
+                time.sleep(3)
         sid = session["session_id"]
         # A person with agents directs them by default; this run has them take cards on their own.
         person.call("POST", f"/api/env/sessions/{sid}/team/directed", {"on": False})
