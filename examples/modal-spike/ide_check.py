@@ -160,6 +160,17 @@ def main() -> int:
             page.keyboard.press("Escape")
             check("cpp_indexing", ok, "clangd error marker")
 
+            # Source Control: the task's starting state is committed, so the new files show as changes
+            page.keyboard.press("Control+Shift+G")
+            page.wait_for_timeout(3000)
+            page.screenshot(path=str(args.shots / "vscode-git.png"))
+            scm = page.inner_text(".scm-view") if page.locator(".scm-view").count() else ""
+            git = json.dumps(modalhost.tool(sandbox_id, "run", {"command":
+                "cat .git; git log --oneline | head -3; git status --porcelain; git --version; readlink -f $(command -v git)"}, workdir))
+            check("git", "Task start" in git and "totals.py" in git and "gymhub-git" in git and "totals.py" in scm,
+                  f"{git[-400:]} | scm: {scm[:200]!r}")
+            page.keyboard.press("Control+Shift+E")
+
             page.keyboard.press("Control+Backquote")
             page.wait_for_selector(".terminal-wrapper .xterm", timeout=20_000)
             page.wait_for_timeout(1500)
@@ -206,7 +217,8 @@ def main() -> int:
         data = modalhost.save_workspace(sandbox_id, config, 32 * 1024 * 1024)
         with tarfile.open(fileobj=io.BytesIO(data)) as tar:
             names = tar.getnames()
-        check("save", any(n.endswith("totals.py") for n in names) and not any(".cache/clangd" in n for n in names),
+        check("save", any(n.endswith("totals.py") for n in names) and not any(".cache/clangd" in n for n in names)
+              and not any(n.rstrip("/").endswith(".git") for n in names),
               f"{len(data)} bytes, {[n for n in names if 'cache' in n][:5]}")
     finally:
         import base64

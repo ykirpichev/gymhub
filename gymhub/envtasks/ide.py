@@ -11,6 +11,8 @@ What a participant gets, set up for them (SETTINGS, written as the editor's user
   - Python: the Python extension (interpreter, debugger) with basedpyright (Pyright's open build): indexing, go to definition, hover, errors as they type,
     with the image's own python3 and packages
   - Rust: rust-analyzer (its own server binary; full analysis where the task image has cargo and rustc)
+  - git, with the workdir committed as "Task start" when it opens (history kept outside the workdir), so
+    Source Control shows every change made since; a task's own repository is left as it is
   - C and C++: clangd with a background index (kept out of the saved workspace: modalhost.save_workspace)
   - no telemetry, no update checks, no welcome page, no AI features, no workspace-trust prompt
 
@@ -44,6 +46,14 @@ CODE_SERVER = ("4.149.1", "https://github.com/coder/code-server/releases/downloa
                "28d330e82b77898d1340e8cc1cd9a811b5e6134e321120a93ae8f92e0241e2fe")
 CLANGD = ("23.1.0", "https://github.com/clangd/clangd/releases/download/23.1.0/clangd-linux-23.1.0.zip",
           "e53b1a96196095faedb7642cf64964f7fb9ad4a0c1f00dd2c172a3d9dcbafdfd")
+# git for VS Code's Source Control and the terminal: built statically (musl) so it runs in any task image,
+# whatever its libraries. No HTTPS/SSH transports: the sandbox has no network anyway.
+GIT = ("2.56.1", "https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz",
+       "f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f")
+ZLIB = ("1.4", "https://zlib.net/fossils/zlib-1.4.tar.gz",
+        "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584")
+GIT_DIR = "/tmp/.gymhub-git"  # the workspace's history lives here, outside the workdir: never saved or verified
+
 EXTENSIONS = (  # from Open VSX, in install order (basedpyright needs the Python extension's interpreter API)
     ("ms-python.vscode-python-envs", "1.46.0",
      "https://open-vsx.org/api/ms-python/vscode-python-envs/linux-x64/1.46.0/file/ms-python.vscode-python-envs-1.46.0@linux-x64.vsix",
@@ -79,12 +89,16 @@ SETTINGS = {
     "chat.disableAIFeatures": True,
     "chat.commandCenter.enabled": False,
     "git.openRepositoryInParentFolders": "never",
+    "git.autofetch": False,
+    "git.enableSmartCommit": True,
+    "git.confirmSync": False,
+    "scm.defaultViewMode": "tree",
     "workbench.secondarySideBar.defaultVisibility": "hidden",
     "terminal.integrated.defaultProfile.linux": "bash",
     "terminal.integrated.gpuAcceleration": "off",
     "terminal.integrated.cwd": "${workspaceFolder}",
     "files.autoSave": "afterDelay",
-    "files.exclude": {"**/.cache/clangd": True, "**/__pycache__": True},
+    "files.exclude": {"**/.git": True, "**/.cache/clangd": True, "**/__pycache__": True},
     "files.watcherExclude": {"**/.cache/**": True},
     "python.languageServer": "None",  # basedpyright is the language server (Pylance is not open source)
     "python.defaultInterpreterPath": "python3",
@@ -163,7 +177,22 @@ def image(modal):
     # built-in extensions load from lib/vscode/extensions with nothing to write: the mount can be read-only
     steps.append(f"find /tmp/ext -mindepth 1 -maxdepth 1 -type d -exec mv {{}} {ROOT}/lib/vscode/extensions/ \\; "
                  f"&& rm -rf /tmp/ext && {ROOT}/clangd/bin/clangd --version && {ROOT}/lib/node --version")
-    return modal.Image.debian_slim().apt_install("curl", "unzip", "ca-certificates").run_commands(*steps)
+    git_version, git_url, git_sha = GIT
+    zlib_version, zlib_url, zlib_sha = ZLIB
+    steps += [
+        f"curl -fsSL -o /tmp/zlib.tgz {zlib_url} && echo '{zlib_sha}  /tmp/zlib.tgz' | sha256sum -c - "
+        f"&& mkdir /tmp/zlib && tar -xzf /tmp/zlib.tgz -C /tmp/zlib --strip-components=1 "
+        "&& cd /tmp/zlib && CC=musl-gcc ./configure --static --prefix=/tmp/musl && make -j8 install",
+        f"curl -fsSL -o /tmp/git.txz {git_url} && echo '{git_sha}  /tmp/git.txz' | sha256sum -c - "
+        f"&& mkdir /tmp/git && tar -xJf /tmp/git.txz -C /tmp/git --strip-components=1 && cd /tmp/git "
+        f"&& make -j8 prefix={ROOT}/git CC=musl-gcc CFLAGS='-O2 -I/tmp/musl/include' LDFLAGS='-static -L/tmp/musl/lib' "
+        "NO_CURL=1 NO_EXPAT=1 NO_OPENSSL=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_ICONV=1 "
+        "NO_REGEX=NeedsStartEnd RUNTIME_PREFIX=YesPlease NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1 install "
+        f"&& rm -rf /tmp/git /tmp/git.txz /tmp/zlib /tmp/zlib.tgz /tmp/musl "
+        f"&& {ROOT}/git/bin/git --version && ldd {ROOT}/git/bin/git 2>&1 | grep -q -E 'not a dynamic|statically'",
+    ]
+    return (modal.Image.debian_slim().apt_install("curl", "unzip", "ca-certificates", "xz-utils", "make", "gcc", "musl-tools")
+            .run_commands(*steps))
 
 
 _built: dict = {}
@@ -209,10 +238,34 @@ def script(secret: str, workdir: str) -> str:
         # clangd where the extension and the terminal look for it (VS Code takes the extension host's PATH from a
         # login shell, and the extension did not take clangd.path); a task image's own clangd is left alone
         "[ -e /usr/local/bin/clangd ] || ln -s \"$D/clangd/bin/clangd\" /usr/local/bin/clangd 2>/dev/null\n"
+        "command -v git >/dev/null 2>&1 || ln -s \"$D/git/bin/git\" /usr/local/bin/git 2>/dev/null\n"
+        + history(workdir) +
         f"SHELL=/bin/bash exec \"$D/bin/code-server\" --auth none --bind-addr 127.0.0.1:{SERVER_PORT} "
         f"--user-data-dir {data} --extensions-dir {data}/ext --disable-telemetry --disable-update-check "
         "--disable-workspace-trust --disable-getting-started-override --ignore-last-opened "
         f"--app-name GymHub {shlex.quote(workdir)}\n"
+    )
+
+
+def history(workdir: str) -> str:
+    """Shell: a git history of the workdir from its starting state, so VS Code's Source Control shows every
+    change from the start. Only when the workdir is not a repository already (a task's own repo is left as it
+    is). The repository is GIT_DIR, outside the workdir; the workdir gets only a `.git` file pointing there,
+    which the saved workspace leaves out (modalhost.save_workspace), so submissions, team merges and the
+    verifier never see it."""
+    w = shlex.quote(workdir)
+    return (
+        "export HOME=${HOME:-/root}\n"
+        "if command -v git >/dev/null 2>&1; then\n"
+        "  git config --global user.name >/dev/null 2>&1 || git config --global user.name 'You'\n"
+        "  git config --global user.email >/dev/null 2>&1 || git config --global user.email 'you@workspace.local'\n"
+        "  git config --global init.defaultBranch main\n"
+        "  git config --global safe.directory '*'\n"
+        f"  if [ -d {w} ] && [ ! -e {w}/.git ]; then\n"
+        f"    git init -q --separate-git-dir={GIT_DIR} {w} && cd {w} && git add -A "
+        "&& git -c user.name=GymHub -c user.email=task@gymhub.dev commit -q --no-verify -m 'Task start' >/dev/null 2>&1\n"
+        "  fi\n"
+        "fi\n"
     )
 
 
