@@ -182,7 +182,10 @@ def image(modal):
     steps += [
         f"curl -fsSL -o /tmp/zlib.tgz {zlib_url} && echo '{zlib_sha}  /tmp/zlib.tgz' | sha256sum -c - "
         f"&& mkdir /tmp/zlib && tar -xzf /tmp/zlib.tgz -C /tmp/zlib --strip-components=1 "
-        "&& cd /tmp/zlib && CC=musl-gcc ./configure --static --prefix=/tmp/musl && make -j8 install",
+        "&& cd /tmp/zlib && CC=musl-gcc ./configure --static --prefix=/tmp/musl && make -j8 install "
+        # musl has no kernel headers of its own: the system's (uapi only, the same for any libc)
+        "&& ln -s /usr/include/linux /usr/include/asm-generic /tmp/musl/include/ "
+        "&& ln -s /usr/include/x86_64-linux-gnu/asm /tmp/musl/include/asm",
         f"curl -fsSL -o /tmp/git.txz {git_url} && echo '{git_sha}  /tmp/git.txz' | sha256sum -c - "
         f"&& mkdir /tmp/git && tar -xJf /tmp/git.txz -C /tmp/git --strip-components=1 && cd /tmp/git "
         f"&& make -j8 prefix={ROOT}/git CC=musl-gcc CFLAGS='-O2 -I/tmp/musl/include' LDFLAGS='-static -L/tmp/musl/lib' "
