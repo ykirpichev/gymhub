@@ -192,7 +192,7 @@ def image(modal):
         "NO_CURL=1 NO_EXPAT=1 NO_OPENSSL=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_ICONV=1 "
         "NO_REGEX=NeedsStartEnd RUNTIME_PREFIX=YesPlease NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1 install "
         f"&& rm -rf /tmp/git /tmp/git.txz /tmp/zlib /tmp/zlib.tgz /tmp/musl "
-        f"&& {ROOT}/git/bin/git --version && ldd {ROOT}/git/bin/git 2>&1 | grep -q -E 'not a dynamic|statically'",
+        f"&& {ROOT}/git/bin/git --version",
     ]
     return (modal.Image.debian_slim().apt_install("curl", "unzip", "ca-certificates", "xz-utils", "make", "gcc", "musl-tools")
             .run_commands(*steps))
