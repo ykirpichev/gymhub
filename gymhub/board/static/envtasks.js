@@ -408,9 +408,9 @@ const ENV_SDK_INSTALL = 'pip install "gymhub-agent[claude,openai] @ git+https://
 function envConnectSnippets(kind, made, prompt, swarm) {
   const { url, token } = made;
   const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" -- "${ENV_PROMPT}"`],
-    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox); the -- ends the list of tools so the prompt is not read as one. Leave both out to approve each call."]];
-  if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp remove gymhub\nclaude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" -- "${ENV_PROMPT}"`],
+    ["", "The first line drops the gymhub server an earlier attempt added in this folder (it says none was found the first time; that is fine). --allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox); the -- ends the list of tools so the prompt is not read as one. Leave both out to approve each call."]];
+  if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp remove gymhub 2>/dev/null\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
     ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
     ["Then tell Cursor's agent", ENV_PROMPT]];
