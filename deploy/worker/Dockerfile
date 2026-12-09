@@ -17,7 +17,9 @@
 #   docker build -f deploy/worker/Dockerfile --build-arg FLAVOR=cpu -t worker:cpu .
 ARG GRADER_IMAGE=ghcr.io/ykirpichev/gymhub/grader
 ARG FLAVOR=cpu
-FROM ${GRADER_IMAGE}:${FLAVOR}
+# The grader tag: the flavor (CI on main), or <flavor>-<short sha> to build on a branch's test images.
+ARG GRADER_TAG=${FLAVOR}
+FROM ${GRADER_IMAGE}:${GRADER_TAG}
 ARG FLAVOR
 USER root
 # The runner itself needs only the standard library (it talks to the board over HTTP);

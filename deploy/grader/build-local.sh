@@ -13,14 +13,14 @@ ARGS=""
 case "$FLAVOR" in
   cpu|cuda) FILE="deploy/grader/Dockerfile.$FLAVOR" ;;
   cuda12) FILE=deploy/grader/Dockerfile.cuda
-          ARGS="--build-arg CUDA_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu24.04 --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126" ;;
+          ARGS="--build-arg CUDA_VERSION=12.6.3 --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126" ;;
   l4t-r36) FILE=deploy/grader/Dockerfile.l4t ;;
   *) echo "flavor: cpu, cuda, cuda12 or l4t-r36" >&2; exit 2 ;;
 esac
 IMAGE="${GYMHUB_GRADER_IMAGE:-ghcr.io/ykirpichev/gymhub/grader}"
 if [ "$FLAVOR" = cuda12 ]; then
   # shellcheck disable=SC2086
-  docker build -f "$FILE" $ARGS --build-arg "TORCH_SPEC=torch<2.15" -t "$IMAGE:$FLAVOR" .
+  docker build -f "$FILE" $ARGS --build-arg "TORCH_SPEC=torch==2.14.*" -t "$IMAGE:$FLAVOR" .
 else
   docker build -f "$FILE" -t "$IMAGE:$FLAVOR" .
 fi

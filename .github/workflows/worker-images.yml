@@ -5,7 +5,9 @@
 #   worker:cuda12    amd64              on grader:cuda12 (CUDA 12.6: driver >= 525, GTX 10 series, Titan V / V100)
 #   worker:l4t-r36   arm64              on grader:l4t-r36 (Jetson, JetPack 6)
 # Built on native runners per arch (the repo is public, so arm64 runners are free).
-# Each is also tagged <flavor>-<short sha>. A pull request builds worker:cpu for amd64, without pushing,
+# Each is also tagged <flavor>-<short sha>. Run by hand (workflow_dispatch) on another branch, it builds
+# on the grader images of the same commit (<flavor>-<short sha>, from grader-images run the same way)
+# and pushes only the <flavor>-<short sha> tags: a machine can try them before main moves <flavor>. A pull request builds worker:cpu for amd64, without pushing,
 # and checks that it starts and says what it lacks. The base layers come from the published grader
 # images, so a build is only the runner's layers. After the grader images change, run this again.
 name: worker-images
@@ -115,7 +117,14 @@ jobs:
           build-args: |
             GRADER_IMAGE=${{ env.GRADER_IMAGE }}
             FLAVOR=${{ matrix.flavor }}
-          tags: ${{ env.IMAGE }}:${{ matrix.flavor }}-${{ matrix.arch }}-${{ steps.tags.outputs.short }}
+            GRADER_TAG=${{ github.ref == 'refs/heads/main' && matrix.flavor || format('{0}-{1}', matrix.flavor, steps.tags.outputs.short) }}
+          # <flavor>-<arch> is the last build of this flavor and arch: its inline cache lets the next
+          # build keep the layers that did not change (the Docker CLI, pip), so a machine pulls less.
+          cache-from: type=registry,ref=${{ env.IMAGE }}:${{ matrix.flavor }}-${{ matrix.arch }}
+          cache-to: type=inline
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.flavor }}-${{ matrix.arch }}-${{ steps.tags.outputs.short }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}:{1}-{2}', env.IMAGE, matrix.flavor, matrix.arch) || '' }}
 
   manifest:
     needs: build
@@ -151,7 +160,9 @@ jobs:
               echo "::warning::$flavor: nothing built, tag left as it was"
               return
             fi
-            docker buildx imagetools create -t "$IMAGE:$flavor" -t "$IMAGE:$flavor-$short" "${sources[@]}"
+            moving=()
+            [ "$GITHUB_REF" = refs/heads/main ] && moving=(-t "$IMAGE:$flavor")
+            docker buildx imagetools create "${moving[@]}" -t "$IMAGE:$flavor-$short" "${sources[@]}"
           }
           tag cpu amd64 arm64
           tag cuda amd64 arm64

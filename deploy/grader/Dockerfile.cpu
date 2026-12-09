@@ -6,14 +6,22 @@
 # The pool job brings only the gym slice and the submission, at /work (gymhub/runner/pooled.py).
 # Build from the repository root:
 #     docker build -f deploy/grader/Dockerfile.cpu -t grader:cpu .
-ARG PYTHON_IMAGE=python:3.12-slim-bookworm
-FROM ${PYTHON_IMAGE}
+#
+# Ubuntu 24.04, not Debian bookworm: bookworm's GCC 12 AddressSanitizer crashes at start
+# ("AddressSanitizer:DEADLYSIGNAL") on kernels with 32 bits of mmap randomness (vm.mmap_rnd_bits=32,
+# the default of recent Ubuntu kernels and GitHub's runners), and C++ exercises build with
+# -fsanitize=address (gymkit/cpp). Ubuntu's GCC 13 has the fix, and the CUDA images use the same base.
+ARG BASE_IMAGE=ubuntu:24.04
+FROM ${BASE_IMAGE}
 
 RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends g++ make libgomp1 rustc \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      python3 python3-venv g++ make libgomp1 rustc \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir numpy rich
+# A venv: Ubuntu 24.04's system Python refuses pip installs (PEP 668).
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir numpy rich
 
+ENV PATH=/opt/venv/bin:${PATH}
 ENV PYTHONPATH=/opt/gym HOME=/tmp PYTHONDONTWRITEBYTECODE=1 GYM_SANDBOX=1 NO_COLOR=1
 COPY gymkit /opt/gym/gymkit
 COPY gpu_gym /opt/gym/gpu_gym
