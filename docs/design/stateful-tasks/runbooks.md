@@ -91,7 +91,7 @@ the check) never rank and are shown to the person as "not scored".
    close the board with `deploy/gcp.sh guard` (the kill switch).
 2. Preserve: before deleting anything, export the board logs for the window, the session and job
    documents involved, and the Modal sandbox logs.
-3. Turn tasks off if the cause is not understood: `STAGING_ENV_TASKS=0` (or `PRODUCTION_ENV_TASKS` unset)
+3. Turn tasks off if the cause is not understood: `STAGING_ENV_TASKS=0` (or `PRODUCTION_ENV_TASKS=0`)
    and redeploy. The rest of the board is unaffected.
 4. Tell the pilot what happened and when it will be back. Record the finding against the threat model
    ([threat-model.md](threat-model.md)) and the gate ([security-review.md](security-review.md)).

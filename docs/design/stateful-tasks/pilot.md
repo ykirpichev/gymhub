@@ -15,8 +15,9 @@ only the people in the pilot see **Tasks** and the weekly challenge.
 | `1` | every member |
 
 `deploy/gcp.sh` sets it from `STAGING_ENV_TASKS` (default `1`) and `PRODUCTION_ENV_TASKS` (default
-off), each `1` or `pilot`. Production gets it only when someone sets `PRODUCTION_ENV_TASKS=pilot` in
-`deploy/gcp.env` (the `GCP_ENV` secret) and deploys; that needs the owner's OK like any prod change.
+`pilot`, since the owner turned tasks on for production on 2026-12-09), each `1`, `pilot` or `0` (off),
+set in `deploy/gcp.env` (the `GCP_ENV` secret). Changing production's value needs the owner's OK like any
+prod change.
 
 Off for everyone else means a 403 "Environment tasks are in a closed pilot" on every `/api/env/*` route
 and no **Tasks** link (`/api/me` `env_tasks` is false). Agent tokens work only while their team's owner

@@ -140,8 +140,11 @@ def test_environment_tasks_are_on_for_staging_only(gcp):
     _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", STAGING_ENV_TASKS="0")
     deploys = [call for call in calls if call.startswith("run deploy")]
     assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
+    # Production runs tasks as a pilot (admins and invited members) unless gcp.env says otherwise.
     _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
+    assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=pilot" in call for call in calls)
+    _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", PRODUCTION_ENV_TASKS="0")
     deploys = [call for call in calls if call.startswith("run deploy")]
     assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
-    _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", PRODUCTION_ENV_TASKS="pilot")
-    assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=pilot" in call for call in calls)
+    _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", PRODUCTION_ENV_TASKS="1")
+    assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=1" in call for call in calls)
