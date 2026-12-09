@@ -374,7 +374,7 @@ function envTeamNow(board, team, me) {
 // attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
-const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
+const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt, and when no card is left for you keep reading your inbox (wait 25) for messages until the attempt is over.";
 const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent (Python)"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
@@ -393,8 +393,8 @@ const ENV_SDK_INSTALL = 'pip install "gymhub-agent[claude,openai] @ git+https://
 function envConnectSnippets(kind, made, prompt, swarm) {
   const { url, token } = made;
   const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" "${ENV_PROMPT}"`],
-    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox). Leave it out to approve each call."]];
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" -- "${ENV_PROMPT}"`],
+    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox); the -- ends the list of tools so the prompt is not read as one. Leave both out to approve each call."]];
   if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
     ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
