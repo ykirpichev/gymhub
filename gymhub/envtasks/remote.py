@@ -236,22 +236,26 @@ def _day() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(now()))
 
 
-def take_slot(store: Store, uid: str) -> str:
-    """Count a new remote session against today's limits; '' when allowed, else why not."""
+def take_slot(store: Store, uid: str, attempt: str = "") -> str:
+    """Count a new remote session against today's limits; '' when allowed, else why not. `attempt`: the
+    session a member workspace belongs to; one attempt takes one of a person's slots, however many of
+    its workspaces (theirs, their agents', restarts) start. Admins have no per-person limit; the board's
+    limit and the daily Modal fuse still hold for them."""
     from gymhub.envtasks import spend
 
     paused = spend.over_limit(store)  # the daily Modal fuse (spend.py)
     if paused:
         return paused
-    return count_day(store, "remote_session_days", uid, per_person_per_day(), board_per_day(),
+    admin = (store.get("users", uid) or {}).get("role") == "admin"
+    return count_day(store, "remote_session_days", uid, 10**9 if admin else per_person_per_day(), board_per_day(),
                      f"At most {per_person_per_day()} browser workspaces a day. Try again tomorrow (UTC), "
                      "or run the task in your own Docker.",
                      "The board has started all the browser workspaces it can today. Try again tomorrow (UTC), "
-                     "or run the task in your own Docker.")
+                     "or run the task in your own Docker.", key=attempt)
 
 
 def count_day(store: Store, collection: str, uid: str, per_person: int, per_board: int,
-              person_full: str, board_full: str) -> str:
+              person_full: str, board_full: str, key: str = "") -> str:
     """Take one of today's slots (UTC day, one document per day in `collection`); '' when allowed,
     else the message for whichever limit is full."""
     day = _day()
@@ -260,6 +264,9 @@ def count_day(store: Store, collection: str, uid: str, per_person: int, per_boar
     def bump(doc: dict | None) -> dict:
         doc = dict(doc or {"day": day, "total": 0, "by_uid": {}})
         by_uid = dict(doc.get("by_uid") or {})
+        keys = dict(doc.get("keys") or {})
+        if key and key in (keys.get(uid) or []):
+            return doc  # already counted today (`key`: one attempt)
         if doc.get("total", 0) >= per_board:
             refused.append(board_full)
             return doc
@@ -268,6 +275,8 @@ def count_day(store: Store, collection: str, uid: str, per_person: int, per_boar
             return doc
         by_uid[uid] = by_uid.get(uid, 0) + 1
         doc.update(total=doc.get("total", 0) + 1, by_uid=by_uid)
+        if key:
+            doc["keys"] = keys | {uid: [*(keys.get(uid) or [])[-49:], key]}
         return doc
 
     store.transact(collection, day, bump)

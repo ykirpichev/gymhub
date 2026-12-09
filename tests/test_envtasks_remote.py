@@ -543,3 +543,22 @@ def test_only_https_links_to_modal_are_pinged_whatever_their_path():
     for bad in ("http://ws--app-wake.modal.run?k=s", "https://modal.run.evil.example/?k=s", "https://evil.example/.modal.run/?k=s",
                 "https://user@ws--app-wake.modal.run?k=s", "https://169.254.169.254/latest", "file:///etc/passwd", ""):
         assert not remote._modal_link(bad), bad
+
+
+def test_one_attempt_takes_one_slot_and_admins_have_no_daily_limit(tmp_path, monkeypatch):
+    from gymhub.store import SqliteStore
+
+    store = SqliteStore(str(tmp_path / "s.db"))
+    store.set("users", "u_admin", {"email": "a@example.com", "role": "admin", "status": "active"})
+    store.set("users", "u_ann", {"email": "ann@example.com", "role": "member", "status": "active"})
+    monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_PER_DAY", "2")
+    monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "100")
+    # A team attempt: the session, then each member's and agent's workspace (and restarts) under it.
+    for _ in range(5):
+        assert remote.take_slot(store, "u_ann", attempt="s_one") == ""
+    assert remote.take_slot(store, "u_ann", attempt="s_two") == ""
+    assert "a day" in remote.take_slot(store, "u_ann", attempt="s_three")
+    for n in range(20):
+        assert remote.take_slot(store, "u_admin", attempt=f"s_{n}") == ""
+    monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "22")
+    assert "board" in remote.take_slot(store, "u_admin", attempt="s_more")  # the board's limit holds for admins
