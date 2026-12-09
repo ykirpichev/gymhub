@@ -190,7 +190,7 @@ def image(modal):
         f"&& mkdir /tmp/git && tar -xJf /tmp/git.txz -C /tmp/git --strip-components=1 && cd /tmp/git "
         f"&& make -j8 prefix={ROOT}/git CC=musl-gcc CFLAGS='-O2 -I/tmp/musl/include' LDFLAGS='-static -L/tmp/musl/lib' "
         "NO_CURL=1 NO_EXPAT=1 NO_OPENSSL=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_ICONV=1 "
-        "NO_REGEX=NeedsStartEnd RUNTIME_PREFIX=YesPlease NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1 install "
+        "NO_RUST=YesPlease WITH_RUST= NO_REGEX=NeedsStartEnd RUNTIME_PREFIX=YesPlease NO_INSTALL_HARDLINKS=1 INSTALL_SYMLINKS=1 install "
         f"&& rm -rf /tmp/git /tmp/git.txz /tmp/zlib /tmp/zlib.tgz /tmp/musl "
         f"&& {ROOT}/git/bin/git --version",
     ]
