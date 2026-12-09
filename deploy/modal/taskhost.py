@@ -1,7 +1,9 @@
 """The staging board's task host on Modal (M2 step 1, docs/design/stateful-tasks/m2-modal.md).
 
 When the board pings `wake` (and only then: nothing here runs on a schedule) one small function (1/8 core, at most
-one at a time) leases the board's verify_env and session_* jobs over the worker API: it verifies each snapshot
+one at a time) leases the board's verify_env and session_* jobs over the worker API, and with
+GYMHUB_GPU_FALLBACK_IMAGE also members' GPU runs when they have no worker online (gymhub/gpufallback.py,
+one T4 sandbox per run, gymhub/envtasks/modalgpu.py): it verifies each snapshot
 in a fresh, network-less Modal sandbox and runs browser workspaces (terminal sandboxes, ttyd) for
 gymhub/envtasks/remote.py (gymhub/envtasks/modalhost.py). It stays while a workspace is open (to tell
 the board when one ends) and exits 20 s after the last job. Nothing runs while nobody uses tasks.
@@ -30,7 +32,10 @@ REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo"
 # knows which app, Dicts and secret it belongs to (its own environment has no GYMHUB_MODAL_APP).
 NAME = os.environ.get("GYMHUB_MODAL_APP", "gymhub-taskhost-staging")
 SECRET = os.environ.get("GYMHUB_MODAL_SECRET") or ("gymhub-staging-taskhost" if NAME == "gymhub-taskhost-staging" else NAME)
-BAKED = {"GYMHUB_MODAL_APP": NAME, "GYMHUB_MODAL_SECRET": SECRET}
+# The cloud GPU fallback (gymhub/envtasks/modalgpu.py): the grader image, pinned by digest by the "Modal task
+# host" workflow, which also builds it on Modal before the first run needs it. Unset: no GPU grading here.
+GPU_IMAGE = os.environ.get("GYMHUB_GPU_FALLBACK_IMAGE", "")
+BAKED = {"GYMHUB_MODAL_APP": NAME, "GYMHUB_MODAL_SECRET": SECRET, **({"GYMHUB_GPU_FALLBACK_IMAGE": GPU_IMAGE} if GPU_IMAGE else {})}
 SKIP = ["**/__pycache__/**", "**/solution/**", "**/wrong/**", "**/solutions/**", "**/progress.json"]
 
 

@@ -1,4 +1,4 @@
-"""What the Modal task host costs, per UTC day, and the daily fuse on browser workspaces (RFC 001 M3,
+"""What the Modal task host costs, per UTC day (browser workspaces, verifications, cloud GPU runs), and the daily fuse on browser workspaces (RFC 001 M3,
 docs/design/stateful-tasks/pilot.md "Spending").
 
 The host reports each sandbox it ran as raw usage, {"kind", "seconds", "cpu", "memory_mb"}: a verification
@@ -23,7 +23,9 @@ from gymhub.store import Store, now
 # Modal sandbox prices (modal.com/pricing, "Sandboxes", 7 Dec 2026): per physical core second, per GiB second.
 CPU_USD_S = 0.00003942
 GIB_USD_S = 0.00000667
-KINDS = ("session", "verify")
+# GPU per second, by Modal's name for it (modal.com/pricing, 8 Dec 2026): the cloud GPU fallback (gymhub/gpufallback.py).
+GPU_USD_S = {"T4": 0.000150, "L4": 0.000206, "A10": 0.000275}
+KINDS = ("session", "verify", "gpu")
 
 
 def _rate(name: str, default: float) -> float:
@@ -54,7 +56,12 @@ def price(usage: dict) -> float | None:
         return None
     cpu = max(cpu, 0.125)  # Modal's floor per sandbox
     memory = max(memory, 128)
-    return seconds * (cpu * _rate("GYMHUB_MODAL_CPU_USD_S", CPU_USD_S) + memory / 1024 * _rate("GYMHUB_MODAL_GIB_USD_S", GIB_USD_S))
+    gpu = 0.0
+    if usage.get("gpu"):
+        if usage["gpu"] not in GPU_USD_S:
+            return None
+        gpu = GPU_USD_S[usage["gpu"]]
+    return seconds * (gpu + cpu * _rate("GYMHUB_MODAL_CPU_USD_S", CPU_USD_S) + memory / 1024 * _rate("GYMHUB_MODAL_GIB_USD_S", GIB_USD_S))
 
 
 def charge(store: Store, usage, gym: str = "", slug: str = "") -> float:

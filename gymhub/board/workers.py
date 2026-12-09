@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from gymhub import bundle, gymaccess, health, jobqueue, poolview, routing
+from gymhub import bundle, gpufallback, gymaccess, health, jobqueue, poolview, routing
 from gymhub.board import auth
 from gymhub.board.auth import User, current_user, require_admin
 from gymhub.store import expires_in, now, problem_id
@@ -351,7 +351,9 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     if isinstance(fields.get("capabilities"), dict) and not worker.owner_is_admin:
         # Browser workspaces (envtasks/remote.py) run on an admin's Modal host only; the board pings a
         # host's wake link, so only an admin's machine may give one.
-        fields["capabilities"] = {k: v for k, v in fields["capabilities"].items() if k not in ("remote_sessions", "wake_url", "tool_url")}
+        # Likewise the cloud GPU fallback (gymhub/gpufallback.py): it grades other members' runs.
+        fields["capabilities"] = {k: v for k, v in fields["capabilities"].items()
+                                  if k not in ("remote_sessions", "wake_url", "tool_url", "gpu_fallback")}
         body.capabilities = fields["capabilities"]
     # Only an admin's machine may tell everyone which pool machines grade their jobs.
     report = poolview.clean_report(body.pool_report) if worker.owner_is_admin else None
@@ -447,7 +449,9 @@ class LeaseRequest(BaseModel):
 def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
     store = _store()
     poll_ms = poll_interval_ms(worker)
-    if poll_ms == IDLE_POLL_MS and not pools_enabled():
+    # An on-demand host (one with a wake link) runs only when the board woke it for a job: always look.
+    woken = worker.owner_is_admin and bool((_worker_capabilities(store, worker.id) or {}).get("wake_url"))
+    if poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken:
         # Workers only and nobody this machine works for is using the board: its owner's jobs come
         # from the owner's own page views and submissions, which mark it active first. So the queue
         # is not read, except every IDLE_LEASE_CHECK_SECONDS in case a job slipped past that.
@@ -506,6 +510,8 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
     to its submitter's own machine (off when only asking whether the worker could take it)."""
     prefer_own = _prefer_own_machine(store, worker) if is_shared(worker) and head_start else None
     gym_docs: dict[str, dict | None] = {}
+    fallback = worker.owner_is_admin and gpufallback.is_fallback_host(capabilities)
+    own_cache: dict = {}
 
     def may_hold_gym(job: dict) -> bool:
         """An uploaded gym's bundle (graders, hidden tests) reaches this machine only if the gym is
@@ -539,6 +545,11 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # with them (may_run_for).
         if job.get("action") == "validate" and not worker.owner_is_admin:
             return True
+        # The cloud GPU fallback (an admin's Modal host): anyone's GPU run, test or bench, each in its own
+        # fresh sandbox (that is the isolation), only while the submitter has no worker of their own
+        # online for it and is within today's allowance (gymhub/gpufallback.py). Nothing else.
+        if fallback:
+            return not gpufallback.takes(store, job, worker.id, own_cache)
         # Workers only: a pool bridge or dispatcher gets nothing, so every run is graded by a worker.
         if not pools_enabled() and is_bridge(capabilities):
             return True
@@ -716,6 +727,8 @@ def session_ended(session_id: str, body: SessionEnded, worker: Worker = Depends(
 
 @router.post("/v1/worker/jobs/{job_id}/complete")
 def complete(job_id: str, body: JobComplete, worker: Worker = Depends(current_worker)):
+    if not worker.owner_is_admin and isinstance(body.final, dict):
+        body.final.pop("usage", None)  # only an admin's (Modal) host spends the board's money
     if not jobqueue.complete(_store(), job_id, worker.id, body.final, body.user_progress, lease_id=body.lease_id):
         return Response(status_code=409)
     return {"ok": True}

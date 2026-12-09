@@ -6,6 +6,11 @@ name: Modal task host
 # and, per target, <TARGET>_TASKHOST_API (the worker API URL from that board's "Add a worker" command) and
 # <TARGET>_TASKHOST_CODE (its one-time code, used once): STAGING_* or PRODUCTION_*. Skips without them.
 on:
+  # A new grader image on main: redeploy staging's host so its cloud GPU uses it (pinned by digest below).
+  workflow_run:
+    workflows: [grader-images]
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths: ["gymhub/envtasks/**", "gymhub/runner/backends.py", "gymhub/runner/register.py", "deploy/modal/**", "gyms.lock",
@@ -24,8 +29,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -56,6 +62,18 @@ jobs:
           python -m gymhub.gymsfetch
           secret="$([ "$TARGET" = production ] && echo "$GYMHUB_MODAL_APP" || echo gymhub-staging-taskhost)"
           modal secret create "$secret" "GYMHUB_API=$TASKHOST_API" "GYMHUB_CODE=$TASKHOST_CODE" --force > /dev/null
+          # The cloud GPU fallback's grader image (gymhub/envtasks/modalgpu.py), pinned by digest so a new
+          # grader:cuda is picked up by the next deploy, and built on Modal now (about 4 minutes the first
+          # time, once per digest) so no learner waits for the import. No GPU runs here.
+          ref=ghcr.io/ykirpichev/gymhub/grader:cuda
+          digest="$(docker buildx imagetools inspect "$ref" | awk '/^Digest:/{print $2; exit}')"
+          if [ -n "$digest" ]; then
+            export GYMHUB_GPU_FALLBACK_IMAGE="${ref%:*}@$digest"
+            python -c "import modal, os; app = modal.App.lookup(os.environ['GYMHUB_MODAL_APP'], create_if_missing=True); modal.Image.from_registry(os.environ['GYMHUB_GPU_FALLBACK_IMAGE']).build(app)"
+            echo "Cloud GPU fallback image: $GYMHUB_GPU_FALLBACK_IMAGE" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Could not resolve $ref: deploying without the cloud GPU fallback." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           modal deploy deploy/modal/taskhost.py
           # Run it once now: it registers (first deploy) and tells the board its new wake link.
           python -c "import modal, os; modal.Function.from_name(os.environ['GYMHUB_MODAL_APP'], 'drain').spawn()"

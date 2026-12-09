@@ -48,6 +48,8 @@ import threading
 import time
 from pathlib import Path
 
+from gymhub.envtasks import modalgpu
+
 MAIN = ("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")  # PID 1 that exits on SIGTERM
 GRACE_S = 30
 MAX_FILE = 1_000_000
@@ -484,8 +486,11 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
         return taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
     if str(job.get("action", "")).startswith("session_") and sessions_enabled():
         return session_job(job, backend, gyms_dir, live)
+    if job.get("action") in ("run", "test", "bench") and modalgpu.enabled():  # the cloud GPU fallback
+        return modalgpu.grade(job, backend, log)
     # never ours: give it back as an error, not a verdict
-    return {"status": "error", "ok": False, "output": "This host only verifies environment tasks and runs their workspaces.\n"}
+    return {"status": "error", "ok": False, "output": "This host only verifies environment tasks, runs their workspaces "
+                                                       "and grades GPU runs when no worker is online.\n"}
 
 
 def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
@@ -496,6 +501,8 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
 
     live = {} if live is None else live
     capabilities = dict(CAPABILITIES)
+    if modalgpu.enabled():  # grades members' GPU runs when they have no worker online (gymhub/gpufallback.py)
+        capabilities.update(modalgpu.capabilities())
     if sessions_enabled():
         capabilities["remote_sessions"] = True
         if wake_url:
@@ -526,13 +533,18 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
             final = {"status": "error", "ok": False, "output": f"task host error: {type(exc).__name__}: {exc}\n"}
         finally:
             finished.set()
+        progress = final.pop("user_progress", None)
         try:
-            backend.complete(job["id"], final)
+            if progress is not None:
+                backend.complete(job["id"], final, progress)
+            else:
+                backend.complete(job["id"], final)
         finally:
             log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
             with lock:  # a job given back (not ours) does not count
                 counter["done"] += job.get("action") == "verify_env" or (
-                    str(job.get("action", "")).startswith("session_") and sessions_enabled())
+                    str(job.get("action", "")).startswith("session_") and sessions_enabled()) or (
+                    job.get("action") in ("run", "test", "bench") and modalgpu.enabled())
                 running.discard(job["id"])
 
     idle_since, watched, open_sessions = time.monotonic(), float("-inf"), 0
