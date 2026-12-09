@@ -10,6 +10,7 @@ What a participant gets, set up for them (SETTINGS, written as the editor's user
   - the task's workdir open as the folder, a bash terminal in it
   - Python: the Python extension (interpreter, debugger) with basedpyright (Pyright's open build): indexing, go to definition, hover, errors as they type,
     with the image's own python3 and packages
+  - Rust: rust-analyzer (its own server binary; full analysis where the task image has cargo and rustc)
   - C and C++: clangd with a background index (kept out of the saved workspace: modalhost.save_workspace)
   - no telemetry, no update checks, no welcome page, no AI features, no workspace-trust prompt
 
@@ -56,6 +57,9 @@ EXTENSIONS = (  # from Open VSX, in install order (basedpyright needs the Python
     ("detachhead.basedpyright", "1.40.2",
      "https://open-vsx.org/api/detachhead/basedpyright/1.40.2/file/detachhead.basedpyright-1.40.2.vsix",
      "9c87b0b992714ca2f9298cb7e98bda621612f0ee96121a8e77ee7fcccce2f351"),
+    ("rust-lang.rust-analyzer", "0.4.3148",  # carries its own server binary; needs cargo in the task image
+     "https://open-vsx.org/api/rust-lang/rust-analyzer/linux-x64/0.4.3148/file/rust-lang.rust-analyzer-0.4.3148@linux-x64.vsix",
+     "8f753bb4450df9f77196305914f0e4e91b6c6528d10341d6aa496b71d07fdeb3"),
     ("llvm-vs-code-extensions.vscode-clangd", "0.6.0",
      "https://open-vsx.org/api/llvm-vs-code-extensions/vscode-clangd/0.6.0/file/llvm-vs-code-extensions.vscode-clangd-0.6.0.vsix",
      "32030694fa6c0ef438f4e4219f84677cd32f603c7faa4c71a283efc1f5b51751"),
@@ -91,6 +95,12 @@ SETTINGS = {
     "basedpyright.analysis.inlayHints.callArgumentNames": False,
     "basedpyright.analysis.inlayHints.functionReturnTypes": False,
     "basedpyright.analysis.inlayHints.genericTypes": False,
+    "rust-analyzer.checkOnSave": True,
+    "rust-analyzer.cargo.autoreload": True,
+    "rust-analyzer.inlayHints.typeHints.enable": False,
+    "rust-analyzer.inlayHints.parameterHints.enable": False,
+    "rust-analyzer.inlayHints.chainingHints.enable": False,
+    "rust-analyzer.showRequestFailedErrorNotification": False,
     "clangd.path": "@IDE@/clangd/bin/clangd",
     "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=info"],
     "clangd.checkUpdates": False,

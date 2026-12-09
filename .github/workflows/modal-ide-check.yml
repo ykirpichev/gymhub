@@ -14,17 +14,6 @@ concurrency:
   group: modal-ide-check
   cancel-in-progress: false
 jobs:
-  pins:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Rust extension pins (temporary)
-        run: |
-          for ext in rust-lang/rust-analyzer; do
-            j=$(curl -fsSL "https://open-vsx.org/api/$ext/linux-x64")
-            echo "$ext $(echo "$j" | jq -c '{version, targetPlatform, d: .files.download, deps: .dependencies, engines}')"
-            curl -fsSL -o x.vsix "$(echo "$j" | jq -r .files.download)" && sha256sum x.vsix && ls -la x.vsix
-            unzip -l x.vsix | grep -i "server/" | head
-          done
   ide:
     runs-on: ubuntu-latest
     timeout-minutes: 25
