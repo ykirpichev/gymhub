@@ -1,11 +1,23 @@
 # Grader image for GPU jobs on x86 cards and on DGX Spark / GB10 (arm64 sbsa), issue #132:
-# nvcc (CUDA devel base), PyTorch with its Triton, numpy, ninja, g++, rustc, and the graders at /opt/gym.
-# Not for a Jetson: see Dockerfile.l4t. Two builds of this file:
+# nvcc, Nsight Compute (ncu), compute-sanitizer, PyTorch with its Triton, numpy, ninja, g++, rustc,
+# and the graders at /opt/gym. Not for a Jetson: see Dockerfile.l4t. Two builds of this file:
 #
 #   grader:cuda     CUDA 13.2, torch from cu132      amd64 + arm64   driver >= 580, sm 7.5 (Turing) and newer,
 #                                                                    Blackwell (RTX 50, B200, GB10) included
 #   grader:cuda12   CUDA 12.6, torch 2.14 from cu126 amd64           driver >= 525, sm 5.0 (Maxwell) to 9.0 (Hopper):
 #                                                                    GTX 10 series, Titan V / V100, and drivers < 580
+#
+# Size: the image is the small CUDA *base* image (driver glue, cudart) plus only the toolkit pieces
+# the graders and the CUDA course use, copied out of the devel image in one layer: nvcc and its
+# compiler parts, the headers (CUB/Thrust included), cudart for linking, ncu (command line only,
+# no GUI), compute-sanitizer, cuobjdump/nvdisasm. PyTorch brings its own CUDA libraries (cuBLAS,
+# cuDNN, NCCL, ...) as pip wheels, so the devel image's copies of those (several GB, static
+# archives included) are left out. Not included: cuda-gdb, nsys, Nsight GUIs, cuBLAS/cuFFT/...
+# headers for linking your own C++ against them.
+#
+# Updates: the toolkit, Python and PyTorch layers come before the graders and depend only on this
+# file's pins, so a change to gymkit/ or gpu_gym/ rebuilds (and makes machines pull) only the last
+# small layers. CI reuses the published image's layers as cache (.github/workflows/grader-images.yml).
 #
 # The torch wheels come from the PyTorch index for the same CUDA major and minor; 2.14 is the last
 # PyTorch with CUDA 12 wheels, and CUDA 13 dropped Maxwell, Pascal and Volta. nvcc compiles each
@@ -14,18 +26,51 @@
 # Windows (WSL 2 backend, `--gpus all`) runs the amd64 builds. Build from the repository root:
 #     docker build -f deploy/grader/Dockerfile.cuda -t grader:cuda .
 #     docker build -f deploy/grader/Dockerfile.cuda -t grader:cuda12 \
-#       --build-arg CUDA_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu24.04 \
-#       --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126 --build-arg "TORCH_SPEC=torch<2.15" .
-ARG CUDA_IMAGE=nvidia/cuda:13.2.0-devel-ubuntu24.04
-FROM ${CUDA_IMAGE}
+#       --build-arg CUDA_VERSION=12.6.3 \
+#       --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126 --build-arg "TORCH_SPEC=torch==2.14.*" .
+ARG CUDA_VERSION=13.2.0
+ARG UBUNTU=ubuntu24.04
+
+FROM nvidia/cuda:${CUDA_VERSION}-devel-${UBUNTU} AS toolkit
+# The pieces of the toolkit the image keeps, under /slim with their real paths.
+RUN set -eu; \
+    src=$(readlink -f /usr/local/cuda); dst=/slim$src; \
+    target=targets/$(ls "$src/targets"); \
+    mkdir -p "$dst/bin" "$dst/$target/lib" /slim/opt/nvidia; \
+    for tool in nvcc nvcc.profile cudafe++ ptxas fatbinary nvlink bin2c crt cuobjdump nvdisasm cu++filt nvprune ncu compute-sanitizer; do \
+      if [ -e "$src/bin/$tool" ]; then cp -a "$src/bin/$tool" "$dst/bin/"; fi; \
+    done; \
+    cp -a "$src/nvvm" "$dst/"; \
+    if [ -d "$src/compute-sanitizer" ]; then cp -a "$src/compute-sanitizer" "$dst/"; fi; \
+    rm -rf "$dst/nvvm/libnvvm-samples"; \
+    cp -a "$src/$target/include" "$dst/$target/"; \
+    cd "$src/$target/lib"; \
+    cp -a libcudart.so* libcudart_static.a libcudadevrt.a stubs "$dst/$target/lib/"; \
+    cp -a libculibos.a "$dst/$target/lib/" 2>/dev/null || true; \
+    # Nsight Compute, command line only: the target-side ncu for this machine and its sections.
+    # host/ is the GUI (ncu-ui, Qt) and other machines' targets; neither is needed to profile here.
+    ncu_dir=$(ls -d /opt/nvidia/nsight-compute/* | sort -V | tail -1); \
+    mkdir -p "/slim$ncu_dir/target"; \
+    cp -a "$ncu_dir/ncu" "$ncu_dir/sections" "/slim$ncu_dir/"; \
+    case "$(uname -m)" in x86_64) suffix=x64 ;; aarch64) suffix=a64 ;; esac; \
+    cp -a "$ncu_dir"/target/*-"$suffix" "/slim$ncu_dir/target/"; \
+    [ -d "$ncu_dir/extras" ] && cp -a "$ncu_dir/extras" "/slim$ncu_dir/" || true
+
+FROM nvidia/cuda:${CUDA_VERSION}-base-${UBUNTU}
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu132
-ARG TORCH_SPEC=torch
+ARG TORCH_SPEC=torch==2.15.*
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       python3 python3-venv python3-dev g++ make libgomp1 rustc \
  && rm -rf /var/lib/apt/lists/*
-# A venv: Ubuntu 24.04's system Python refuses pip installs (PEP 668).
+COPY --from=toolkit /slim/ /
+RUN cuda=$(readlink -f /usr/local/cuda) && target=$(ls "$cuda/targets") \
+ && ln -sfn "targets/$target/include" "$cuda/include" \
+ && { [ -e "$cuda/lib64" ] || ln -s "targets/$target/lib" "$cuda/lib64"; } \
+ && nvcc --version && ncu --version && compute-sanitizer --version
+# A venv: Ubuntu 24.04's system Python refuses pip installs (PEP 668). Byte code is compiled at
+# install (fast first import), nothing is cached.
 RUN python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir "${TORCH_SPEC}" --index-url "${TORCH_INDEX}" \
  && /opt/venv/bin/pip install --no-cache-dir numpy ninja rich \

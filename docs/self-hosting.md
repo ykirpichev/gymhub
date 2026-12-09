@@ -228,6 +228,8 @@ docker run -d --name gymhub-worker --restart unless-stopped --gpus all \
 
 The worker image (`deploy/worker/Dockerfile`, published by `.github/workflows/worker-images.yml`) is the gymhub runner on top of the grader image of the same flavor (`deploy/grader/`), so it has the same toolchain as a pool job. CI builds every flavor for the arches it runs on, each on a native runner: `worker:cpu` for x86 and ARM, `worker:cuda` for x86 cards and the DGX Spark (`grader:cuda` is now built for both too), `worker:cuda12` for x86 only, `worker:l4t-r36` for Jetson. Docker pulls the right arch by itself, so a Spark needs no build of its own.
 
+**Download size.** `worker:cpu` is about 0.3 GB. `worker:cuda` is about 3.7 GB on amd64 and 4 GB on arm64, `worker:cuda12` about 4.4 GB (compressed, what Docker downloads; was 7 to 8 GB): the small CUDA base image, only the toolkit pieces the gyms use (nvcc, headers with CUB and Thrust, cudart, `ncu` without its GUI, compute-sanitizer), and PyTorch, which brings its own CUDA libraries (most of the size). Not included: cuda-gdb, nsys, and the cuBLAS/cuFFT development files; install those in your own image if you need them. The toolkit and PyTorch layers are pinned and reused from build to build, so an update of the runner or the graders downloads only the small layers on top. `worker:l4t-r36` is still about 6.9 GB (its Jetson PyTorch base).
+
 ### Workers with an NVIDIA GPU (Linux and Windows)
 
 **Which image.** Run `nvidia-smi` on the computer. It shows the driver version and, top right, the newest CUDA the driver supports.

@@ -4,7 +4,9 @@
 #   grader:cuda     GPU jobs on x86 cards and DGX Spark (GB10), amd64 + arm64, CUDA 13 (driver >= 580, sm 7.5+)
 #   grader:cuda12   GPU jobs on older x86 cards or drivers, amd64, CUDA 12.6 (driver >= 525, sm 5.0-9.0)
 #   grader:l4t-r36  GPU jobs on a Jetson (JetPack 6, L4T r36), arm64
-# Each is also tagged <flavor>-<short sha> (pin with GYMHUB_GRADER_VERSION=<short sha>).
+# Each is also tagged <flavor>-<short sha> (pin with GYMHUB_GRADER_VERSION=<short sha>). Run by hand
+# (workflow_dispatch) on another branch, it pushes only the <tag>-<short sha> tags, so a machine can
+# try those images before main moves the tags every worker uses.
 # A pull request only builds the cpu image and grades one exercise in it, without pushing, and checks
 # that the GPU images' PyTorch pins resolve.
 name: grader-images
@@ -44,8 +46,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {flavor: cuda, index: "https://download.pytorch.org/whl/cu132", spec: "torch"}
-          - {flavor: cuda12, index: "https://download.pytorch.org/whl/cu126", spec: "torch<2.15"}
+          # The same pins as deploy/grader/Dockerfile.cuda (TORCH_SPEC) and the cuda12 build below.
+          - {flavor: cuda, index: "https://download.pytorch.org/whl/cu132", spec: "torch==2.15.*"}
+          - {flavor: cuda12, index: "https://download.pytorch.org/whl/cu126", spec: "torch==2.14.*"}
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -138,7 +141,7 @@ jobs:
             file: deploy/grader/Dockerfile.cuda
             platforms: linux/amd64
             runner: ubuntu-latest
-            cache: false # several GB per arch: more than the Actions cache holds
+            cache: false # several GB per arch: more than the Actions cache holds (see cache-from below)
           - flavor: cuda
             tag: cuda-arm64
             file: deploy/grader/Dockerfile.cuda
@@ -155,9 +158,9 @@ jobs:
             runner: ubuntu-latest
             cache: false
             build-args: |
-              CUDA_IMAGE=nvidia/cuda:12.6.3-devel-ubuntu24.04
+              CUDA_VERSION=12.6.3
               TORCH_INDEX=https://download.pytorch.org/whl/cu126
-              TORCH_SPEC=torch<2.15
+              TORCH_SPEC=torch==2.14.*
           - flavor: l4t-r36
             tag: l4t-r36
             file: deploy/grader/Dockerfile.l4t
@@ -184,7 +187,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Tags
         id: tags
-        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        run: |
+          short=${GITHUB_SHA::7}
+          echo "short=$short" >> "$GITHUB_OUTPUT"
+          {
+            echo "list<<EOF"
+            echo "$IMAGE:${{ matrix.tag }}-$short"
+            [ "$GITHUB_REF" = refs/heads/main ] && echo "$IMAGE:${{ matrix.tag }}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -193,11 +204,14 @@ jobs:
           build-args: ${{ matrix.build-args }}
           push: true
           provenance: false
-          tags: |
-            ${{ env.IMAGE }}:${{ matrix.tag }}
-            ${{ env.IMAGE }}:${{ matrix.tag }}-${{ steps.tags.outputs.short }}
-          cache-from: ${{ matrix.cache && format('type=gha,scope=grader-{0}', matrix.flavor) || '' }}
-          cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope=grader-{0}', matrix.flavor) || '' }}
+          tags: ${{ steps.tags.outputs.list }}
+          # The GPU images reuse the layers of the image last published under the same tag (its inline
+          # cache): with the same base and pins, the toolkit and PyTorch layers keep their digests, so a
+          # change to the graders makes machines pull only the small layers on top, not several GB.
+          cache-from: |
+            ${{ matrix.cache && format('type=gha,scope=grader-{0}', matrix.flavor) || '' }}
+            ${{ !matrix.cache && format('type=registry,ref={0}:{1}', env.IMAGE, matrix.tag) || '' }}
+          cache-to: ${{ matrix.cache && format('type=gha,mode=max,scope=grader-{0}', matrix.flavor) || 'type=inline' }}
 
   cuda-manifest:
     # One `cuda` tag for both arches: Docker on an x86 card or a DGX Spark pulls its own.
@@ -216,5 +230,7 @@ jobs:
       - name: Join cuda-amd64 and cuda-arm64
         run: |
           short=${GITHUB_SHA::7}
-          docker buildx imagetools create -t "$IMAGE:cuda" -t "$IMAGE:cuda-$short" \
+          moving=$([ "$GITHUB_REF" = refs/heads/main ] && echo "-t $IMAGE:cuda" || true)
+          # shellcheck disable=SC2086
+          docker buildx imagetools create $moving -t "$IMAGE:cuda-$short" \
             "$IMAGE:cuda-amd64-$short" "$IMAGE:cuda-arm64-$short"
