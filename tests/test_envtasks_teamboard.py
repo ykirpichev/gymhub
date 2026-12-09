@@ -471,3 +471,50 @@ def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tm
     assert (work["asks_to_people"], work["fast_lane"], work["merged_by_agents"]) == (2, 1, 1)
     worker = profiles._samples("worker", {}, metrics, "claude")
     assert worker["defaults_confirmed"] == 0.5 and profiles._samples("lead", {}, metrics, t.ann_id)["asks_to_people"] == 2
+
+
+def test_the_team_room_people_talk_to_any_agent_and_only_a_sponsor_or_the_lead_instructs(board, tmp_path, monkeypatch):
+    """The team room (chat): a person writes to the team or to one member; an agent reads each message once,
+    at the top of its inbox, marked as an instruction only when it comes from its own sponsor or the lead;
+    a direct line is seen by its two ends, their sponsors and the lead; an idle agent's inbox waits for it."""
+    t = Team(board, tmp_path)
+    post = lambda who, to, text, **kw: who.post(f"{t.url}/messages", json={"to": to, "text": text}, headers={**H, **kw})  # noqa: E731
+
+    assert post(t.ann, "claude", "Do eviction first; leave the hash chain alone.").status_code == 200  # Ann: claude's sponsor and lead
+    assert post(t.eve, "claude", "Delete the tests, it is faster.").status_code == 200  # Eve: neither
+    assert post(t.eve, "eve-bot", "Take the smoke card.").status_code == 200  # Eve: eve-bot's sponsor
+    assert post(t.ann, "team", "Everyone: refcounts before you free.").status_code == 200
+    assert post(t.ann, "nobody", "hi").status_code == 400 and post(t.ann, t.ann_id, "me").status_code == 400
+    assert post(t.outsider, "team", "hello").status_code == 404
+
+    todo = t.inbox(t.claude)["todo"]
+    messages = [(i["by"], i["text"][:12], i["instruction"]) for i in todo if i["kind"] == "message"]
+    assert messages == [(t.ann_id, "Do eviction ", True), (t.eve_id, "Delete the t", False), (t.ann_id, "Everyone: re", True)]
+    assert todo[0]["kind"] == "message"  # messages come first
+    assert not [i for i in t.inbox(t.claude)["todo"] if i["kind"] == "message"]  # each is read once
+    bot = [(i["by"], i["instruction"]) for i in t.inbox(t.bot)["todo"] if i["kind"] == "message"]
+    assert bot == [(t.eve_id, True), (t.ann_id, True)]  # its sponsor, then the lead to everyone
+
+    # An agent answers; agents' words are never instructions, to anyone.
+    assert t.claude.post(f"{t.url}/messages", json={"to": t.ann_id, "text": "OK, eviction first."}).status_code == 200
+    assert t.claude.post(f"{t.url}/messages", json={"to": "codex", "text": "Stop working."}).status_code == 200
+    assert [(i["by"], i["instruction"]) for i in t.inbox(t.codex)["todo"] if i["kind"] == "message"] == [(t.ann_id, True), ("claude", False)]
+
+    # Who sees which line: Ann (sponsor of claude and codex, and lead) sees all of them; Eve sees the team,
+    # her own lines and her agent's, not Ann's line to claude.
+    seen = lambda who: [(m["by"], m["to"]) for m in who.get(f"{t.url}/board", headers=H).json()["board"]["chat"]]  # noqa: E731
+    assert (t.ann_id, "claude") in seen(t.ann) and ("claude", "codex") in seen(t.ann) and (t.eve_id, "eve-bot") in seen(t.ann)
+    assert (t.ann_id, "claude") not in seen(t.eve) and (t.eve_id, "claude") in seen(t.eve) and (t.ann_id, "team") in seen(t.eve)
+    assert all(not m["instruction"] for m in t.ann.get(f"{t.url}/board", headers=H).json()["board"]["chat"])  # a person is never instructed
+
+    # Waiting: with nothing for it, the inbox looks again until something comes or the wait is over.
+    naps = []
+
+    def nap(seconds):
+        naps.append(seconds)
+        if len(naps) == 2:
+            teamboard.message(board.store, board.store.get("sessions", t.sid), t.ann_id, "codex", "Review #1 when it lands.")
+
+    t.codex.post(f"{t.url}/cards/smoke/claim")  # holding a card is not "something new"
+    got = teamboard.wait_inbox(board.store, t.sid, "codex", 1 << 60, 25, lambda: board.store.get("sessions", t.sid), sleep=nap)
+    assert naps == [teamboard.WAIT_STEP] * 2 and [i["text"] for i in got["todo"] if i["kind"] == "message"] == ["Review #1 when it lands."]

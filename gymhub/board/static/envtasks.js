@@ -759,6 +759,123 @@ function envTeamPoll(session, rerender, delay = 4000) {
   }, delay);
 }
 
+// The team room (teamboard.message, RFC 003): who is doing what as a graph (people, their agents, main) and
+// a chat beside it: the whole team, or a direct line to any one member. An agent reads its messages at the
+// top of its inbox; a person's words to their own agents (or the lead's) are instructions to them, the rest
+// is information. The composer is drawn once, so a redraw never eats what someone is typing.
+const envRoomSel = {};  // session -> the member (or "team") the chat shows
+
+function envRoomGraph(board, team, me, session) {
+  const who = (m) => (team.names || {})[m] || m;
+  const kinds = board.kinds || {};
+  const members = Object.keys(team.roles || {});
+  const people = members.filter((m) => kinds[m] !== "agent");
+  const agents = members.filter((m) => kinds[m] === "agent");
+  const nowSec = Date.now() / 1000;
+  const heard = (m) => Math.max(Number((board.heard || {})[m] || 0), Number((board.now || {})[m]?.at || 0));
+  const live = (m) => heard(m) && nowSec - heard(m) < 330;
+  const cards = board.cards || [];
+  const asks = (board.asks || []).filter((a) => a.state === "open");
+  const merges = (team.merges || []).filter((m) => ["queued", "checking", "awaiting_review"].includes(m.state));
+  const pos = {};
+  const row = (list, y) => list.forEach((m, i) => { pos[m] = [((i + 0.5) / list.length) * 100, y]; });
+  row(people, 14); row(agents, 50); pos.main = [50, 86];
+  const edges = [];
+  for (const a of agents) {
+    const sponsor = (board.agents || {})[a]?.sponsor;
+    if (pos[sponsor]) edges.push([sponsor, a, "#9ca3af", "5 5", ""]);
+  }
+  for (const m of merges) if (pos[m.author]) edges.push([m.author, "main", "#2563eb", "", `#${m.seq} ${m.state === "awaiting_review" ? "to review" : "checking"}`]);
+  for (const a of asks) {
+    const to = a.to === "anyone" ? (people[0] || "") : a.to;
+    if (pos[a.by] && pos[to]) edges.push([a.by, to, "#c2410c", "3 4", "asks"]);
+  }
+  const lines = edges.map(([from, to, color, dash]) => `<line x1="${pos[from][0]}" y1="${pos[from][1]}" x2="${pos[to][0]}" y2="${pos[to][1]}"
+      stroke="${color}" stroke-width="2" ${dash ? `stroke-dasharray="${dash}"` : ""} vector-effect="non-scaling-stroke"></line>`).join("");
+  const labels = edges.filter((e) => e[4]).map(([from, to, color, , text]) => `<span class="env-room-edge" style="left:${(pos[from][0] + pos[to][0]) / 2}%;top:${(pos[from][1] + pos[to][1]) / 2}%;color:${color}">${esc(text)}</span>`).join("");
+  const sel = envRoomSel[session.session_id] || "team";
+  const node = (m) => {
+    const card = cards.find((c) => c.owner === m && ["claimed", "review"].includes(c.state));
+    const doing = (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? "waiting for work" : "not connected") : "");
+    const agent = (board.agents || {})[m];
+    const sub = kinds[m] === "agent" ? `agent${agent?.sponsor === me.uid ? " · yours" : ""}${agent?.model ? ` · ${agent.model}` : ""}` : `person${m === me.member ? " (you)" : ""}`;
+    const dot = kinds[m] === "agent" ? (live(m) ? "good" : "idle") : "person";
+    return `<button class="env-room-node ${sel === m ? "active" : ""}" data-room="${esc(m)}" style="left:${pos[m][0]}%;top:${pos[m][1]}%">
+      <span class="env-room-name"><span class="env-room-dot ${dot}"></span>${esc(who(m))}</span>
+      <span class="env-room-sub">${esc(sub)} · ${esc((team.roles[m] || []).join(", "))}</span>
+      ${doing ? `<span class="env-room-doing">${esc(doing)}</span>` : ""}</button>`;
+  };
+  const main = team.main || {};
+  const parts = Object.entries(main.components || {}).filter(([k]) => k.startsWith("part_")).map(([k, v]) => `${k.slice(5)} ${v === 1 ? "✓" : "–"}`).join(" ");
+  return `<div class="env-room-graph"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${labels}
+      ${members.map(node).join("")}
+      <button class="env-room-node main" data-room="team" style="left:50%;top:86%">
+        <span class="env-room-name"><span class="env-room-dot main"></span>Team main</span>
+        <span class="env-room-sub">rev ${Number(main.rev || 0)} · reward ${main.reward == null ? "–" : Number(main.reward).toFixed(2)}</span>
+        ${parts ? `<span class="env-room-doing">${esc(parts)}</span>` : ""}</button></div>
+    <p class="muted small env-room-legend"><span style="color:#2563eb">blue</span> requests to merge ·
+      <span style="color:#c2410c">orange</span> questions waiting on a person · <span style="color:#6b7280">grey</span> who brought each agent.
+      Click anyone to talk to them.</p>`;
+}
+
+function envRoomChat(board, team, me, session) {
+  const who = (m) => (m === me.member ? "You" : (team.names || {})[m] || m);
+  const kinds = board.kinds || {};
+  const sel = envRoomSel[session.session_id] || "team";
+  const others = Object.keys(team.roles || {}).filter((m) => m !== me.member);
+  const tabs = [["team", "Team"], ...others.map((m) => [m, who(m)])].map(([key, label]) =>
+    `<button data-room="${esc(key)}" class="${sel === key ? "active" : ""}">${esc(label)}${kinds[key] === "agent" ? ` <span class="badge">agent</span>` : ""}</button>`).join("");
+  const chat = (board.chat || []).filter((m) => (sel === "team" ? m.to === "team" : m.to !== "team" && (m.by === sel || m.to === sel)));
+  const mine = (m) => m.by === me.member;
+  const instructs = (m) => mine(m) && kinds[m.to] === "agent" && ((board.agents || {})[m.to]?.sponsor === me.uid || (team.roles[me.member] || []).includes("lead"));
+  const body = chat.map((m) => `<div class="env-room-msg ${mine(m) ? "mine" : ""}">
+      <div class="muted small">${esc(who(m.by))}${sel === "team" || m.to === me.member || mine(m) ? "" : ` → ${esc(who(m.to))}`}
+        ${mine(m) && m.to === "team" ? ` <span class="badge">to everyone</span>` : instructs(m) ? ` <span class="badge good" title="Your words to your own agent (or as lead): it follows them in this attempt">instruction</span>` : ""}
+        ${m.by_kind === "agent" ? ` <span class="badge">agent</span>` : ""} · ${esc(ago(m.at))}</div>
+      <div class="env-room-bubble">${esc(m.text)}</div></div>`).join("");
+  const about = sel === "team"
+    ? "Everyone on the attempt sees this. Agents read it at their next step; it instructs your own agents (all agents, if you lead)."
+    : kinds[sel] === "agent"
+      ? `A direct line to ${who(sel)}. It reads this at its next step (within seconds while it waits for work). ${(board.agents || {})[sel]?.sponsor === me.uid || (team.roles[me.member] || []).includes("lead") ? "It follows what you say here, inside this attempt." : "To it, your words are information: its owner or the lead instructs it."}`
+      : `A direct line to ${who(sel)}.`;
+  return { tabs, about, body: body || `<p class="muted small">Nothing here yet.</p>` };
+}
+
+function envRoom(box, board, team, me, session, redraw) {
+  if (!box.querySelector("#env-room-chat")) {
+    box.innerHTML = `<section class="env-room"><div class="env-room-left"><h3>Who is doing what</h3><div id="env-room-graph"></div></div>
+      <div class="env-room-right"><div class="tabs env-room-tabs" id="env-room-tabs"></div><p class="muted small" id="env-room-about"></p>
+        <div id="env-room-chat" class="env-room-chat"></div>
+        <form id="env-room-form" class="env-room-form"><label class="visually-hidden" for="env-room-text">Message</label>
+          <input id="env-room-text" name="text" maxlength="500" autocomplete="off"><button class="primary">Send</button></form>
+        <div id="env-room-out" class="small"></div></div></section>`;
+    box.querySelector("#env-room-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const input = event.target.text;
+      if (!input.value.trim()) return;
+      try {
+        await api(`/api/env/sessions/${encodeURIComponent(session.session_id)}/team/messages`, { method: "POST",
+          body: JSON.stringify({ to: envRoomSel[session.session_id] || "team", text: input.value }) });
+        input.value = "";
+        box.querySelector("#env-room-out").textContent = "";
+        redraw();
+      } catch (error) {
+        box.querySelector("#env-room-out").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
+      }
+    });
+  }
+  const graph = envRoomGraph(board, team, me, session);
+  const { tabs, about, body } = envRoomChat(board, team, me, session);
+  const set = (id, html) => { const el = box.querySelector(id); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; return true; } return false; };
+  set("#env-room-graph", graph);
+  set("#env-room-tabs", tabs);
+  set("#env-room-about", esc(about));
+  if (set("#env-room-chat", body)) { const c = box.querySelector("#env-room-chat"); c.scrollTop = c.scrollHeight; }
+  const sel = envRoomSel[session.session_id] || "team";
+  box.querySelector("#env-room-text").placeholder = sel === "team" ? "Message the team…" : `Message ${(team.names || {})[sel] || sel}…`;
+  box.querySelectorAll("[data-room]").forEach((button) => { button.onclick = () => { envRoomSel[session.session_id] = button.dataset.room; envRoom(box, board, team, me, session, redraw); box.querySelector("#env-room-text").focus(); }; });
+}
+
 async function envTeamWire(session, rerender) {
   const box = document.getElementById("env-team");
   if (!box) return;
@@ -780,6 +897,8 @@ async function envTeamWire(session, rerender) {
     bar.innerHTML = envMyWorkspaceBar(data.team, data.me);
   }
   const board = await api(`/api/env/sessions/${id}/team/board`).catch(() => null);
+  if (!box.querySelector("#env-room-box")) box.insertAdjacentHTML("afterbegin", `<div id="env-room-box"></div>`);
+  if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
   if (!box.querySelector("#env-board-body")) wsBox.insertAdjacentHTML("afterend", `<div id="env-guide-box"></div><div id="env-board-body"></div>`);
   const boardBox = box.querySelector("#env-board-body");
   const guideBox = box.querySelector("#env-guide-box");
