@@ -206,7 +206,9 @@ def script(secret: str, workdir: str) -> str:
         f"sed \"s#@IDE@#$D#g\" {data}/User/settings.json.in > {data}/User/settings.json\n"
         f"\"$D/lib/node\" /opt/gymhub/ide-proxy.js {PORT} {SERVER_PORT} {shlex.quote(secret)} &\n"
         f"cd {shlex.quote(workdir)} 2>/dev/null || cd /\n"
-        "export PATH=\"$PATH:$D/clangd/bin\"\n"  # clangd for the extension (its clangd.path was not taken), after the image's own
+        # clangd where the extension and the terminal look for it (VS Code takes the extension host's PATH from a
+        # login shell, and the extension did not take clangd.path); a task image's own clangd is left alone
+        "[ -e /usr/local/bin/clangd ] || ln -s \"$D/clangd/bin/clangd\" /usr/local/bin/clangd 2>/dev/null\n"
         f"SHELL=/bin/bash exec \"$D/bin/code-server\" --auth none --bind-addr 127.0.0.1:{SERVER_PORT} "
         f"--user-data-dir {data} --extensions-dir {data}/ext --disable-telemetry --disable-update-check "
         "--disable-workspace-trust --disable-getting-started-override --ignore-last-opened "

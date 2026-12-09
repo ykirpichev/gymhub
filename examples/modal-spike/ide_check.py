@@ -186,7 +186,7 @@ def main() -> int:
             browser.close()
 
         debug = modalhost.tool(sandbox_id, "run", {"command":
-            "/opt/ide/opt/gymhub-ide/clangd/bin/clangd --version 2>&1 | head -2; for q in /proc/[0-9]*; do tr '\\0' ' ' < $q/cmdline 2>/dev/null; echo; done | grep -i -E 'clang|pyright|rust' | cut -c1-200; /opt/ide/opt/gymhub-ide/clangd/bin/clangd --check=/app/probe.c 2>&1 | tail -15; "
+            "ls -la /usr/local/bin/clangd; which clangd; bash -lc 'echo LOGIN_PATH $PATH; which clangd'; /opt/ide/opt/gymhub-ide/clangd/bin/clangd --version 2>&1 | head -2; for q in /proc/[0-9]*; do tr '\\0' ' ' < $q/cmdline 2>/dev/null; echo; done | grep -i -E 'clang|pyright|rust' | cut -c1-200; /opt/ide/opt/gymhub-ide/clangd/bin/clangd --check=/app/probe.c 2>&1 | tail -15; "
             "f=$(find /tmp/.gymhub-ide/logs -name '*clangd.log'); tail -c 3000 \"$f\"; "
             "grep -i -B2 -A8 clangd /tmp/.gymhub-ide/logs/*/exthost1/remoteexthost.log | tail -40; grep clangd /tmp/.gymhub-ide/User/settings.json; "
             "ls /opt/ide/opt/gymhub-ide/lib/vscode/extensions /opt/ide/lib/vscode/extensions 2>/dev/null | grep -i -E 'pyright|clangd|python|rust'; ls /opt/ide/opt/gymhub-ide/lib/vscode/extensions/rust-lang.rust-analyzer-*/server/ && /opt/ide/opt/gymhub-ide/lib/vscode/extensions/rust-lang.rust-analyzer-*/server/rust-analyzer --version; "
