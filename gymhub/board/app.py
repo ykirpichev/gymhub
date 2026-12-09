@@ -1270,6 +1270,8 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     reply = {"id": job_id, **({"revision": revision} if not owner and revision else {})}
     if target:
         warning = runtargets.waiting(store, routed)
+        if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
+            gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
         warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
                                       job={"isolated": not owner or review, "bundle": bundle, "action": request.action})

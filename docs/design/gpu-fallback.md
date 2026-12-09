@@ -11,6 +11,14 @@ Modal task host grades it on a cloud T4 instead, but only while none of their ow
 | Image | `grader:cuda` pinned by digest; built on Modal by the "Modal task host" workflow, which also runs after each new grader image on main |
 | Code | `gymhub/gpufallback.py` (board), `gymhub/envtasks/modalgpu.py` (host) |
 
+## Where members see it
+
+- **Run on** (exercise toolbar): "Cloud T4 (Modal)" with what is left of today's allowance. Picking it sends the
+  run there even when one of their workers is online (`{"cloud": "T4"}` target); greyed out past the allowance.
+  Auto uses their own worker when one is online, else the cloud GPU.
+- **Compute page**: a note above "Your workers" saying the cloud GPU is on and how much of today's allowance is left.
+- **The run's output**: "[graded on a cloud Tesla T4 GPU ...]" at the top and "Ran on ... (Tesla T4 (Modal))" below.
+
 ## Flow
 
 1. A member submits a GPU run, test or bench. No online worker of theirs can grade it, so the board says

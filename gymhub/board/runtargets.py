@@ -5,6 +5,7 @@ Auto (no target) is the default: any machine that may take the job. A choice is 
     {"runner": <worker id>}         only that board runner leases it
     {"pool_machine": <name>}        only a pool bridge that lists that machine leases it, and pins the
                                     pool job there (resources.machine, gymhub/runner/pooled.py)
+    {"cloud": "T4"}                 the board's cloud GPU (gymhub/gpufallback.py), within the member's allowance
 
 The choices are the machines that could lease the job anyway, by the same rules as leasing
 (gymhub/jobqueue.py, gymhub/board/workers.py `_lease_rules`, gymhub/routing.py): whose jobs a
@@ -15,7 +16,7 @@ lease applies every rule as before, plus the target (`routing.misses_target`).
 
 import time
 
-from gymhub import gymaccess, health, routing
+from gymhub import gpufallback, gymaccess, health, routing
 
 ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS
 MAX_RUNNERS = 50
@@ -106,7 +107,8 @@ def choices(store, job: dict) -> list[dict]:
                 continue
             machines[machine["name"]] = {"target": pinned["target"], "name": machine["name"], "kind": "pool",
                                          "hardware": _gpu(machine.get("gpus") or []), "via": name}
-    return found + sorted(machines.values(), key=lambda item: item["name"])
+    cloud = gpufallback.choice(store, job)
+    return found + sorted(machines.values(), key=lambda item: item["name"]) + ([cloud] if cloud else [])
 
 
 def check(store, job: dict) -> str | None:
@@ -117,8 +119,13 @@ def check(store, job: dict) -> str | None:
     if not isinstance(target, dict) or len(target) != 1:
         return "Run on: pick a machine or Auto."
     (kind, name), = target.items()
-    if kind not in ("runner", "pool_machine") or not isinstance(name, str) or not 0 < len(name) <= 80:
+    if kind not in ("runner", "pool_machine", "cloud") or not isinstance(name, str) or not 0 < len(name) <= 80:
         return "Run on: pick a machine or Auto."
+    if kind == "cloud":
+        cloud = gpufallback.choice(store, job)
+        if cloud is None or cloud["target"] != target:
+            return "The cloud GPU cannot run this. Choose one of your workers or Auto."
+        return cloud["blocked"] or None
     job = {**job, "gym_public": gymaccess.public(store.get("gyms", job.get("gym", "")))}
     from gymhub.board.workers import legacy_runner, pools_enabled
 
@@ -139,6 +146,8 @@ def check(store, job: dict) -> str | None:
 def waiting(store, job: dict) -> str | None:
     """The queue warning for a job with a target: None when that machine can take it now."""
     target = job["target"]
+    if "cloud" in target:
+        return gpufallback.note(store, job)
     if any(choice["target"] == target for choice in choices(store, job)):
         return None
     name = next(iter(target.values()))
