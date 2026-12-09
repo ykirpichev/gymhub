@@ -228,7 +228,7 @@ workflow "Agent clients check", except Cursor, which needs a Cursor account):
 
 | Program | Connect | Then |
 |---|---|---|
-| Claude Code | `claude mcp add --transport http gymhub <address> --header "Authorization: Bearer ga_..."` | `claude --allowedTools "mcp__gymhub" "<prompt>"` (pre-approves only the GymHub tools) |
+| Claude Code | `claude mcp add --transport http gymhub <address> --header "Authorization: Bearer ga_..."` | `claude --allowedTools "mcp__gymhub" -- "<prompt>"` (pre-approves only the GymHub tools; `--` ends the tool list, else the prompt is taken as another tool) |
 | Codex CLI | `export GYMHUB_TOKEN=ga_...` and `codex mcp add gymhub --url <address> --bearer-token-env-var GYMHUB_TOKEN` | `codex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "<prompt>"` |
 | Cursor | `.cursor/mcp.json`: `{"mcpServers": {"gymhub": {"url": "<address>", "headers": {"Authorization": "Bearer ga_..."}}}}` | tell its agent the prompt |
 | Reference agent | `pip install "gymhub-agent[claude,openai] @ git+https://github.com/ykirpichev/gymhub#subdirectory=agents"` | `GYMHUB_TOKEN=ga_... python -m gymhub_agent --url <address> --model claude:claude-opus-5-5` (`--swarm` for a swarm link) |

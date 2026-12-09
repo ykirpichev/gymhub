@@ -122,6 +122,18 @@ function envUsage(usage) {
   return `<p class="muted small">Cost ${esc(cost)} · ${esc(usage.agent_minutes)} agent-minutes · ${esc(usage.merge_checks)} merge checks${over}</p>`;
 }
 
+// Wire an element once: the team panel's wiring runs on every poll, also over parts it did not redraw
+// (someone typing there), and a listener added twice acts twice.
+function envOnce(el, type, fn) {
+  if (!el) return;
+  el.__wired = el.__wired || {};
+  if (el.__wired[type]) return;
+  el.__wired[type] = true;
+  el.addEventListener(type, fn);
+}
+
+const envTeamCost = {};  // session id -> the spend typed next to Submit main (kept across the panel's redraws)
+
 function envResult(session, team = null) {
   const out = envResultBody(session, team);
   const board = session.result && session.result.reward != null && session.competition_id
@@ -211,7 +223,7 @@ function envWorkspaceFrames(termUrl, ideUrl, height, tabsId) {
       <button class="small-button env-ws-tab active" data-pane="ide" role="tab" aria-selected="true">VS Code</button>
       <button class="small-button env-ws-tab" data-pane="term" role="tab" aria-selected="false">Terminal only</button>
       <a class="small" href="${esc(ideUrl)}" target="_blank" rel="noopener noreferrer">Open VS Code in a new tab</a>
-      <span class="muted small">· Python and C/C++ are indexed (go to definition, hover, errors as you type). Ctrl+\` opens a terminal inside it.</span></div>
+      <span class="muted small">· Python, Rust and C/C++ are indexed (go to definition, hover, errors as you type). Ctrl+\` opens a terminal inside it.</span></div>
     <div class="env-terminal">${frame(ideUrl, "VS Code", true, `data-pane="ide"`)}${frame(termUrl, "Terminal", false, `data-pane="term"`)}</div>`;
 }
 
@@ -303,7 +315,7 @@ function envMyWorkspaceBar(team, me) {
       <button class="small-button" id="env-ws-stop">End my workspace</button></p>`;
 }
 
-function envTeamPanel(team, me, where = "local", lanes = {}) {
+function envTeamPanel(team, me, where = "local", lanes = {}, sid = "") {
   const roles = team.roles || {};
   const lead = (me.roles || []).includes("lead");
   const reviewer = (me.roles || []).includes("reviewer");
@@ -356,8 +368,11 @@ function envTeamPanel(team, me, where = "local", lanes = {}) {
     <form id="env-team-note" class="admin-form inline"><input name="text" maxlength="500" placeholder="Note to the team" required>
       <button class="small-button">Post</button></form>
     ${log ? `<ul class="small env-team-log">${log}</ul>` : ""}
-    ${lead ? `<p><button class="primary" id="env-team-submit" ${main.rev ? "" : "disabled"}>Submit main</button>
-      <span class="muted small">Ends the session: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
+    ${lead ? `<p><label class="small">What your agents' models cost for this attempt, US$ (optional)
+        <input id="env-team-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 1.40" value="${esc(envTeamCost[sid] ?? "")}" style="width:7em"></label>
+      <span class="muted small">From your model provider's usage page. The leaderboard shows it as declared; left empty, cost shows as unknown and ranks last in the cost views.</span></p>
+      <p><button class="primary" id="env-team-submit" ${main.rev ? "" : "disabled"}>Submit main</button>
+      <span class="muted small">Ends the attempt for everyone, agents too: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
 }
 
 // A merge request's lane (RFC 003: review by risk) and its author's report, under its row's title.
@@ -404,7 +419,7 @@ function envTeamNow(board, team, me) {
 // attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
-const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt until no card is left for you.";
+const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt, and when no card is left for you keep reading your inbox (wait 25) for messages until the attempt is over.";
 const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent (Python)"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
@@ -423,8 +438,8 @@ const ENV_SDK_INSTALL = 'pip install "gymhub-agent[claude,openai] @ git+https://
 function envConnectSnippets(kind, made, prompt, swarm) {
   const { url, token } = made;
   const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" "${ENV_PROMPT}"`],
-    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox). Leave it out to approve each call."]];
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" -- "${ENV_PROMPT}"`],
+    ["", "--allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox); the -- ends the list of tools so the prompt is not read as one. Leave both out to approve each call."]];
   if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
     ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
@@ -646,34 +661,34 @@ function envBoardWire(box, id, act) {
   if (!box) return;
   const base = `/api/env/sessions/${id}/team`;
   const post = (path, body = {}, method = "POST") => act(api(`${base}${path}`, { method, body: JSON.stringify(body) }));
-  box.querySelectorAll("[data-card-act]").forEach((button) => button.addEventListener("click", () =>
+  box.querySelectorAll("[data-card-act]").forEach((button) => envOnce(button, "click", () =>
     post(`/cards/${encodeURIComponent(button.dataset.card)}/${button.dataset.cardAct}`)));
-  box.querySelectorAll("[data-card-hand]").forEach((select) => select.addEventListener("change", () => {
+  box.querySelectorAll("[data-card-hand]").forEach((select) => envOnce(select, "change", () => {
     if (select.value) post(`/cards/${encodeURIComponent(select.dataset.cardHand)}/hand`, { to: select.value });
   }));
-  box.querySelectorAll("[data-card-kind]").forEach((button) => button.addEventListener("click", () =>
+  box.querySelectorAll("[data-card-kind]").forEach((button) => envOnce(button, "click", () =>
     post(`/cards/${encodeURIComponent(button.dataset.cardKind)}`, { kind: button.dataset.kind }, "PATCH")));
-  box.querySelectorAll("[data-answer]").forEach((button) => button.addEventListener("click", () =>
+  box.querySelectorAll("[data-answer]").forEach((button) => envOnce(button, "click", () =>
     post(`/asks/${encodeURIComponent(button.dataset.answer)}/answer`, { text: button.dataset.text })));
-  box.querySelectorAll("[data-answer-form]").forEach((form) => form.addEventListener("submit", (event) => {
+  box.querySelectorAll("[data-answer-form]").forEach((form) => envOnce(form, "submit", (event) => {
     event.preventDefault();
     const text = form.text.value;
     form.text.blur();
     post(`/asks/${encodeURIComponent(form.dataset.answerForm)}/answer`, { text });
   }));
-  box.querySelectorAll("[data-withdraw]").forEach((button) => button.addEventListener("click", () =>
+  box.querySelectorAll("[data-withdraw]").forEach((button) => envOnce(button, "click", () =>
     post(`/asks/${encodeURIComponent(button.dataset.withdraw)}/withdraw`)));
-  const submit = (formId, path, fields) => document.getElementById(formId)?.addEventListener("submit", (event) => {
+  const submit = (formId, path, fields) => envOnce(document.getElementById(formId), "submit", (event) => {
     event.preventDefault();
     const body = fields(event.target);
     document.activeElement?.blur();
     post(path, body);
   });
-  document.getElementById("env-needs-allow")?.addEventListener("click", async (event) => {
+  envOnce(document.getElementById("env-needs-allow"), "click", async (event) => {
     const result = await Notification.requestPermission();
     event.target.outerHTML = `<span class="muted small">${result === "granted" ? "Notifications are on for this browser." : "Notifications are off in this browser."}</span>`;
   });
-  box.querySelectorAll("[data-card-edit]").forEach((form) => form.addEventListener("submit", (event) => {
+  box.querySelectorAll("[data-card-edit]").forEach((form) => envOnce(form, "submit", (event) => {
     event.preventDefault();
     const body = { goal: form.goal.value, done_when: form.done_when.value };
     document.activeElement?.blur();
@@ -712,6 +727,43 @@ function envSummaryPanel(summary, names) {
     <table><thead><tr><th>Card</th><th>Landed by</th><th>Requests</th><th></th></tr></thead><tbody>${cards}</tbody></table>
     <table class="env-history"><tbody>${members}</tbody></table>
     ${asks ? `<h4>Asks</h4><ul class="small">${asks}</ul>` : ""}${decisions ? `<h4>Decisions</h4><ul class="small">${decisions}</ul>` : ""}</details>`;
+}
+
+// After Submit: the verdict, where it ranks this week, what the cost line means, and where to go next.
+function envFinish(session, task) {
+  const result = session.result || {};
+  const usage = result.usage || {};
+  const agents = Number(session.entrant?.agents || 0);
+  const scored = result.reward != null && !result.message;
+  const head = !scored ? "Not scored" : result.status === "passed" ? "Done: it passed" : "Done: graded";
+  const cost = usage.cost_usd == null && (agents || session.team)
+    ? `<p class="small"><b>Cost unknown</b> means nobody declared what the agents' models cost. GymHub never sees your model keys, so
+        it can only count sandbox time (${esc(usage.agent_minutes ?? 0)} agent-minutes here). Next time, type your spend from your model
+        provider's usage page next to <b>Submit main</b>: the leaderboard's cost views rank unknown cost last.</p>` : "";
+  const week = session.competition_id && scored;
+  return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, task.team)}
+    ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
+    ${cost}
+    ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
+      them new Connect commands (the old link and token stop working).</p>` : ""}
+    <p class="env-finish-next">${week ? `<a class="button primary" href="#/challenge/${encodeURIComponent(session.competition_id)}">See the leaderboard</a>` : ""}
+      <a class="button" href="#/challenge">Try another task</a>
+      <a class="button" href="#env-again" data-again>Play this again</a></p></div>`;
+}
+
+async function envFinishRank(box) {
+  if (!box) return;
+  try {
+    const board = await api(`/api/env/competitions/${encodeURIComponent(box.dataset.competition)}/standings`);
+    const mine = (board.rows || []).filter((row) => row.mine);
+    const row = mine.find((r) => r.name === box.dataset.name) || mine[0];
+    box.innerHTML = row?.rank
+      ? `You are <b>#${esc(row.rank)}</b> of ${esc(board.total)} on this week's leaderboard${row.name ? ` as ${esc(row.name)}` : ""}
+         (your best attempt per task counts).`
+      : row ? "This attempt is on the leaderboard, shown but not ranked (over budget)." : "Your entry appears on the leaderboard once its result lands.";
+  } catch {
+    box.remove();
+  }
 }
 
 async function envSummaryLoad(box) {
@@ -953,7 +1005,10 @@ async function envTeamWire(session, rerender) {
   }
   if (board && ["ready", "running"].includes(session.state)) envNeedsYou(session, board.board, data.team);
   if (board) envNavCount((board.board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind)));
-  box.querySelector("#env-team-body").innerHTML = envTeamPanel(data.team, data.me, session.where, board?.board.lanes || {});
+  const teamBody = box.querySelector("#env-team-body");
+  // Not under someone typing (a note, the spend next to Submit main): a redraw would drop what they type.
+  if (!(teamBody.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)))
+    teamBody.innerHTML = envTeamPanel(data.team, data.me, session.where, board?.board.lanes || {}, session.session_id);
   const out = document.getElementById("env-team-out");
   const refresh = () => envTeamPoll(session, rerender, 0);
   const act = async (promise, whole = false) => {
@@ -966,34 +1021,38 @@ async function envTeamWire(session, rerender) {
     }
   };
   envBoardWire(boardBox, id, act);
-  document.getElementById("env-team-assign")?.addEventListener("submit", (event) => {
+  envOnce(document.getElementById("env-team-assign"), "submit", (event) => {
     event.preventDefault();
     act(api(`/api/env/sessions/${id}/team/assign`, { method: "POST", body: JSON.stringify({ part: event.target.part.value, member: event.target.member.value }) }));
   });
-  document.getElementById("env-team-note")?.addEventListener("submit", (event) => {
+  envOnce(document.getElementById("env-team-note"), "submit", (event) => {
     event.preventDefault();
     act(api(`/api/env/sessions/${id}/team/notes`, { method: "POST", body: JSON.stringify({ text: event.target.text.value }) }));
   });
-  box.querySelectorAll("[data-review]").forEach((button) => button.addEventListener("click", () => {
+  box.querySelectorAll("[data-review]").forEach((button) => envOnce(button, "click", () => {
     const comment = button.dataset.approve ? "" : button.closest("li, tr")?.querySelector("[data-review-comment]")?.value || "";
     document.activeElement?.blur();
     act(api(`/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
       { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve), comment }) }));
   }));
-  document.getElementById("env-ws-start")?.addEventListener("click", (event) => {
+  // onclick, not addEventListener: this box is redrawn only when it changes, and every poll runs this wiring
+  // again (piled-up listeners sent one start per poll from a single click).
+  const wsStart = document.getElementById("env-ws-start");
+  if (wsStart) wsStart.onclick = (event) => {
     event.target.disabled = true;
     act(api(`/api/env/sessions/${id}/team/workspace`, { method: "POST", body: "{}" }));
-  });
-  document.getElementById("env-ws-save")?.addEventListener("click", (event) => {
+  };
+  const wsOn = (sel, fn) => { const el = document.getElementById(sel); if (el) el.onclick = fn; };
+  wsOn("env-ws-save", (event) => {
     event.target.disabled = true;
     act(api(`/api/env/sessions/${id}/team/workspace/save`, { method: "POST", body: JSON.stringify({ part: document.getElementById("env-ws-part").value }) }));
   });
-  document.getElementById("env-ws-sync")?.addEventListener("click", (event) => {
+  wsOn("env-ws-sync", (event) => {
     event.target.disabled = true;
     act(api(`/api/env/sessions/${id}/team/workspace/sync`, { method: "POST", body: "{}" }));
   });
-  document.getElementById("env-ws-stop")?.addEventListener("click", () => act(api(`/api/env/sessions/${id}/team/workspace/stop`, { method: "POST", body: "{}" })));
-  box.querySelectorAll("[data-diff]").forEach((button) => button.addEventListener("click", async () => {
+  wsOn("env-ws-stop", () => act(api(`/api/env/sessions/${id}/team/workspace/stop`, { method: "POST", body: "{}" })));
+  box.querySelectorAll("[data-diff]").forEach((button) => envOnce(button, "click", async () => {
     // The request's own row: under its item in "Needs you", or under its line in the merge queue.
     const row = button.closest("li")?.querySelector("[data-diff-for]") || box.querySelector(`tr[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
     if (!row.hidden) { row.hidden = true; return; }
@@ -1009,13 +1068,17 @@ async function envTeamWire(session, rerender) {
       row.firstElementChild.innerHTML = `<p class="error-text small">${esc(error.message)}</p>`;
     }
   }));
-  box.querySelectorAll("[data-force]").forEach((button) => button.addEventListener("click", () => act(api(
+  box.querySelectorAll("[data-force]").forEach((button) => envOnce(button, "click", () => act(api(
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.force)}/force`, { method: "POST", body: "{}" }))));
-  document.getElementById("env-team-submit")?.addEventListener("click", (event) => {
+  const costBox = document.getElementById("env-team-cost");
+  if (costBox) costBox.oninput = () => { envTeamCost[session.session_id] = costBox.value; };
+  envOnce(document.getElementById("env-team-submit"), "click", (event) => {
     event.target.disabled = true;
-    act(api(`/api/env/sessions/${id}/team/submit`, { method: "POST", body: "{}", headers: { "Idempotency-Key": `team-main-${data.team.main.rev}` } }), true);
+    const cost = String(envTeamCost[session.session_id] ?? "").trim();
+    act(api(`/api/env/sessions/${id}/team/submit`, { method: "POST", body: "{}",
+      headers: { "Idempotency-Key": `team-main-${data.team.main.rev}`, ...(cost ? { "X-Agent-Cost-Usd": cost } : {}) } }), true);
   });
-  document.getElementById("env-team-merge")?.addEventListener("submit", async (event) => {
+  envOnce(document.getElementById("env-team-merge"), "submit", async (event) => {
     event.preventDefault();
     const file = event.target.work.files[0];
     if (!file) return;
@@ -1112,9 +1175,9 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    work = `${last?.result ? `<h3>Your last attempt</h3>${envResult(last, task.team)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}` : ""}<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+    const again = `<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the workspace is ready" : "now"} and does not stop when you close this page.</p>
-      ${remote ? `<p class="muted small">In the browser: VS Code (Python and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
+      ${remote ? `<p class="muted small">In the browser: VS Code (Python, Rust and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
       ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
       ${data.week ? `<p class="small"><span class="badge good">this week</span> This task is in <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>:
@@ -1123,6 +1186,10 @@ async function renderEnvTask(gym, slug) {
         <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
           <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>`}
       <div id="env-start-result"></div>`;
+    // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
+    work = last?.result ? `${envFinish(last, task)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
+      ${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}
+      <details class="fold" id="env-again"><summary>Play this task again</summary>${again}</details>` : again;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
@@ -1139,6 +1206,13 @@ async function renderEnvTask(gym, slug) {
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
 
   envSummaryLoad(document.getElementById("env-summary"));
+  envFinishRank(document.getElementById("env-finish-rank"));
+  view.querySelector("[data-again]")?.addEventListener("click", (event) => {
+    event.preventDefault();
+    const again = document.getElementById("env-again");
+    again.open = true;
+    again.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
   // In this week's challenge, attempts start through it (they rank); otherwise as practice.
   const startSession = (where, entrant) => api(data.week ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
     { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where }) });

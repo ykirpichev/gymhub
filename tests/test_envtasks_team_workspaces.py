@@ -97,8 +97,9 @@ def test_each_member_gets_a_workspace_from_main_that_feeds_the_merge_queue(board
 def test_member_workspaces_count_against_the_day_and_end_when_idle(board, tmp_path, monkeypatch):
     sid, owner, ann, eve, outsider, host = _remote_team(board, tmp_path)
     url = f"/api/env/sessions/{sid}/team"
-    monkeypatch.setattr(remote, "per_person_per_day", lambda: 1)  # Ann used hers on the session itself
-    assert ann.post(f"{url}/workspace", headers=H).status_code == 429
+    monkeypatch.setattr(remote, "per_person_per_day", lambda: 1)
+    ann_uid = board.store.get("sessions", sid)["uid"]
+    assert board.store.get("remote_session_days", remote._day())["by_uid"][ann_uid] == 1  # Ann used hers on the session itself...
     assert eve.post(f"{url}/workspace", headers=H).status_code == 200
     job = _lease(host)
     _started(host, job, "sb-eve")
@@ -108,6 +109,9 @@ def test_member_workspaces_count_against_the_day_and_end_when_idle(board, tmp_pa
     mine = eve.get(url, headers=H).json()["me"]["workspace"]
     assert mine["state"] == "ended" and "minutes" in mine["error"]
     assert ann.get(f"/api/env/sessions/{sid}", headers=H).json()["session"]["state"] == "ready"  # the session lives on
+    # ... and her own workspace in that attempt is part of it, not another of today's slots.
+    assert ann.post(f"{url}/workspace", headers=H).status_code == 200
+    assert board.store.get("remote_session_days", remote._day())["by_uid"][ann_uid] == 1
 
 
 def test_the_host_keys_member_sandboxes_apart_and_reports_each_once(fake_modal, tmp_path):
