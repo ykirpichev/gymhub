@@ -304,3 +304,15 @@ under 2 s.
    on its own.
 2. Optional: set a spending limit on that Modal workspace, and run the spike once on your Mac for
    real latency from where you are.
+
+## VS Code in browser workspaces (Dec 9)
+
+`gymhub/envtasks/ide.py`. Each workspace also gets VS Code (code-server 4.149.1, MIT) with the Python
+extension + basedpyright, rust-analyzer and clangd + its extension, all from one Modal image built once
+per host deploy (`ide.warm` in the drain; about 50 s the first time after a change of pins, cached after)
+and mounted at `/opt/ide` with `Sandbox.mount_image` after start. It works with any glibc task image and
+needs nothing installed at runtime. A node proxy (code-server's own node) serves port 7682 under a secret
+path; code-server listens on 127.0.0.1. Memory goes from the task's figure to at least 2 GiB (about
+$0.19/h a workspace instead of $0.17 at Modal's sandbox prices). If the editor image or code-server fails,
+the session still starts with the terminal alone (`ide_url` ""). `GYMHUB_IDE=0` turns it off.
+Checked end to end on real Modal by the "Modal IDE check" workflow (`examples/modal-spike/ide_check.py`).

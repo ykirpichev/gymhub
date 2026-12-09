@@ -16,6 +16,12 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
   participant code runs on a machine we own, which is what T6 asked for.
 - **The terminal.** It is ttyd behind a 128-bit secret path on a Modal TLS tunnel, not a relay with
   per-session tokens (T17).
+- **The editor (Dec 9).** VS Code (code-server) runs in the same sandbox, bound to 127.0.0.1 with
+  `--auth none`; only a small proxy on a second tunnel port reaches it, and only under its own 128-bit
+  secret path (`gymhub/envtasks/ide.py`). The editor is an image of its own (pinned code-server, clangd,
+  Open VSX extensions, each checked by SHA-256) mounted read-only after the sandbox starts, so the
+  sandbox still has no network, no marketplace and no secrets. It sees what the terminal sees: nothing
+  more is reachable from the browser than before.
 - **How the snapshot is taken.** It is taken *inside* the participant's sandbox (`tar` in the
   workspace), not through the Docker daemon (T5).
 - **Agents are brought, not hosted (Dec 7).** GymHub never runs an entrant's agent and never asks for
