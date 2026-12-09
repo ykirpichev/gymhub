@@ -92,7 +92,7 @@ SETTINGS = {
     "basedpyright.analysis.inlayHints.functionReturnTypes": False,
     "basedpyright.analysis.inlayHints.genericTypes": False,
     "clangd.path": "@IDE@/clangd/bin/clangd",
-    "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=error"],
+    "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=info"],
     "clangd.checkUpdates": False,
     "clangd.onConfigChanged": "restart",
 }

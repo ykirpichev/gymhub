@@ -178,7 +178,9 @@ def main() -> int:
             browser.close()
 
         debug = modalhost.tool(sandbox_id, "run", {"command":
-            "/opt/ide/opt/gymhub-ide/clangd/bin/clangd --version 2>&1 | head -2; grep clangd /tmp/.gymhub-ide/User/settings.json; "
+            "/opt/ide/opt/gymhub-ide/clangd/bin/clangd --version 2>&1 | head -2; ps -eo pid,rss,args | grep -i -E 'clang|pyright' | cut -c1-200; "
+            "f=$(find /tmp/.gymhub-ide/logs -name '*clangd.log'); tail -c 3000 \"$f\"; "
+            "grep -i -B2 -A8 clangd /tmp/.gymhub-ide/logs/*/exthost1/remoteexthost.log | tail -40; grep clangd /tmp/.gymhub-ide/User/settings.json; "
             "ls /opt/ide/opt/gymhub-ide/lib/vscode/extensions /opt/ide/lib/vscode/extensions 2>/dev/null | grep -i -E 'pyright|clangd|python'; "
             "find /tmp/.gymhub-ide/logs -name '*.log' | head -30; "
             "for f in $(find /tmp/.gymhub-ide/logs -name '*.log' | grep -i -E 'exthost|pyright|clangd|remoteagent'); do echo == $f; tail -c 1500 $f; done"}, workdir)
