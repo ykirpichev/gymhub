@@ -149,7 +149,15 @@ def main() -> int:
                 ok = True
             except Exception:  # noqa: BLE001
                 ok = False
+            try:
+                page.locator("[id='status.notifications'] a, [id='status.notifications']").first.click(timeout=5000)
+                page.wait_for_timeout(800)
+                report["notifications"] = page.inner_text(".notifications-center")[:1500]
+            except Exception as exc:  # noqa: BLE001
+                report["notifications"] = f"could not open: {exc}"[:300]
+            print("NOTIFICATIONS", report["notifications"], flush=True)
             page.screenshot(path=str(args.shots / "vscode-c.png"))
+            page.keyboard.press("Escape")
             check("cpp_indexing", ok, "clangd error marker")
 
             page.keyboard.press("Control+Backquote")
