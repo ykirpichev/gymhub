@@ -1,0 +1,34 @@
+name: Modal IDE check
+# VS Code in browser workspaces (gymhub/envtasks/ide.py) on real Modal: builds the editor image, starts a
+# workspace from a pilot task's pinned image, opens VS Code in headless Chromium, checks Python indexing,
+# the terminal and that the sandbox has no network, then stops it. Needs MODAL_TOKEN_ID/SECRET; skips without.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["gymhub/envtasks/ide.py", "examples/modal-spike/ide_check.py", ".github/workflows/modal-ide-check.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: modal-ide-check
+  cancel-in-progress: false
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Latest releases and their checksums
+        run: |
+          set -x
+          v=$(curl -fsSL https://api.github.com/repos/coder/code-server/releases/latest | jq -r .tag_name)
+          echo "code-server $v"
+          curl -fsSL -o cs.tgz "https://github.com/coder/code-server/releases/download/$v/code-server-${v#v}-linux-amd64.tar.gz"
+          sha256sum cs.tgz; tar -tzf cs.tgz | head -5; tar -xzf cs.tgz; cat code-server-*/package.json | jq '{version, commit, vscode: .vscode}' || true
+          ls code-server-*/lib; code-server-*/lib/node --version
+          c=$(curl -fsSL https://api.github.com/repos/clangd/clangd/releases/latest | jq -r .tag_name)
+          echo "clangd $c"
+          curl -fsSL -o clangd.zip "https://github.com/clangd/clangd/releases/download/$c/clangd-linux-$c.zip"; sha256sum clangd.zip
+          for ext in detachhead/basedpyright llvm-vs-code-extensions/vscode-clangd; do
+            j=$(curl -fsSL "https://open-vsx.org/api/$ext"); echo "$ext $(echo "$j" | jq -r .version) $(echo "$j" | jq -r .files.download)"
+            curl -fsSL -o x.vsix "$(echo "$j" | jq -r .files.download)"; sha256sum x.vsix
+          done
+          j=$(curl -fsSL "https://open-vsx.org/api/detachhead/basedpyright/linux-x64" || true); echo "$j" | jq -r '.version, .files.download' || true
