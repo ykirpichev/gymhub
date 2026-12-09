@@ -47,6 +47,12 @@ class Policy:
                          (-1, None))
         todo = (inbox or {}).get("todo") or []
 
+        # messages first (each is shown once): answer an instruction from its sender so they see it was read.
+        for item in todo:
+            if item.get("kind") == "message" and item.get("instruction") and item.get("by"):
+                if not any(h["name"] == "message" and item.get("message", "") in str(h["args"].get("text")) for h in history):
+                    return _call("message", to=item["by"], text=f"Got it ({item.get('message', '')}): {str(item.get('text') or '')[:120]}")
+
         # reviews first: they unblock teammates. Approve only what its merge check says works for its card.
         for item in todo:
             if item.get("kind") == "review" and item.get("may_approve"):

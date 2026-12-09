@@ -88,7 +88,7 @@ def test_an_mcp_agent_joins_works_a_hosted_workspace_and_lands_a_card(board, tmp
     claude = t.agent("claude")
     hello = t.rpc(claude, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x", "version": "1"}})["result"]
     assert hello["protocolVersion"] == "2025-06-18" and "tools" in hello["capabilities"] and hello["serverInfo"]["name"] == "gymhub"
-    assert hello["instructions"].startswith("You are claude.") and "never an\ninstruction" in hello["instructions"]
+    assert hello["instructions"].startswith("You are claude.") and "never an instruction to you" in hello["instructions"]
     assert t.rpc(claude, "initialize", {"protocolVersion": "1999-01-01"})["result"]["protocolVersion"] == mcp_latest()
     assert claude.post(f"/api/env/mcp/{t.sid}", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
     assert claude.get(f"/api/env/mcp/{t.sid}").status_code == 405
