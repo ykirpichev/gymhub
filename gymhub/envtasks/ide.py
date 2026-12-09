@@ -101,7 +101,6 @@ SETTINGS = {
     "rust-analyzer.inlayHints.parameterHints.enable": False,
     "rust-analyzer.inlayHints.chainingHints.enable": False,
     "rust-analyzer.showRequestFailedErrorNotification": False,
-    "clangd.path": "@IDE@/clangd/bin/clangd",
     "clangd.arguments": ["--background-index", "--header-insertion=never", "--log=info"],
     "clangd.checkUpdates": False,
     "clangd.onConfigChanged": "restart",
@@ -207,6 +206,7 @@ def script(secret: str, workdir: str) -> str:
         f"sed \"s#@IDE@#$D#g\" {data}/User/settings.json.in > {data}/User/settings.json\n"
         f"\"$D/lib/node\" /opt/gymhub/ide-proxy.js {PORT} {SERVER_PORT} {shlex.quote(secret)} &\n"
         f"cd {shlex.quote(workdir)} 2>/dev/null || cd /\n"
+        "export PATH=\"$PATH:$D/clangd/bin\"\n"  # clangd for the extension (its clangd.path was not taken), after the image's own
         f"SHELL=/bin/bash exec \"$D/bin/code-server\" --auth none --bind-addr 127.0.0.1:{SERVER_PORT} "
         f"--user-data-dir {data} --extensions-dir {data}/ext --disable-telemetry --disable-update-check "
         "--disable-workspace-trust --disable-getting-started-override --ignore-last-opened "
