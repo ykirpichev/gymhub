@@ -81,7 +81,8 @@ def main() -> int:
     sandbox_id = ""
     try:
         started = time.monotonic()
-        ide.built(modal, modal.App.lookup(modalhost.app_name(), create_if_missing=True))
+        with modal.enable_output():  # the build log, when the editor image changed
+            ide.built(modal, modal.App.lookup(modalhost.app_name(), create_if_missing=True))
         report["build_s"] = round(time.monotonic() - started, 1)
 
         started = time.monotonic()
