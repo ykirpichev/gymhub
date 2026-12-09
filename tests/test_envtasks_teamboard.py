@@ -47,6 +47,9 @@ class Team:
         roles = {self.ann_id: ["lead", "reviewer"], self.eve_id: ["worker"], "claude": ["worker"],
                  "codex": ["worker", "reviewer"], "eve-bot": ["worker", "reviewer"] if bot_reviews else ["worker"]}
         assert self.ann.post(f"{self.url}/roles", json={"roles": roles}, headers=H).status_code == 200
+        # A person with agents directs them by default (agents wait for instructions); these tests are about
+        # agents working on their own. test_directed_agents_wait_for_instructions covers the default.
+        assert self.ann.post(f"{self.url}/directed", json={"on": False}, headers=H).json() == {"directed": False}
         self.host = _host(board, owner)
         self.base = _files(self.ann.get(f"{self.url}/base", headers=H).content)
 
@@ -518,3 +521,40 @@ def test_the_team_room_people_talk_to_any_agent_and_only_a_sponsor_or_the_lead_i
     t.codex.post(f"{t.url}/cards/smoke/claim")  # holding a card is not "something new"
     got = teamboard.wait_inbox(board.store, t.sid, "codex", 1 << 60, 25, lambda: board.store.get("sessions", t.sid), sleep=nap)
     assert naps == [teamboard.WAIT_STEP] * 2 and [i["text"] for i in got["todo"] if i["kind"] == "message"] == ["Review #1 when it lands."]
+
+
+def test_directed_agents_wait_for_instructions(board, tmp_path):
+    """A person who plays with agents directs them: new attempts start in directed mode, agents are offered
+    no card and may take one only after their sponsor or the lead has told them something; the lead switches."""
+    t = Team(board, tmp_path)
+    assert t.ann.post(f"{t.url}/directed", json={"on": True}, headers=H).json() == {"directed": True}
+    assert t.eve.post(f"{t.url}/directed", json={"on": False}, headers=H).status_code == 403  # only the lead
+    assert board.store.get("sessions", t.sid)["team"]["directed"] is True
+    assert t.ann.get(t.url, headers=H).json()["team"]["directed"] is True
+
+    out = t.inbox(t.claude)
+    assert out["directed"] and "Directed mode" in out["note"] and not [i for i in out["todo"] if i["kind"] == "open_card"]
+    assert [i["kind"] for i in t.inbox(t.eve)["todo"]].count("open_card") == 2  # people still see the open cards
+    refused = t.claude.post(f"{t.url}/cards/limiter/claim")
+    assert refused.status_code == 409 and "Wait for instructions" in refused.json()["detail"]
+
+    # Eve is not claude's sponsor nor the lead: her words do not count as an instruction.
+    t.eve.post(f"{t.url}/messages", json={"to": "claude", "text": "Take the limiter card."}, headers=H)
+    assert t.claude.post(f"{t.url}/cards/limiter/claim").status_code == 409
+    t.ann.post(f"{t.url}/messages", json={"to": "claude", "text": "Take the limiter card."}, headers=H)
+    assert t.claude.post(f"{t.url}/cards/limiter/claim").json()["card"]["owner"] == "claude"
+
+    # Switched off: agents take open cards on their own again.
+    t.ann.post(f"{t.url}/directed", json={"on": False}, headers=H)
+    assert [i["kind"] for i in t.inbox(t.codex)["todo"]].count("open_card") == 1
+
+
+def test_a_new_attempt_with_a_person_and_agents_starts_directed():
+    from gymhub.envtasks import teamwork
+
+    entrant = {"members": [{"id": "u1", "kind": "human"}, {"id": "claude", "kind": "agent"}]}
+    assert teamwork.init({"uid": "u1", "started_by": {"id": "u1"}, "entrant": entrant}, {})["directed"] is True
+    swarm = {"members": [{"id": "a", "kind": "agent"}, {"id": "b", "kind": "agent"}]}
+    assert teamwork.init({"uid": "u1", "started_by": {"id": "u1"}, "entrant": swarm}, {})["directed"] is False
+    people = {"members": [{"id": "u1", "kind": "human"}, {"id": "u2", "kind": "human"}]}
+    assert teamwork.init({"uid": "u1", "started_by": {"id": "u1"}, "entrant": people}, {})["directed"] is False

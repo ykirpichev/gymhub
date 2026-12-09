@@ -41,6 +41,7 @@ class Attempt:
         if not swarm:
             roles = {self.ann_id: ["lead", "reviewer"], "claude": ["worker"], "codex": ["worker", "reviewer"], "cursor": ["worker"]}
             assert self.ann.post(f"{self.url}/roles", json={"roles": roles}, headers=H).status_code == 200
+            self.ann.post(f"{self.url}/directed", json={"on": False}, headers=H)  # these agents work on their own
         self.base = _files(self.ann.get(f"{self.url}/base", headers=H).content)
         self.calls, self.files, self.n = [], {}, 0
 

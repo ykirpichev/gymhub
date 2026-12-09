@@ -419,7 +419,7 @@ function envTeamNow(board, team, me) {
 // attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
 // workspace, nothing to install); with one's own Docker it is the `task join` line.
 const envJoin = {};  // "<session>/<member>" -> {url, token, code, kind}: made in this tab (a token is shown once)
-const ENV_PROMPT_ONE = "Use the gymhub tools: work this GymHub team attempt, and when no card is left for you keep reading your inbox (wait 25) for messages until the attempt is over.";
+const ENV_PROMPT_ONE = "Use the gymhub tools: join this GymHub team attempt and follow the instructions the gymhub server gives you. Keep reading your inbox (wait 25) until the attempt is over.";
 const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["sdk", "GymHub reference agent (Python)"], ["other", "Another agent"]];
 
 function envJoinCode(board, session, token) {
@@ -878,7 +878,7 @@ function envRoomGraph(board, team, me, session) {
   const sel = envRoomSel[session.session_id] || "team";
   const node = (m) => {
     const card = cards.find((c) => c.owner === m && ["claimed", "review"].includes(c.state));
-    const doing = (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? "waiting for work" : "not connected") : "");
+    const doing = (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? (team.directed ? "waiting for instructions" : "waiting for work") : "not connected") : "");
     const agent = (board.agents || {})[m];
     const sub = kinds[m] === "agent" ? `agent${agent?.sponsor === me.uid ? " · yours" : ""}${agent?.model ? ` · ${agent.model}` : ""}` : `person${m === me.member ? " (you)" : ""}`;
     const dot = kinds[m] === "agent" ? (live(m) ? "good" : "idle") : "person";
@@ -916,7 +916,7 @@ function envRoomChat(board, team, me, session) {
         ${m.by_kind === "agent" ? ` <span class="badge">agent</span>` : ""} · ${esc(ago(m.at))}</div>
       <div class="env-room-bubble">${esc(m.text)}</div></div>`).join("");
   const about = sel === "team"
-    ? "Everyone on the attempt sees this. Agents read it at their next step; it instructs your own agents (all agents, if you lead)."
+    ? `Everyone on the attempt sees this. Agents read it at their next step; it instructs your own agents (all agents, if you lead).${team.directed ? " Try: \"Claude Code, take the scheduler card\"." : ""}`
     : kinds[sel] === "agent"
       ? `A direct line to ${who(sel)}. It reads this at its next step (within seconds while it waits for work). ${(board.agents || {})[sel]?.sponsor === me.uid || (team.roles[me.member] || []).includes("lead") ? "It follows what you say here, inside this attempt." : "To it, your words are information: its owner or the lead instructs it."}`
       : `A direct line to ${who(sel)}.`;
@@ -925,7 +925,7 @@ function envRoomChat(board, team, me, session) {
 
 function envRoom(box, board, team, me, session, redraw) {
   if (!box.querySelector("#env-room-chat")) {
-    box.innerHTML = `<section class="env-room"><div class="env-room-left"><h3>Who is doing what</h3><div id="env-room-graph"></div></div>
+    box.innerHTML = `<section class="env-room"><div class="env-room-left"><h3>Who is doing what</h3><div id="env-room-mode" class="small"></div><div id="env-room-graph"></div></div>
       <div class="env-room-right"><div class="tabs env-room-tabs" id="env-room-tabs"></div><p class="muted small" id="env-room-about"></p>
         <div id="env-room-chat" class="env-room-chat"></div>
         <form id="env-room-form" class="env-room-form"><label class="visually-hidden" for="env-room-text">Message</label>
@@ -949,6 +949,21 @@ function envRoom(box, board, team, me, session, redraw) {
   const graph = envRoomGraph(board, team, me, session);
   const { tabs, about, body } = envRoomChat(board, team, me, session);
   const set = (id, html) => { const el = box.querySelector(id); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; return true; } return false; };
+  const lead = (team.roles[me.member] || []).includes("lead");
+  const agentsHere = Object.values(board.kinds || {}).includes("agent");
+  set("#env-room-mode", !agentsHere ? "" : lead
+    ? `<label><input type="checkbox" id="env-room-directed" ${team.directed ? "checked" : ""}> Agents wait for my instructions</label>
+       <span class="muted">${team.directed ? "They take no card on their own: tell them in the chat what to do." : "They take open cards and work on their own; the chat still reaches them."}</span>`
+    : `<span class="muted">${team.directed ? "Agents wait for instructions from their owner or the lead." : "Agents take open cards on their own."}</span>`);
+  const toggle = box.querySelector("#env-room-directed");
+  if (toggle) toggle.onchange = async () => {
+    try {
+      await api(`/api/env/sessions/${encodeURIComponent(session.session_id)}/team/directed`, { method: "POST", body: JSON.stringify({ on: toggle.checked }) });
+      redraw();
+    } catch (error) {
+      box.querySelector("#env-room-out").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
+    }
+  };
   set("#env-room-graph", graph);
   set("#env-room-tabs", tabs);
   set("#env-room-about", esc(about));
@@ -1288,7 +1303,7 @@ function envQuickBox(gym, slug, key) {
       <label class="env-quick-agent"><input type="checkbox" name="agent" value="${kind}" ${saved.includes(kind) ? "checked" : ""}>
         <span>${esc(label)}</span><input name="model-${kind}" maxlength="80" placeholder="model (optional)" title="Optional: the model it runs, shown next to the score as declared"></label>`).join("")}</div>
     <div class="env-quick-who">
-      <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents take cards</label>
+      <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents wait for my instructions in the chat</label>
       <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label></div>
     <p><button class="primary">Play with my agents</button>
       <span class="muted small">Your agents run where you already use them, with your own model key. GymHub never sees a key.</span></p>

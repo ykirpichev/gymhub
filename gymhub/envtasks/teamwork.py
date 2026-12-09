@@ -238,7 +238,11 @@ def init(session: dict, version: dict) -> dict:
         roles = {starter: ["lead", "reviewer"] if human and session.get("competition_id") else ["lead"]}
     for member in members:
         roles.setdefault(member, ["worker"])
-    return {"roles": roles, "assignments": {}, "merges": 0, "checks": 0,
+    kinds = {m.get("kind") for m in (session.get("entrant") or {}).get("members") or []}
+    # A person playing with agents directs them: agents take no card on their own and wait for
+    # instructions in the team chat (teamboard.directed). Agents-only teams (swarms) work on their own.
+    directed = starter in members and kinds >= {"human", "agent"}
+    return {"roles": roles, "assignments": {}, "merges": 0, "checks": 0, "directed": directed,
             "requires_reviewer": bool(session.get("competition_id")),
             "main": {"rev": 0, "snapshot_key": "", "components": {}, "reward": None, "merge_id": ""}}
 
@@ -847,7 +851,7 @@ def view(store: Store, session: dict, version: dict | None) -> dict:
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
         keep = keep + ("planted",)
     log_doc = store.get("session_log", session["session_id"]) or {}
-    return {"roles": team.get("roles") or {}, "assignments": team.get("assignments") or {},
+    return {"roles": team.get("roles") or {}, "directed": bool(team.get("directed")), "assignments": team.get("assignments") or {},
             "main": {k: team.get("main", {}).get(k) for k in ("rev", "components", "reward", "merge_id")},
             "checks": int(team.get("checks") or 0), "max_checks": max_checks(store, session),
             "declared": {m: float(v) for m, v in (session.get("declared") or {}).items()},

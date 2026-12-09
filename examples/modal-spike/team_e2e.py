@@ -110,6 +110,8 @@ def main() -> int:
         session = person.call("POST", f"/api/env/competitions/{cid}/sessions",
                               {"gym": args.gym, "slug": args.slug, "entrant_id": team["entrant_id"], "where": "remote"})["session"]
         sid = session["session_id"]
+        # A person with agents directs them by default; this run has them take cards on their own.
+        person.call("POST", f"/api/env/sessions/{sid}/team/directed", {"on": False})
         while session["state"] in ("queued", "provisioning"):  # the session's own (the lead's) sandbox starts
             time.sleep(0.5)
             session = person.call("GET", f"/api/env/sessions/{sid}")["session"]
