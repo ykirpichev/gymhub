@@ -48,16 +48,20 @@ support an explicitly exploratory report, but cannot be exported as a preregiste
 ## Matching and source validation
 
 A first exporter should accept an explicit, authorized protocol and roster, with bounded inputs
-(no collection-wide scan). Use one frozen edition for a comparison. Its task, verifier, denominator
+(no collection-wide scan). Use one frozen edition for a comparison. For this first contract, every arm must use its exact
+compute/model limits; a budget-as-treatment study requires a later multi-edition contract. The
+current readers do not enforce arm configurations. The edition's task, verifier, denominator
 and budget bindings must agree with each admission ledger and result journal. Require the same
-predeclared task set in each arm; keep never-started tasks visible as coverage gaps.
+predeclared task set in each arm; keep never-started tasks visible as coverage gaps. A preassigned
+entrant who never starts still gets zero-start rows for every planned task, with null rates; never
+drop an entire arm or block because it has no result.
 
 A shared edition alone does not prove matched participation: the protocol also needs member counts,
 agent versions, assistance and task-order evidence. Missing or conflicting bindings must refuse a
 matched label, rather than being inferred from a result's declared participation mode. Differences
 intended as the treatment belong in the protocol; every other mismatch must be reported.
 
-Read all bound admission entries, including cancelled or incomplete starts. Reserved or released
+Read all bound admission entries, including entries whose launch was cancelled or never finished. Reserved or released
 unbound slots are not attempts. Use complete validated result histories and the latest admissible
 revision, preserving revision/source digests in a private provenance record. Re-verification replaces
 an outcome; it never creates another attempt. A missing journal keeps its start in the denominator.
@@ -94,8 +98,12 @@ including members of teams. Endpoint authorization, consent lookup and a release
 unimplemented. Do not expose an export merely because its caller can view a team replay.
 
 Withdrawal requires access revocation and regeneration from the retained private membership map.
-Report removed units and coverage effects without exposing who withdrew; do not replace them with
-new favorable matches. State that a previously downloaded copy cannot be recalled technically.
+Before capture, the protocol must specify whether withdrawal deletes captured source bytes or
+permits restricted retention for a stated purpose; absent that decision, capture must refuse. Delete
+bytes and private linkage when required by that policy, even if exact reproduction becomes impossible.
+A regenerated artifact gets a new capture reference and an explicit withdrawal amendment; revoke
+access to the original rather than silently replacing its bytes. Report removed units and coverage
+effects without exposing who withdrew; do not replace them with new favorable matches. State that a previously downloaded copy cannot be recalled technically.
 Public release needs a separate reviewed aggregation/disclosure policy, including protection against
 small-cell and differencing attacks; choosing an arbitrary minimum group size is insufficient.
 
@@ -122,7 +130,8 @@ but any claim about coordination mechanisms or reconstructed actions still does.
 
 1. Review this contract, then implement strict bounded protocol/artifact validators with golden
    synthetic fixtures and adversarial cases: cross-policy input, unmatched configurations, missing
-   results, corrupt histories, repeat attempts, revisions, withdrawals and disclosure fields.
+   results, zero-start entrants/arms, corrupt histories, repeat attempts, revisions, withdrawals and
+   disclosure fields.
 2. Implement authenticated protocol registration and authorized snapshot/export writers, retaining
    source bytes and participant-use records privately. Test denial before any payload is produced.
 3. Select and independently validate the predeclared estimator for a concrete study design. Keep
