@@ -2,7 +2,7 @@
 
 `tests/test_benchmark_firestore.py` runs identical acceptance cases against SQLite
 and the real Firestore emulator. The dedicated `Arena Firestore integration` CI
-job installs Java 21 and Google's emulator, starts it on `127.0.0.1:8787`, and runs
+job installs Java 25 and Google's emulator, starts it on `127.0.0.1:8787`, and runs
 the suite with the Firestore half required. No credentials or deployed project
 are used. Each test has a unique collection prefix in `demo-gymhub-tests`.
 
@@ -19,7 +19,11 @@ and exactly one result winner. Unexpected failures and a second abort fail the t
 Runtime callers must similarly surface transient storage failures and preserve
 idempotency when retrying, rather than treating an abort as successful admission.
 
-Local use requires a running loopback emulator:
+The current Google emulator requires Java 25 or newer; an incompatible JVM fails
+before any storage test runs. CI checks startup process liveness and prints the
+emulator log on failure.
+
+Local use requires Java 25+ and a running loopback emulator:
 
 ```sh
 gcloud emulators firestore start --host-port=127.0.0.1:8787 --project=demo-gymhub-tests
