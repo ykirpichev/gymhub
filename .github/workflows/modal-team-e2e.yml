@@ -42,6 +42,12 @@ jobs:
           echo "$TTYD_SHA256  $RUNNER_TEMP/ttyd" | sha256sum -c -
           export GYMHUB_TTYD="$RUNNER_TEMP/ttyd"
           python -m gymhub.gymsfetch
-          rc=0; python examples/modal-spike/team_e2e.py --gym teams --slug inference_slo --out team.json || rc=$?
-          { echo '### Hybrid team end to end'; echo '```json'; cat team.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit $rc
+          # Raw verifier/terminal diagnostics never enter public workflow logs or artifacts.
+          rc=0
+          python examples/modal-spike/team_e2e.py --gym teams --slug inference_slo \
+            --out "$RUNNER_TEMP/team.raw.json" > "$RUNNER_TEMP/team.raw.log" 2>&1 || rc=$?
+          summary_rc=0
+          python examples/modal-spike/public_summary.py --scenario team --exit-code "$rc" \
+            --report "$RUNNER_TEMP/team.raw.json" --out "$RUNNER_TEMP/team.summary.json" || summary_rc=$?
+          { echo '### Hybrid team end to end'; echo '```json'; cat "$RUNNER_TEMP/team.summary.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$summary_rc"
