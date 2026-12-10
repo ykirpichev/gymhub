@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from gymhub.envtasks.benchmarks import admission as a, contracts as c, editions as e, persistence as p
+from gymhub.envtasks.benchmarks import admission as a, budgets as b, contracts as c, editions as e, persistence as p
 from gymhub.store import FirestoreStore, PrefixedStore, SqliteStore
 from tests import test_benchmark_contracts as contracts_tests
 from tests.test_benchmark_contracts import policy, task  # noqa: F401
@@ -173,3 +173,153 @@ def test_concurrent_results_cannot_fork_and_receipt_is_immutable(backend, task):
     backend.set(p.JOURNALS, first["session_id"], damaged)
     with pytest.raises(c.ContractError):
         p.read(backend, ledger, key)
+
+
+# Arena C2: compute-budget holds on both backends. Cap 1000 micro-USD; the bound attempt is
+# admitted at 111. Only explicit ABORTED is retried (race_then_retry_aborted), with the same key.
+
+CAP = 1000
+
+
+def budgeted(store, task):
+    published = e.publish_task(store, task)
+    rules = policy(task)
+    rules["budget"]["compute_micro_usd"] = CAP
+    e.freeze(store, "round", expected_digest=e.save_draft(store, "round", rules)["policy_digest"])
+    ticket = a.reserve(store, "round", "entrant", published["id"], "first", at=110)
+    intent = a.bind(store, ticket["ledger_id"], ticket["reservation_id"], at=111)
+    assert intent["constraints"]["compute_micro_usd"] == CAP
+    return intent
+
+
+def conflict_is_none(operation):
+    def run():
+        try:
+            return operation()
+        except e.Conflict:
+            return None
+    return run
+
+
+def losing_reply(store):
+    """The commit lands, then the caller never hears back (a dropped response)."""
+    transact = store.transact
+
+    def lost(collection, identity, fn):
+        transact(collection, identity, fn)
+        raise RuntimeError("reply lost after commit")
+    return transact, lost
+
+
+def test_concurrent_budget_holds_never_pass_the_cap(backend, task):
+    sid = budgeted(backend, task)["session_id"]
+    outcomes = race_then_retry_aborted([
+        conflict_is_none(lambda n=n: b.hold(backend, sid, f"key-{n}", f"sandbox-{n}", 300, at=112))
+        for n in range(6)])
+    won = [hold for hold in outcomes if hold is not None]
+    assert len(won) == 3  # 3 * 300 <= 1000 < 4 * 300
+    assert len({hold["hold_id"] for hold in won}) == 3
+    saved = backend.get(b.BUDGETS, sid)
+    assert sorted(saved["holds"]) == sorted(hold["hold_id"] for hold in won)
+    assert b.read(backend, sid)["held_micro_usd"] == 900 and b.read(backend, sid)["over"] == []
+    with pytest.raises(e.Conflict, match="exhausted"):
+        b.hold(backend, sid, "one-more", "sandbox-x", 101, at=113)
+
+
+def test_concurrent_replays_of_one_hold_key_hold_once(backend, task):
+    sid = budgeted(backend, task)["session_id"]
+    replays = race_then_retry_aborted([lambda: b.hold(backend, sid, "start", "sandbox", 400, at=112)
+                                       for _ in range(4)])
+    assert all(hold == replays[0] for hold in replays)
+    assert b.read(backend, sid)["held_micro_usd"] == 400
+    assert len(backend.get(b.BUDGETS, sid)["holds"]) == 1
+    with pytest.raises(e.Conflict, match="different resource or amount"):
+        b.hold(backend, sid, "start", "sandbox", 401, at=113)
+
+
+def test_budget_hold_and_settle_survive_response_loss(backend, task):
+    sid = budgeted(backend, task)["session_id"]
+    transact, lost = losing_reply(backend)
+    backend.transact = lost
+    try:
+        with pytest.raises(RuntimeError, match="reply lost"):
+            b.hold(backend, sid, "start", "sandbox", 400, at=112)
+    finally:
+        backend.transact = transact
+    committed = backend.get(b.BUDGETS, sid)
+    retried = b.hold(backend, sid, "start", "sandbox", 400, at=113)  # the exact key, not a fresh one
+    assert backend.get(b.BUDGETS, sid) == committed
+    assert list(committed["holds"]) == [retried["hold_id"]] and retried["held_at"] == 112
+
+    backend.transact = lost
+    try:
+        with pytest.raises(RuntimeError, match="reply lost"):
+            b.settle(backend, sid, retried["hold_id"], 123, at=130)
+    finally:
+        backend.transact = transact
+    settled = b.settle(backend, sid, retried["hold_id"], 123, at=140)
+    assert (settled["state"], settled["charged"], settled["settled_at"]) == ("settled", 123, 130)
+    use = b.read(backend, sid)
+    assert (use["compute_micro_usd"], use["held_micro_usd"]) == (123, 0)
+    with pytest.raises(e.Conflict, match="different cost"):
+        b.settle(backend, sid, retried["hold_id"], 124, at=141)
+
+
+def test_lease_expiry_charges_in_full_then_late_settlement_replaces_it(backend, task):
+    sid = budgeted(backend, task)["session_id"]
+    lost = b.hold(backend, sid, "lost", "sandbox-lost", 300, at=112, lease_sec=10)  # expires at 122
+    alive = b.hold(backend, sid, "alive", "sandbox-alive", 200, at=113, lease_sec=30)
+    assert b.teardown(backend, sid, at=121) == []
+    sweeps = race_then_retry_aborted([lambda: b.teardown(backend, sid, at=122) for _ in range(3)])
+    assert all(stop == [{"hold_id": lost["hold_id"], "resource": "sandbox-lost", "state": "expired"}]
+               for stop in sweeps)
+    use = b.read(backend, sid)
+    assert (use["compute_micro_usd"], use["held_micro_usd"], use["unmeasured_holds"]) == (300, 200, 1)
+    # A full-charge expiry still counts against the cap until a measurement arrives.
+    with pytest.raises(e.Conflict, match="exhausted"):
+        b.hold(backend, sid, "more", "sandbox-more", 501, at=123)
+
+    late = race_then_retry_aborted([
+        conflict_is_none(lambda m=m: b.settle(backend, sid, lost["hold_id"], m, at=125)) for m in (40, 41, 42)])
+    winners = [hold for hold in late if hold is not None]
+    assert len(winners) == 1 and winners[0]["state"] == "settled"
+    assert b.read(backend, sid)["compute_micro_usd"] == winners[0]["measured"]
+    assert b.settle(backend, sid, alive["hold_id"], None, at=126)["charged"] == 200
+    use = b.read(backend, sid)
+    assert (use["held_micro_usd"], use["unmeasured_holds"]) == (0, 1)
+    assert b.teardown(backend, sid, at=127) == []
+
+
+def tamper_intent(store, intent):
+    store.set(a.INTENTS, intent["session_id"], {**intent, "deadline": intent["deadline"] + 1000})
+
+
+def tamper_admission(store, intent):
+    ledger = store.get(a.LEDGERS, intent["ledger_id"])
+    ledger["context"]["constraints"]["compute_micro_usd"] = 10 ** 9
+    store.set(a.LEDGERS, intent["ledger_id"], ledger)
+
+
+def tamper_caps(store, intent):
+    doc = store.get(b.BUDGETS, intent["session_id"])
+    doc["caps"]["compute_micro_usd"] = 10 ** 9
+    store.set(b.BUDGETS, intent["session_id"], doc)
+
+
+@pytest.mark.parametrize("tamper", [tamper_intent, tamper_admission, tamper_caps])
+def test_budget_operations_refuse_a_mismatched_context_and_write_nothing(backend, task, tamper):
+    intent = budgeted(backend, task)
+    sid = intent["session_id"]
+    held = b.hold(backend, sid, "start", "sandbox", 400, at=112)
+    tamper(backend, intent)
+    before = backend.get(b.BUDGETS, sid)
+    operations = [lambda: b.hold(backend, sid, "start", "sandbox", 400, at=113),
+                  lambda: b.hold(backend, sid, "new", "sandbox-2", 1, at=113),
+                  lambda: b.settle(backend, sid, held["hold_id"], 1, at=120),
+                  lambda: b.teardown(backend, sid, at=120),
+                  lambda: b.declare_model(backend, sid, "agent-a", 1, at=120),
+                  lambda: b.read(backend, sid)]
+    for operation in operations:
+        with pytest.raises((e.Conflict, c.ContractError)):
+            operation()
+    assert backend.get(b.BUDGETS, sid) == before
