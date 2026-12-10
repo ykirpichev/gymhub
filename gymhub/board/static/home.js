@@ -148,7 +148,8 @@ function levelChip(level) {
 }
 
 function runnerBanner(runners) {
-  if ((runners || []).some((runner) => runner.online) || state.me?.can_run === false) return "";
+  runners = (runners || []).filter((runner) => !isTaskHost(runner));
+  if (runners.some((runner) => runner.online) || state.me?.can_run === false) return "";
   if (!state.me?.pools && !(runners || []).length)
     return `<div class="notice">Add a worker to run your code: your runs are graded on your own computer. You can read and answer questions meanwhile.
       <a href="#/compute">Compute</a></div>`;
@@ -377,6 +378,19 @@ function isBridge(runner) {
   return Boolean(isDispatcher(runner) || runner.capabilities?.pool);
 }
 
+// The Modal task host (deploy/modal/taskhost.py): browser workspaces and task grading in Modal sandboxes.
+// It runs only when the board wakes it (no schedule), so its heartbeat is old most of the time: with a
+// wake link it is "on demand", not offline.
+function isTaskHost(runner) {
+  return Boolean(runner.capabilities?.task_host || runner.capabilities?.remote_sessions);
+}
+
+function onDemand(runner) {
+  return isTaskHost(runner) && Boolean(runner.capabilities?.on_demand || runner.capabilities?.wake_url);
+}
+
+const TASK_HOST_HINT = "Runs browser workspaces and grades tasks in Modal sandboxes. It sleeps until the board wakes it for a job (seconds), so it is never \"online\" in between.";
+
 // A worker started from the worker image reports which one (deploy/worker/Dockerfile).
 function inDocker(runner) {
   return Boolean(runner.capabilities?.image);
@@ -386,6 +400,7 @@ function inDocker(runner) {
 function runnerKind(runner, token = Boolean(runner.worker_id)) {
   if (isDispatcher(runner)) return ` <span class="badge" title="Connects the board to the pool: it sends every job to the pool and runs nothing itself">pool bridge</span>`;
   if (isBridge(runner)) return ` <span class="badge" title="A runner that also grades through the pool">pool bridge</span>`;
+  if (isTaskHost(runner)) return ` <span class="badge" title="${esc(TASK_HOST_HINT)}">Modal task host</span>`;
   if (!token || !runner.capabilities || inDocker(runner)) return "";
   return ` <span class="badge wait" title="${esc(OLD_RUNNER_HINT)}">old install</span>`;
 }
@@ -440,7 +455,7 @@ async function renderCompute() {
 
 // What grades runs on this board now, and the two ways to add more: one card each.
 function computeSummary(runners, pool, myWorkers, pools = true, mine = {}) {
-  const graders = runners.filter((runner) => runner.online && !isBridge(runner));
+  const graders = runners.filter((runner) => runner.online && !isBridge(runner) && !isTaskHost(runner));
   const gpus = graders.filter((runner) => runner.capabilities?.gpus?.length);
   const local = state.me?.auth === "dev" && graders.length === 1 && !myWorkers.length;
   const workerState = !graders.length
@@ -458,7 +473,7 @@ function computeSummary(runners, pool, myWorkers, pools = true, mine = {}) {
   if (!pools) {
     // Workers only: one line on what grades this user's runs (their own workers, counted from
     // /api/my/workers, never someone else's), no choice to make.
-    const own = myWorkers.filter(isWorkerRow);
+    const own = myWorkers.filter((worker) => isWorkerRow(worker) && !isTaskHost(worker));  // the task host grades no exercise runs
     const up = own.filter((worker) => worker.online);
     const gpu = up.some((worker) => worker.capabilities?.gpus?.length);
     const count = `<span class="badge ${up.length ? "good" : ""}">${up.length} of ${own.length} online</span>${up.length && !gpu
@@ -768,6 +783,7 @@ function machineSpec(machine) {
 }
 
 function machineState(machine) {
+  if (onDemand(machine)) return `<span class="badge good" title="${esc(TASK_HOST_HINT)}">on demand</span>`;
   if (machine.online) return machine.busy ? `<span class="badge good">grading</span>` : `<span class="badge good">online</span>`;
   if (!machine.connected) return `<span class="badge wait" title="Its code was made, but it has not connected yet. On its machine: docker logs gymhub-worker. Or remove it and add it again.">not connected yet</span>`;
   return `<span class="badge">offline</span>`;
@@ -776,8 +792,9 @@ function machineState(machine) {
 // One machine as a card (a table squeezed six columns onto a phone): name and state, what it has,
 // where it runs and when it was last heard from. `owner` (admins): whose it is. `remove`/`revoke`: a button.
 function machineCard(machine, { remove = false, revoke = false, owner = false } = {}) {
-  const spec = machineSpec(machine);
-  const seen = machine.online ? "seen just now" : machine.last_seen ? `last seen ${ago(machine.last_seen)}` : machine.created_at ? `added ${ago(machine.created_at)}` : "";
+  const spec = isTaskHost(machine) ? "Browser workspaces and task grading, each in its own Modal sandbox" : machineSpec(machine);
+  const seen = onDemand(machine) && !machine.online ? (machine.last_seen ? `last woken ${ago(machine.last_seen)}` : "")
+    : machine.online ? "seen just now" : machine.last_seen ? `last seen ${ago(machine.last_seen)}` : machine.created_at ? `added ${ago(machine.created_at)}` : "";
   const where = [machine.platform, owner && machine.owner_email, seen].filter(Boolean).map(esc).join(" · ");
   const button = remove
     ? `<button class="small-button ghost" data-remove>Remove</button>`
@@ -785,7 +802,7 @@ function machineCard(machine, { remove = false, revoke = false, owner = false } 
     ? `<button class="small-button ghost" data-revoke>Remove</button>`
     : "";
   return `<div class="machine" data-id="${esc(machine.id || machine.worker_id || "")}">
-      <div class="machine-head"><span class="dot ${machine.online ? "on" : "off"}"></span><b class="machine-name">${esc(machine.name || "unnamed")}</b>${runnerKind(machine, true)}
+      <div class="machine-head"><span class="dot ${machine.online || onDemand(machine) ? "on" : "off"}"></span><b class="machine-name">${esc(machine.name || "unnamed")}</b>${runnerKind(machine, true)}
         ${machineState(machine)}<span class="machine-actions">${button}</span></div>
       ${spec ? `<div class="machine-spec small">${esc(spec)}</div>` : ""}
       ${machine.capabilities?.gpu_problem ? `<div class="small gpu-problem"><b>No GPU jobs here:</b> ${esc(machine.capabilities.gpu_problem)}</div>` : ""}
