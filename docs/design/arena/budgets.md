@@ -6,8 +6,19 @@ workers or schedules.
 
 ## What it adds
 
-Each bound session intent gets one ledger, `benchmark_budgets/{session_id}`. Its caps are copied from
-the intent's frozen edition budget, and a ledger whose caps no longer match its intent is refused.
+Each bound session intent gets one ledger, `benchmark_budgets/{session_id}`. Every operation, `read`
+included, first re-derives the attempt's context and fails closed:
+
+1. the intent's admission ledger holds this session as a **bound** reservation;
+2. that ledger's context equals what the frozen edition and immutable task give now (`admission._context`);
+3. the stored intent equals, canonically, what `admission.materialize` would write for it;
+4. the budget ledger's caps, admission time and deadline equal that context.
+
+A changed cap, deadline, entrant or reservation anywhere in that chain is refused, never repaired.
+
+**Trust boundary.** This is reservation accounting, not a runtime cost limiter by itself. Callers
+authenticate the entrant or worker, pass trusted board time, size each hold at the resource's worst case,
+refuse to start a resource whose hold was refused, and confirm a resource has stopped before settling it.
 
 | Call | When | Effect |
 |---|---|---|
@@ -29,7 +40,7 @@ cap, and GymHub never meters or pays for a bring-your-own model.
 
 ## Failure cases covered by tests
 
-`tests/test_benchmark_budgets.py` (13 tests, SQLite):
+`tests/test_benchmark_budgets.py` (65 tests, SQLite):
 
 - 16 concurrent holds of 300 against a cap of 1000: exactly 3 succeed.
 - replayed hold keys, replayed and conflicting settlements;
@@ -37,6 +48,10 @@ cap, and GymHub never meters or pays for a bring-your-own model.
 - deadline: no new holds, and open holds are torn down at the deadline;
 - overrun: recorded, marked `over`, and further holds are refused;
 - model cost: null until declared, cumulative max per member, and over its own cap;
+- every operation refuses a tampered intent (cap, deadline, admission time, entrant, reservation, extra or missing
+  fields), an admission ledger that no longer matches the frozen edition, and a budget ledger with other caps;
+- bad timestamps: settled before held, held after the deadline, a zero-length lease, an expired hold with a
+  settlement time, and board time before the hold or the admission;
 - a corrupt ledger or a raised cap is refused, never repaired;
 - every callback is pure when Firestore retries it.
 

@@ -14,6 +14,12 @@ is declared, compared with the cap and never invented: unknown stays null, never
              worker died or never reported; the resource may still be running.
     teardown what an executor must stop now: expired holds, and every open hold after the deadline.
 
+Trust boundary: this is reservation accounting, not a runtime cost limiter by itself. Callers must
+authenticate the entrant or worker, pass trusted board time, size each hold at the resource's worst case
+(its lease at its price), refuse to start a resource whose hold was refused, and confirm a resource is
+stopped before settling it. Every operation re-derives the attempt's context from its bound admission and
+the frozen edition and task (`_intent`) and refuses a ledger or intent that does not match.
+
 Transactions are pure and replace the whole document (Firestore may retry them). Nothing here starts,
 stops or discovers resources, and nothing schedules `teardown`: an executor calls it when it acts.
 """
@@ -42,19 +48,35 @@ def _amount(value, name):
 
 
 def _intent(store, session_id):
+    """The attempt's authoritative budget context, fail-closed.
+
+    The stored intent is not trusted by itself: its admission ledger must hold this session as a bound
+    reservation, the ledger's context must equal what the frozen edition and immutable task give today
+    (admission._context), and the intent must equal, canonically, what admission.materialize would write.
+    Only then are its caps, admission time and deadline used."""
     intent = store.get(a.INTENTS, session_id)
-    if (type(intent) is not dict or intent.get("kind") != "benchmark_session_intent"
-            or intent.get("session_id") != session_id):
+    if type(intent) is not dict or intent.get("kind") != "benchmark_session_intent" or intent.get("session_id") != session_id:
         raise e.Conflict("no admitted session intent")
-    constraints = intent.get("constraints") or {}
-    caps = {"compute_micro_usd": constraints.get("compute_micro_usd"),
-            "model_micro_usd": constraints.get("model_micro_usd")}
-    for key, value in caps.items():
-        _amount(value, key)
-    a._time(intent.get("admitted_at"))
-    a._time(intent.get("deadline"))
-    return {"session_id": session_id, "caps": caps, "admitted_at": intent["admitted_at"],
-            "deadline": intent["deadline"]}
+    ledger_id, reservation_id = intent.get("ledger_id"), intent.get("reservation_id")
+    c._match(a.HEX, ledger_id, "ledger ID")
+    c._match(a.HEX, reservation_id, "reservation ID")
+    ledger = a._ledger(store.get(a.LEDGERS, ledger_id), ledger_id)
+    entry = ledger["entries"].get(reservation_id)
+    if entry is None or entry["state"] != "bound" or entry["session_id"] != session_id:
+        raise e.Conflict("session is not a bound admission")
+    context = ledger["context"]
+    fresh = a._context(store, context["edition_id"], context["entrant_id"], context["task_version_id"])
+    if c.canonical_json(fresh) != c.canonical_json(context):
+        raise e.Conflict("admission context no longer matches the frozen edition and task")
+    expected = {"schema": 1, "kind": "benchmark_session_intent", "session_id": session_id,
+                "ledger_id": ledger_id, "reservation_id": reservation_id,
+                **{key: context[key] for key in ("edition_id", "entrant_id", "task_version_id", "policy_digest")},
+                "admitted_at": entry["bound_at"], "deadline": entry["deadline"], "constraints": context["constraints"]}
+    if c.canonical_json(intent) != c.canonical_json(expected):
+        raise e.Conflict("session intent does not match its admission")
+    caps = {"compute_micro_usd": context["constraints"]["compute_micro_usd"],
+            "model_micro_usd": context["constraints"]["model_micro_usd"]}
+    return {"session_id": session_id, "caps": caps, "admitted_at": entry["bound_at"], "deadline": entry["deadline"]}
 
 
 def _ledger(doc, session_id):
@@ -87,8 +109,11 @@ def _ledger(doc, session_id):
         _amount(hold["charged"], "charged cost")
         if hold["state"] == "held" and (hold["settled_at"] or hold["measured"] is not None or hold["charged"]):
             raise c.ContractError("open hold has a settlement")
-        if hold["state"] == "expired" and (hold["measured"] is not None or hold["charged"] != hold["micro_usd"]):
-            raise c.ContractError("expired hold must be charged in full")
+        if hold["state"] == "expired" and (hold["settled_at"] or hold["measured"] is not None
+                                           or hold["charged"] != hold["micro_usd"]):
+            raise c.ContractError("expired hold must be unsettled and charged in full")
+        if hold["state"] == "settled" and hold["settled_at"] < hold["held_at"]:
+            raise c.ContractError("settlement predates its hold")
         if hold["state"] == "settled" and hold["charged"] != (
                 hold["micro_usd"] if hold["measured"] is None else hold["measured"]):
             raise c.ContractError("settled charge must be the measured cost, else the hold")
@@ -114,8 +139,10 @@ def _committed(doc):
     return sum(h["micro_usd"] if h["state"] == "held" else h["charged"] for h in doc["holds"].values())
 
 
-def _open(current, base):
+def _open(current, base, create=True):
     if current is None:
+        if not create:
+            raise e.Conflict("no budget ledger")
         return {"schema": 1, "kind": "benchmark_budget", **base, "holds": {}, "model": {}}
     doc = _ledger(current, base["session_id"])
     if any(doc[key] != base[key] for key in ("caps", "admitted_at", "deadline")):
@@ -166,11 +193,10 @@ def settle(store, session_id, hold_id, measured, *, at):
     if measured is not None:
         _amount(measured, "measured cost")
     a._time(at)
+    base = _intent(store, session_id)
 
     def close(current):
-        if current is None:
-            raise e.Conflict("no budget ledger")
-        doc = _expire(_ledger(current, session_id), at)
+        doc = _expire(_open(current, base, create=False), at)
         entry = doc["holds"].get(hold_id)
         if entry is None:
             raise e.Conflict("unknown hold")
@@ -179,7 +205,7 @@ def settle(store, session_id, hold_id, measured, *, at):
                 raise e.Conflict("hold already settled with a different cost")
             return doc
         if at < entry["held_at"]:
-            raise e.Conflict("board time went backwards")
+            raise e.Conflict("board time went backwards")  # also keeps settled_at >= held_at
         entry.update(state="settled", settled_at=at, measured=measured,
                      charged=entry["micro_usd"] if measured is None else measured)
         return _ledger(doc, session_id)
@@ -198,6 +224,8 @@ def declare_model(store, session_id, member, micro_usd, *, at):
 
     def add(current):
         doc = _expire(_open(current, base), at)
+        if at < doc["admitted_at"]:
+            raise e.Conflict("board time is before admission")
         if member not in doc["model"] and len(doc["model"]) >= MAX_MEMBERS:
             raise e.Conflict("too many declaring members")
         doc["model"][member] = max(doc["model"].get(member, 0), micro_usd)
@@ -211,11 +239,13 @@ def teardown(store, session_id, *, at):
     resource, then settles it (None when it cannot measure). Bounded: one ledger, at most MAX_HOLDS."""
     _session(session_id)
     a._time(at)
+    base = _intent(store, session_id)
 
     def sweep(current):
-        if current is None:
-            raise e.Conflict("no budget ledger")
-        return _expire(_ledger(current, session_id), at)
+        doc = _open(current, base, create=False)
+        if at < doc["admitted_at"]:
+            raise e.Conflict("board time is before admission")
+        return _expire(doc, at)
 
     doc = store.transact(BUDGETS, session_id, sweep)
     past_deadline = at >= doc["deadline"]
@@ -243,6 +273,9 @@ def usage(doc):
 
 
 def read(store, session_id):
+    """usage() of the attempt's ledger, None before its first hold or declaration; the ledger is checked
+    against its admission like every other operation."""
     _session(session_id)
+    base = _intent(store, session_id)
     current = store.get(BUDGETS, session_id)
-    return None if current is None else usage(_ledger(current, session_id))
+    return None if current is None else usage(_open(current, base, create=False))

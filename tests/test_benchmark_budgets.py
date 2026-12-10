@@ -151,7 +151,9 @@ def test_needs_an_admitted_intent_and_bounded_inputs(attempt):
             hold(attempt, kw.pop("key"), kw.pop("amount"), **kw)
     with pytest.raises(c.ContractError):
         b.hold(store, "not-a-session", "k", "r", 1, at=112)
-    assert b.read(store, other) is None
+    with pytest.raises(e.Conflict, match="no admitted session intent"):
+        b.read(store, other)
+    assert b.read(store, sid) is None  # admitted, nothing held or declared yet
 
 
 def test_hold_history_is_bounded(attempt):
@@ -196,3 +198,101 @@ def test_callbacks_are_pure_under_retry(attempt, monkeypatch):
     b.declare_model(store, sid, "agent-a", 5, at=115)
     b.teardown(store, sid, at=116)
     assert b.read(store, sid)["held_micro_usd"] == 400
+
+
+def _ops(store, sid, hold_id):
+    return {
+        "hold": lambda: b.hold(store, sid, "new", "new", 1, at=113),
+        "settle": lambda: b.settle(store, sid, hold_id, 1, at=120),
+        "teardown": lambda: b.teardown(store, sid, at=120),
+        "declare_model": lambda: b.declare_model(store, sid, "agent-a", 1, at=120),
+        "read": lambda: b.read(store, sid),
+    }
+
+
+def _tamper_intent(store, sid, change):
+    intent = store.get(a.INTENTS, sid)
+    change(intent)
+    store.set(a.INTENTS, sid, intent)
+
+
+@pytest.mark.parametrize("change", [
+    lambda i: i["constraints"].update(compute_micro_usd=10 ** 9),   # a raised cap written into the intent
+    lambda i: i.update(deadline=i["deadline"] + 1000),              # a later deadline
+    lambda i: i.update(admitted_at=i["admitted_at"] - 1),
+    lambda i: i.update(entrant_id="entrant-2"),
+    lambda i: i.update(reservation_id="0" * 64),
+    lambda i: i.update(extra=1),
+    lambda i: i.pop("constraints"),
+])
+@pytest.mark.parametrize("op", ["hold", "settle", "teardown", "declare_model", "read"])
+def test_every_operation_refuses_an_intent_that_does_not_match_its_admission(attempt, change, op):
+    store, sid = attempt
+    h = hold(attempt)
+    before = store.get(b.BUDGETS, sid)
+    _tamper_intent(store, sid, change)
+    with pytest.raises((e.Conflict, c.ContractError)):
+        _ops(store, sid, h["hold_id"])[op]()
+    assert store.get(b.BUDGETS, sid) == before
+
+
+@pytest.mark.parametrize("op", ["hold", "settle", "teardown", "declare_model", "read"])
+def test_every_operation_refuses_an_admission_ledger_that_was_unbound_or_changed(attempt, op):
+    store, sid = attempt
+    h = hold(attempt)
+    intent = store.get(a.INTENTS, sid)
+    ledger = store.get(a.LEDGERS, intent["ledger_id"])
+    ledger["context"]["constraints"]["compute_micro_usd"] = 10 ** 9  # no longer what the frozen edition says
+    store.set(a.LEDGERS, intent["ledger_id"], ledger)
+    with pytest.raises((e.Conflict, c.ContractError)):
+        _ops(store, sid, h["hold_id"])[op]()
+
+
+@pytest.mark.parametrize("op", ["hold", "settle", "teardown", "declare_model", "read"])
+def test_every_operation_refuses_a_budget_ledger_with_other_caps(attempt, op):
+    store, sid = attempt
+    h = hold(attempt)
+    doc = store.get(b.BUDGETS, sid)
+    doc["caps"]["compute_micro_usd"] = 10 ** 9  # consistent on its own, but not with the admission
+    store.set(b.BUDGETS, sid, doc)
+    with pytest.raises(e.Conflict, match="intent changed"):
+        _ops(store, sid, h["hold_id"])[op]()
+
+
+@pytest.mark.parametrize("field, value", [
+    ("settled_at", 111),   # settled before it was held
+    ("held_at", 999),      # held after the deadline
+    ("expires_at", 112),   # lease ends when it starts
+])
+def test_bad_hold_timestamps_are_refused(attempt, field, value):
+    store, sid = attempt
+    h = hold(attempt)
+    b.settle(store, sid, h["hold_id"], 5, at=120)
+    doc = store.get(b.BUDGETS, sid)
+    doc["holds"][h["hold_id"]][field] = value
+    store.set(b.BUDGETS, sid, doc)
+    with pytest.raises(c.ContractError):
+        b.read(store, sid)
+
+
+def test_an_expired_hold_cannot_carry_a_settlement_time(attempt):
+    store, sid = attempt
+    h = hold(attempt, lease_sec=5)
+    b.teardown(store, sid, at=118)
+    doc = store.get(b.BUDGETS, sid)
+    assert doc["holds"][h["hold_id"]]["state"] == "expired"
+    doc["holds"][h["hold_id"]]["settled_at"] = 118
+    store.set(b.BUDGETS, sid, doc)
+    with pytest.raises(c.ContractError):
+        b.read(store, sid)
+
+
+@pytest.mark.parametrize("op", ["settle", "teardown", "declare_model"])
+def test_board_time_before_the_hold_or_admission_is_refused(attempt, op):
+    store, sid = attempt
+    h = hold(attempt, at=115)
+    calls = {"settle": lambda: b.settle(store, sid, h["hold_id"], 1, at=114),
+             "teardown": lambda: b.teardown(store, sid, at=110),
+             "declare_model": lambda: b.declare_model(store, sid, "agent-a", 1, at=110)}
+    with pytest.raises(e.Conflict, match="backwards|before admission"):
+        calls[op]()
