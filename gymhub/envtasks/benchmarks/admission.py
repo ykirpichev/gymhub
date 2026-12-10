@@ -35,6 +35,20 @@ def _hash(value):
 
 
 def _context(store, edition_id, entrant_id, task_version_id):
+    """Schema-1 admission context. Every creation path (reserve, persistence, budgets, completion)
+    uses this wrapper, so it refuses schema 2 even for manually written frozen records."""
+    return _frozen_context(store, edition_id, entrant_id, task_version_id, schema=1)[0]
+
+
+def _frozen_context(store, edition_id, entrant_id, task_version_id, *, schema):
+    """Private schema-explicit READ validator: (context, policy, manifest) of a frozen edition.
+
+    The context has the schema-1 shape for either policy schema. schema=2 also re-checks the
+    task's verification window (contracts.verification_terms). It is only for validating records
+    that already exist (budgets_v2); no reservation, binding or job creation may call it with 2.
+    """
+    if type(schema) is not int or schema not in (1, 2):
+        raise c.ContractError("unsupported admission context schema")
     e._id(edition_id)
     _opaque(entrant_id, "entrant ID")
     c._match(c.TASK_ID, task_version_id, "task version")
@@ -45,9 +59,9 @@ def _context(store, edition_id, entrant_id, task_version_id):
     if edition["state"] != "frozen":
         raise e.Conflict("edition must be frozen before admission")
     policy = edition["policy"]
-    if policy["schema"] != 1:
+    if policy["schema"] != schema:
         # Also fence manually written frozen v2 records from legacy budget/job creation.
-        raise e.Conflict("schema 2 admission is not enabled")
+        raise e.Conflict("schema 2 admission is not enabled" if schema == 1 else "expected a schema-2 edition policy")
     if task_version_id not in policy["task_versions"]:
         raise e.Conflict("task is not in this edition")
     if policy["attempt_limit"] > MAX_ENTRIES:
@@ -59,6 +73,8 @@ def _context(store, edition_id, entrant_id, task_version_id):
             or c.task_id(task["manifest"]) != task_version_id):
         raise c.ContractError("missing or inconsistent task version")
     manifest = c.task_manifest(task["manifest"])
+    if schema == 2:
+        c.verification_terms(policy, manifest)  # Q + V <= MAX_WINDOW_SEC, re-checked on every read
     scope = {"edition_id": edition_id, "entrant_id": entrant_id, "task_version_id": task_version_id}
     constraints = {
         "wall_sec": min(policy["budget"]["wall_sec"], manifest["environment"]["limits"]["wall_sec"]),
@@ -68,8 +84,9 @@ def _context(store, edition_id, entrant_id, task_version_id):
         "compute_micro_usd": policy["budget"]["compute_micro_usd"],
         "model_micro_usd": policy["budget"]["model_micro_usd"],
     }
-    return {**scope, "policy_digest": edition["policy_digest"], "starts_at": policy["starts_at"],
-            "ends_at": policy["ends_at"], "attempt_limit": policy["attempt_limit"], "constraints": constraints}
+    context = {**scope, "policy_digest": edition["policy_digest"], "starts_at": policy["starts_at"],
+               "ends_at": policy["ends_at"], "attempt_limit": policy["attempt_limit"], "constraints": constraints}
+    return context, policy, manifest
 
 
 def _ledger_id(context):

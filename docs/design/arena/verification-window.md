@@ -19,10 +19,56 @@ No general schema-1 header was widened for other record kinds.
 `editions.freeze` validates every referenced task and window, then explicitly
 refuses schema 2. `admission._context` also refuses it, including manually written
 frozen records, so legacy budget/completion creation cannot bypass the missing v2
-reserve. There is no flag to lift these gates. Budget ledger v2, completion job v2
-and the authorization/retention/cleanup prerequisites below remain unimplemented.
-Tests exercise policy bounds, unchanged v1 bytes, draft idempotency/stale edits,
+reserve. There is no flag to lift these gates. Tests exercise policy bounds, unchanged v1 bytes, draft idempotency/stale edits,
 pure replay and freeze/admission refusal on SQLite and the Firestore emulator.
+
+### Budget ledger schema 2 (implementation step 2)
+
+`gymhub/envtasks/benchmarks/budgets_v2.py` is a board-internal module with no route, scheduler,
+dispatcher or provider call. Freeze and admission still refuse schema 2, so a v2 session can exist only as
+a synthetic test fixture (`tests/test_benchmark_budgets_v2.py::seed`). What it does:
+
+- **Context.** `admission._frozen_context(..., schema=2)` is a private read validator. It returns the
+  schema-1-shaped context plus the policy and task, and re-checks `Q + V <= 21600`. `admission._context`
+  is now a strict schema-1 wrapper around it, so `reserve`, `persistence`, `budgets` and `completion`
+  still refuse v2 sessions with "schema 2 admission is not enabled". `budgets._admitted` (shared with v1,
+  behavior unchanged) checks the bound admission and immutable intent. `terms` come from
+  `contracts.verification_terms`. Before the transaction, each call validates the result journal
+  (`persistence._journal`) and derives the receipt window from it. The callback is pure over that
+  snapshot and the budget document, with no cross-document reads and no claim of atomicity across
+  documents. A ledger whose caps, times, terms or window differ is refused, never repaired. A v1
+  ledger under a v2 session, and the reverse, are refused. Nothing is migrated.
+- **`hold_workspace`**: I1 (`K + a + H·(1 − n_v) <= C`), `admitted_at <= t < D`, lease ≤ 3600 s clamped
+  to `D`, at most 63 workspace holds. The verification hold key and resource ID are reserved.
+- **`hold_verification(envelope_micro_usd, at)`**: the amount is exactly `H`. Job ID, hold key, hold ID
+  and resource ID are derived (`verification_identity`). It needs a receipt, `n_v = 0`, no fence and
+  `s <= t < S`, then checks I2 (`K + H <= C`), opens the window once and sets `expires_at = VD`.
+  The envelope argument is the caller's already-validated `E_T,X`. It is refused only if `E > H`; it is
+  neither stored nor authenticated. **No pricing-profile or execution-authorization registry exists yet.**
+- **`fence(reason, at)`**: creates the ledger if absent. The first reason and time are kept; later calls
+  return them unchanged. It refuses every new hold, including before any hold or window exists.
+  It cancels no job and stops no resource.
+- **Replays** of an existing hold key return the same hold, also after `S` or a fence. The result
+  carries `fence`. A replay recovers accounting only and does not authorize a launch.
+- **`settle(..., stop_evidence="stopped" | "never_launched")`**: the caller must state stop evidence. It is
+  not stored or verified here. Workspace settlement is as in schema 1. **Verification settlement
+  before `VD` is refused** in this slice, because it needs a validated schema-2 completion job snapshot
+  and no such reader exists yet. The hold stays reserved, and is charged in full once it expires at `VD`.
+  Late settlement at or after `VD` replaces that charge. A different second settlement conflicts.
+  A stored verification settlement before `VD` is treated as corrupt.
+- **`teardown`**: lists expired holds, held workspace holds at `D`, the verification hold at `VD`, and
+  every held hold once fenced, each with `kind` and `job_id`. Listing is not cleanup. Provider cleanup
+  by resource ID (the hold key) must not depend on this ledger, whose reads fail closed on corrupt context.
+- **`usage`/`read`**: the schema-1 totals and `over` (aggregate only), plus `by_kind`,
+  `overrun_micro_usd`, `reserved_micro_usd`, `window` and `fence`. Model spend stays `null` until
+  declared (`declare_model`, as in schema 1).
+- Every derived stored value (`S`, `VD`) must fit in a signed 64-bit integer before it is written.
+  Records are canonical (size/depth bounded), and every operation re-validates the full ledger.
+
+Still not implemented, and still release gates: completion job schema 2 (and with it early verifier
+settlement), the pricing-profile/execution-authorization registry and the launch fence, the fence/job
+creation race barrier, recovery discovery past `VD`, provider cleanup inventory, deletion/retention
+barriers, and v2 freeze/admission themselves.
 
 ## Problem
 
@@ -540,7 +586,8 @@ Budget ledger:
     reported, `usage.over` is empty because `K <= C`, and the verification hold is refused because
     `K + H > C`. A separate case where the aggregate exceeds `C` sets `over`.
 14. Integer bounds: an amount or derived time at or above its bound is refused; sums over 64 maximal holds are
-    compared exactly without overflow.
+    compared exactly without overflow. Reported totals must fit signed 64-bit integers; a settlement or
+    declaration that would exceed that bound is refused atomically, without clamping or discarding costs.
 
 Completion job:
 

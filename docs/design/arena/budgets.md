@@ -2,7 +2,9 @@
 
 Issue: [gymhub#131](https://github.com/ykirpichev/gymhub/issues/131). Code: `gymhub/envtasks/benchmarks/budgets.py`.
 It follows [admission](admission.md): pure single-document transactions, and no routes, provider calls,
-workers or schedules.
+workers or schedules. Schema-2 ledgers (verification reserve, receipt window, fence) are a separate
+module, `budgets_v2.py`, described in [verification window](verification-window.md#budget-ledger-schema-2-implementation-step-2).
+The functions here stay schema 1 only and refuse schema-2 sessions.
 
 ## What it adds
 
