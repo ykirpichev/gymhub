@@ -12,13 +12,15 @@ Missing history, an empty visible projection, omitted records and failed request
 An unavailable projection is never presented as a successful empty attempt.
 
 Native disclosure and button controls work with the keyboard. A status region announces loading,
-success or failure; the button remains available for retry. Event data is escaped before rendering.
+success or failure; the button remains focusable during loading and available for retry after transient
+errors. A permission denial instead explains the restriction and removes the retry control. Event data is escaped before rendering.
 A late reply is ignored if its view was detached or switched to another attempt. No provider, workspace
 or execution operation is invoked by the replay control. Existing summary-loading behavior is unchanged.
 
 `tests/test_team_replay_ui.py` runs `tests/ui/check_team_replay.cjs` with the real `envtasks.js` in Chromium
 at desktop and phone widths. Synthetic API replies exercise keyboard operation, explicit loading,
-missing/empty/partial states, escaped hostile text, retries, duplicate clicks and stale responses. These
+missing/empty/partial states, escaped hostile text, retries, permission denial, duplicate clicks and stale responses. The shared API helper retains the HTTP
+status on errors so the view can distinguish denied access from a temporary failure. These
 are browser component tests; endpoint authorization and redaction are tested by the C3 backend suite.
 CI requires the repository's pinned Playwright/Chromium setup. No live participant data or provider is used.
 

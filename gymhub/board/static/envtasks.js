@@ -777,7 +777,8 @@ function envReplayPanel(replay) {
     review_needed: "Review requested", conflict: "Merge conflict recorded", rejected: "Merge request rejected", regressed: "Regression recorded",
     merged: "Merge recorded", message: "Message recorded", directed: "Directed mode selected", autonomous: "Autonomous mode selected" };
   const coverage = replay.coverage;
-  const partial = coverage.history === "prefix_dropped" || coverage.contiguous === false;
+  const older = coverage.history === "prefix_dropped";
+  const gaps = coverage.contiguous === false;
   const omitted = (coverage.omitted?.unknown_kind || 0) + (coverage.omitted?.malformed || 0) + (coverage.omitted?.ambiguous_actor || 0);
   const rows = replay.events.map((event) => {
     const actor = event.actor?.ref === "you" ? "You" : event.actor?.ref === "board" ? "GymHub" : event.actor?.ref || "Unknown actor";
@@ -787,7 +788,8 @@ function envReplayPanel(replay) {
       <span class="muted small">(${esc(elapsed)})</span>${refs ? `<div class="small">${refs}</div>` : ""}</li>`;
   }).join("");
   return `<p class="small">Showing ${replay.events.length} recorded event${replay.events.length === 1 ? "" : "s"} visible to you.
-      ${partial ? "Some records are missing from the retained history." : ""}
+      ${older ? "Older records are no longer kept." : ""}
+      ${gaps ? "There are gaps in the retained records." : ""}
       ${omitted ? "Some retained records could not be shown." : ""}</p>
     <p class="muted small">This is a partial record of coordination, not a measure of ability or total contribution.
       The board keeps at most 300 events and does not record every action. Names and message text are omitted;
@@ -802,15 +804,15 @@ function envReplayWire(box, sessionId) {
   section.className = "fold";
   section.innerHTML = `<summary>Coordination replay</summary>
     <p class="small">Load your own view of the retained team events. Available to roster members only.</p>
-    <button type="button" data-replay-load>Load replay</button>
+    <button type="button" data-replay-load aria-disabled="false">Load replay</button>
     <p class="small" role="status" data-replay-status></p><div data-replay-result></div>`;
   box.appendChild(section);
   const button = section.querySelector("[data-replay-load]");
   const status = section.querySelector("[data-replay-status]");
   const result = section.querySelector("[data-replay-result]");
   button.addEventListener("click", async () => {
-    if (button.disabled) return;
-    button.disabled = true;
+    if (button.hidden || button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true");
     status.textContent = "Loading replay…";
     result.innerHTML = "";
     try {
@@ -819,12 +821,19 @@ function envReplayWire(box, sessionId) {
       result.innerHTML = envReplayPanel(data.replay);
       status.textContent = data.replay.status === "unavailable" ? "History unavailable." : "Replay loaded.";
       button.textContent = "Reload replay";
-    } catch {
+    } catch (error) {
       if (!section.isConnected || box.dataset.session !== sessionId) return;
-      status.textContent = "Replay could not be loaded. Check your access to this attempt and try again.";
-      button.textContent = "Try again";
+      if (error.status === 403) {
+        status.textContent = "You do not have access to this personal replay. Only participating members can view their own events; summary access alone is not enough.";
+        button.hidden = true;
+        status.tabIndex = -1;
+        status.focus();
+      } else {
+        status.textContent = "Replay could not be loaded. Try again.";
+        button.textContent = "Try again";
+      }
     } finally {
-      if (section.isConnected) button.disabled = false;
+      if (section.isConnected) button.setAttribute("aria-disabled", "false");
     }
   });
 }
