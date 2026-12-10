@@ -121,6 +121,11 @@ wrong answers. Harbor's telemetry is off.
 The first reviewed subset is `distribution-search`, `polyglot-c-py` and `sqlite-db-truncate` (6 wrong
 answers across 4 tasks, including `openssl-selfsigned-cert`, which is expected to mismatch on file modes).
 
+**Evidence (10 Dec 2026).** [Harbor parity run 48495147458](https://github.com/ykirpichev/gymhub/actions/runs/48495147458)
+at `9914c35`, Terminal-Bench `2fd12b8`, Harbor 0.28.0: all three reviewed tasks match Harbor on the starter,
+the reference and every wrong answer; no reviewed task missing, no harness errors. `openssl-selfsigned-cert`
+stays excluded (file modes). This supports the reviewed subset only, not equivalence across Terminal-Bench.
+
 ## Parity check (emulated upstream run)
 
 `python -m gymhub.envtasks terminal-bench parity <checkout> <scratch gym> <task...>` (Docker and network):
