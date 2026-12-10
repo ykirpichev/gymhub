@@ -1,0 +1,252 @@
+"""Atomic receipt/history persistence across retries, races, corruption and process loss."""
+
+import copy
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from gymhub.envtasks.benchmarks import admission as a, contracts as c, editions as e, persistence as p, results as r
+from gymhub.store import SqliteStore
+from tests.test_benchmark_results import arena, next_revision  # noqa: F401
+
+
+def setup(arena):
+    store, ledger, policy, records = arena(starts=1)
+    record = records[0]
+    key = next(key for key, item in ledger["entries"].items() if item["session_id"] == record["session_id"])
+    return store, ledger["id"], key, record
+
+
+def receive(store, ledger, key, record, **kwargs):
+    return p.receive(store, ledger, key, record["artifact_digest"],
+                     **{"entrant_id": "entrant", "at": record["submitted_at"], **kwargs})
+
+
+def append(store, ledger, key, record):
+    return p.append(store, ledger, key, record, expected_head=record["previous"])
+
+
+def test_receive_retry_preserves_original_receipt_after_deadline(arena):
+    store, ledger, key, record = setup(arena)
+    receipt = receive(store, ledger, key, record)
+    assert receive(store, ledger, key, record, at=999) == receipt
+    assert p.read(store, ledger, key)["receipt"] == receipt
+    with pytest.raises(e.Conflict, match="immutable"):
+        receive(store, ledger, key, {**record, "artifact_digest": "sha256:" + "f" * 64})
+
+
+@pytest.mark.parametrize("kwargs", [{"entrant_id": "another"}, {"at": 110}, {"at": 171}, {"at": True}])
+def test_invalid_or_foreign_receipt_does_not_create_journal(arena, kwargs):
+    store, ledger, key, record = setup(arena)
+    with pytest.raises(c.ContractError):
+        receive(store, ledger, key, record, **kwargs)
+    assert store.get(p.JOURNALS, record["session_id"]) is None
+
+
+def test_unbound_and_forged_admissions_cannot_write(arena):
+    store, ledger, key, record = setup(arena)
+    raw = store.get(a.LEDGERS, ledger)
+    unbound = next(k for k, item in raw["entries"].items() if item["state"] == "reserved")
+    with pytest.raises(e.Conflict, match="not bound"):
+        receive(store, ledger, unbound, record)
+    raw["context"]["constraints"]["max_bytes"] += 1
+    store.set(a.LEDGERS, ledger, raw)
+    with pytest.raises(c.ContractError, match="frozen edition"):
+        receive(store, ledger, key, record)
+
+
+def test_complete_history_and_retried_old_revision_never_rewind_head(arena):
+    store, ledger, key, first = setup(arena)
+    receive(store, ledger, key, first)
+    original = copy.deepcopy(first)
+    first_id = append(store, ledger, key, first)["revision_id"]
+    second = next_revision(first, outcome={"status": "passed", "reward": None}, recorded_at=250)
+    second_id = append(store, ledger, key, second)["revision_id"]
+    assert append(store, ledger, key, first) == {"revision_id": first_id, "head": second_id}
+    assert append(store, ledger, key, second)["head"] == second_id
+    saved = p.read(store, ledger, key)
+    assert saved["records"] == [first, second] and first == original
+    saved["records"].clear()
+    assert len(p.read(store, ledger, key)["records"]) == 2
+
+
+@pytest.mark.parametrize("change", [
+    {"artifact_digest": "sha256:" + "f" * 64}, {"submitted_at": 116},
+    {"session_id": "bs_" + "f" * 64}, {"verifier_digest": "sha256:" + "f" * 64},
+    {"policy_digest": "sha256:" + "f" * 64}, {"recorded_at": 114},
+])
+def test_result_is_bound_to_persisted_receipt_and_frozen_scope(arena, change):
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    before = p.read(store, ledger, key)
+    with pytest.raises(c.ContractError):
+        append(store, ledger, key, {**record, **change})
+    assert p.read(store, ledger, key) == before
+
+
+def test_result_cannot_invent_a_submission_receipt(arena):
+    store, ledger, key, record = setup(arena)
+    with pytest.raises(c.ContractError, match="accepted submission"):
+        append(store, ledger, key, record)
+    assert store.get(p.JOURNALS, record["session_id"]) is None
+
+
+def test_terminal_result_fences_late_receipt_and_early_unfinished_is_refused(arena):
+    store, ledger, key, record = setup(arena)
+    terminal = {**record, "artifact_digest": None, "submitted_at": None,
+                "outcome": {"status": "unfinished", "reward": None}}
+    with pytest.raises(c.ContractError, match="deadline"):
+        append(store, ledger, key, terminal)
+    append(store, ledger, key, {**terminal, "recorded_at": 171})
+    with pytest.raises(e.Conflict, match="closed submission"):
+        receive(store, ledger, key, record)
+
+
+def test_receipt_and_null_artifact_result_race_cannot_both_commit(arena):
+    store, ledger, key, record = setup(arena)
+    no_artifact = {**record, "artifact_digest": None, "submitted_at": None,
+                   "outcome": {"status": "infra_error", "reward": None}}
+
+    def attempt(operation):
+        other = SqliteStore(store.path)
+        try:
+            return operation(other)
+        except c.ContractError:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(attempt, [lambda s: receive(s, ledger, key, record),
+                                           lambda s: append(s, ledger, key, no_artifact)]))
+    assert sum(item is not None for item in outcomes) == 1
+    saved = p.read(store, ledger, key)
+    assert bool(saved["receipt"]) != bool(saved["records"])
+
+
+def test_competing_appends_allow_one_winner_without_fork(arena):
+    store, ledger, key, first = setup(arena)
+    receive(store, ledger, key, first)
+    append(store, ledger, key, first)
+    choices = [next_revision(first, recorded_at=121+i) for i in range(8)]
+
+    def attempt(record):
+        try:
+            return append(SqliteStore(store.path), ledger, key, record)
+        except e.Conflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(attempt, choices))
+    assert sum(item is not None for item in outcomes) == 1
+    assert len(p.read(store, ledger, key)["records"]) == 2
+    with pytest.raises(e.Conflict, match="proposed parent"):
+        p.append(store, ledger, key, choices[0], expected_head=None)
+
+
+def test_competing_receipts_allow_one_immutable_artifact(arena):
+    store, ledger, key, record = setup(arena)
+
+    def attempt(number):
+        try:
+            return receive(SqliteStore(store.path), ledger, key,
+                           {**record, "artifact_digest": "sha256:" + str(number) * 64})
+        except e.Conflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(attempt, range(8)))
+    winner, = [item for item in outcomes if item is not None]
+    assert p.read(store, ledger, key)["receipt"] == winner
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+@pytest.mark.parametrize("operation", ["receipt", "result"])
+def test_crash_and_lost_reply_are_recoverable_without_partial_history(arena, after_commit, operation):
+    store, ledger, key, record = setup(arena)
+    if operation == "result":
+        receive(store, ledger, key, record)
+    before = p.read(store, ledger, key)
+    transact = store.transact
+
+    def crash(collection, identity, fn):
+        if collection != p.JOURNALS:
+            return transact(collection, identity, fn)
+        if after_commit:
+            transact(collection, identity, fn)
+        else:
+            def abort(current):
+                fn(current)
+                raise RuntimeError("process lost")
+            return transact(collection, identity, abort)
+        raise RuntimeError("reply lost")
+
+    store.transact = crash
+    action = receive if operation == "receipt" else append
+    with pytest.raises(RuntimeError):
+        action(store, ledger, key, record)
+    store.transact = transact
+    if not after_commit:
+        assert p.read(store, ledger, key) == before
+    action(store, ledger, key, record)
+    saved = p.read(store, ledger, key)
+    assert saved["receipt"]["submitted_at"] == record["submitted_at"]
+    assert len(saved["records"]) == (operation == "result")
+
+
+def test_transaction_callbacks_are_pure_under_repeated_invocation(arena):
+    store, ledger, key, record = setup(arena)
+    transact = store.transact
+
+    def retry(collection, identity, fn):
+        def repeated(current):
+            before = copy.deepcopy(current)
+            once = fn(current)
+            assert current == before
+            assert fn(current) == once
+            return fn(current)
+        return transact(collection, identity, repeated)
+
+    store.transact = retry
+    receive(store, ledger, key, record)
+    append(store, ledger, key, record)
+    append(store, ledger, key, next_revision(record))
+
+
+@pytest.mark.parametrize("damage", ["head", "missing", "duplicate", "reordered", "receipt", "scope", "unknown"])
+def test_corrupted_or_incomplete_journal_is_not_silently_repaired(arena, damage):
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    append(store, ledger, key, record)
+    append(store, ledger, key, next_revision(record))
+    saved = p.read(store, ledger, key)
+    if damage == "head":
+        saved["head"] = r.revision_id(record)
+    elif damage == "missing":
+        saved["records"].pop(0)
+    elif damage == "duplicate":
+        saved["records"].append(record)
+    elif damage == "reordered":
+        saved["records"].reverse()
+    elif damage == "receipt":
+        saved["receipt"]["submitted_at"] += 1
+    elif damage == "scope":
+        saved["reservation_id"] = "f" * 64
+    else:
+        saved["unexpected"] = True
+    store.set(p.JOURNALS, record["session_id"], saved)
+    for action in (lambda: p.read(store, ledger, key), lambda: receive(store, ledger, key, record),
+                   lambda: append(store, ledger, key, record)):
+        with pytest.raises(c.ContractError):
+            action()
+    assert store.get(p.JOURNALS, record["session_id"]) == saved
+
+
+def test_revision_limit_preserves_complete_existing_history(arena):
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    for _ in range(r.MAX_REVISIONS):
+        append(store, ledger, key, record)
+        record = next_revision(record)
+    before = p.read(store, ledger, key)
+    with pytest.raises(c.ContractError):
+        append(store, ledger, key, record)
+    assert p.read(store, ledger, key) == before
