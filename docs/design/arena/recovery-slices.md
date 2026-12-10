@@ -31,8 +31,8 @@ no cursor is not namespace-bound; never transfer checkpoints between namespaces.
 Checkpoints are internal state, not caller authorization or public tokens.
 
 A recognized storage interruption leaves the last consumed cursor unchanged and
-returns `storage_unavailable`. It includes service backoff of 2, 4, 8, ... seconds,
-capped at 300, and stops after eight consecutive failures at that position with
+returns `storage_unavailable`. It includes service backoff of 2, 4, 8, ... 128 seconds
+for the first seven interruptions and stops on the eighth consecutive failure with
 `retry_limit`. Calling before `next_at` or after the limit does no I/O. Persist this
 state before scheduling another slice; discarding it defeats the service retry cap.
 The helper never sleeps and never retries in a loop within a failed slice.
@@ -40,11 +40,15 @@ The helper never sleeps and never retries in a loop within a failed slice.
 Lost replies can leave a publication committed. Repeating discovery will either
 skip the already published job or recover its identical saved proposal; it never
 runs a verifier or appends a second result. A successful item resets service failure
-state. Per-job publication backoff/32-attempt limits remain independently durable
+state. The failure time, count and next-at equation are validated together so a corrupt
+checkpoint cannot silently postpone work indefinitely. Per-job publication backoff/32-attempt limits remain independently durable
 in the completion record. Such pending work moves to a later fresh scan.
 
 Unknown errors, corrupt jobs, permission failures and missing Firestore indexes
-propagate for operator intervention. They do not consume the failing item's cursor
+raise `RecoveryInterrupted` for operator intervention. Its `report` preserves safe
+partial counts, prior blocked observations and the last consumed cursor even if a
+later item fails; the original exception is retained only as the private cause. Do
+not publish that cause or its traceback. These errors do not consume the failing item's cursor
 or cause an unbounded fallback. Retrying the prior checkpoint may replay earlier
 successful items safely. A corrupt head item can stop the scan: do not blindly
 retry it or silently skip it. Operator resolution and retention/deletion fencing
@@ -53,14 +57,15 @@ remain release prerequisites, including a job deleted between discovery and publ
 ## Observations and caller obligations
 
 Results contain fixed reason codes, query/attempt/outcome counts, a bounded list of
-newly blocked job IDs with fixed publication error codes, and the maximum due age
+observed blocked job IDs with fixed publication error codes, and the maximum due age
 among jobs observed in this slice. No raw exception, verifier output or proposal is
-returned. Age measures scheduled due time, not submission age or a global backlog
+returned in the report. Counts describe outcomes observed by this slice, not proof
+that this caller caused a transition; another publisher may win concurrently. Age measures scheduled due time, not submission age or a global backlog
 estimate. A later slice cannot reconstruct a missed alert for a blocked job, since
 blocked jobs leave the pending query.
 
 Before enablement, the caller must durably retain/alert blocked outcomes, halt and
-alert on unknown errors or `retry_limit`, checkpoint progress, enforce idle cadence
+alert on `RecoveryInterrupted` (retaining its partial report) or `retry_limit`, checkpoint progress, enforce idle cadence
 and fairness across fixed-cutoff passes, monitor pending/blocked backlog separately,
 and provision the reviewed indexes from [recovery pages](recovery-pages.md). This
 helper provides bounded observations, not that monitoring/alerting service. It does

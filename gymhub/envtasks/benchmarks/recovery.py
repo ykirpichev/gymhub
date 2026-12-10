@@ -16,12 +16,20 @@ MAX_ITEMS = 100
 MAX_FAILURES = 8
 
 
+class RecoveryInterrupted(RuntimeError):
+    """Operator stop with safe partial progress; the private cause must not enter public logs."""
+
+    def __init__(self, report):
+        super().__init__("benchmark recovery requires operator attention")
+        self.report = report
+
+
 def _state(value, at):
     if value is None:
         return {"schema": 1, "kind": "benchmark_recovery_scan", "cutoff": at, "after": None,
-                "failures": 0, "next_at": 0}
+                "failures": 0, "next_at": 0, "failed_at": None}
     value = json.loads(c.canonical_json(value))
-    c._keys(value, "schema kind cutoff after failures next_at", "recovery continuation")
+    c._keys(value, "schema kind cutoff after failures next_at failed_at", "recovery continuation")
     c._header(value, "benchmark_recovery_scan")
     for key in ("cutoff", "next_at", "failures"):
         a._time(value[key])
@@ -29,6 +37,13 @@ def _state(value, at):
         raise c.ContractError("invalid recovery clock or failure count")
     if (value["failures"] == 0) != (value["next_at"] == 0):
         raise c.ContractError("inconsistent recovery backoff")
+    if value["failures"]:
+        a._time(value["failed_at"])
+        if (not value["cutoff"] <= value["failed_at"] <= at
+                or value["next_at"] != min(value["failed_at"] + 2 ** value["failures"], 2**63 - 1)):
+            raise c.ContractError("recovery backoff differs from failure time")
+    elif value["failed_at"] is not None:
+        raise c.ContractError("unexpected recovery failure time")
     cursor = value["after"]
     if cursor is not None:
         c._keys(cursor, "scope due id", "recovery cursor")
@@ -46,7 +61,7 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
     One-document query pages allow checkpointing every completed item without holding a stale
     page or skipping unprocessed work on a time limit. Each slice queries at most max_items pages
     and invokes publish at most max_items times. Full proposal/context validation remains in publish.
-    Unexpected failures propagate (operator intervention); recognized storage interruptions stop
+    Unexpected failures raise RecoveryInterrupted with safe partial progress; storage interruptions stop
     this slice and return capped backoff. Persist that continuation before calling again.
     """
     a._time(at)
@@ -90,9 +105,10 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
             current = q.publish(store, identity, at=at)
         except Exception as exc:
             if not isinstance(exc, p.TransientPublicationError) and not p._transient(exc):
-                raise
+                raise RecoveryInterrupted(finish("operator_required")) from exc
             state["failures"] += 1
-            state["next_at"] = min(at + min(2 ** state["failures"], 300), 2**63 - 1)
+            state["failed_at"] = at
+            state["next_at"] = min(at + 2 ** state["failures"], 2**63 - 1)
             return finish("retry_limit" if state["failures"] == MAX_FAILURES else "storage_unavailable")
         meta = current["publication"]
         if meta["state"] == "published":
@@ -104,5 +120,5 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
             blocked.append({"job_id": identity, "code": meta["code"]})
         else:
             counts["changed"] += 1
-        state.update(after=page["next"], failures=0, next_at=0)
+        state.update(after=page["next"], failures=0, next_at=0, failed_at=None)
     return finish("item_limit")

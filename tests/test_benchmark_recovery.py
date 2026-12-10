@@ -155,9 +155,10 @@ def test_unknown_or_index_failures_propagate_without_fallback(arena, monkeypatch
         raise error
     monkeypatch.setattr(store, "due_page", fail)
     monkeypatch.setattr(store, "_all", lambda *args: pytest.fail("unbounded fallback"))
-    with pytest.raises(type(error)) as caught:
+    with pytest.raises(rec.RecoveryInterrupted) as caught:
         rec.run_slice(store, at=121)
-    assert caught.value is error
+    assert caught.value.__cause__ is error
+    assert caught.value.report["reason"] == "operator_required"
 
 
 def test_corrupt_job_stops_without_advancing_or_mutating(arena):
@@ -165,16 +166,18 @@ def test_corrupt_job_stops_without_advancing_or_mutating(arena):
     doc = docs[0]
     doc["accepted"]["proposal"]["outcome"]["status"] = "failed"
     store.set(q.JOBS, doc["id"], doc)
-    with pytest.raises(c.ContractError):
+    with pytest.raises(rec.RecoveryInterrupted) as caught:
         rec.run_slice(store, at=121)
+    assert isinstance(caught.value.__cause__, c.ContractError)
     assert store.get(q.JOBS, doc["id"]) == doc
 
 
 def test_continuation_cannot_cross_namespace(arena):
     store, _ = pending(arena)
     state = rec.run_slice(store, at=121, max_items=1)["continuation"]
-    with pytest.raises(ValueError, match="another query"):
+    with pytest.raises(rec.RecoveryInterrupted) as caught:
         rec.run_slice(PrefixedStore(store, "staging-"), at=122, continuation=state)
+    assert "another query" in str(caught.value.__cause__)
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -187,3 +190,35 @@ def test_bad_inputs_do_no_io(arena, monkeypatch, kwargs):
     monkeypatch.setattr(store, "due_page", lambda *args, **kw: pytest.fail("unexpected query"))
     with pytest.raises(c.ContractError):
         rec.run_slice(store, **{"at": 121, **kwargs})
+
+
+def test_partial_blocked_observations_survive_later_operator_error(arena, monkeypatch):
+    store, docs = pending(arena, 2)
+    def fail(store, ledger, reservation, proposal, **kwargs):
+        if proposal["session_id"] == docs[0]["binding"]["session_id"]:
+            raise p.HeadConflict("private")
+        raise RuntimeError("private unexpected failure")
+    monkeypatch.setattr(p, "append", fail)
+    with pytest.raises(rec.RecoveryInterrupted) as caught:
+        rec.run_slice(store, at=121)
+    out = caught.value.report
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    assert out["reason"] == "operator_required"
+    assert out["blocked"] == [{"job_id": docs[0]["id"], "code": "head_conflict"}]
+    assert out["continuation"]["after"]["id"] == docs[0]["id"]
+    assert out["counts"]["blocked"] == 1 and out["counts"]["attempted"] == 2
+    assert "private" not in str(out) and "private" not in str(caught.value)
+
+
+@pytest.mark.parametrize("field,value", [("next_at", 2**62), ("failed_at", None),
+                                       ("failed_at", 122), ("failures", 8)])
+def test_corrupt_backoff_checkpoint_fails_before_io(arena, monkeypatch, field, value):
+    store, _ = pending(arena)
+    def unavailable(*args, **kw):
+        raise ServiceUnavailable("private")
+    monkeypatch.setattr(store, "due_page", unavailable)
+    state = rec.run_slice(store, at=121)["continuation"]
+    state[field] = value
+    monkeypatch.setattr(store, "due_page", lambda *args, **kw: pytest.fail("unexpected query"))
+    with pytest.raises(c.ContractError):
+        rec.run_slice(store, at=121, continuation=state)
