@@ -120,6 +120,7 @@ TIMEOUTS_MIN = {"run": 6, "test": 6, "bench": 21, "validate": 31}
 ALL_ACTIONS = {"run", "test", "bench", "validate"}
 # What /work needs to validate an uploaded version (gymhub/runner/validate.py and what it imports).
 VALIDATOR = ("gymhub/__init__.py", "gymhub/kinds.py", "gymhub/packages.py", "gymhub/routing.py",
+             "gymhub/medals.py", "gymhub/store.py",
              "gymhub/runner/__init__.py", "gymhub/runner/validate.py")
 POLL_SECONDS = 1.0
 
