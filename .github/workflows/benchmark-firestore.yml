@@ -51,7 +51,7 @@ jobs:
           else:
               raise SystemExit("Firestore emulator did not start")
           PY
-          python -m pytest -q tests/test_benchmark_firestore.py
+          python -m pytest -q tests/test_benchmark_firestore.py tests/test_benchmark_pricing_registry.py
       - name: Emulator diagnostics
         if: failure()
         run: cat "$RUNNER_TEMP/firestore.log"
