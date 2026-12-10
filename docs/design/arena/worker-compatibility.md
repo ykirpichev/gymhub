@@ -17,6 +17,11 @@ list. An absent list, a string instead of a list, another artifact kind or anoth
 version cannot satisfy it. A match is necessary but does not enable execution.
 No shipped runner advertises these capabilities yet.
 
+The legacy worker bundle/snapshot download and workspace-upload endpoints also
+refuse benchmark envelopes already in storage, before opening blobs, reading an
+upload body or invoking legacy submission/merge handlers. Matching the current
+worker alone does not authorize benchmark artifact access.
+
 Both the ordinary runner and Modal host reject benchmark envelopes before
 fetching bundles/snapshots, parsing legacy job fields or allocating workspaces.
 They report an execution error, not a grading verdict. The legacy `bench` action
