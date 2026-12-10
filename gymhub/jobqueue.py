@@ -159,7 +159,9 @@ def update(store: Store, job_id: str, worker: str, output: str | None, lease_id:
         fields["output"] = output[-MAX_OUTPUT:]
     if host and host != doc.get("host"):
         fields.update(where_ran({"host": host}, doc.get("via") or doc.get("host")))
-    store.set("jobs", job_id, fields, merge=True)
+    # The sweep can reassign this job after the read, including to the same worker.
+    if not store.claim("jobs", job_id, {"status": "running", "runner": worker, "lease_id": lease_id}, fields):
+        return True
     return bool(doc.get("cancel"))
 
 
@@ -172,7 +174,8 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         return False
     if doc.get("status") in {"done", "error", "cancelled", "finishing"}:
         return False
-    if not store.claim("jobs", job_id, {"status": doc.get("status"), "runner": worker}, {"status": "finishing"}):
+    if not store.claim("jobs", job_id, {"status": doc.get("status"), "runner": worker, "lease_id": lease_id},
+                       {"status": "finishing"}):
         return False  # a second complete for the same attempt got there first
     if doc.get("action") == "validate":
         from gymhub import gymversions
