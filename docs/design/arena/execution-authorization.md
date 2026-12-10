@@ -233,8 +233,10 @@ once `stop` is set.
 Validator invariants (every transition): `fence.permitted == (permit ≠ null)` and `fence.started ==
 (start ≠ null)`; an unpermitted fence carries `stop = never_permitted` (`checked_at = fence.at`, `as_of`
 and `inventory_digest` null) and `due_at = null`; `due_at` is `start_by` after authorize, `VD` after
-permit and `≥ fence.at` once fenced and permitted. Until `confirm_stop` exists the validator refuses
-`inventory_complete`, failing closed on a stop no writer can produce. Every nested object is checked
+permit and `≥ fence.at` once fenced and permitted. An `inventory_complete` stop needs a fenced,
+permitted record, a `sha256:` digest and, with `H = create_by + create_deadline_sec`, `checked_at ≥
+max(H, fence.at)` and `H ≤ as_of ≤ checked_at + create_deadline_sec` (the record does not store the
+exact `clock_skew_sec`; `confirm_stop` enforces it from the profile when it writes). Every nested object is checked
 for exact keys and field types (non-bool integer times, so `true` is never read as `1`) before any
 field is compared; malformed data refuses as a contract error and is never overwritten. The stored
 authorization keeps `authorized_at < start_by < deadline ≤ not_after`: with `cleanup_sec = 0`, `VD =
@@ -410,6 +412,18 @@ The board makes one lookup by name (`resource_id`) and records `checked_at` (boa
 
 `inventory_digest` digests the bounded response; `as_of` is stored.
 
+As implemented (`launches.confirm_stop`, [launch records](launch-records.md#stop-discovery-and-settlement)):
+the response is the trusted adapter's **normalized** inventory (states exactly `pending`, `running`,
+`terminated`; `complete`, no continuation, `as_of`, scoped by provider, destination, deployment digest
+and name; at most 16 entries, a conservative accepted bound and not a completeness claim). Mapping raw
+provider states is the reviewed adapter's job, bound through the deployment descriptor; the normalized
+reply is not independent attestation. `checked_at` is the board clock read after the reply. The
+exact `clock_skew_sec` comes from a pre-read of the record's immutable profile, which must still bind
+every frozen authorization field. Stop is first-wins: a later call validates its arguments (reply
+shape and scope) and then returns a stopped record (or a tombstone) unchanged, with no profile read.
+That is a read-back, not new proof; recovery without a reply reads the record. Discovery's expiry
+fence is `launches.expire`, which rechecks the current due time in its transaction.
+
 What this proves, and only this: **no new billable execution for this permit after `as_of`.** The permit
 is the only one this launch will ever have and its `create_by` is immutable. Under the
 [contract](#provider-contract), every create accepted under this name was accepted at provider time
@@ -494,9 +508,11 @@ stay as they are and stay unrouted:
   of `begin` with the frozen `started_at`, followed by the wrapper's current-time check. Until the
   wrapper is its only caller (route wiring is gated), `start` can run without a permit or start
   decision, and its replay accepts a historical `at`.
-- `budgets_v2.settle` keeps requiring caller `stop_evidence`. Deriving it from a launch-record snapshot
-  (`stop` is monotonic) and early settlement of a job-less hold on `never_permitted` change window
-  acceptance test 12 and need their own review.
+- `budgets_v2.settle` keeps requiring caller `stop_evidence` and stays an unrouted trusted helper.
+  `launch_flow.settle_verification` derives it from a launch-record snapshot (`stop` is monotonic) and
+  is meant to be its only caller for verification holds; until routes are wired that is a wiring
+  gate, like `completion_v2.start`. Early settlement of a job-less hold on `never_permitted` would
+  change window acceptance test 12 and is still refused.
 
 ## Recovery, retention and deletion
 
@@ -505,7 +521,11 @@ stay as they are and stay unrouted:
   it makes is also reached by its owner path). Unpermitted at `start_by` → `fence(expired)`. Permitted,
   unfenced at `VD` → `fence(expired)`. Fenced and permitted → provider stop by name, then `confirm_stop`
   at the horizon or `reschedule`. Reads no ledger, journal or job. Malformed `due_at` needs the expiry
-  slices' integrity audit.
+  slices' integrity audit. Discovery stops compute after every fence reason, including
+  `profile_revoked`, `worker_revoked` and `operator`; it never closes a job lease (that is
+  cancellation's step 3), so a lease issued before the fence stays valid until it expires. Cleanup is
+  eventual: a provider whose inventory never proves the stop leaves the record stop pending, reported
+  as overdue; it is never compacted and its hold is never released early.
 - **Retention.** Payloads are kept at least until their [compaction precondition](#tombstones) holds;
   how long after that follows budget-ledger retention (C1). Compaction to a tombstone is the only
   deletion of a profile, control or launch document; tombstones are permanent and are not part of the
