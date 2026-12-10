@@ -18,14 +18,24 @@ fresh container. So this module does three things, and nothing else:
 `assess` is a filter, not proof: a task counts only after `python -m gymhub.envtasks check` (Docker:
 starter fails, oracle passes, wrong answers fail) passes on the converted task. What we claim about
 an imported task is "adapted", never "upstream_equivalent" (docs/design/arena/adr-001-benchmark-contracts.md).
+
+Provenance fails closed: survey and import accept only the top level of a clean, full checkout at the
+reviewed commit PINNED_COMMIT, and every imported file must be a regular file whose bytes equal the
+blob at that commit (no modified, untracked or ignored payloads). task.toml may hold only the keys and
+types of the pinned release; an unknown key, a wrong type, or a non-empty override we would not carry
+(env, mcp_servers, artifacts) refuses the task instead of being dropped.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
+import os
 import re
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from gymhub.envtasks import harbor, importer
@@ -34,10 +44,29 @@ SOURCE = "terminal-bench"
 RELEASE = "2.0"
 REPO = "https://github.com/laude-institute/terminal-bench-2"
 LICENSE = "Apache-2.0"
+PINNED_COMMIT = "2fd12b88aafdd04a52c298e3940bcb189f9766d6"  # reviewed release commit; change only by review
 UPSTREAM_SCHEMAS = {"1.1"}
 WORKDIR = "/app"
 MAX_MEMORY_MB = 8192
 PREWARM = "gymhub-prewarm.sh"
+TASK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,127}\Z")  # an upstream task folder, checked before any file access
+SLUG = re.compile(r"[a-z][a-z0-9_]{0,63}\Z")  # gymhub.packages.SLUG, bounded
+IMAGE = re.compile(r"(?:[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?/)?[a-z0-9]+(?:[._/-][a-z0-9]+)*"
+                   r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(?:@sha256:[0-9a-f]{64})?\Z")
+GIT_TIMEOUT = 60
+
+# The task.toml shape of the pinned release (schema 1.1). Anything else is refused, never silently dropped.
+ROOT_KEYS = {"schema_version", "artifacts", "task", "metadata", "verifier", "agent", "environment", "solution", "steps"}
+TABLE_KEYS = {
+    "task": {"name", "description", "keywords", "authors"},
+    "verifier": {"timeout_sec", "env"},
+    "agent": {"timeout_sec"},
+    "environment": {"build_timeout_sec", "docker_image", "cpus", "memory_mb", "storage_mb", "gpus",
+                    "allow_internet", "mcp_servers", "env"},
+    "solution": {"env"},
+}
+INTEGERS = {"cpus": (1, 64), "memory_mb": (1, 1 << 20), "storage_mb": (1, 1 << 20), "gpus": (0, 16)}
+MAX_TIMEOUT_SEC = 86400
 
 PIN = r"[A-Za-z0-9_.\-\[\],]+==[A-Za-z0-9_.+\-]+"
 SETUP = [  # the verifier's install lines we can run at build time instead (each line as a whole)
@@ -51,6 +80,7 @@ SETUP = [  # the verifier's install lines we can run at build time instead (each
 ]
 ACTIVATE = re.compile(r"source\s+([A-Za-z0-9_.\-]+)/bin/activate")
 UVX = re.compile(r"uvx\s+(.*?)\s+pytest(\s|$)")
+UVX_OPTIONS = re.compile(rf"(?:(?:-p|--python) [0-9]+(?:\.[0-9]+){{1,2}}|(?:-w|--with) {PIN})(?: (?:-p|--python) [0-9]+(?:\.[0-9]+){{1,2}}| (?:-w|--with) {PIN})*")
 RUNNER = re.compile(r"^(uvx\s.*\spytest|pytest|python3? -m pytest|uv run pytest)(\s|$)")
 NETWORK = re.compile(r"\b(git clone|curl|wget|pip3? install|npm (install|ci)|cargo (install|fetch)|go (get|mod download)|"
                      r"uv (pip install|add|sync|tool install)|conda install|apt(-get)? install)\b|https?://")
@@ -66,13 +96,162 @@ class TerminalBenchError(ValueError):
     pass
 
 
+def _git(root: Path, *args: str) -> bytes:
+    """Read-only git, without global/system config, inherited GIT_* settings, fsmonitor or index writes."""
+    git = shutil.which("git")
+    if git is None:
+        raise TerminalBenchError("git is not installed")
+    env = {"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+           "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_LITERAL_PATHSPECS": "1"}
+    try:
+        out = subprocess.run([git, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
+                              "-C", str(root), *args], env=env, capture_output=True, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise TerminalBenchError(f"git {args[0]} failed in {root}: {exc}") from None
+    if out.returncode != 0:
+        raise TerminalBenchError(f"{root} is not a git checkout of {REPO} at the pinned commit")
+    return out.stdout
+
+
 def revision(root: Path) -> str:
-    """The checkout's full commit id: the only pin we accept (a branch or tag can move)."""
-    out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True)
-    rev = out.stdout.strip()
-    if out.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", rev):
-        raise TerminalBenchError(f"{root} is not a git checkout of {REPO} (pin a commit)")
+    """The pinned commit, after checking that `root` is the top level of a clean, full checkout at it.
+
+    Refused: another commit (a branch or tag can move, so only PINNED_COMMIT counts), a subfolder of a
+    checkout, modified/staged/untracked/ignored files, sparse checkouts, and index entries marked
+    assume-unchanged or skip-worktree (they hide edits from `git status`)."""
+    root = Path(root)
+    top = Path(_git(root, "rev-parse", "--show-toplevel").decode(errors="replace").strip())
+    if top.resolve() != root.resolve():
+        raise TerminalBenchError(f"{root} is not the top level of a {REPO} checkout")
+    rev = _git(root, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    if rev != PINNED_COMMIT:
+        raise TerminalBenchError(f"{root} is at {rev}, not the reviewed pin {PINNED_COMMIT}")
+    if _git(root, "config", "--type=bool", "--default=false", "core.sparseCheckout").strip() != b"false":
+        raise TerminalBenchError(f"{root} is a sparse checkout; use a full checkout of {PINNED_COMMIT}")
+    if _git(root, "status", "--porcelain=v1", "-z", "--ignored=matching", "--untracked-files=all"):
+        raise TerminalBenchError(f"{root} has modified, untracked or ignored files; use a clean checkout")
+    if any(entry and not entry.startswith(b"H ") for entry in _git(root, "ls-files", "-v", "-z").split(b"\0")):
+        raise TerminalBenchError(f"{root} has assume-unchanged or skip-worktree entries; use a clean checkout")
     return rev
+
+
+def _blob(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()  # git's object id (SHA-1 repository)
+
+
+def _tracked(root: Path, task: str) -> dict[str, str]:
+    """{path inside the task: blob id} of every file of `task` at HEAD; only regular files are accepted."""
+    files: dict[str, str] = {}
+    for entry in _git(root, "ls-tree", "-r", "-z", "--full-tree", "HEAD", "--", task).split(b"\0"):
+        if not entry:
+            continue
+        meta, _, raw = entry.partition(b"\t")
+        mode, kind, blob = meta.decode().split()
+        path = raw.decode("utf-8", errors="strict")
+        if kind != "blob" or mode not in ("100644", "100755"):
+            raise TerminalBenchError(f"{task}: {path} is not a regular file at the pinned commit")
+        files[path.removeprefix(task + "/")] = blob
+    if not files:
+        raise TerminalBenchError(f"{task} is not a task of the pinned checkout")
+    return files
+
+
+def _same_files(folder: Path, expected: dict[str, str], what: str, parts: tuple[str, ...] | None = None) -> None:
+    """`folder` holds exactly `expected` (restricted to `parts` when given), byte for byte."""
+    def wanted(rel: str) -> bool:
+        return parts is None or rel in parts or any(rel.startswith(part + "/") for part in parts)
+
+    found: dict[str, str] = {}
+    for path in sorted(Path(folder).rglob("*")):
+        rel = path.relative_to(folder).as_posix()
+        if path.is_symlink() or not (path.is_dir() or path.is_file()):
+            raise TerminalBenchError(f"{what}: {rel} is not a regular file")
+        if path.is_file() and wanted(rel):
+            found[rel] = _blob(path.read_bytes())
+    if found != {rel: blob for rel, blob in expected.items() if wanted(rel)}:
+        raise TerminalBenchError(f"{what} differs from the pinned commit (modified, untracked or ignored files)")
+
+
+def _check_name(task: str) -> None:
+    if type(task) is not str or not TASK_NAME.match(task):
+        raise TerminalBenchError(f"{task!r} is not a Terminal-Bench task name (lowercase letters, digits, -)")
+
+
+def _check_slug(slug: str) -> None:
+    if type(slug) is not str or not SLUG.match(slug):
+        raise TerminalBenchError(f"{slug!r} is not a problem slug (a-z, then a-z, 0-9, _; up to 64)")
+
+
+def _check_image(image: str) -> None:
+    if type(image) is not str or len(image) > 255 or not IMAGE.match(image):
+        raise TerminalBenchError(f"{image!r} is not a plain image reference")
+
+
+def _number(value, low, high) -> bool:
+    return type(value) in (int, float) and math.isfinite(value) and low <= value <= high
+
+
+def config_errors(config: dict) -> list[str]:
+    """Why a task.toml is not in the pinned release's shape: unknown keys, wrong types, out-of-range
+    resources, and non-empty settings the converted task would not carry (env, mcp_servers, artifacts)."""
+    errors: list[str] = []
+
+    def bad(detail: str) -> None:
+        errors.append(f"config: {detail}")
+
+    for key in sorted(set(config) - ROOT_KEYS):
+        bad(f"unknown key {key!r}")
+    if not isinstance(config.get("schema_version"), str):
+        bad("schema_version must be a string")
+    if type(config.get("steps", [])) is not list:
+        bad("steps must be a list")
+    if config.get("artifacts", []) != []:
+        bad("artifacts must be empty (the converted task collects /app)")
+    tables = {}
+    for name in [*TABLE_KEYS, "metadata"]:
+        table = config.get(name, {})
+        if not isinstance(table, dict):
+            bad(f"[{name}] must be a table")
+            table = {}
+        tables[name] = table
+        for key in sorted(set(table) - TABLE_KEYS.get(name, set(table))):
+            bad(f"unknown key {name}.{key}")
+    for name in ("verifier", "environment", "solution"):
+        if tables[name].get("env", {}) != {}:
+            bad(f"{name}.env must be empty: environment overrides are not carried into the converted task")
+    if tables["environment"].get("mcp_servers", []) != []:
+        bad("environment.mcp_servers must be empty: sessions have no MCP servers")
+    env = tables["environment"]
+    for key, (low, high) in INTEGERS.items():
+        if key in env and not (type(env[key]) is int and low <= env[key] <= high):
+            bad(f"environment.{key} must be an integer in {low}..{high}")
+    if "allow_internet" in env and type(env["allow_internet"]) is not bool:
+        bad("environment.allow_internet must be a boolean")
+    if "docker_image" in env and (type(env["docker_image"]) is not str or len(env["docker_image"]) > 255
+                                  or not IMAGE.match(env["docker_image"])):
+        bad("environment.docker_image must be a plain image reference")
+    for name, key in (("verifier", "timeout_sec"), ("agent", "timeout_sec"), ("environment", "build_timeout_sec")):
+        value = tables[name].get(key)
+        if key in tables[name] and not (_number(value, 1, MAX_TIMEOUT_SEC) and type(value) is not bool):
+            bad(f"{name}.{key} must be a number of seconds in 1..{MAX_TIMEOUT_SEC}")
+    task = tables["task"]
+    for key in ("name", "description"):
+        if key in task and type(task[key]) is not str:
+            bad(f"task.{key} must be a string")
+    if "keywords" in task and not (isinstance(task["keywords"], list) and all(type(k) is str for k in task["keywords"])):
+        bad("task.keywords must be a list of strings")
+    if "authors" in task and not (isinstance(task["authors"], list) and all(
+            isinstance(a, dict) and set(a) <= {"name", "email"} and all(type(v) is str for v in a.values())
+            for a in task["authors"])):
+        bad("task.authors must be a list of {name, email} strings")
+    for key, value in tables["metadata"].items():  # descriptive only; never shapes the converted task
+        scalar = type(value) is str or (type(value) in (int, float) and math.isfinite(value))
+        if not (scalar or (isinstance(value, list) and all(type(v) is str for v in value))):
+            bad(f"metadata.{key} must be a string, a number or a list of strings")
+    minutes = tables["metadata"].get("expert_time_estimate_min")
+    if minutes is not None and not (type(minutes) in (int, float) and _number(minutes, 0, 100000)):
+        bad("metadata.expert_time_estimate_min must be a number of minutes")
+    return errors
 
 
 def tasks(root: Path) -> list[Path]:
@@ -112,11 +291,15 @@ def verifier_plan(test_sh: str) -> dict:
         if _setup(line) or ACTIVATE.fullmatch(line):
             prewarm.append(line)
             continue
-        if RUNNER.match(line):
+        if line.startswith("uvx ") or RUNNER.match(line):
             runner = True
             match = UVX.match(line)
-            if match:
-                prewarm.append(f"uvx {match.group(1)} pytest --version")
+            if line.startswith("uvx "):
+                options = match.group(1) if match else ""
+                if not UVX_OPTIONS.fullmatch(options) or not re.search(r"(?:^| )(?:-w|--with) pytest==", options):
+                    network.append(line)
+                    continue
+                prewarm.append(f"uvx {options} pytest --version")
             continue
         if NETWORK.search(line):
             network.append(line)
@@ -146,18 +329,22 @@ def assess(task_dir: Path) -> dict:
         config = harbor.load(task_dir)
     except (OSError, ValueError) as exc:
         return {"task": task_dir.name, "compatible": False, "reasons": [f"task_toml: {exc}"]}
-    env = config.get("environment") or {}
-    meta = config.get("metadata") or {}
+    shape = config_errors(config)
+    reasons.extend(shape)
+    env = config.get("environment") if not shape else {}
+    meta = config.get("metadata") if not shape else {}
+    env, meta = env or {}, meta or {}
     if str(config.get("schema_version")) not in UPSTREAM_SCHEMAS:
         no("schema", f"schema_version {config.get('schema_version')!r} (this importer knows {sorted(UPSTREAM_SCHEMAS)})")
     if config.get("steps"):
         no("multi_step")
-    if not env.get("docker_image"):
-        no("no_image", "no prebuilt [environment] docker_image to pin")
-    if (env.get("gpus") or 0) > 0:
-        no("gpu", f"{env.get('gpus')} GPU(s)")
-    if (env.get("memory_mb") or 0) > MAX_MEMORY_MB:
-        no("memory", f"{env.get('memory_mb')} MB (limit {MAX_MEMORY_MB})")
+    if not shape:
+        if not env.get("docker_image"):
+            no("no_image", "no prebuilt [environment] docker_image to pin")
+        if env.get("gpus", 0) > 0:
+            no("gpu", f"{env.get('gpus')} GPU(s)")
+        if env.get("memory_mb", 0) > MAX_MEMORY_MB:
+            no("memory", f"{env.get('memory_mb')} MB (limit {MAX_MEMORY_MB})")
     workdir = _workdir(task_dir / "environment" / "Dockerfile")
     if workdir != WORKDIR:
         no("workdir", f"workspace is {workdir}, not {WORKDIR}")
@@ -207,12 +394,13 @@ def assess(task_dir: Path) -> dict:
 
 def survey(root: Path) -> dict:
     root = Path(root)
+    rev = revision(root)  # provenance first: nothing is read from an unpinned or dirty checkout
     rows = [assess(t) for t in tasks(root)]
     counts: dict[str, int] = {}
     for row in rows:
         for code in sorted({r.split(":", 1)[0] for r in row["reasons"]}):
             counts[code] = counts.get(code, 0) + 1
-    return {"source": SOURCE, "release": RELEASE, "repo": REPO, "revision": revision(root), "license": LICENSE,
+    return {"source": SOURCE, "release": RELEASE, "repo": REPO, "revision": rev, "license": LICENSE,
             "tasks": len(rows), "compatible": sum(r["compatible"] for r in rows),
             "reasons": dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))), "rows": rows}
 
@@ -287,6 +475,8 @@ def convert(task_dir: Path, dest: Path, rev: str, image: str | None = None) -> P
     """Write the GymHub-shaped Harbor task to `dest` (a new directory). `image` overrides the upstream
     tag, normally with the same image pinned by digest (repo@sha256:...)."""
     task_dir, dest = Path(task_dir), Path(dest)
+    if image is not None:
+        _check_image(image)
     row = assess(task_dir)
     if not row["compatible"]:
         raise TerminalBenchError(f"{task_dir.name}: " + "; ".join(row["reasons"]))
@@ -294,6 +484,7 @@ def convert(task_dir: Path, dest: Path, rev: str, image: str | None = None) -> P
         raise TerminalBenchError(f"{dest} already exists")
     config = harbor.load(task_dir)
     image = image or (config.get("environment") or {})["docker_image"]
+    _check_image(image)
     for part in ("tests", "solution"):
         shutil.copytree(task_dir / part, dest / part, symlinks=False)
     shutil.copyfile(task_dir / "instruction.md", dest / "instruction.md")
@@ -319,26 +510,34 @@ def _title(task: str) -> str:
 
 def import_task(root: Path, task: str, gym_dir: Path, slug: str | None = None, image: str | None = None,
                 title: str | None = None) -> Path:
-    """Convert one task of a pinned checkout and import it into `gym_dir` as problems/<slug>/."""
+    """Convert one task of a pinned checkout and import it into `gym_dir` as problems/<slug>/.
+
+    Names are checked before anything is read or written; the checkout must pass `revision`, and the
+    task's files must equal the pinned commit's blobs. The conversion is staged in a private temporary
+    folder that only this call creates and removes, so concurrent imports never touch each other's state."""
+    _check_name(task)
+    slug = "tb_" + task.replace("-", "_") if slug is None else slug
+    _check_slug(slug)
+    if image is not None:
+        _check_image(image)
     root = Path(root)
     rev = revision(root)
+    tracked = _tracked(root, task)
     src = root / task
+    _same_files(src, tracked, task)
     row = assess(src)
     if not row["compatible"]:
         raise TerminalBenchError(f"{task}: " + "; ".join(row["reasons"]))
-    slug = slug or "tb_" + task.replace("-", "_")
-    staging = Path(gym_dir) / ".tb-import" / slug
-    if staging.exists():
-        shutil.rmtree(staging)
-    try:
+    with tempfile.TemporaryDirectory(prefix="gymhub-tb-import-") as scratch:
+        staging = Path(scratch) / slug
         convert(src, staging, rev, image)
+        # The copies we import must still be the pinned bytes (the source could change after the check).
+        _same_files(staging, tracked, f"{task} (converted)", parts=("instruction.md", "tests", "solution"))
         minutes = row.get("expert_minutes")
         difficulty = row["difficulty"] if row["difficulty"] in ("easy", "medium", "hard") else "medium"
         summary = f"Terminal-Bench 2 · {row['category'] or 'task'} · adapted to run offline"
         return importer.import_task(staging, gym_dir, slug, title or _title(task), difficulty, summary,
                                     int(minutes) if minutes else None, source_block(task, rev))
-    finally:
-        shutil.rmtree(Path(gym_dir) / ".tb-import", ignore_errors=True)
 
 
 def manifest(problem_dir: Path, architecture: str = "amd64") -> dict:
@@ -391,8 +590,10 @@ def _tree_digest(folder: Path) -> str:
 
 
 def upstream_verdict(task_dir: Path, oracle: bool, timeout: float = 1800) -> dict:
-    """Harbor's own semantics, for parity evidence only (CI, with network): the upstream image, the
-    verifier in the same container ("shared"), test.sh fetching what it needs. Not a GymHub code path."""
+    """A compatibility comparison that imitates Harbor's semantics, for parity evidence only (CI, with
+    network): the upstream image, the verifier in the same container ("shared"), test.sh fetching what it
+    needs. It is GymHub's own reimplementation, not an invocation of the official pinned harness, so a
+    match here is not upstream parity; the B1 parity and wrong-answer gates stay open. Not a GymHub code path."""
     from gymhub.envtasks import docker
 
     task_dir = Path(task_dir)
@@ -453,7 +654,7 @@ def report_markdown(result: dict) -> str:
     lines = [f"# Terminal-Bench {result['release']} compatibility with GymHub",
              "",
              f"Source: {result['repo']} at `{result['revision']}` ({result['license']}).",
-             f"Generated by `python -m gymhub.envtasks terminal-bench survey`. Static filter only: a task is",
+             "Generated by `python -m gymhub.envtasks terminal-bench survey`. Static filter only: a task is",
              "usable after `python -m gymhub.envtasks check` passes on its converted form.",
              "",
              f"**{result['compatible']} of {result['tasks']} tasks pass the static filter.**",
