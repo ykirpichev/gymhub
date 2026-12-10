@@ -491,7 +491,7 @@ class DockerRuntime:
 
     def container_ids(self) -> set[str]:
         result = subprocess.run(["docker", "ps", "-q", "--no-trunc", "--filter", f"label=pool.machine={self.machine_id}"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=True, timeout=5)
         return set(result.stdout.split())
 
     # How often a tag this machine already has is checked against its registry (a manifest request,
@@ -1004,9 +1004,15 @@ class Agent:
         if not in_hours(self.policy.get("hours")):
             reason = f"outside the machine's hours ({self.policy['hours']})"
         elif self.policy.get("idle_only"):
-            foreign = self.foreign()
-            if foreign:
-                reason = f"the owner is using the GPU (pid {foreign[0]})"
+            try:
+                foreign = self.foreign()
+            except Exception as exc:
+                # Unknown owner activity must not start work or strand a returned
+                # lease. Hand attempts back until the next successful policy check.
+                reason = f"cannot check owner GPU activity ({type(exc).__name__})"
+            else:
+                if foreign:
+                    reason = f"the owner is using the GPU (pid {foreign[0]})"
         if reason != self.paused:
             log(f"paused: {reason}" if reason else "resumed: the use policy allows jobs again")
         self.paused = reason
