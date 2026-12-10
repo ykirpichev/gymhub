@@ -109,12 +109,20 @@ wrong answers. Harbor's telemetry is off.
 - Before the first Harbor run: the clean pinned checkout, the task names, each task at the pin, and that
   every task listed as `reviewed` in `subset.json` is requested and has wrong answers. Otherwise exit 2.
 - Each Harbor run gets a fresh folder. A non-zero exit, a timeout, anything but exactly one trial result,
-  a trial exception, or a missing or non-numeric reward is a harness error, never a verdict.
+  a trial exception, or a missing or non-numeric reward is a harness error, never a verdict. So is a
+  failed conversion, a Docker failure in GymHub's check, or a GymHub case without a passed/failed verdict.
 - A task is in the subset only when Harbor and GymHub agree on every input, the reference passes and
   every wrong answer fails. The run exits 0 only with no harness errors and every `reviewed` task in the
   subset. An empty `reviewed` list never passes.
-- The public report and summary carry statuses and rewards only. Verifier output goes to a diagnostics
-  artifact kept for 3 days.
+- The public report and summary carry statuses and rewards only. A harness error appears there as a
+  structured record: an allowlisted code (`CODES` in `harbor_parity.py`, e.g. `harbor_exit`,
+  `harbor_timeout`, `result_count`, `trial_exception`, `reward_invalid`, `gymhub_status`), the phase
+  (`harbor`, `gymhub_import`, `gymhub_check`, `local`), the case (starter, reference or one of our wrong
+  answer files), the cases that finished before it, and integer or allowlisted facts (exit code, trial
+  count, a known Harbor exception class or `other`). Never an exception message, stderr, verifier output
+  or task data.
+- Verifier output, Harbor's stderr tail, the trial's exception info and the exception chain go to
+  `diagnostics.json`, which stays on the runner: it is never printed or uploaded.
 - `subset.json` `excluded` records known mismatches with their reason (file modes, mtimes). GymHub's
   snapshot isolation is not loosened to make them pass.
 
@@ -155,7 +163,8 @@ summary and artifact.
   mtimes, or tasks whose tests read mtimes are refused. Left to the snapshot owner (C5); not changed here.
 - **amd64 only** (above).
 - **Wrong answers.** Terminal-Bench ships no wrong answers. RFC 001 §6 asks for at least one plausible wrong
-  answer per task before it is published; that is still open for every imported task.
+  answer per task before it is published. The three reviewed tasks have them, checked against official
+  Harbor (above); every other imported task still needs its own before it can be published.
 
 ## Not done here
 

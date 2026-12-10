@@ -55,28 +55,69 @@ def test_each_run_gets_a_fresh_folder_so_old_results_never_count(tmp_path):
     assert len(folders) == 2
 
 
-@pytest.mark.parametrize("run, error", [
-    (fake_harbor(returncode=1), "exited 1"),
-    (fake_harbor(trials=[]), "found 0"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}}] * 2), "found 2"),
-    (fake_harbor(trials=[{"verifier_result": None}]), "no finite numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": True}}}]), "no finite numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("nan")}}}]), "no finite numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("inf")}}}]), "no finite numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("-inf")}}}]), "no finite numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}, "exception_info": {"exception_type": "X"}}]), "raised X"),
-    (fake_harbor(extra=lambda jobs: (jobs / "run" / "trial-0" / "result.json").write_text("{")), "unreadable"),
+@pytest.mark.parametrize("run, code, facts", [
+    (fake_harbor(returncode=1), "harbor_exit", {"exit_code": 1}),
+    (fake_harbor(trials=[]), "result_count", {"trials": 0}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}}] * 2), "result_count", {"trials": 2}),
+    (fake_harbor(trials=[{"verifier_result": None}]), "reward_invalid", {}),
+    (fake_harbor(trials=[{"verifier_result": "x"}]), "result_schema", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": [1]}}]), "result_schema", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": True}}}]), "reward_invalid", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("nan")}}}]), "reward_invalid", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("inf")}}}]), "reward_invalid", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("-inf")}}}]), "reward_invalid", {}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}},
+                          "exception_info": {"exception_type": "AgentTimeoutError", "exception_message": "secret"}}]),
+     "trial_exception", {"exception_type": "AgentTimeoutError"}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}, "exception_info": {"exception_type": "Leak: secret"}}]),
+     "trial_exception", {"exception_type": "other"}),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}, "exception_info": "secret"}]),
+     "trial_exception", {"exception_type": "other"}),
+    (fake_harbor(extra=lambda jobs: (jobs / "run" / "trial-0" / "result.json").write_text("{")), "result_unreadable", {}),
 ])
-def test_anything_else_is_a_harness_error_not_a_verdict(tmp_path, run, error):
-    with pytest.raises(hp.HarnessError, match=error):
+def test_anything_else_is_a_harness_error_not_a_verdict(tmp_path, run, code, facts):
+    with pytest.raises(hp.HarnessError) as caught:
         hp.harbor_verdict(tmp_path, "nop", tmp_path, "t", run=run)
+    assert caught.value.public() == {"code": code, "phase": "harbor", "case": None, "completed": [], **facts}
+    assert "secret" not in json.dumps(caught.value.public())
+
+
+def test_harbor_output_and_exception_info_stay_private(tmp_path):
+    with pytest.raises(hp.HarnessError) as caught:
+        hp.harbor_verdict(tmp_path, "nop", tmp_path, "t", run=fake_harbor(returncode=3))
+    assert caught.value.private["stderr"] == "boom" and "boom" not in json.dumps(caught.value.public())
+    info = {"exception_type": "VerifierTimeoutError", "exception_message": "hidden test name"}
+    with pytest.raises(hp.HarnessError) as caught:
+        hp.harbor_verdict(tmp_path, "nop", tmp_path, "t",
+                          run=fake_harbor(trials=[{"verifier_result": None, "exception_info": info}]))
+    assert caught.value.private == {"exception_info": info}
+    assert "hidden" not in json.dumps(caught.value.public())
 
 
 def test_timeout_is_a_harness_error(tmp_path):
     def run(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, 1)
-    with pytest.raises(hp.HarnessError, match="timed out"):
+    with pytest.raises(hp.HarnessError) as caught:
         hp.harbor_verdict(tmp_path, "nop", tmp_path, "t", run=run)
+    assert caught.value.code == "harbor_timeout"
+
+
+@pytest.mark.parametrize("code, facts", [
+    ("no_such_code", {}),
+    ("harbor_exit", {"exit_code": True}),
+    ("harbor_exit", {"exit_code": 1.5}),
+    ("harbor_exit", {"exit_code": {"x": 1}}),
+    ("trial_exception", {"exception_type": "free text from a log"}),
+])
+def test_harness_errors_only_carry_known_codes_and_plain_facts(code, facts):
+    with pytest.raises(ValueError):
+        hp.HarnessError(code, **facts)
+
+
+def test_harness_errors_only_name_known_phases():
+    with pytest.raises(ValueError):
+        hp.HarnessError("harbor_exit", phase="somewhere")
+    assert hp.HarnessError("trial_exception", exception_type="other").public()["exception_type"] == "other"
 
 
 @pytest.fixture
@@ -147,8 +188,61 @@ def test_a_wrong_answer_upstream_accepts_is_not_evidence(checkout, tmp_path, mon
 
 def test_harness_errors_fail_even_without_reviewed_tasks_missing(checkout, tmp_path, monkeypatch, wrong):  # noqa: F811
     _subset(tmp_path, monkeypatch, [])
-    code, report, diag = _run(checkout, tmp_path, _verdicts({"nop": hp.HarnessError("harbor exited 1"), "oracle": "passed", "empty": "failed"}), _check(AGREE))
-    assert code == 1 and report["harness_errors"] == ["good-task"] and diag["good-task"]["error"]
+    code, report, diag = _run(checkout, tmp_path, _verdicts({"nop": "failed", "oracle": "passed", "empty": hp.HarnessError(
+        "harbor_exit", "harbor exited 1", exit_code=1, private={"stderr": "secret stderr"})}), _check(AGREE))
+    assert code == 1 and report["harness_errors"] == ["good-task"]
+    assert report["tasks"][0]["error"] == {"code": "harbor_exit", "phase": "harbor", "case": "wrong/empty.sh",
+                                           "completed": ["harbor:starter", "harbor:reference"], "exit_code": 1}
+    assert "secret" not in json.dumps(report)
+    private = diag["good-task"]
+    assert private["stderr"] == "secret stderr" and "harbor exited 1" in private["error"]
+    assert "HarnessError" in private["traceback"]
+
+
+def _raises(exc):
+    def fail(*args, **kwargs):
+        raise exc
+    return fail
+
+
+@pytest.mark.parametrize("where, exc, expected", [
+    ("import", tb.TerminalBenchError("secret import detail"), {"code": "gymhub_import", "phase": "gymhub_import", "case": None}),
+    ("check", None, {"code": "gymhub_docker", "phase": "gymhub_check", "case": None}),
+    ("check-status", None, {"code": "gymhub_status", "phase": "gymhub_check", "case": "reference",
+                            "status": "verifier_error"}),
+    ("check-missing", None, {"code": "gymhub_status", "phase": "gymhub_check", "case": "wrong/empty.sh",
+                             "status": "missing"}),
+    ("check-odd", None, {"code": "gymhub_status", "phase": "gymhub_check", "case": "reference", "status": "other"}),
+    ("local", OSError("secret path"), {"code": "io_error", "phase": "local", "case": None}),
+])
+def test_gymhub_side_failures_get_structured_codes(checkout, tmp_path, monkeypatch, wrong, where, exc, expected):  # noqa: F811
+    from gymhub.envtasks import docker
+    _subset(tmp_path, monkeypatch, ["good-task"])
+    check = _check(AGREE)
+    if where == "import":
+        monkeypatch.setattr(tb, "import_task", _raises(exc))
+    elif where == "check":
+        check = _raises(docker.DockerError("docker run: secret stderr"))
+    elif where == "check-status":
+        check = _check({**AGREE, "reference": "verifier_error"})
+    elif where == "check-missing":
+        check = _check({k: v for k, v in AGREE.items() if k != "wrong/empty.sh"})
+    elif where == "check-odd":
+        check = _check({**AGREE, "reference": "secret status"})
+    else:
+        monkeypatch.setattr(hp, "with_solution", _raises(exc))
+    code, report, diag = _run(checkout, tmp_path, _verdicts({"nop": "failed", "oracle": "passed", "empty": "failed"}), check)
+    error = report["tasks"][0]["error"]
+    assert code == 1 and {k: v for k, v in error.items() if k != "completed"} == expected
+    assert "secret" not in json.dumps(report) and diag["good-task"]["traceback"]
+    if where == "check-status":
+        assert error["completed"] == ["harbor:starter", "harbor:reference", "harbor:wrong/empty.sh", "gymhub:starter"]
+
+
+def test_an_unexpected_exception_still_stops_the_run(checkout, tmp_path, monkeypatch, wrong):  # noqa: F811
+    _subset(tmp_path, monkeypatch, ["good-task"])
+    with pytest.raises(KeyError):
+        _run(checkout, tmp_path, _verdicts({"nop": "failed", "oracle": "passed", "empty": "failed"}), _raises(KeyError("x")))
 
 
 def test_an_empty_reviewed_list_never_passes(checkout, tmp_path, monkeypatch, wrong):  # noqa: F811

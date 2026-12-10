@@ -59,7 +59,10 @@ jobs:
           print("| Task | Input | Expected | Harbor | GymHub | Match |\n|---|---|---|---|---|---|")
           for t in r["tasks"]:
               if t.get("error"):
-                  print(f"| {t['task']} | | | | harness error ({t['error']}) | |")
+                  err = t["error"]
+                  facts = ", ".join(f"{k}={v}" for k, v in err.items() if k not in ("code", "phase", "case", "completed"))
+                  print(f"| {t['task']} | {err['case'] or ''} | | | harness error `{err['code']}` in {err['phase']}"
+                        f"{' (' + facts + ')' if facts else ''}; finished before it: {', '.join(err['completed']) or 'none'} | |")
               for row in t["rows"]:
                   print(f"| {t['task']} | {row['check']} | {row['expected']} | {row['upstream']} | {row['gymhub']} | "
                         f"{'yes' if row['match'] else '**no**'} |")
