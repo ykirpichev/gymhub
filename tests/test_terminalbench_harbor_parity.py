@@ -239,10 +239,28 @@ def test_gymhub_side_failures_get_structured_codes(checkout, tmp_path, monkeypat
         assert error["completed"] == ["harbor:starter", "harbor:reference", "harbor:wrong/empty.sh", "gymhub:starter"]
 
 
-def test_an_unexpected_exception_still_stops_the_run(checkout, tmp_path, monkeypatch, wrong):  # noqa: F811
+def test_an_unexpected_exception_fails_the_run_and_stays_private(checkout, tmp_path, monkeypatch, wrong, capsys):  # noqa: F811
     _subset(tmp_path, monkeypatch, ["good-task"])
-    with pytest.raises(KeyError):
-        _run(checkout, tmp_path, _verdicts({"nop": "failed", "oracle": "passed", "empty": "failed"}), _raises(KeyError("x")))
+    sentinel = "sentinel-7c1e: hidden path /secret/tests/test_outputs.py"
+    code, report, diag = _run(checkout, tmp_path, _verdicts({"nop": "failed", "oracle": "passed", "empty": "failed"}),
+                              _raises(KeyError(sentinel)))
+    out = capsys.readouterr()
+    assert code == 1 and report["subset"] == [] and report["harness_errors"] == ["good-task"]
+    assert report["tasks"][0]["error"]["code"] == "internal_error"
+    assert "sentinel-7c1e" not in json.dumps(report) + out.out + out.err
+    assert "sentinel-7c1e" in diag["good-task"]["error"] and "KeyError" in diag["good-task"]["traceback"]
+
+
+def test_raw_process_and_timeout_details_never_reach_the_report_or_console(checkout, tmp_path, monkeypatch, wrong, capsys):  # noqa: F811
+    _subset(tmp_path, monkeypatch, ["good-task"])
+
+    def verdict(task_dir, agent, work, label):
+        return hp.harbor_verdict(task_dir, agent, work, label, run=fake_harbor(returncode=7))
+
+    code, report, diag = _run(checkout, tmp_path, verdict, _check(AGREE))
+    out = capsys.readouterr()
+    assert code == 1 and report["tasks"][0]["error"]["exit_code"] == 7
+    assert "boom" not in json.dumps(report) + out.out + out.err and diag["good-task"]["stderr"] == "boom"
 
 
 def test_an_empty_reviewed_list_never_passes(checkout, tmp_path, monkeypatch, wrong):  # noqa: F811

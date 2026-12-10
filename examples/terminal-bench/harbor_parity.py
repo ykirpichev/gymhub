@@ -62,6 +62,7 @@ CODES = {
     "gymhub_docker": "a Docker command in GymHub's check failed",
     "gymhub_status": "GymHub's check gave no passed/failed verdict for a case (fact: status, allowlisted)",
     "io_error": "a local file operation failed",
+    "internal_error": "any other exception while comparing a task (fact: none; details stay local)",
 }
 PHASES = ("harbor", "gymhub_import", "gymhub_check", "local")
 # Harbor 0.28.0 trial exception classes that matter for nop/oracle runs on local Docker; anything else is "other".
@@ -270,8 +271,13 @@ def main(argv: list[str], verdict=harbor_verdict, check=importer.check) -> int:
         completed = []
         try:
             row, diag = compare(root, task, work, verdict, check, completed)
-        except (HarnessError, OSError) as exc:
-            failure = exc if isinstance(exc, HarnessError) else HarnessError("io_error", phase="local")
+        except Exception as exc:  # noqa: BLE001  never a verdict, and never printed: see diagnostics
+            if isinstance(exc, HarnessError):
+                failure = exc
+            elif isinstance(exc, OSError):
+                failure = HarnessError("io_error", phase="local")
+            else:
+                failure = HarnessError("internal_error", phase="local")
             errors.append(task)
             row = {"task": task, "subset": False, "error": failure.public(completed), "rows": []}
             diag = private_diagnostics(exc)
