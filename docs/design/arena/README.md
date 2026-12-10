@@ -13,6 +13,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [Terminal-Bench 2 importer and parity (B1)](terminal-bench.md)
 - [Compute budgets and teardown (C2)](budgets.md)
 - [Native GPU/CPU exercises as benchmark tasks (B3)](native.md)
+- [Team board replay, first slice (C3)](team-replay.md)
 
 ## Reproducible starting point
 

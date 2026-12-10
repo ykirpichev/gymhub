@@ -94,12 +94,15 @@ def _current_version(store, gym: str, slug: str) -> dict:
     return version
 
 
-def _own_session(store, session_id: str, who: Principal) -> dict:
+def _own_session(store, session_id: str, who: Principal, refresh: bool = True) -> dict:
+    """The session if `who` may read it, else 404. `refresh=False`: the same check without service.refresh
+    (which may expire or fail the session, queue a remote stop or cancel a job, and nudge the hosts), for
+    strictly read-only views; the session is returned as stored."""
     session = store.get("sessions", session_id)
     if not session or not (service.may_read(session, uid=who.user.uid, agent=who.agent)
                            or (who.user.is_admin and not who.agent)):
         raise HTTPException(404, "No such session")
-    return service.refresh(store, session)
+    return service.refresh(store, session) if refresh else session
 
 
 def _writable(session: dict, who: Principal) -> None:
