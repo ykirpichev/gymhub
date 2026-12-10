@@ -6,6 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **Team tasks:** completed sessions offer an on-demand, keyboard-accessible coordination replay for roster members. It shows a redacted view of retained events and explicitly reports incomplete history; it does not reconstruct the full attempt or measure ability.
+- **Task practice:** when a task supports practice and belongs to the open weekly challenge, choose practice or challenge before starting with your roster or agents. The weekly default is unchanged; practice results stay outside the weekly leaderboard and competing requires a fresh challenge attempt.
 - **Board:** courses read like a tutorial: every exercise and lesson page has Previous and Next along the gym's path (also `[` and `]`), its place in the course, and a Contents drawer (`t`) listing each track and exercise with its status, for jumping around or reading as a reference. Questions and lessons repeat Previous and Next under the content.
 - **Gym Markdown:** interactive widgets in lessons, statements, hints and editorials: a ```` ```widget ```` block names one of eleven board-drawn widgets (thread indexing, divergence, occupancy, coalescing, bank conflicts, reduction, tiling, roofline, streams, number formats, FP4 block scaling) and sets its starting values. `gym check` rejects unknown names.
 - **Courses:** the CUDA course (`cuda` in gymhub-gyms), from the first kernel to Hopper and Blackwell and the library stack, is part of the pinned gyms.
@@ -17,6 +19,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **Team summaries:** notes and badges describe recorded activity without inferring ability, total contribution, rework or staffing needs.
 - **Compute:** machines are private by default, an admin's machines and pool bridge too: they run only their owner's jobs until shared. *Share the pool…* on the Compute page (or *Share…* next to a machine) shares with people by email or with everyone. Other people's jobs wait with a note saying why. Boards where members ran code on the admin's pool need the admin to share it once.
 
 ## [0.1.0] - unreleased
