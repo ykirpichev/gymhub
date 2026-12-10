@@ -460,7 +460,7 @@ name tombstones or an as-of-complete inventory; the current staging path (`stagi
 relative `timeout`. The compute pool has no named idempotent create, create deadline or inventory. So
 **no planned provider can be authorized under this design today**, and schema-2 verification stays off.
 The pool server is ours and could implement the contract (deadline check in the scheduler, name
-tombstones in its database); that is a separate pool design. Launching on a provider without the
+tombstones in its database); see the proposed [pool execution contract](pool-execution-contract.md). Launching on a provider without the
 contract would mean `stop` is permanently unknown (every hold charged in full, cancellation never
 acknowledged as stopped); that is not proposed.
 
