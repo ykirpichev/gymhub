@@ -11,6 +11,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [Benchmark worker compatibility gate](worker-compatibility.md)
 - [Result revisions and count replay fixtures](result-contracts.md)
 - [Compute budgets and teardown (C2)](budgets.md)
+- [Native GPU/CPU exercises as benchmark tasks (B3)](native.md)
 
 ## Reproducible starting point
 

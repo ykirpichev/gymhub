@@ -1,0 +1,98 @@
+[
+  {
+    "manifest": {
+      "artifact": {
+        "base_revision": "",
+        "kind": "native_solution",
+        "max_bytes": 200000,
+        "max_files": 1,
+        "paths": [
+          "solution.py"
+        ]
+      },
+      "benchmark": {
+        "instance_id": "algo/bellman_ford/python",
+        "license": "Content CC-BY-4.0; code MIT (gymhub-gyms LICENSE, LICENSE-CODE)",
+        "release": "algo@dd19b0475f5d00e3",
+        "source": "gymhub-gyms",
+        "source_revision": "f7f737e8fb197889feb9c4619763d98515dfa433",
+        "source_url": "https://github.com/ykirpichev/gymhub-gyms/tree/f7f737e8fb197889feb9c4619763d98515dfa433/algo/problems/bellman_ford"
+      },
+      "environment": {
+        "architecture": "amd64",
+        "image": "ghcr.io/ykirpichev/gymhub/worker@sha256:7e8a8e1da01758bfd1d371f0e69eb132f616d9b2f56abcc4e93863eea003f76a",
+        "limits": {
+          "verify_sec": 600,
+          "wall_sec": 3600
+        },
+        "network": "none",
+        "resources": {
+          "cpus": 1,
+          "gpus": 0,
+          "memory_mb": 4096,
+          "storage_mb": 2048
+        }
+      },
+      "kind": "benchmark_task",
+      "schema": 1,
+      "task_digest": "sha256:dd19b0475f5d00e32367c891db82d9b7401d1575df8f5af5bee00d50fa49c6aa",
+      "team": {},
+      "verifier": {
+        "capability": "benchmark/native_solution@1",
+        "config_digest": "sha256:5b654bbf490538dcc4170643adb27c758e81b6880e5360b8b6f0467080c50ab1",
+        "harness": "gymhub-gymkit",
+        "image": "ghcr.io/ykirpichev/gymhub/worker@sha256:7e8a8e1da01758bfd1d371f0e69eb132f616d9b2f56abcc4e93863eea003f76a",
+        "revision": "96666052f4595f8b3c7668075974447af541a00e"
+      }
+    },
+    "task_id": "bt_79a91d38947b503b5999e8e219cc37645a7e0be5973d8148f348844e0282b707"
+  },
+  {
+    "manifest": {
+      "artifact": {
+        "base_revision": "",
+        "kind": "native_solution",
+        "max_bytes": 200000,
+        "max_files": 1,
+        "paths": [
+          "triton_solution.py"
+        ]
+      },
+      "benchmark": {
+        "instance_id": "triton/add_rms_norm/triton",
+        "license": "Content CC-BY-4.0; code MIT (gymhub-gyms LICENSE, LICENSE-CODE)",
+        "release": "triton@8eb00e3ab5e0f401",
+        "source": "gymhub-gyms",
+        "source_revision": "f7f737e8fb197889feb9c4619763d98515dfa433",
+        "source_url": "https://github.com/ykirpichev/gymhub-gyms/tree/f7f737e8fb197889feb9c4619763d98515dfa433/triton/problems/add_rms_norm"
+      },
+      "environment": {
+        "architecture": "amd64",
+        "image": "ghcr.io/ykirpichev/gymhub/worker@sha256:8c4826c3ea4d8429b3228fbd699126d12033c5fae4735809ae8ef8b6b180a85f",
+        "limits": {
+          "verify_sec": 600,
+          "wall_sec": 3600
+        },
+        "network": "none",
+        "resources": {
+          "cpus": 1,
+          "gpus": 1,
+          "memory_mb": 4096,
+          "storage_mb": 2048
+        }
+      },
+      "kind": "benchmark_task",
+      "schema": 1,
+      "task_digest": "sha256:8eb00e3ab5e0f401f68bd1e9add4a1bb938083d723421d29a670594ad579c8d9",
+      "team": {},
+      "verifier": {
+        "capability": "benchmark/native_solution@1",
+        "config_digest": "sha256:03e5473a906682684e7c360a9a5708a59ef6b03239d4ba341ff330238acfee95",
+        "harness": "gymhub-gpu_gym",
+        "image": "ghcr.io/ykirpichev/gymhub/worker@sha256:8c4826c3ea4d8429b3228fbd699126d12033c5fae4735809ae8ef8b6b180a85f",
+        "revision": "96666052f4595f8b3c7668075974447af541a00e"
+      }
+    },
+    "task_id": "bt_6135f0e8288b189e3e2ec72f41c22462b82fe3d3d52395195b37b998fdc60c1d"
+  }
+]
