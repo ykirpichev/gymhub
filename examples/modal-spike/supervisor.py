@@ -35,31 +35,56 @@ def app_id(value):
     return value
 
 
+def staging_context(profile, environment):
+    """An explicit local credential profile and dedicated environment; never implicit main."""
+    for value in (profile, environment):
+        if type(value) is not str or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', value):
+            raise ValueError('invalid staging context')
+    if environment == 'main':
+        raise ValueError('staging cannot use the main environment')
+    return {'profile': profile, 'environment': environment}
+
+
 class ModalProvider:
     """Pinned SDK adapter; constructed only by an explicitly authorized caller, never on import."""
-    def __init__(self):
+    def __init__(self, *, profile, environment):
+        self.context = staging_context(profile, environment)
+        self._assert_context(imported=False)
         import importlib.metadata
         if importlib.metadata.version('modal') != '1.7.0':
             raise RuntimeError('staging supervisor requires modal 1.7.0')
         import modal
         self.modal = modal
+        self._assert_context()
+
+    def _assert_context(self, *, imported=True):
+        if (self.context != staging_context(os.environ.get('MODAL_PROFILE'), os.environ.get('MODAL_ENVIRONMENT'))
+                or any(os.environ.get(key) for key in ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'))):
+            raise RuntimeError('staging context changed or ambient credentials override the profile')
+        # Modal 1.7.0 snapshots this at import; changing os.environ afterwards is insufficient.
+        if imported and self.modal.config._profile != self.context['profile']:
+            raise RuntimeError('Modal was imported under a different credential profile')
 
     async def find(self, name):
+        self._assert_context()
         try:
-            app = await self.modal.App.lookup.aio(name, create_if_missing=False)
+            app = await self.modal.App.lookup.aio(name, environment_name=self.context['environment'], create_if_missing=False)
         except self.modal.exception.NotFoundError:
             return None
         return app_id(app.app_id)
 
     async def create(self, name):
-        app = await self.modal.App.lookup.aio(name, create_if_missing=True)
+        self._assert_context()
+        app = await self.modal.App.lookup.aio(name, environment_name=self.context['environment'], create_if_missing=True)
         return app_id(app.app_id)
 
     async def stop(self, identity):
+        self._assert_context()
         app = await self.modal.App.lookup.aio(app_id(identity), create_if_missing=False)
         await app.stop.aio()
 
     async def inventory(self, identity):
+        self._assert_context()
         # Include all returned handles, checking their status independently of the host's live map.
         seen = set()
         live = 0

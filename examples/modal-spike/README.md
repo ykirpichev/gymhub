@@ -217,3 +217,42 @@ reconciliation. `actual_provider_usd` stays null and `final_invoice` stays false
 Do not substitute sandbox statistics or board estimates for these rows, or declare
 A1 cost acceptance from synthetic tests. Run-to-object attribution, provider
 billing latency and final cost reconciliation still need approved live evidence.
+
+
+### Explicit staging configuration and recovery identity
+
+A real guarded run requires `configuration` with exactly `profile`, `environment`
+and `app_name`. Profile and environment are bounded names; the literal `main`
+environment is refused. The app name is `gymhub-staging-` followed by a caller-generated
+32-character lowercase hexadecimal UUID. Generate a fresh name for each run and
+retain the configuration, source commit and intended scenario in a private off-host
+record **before** calling `supervise_guarded`. Reusing a name that already exists is
+refused by the existing preflight; it never resumes a child under an old app.
+
+The guardian receives this configuration as non-secret arguments in its fresh
+interpreter. It sets `MODAL_PROFILE` and `MODAL_ENVIRONMENT` before importing Modal,
+journals the context and name before any app lookup/create, and passes that context
+to the child. The real `ModalProvider(profile=..., environment=...)` requires the
+matching environment variables, the pinned SDK's matching import-time profile, and
+no ambient `MODAL_TOKEN_ID` or `MODAL_TOKEN_SECRET` override. Each provider operation
+rechecks that context. Name-based lookups explicitly name the environment; stop
+and inventory remain scoped to the confirmed app ID. A local profile name selects
+credentials; it is not an immutable attestation of workspace identity or ownership.
+The operator still verifies the intended account/environment before approving a run.
+
+`recover` compares the journal's context with the provider before any RPC. A
+mismatch returns `refused_context`. Real-provider recovery also refuses older
+journals without a context; those require scoped manual investigation. Fake-provider
+fixtures can still exercise the legacy context-free API. No implicit configuration
+or main-environment fallback is available from the production guardian entry point.
+
+Preallocating the name enables off-host retention; this helper does **not** upload
+or escrow it, prove that a lost creator host is gone, or automatically recover after
+host loss. The operator must retain the name and context privately, establish that
+no creator can still issue work, then reconcile only that name. If the local journal
+is lost, this is manual recovery, not `recover`'s lock-protected path. Keep all
+configuration and app identities out of public issue comments and public summaries.
+
+This adds no launch workflow and creates no Modal environment. Creating a dedicated
+environment, choosing the live runner/configuration and approving provider spending
+remain separate steps under issue #125.
