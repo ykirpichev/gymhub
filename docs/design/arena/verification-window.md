@@ -1,6 +1,7 @@
 # Post-submission verification window — design for review
 
-Status: design only. Nothing here is implemented or enabled, and accepting this design enables nothing:
+Status: implementation steps 1–3 exist as board-internal helpers (see [Current implementation](#current-implementation));
+nothing is enabled, and accepting this design enables nothing:
 deployment, configuration and spend approval are separate decisions. Tracks
 [C2](https://github.com/ykirpichev/gymhub/issues/131), coordinated in
 [#123](https://github.com/ykirpichev/gymhub/issues/123). It builds on [budgets](budgets.md),
@@ -52,10 +53,14 @@ a synthetic test fixture (`tests/test_benchmark_budgets_v2.py::seed`). What it d
   carries `fence`. A replay recovers accounting only and does not authorize a launch.
 - **`settle(..., stop_evidence="stopped" | "never_launched")`**: the caller must state stop evidence. It is
   not stored or verified here. Workspace settlement is as in schema 1. **Verification settlement
-  before `VD` is refused** in this slice, because it needs a validated schema-2 completion job snapshot
-  and no such reader exists yet. The hold stays reserved, and is charged in full once it expires at `VD`.
-  Late settlement at or after `VD` replaces that charge. A different second settlement conflicts.
-  A stored verification settlement before `VD` is treated as corrupt.
+  before `VD`** needs a validated schema-2 completion job snapshot (step 3 below) read before the
+  budget transaction, in a state that can never execute again: `cancelled`, `cleanup`, `finishing`
+  (accepted evidence) or terminal. A missing, queued, running or corrupt job is refused, and
+  `never_launched` is refused for a job that started. Otherwise the hold stays reserved and is charged
+  in full once it expires at `VD`; late settlement at or after `VD` replaces that charge and reads no
+  job. A different second settlement conflicts. Because early settlement is now reachable, the ledger
+  validator no longer treats a stored verification settlement before `VD` as corrupt by itself; a
+  privileged rewrite of the ledger is not detectable from that document alone (acceptance test 12).
 - **`teardown`**: lists expired holds, held workspace holds at `D`, the verification hold at `VD`, and
   every held hold once fenced, each with `kind` and `job_id`. Listing is not cleanup. Provider cleanup
   by resource ID (the hold key) must not depend on this ledger, whose reads fail closed on corrupt context.
@@ -65,10 +70,51 @@ a synthetic test fixture (`tests/test_benchmark_budgets_v2.py::seed`). What it d
 - Every derived stored value (`S`, `VD`) must fit in a signed 64-bit integer before it is written.
   Records are canonical (size/depth bounded), and every operation re-validates the full ledger.
 
-Still not implemented, and still release gates: completion job schema 2 (and with it early verifier
-settlement), the pricing-profile/execution-authorization registry and the launch fence, the fence/job
-creation race barrier, recovery discovery past `VD`, provider cleanup inventory, deletion/retention
-barriers, and v2 freeze/admission themselves.
+### Completion job schema 2 (implementation step 3)
+
+`gymhub/envtasks/benchmarks/completion_v2.py` is board-internal, with no route, scheduler, dispatcher,
+provider or executor call. Freeze and admission still refuse schema 2, so a v2 job exists only from
+synthetic fixtures (`tests/test_benchmark_completion_v2.py`). What it does:
+
+- **Scope.** Only the initial verdict (`expected_head = None`, reason `initial`) and one grant.
+  `create` refuses any parent or other reason; there is no reverification, replacement, grant list or
+  transition back to `benchmark_queued`.
+- **Records.** `schema: 2`, `requires = {benchmark: completion@2}`, `action = benchmark_verify`. The
+  binding adds `window {window_id, start_by, deadline, queue_sec, grant_micro_usd}`, re-derived from
+  the receipt on every read. The grant adds `start_by = S` and fixes `expires_at = hold_expires_at =
+  verification_deadline = VD`; `authorization.expires_at` must equal `VD`. The grant ID digests
+  `{schema: 2, binding, grant}`. The lease adds `run_deadline = started_at + V`. Job, hold and resource
+  IDs are the unchanged derived identities (`budgets_v2.verification_identity`); the resource ID is
+  the hold key. `completion._job` rejects these jobs and `completion_v2._job` rejects schema-1 jobs.
+- **Transitions.** `create` needs `s <= hold.held_at <= t < S`; `start` needs `t < S` and fixes `R`;
+  `renew` sets `max(old, min(t + lease, R))` only while the lease is live; `accept` needs
+  `t < lease.expires_at <= R`; `expire` cancels a queued job at `S` and moves running work to cleanup
+  at its lease expiry. `cancel` is as in schema 1.
+- **Context.** `create`, `start`, `renew` and a fresh `accept` take a validated snapshot before the
+  job transaction: schema-2 admission (`persistence._context_v2`), journal and receipt, budget
+  context and ledger. The job binding must equal what it derives, the journal must have no verdict,
+  the ledger must be unfenced and the verification hold held and live. The fence check on `renew`
+  and `accept` is more conservative than this design requires. **These are cross-document reads,
+  not a fence/create/start atomic barrier**; a fence written after the snapshot does not stop a
+  racing transition. Authenticated execution and the race barrier remain separate release gates.
+- **Stopping and recovery do not need a healthy ledger.** `cancel`, `expire`, an exact `accept`
+  replay (same digest, worker and lease) and `publish` read no budget ledger. Accepted evidence
+  stays recoverable and publishable after the lease, `R`, `VD`, cancellation or a fence; a fresh
+  acceptance after any of them is refused.
+- **Publication** reuses the schema-1 typed, bounded metadata (`completion._guarded`/`_publish`)
+  through a private schema-2 journal entry, `persistence._append_v2`. `persistence.append`, `receive`
+  and `read` still refuse schema 2. A context that no longer validates is a typed
+  `invalid_publication`; no exception text is stored.
+- **Shared private primitives.** `completion._evidence` (accepted/publication consistency) and
+  `completion._guarded` were extracted from the schema-1 code without changing its behavior or bytes.
+- **Discovery.** The schema-1 `recovery.run_slice` fails closed (`operator_required`) if its query
+  returns a schema-2 job. Schema-2 recovery discovery, including sessions past `VD`, is still a gate.
+
+Still not implemented, and still release gates: the pricing-profile/execution-authorization registry
+and the launch fence, the fence/job creation/start race barrier, authenticated execution intake,
+schema-2 recovery discovery (including past `VD`), provider cleanup inventory, deletion/retention
+barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
+above; provider-stop proof is still only the caller's assertion.
 
 ## Problem
 

@@ -6,6 +6,11 @@ provider action or approved-executor registry calls it. Benchmark dispatch remai
 refused by existing compatibility guards. Synthetic fixtures supply trusted inputs;
 the helpers do not authenticate a caller or verify an executor attestation.
 
+These helpers are schema 1 only. The schema-2 job for rule `post-submission-window@1`
+(`requires = {benchmark: completion@2}`) lives in `benchmarks/completion_v2.py`, described in
+[verification window](verification-window.md#completion-job-schema-2-implementation-step-3);
+each reader refuses the other schema's jobs.
+
 ## Trust and scope
 
 The caller must authenticate the worker and authorize the historical cohort,
