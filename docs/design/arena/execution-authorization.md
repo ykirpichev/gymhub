@@ -1,7 +1,9 @@
 # Execution authorization and launch fence — design for review
 
-Status: proposal only. Nothing here is implemented, configured or enabled, and accepting it approves
-no rollout, provider, credential or spend. Part of [C2](https://github.com/ykirpichev/gymhub/issues/131),
+Status: proposal. Board-internal records and helpers are implemented in parts ([pricing
+records](pricing-records.md), [profile controls](profile-controls.md), [launch records](launch-records.md));
+nothing is routed, configured or enabled, and accepting it approves no rollout, provider, credential
+or spend. Part of [C2](https://github.com/ykirpichev/gymhub/issues/131),
 coordinated in [#123](https://github.com/ykirpichev/gymhub/issues/123); it does not complete #131. It fills
 the release gates named in [verification window](verification-window.md): the pricing-profile/execution-
 authorization registry, the launch fence and the fence/create/start race barrier. Existing gates stay
@@ -67,6 +69,22 @@ create_deadline_sec`, backoff `due_at`) must also be `≤ 2^53 − 1` before com
  "approvals": {"candidate_digest": "sha256:…", "ids": ["pa_…", "pa_…"]}}
 ```
 
+- `deployment_digest` was opaque in the schema-1 grant and profile. For this launch path it means
+  `"sha256:" + H256(canonical deployment descriptor)`, the record retained (created once, no authority
+  of its own, like evidence) at `benchmark_deployments/{digest}`:
+
+  ```json
+  {"schema": 1, "kind": "benchmark_deployment", "provider": "…", "destination_id": "dst_…",
+   "adapter": {"name": "… ≤ 64", "artifact_digest": "sha256:…"},
+   "task_units": {"memory_mb": "MiB" | "MB", "storage_mb": "MiB" | "MB"}}
+  ```
+
+  `adapter.artifact_digest` names an immutable reviewed implementation artifact (a pinned
+  launcher/worker image digest or a source/deployment checksum), not a mutable label. The profile's two
+  approvals bind the digest, so they approve the descriptor; there is no new approval. A profile whose
+  digest has no retained descriptor, or whose descriptor names another provider or destination, never
+  authorizes. The descriptor is a binding, **not worker attestation**: authenticated worker intake and a
+  deployment allowlist remain gates. No existing schema changes.
 - The **candidate** is the profile without `approvals`; `candidate_digest = "sha256:" + H256(canonical
   candidate)`. `profile_id = "pp_" + H256(canonical profile)`. Created once (absent → write; present →
   byte-equal or refuse, so a [tombstone](#tombstones) at the ID refuses), never updated. `epoch` lets an
@@ -124,6 +142,14 @@ no GPU model, so this initial matcher refuses nonzero task GPUs and non-null pro
 reviewed manifest/deployment binding must identify and compare GPU model and count before enabling
 GPU authorization; no schema change is made here.
 
+As implemented (`pricing.match_task`): "image digest `∈ images`" means **both** the verifier and the
+environment image digests (conservative: importers pin both; the launched image is the verifier's).
+Units come only from the descriptor's `task_units`: `cpu_millis = cpus · 1000`; MiB is taken as is; MB
+becomes `ceil(n · 10^6 / 2^20)` MiB and `ceil(n · 10^6 / 2^30)` GiB (MiB storage: `ceil(n / 1024)`), all
+exact integers bounded by `2^53 − 1`. No host storage cap is inferred; no current host enforces
+`storage_mb`. The result is the frozen **launch spec**: provider, destination, deployment digest, the
+task's pinned verifier image, and the **profile's** shape (what was priced), GPU `null`, network `none`.
+
 ### Pricing approval `benchmark_pricing_approvals/{approval_id}`
 
 `{schema, kind, candidate_digest, principal_id, approved_at}`, `approval_id = "pa_" +
@@ -174,6 +200,8 @@ evidence yields the same bytes and enables nothing, so it needs no tombstone.
 
 `job_id = completion.job_id(session_id, None)`, so the record can be created from a session ID alone.
 `profile_id` is null or the one profile this record is bound to; once set it never changes.
+`session_id` is null only on the fenced placeholder `revoke_fence` creates (control members are job
+IDs); a later `fence` fills it once and it must then derive `job_id`.
 
 `authorization` (frozen; every field equals what the board re-derives):
 
@@ -185,7 +213,8 @@ evidence yields the same bytes and enables nothing, so it needs no tombstone.
 | `worker_id`, `destination_id`, `deployment_digest` | the grant; equal to the profile's |
 | `profile_id`, `envelope_micro_usd`, `not_after` | the profile, recomputed `E ≤ H`, its `not_after` |
 | `create_deadline_sec` | `clock_skew_sec + visibility_sec` from the profile contract |
-| `authorized_at` | board time, `s ≤ authorized_at < start_by` |
+| `authorized_at` | board time, `grant.issued_at ≤ authorized_at < start_by` (so `≥ s`) |
+| `spec` | the frozen launch spec from the task match; `launch_request` builds the provider create from the record alone |
 
 `permit`: `null` or `{launcher_id, issued_at, create_by}`, `create_by = min(start_by, issued_at +
 CREATE_WINDOW_SEC)`, `CREATE_WINDOW_SEC = 300`. At most one, ever.
@@ -200,6 +229,16 @@ permit/start existed when the fence committed. First write wins; never cleared.
 `stop`: `null` or `{evidence ∈ {never_permitted, inventory_complete}, checked_at, as_of,
 inventory_digest}`. Written once. `due_at` drives [discovery](#recovery-retention-and-deletion); `null`
 once `stop` is set.
+
+Validator invariants (every transition): `fence.permitted == (permit ≠ null)` and `fence.started ==
+(start ≠ null)`; an unpermitted fence carries `stop = never_permitted` (`checked_at = fence.at`, `as_of`
+and `inventory_digest` null) and `due_at = null`; `due_at` is `start_by` after authorize, `VD` after
+permit and `≥ fence.at` once fenced and permitted. Until `confirm_stop` exists the validator refuses
+`inventory_complete`, failing closed on a stop no writer can produce. Every nested object is checked
+for exact keys and field types (non-bool integer times, so `true` is never read as `1`) before any
+field is compared; malformed data refuses as a contract error and is never overwritten. The stored
+authorization keeps `authorized_at < start_by < deadline ≤ not_after`: with `cleanup_sec = 0`, `VD =
+not_after` is allowed, as `VD + K ≤ not_after` is.
 
 ### Tombstones
 
@@ -254,6 +293,19 @@ its arguments. Inputs from other documents are pre-read, and they are of two kin
 
 No transition clears `fence`, replaces `permit` or `start`, removes `authorization`, rebinds
 `profile_id`, clears `stop` or reverses a tombstone. All callbacks are idempotent under Firestore retries.
+
+Implementation amendments (`launches.py`):
+
+- **No backdated stage.** `authorize` needs `grant.issued_at ≤ at`; `permit` needs `at ≥
+  authorized_at`; `begin` needs `at ≥ permit.issued_at`. A fence keeps the caller's board time and never
+  refuses.
+- **`begin(job, worker_id, grant_id, lease_id, at)`** checks worker and grant against the authorization
+  before anything else, also on replay, so a wrong grant never consumes the single start decision.
+- **Closed controls.** `authorize` also refuses a closed or tombstoned control (an early refusal; safety
+  still comes from the sweep).
+- **Replays are read-back.** If an authorization exists, `authorize` makes no pre-read: the same profile
+  returns the saved record (after `S`, expiry or cancellation too), another refuses. Every replay
+  returns the current fence; callers refuse to act on a fenced record.
 
 ### Launch ordering (board launcher)
 

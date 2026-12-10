@@ -3,6 +3,12 @@
 Valid dictionaries do not authenticate an admin, provider contract or price. The future board
 registry must obtain evidence and approvals from its authenticated immutable store. These helpers
 write nothing, call no provider and do not select a task's deployment or authorize its launch.
+
+A profile's `deployment_digest` is, for the launch path, the digest of a canonical deployment
+descriptor (`deployment`): provider, destination, the adapter's name and the digest of its immutable
+reviewed implementation artifact, and the units the task host uses for `memory_mb`/`storage_mb`. The
+descriptor is a binding, not worker attestation; `match_task` refuses a profile whose descriptor is
+missing or different, and converts the task's units with exact integer ceilings, CPU only.
 """
 
 from __future__ import annotations
@@ -21,6 +27,10 @@ CREATE_WINDOW_SEC = 300
 APPROVAL_ID = re.compile(r"pa_[0-9a-f]{64}\Z")
 CANDIDATE_KEYS = ("schema kind epoch provider deployment_digest destination_id shape images price "
                   "headroom contract valid_from not_after evidence")
+SHAPE_BOUNDS = (("cpu_millis", 256000), ("memory_mib", 2**21), ("disk_gib", 16384))
+UNITS = {"MiB": 2**20, "MB": 10**6}  # bytes per task-manifest unit, as bound by a deployment
+SPEC_KEYS = ("provider destination_id deployment_digest image architecture cpu_millis memory_mib disk_gib "
+             "gpu network")
 
 
 def _bound(value, minimum, maximum, field):
@@ -81,7 +91,7 @@ def candidate(value):
     c._keys(shape, "architecture cpu_millis memory_mib disk_gib gpu network", "shape")
     if shape["architecture"] not in ("amd64", "arm64") or shape["network"] != "none":
         raise c.ContractError("unsupported architecture or network")
-    for key, high in (("cpu_millis", 256000), ("memory_mib", 2**21), ("disk_gib", 16384)):
+    for key, high in SHAPE_BOUNDS:
         _bound(shape[key], 1, high, key)
     if shape["gpu"] is not None:
         c._keys(shape["gpu"], "model count", "GPU shape")
@@ -224,3 +234,93 @@ def reservation(value, *, queue_sec, verify_sec, grant_micro_usd):
         raise c.ContractError("billable envelope exceeds verification reserve")
     return {"envelope_micro_usd": amount, "hold_micro_usd": grant_micro_usd,
             "billable_sec": units * price["unit_sec"], "billing_units": units}
+
+
+def deployment(value):
+    """Validate/copy a deployment descriptor: the canonical meaning of a profile's deployment digest.
+
+    `adapter.artifact_digest` must name an immutable reviewed implementation artifact (a pinned
+    launcher/worker image digest or a source/deployment checksum), not a mutable label. The digest
+    binds bytes; it does not attest which code a worker actually runs. `task_units` states how the
+    host reads the schema-1 manifest's `memory_mb` and `storage_mb`; nothing is guessed.
+    """
+    value = _copy(value)
+    c._keys(value, "schema kind provider destination_id adapter task_units", "deployment descriptor")
+    c._header(value, "benchmark_deployment")
+    _opaque(value["provider"], "provider", 64)
+    _opaque(value["destination_id"], "destination")
+    c._keys(value["adapter"], "name artifact_digest", "deployment adapter")
+    _opaque(value["adapter"]["name"], "adapter name", 64)
+    c._match(c.SHA256, value["adapter"]["artifact_digest"], "adapter artifact digest")
+    c._keys(value["task_units"], "memory_mb storage_mb", "deployment task units")
+    if any(type(unit) is not str or unit not in UNITS for unit in value["task_units"].values()):
+        raise c.ContractError("deployment task units must be MiB or MB")
+    return value
+
+
+def deployment_digest(value):
+    return c.digest(deployment(value))
+
+
+def _ceil_units(amount, unit, scale, field):
+    """Exact ceiling of `amount` task units in `scale` bytes, bounded before any comparison."""
+    return _bound(-(-amount * UNITS[unit] // scale), 0, MAX_INT, field)
+
+
+def task_requirements(manifest, descriptor):
+    """The task's CPU/memory/disk needs in the profile's units (milli-CPU, MiB, GiB), rounded up.
+
+    CPU tasks only: a nonzero GPU count refuses, because schema 1 names no GPU model."""
+    manifest, descriptor = c.task_manifest(manifest), deployment(descriptor)
+    need = manifest["environment"]["resources"]
+    if need["gpus"] != 0:
+        raise c.ContractError("GPU tasks cannot be authorized until a GPU model binding exists")
+    units = descriptor["task_units"]
+    return {"cpu_millis": _bound(need["cpus"] * 1000, 0, MAX_INT, "cpu_millis"),
+            "memory_mib": _ceil_units(need["memory_mb"], units["memory_mb"], 2**20, "memory_mib"),
+            "disk_gib": _ceil_units(need["storage_mb"], units["storage_mb"], 2**30, "disk_gib")}
+
+
+def launch_spec(value):
+    """Validate/copy the frozen provider request shape an authorization carries (CPU only)."""
+    value = _copy(value)
+    c._keys(value, SPEC_KEYS, "launch spec")
+    _opaque(value["provider"], "provider", 64)
+    _opaque(value["destination_id"], "destination")
+    c._match(c.SHA256, value["deployment_digest"], "deployment digest")
+    c._image(value["image"])
+    if value["architecture"] not in ("amd64", "arm64") or value["network"] != "none" or value["gpu"] is not None:
+        raise c.ContractError("launch spec needs amd64/arm64, network none and no GPU")
+    for key, high in SHAPE_BOUNDS:
+        _bound(value[key], 1, high, key)
+    return value
+
+
+def match_task(profile_value, manifest, descriptor):
+    """The frozen launch spec if the task fits the profile, else refuse; no authority by itself.
+
+    Refuses unless the descriptor hashes to the profile's `deployment_digest` and names its provider
+    and destination; both the verifier and the environment image digests are in `images` (conservative:
+    the importers pin both, and the launched image is the verifier's); architecture is equal; network
+    is none; the converted CPU, memory and disk fit the shape; and neither side has a GPU. The spec
+    requests the PROFILE's shape (what was priced), not the task's smaller numbers. No host storage cap
+    is inferred: storage is compared here, and no current host enforces it.
+    """
+    plan, manifest, descriptor = profile(profile_value), c.task_manifest(manifest), deployment(descriptor)
+    if (deployment_digest(descriptor) != plan["deployment_digest"] or descriptor["provider"] != plan["provider"]
+            or descriptor["destination_id"] != plan["destination_id"]):
+        raise c.ContractError("deployment descriptor does not match the profile")
+    shape, env = plan["shape"], manifest["environment"]
+    if shape["gpu"] is not None:
+        raise c.ContractError("GPU profiles cannot be authorized until a GPU model binding exists")
+    need = task_requirements(manifest, descriptor)
+    if any(image.rsplit("@", 1)[1] not in plan["images"] for image in (manifest["verifier"]["image"], env["image"])):
+        raise c.ContractError("task image is not approved by the profile")
+    if env["architecture"] != shape["architecture"] or env["network"] != "none" or shape["network"] != "none":
+        raise c.ContractError("task architecture or network does not match the profile")
+    if any(need[key] > shape[key] for key in need):
+        raise c.ContractError("task resources exceed the profile shape")
+    return launch_spec({"provider": plan["provider"], "destination_id": plan["destination_id"],
+                        "deployment_digest": plan["deployment_digest"], "image": manifest["verifier"]["image"],
+                        **{key: shape[key] for key in ("architecture", "cpu_millis", "memory_mib", "disk_gib",
+                                                       "gpu", "network")}})

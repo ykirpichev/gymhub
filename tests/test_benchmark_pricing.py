@@ -8,6 +8,7 @@ from fractions import Fraction
 import pytest
 
 from gymhub.envtasks.benchmarks import contracts as c, pricing as p
+from tests.test_benchmark_contracts import task  # noqa: F401
 
 
 def source(body, *, captured_at=80):
@@ -340,3 +341,102 @@ def test_same_second_capture_and_approval_is_valid_but_times_do_not_change_appro
     assert p.validate_bindings(value, evidence_records=evidence, approval_records=approvals) == value
     record = next(iter(approvals.values()))
     assert p.approval_id(record) == p.approval_id({**record, "approved_at": 101})
+
+
+# Deployment descriptor and CPU-only task matcher (execution-authorization.md, test 4).
+
+VERIFIER, WORKSPACE = "sha256:" + "b" * 64, "sha256:" + "d" * 64  # the task fixture's two image digests
+
+
+def descriptor(memory="MB", storage="MB", **change):
+    return {"schema": 1, "kind": "benchmark_deployment", "provider": "modal", "destination_id": "dst_a",
+            "adapter": {"name": "synthetic-launcher", "artifact_digest": "sha256:" + "e" * 64},
+            "task_units": {"memory_mb": memory, "storage_mb": storage}, **change}
+
+
+def matched_profile(shape=None, deployment=None, **change):
+    candidate = {**plan(), "deployment_digest": p.deployment_digest(deployment or descriptor()),
+                 "images": [VERIFIER, WORKSPACE], **change}
+    candidate["shape"].update(shape or {})
+    return bundle(candidate)[0]
+
+
+def ceil(value):
+    return -(-value.numerator // value.denominator)
+
+
+def test_deployment_descriptor_binds_units_and_an_immutable_adapter_artifact():
+    base = descriptor()
+    assert p.deployment(base) == base and p.deployment_digest(base) == c.digest(base)
+    variants = [descriptor(memory="MiB"), descriptor(storage="MiB"), descriptor(provider="other"),
+                descriptor(destination_id="dst_b"),
+                descriptor(adapter={"name": "synthetic-launcher", "artifact_digest": "sha256:" + "f" * 64})]
+    assert len({p.deployment_digest(item) for item in [base, *variants]}) == 6
+    for bad in (descriptor(memory="GB"), descriptor(storage=None), descriptor(adapter={"name": "launcher@2"}),
+                descriptor(adapter={"name": "x", "artifact_digest": "latest"}), {**base, "extra": 1},
+                descriptor(kind="benchmark_pricing_profile"), descriptor(task_units={"memory_mb": "MB"})):
+        with pytest.raises(c.ContractError):
+            p.deployment(bad)
+
+
+def test_task_units_convert_with_exact_ceilings(task):
+    resources = task["environment"]["resources"]
+    for memory, storage in ((1, 1), (4096, 10240), (2**40 + 3, 10**9 + 7)):
+        resources.update(memory_mb=memory, storage_mb=storage)
+        mib = p.task_requirements(task, descriptor("MiB", "MiB"))
+        mb = p.task_requirements(task, descriptor("MB", "MB"))
+        assert mib == {"cpu_millis": 2000, "memory_mib": memory, "disk_gib": -(-storage // 1024)}
+        assert mb["memory_mib"] == ceil(Fraction(memory * 10**6, 2**20))
+        assert mb["disk_gib"] == ceil(Fraction(storage * 10**6, 2**30))
+    assert p.task_requirements(task, descriptor("MB", "MB"))["memory_mib"] >= 1  # 1 MB still needs 1 MiB
+    resources.update(cpus=2**53)  # cpus * 1000 exceeds every time-value bound
+    with pytest.raises(c.ContractError, match="cpu_millis"):
+        p.task_requirements(task, descriptor())
+    resources.update(cpus=1, gpus=1)
+    with pytest.raises(c.ContractError, match="GPU"):
+        p.task_requirements(task, descriptor())
+
+
+@pytest.mark.parametrize("units", [("MiB", "MiB"), ("MB", "MB")])
+@pytest.mark.parametrize("key", ["cpu_millis", "memory_mib", "disk_gib"])
+def test_requirement_equal_to_the_shape_fits_and_one_unit_less_shape_refuses(task, units, key):
+    deployment = descriptor(*units)
+    need = p.task_requirements(task, deployment)
+    spec = p.match_task(matched_profile(need, deployment), task, deployment)
+    assert {k: spec[k] for k in need} == need
+    with pytest.raises(c.ContractError, match="exceed"):
+        p.match_task(matched_profile({**need, key: need[key] - 1}, deployment), task, deployment)
+
+
+def test_match_returns_the_profile_shape_and_pinned_verifier_image(task):
+    profile = matched_profile()
+    spec = p.match_task(profile, task, descriptor())
+    assert spec == {"provider": "modal", "destination_id": "dst_a", "deployment_digest": profile["deployment_digest"],
+                    "image": task["verifier"]["image"], "architecture": "amd64", "cpu_millis": 4000,
+                    "memory_mib": 16384, "disk_gib": 20, "gpu": None, "network": "none"}
+    assert p.launch_spec(spec) == spec
+    for bad in ({**spec, "gpu": {"model": "x", "count": 1}}, {**spec, "image": "sha256:" + "b" * 64},
+                {**spec, "network": "bridge"}, {**spec, "task_overrides": {}}, {**spec, "cpu_millis": 0}):
+        with pytest.raises(c.ContractError):
+            p.launch_spec(bad)
+
+
+def test_every_task_or_deployment_mismatch_refuses(task):
+    gpu_task = copy.deepcopy(task)
+    gpu_task["environment"]["resources"]["gpus"] = 1
+    arm_task = copy.deepcopy(task)
+    arm_task["environment"]["architecture"] = "arm64"
+    cases = [
+        (matched_profile(images=[VERIFIER]), task, descriptor(), "image"),
+        (matched_profile(images=[WORKSPACE]), task, descriptor(), "image"),
+        (matched_profile(), arm_task, descriptor(), "architecture"),
+        (matched_profile(), gpu_task, descriptor(), "GPU"),
+        (matched_profile({"gpu": {"model": "synthetic", "count": 1}}), task, descriptor(), "GPU"),
+        (matched_profile(), task, descriptor(memory="MiB"), "descriptor"),  # other bytes, other digest
+        (matched_profile(deployment=descriptor(provider="other")), task, descriptor(provider="other"), "descriptor"),
+        (matched_profile(deployment=descriptor(destination_id="dst_b")), task, descriptor(destination_id="dst_b"),
+         "descriptor"),
+    ]
+    for profile, manifest, deployment, message in cases:
+        with pytest.raises(c.ContractError, match=message):
+            p.match_task(profile, manifest, deployment)
