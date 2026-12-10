@@ -598,10 +598,10 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
         finally:
             log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
             with lock:  # a job given back (not ours) does not count
+                running.discard(job["id"])  # release even if capability validation below fails
                 counter["done"] += job.get("action") == "verify_env" or (
                     str(job.get("action", "")).startswith("session_") and sessions_enabled()) or (
                     job.get("action") in ("run", "test", "bench") and modalgpu.enabled())
-                running.discard(job["id"])
 
     idle_since, watched, open_sessions = time.monotonic(), float("-inf"), 0
     with ThreadPoolExecutor(max_workers=workers) as pool:

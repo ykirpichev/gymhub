@@ -106,3 +106,7 @@ requirement may therefore fail here even when an ordinary host could burst; thes
 profiles are not a production performance comparison. The agent profile has exactly
 two workspace and two verifier attempts: retries consume those same slots. Exhaustion
 is a staging allowance failure, not by itself evidence of a host defect.
+
+The option allowlist restricts provider features, not arbitrary hostile callers. Network
+policy values still come from the existing trusted host call sites; this helper does
+not independently validate every Modal policy object.

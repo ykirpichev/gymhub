@@ -197,3 +197,31 @@ def test_gpu_fallback_refuses_partial_or_removed_staging_binding(monkeypatch):
     monkeypatch.delenv('GYMHUB_STAGING_PROFILE')
     with pytest.raises(limits.StagingLimitError):
         modalgpu.grade({}, object())
+
+
+def test_invalidated_binding_cannot_leave_host_permanently_busy():
+    """Use a subprocess deadline so a regression fails instead of hanging the pytest worker."""
+    import subprocess
+    import sys
+    source = """
+import os, time
+from pathlib import Path
+from gymhub.envtasks import modalhost
+os.environ.update(GYMHUB_MODAL_APP_ID='ap-OWNED', GYMHUB_STAGING_PROFILE='agent-v1')
+class Backend:
+    job = {'id': 'gpu-job', 'action': 'run'}
+    def heartbeat(self, info): pass
+    def lease(self, gyms):
+        job, self.job = self.job, None
+        return job
+    def complete(self, identity, final):
+        os.environ.pop('GYMHUB_STAGING_PROFILE')
+backend = Backend()
+modalhost._run = lambda *a: {'status': 'error'}
+modalhost.watch = lambda *a: None
+sleep = time.sleep
+modalhost.time.sleep = lambda seconds: sleep(0.001)
+assert modalhost.serve(backend, Path('.'), idle_s=0.02, log=lambda *a: None) == 0
+"""
+    result = subprocess.run([sys.executable, '-c', source], capture_output=True, text=True, timeout=5)
+    assert result.returncode == 0, result.stderr
