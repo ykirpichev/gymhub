@@ -22,7 +22,7 @@ function arenaPolicy(edition) {
   return `<h3>Frozen policy</h3><dl class="arena-meta">
     <dt>Ranking</dt><dd>Resolved attempts / ${p.denominator_rule === "all-starts@1" ? "all admitted starts" : "admitted starts excluding trusted infrastructure errors"}. Every counted start contributes once.</dd>
     <dt>Attempts</dt><dd>Up to ${p.attempt_limit} starts per entrant and task; ${p.task_versions.length} task versions.</dd>
-    <dt>Budget limits per attempt</dt><dd>${p.budget.wall_sec} seconds; compute ${arenaMoney(p.budget.compute_micro_usd)}; model ${arenaMoney(p.budget.model_micro_usd)}. These are policy limits, not measured charges.</dd>
+    <dt>Edition caps per attempt</dt><dd>${p.budget.wall_sec} seconds; compute ${arenaMoney(p.budget.compute_micro_usd)}; model ${arenaMoney(p.budget.model_micro_usd)}. A task may set smaller limits. These are policy limits, not measured charges.</dd>
     <dt>Policy identity</dt><dd><code>${esc(edition.policy_digest)}</code></dd>
     <dt>Cohort policy reference</dt><dd><code>${esc(p.cohort_digest)}</code> (not a verified cohort membership list)</dd></dl>`;
 }
@@ -51,6 +51,7 @@ function arenaReport(report, edition, entrants) {
   if (JSON.stringify(report.rows.map(row => row.entrant_id).sort()) !== JSON.stringify([...entrants].sort())) throw new Error("Wrong roster");
   const rows = report.rows.map(row => {
     const resolved = checked(row);
+    if ((row.denominator === 0) !== (row.rank === null)) throw new Error("Invalid rank");
     if (row.rank !== null && (!arenaInteger(row.rank, 64) || row.rank < 1)) throw new Error("Invalid rank");
     if (!Array.isArray(row.tasks) || row.tasks.length !== tasks.length
         || JSON.stringify(row.tasks.map(t => t.task_version_id).sort()) !== JSON.stringify(tasks)
@@ -64,17 +65,17 @@ function arenaReport(report, edition, entrants) {
     return `<article class="panel"><h3>${esc(row.entrant_id)}</h3>
       <p>Rank: ${row.rank ?? "not ranked"} · Resolved rate: <b>${esc(resolved)}</b> · Task coverage: ${row.coverage.started_tasks} / ${row.coverage.total_tasks}</p>
       <dl class="arena-meta"><dt>Attempt outcomes</dt><dd>${row.started} started; ${row.completed} completed; ${row.scored} scored; ${row.resolved} resolved; ${row.failed} failed; ${row.unfinished} unfinished.</dd>
-      <dt>Infrastructure and verification</dt><dd>${row.infra_errors} infrastructure errors (${row.infra_excluded} excluded by policy); ${row.unverified_results} unverified results.</dd>
+      <dt>Infrastructure and verification</dt><dd>${row.infra_errors} reported infrastructure errors; ${row.infra_excluded} trusted and excluded by policy; ${row.unverified_results} unverified results.</dd>
       <dt>Cost evidence</dt><dd>Model cost unknown for ${row.unknown_model_cost} / ${row.started} starts; compute cost unknown for ${row.unknown_compute_cost} / ${row.started} starts.
         ${row.efficiency_eligible} scored starts have both costs marked measured. Charge amounts are not provided by this preview.</dd>
-      <dt>Declared participation</dt><dd>${modes.map(k => `${esc(k)}: ${claims.declared_modes[k]}`).join("; ")}</dd>
-      <dt>Participation evidence labels</dt><dd>${levels.map(k => `${esc(k.replaceAll("_", " "))}: ${claims.evidence_levels[k]}`).join("; ")}</dd></dl>
+      <dt>Starts by declared mode</dt><dd>${modes.map(k => `${esc(k)}: ${claims.declared_modes[k]}`).join("; ")}</dd>
+      <dt>Starts by evidence level</dt><dd>${levels.map(k => `${esc(k.replaceAll("_", " "))}: ${claims.evidence_levels[k]}`).join("; ")}</dd></dl>
       <details><summary>Per-task coverage and outcomes</summary><div class="arena-table" role="region" aria-label="Per-task results for ${esc(row.entrant_id)}" tabindex="0">
         <table class="table"><thead><tr><th scope="col">Task version</th><th scope="col">Starts</th><th scope="col">Resolved rate</th><th scope="col">Unfinished</th></tr></thead><tbody>${taskRows}</tbody></table></div></details></article>`;
   }).join("");
   return `<h2 tabindex="-1" id="arena-result-heading">Standings preview</h2>
     <p>This is the roster you selected, not a certified or complete cohort. Reads are consistent per document, not a sealed snapshot.</p>
-    <p>Verification and participation are stored writer claims. Participation labels do not establish human-only work, autonomy, or ability. Missing results remain unfinished starts.</p>
+    <p>Verification and participation are stored writer claims. Participation labels do not establish human-only work, autonomy, or ability. Missing results remain unfinished starts. Ties share a rank and are listed by entrant ID.</p>
     ${rows}<details><summary>Preview provenance</summary><dl class="arena-meta"><dt>Roster digest</dt><dd><code>${esc(report.roster_digest)}</code></dd>
       <dt>Source digest</dt><dd><code>${esc(report.source_digest)}</code></dd></dl><p>Digests identify the read inputs; they are not attestations or an anonymous export.</p></details>`;
 }
@@ -112,6 +113,7 @@ async function renderArenaPreview() {
     clear();
     if (error?.status === 401 || error?.status === 403) {
       denied = true;
+      if (state.me) state.me.arena_preview = false;
       editions = []; after = null;
       find("edition").replaceChildren();
       find("next").hidden = true;
@@ -119,7 +121,8 @@ async function renderArenaPreview() {
       find("roster").value = "";
       find("policy").replaceChildren();
       status("Admin access is no longer available. Sign in again to continue.");
-    } else if (error?.status === 404) status("This edition or preview is unavailable. Reload the editions to try again.");
+    } else if (error?.name === "AbortError") status("The preview request timed out. Try again.");
+    else if (error?.status === 404) status("This edition or preview is unavailable. Reload the editions to try again.");
     else if (error?.status === 409) status("The stored data cannot produce this complete preview. No partial results are shown.");
     else status("The preview could not be loaded. Check the selection and try again.");
   };
@@ -130,6 +133,12 @@ async function renderArenaPreview() {
     status("Selection changed. Load a new standings preview.");
   };
   find("roster").oninput = () => { clear(); status("Roster changed. Load a new standings preview."); };
+  async function request(path, body) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30000);
+    try { return await api(path, { method: "POST", body: JSON.stringify(body), signal: controller.signal }); }
+    finally { clearTimeout(timeout); }
+  }
   async function load(cursor) {
     if (busy || denied) return;
     clear();
@@ -140,16 +149,18 @@ async function renderArenaPreview() {
     find("submit").disabled = true;
     status("Loading editions…");
     try {
-      const reply = await api("/api/admin/arena/editions-preview", { method: "POST", body: JSON.stringify({ after: cursor }) });
+      const reply = await request("/api/admin/arena/editions-preview", { after: cursor });
       if (!present() || version !== generation) return;
       if (!Array.isArray(reply.editions) || reply.editions.length > 20 || reply.execution_enabled !== false
-          || reply.consistency !== "per-page" || reply.editions.some(e => typeof e.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(e.id))) throw new Error("Invalid editions");
+          || reply.consistency !== "per-page" || !arenaInteger(reply.unreadable, 20)
+          || reply.editions.length + reply.unreadable > 20 || reply.editions.some(e => typeof e.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,127}$/.test(e.id))) throw new Error("Invalid editions");
       editions = reply.editions;
       after = reply.next;
       find("edition").innerHTML = '<option value="">Choose an edition</option>' + editions.map(e => `<option value="${esc(e.id)}">${esc(e.id)} (${esc(e.state)})</option>`).join("");
       find("policy").replaceChildren();
       find("next").hidden = after == null;
-      status(editions.length ? `Loaded ${editions.length} editions on this page.` : "No editions on this page.");
+      status((editions.length ? `Loaded ${editions.length} editions on this page.` : "No readable editions on this page.")
+        + (reply.unreadable ? ` ${reply.unreadable} unreadable edition records were omitted; use Next page if available.` : ""));
     } catch (error) { if (present() && (version === generation || [401, 403].includes(error?.status))) failure(error); }
     finally {
       if (present()) {
@@ -177,8 +188,7 @@ async function renderArenaPreview() {
     buttons(true);
     status("Loading standings preview…");
     try {
-      const reply = await api(`/api/admin/arena/editions/${encodeURIComponent(edition.id)}/standings-preview`, {
-        method: "POST", body: JSON.stringify({ entrant_ids: entrants }) });
+      const reply = await request(`/api/admin/arena/editions/${encodeURIComponent(edition.id)}/standings-preview`, { entrant_ids: entrants });
       if (!present() || version !== generation) return;
       const html = arenaReport(reply.preview, edition, entrants);
       find("results").innerHTML = html;

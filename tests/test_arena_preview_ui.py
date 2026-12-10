@@ -26,7 +26,7 @@ def test_arena_preview_keyboard_evidence_and_stale_responses(tmp_path):
     fixture = tmp_path / "preview.json"
     fixture.write_text(json.dumps({
         "page": {"editions": [{key: record[key] for key in ("id", "state", "policy", "policy_digest")}],
-                 "next": {"id": "round", "scope": "a"*64}, "consistency": "per-page", "execution_enabled": False},
+                 "next": {"id": "round", "scope": "a"*64}, "consistency": "per-page", "execution_enabled": False, "unreadable": 0},
         "preview": ranking.standings(store, "round", ["ann", "eve", "empty"]),
     }))
     result = subprocess.run(["node", str(REPO / "tests/ui/check_arena_preview.cjs"),

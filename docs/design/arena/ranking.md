@@ -84,7 +84,9 @@ Each call reads at most 20 edition documents in document-ID order, and returns t
 policy/state and a collection-scoped `next` cursor. **Next page** submits that cursor. A full last
 page may require an empty next read. Pages are not a snapshot: reload from the beginning to see
 insertions behind the cursor. No task, admission or result collection is scanned to populate the
-picker. A malformed record refuses the entire page with 409; no partial page is presented. Cursor
+picker. Unreadable records are omitted with an explicit count; they never become selectable policies.
+The cursor advances over them, including a page with no readable editions, so one corrupt record
+cannot hide later pages. Standings still refuse invalid data without any partial result. Cursor
 shape and streamed body size are checked before the page read. Both paged store APIs now count their
 returned documents (or one for an empty query) in the board usage meter.
 
@@ -95,9 +97,11 @@ preview** uses the existing bounded endpoint above, once per explicit request. T
 local-storage persistence, result export, task execution or write to benchmark records.
 
 The page binds the response to the selected policy and exact roster. Editing the selection clears
-old results and makes pending responses stale. Leaving the page also discards pending responses.
+old results and makes pending responses stale. Requests abort after 30 seconds so a hung response
+cannot indefinitely block another request. Leaving the page also discards pending responses.
 Invalid responses and failures show no partial standings; a denied admin session clears the roster,
-policy and result display, even if the selection changed during the denied request.
+policy and result display, even if the selection changed during the denied request. The advertised
+capability is cleared until the next authenticated session refresh.
 
 Results retain zero-start entrants with no rank/rate, unfinished starts, infrastructure exclusions,
 unverified results, per-task coverage, and participation-claim histograms. Unknown costs remain

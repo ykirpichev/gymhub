@@ -77,15 +77,22 @@ async def editions_preview(request: Request, _admin: User = Depends(require_admi
 
     try:
         page = app.store.id_page(e.EDITIONS, limit=20, after=after)
-        editions = []
+    except ValueError:
+        raise _error(400, "Invalid edition page cursor") from None
+    try:
+        editions, unreadable = [], 0
         for identity, doc in page["items"]:
-            e._id(identity)
-            e._record(doc, identity)
-            policy = c.edition_policy(doc["policy"])
+            try:
+                e._id(identity)
+                e._record(doc, identity)
+                policy = c.edition_policy(doc["policy"])
+            except c.ContractError:
+                unreadable += 1
+                continue
             editions.append({"id": identity, "state": doc["state"], "policy_digest": doc["policy_digest"],
                              "policy": policy})
         output = {"editions": editions, "next": page["next"], "consistency": "per-page",
-                  "execution_enabled": False}
+                  "execution_enabled": False, "unreadable": unreadable}
         c.canonical_json(output)
     except (c.ContractError, ValueError):
         raise _error(409, "Edition page cannot be displayed; no partial page was returned") from None

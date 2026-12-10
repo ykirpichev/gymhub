@@ -30,7 +30,10 @@ const path = require('node:path');
             if (body.after) return { ...fixture.page, editions: [], next: null };
             return structuredClone(fixture.page);
           }
-          return new Promise((resolve, reject) => { window.pending = { resolve, reject }; });
+          return new Promise((resolve, reject) => {
+            window.pending = { resolve, reject };
+            options.signal.addEventListener('abort', () => { window.pending = null; reject(options.signal.reason); }, { once: true });
+          });
         };
         window.deliver = () => { const p = pending; pending = null; p.resolve({ preview: structuredClone(fixture.preview) }); };
         window.rejectPreview = status => { const p = pending; pending = null; p.reject(Object.assign(new Error('<img src=x onerror="window.leak=1">'), { status })); };
@@ -112,6 +115,15 @@ const path = require('node:path');
       await page.getByRole('status').getByText('The preview could not be loaded. Check the selection and try again.').waitFor();
       assert.equal(await page.locator('#arena-results').innerText(), '');
 
+      // A hung request releases the busy state after a bounded timeout.
+      await page.clock.install();
+      await page.locator('#arena-submit').click();
+      await page.waitForFunction(() => pending !== null);
+      await page.clock.fastForward(31000);
+      await page.getByRole('status').getByText('The preview request timed out. Try again.').waitFor();
+      assert.equal(await page.locator('#arena-submit').getAttribute('aria-disabled'), 'false');
+      await page.clock.resume();
+
       // An authorization failure clears private fields even if the roster changed while waiting.
       await page.locator('#arena-submit').click();
       await page.waitForFunction(() => pending !== null);
@@ -124,14 +136,18 @@ const path = require('node:path');
       assert.equal(await page.locator('#arena-submit').isDisabled(), true);
 
       await page.evaluate(() => renderArenaPreview());
+      assert.equal(await page.getByRole('button').count(), 0); // Denial persists across navigation.
+      await page.evaluate(() => { state.me.arena_preview = true; return renderArenaPreview(); });
       await page.getByRole('button', { name: 'Load editions', exact: true }).click();
       await edition.selectOption('round');
       await page.getByRole('button', { name: 'Next page', exact: true }).click();
-      await page.getByRole('status').getByText('No editions on this page.').waitFor();
+      await page.getByRole('status').getByText('No readable editions on this page.').waitFor();
       assert.deepEqual(await page.evaluate(() => calls.at(-1).body.after), fixture.page.next);
       assert.equal(await page.locator('#arena-submit').isDisabled(), true);
       assert.equal(await page.locator('#arena-policy').innerText(), '');
+      await page.evaluate(() => { fixture.page.unreadable = 2; });
       await page.getByRole('button', { name: 'Load editions', exact: true }).click();
+      await page.getByRole('status').getByText('2 unreadable edition records were omitted', { exact: false }).waitFor();
       await edition.selectOption('round');
       await roster.fill('ann\neve\nempty');
       await page.locator('#arena-submit').click();

@@ -220,15 +220,23 @@ def test_edition_picker_rejects_bad_cursor_before_page_read(board, owner, monkey
     assert owner.post(EDITIONS_URL, content=body, headers=H).status_code == 400
 
 
-def test_edition_picker_never_returns_a_partial_corrupt_page(board, owner):
+def test_edition_picker_preserves_pagination_past_unreadable_records(board, owner):
     policy = seed(board.store)
-    board.store.set(e.EDITIONS, "zzz", {"schema": True, "state": "frozen"})
+    for n in range(20):
+        board.store.set(e.EDITIONS, f"bad-{n:02}", {"schema": True, "state": "frozen"})
     response = owner.post(EDITIONS_URL, json={"after": None}, headers=H)
-    assert response.status_code == 409 and "editions" not in response.json()
+    assert response.status_code == 200
+    first = response.json()
+    assert first["editions"] == [] and first["unreadable"] == 20 and first["next"]
     assert response.headers["cache-control"] == "no-store"
-    board.store.delete(e.EDITIONS, "zzz")
+    second = owner.post(EDITIONS_URL, json={"after": first["next"]}, headers=H).json()
+    assert [doc["id"] for doc in second["editions"]] == ["round"]
+    assert second["unreadable"] == 0 and second["next"] is None
+    board.store.set(e.EDITIONS, "zzz", {"schema": True, "state": "frozen"})
+    mixed = owner.post(EDITIONS_URL, json={"after": first["next"]}, headers=H).json()
+    assert len(mixed["editions"]) == 1 and mixed["unreadable"] == 1
     cursor = {"scope": "a"*64, "id": "round"}
-    assert owner.post(EDITIONS_URL, json={"after": cursor}, headers=H).status_code == 409
+    assert owner.post(EDITIONS_URL, json={"after": cursor}, headers=H).status_code == 400
     assert owner.post(EDITIONS_URL, content=iter([b" "*8192, b" "*8193]), headers=H).status_code == 413
     assert board.store.get(e.EDITIONS, "round")["policy"] == policy
 
