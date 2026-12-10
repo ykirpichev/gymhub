@@ -246,3 +246,19 @@ def test_open_signup_lets_in_the_first_n_accounts_then_a_waitlist(board, monkeyp
     # an admin can always let someone in, and invites skip the waitlist
     code = owner.post("/api/admin/invites", json={"email": "bob@school.edu"}, headers=H).json()["code"]
     assert sign_in(client(board), "bob", invite=code).status_code == 200
+
+
+def test_bounded_pages_count_documents_and_empty_queries(tmp_path):
+    from gymhub.store import SqliteStore
+
+    fuse = guard.Fuse(lambda: None)
+    store = guard.Metered(SqliteStore(tmp_path / "pages.db"), fuse)
+    for n in range(3):
+        store.set("items", str(n), {"due": n, "kind": "item"})
+    first = store.id_page("items", limit=2)
+    second = store.id_page("items", limit=2, after=first["next"])
+    assert len(second["items"]) == 1 and fuse.pending["reads"] == 3
+    store.id_page("empty", limit=2)
+    store.due_page("items", {"kind": "item"}, "due", 2, limit=3)
+    store.due_page("items", {"kind": "absent"}, "due", 2, limit=3)
+    assert fuse.pending["reads"] == 3 + 1 + 3 + 1 and fuse.pending["writes"] == 3

@@ -70,3 +70,47 @@ new results. Authentication may perform its own board reads. Larger deployments
 still need a sealed materialized ranking and controlled refresh budget. The route
 creates no jobs, admissions, receipts or results and exposes no participant write
 path. An administrator's selected roster is not a certified cohort.
+
+
+## Admin preview page
+
+When the same preview gate is enabled, administrators see an **Arena standings preview** link on
+Admin (`#/admin/arena`). `/api/me` advertises this capability only to admins with environment tasks
+and the preview flag enabled. No deployment flag is set by this change. Non-admins and disabled
+sessions do not issue preview requests from the page; the server independently enforces access.
+
+**Load editions** calls `POST /api/admin/arena/editions-preview` with exactly `{"after": null}`.
+Each call reads at most 20 edition documents in document-ID order, and returns their validated
+policy/state and a collection-scoped `next` cursor. **Next page** submits that cursor. A full last
+page may require an empty next read. Pages are not a snapshot: reload from the beginning to see
+insertions behind the cursor. No task, admission or result collection is scanned to populate the
+picker. Unreadable records are omitted with an explicit count; they never become selectable policies.
+The cursor advances over them, including a page with no readable editions, so one corrupt record
+cannot hide later pages. Standings still refuse invalid data without any partial result. Cursor
+shape and streamed body size are checked before the page read. Both paged store APIs now count their
+returned documents (or one for an empty query) in the board usage meter.
+
+The administrator selects an edition and enters one entrant ID per line. Only supported frozen
+schema-1 policies can request standings; drafts and unsupported policies are explained without
+activating execution. Policy limits are shown separately from measured costs. **Load standings
+preview** uses the existing bounded endpoint above, once per explicit request. There is no polling,
+local-storage persistence, result export, task execution or write to benchmark records.
+
+The page binds the response to the selected policy and exact roster. Editing the selection clears
+old results and makes pending responses stale. Requests abort after 30 seconds so a hung response
+cannot indefinitely block another request. Leaving the page also discards pending responses.
+Invalid responses and failures show no partial standings; a denied admin session clears the roster,
+policy and result display, even if the selection changed during the denied request. The advertised
+capability is cleared until the next authenticated session refresh.
+
+Results retain zero-start entrants with no rank/rate, unfinished starts, infrastructure exclusions,
+unverified results, per-task coverage, and participation-claim histograms. Unknown costs remain
+unknown; this projection has no charge amounts. Neither preview ranks nor participation labels are
+certificates of ability or proof of a matched cohort. Frozen task identity and stored writer claims
+are displayed as their stated evidence, not as independently attested execution.
+
+Validation covers the authenticated API, gates/CSRF/worker surface, bounded paging and query metering,
+plus real Chromium rendering of synthetic persisted standings at 1000 and 390 pixels. Keyboard focus,
+duplicate submission, stale responses, zero-start/unfinished rows, malformed data and access loss are
+exercised. This is the admin review surface; the participant Arena flow and runtime acceptance under
+#133 remain open.
