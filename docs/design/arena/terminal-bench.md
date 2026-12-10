@@ -1,7 +1,8 @@
 # Terminal-Bench 2 importer (Arena B1)
 
 Issue: [gymhub#127](https://github.com/ykirpichev/gymhub/issues/127). Code: `gymhub/envtasks/terminalbench.py`.
-Parity CI: `.github/workflows/terminal-bench.yml` (local Docker on the GitHub runner; no Modal, no secrets, no schedule).
+Official parity CI: `.github/workflows/terminal-bench-harbor.yml` (local Docker on the GitHub runner; no Modal, no secrets, no schedule).
+The separate `.github/workflows/terminal-bench.yml` workflow checks emulated compatibility.
 
 ## Source and license
 
@@ -18,8 +19,10 @@ Parity CI: `.github/workflows/terminal-bench.yml` (local Docker on the GitHub ru
   `solution/` are compared with those blobs again before anything is written into the gym.
 - License: Apache-2.0 for the repository; no task directory carries its own license file at that commit.
   Imported tasks keep upstream's text unchanged and record source, task path, commit and license in
-  `problem.json` `env.source`. A source/license string is provenance, not a license review: Yury signs off
-  before any Terminal-Bench task is published on a board.
+  `problem.json` `env.source`. Yury’s license/subset approval for the three tasks below is recorded in
+  Claude’s [B1 coordination claim](https://github.com/ykirpichev/gymhub/issues/127#issuecomment-7579167254),
+  citing the owner decision card at 07:50Z on 10 Dec 2026.
+  That approval covers the selected staging bundle, not other tasks or production activation.
 - Images: upstream's prebuilt `alexgshaw/<task>:20251031` images are single-architecture **amd64**. They run
   on x86 workers and Modal, not on the Spark or Jetson (arm64).
 
@@ -77,8 +80,9 @@ or anything else in the gym.
 `uvx ... pytest` runner turned into `uvx <same options> pytest --version`). No test logic, expected value or
 test file name reaches the public `environment/`; a unit test checks that.
 
-Equivalence is recorded as `adapted`, never `upstream_equivalent` (ADR 001), until pinned differential
-evidence exists for that task.
+The importer records equivalence as `adapted` (ADR 001). The three merged task manifests still use
+that label; the selected-case differential evidence below does not automatically promote it to
+`upstream_equivalent`.
 
 ## Static filter
 
@@ -126,13 +130,36 @@ wrong answers. Harbor's telemetry is off.
 - `subset.json` `excluded` records known mismatches with their reason (file modes, mtimes). GymHub's
   snapshot isolation is not loosened to make them pass.
 
-The first reviewed subset is `distribution-search`, `polyglot-c-py` and `sqlite-db-truncate` (6 wrong
-answers across 4 tasks, including `openssl-selfsigned-cert`, which is expected to mismatch on file modes).
+The reviewed subset is `distribution-search`, `polyglot-c-py` and `sqlite-db-truncate`, with four wrong
+answers between them. The harness also runs the excluded `openssl-selfsigned-cert` and its two wrong
+answers as a known file-mode mismatch: 14 comparisons in total, of which 10 belong to the selected subset.
 
-**Evidence (10 Dec 2026).** [Harbor parity run 48495147458](https://github.com/ykirpichev/gymhub/actions/runs/48495147458)
-at `9914c35`, Terminal-Bench `2fd12b8`, Harbor 0.28.0: all three reviewed tasks match Harbor on the starter,
-the reference and every wrong answer; no reviewed task missing, no harness errors. `openssl-selfsigned-cert`
-stays excluded (file modes). This supports the reviewed subset only, not equivalence across Terminal-Bench.
+**Final importer evidence (10 Dec 2026).** [Harbor parity run 48498911228](https://github.com/ykirpichev/gymhub/actions/runs/48498911228)
+at `3495ef6a1d5a24cdece47baee2427d68eaa9038e`, Terminal-Bench `2fd12b8`, Harbor 0.28.0:
+all **10 comparisons** across the three reviewed tasks match both status and reward (three starters,
+three references, four wrong answers). The downloaded `terminal-bench-harbor-parity` artifact contains
+no missing reviewed task and no harness error. `openssl-selfsigned-cert` stays excluded: its reference
+passes upstream but fails through GymHub's file-mode normalization. This supports the reviewed subset
+only, not equivalence across Terminal-Bench. The run tested the importer PR head; none of its
+parity-relevant files changed between that head and main `efc9ddc`.
+
+## B1 acceptance evidence
+
+The scoped importer and selected-task acceptance criteria in [#127](https://github.com/ykirpichev/gymhub/issues/127)
+are satisfied by these reviewed, merged changes:
+
+| Criterion | Evidence |
+|---|---|
+| Pin source release and report compatibility | [Importer #151](https://github.com/ykirpichev/gymhub/pull/151), merged as `71a1379356764e5e060bc75ad088654ec91075a6`; exact upstream pin and compatibility report in this document |
+| Validate license and allowed subset | [Recorded approval](https://github.com/ykirpichev/gymhub/issues/127#issuecomment-7579167254), followed by [gymhub-gyms #38](https://github.com/ykirpichev/gymhub-gyms/pull/38), merged as `2b80eee8f892e05b852e28912ae4e4329d724ac8`; Apache-2.0 LICENSE, NOTICE and source provenance for the three tasks |
+| Reject unsupported configuration | #151's strict `task.toml` validator and provenance checks, including unknown keys, invalid types, environment overrides and unsafe image references |
+| Oracle, starter, wrong answers and upstream parity CI | The final official Harbor run above: all 10 selected-task comparisons match; the known file-mode mismatch remains excluded |
+| Independent bundle review and validation | [Codex clearance at `9507ba5`](https://github.com/ykirpichev/gymhub-gyms/pull/38#issuecomment-7580834759): all upstream LICENSE/instruction/test/reference blobs checked, 14 workflow-helper tests passed; [same-head validation](https://github.com/ykirpichev/gymhub-gyms/actions/runs/48510490453) passed |
+
+This completes the importer acceptance for the selected three tasks. Activating that bundle on a board
+requires a separate reviewed `gyms.lock` update and the applicable owner approvals; it is not evidence
+that live Arena acceptance runs or the broader [#123](https://github.com/ykirpichev/gymhub/issues/123)
+roadmap are complete.
 
 ## Parity check (emulated upstream run)
 
@@ -145,14 +172,11 @@ stays excluded (file modes). This supports the reviewed subset only, not equival
 
 `upstream_verdict` (step 2) is GymHub's own reimplementation of Harbor's shared-container semantics.
 It is a compatibility comparison, not a run of the official pinned harness, so agreement with it is not
-upstream parity. The B1 gates stay open:
+upstream parity. Official harness evidence, reviewed wrong answers and the selected-task approval
+are recorded above; they do not come from this emulated check.
 
-- parity against the official pinned harness;
-- at least one plausible wrong answer per task;
-- Yury's license and subset approval.
-
-The first subset is `examples/terminal-bench/subset.json` (10 tasks). Results are in the workflow's step
-summary and artifact.
+The initial emulated compatibility candidate list is `subset.json`’s `tasks` array (10 tasks, distinct
+from its three-task `reviewed` array). Results are in the workflow’s step summary and artifact.
 
 ## Findings so far
 
@@ -166,13 +190,17 @@ summary and artifact.
   answer per task before it is published. The three reviewed tasks have them, checked against official
   Harbor (above); every other imported task still needs its own before it can be published.
 
-## Not done here
+## Bundle and activation status
 
-- No task is added to a gym, and `gyms.lock` is unchanged. Publishing a subset is a separate gymhub-gyms PR
-  after parity passes and Yury approves the license and the subset.
-- No image is pushed or pinned. `terminalbench.manifest()` builds the A2 benchmark task manifest once
-  `env.image` is pinned by digest.
-- No routes, workers or sessions call this module.
+- The three-task `terminal-bench` gym is merged in gymhub-gyms #38. It includes reviewed wrong answers,
+  LICENSE/NOTICE, amd64 requirements and images pinned by digest. The platform's architecture routing
+  prerequisite is merged in [#162](https://github.com/ykirpichev/gymhub/pull/162).
+- This importer delivery and acceptance update do not change `gyms.lock`. The selected bundle is not
+  activated by this documentation change; a pin update, board rollout and live acceptance remain
+  tracked under [#123](https://github.com/ykirpichev/gymhub/issues/123) and
+  [A1 live acceptance](https://github.com/ykirpichev/gymhub/issues/125).
+- `terminalbench.manifest()` builds the A2 benchmark task manifest from a digest-pinned `env.image`.
+  No runtime route, worker or session is wired to the importer by this delivery.
 
 ## Survey: Terminal-Bench 2.0 compatibility with GymHub
 
