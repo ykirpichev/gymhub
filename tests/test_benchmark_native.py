@@ -134,6 +134,9 @@ GB10 = {"class": "NVIDIA GB10", "arch": "arm64", "gpus": []}
     ({"status": "passed", "time_ms": 100, "hardware": L4}, {"status": "failed", "time_ms": 100, "hardware": L4}, False, "verdicts"),
     ({"status": "passed", "time_ms": 100, "hardware": L4}, {"status": "passed", "time_ms": 100, "hardware": GB10}, False, "hardware"),
     ({"status": "passed", "time_ms": 100, "hardware": {"class": "unknown"}}, {"status": "passed", "time_ms": 100, "hardware": {"class": "unknown"}}, False, "hardware"),
+    *[({"status": "passed", "time_ms": 100, "hardware": {"class": bad}}, {"status": "passed", "time_ms": 100, "hardware": {"class": bad}}, False, "hardware")
+      for bad in ("", " ", " NVIDIA L4", "NVIDIA L4 ", [], ["NVIDIA L4"], {}, None, 5, True, "x" * 129, "NVIDIA\nL4")],
+    ({"status": "passed", "time_ms": 100, "hardware": None}, {"status": "passed", "time_ms": 100, "hardware": None}, False, "hardware"),
     ({"status": "passed", "time_ms": None}, {"status": "passed", "time_ms": None}, True, "same verdict"),
     ({"status": "passed", "time_ms": 100, "hardware": L4}, {"status": "passed", "time_ms": None, "hardware": L4}, False, "timed"),
     ({"status": "passed", "time_ms": float("nan"), "hardware": L4}, {"status": "passed", "time_ms": 1, "hardware": L4}, False, "invalid"),
@@ -144,3 +147,20 @@ GB10 = {"class": "NVIDIA GB10", "arch": "arm64", "gpus": []}
 def test_a_trusted_rerun_must_confirm_the_verdict_and_time(first, rerun, ok, reason):
     agrees, why = n.rerun_agrees(first, rerun)
     assert agrees is ok and reason in why
+
+
+@pytest.mark.parametrize("tolerance", [float("nan"), float("inf"), -float("inf"), -0.01, 0.51, True, "0.1", None, [0.1]])
+def test_an_invalid_tolerance_is_a_configuration_error_even_without_times(tolerance):
+    for first, rerun in (({"status": "passed"}, {"status": "passed"}),
+                         ({"status": "passed", "time_ms": 1, "hardware": L4}, {"status": "passed", "time_ms": 900, "hardware": L4})):
+        with pytest.raises(ValueError, match="tolerance"):
+            n.rerun_agrees(first, rerun, tolerance=tolerance)
+
+
+def test_tolerance_boundaries():
+    same = ({"status": "passed", "time_ms": 100, "hardware": L4}, {"status": "passed", "time_ms": 100, "hardware": L4})
+    near = ({"status": "passed", "time_ms": 100, "hardware": L4}, {"status": "passed", "time_ms": 101, "hardware": L4})
+    assert n.rerun_agrees(*same, tolerance=0)[0] and not n.rerun_agrees(*near, tolerance=0)[0]
+    edge = ({"status": "passed", "time_ms": 50, "hardware": L4}, {"status": "passed", "time_ms": 100, "hardware": L4})
+    assert n.rerun_agrees(*edge, tolerance=0.5)[0] and not n.rerun_agrees(*edge, tolerance=0.49)[0]
+    assert n.rerun_agrees(*near, tolerance=1 / 100)[0]  # ints and floats both accepted

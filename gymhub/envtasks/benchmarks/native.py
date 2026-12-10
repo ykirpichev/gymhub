@@ -31,6 +31,8 @@ MAX_SOLUTION_BYTES = 200_000  # the board's own limit on a submitted solution (b
 MAX_GPUS_RECORDED = 8
 ARCHES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 TIME_TOLERANCE = 0.10  # a rerun on the same hardware class may differ by 10% before it disagrees
+MAX_TOLERANCE = 0.5
+MAX_CLASS = 128
 
 
 def task_digest(package: packages.Package, slug: str) -> str:
@@ -118,11 +120,32 @@ def hardware(capabilities: dict | None) -> dict:
             "arch": arch, "gpus": gpus}
 
 
+def _class(result: dict) -> str | None:
+    """The result's hardware class when it is a known, canonical one: a trimmed nonempty string of at
+    most MAX_CLASS characters, not "unknown". Anything else is None (and never compares equal)."""
+    record = result.get("hardware")
+    value = record.get("class") if isinstance(record, dict) else None
+    if (not isinstance(value, str) or not value or value != value.strip() or len(value) > MAX_CLASS
+            or not value.isprintable() or value == "unknown"):
+        return None
+    return value
+
+
 def rerun_agrees(first: dict, rerun: dict, *, tolerance: float = TIME_TOLERANCE) -> tuple[bool, str]:
     """Whether a trusted rerun confirms a native result. Each is {"status": passed|failed, "time_ms":
     number or None, "hardware": hardware(...)}. The verdict must be the same. A timed result must have
-    been rerun on the same hardware class, and the times may differ by at most `tolerance` of the
-    slower one; untimed results (CPU exercises without a benchmark) compare verdicts only."""
+    been rerun on the same known hardware class, and the times may differ by at most `tolerance` of the
+    slower one; untimed results (CPU exercises without a benchmark) compare verdicts only.
+
+    The hardware class is coarse on purpose: a GPU model, or only "CPU amd64"/"CPU arm64". The same
+    class is not proof of the same machine-level performance (clocks, cooling, other load), which is
+    why the tolerance exists and why a disagreement is reported, not averaged away.
+
+    `tolerance` must be a finite number in [0, MAX_TOLERANCE]; anything else is a configuration error
+    (ValueError), even when no times are compared."""
+    if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not math.isfinite(tolerance) \
+            or not 0 <= tolerance <= MAX_TOLERANCE:
+        raise ValueError(f"tolerance must be a finite number in [0, {MAX_TOLERANCE}]")
     for name, result in (("first", first), ("rerun", rerun)):
         if not isinstance(result, dict) or result.get("status") not in ("passed", "failed"):
             return False, f"{name} has no passed/failed verdict"
@@ -133,9 +156,8 @@ def rerun_agrees(first: dict, rerun: dict, *, tolerance: float = TIME_TOLERANCE)
         return True, "same verdict"
     if any(isinstance(t, bool) or not isinstance(t, (int, float)) or not math.isfinite(t) or t <= 0 for t in times):
         return False, "one result is timed and the other is not, or a time is invalid"
-    classes = [((result.get("hardware") or {}).get("class") if isinstance(result.get("hardware"), dict) else None)
-               for result in (first, rerun)]
-    if None in classes or "unknown" in classes or classes[0] != classes[1]:
+    classes = [_class(first), _class(rerun)]
+    if None in classes or classes[0] != classes[1]:
         return False, "timed results need the same known hardware class"
     if abs(times[0] - times[1]) > tolerance * max(times):
         return False, "times differ by more than the tolerance"

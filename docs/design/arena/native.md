@@ -52,6 +52,13 @@ Nothing else from the capabilities is copied: no UUIDs, wake URLs or tool lists.
 - a timed result: both timed, on the same known hardware class, within 10% of the slower time;
 - an untimed result (a CPU exercise without a benchmark): the verdict alone.
 
+A hardware class must be a canonical known value: a trimmed, printable, nonempty string of at most 128
+characters that is not `unknown`. Anything else never matches, even itself. The class is coarse on
+purpose: a GPU model, or only `CPU amd64` / `CPU arm64`. The same class is not proof of machine-level
+performance equivalence (clocks, cooling, other load). That is why there is a tolerance, and why a
+disagreement is reported rather than averaged away. The tolerance must be a finite number in [0, 0.5];
+anything else is a configuration error, even when no times are compared.
+
 ## Not done here (next B3 slices)
 
 - Turning a native grading job's output into a benchmark result record (`results.py`) with this
