@@ -10,7 +10,9 @@ started by this document.
 
 `gymhub/metrics.py` reports board-wide sign-ups, first passed-task activations, signed-in activity and
 people active in both adjacent seven-day windows. These are useful product metrics; they do not
-identify a fixed Arena pilot cohort or distinguish a new admitted attempt from page activity.
+identify a fixed Arena pilot cohort or distinguish a new admitted attempt from page activity. The
+existing RFC 001 targets are board-wide, not D2 decision criteria. Its manually entered `paying` count
+is not payment evidence; never populate it from interview interest or follow-up opt-ins.
 
 `gymhub/envtasks/spend.py` reports host usage priced using configured rates, per UTC day and task. Its
 pilot report reads recent sessions and joins a fourteen-day task spend aggregate. Those populations
@@ -26,7 +28,7 @@ participants said about a specific future offer. It does not measure ability or 
 
 An owner-approved pilot definition must fix the cohort enrollment interval, eligibility, edition and
 task versions, permitted entrant configurations, resource policy, reporting cutoff, and follow-up
-window. Retain changes as dated amendments. A digest alone cannot prove prior registration.
+window, admissions-open interval, and the separate cost-cohort start interval. Retain changes as dated amendments. A digest alone cannot prove prior registration.
 
 Use two separate units:
 
@@ -56,8 +58,8 @@ cutoff. Show raw numerator/denominator and source coverage, even for zero or una
 |---|---|---|
 | Enrolled | Eligible participant with retained pilot-use authorization | Count only; invitation conversion needs a separately authorized, complete invitation register |
 | Started | Participant explicitly initiated at least one bound pilot admission through an authenticated action | All enrolled participants |
-| Submitted | A started participant made an authenticated submission in one of their started attempts | Started participants |
-| Resolved | A submitted participant has a trusted resolved result on at least one such submitted attempt, using its latest admissible revision | Submitted participants |
+| Submitted | A started participant made an authenticated submission in an attempt that same participant initiated | Started participants |
+| Resolved | A submitted participant has a trusted successful (`resolved=true`) result on at least one such submitted attempt, using its latest admissible revision | Submitted participants |
 
 This funnel measures initiating/submitting participants, not each member's contribution to team work.
 Also report all admitted attempts and roster-associated participants by human, agent and mixed
@@ -69,10 +71,13 @@ For **seven-day returners**, anchor each participant at their first authenticate
 pilot admission, `t0`. A return is their authenticated initiation of a different pilot admission in
 `[t0 + 7 days, t0 + 14 days)`, using elapsed UTC seconds. A seven-day interval is exactly 604800 seconds.
 The denominator includes only started participants whose full fourteen-day window is observed at the
-capture cutoff and whose required source coverage is complete. Report separately those not yet
-mature and those with incomplete coverage; show excluded counts and reasons. A mature participant
+capture cutoff, whose required source coverage is complete, and for whom admissions were available
+under the declared resource policy throughout the return window. Report separately those not yet
+mature, those with incomplete coverage, and those whose return opportunity was curtailed (including
+closure, downtime or exhausted capacity); show excluded counts and reasons. A mature participant
 with complete coverage and no return is a non-returner. Reloads, logins, verifier retries and a later
-result on the original attempt do not count. This is a declared D2 definition, distinct from the
+result on the original attempt do not count. Availability exclusions can bias the retained group; report them
+alongside the rate rather than describing that group as the entire cohort. This is a declared D2 definition, distinct from the
 existing board's rolling weekly activity metric.
 
 Zero denominators produce null rates. Do not infer retention beyond the observed window or use the
@@ -83,7 +88,13 @@ participants create dependence, so a future interval needs an independently revi
 
 ## Cost per admitted attempt
 
-Capture all admissions in the cohort's fixed start interval, including zero-result and failed starts.
+Report costs separately for human, mixed and agent-only entrant configurations. Freeze each cost
+cohort's eligibility and start interval; deduplicate an attempt shared by several enrolled humans.
+The agent-only cohort is an operational panel, separate from the human funnel. No combined headline
+is defined here. Capture all admissions in each cost cohort's fixed start interval, including
+zero-result and failed starts. Return attempts count in that cost cohort only if admitted within its
+start interval; any later follow-up admissions and their costs appear in a separate panel. Retention
+event capture must cover the full follow-up window even when the main cost interval has ended.
 For each attempt, retain private, deduplicated usage/settlement references binding its compute,
 verifier, model/tool and teardown work to the admission. Re-verification costs accrue to the same
 attempt. Record partial settlement and unresolved resources explicitly. Budget reservations are not
@@ -104,10 +115,13 @@ charge categories; direct attempt cost is not total operating cost or margin.
 
 For each provenance and component, show the attributable subtotal, covered attempt count, total
 admitted count, and pending/unknown count. A mean over fully covered attempts is explicitly a
-**covered-subset mean**, with its own denominator and selection limitation. The cohort's full
-cost-per-attempt is null unless all required components for every included attempt are settled and
-covered under the declared policy. Then divide their attributable total by all admitted starts,
-including unsuccessful ones. When the cohort has no starts, the ratio is null even if overhead exists.
+**covered-subset mean**, with its own denominator and selection limitation. A full
+cost-per-attempt is defined separately for each configuration cohort and provenance; it is null unless
+all required components for every included attempt have complete coverage at that same provenance
+under the declared policy. Billed costs require settled billing; complete usage-priced costs may
+support an explicitly estimated mean. If compute is estimated and model cost billed, report the
+component means separately, with no combined full mean. When eligible, divide the attributable total
+by all admitted starts in that cost cohort, including unsuccessful ones. When the cohort has no starts, the ratio is null even if overhead exists.
 Do not divide a partial subtotal by all starts and present it as an observed mean. Report outcome and
 cost coverage together; a cheap unfinished attempt is not a successful outcome.
 
@@ -119,7 +133,9 @@ new dated capture; retain the former report's scope instead of overwriting its e
 ## Opt-in paid-pilot interviews
 
 The existing [task interview guide](../stateful-tasks/interviews.md) is background. For this Arena
-pilot, an operator must explicitly authorize outreach and retain each person's opt-in for contact.
+pilot, an operator must explicitly authorize outreach and retain each person's opt-in for contact,
+collected through a voluntary enrollment/product control or their own inbound request before the
+first invitation. No opt-in collection control is implemented by this proposal.
 Participation, recording, use of quotations and follow-up are separate choices; do not infer any of
 them from an account, a team roster, or permission to view a replay. Interview notes and contact data
 remain in an approved private workspace, not GitHub. Establish recipients, retention and withdrawal
