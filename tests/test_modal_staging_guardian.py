@@ -523,3 +523,62 @@ def test_launcher_status_pipe_failure_kills_leftover_descendant(tmp_path):
             except ProcessLookupError:
                 pass
             proc.wait(timeout=5)
+
+
+
+def test_missing_confirmation_remains_recoverable(runs):
+    run = runs('hang')
+    run.flag('find-empty-after-create')
+    report = run.start().report()
+    assert report['cleanup'] == g.NOT_VERIFIED and not run.calls('stop') and not run.pids('child')
+    journal = g.Journal.load(run.dir)
+    try:
+        assert journal.state == 'creating'
+    finally:
+        journal.close()
+    assert run.recover()['recovery'] == 'unresolved'
+    run.flag('find-empty-after-create', on=False)
+    assert run.recover()['cleanup']['state'] == 'observed_empty'
+    assert len(run.calls('stop')) == 1
+
+
+def test_deeply_nested_result_and_journal_fail_closed(tmp_path):
+    nested = b'[' * 1500 + b'0' + b']' * 1500
+    (tmp_path / g.RESULT).write_bytes(nested)
+    assert g.read_result(tmp_path) is None
+    directory = journal_dir(tmp_path, VALID)
+    (directory / g.JOURNAL).write_bytes(nested + b'\n')
+    assert asyncio.run(g.recover(fake.FileProvider(tmp_path), directory))['recovery'] == 'refused_journal_invalid'
+    assert not (tmp_path / 'state.json').exists()
+
+
+def test_post_spawn_reader_setup_failure_still_reaps_creator(tmp_path, monkeypatch):
+    script = tmp_path / 'child.py'
+    script.write_text('import time; time.sleep(60)')
+    monkeypatch.setattr(g.s, 'PROFILES', {'agent': (str(script), 'unused', 'unused', 5)})
+    monkeypatch.setattr(g, 'REAP_SEC', .2)
+    lock = g._lock(tmp_path)
+    original = subprocess.Popen
+    created = []
+    def capture(*args, **kwargs):
+        proc = original(*args, **kwargs)
+        created.append(proc)
+        return proc
+    monkeypatch.setattr(g.subprocess, 'Popen', capture)
+    async def probe():
+        def fail(*args):
+            raise OSError('simulated descriptor registration failure')
+        monkeypatch.setattr(asyncio.get_running_loop(), 'add_reader', fail)
+        with pytest.raises(OSError):
+            await g._run_creator('agent', 'ap-OWNED', tmp_path, lock, asyncio.Event())
+    try:
+        asyncio.run(probe())
+        assert len(created) == 1 and created[0].wait(timeout=2) is not None
+    finally:
+        os.close(lock)
+        for proc in created:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=2)

@@ -172,7 +172,7 @@ class Journal:
             for raw in data.split(b'\n')[:-1]:
                 try:
                     record = json.loads(raw)
-                except ValueError:
+                except (ValueError, RecursionError):
                     raise JournalError('corrupt journal') from None
                 if type(record) is not dict or set(record) != {'n', 'e', 'v', 'h'} or type(record['e']) is not str:
                     raise JournalError('corrupt journal')
@@ -311,7 +311,7 @@ def read_result(directory):
                 return None
             data = file.read(MAX_RESULT + 1)
         report = json.loads(data) if len(data) <= MAX_RESULT else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
     return report if _valid_report(report) else None
 
@@ -534,6 +534,9 @@ async def _guard(provider_factory, scenario, directory, lock_fd):
             confirmed = await _rpc(provider.find(name))
         except Exception:
             journal.append('unresolved')  # recover() may later reconcile by name
+            raise _Abort()
+        if confirmed is None:
+            journal.append('unresolved')  # absence may be propagation lag, not a foreign identity
             raise _Abort()
         if confirmed != candidate:
             journal.append('mismatch')  # never stop an identity we cannot attribute

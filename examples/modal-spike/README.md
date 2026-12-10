@@ -118,6 +118,9 @@ Limits that remain:
 - RPC, child and cleanup deadlines are cooperative asyncio deadlines. Only the
   guardian's SIGALRM budget and the caller's SIGKILL are enforced outside the
   interpreter, and the caller's bound exists only while the caller lives.
+- The caller must not fork while it holds the lifeline: an inherited write end can
+  hide caller death. The fixed child settings are environment overrides, not a
+  complete environment allowlist or an interpreter isolation boundary.
 - The guardian is a same-host process. If the target runner kills the whole job
   process tree, cgroup or container when the controller ends (job-end orphan
   cleanup, `docker stop`, pod deletion, systemd `KillMode=control-group`), the

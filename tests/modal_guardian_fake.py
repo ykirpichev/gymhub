@@ -62,6 +62,8 @@ class FileProvider:
             self._update('find')
             return 'ap-FOREIGN'
         found = self._update('find', apply=lambda state: state['apps'].get(name))
+        if found and self.flag('find-empty-after-create'):
+            return None
         if found and self.flag('find-fails-after-create'):
             raise RuntimeError('PRIVATE find failure')
         return found
