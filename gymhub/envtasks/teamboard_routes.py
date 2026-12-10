@@ -11,6 +11,7 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
     GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
     GET   /api/env/team/needs                               a person: what waits on them in every running team attempt
     GET   /api/env/sessions/{id}/team/summary               how the team worked: cards, asks, members, observations
+    GET   /api/env/sessions/{id}/team/replay                your redacted view of the retained events (team_replay.py)
     POST  /api/env/sessions/{id}/team/cards                 {title, goal, done_when, kind, paths, depends_on, part}  a person or the lead
     PATCH /api/env/sessions/{id}/team/cards/{card}          {title, goal, done_when, kind, depends_on}  a person or the lead
     POST  /api/env/sessions/{id}/team/cards/{card}/claim
@@ -32,7 +33,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.envtasks import teamboard, teams
+from gymhub.envtasks import team_replay, teamboard, teams
 from gymhub.envtasks.team_routes import _ctx
 from gymhub.envtasks.teams import Principal, principal
 
@@ -130,6 +131,14 @@ def summary(session_id: str, who: Principal = Depends(principal)):
     merges = [m for _id, m in store.where("merges", "session_id", session_id)]
     return {"summary": _do(teamboard.summary, store, session, mid, merges),
             "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")}}
+
+
+@router.get(BASE + "/replay")
+def replay(session_id: str, who: Principal = Depends(principal)):
+    """Read-only (team_replay.py): no session refresh, no board writes. Only the roster member themselves."""
+    store, session, mid = _ctx(session_id, who, refresh=False)
+    owner = who.agent.owner_uid if who.agent else None  # the authenticated token's maker, not request input
+    return {"replay": _do(team_replay.replay, store, session, mid, who.started_by, owner)}
 
 
 @router.get(BASE + "/brief")

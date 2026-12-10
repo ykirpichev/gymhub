@@ -31,11 +31,11 @@ from gymhub.envtasks.teams import Principal, principal
 router = APIRouter()
 
 
-def _ctx(session_id: str, who: Principal, write: bool = False):
+def _ctx(session_id: str, who: Principal, write: bool = False, refresh: bool = True):
     from gymhub.envtasks import routes
 
     store = routes._store()
-    session = routes._own_session(store, session_id, who)
+    session = routes._own_session(store, session_id, who, refresh=refresh)
     if write:
         routes._writable(session, who)
     if not session.get("team"):
