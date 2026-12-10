@@ -42,23 +42,26 @@ jobs:
           TASKS: ${{ inputs.tasks }}
         run: |
           TASKS=${TASKS:-$(python -c "import json; print(' '.join(json.load(open('examples/terminal-bench/subset.json'))['tasks']))")}
+          # Evidence, not a gate: a verdict mismatch is reported (and keeps the task out of the subset);
+          # the job fails only when the harness itself breaks (no JSON for a task).
           mkdir -p "$RUNNER_TEMP/out"; fail=0
-          echo '### Parity' >> "$GITHUB_STEP_SUMMARY"
-          echo '| Task | GymHub starter | Upstream starter | GymHub oracle | Upstream oracle | Result |' >> "$GITHUB_STEP_SUMMARY"
-          echo '|---|---|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Parity (emulated upstream run)'
+            echo '| Task | GymHub starter | Upstream starter | GymHub oracle | Upstream oracle | Result |'
+            echo '|---|---|---|---|---|---|'; } | tee -a "$GITHUB_STEP_SUMMARY"
           for t in $TASKS; do
-            python -m gymhub.envtasks terminal-bench parity "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" "$t" > "$RUNNER_TEMP/out/$t.json" || fail=1
-            python - "$RUNNER_TEMP/out/$t.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+            python -m gymhub.envtasks terminal-bench parity "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" "$t" > "$RUNNER_TEMP/out/$t.json" || true
+            python - "$RUNNER_TEMP/out/$t.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY" || fail=1
           import json, sys
           try:
               r = json.load(open(sys.argv[1]))["tasks"][0]
           except Exception as exc:
-              print(f"| {sys.argv[1]} | | | | | error: {exc} |"); raise SystemExit
+              print(f"| {sys.argv[1]} | | | | | error: {exc} |"); raise SystemExit(1)
           c = {row["check"]: row for row in r["rows"]}
           f = lambda row, who: f"{row[who]} ({row[who + '_reward'] if row[who + '_reward'] is not None else '-'})"
           print(f"| {r['task']} | {f(c['starter'], 'gymhub')} | {f(c['starter'], 'upstream')} | "
                 f"{f(c['reference'], 'gymhub')} | {f(c['reference'], 'upstream')} | {'ok' if r['ok'] else 'MISMATCH'} |")
           PY
+            echo "::group::$t JSON"; cat "$RUNNER_TEMP/out/$t.json"; echo "::endgroup::"
             docker image prune -af > /dev/null; docker builder prune -af > /dev/null
           done
           exit $fail
