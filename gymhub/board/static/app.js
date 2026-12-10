@@ -154,22 +154,23 @@ async function api(path, options = {}) {
     // The session ended while the page was open: back to the sign-in page.
     state.me = null;
     boot();
-    throw new Error("Your session ended. Sign in again.");
+    throw Object.assign(new Error("Your session ended. Sign in again."), { status: response.status });
   }
   if (response.status === 401 || response.status === 403) {
     const body = await response.json().catch(() => ({}));
     const detail = body.detail;
     if (detail && typeof detail === "object") {
       const error = new Error(detail.message || "Access denied");
-      Object.assign(error, detail);
+      Object.assign(error, detail, { status: response.status });
       throw error;
     }
-    throw new Error(detail || "Not signed in");
+    throw Object.assign(new Error(detail || "Not signed in"), { status: response.status });
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const detail = body.detail && typeof body.detail === "object" ? body.detail : { message: body.detail, errors: body.errors };
     const error = new Error(detail.message || `${response.status} ${response.statusText}`);
+    error.status = response.status;
     error.errors = detail.errors || [];
     if (detail.saved) error.saved = true;
     throw error;
