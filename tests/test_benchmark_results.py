@@ -279,9 +279,12 @@ def test_unverified_recheck_cannot_erase_trusted_verdict(arena):
 @pytest.mark.parametrize("reason", ["reverification", "infrastructure_correction"])
 def test_final_unfinished_result_cannot_be_resurrected(arena, reason):
     _, ledger, policy, records = arena(starts=1)
-    first = {**records[0], "outcome": {"status": "unfinished", "reward": None}}
+    first = {**records[0], "artifact_digest": None, "submitted_at": None,
+             "outcome": {"status": "unfinished", "reward": None}}
+    assert replay(ledger, policy, [first])["unfinished"] == 1
     with pytest.raises(c.ContractError):
         replay(ledger, policy, [first, next_revision(first, reason=reason,
+                                                   artifact_digest=records[0]["artifact_digest"], submitted_at=115,
                                                    outcome={"status": "passed", "reward": None})])
 
 
@@ -323,3 +326,16 @@ def test_replay_requires_pinned_task_and_verifier(arena):
     manifest["benchmark"]["release"] = "other-release"
     with pytest.raises(c.ContractError, match="task does not match"):
         r.replay(ledger, policy, records, manifest=manifest)
+
+
+def test_submitted_artifact_cannot_be_labelled_unfinished():
+    with pytest.raises(c.ContractError, match="no accepted submission"):
+        r.result_revision(result(outcome={"status": "unfinished", "reward": None}))
+
+
+def test_submission_with_verifier_failure_retains_a_correction_path(arena):
+    _, ledger, policy, records = arena(starts=1)
+    failed_verifier = {**records[0], "outcome": {"status": "infra_error", "reward": None}}
+    corrected = next_revision(failed_verifier, reason="infrastructure_correction",
+                              outcome={"status": "passed", "reward": None})
+    assert replay(ledger, policy, [failed_verifier, corrected])["resolved"] == 1

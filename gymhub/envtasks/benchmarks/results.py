@@ -53,6 +53,8 @@ def result_revision(value: dict) -> dict:
     outcome = value["outcome"]
     c._keys(outcome, "status reward", "outcome")
     _choice(outcome["status"], {"passed", "failed", "infra_error", "unfinished"}, "outcome status")
+    if outcome["status"] == "unfinished" and value["artifact_digest"] is not None:
+        raise c.ContractError("unfinished means no accepted submission receipt")
     if outcome["status"] in {"passed", "failed"}:
         if value["artifact_digest"] is None:
             raise c.ContractError("graded outcomes require an artifact digest")

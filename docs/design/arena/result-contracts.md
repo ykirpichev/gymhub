@@ -28,7 +28,10 @@ the initial result if this attempt is to be graded.
 `infrastructure_correction` starts from infra_error and may remain infra_error or
 become passed/failed using the same receipt. Scored attempts cannot be relabelled
 as infrastructure errors or unfinished to remove them from the denominator.
-An explicit unfinished result is terminal, unlike the absence of any result.
+An explicit unfinished result is terminal and requires no accepted submission
+receipt, unlike the absence of any result. A submitted artifact whose verifier
+did not finish is an infrastructure error, retaining its receipt and correction
+path; labelling it unfinished is rejected.
 An unverified recheck cannot supersede a trusted verdict; such failed rechecks
 need separate audit records rather than a replacement scoring revision.
 
