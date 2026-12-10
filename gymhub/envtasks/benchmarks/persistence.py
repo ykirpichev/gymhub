@@ -70,6 +70,26 @@ def _context(store, ledger_id, reservation_id):
     return ledger, entry, policy, manifest
 
 
+def _context_v2(store, ledger_id, reservation_id):
+    """Private schema-2 READ context for `completion_v2` publication only.
+
+    `_context` (and so `receive`, `append` and `read`) still refuses schema 2. This reader refuses
+    schema 1, re-checks the task's window bound and never reserves, binds or receives anything.
+    """
+    c._match(a.HEX, ledger_id, "ledger ID")
+    c._match(a.HEX, reservation_id, "reservation ID")
+    ledger = a._ledger(store.get(a.LEDGERS, ledger_id), ledger_id)
+    entry = ledger["entries"].get(reservation_id)
+    if entry is None or entry["state"] != "bound":
+        raise e.Conflict("reservation is not bound")
+    context = ledger["context"]
+    current, policy, manifest = a._frozen_context(
+        store, context["edition_id"], context["entrant_id"], context["task_version_id"], schema=2)
+    if c.canonical_json(context) != c.canonical_json(current):
+        raise c.ContractError("admission context differs from its frozen edition")
+    return ledger, entry, policy, manifest
+
+
 def _empty(ledger, entry, reservation_id):
     return {"schema": 1, "kind": "benchmark_result_journal", "session_id": entry["session_id"],
             "ledger_id": ledger["id"], "reservation_id": reservation_id,
@@ -147,8 +167,21 @@ def append(store, ledger_id, reservation_id, record, *, expected_head, at):
     This storage primitive alone must not be exposed as an entrant API.
     An identical committed revision is an idempotent retry, even after a later append.
     """
+    return _typed(_context, store, ledger_id, reservation_id, record, expected_head=expected_head, at=at)
+
+
+def _append_v2(store, ledger_id, reservation_id, record, *, expected_head, at):
+    """Private schema-2 publication entry for `completion_v2` only; same typed errors as `append`.
+
+    Reads the admission through `_context_v2`, which refuses schema 1; `append` keeps refusing
+    schema 2. Not an entrant or worker API.
+    """
+    return _typed(_context_v2, store, ledger_id, reservation_id, record, expected_head=expected_head, at=at)
+
+
+def _typed(reader, store, ledger_id, reservation_id, record, *, expected_head, at):
     try:
-        return _append(store, ledger_id, reservation_id, record, expected_head=expected_head, at=at)
+        return _append(store, ledger_id, reservation_id, record, expected_head=expected_head, at=at, reader=reader)
     except (ClockAhead, HeadConflict):
         raise
     except c.ContractError as exc:
@@ -160,7 +193,7 @@ def append(store, ledger_id, reservation_id, record, *, expected_head, at):
         raise
 
 
-def _append(store, ledger_id, reservation_id, record, *, expected_head, at):
+def _append(store, ledger_id, reservation_id, record, *, expected_head, at, reader=None):
     a._time(at)
     record = r.result_revision(record)
     identity = r.revision_id(record)
@@ -168,7 +201,7 @@ def _append(store, ledger_id, reservation_id, record, *, expected_head, at):
         c._match(r.REVISION_ID, expected_head, "expected head")
     if record["previous"] != expected_head:
         raise HeadConflict("expected head differs from the proposed parent")
-    ledger, entry, policy, manifest = _context(store, ledger_id, reservation_id)
+    ledger, entry, policy, manifest = (reader or _context)(store, ledger_id, reservation_id)
 
     def commit(current):
         doc = _journal(current, ledger, entry, reservation_id, policy, manifest)

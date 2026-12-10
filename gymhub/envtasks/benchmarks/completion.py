@@ -145,6 +145,16 @@ def _job(value, identity):
         a._time(lease["expires_at"])
         if not grant["issued_at"] <= lease["started_at"] < lease["expires_at"] <= grant["expires_at"]:
             raise c.ContractError("lease exceeds grant")
+    return _evidence(value, binding, grant)
+
+
+def _evidence(value, binding, grant):
+    """Status, lease, accepted proposal and publication consistency of an otherwise validated job.
+
+    Shared by the schema-1 reader and the schema-2 reader (completion_v2); each validates its own
+    binding, grant and lease shape first. Pure: raises or returns `value`.
+    """
+    lease = value["lease"]
     if value["status"] == "benchmark_running" and lease is None:
         raise c.ContractError("running job needs a lease")
     publication = value["publication"]
@@ -373,8 +383,13 @@ def publish(store, identity, *, at):
     Never reruns a verifier, changes a proposal, settles compute or acknowledges provider teardown.
     Unknown errors propagate; do not schedule unbounded retries for them.
     """
+    return _guarded(store, identity, at, _job, lambda *args, **kw: p.append(*args, **kw))
+
+
+def _guarded(store, identity, at, reader, append):
+    """Typed transient classification around one publication attempt (shared with completion_v2)."""
     try:
-        return _publish(store, identity, at=at)
+        return _publish(store, identity, at=at, reader=reader, append=append)
     except Exception as exc:
         if p._transient(exc):
             # A failed read/ack cannot reliably persist backoff. The caller must retry this ID
@@ -383,20 +398,23 @@ def publish(store, identity, *, at):
         raise
 
 
-def _publish(store, identity, *, at):
+def _publish(store, identity, *, at, reader=None, append=None):
+    # Defaults resolve at call time: schema 1 reads with `_job` and appends with `persistence.append`.
+    reader = reader or _job
+    append = append or p.append
     a._time(at)
-    doc = _job(store.get(JOBS, identity), identity)
+    doc = reader(store.get(JOBS, identity), identity)
     saved, meta = doc["accepted"], doc["publication"]
     if saved is None or meta["state"] != "pending" or at < meta["next_at"]:
         return doc
     failure = None
     try:
-        p.append(store, doc["binding"]["ledger_id"], doc["binding"]["reservation_id"], saved["proposal"],
-                 expected_head=_parent(doc["binding"]), at=at)
+        append(store, doc["binding"]["ledger_id"], doc["binding"]["reservation_id"], saved["proposal"],
+               expected_head=_parent(doc["binding"]), at=at)
     except (p.ClockAhead, p.HeadConflict, p.InvalidPublication, p.TransientPublicationError) as exc:
         failure = exc
     def acknowledge(current):
-        latest = _job(current, identity)
+        latest = reader(current, identity)
         if latest["accepted"] != saved:
             raise e.Conflict("accepted completion changed before acknowledgement")
         if latest["publication"]["state"] == "published":
@@ -412,5 +430,5 @@ def _publish(store, identity, *, at):
                 state, code = "invalid", "retry_limit"
             latest["publication"].update(state=state, attempts=attempts, code=code,
                 next_at=max(at + min(2 ** attempts, 3600), saved["accepted_at"]) if state == "pending" else 0)
-        return _job(latest, identity)
+        return reader(latest, identity)
     return store.transact(JOBS, identity, acknowledge)

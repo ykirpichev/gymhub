@@ -15,7 +15,7 @@ are refused here and schema-2 ledgers are refused by `budgets`; nothing is migra
                        expires at VD; I2: K + H <= C
     fence              cancellation/account deletion: monotonic, first reason and time win, refuses
                        every new hold; works before any hold exists
-    settle             workspace: as schema 1. Verification: refused before VD (see below)
+    settle             workspace: as schema 1. Verification before VD: only with a stopped job (below)
     teardown           what an executor must stop now, by hold kind
     declare_model      as schema 1; unknown model spend stays null
     usage / read       schema-1 totals plus a breakdown by kind and per-hold overruns
@@ -36,10 +36,12 @@ requires the caller to assert that the resource stopped or never launched; that 
 verified here.
 
 Early verification settlement (before VD) needs a validated schema-2 completion job snapshot
-(stopped, finishing with accepted evidence, or terminal). No schema-2 completion reader exists yet,
-so this slice refuses it; the hold stays reserved until VD and late settlement then replaces the
-full expiry charge. Provider cleanup by resource ID (the hold key) must not depend on this ledger,
-whose reads fail closed on corrupt context.
+(`completion_v2`) that can never execute again: cancelled, cleanup, finishing with accepted
+evidence, or terminal, plus the caller's stop assertion. Without such a job (none committed, queued,
+running or corrupt) the hold stays reserved until VD and late settlement then replaces the full
+expiry charge. The job snapshot is a cross-document read, not a fence/create/start barrier.
+Provider cleanup by resource ID (the hold key) must not depend on this ledger, whose reads fail
+closed on corrupt context.
 """
 
 from __future__ import annotations
@@ -211,8 +213,8 @@ def _ledger(doc, session_id):
                 raise c.ContractError("settlement predates its hold")
             if hold["charged"] != (hold["micro_usd"] if hold["measured"] is None else hold["measured"]):
                 raise c.ContractError("settled charge must be the measured cost, else the hold")
-            if hold["kind"] == "verification" and hold["settled_at"] < hold["expires_at"]:
-                raise c.ContractError("verification hold settled before its window closed")
+            # A verification hold may be settled before VD only through `settle`'s job-snapshot check;
+            # a privileged rewrite of this document is not detectable here (see the design, test 12).
     if counts["workspace"] > MAX_WORKSPACE_HOLDS or counts["verification"] > 1:
         raise c.ContractError("hold slots exceeded")
 
@@ -374,9 +376,13 @@ def settle(store, session_id, hold_id, measured, *, stop_evidence, at):
     """Close a hold. `measured` micro-USD, or None (the hold is charged in full). An overrun is kept.
 
     `stop_evidence` is the caller's trusted confirmation that the provider resource "stopped" or
-    "never_launched"; it is required, not stored and not verified here. A verification hold can only be
-    settled at or after VD in this slice (late settlement): earlier settlement needs a validated
-    schema-2 completion job snapshot, which does not exist yet."""
+    "never_launched"; it is required, not stored and not verified here, at any time.
+
+    The verification hold before VD additionally needs a validated schema-2 completion job snapshot
+    (`completion_v2._snapshot`, read before the budget transaction) in a state that can never execute
+    again: cancelled, cleanup, finishing with accepted evidence, or terminal. A missing, queued,
+    running or corrupt job refuses, and the hold stays reserved until VD. "never_launched" is refused
+    for a job that started. At or after VD, late settlement needs no job snapshot."""
     b._session(session_id)
     c._match(a.HEX, hold_id, "hold ID")
     if measured is not None:
@@ -385,6 +391,12 @@ def settle(store, session_id, hold_id, measured, *, stop_evidence, at):
         raise c.ContractError("settlement requires stopped or never_launched provider evidence")
     a._time(at)
     base = _context(store, session_id)
+    job = None
+    early = (hold_id == verification_identity(session_id)["hold_id"] and base["window"] is not None
+             and at < base["window"]["deadline"])
+    if early:
+        from . import completion_v2  # lazy: completion_v2 imports this module
+        job = completion_v2._snapshot(store, session_id)
 
     def close(current):
         doc = _expire(_open(current, base, create=False), at)
@@ -398,7 +410,10 @@ def settle(store, session_id, hold_id, measured, *, stop_evidence, at):
         if at < entry["held_at"]:
             raise e.Conflict("board time went backwards")
         if entry["kind"] == "verification" and at < entry["expires_at"]:
-            raise e.Conflict("early verification settlement needs a schema-2 completion snapshot (not implemented)")
+            if not early:  # unreachable for a ledger validated against `base`; fail closed anyway
+                raise e.Conflict("early verification settlement needs a job snapshot")
+            from . import completion_v2
+            completion_v2._settleable(job, doc, hold_id, stop_evidence)
         entry.update(state="settled", settled_at=at, measured=measured,
                      charged=entry["micro_usd"] if measured is None else measured)
         return _ledger(doc, session_id)

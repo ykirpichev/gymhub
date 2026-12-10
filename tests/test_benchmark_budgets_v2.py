@@ -432,8 +432,12 @@ TAMPER = {
     "hold-resource": _set(("holds", "VER", "resource"), "elsewhere"),
     "hold-amount": _set(("holds", "VER", "micro_usd"), H - 1),
     "hold-expiry": _set(("holds", "VER", "expires_at"), 12_499),
-    "hold-early-settle": lambda doc, ids: doc["holds"][ids["VER"]].update(
-        state="settled", settled_at=10_400, measured=1, charged=1),
+    # A stored early settlement is now reachable (through a stopped job snapshot), so it is not
+    # corrupt by itself; a settlement before its hold, or with a wrong charge, still is.
+    "hold-settled-before-held": lambda doc, ids: doc["holds"][ids["VER"]].update(
+        state="settled", settled_at=10_199, measured=1, charged=1),
+    "hold-settled-wrong-charge": lambda doc, ids: doc["holds"][ids["VER"]].update(
+        state="settled", settled_at=10_400, measured=1, charged=2),
     "workspace-job": _set(("holds", "WS", "job_id"), "bj_" + "0" * 64),
     "workspace-as-verification": _set(("holds", "WS", "kind"), "verification"),
     "hold-missing-field": _pop(("holds", "WS", "kind")),

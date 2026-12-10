@@ -586,3 +586,130 @@ def test_v2_report_overflow_refuses_transaction_on_each_backend(backend, task, k
         write()
     assert backend.get(b.BUDGETS, sid) == before
     c.canonical_json(v.read(backend, sid))
+
+
+# Arena C2 schema-2 completion job on both backends (verification-window.md tests 18, 19 and 21).
+# Synthetic v2 records as above; receipt at D - 1 = 13 599, so S = 14 199 and VD = 15 999.
+
+def windowed_v2(store, task):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    from tests.test_benchmark_budgets_v2 import receive, seed
+    seeded = seed(store, task)
+    receive(store, seeded, 13_599)
+    return seeded, v.hold_verification(store, seeded["sid"], envelope_micro_usd=846_000, at=13_700)
+
+
+def test_v2_completion_example_a_survives_response_loss_on_each_backend(backend, task):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v, completion_v2 as w
+    from tests.test_benchmark_completion_v2 import accept, create, records, renew, start
+    seeded, held = windowed_v2(backend, task)
+    transact = backend.transact
+
+    def lose_job_reply(collection, identity, fn):
+        saved = transact(collection, identity, fn)
+        if collection == w.JOBS:
+            raise RuntimeError("response lost after commit")
+        return saved
+
+    def lossy(action):
+        backend.transact = lose_job_reply
+        try:
+            with pytest.raises(RuntimeError):
+                action()
+        finally:
+            backend.transact = transact
+
+    lossy(lambda: create(backend, seeded, held))
+    doc = create(backend, seeded, held, at=13_705)
+    assert doc["grant"]["issued_at"] == 13_700 and doc["grant"]["expires_at"] == 15_999
+    lossy(lambda: start(backend, doc, lease_sec=30))
+    running = start(backend, doc, at=13_725, lease_sec=30)
+    assert running["lease"] == {"id": "lease", "started_at": 13_720, "expires_at": 13_750, "run_deadline": 15_520}
+    renew(backend, doc, at=13_740, lease_sec=1500)
+    lossy(lambda: accept(backend, doc))
+    get = backend.get
+    def job_only(collection, identity):
+        if collection != w.JOBS:
+            raise RuntimeError("context storage unavailable")
+        return get(collection, identity)
+    backend.get = job_only
+    try:
+        accepted = accept(backend, doc, at=99_999)
+    finally:
+        backend.get = get
+    assert accepted["accepted"]["accepted_at"] == 15_000
+    lossy(lambda: w.publish(backend, doc["id"], at=15_001))
+    final = w.publish(backend, doc["id"], at=15_002)
+    assert final["status"] == "benchmark_done"
+    assert records(backend, seeded) == [accepted["accepted"]["proposal"]]
+    hold_id = v.verification_identity(seeded["sid"])["hold_id"]
+    assert v.settle(backend, seeded["sid"], hold_id, 700_000, stop_evidence="stopped", at=15_100)["charged"] == 700_000
+
+
+def test_v2_completion_races_have_one_outcome_on_each_backend(backend, task):
+    from gymhub.envtasks.benchmarks import completion_v2 as w
+    from tests.test_benchmark_completion_v2 import accept, create, records, start
+    seeded, held = windowed_v2(backend, task)
+    issued = race_then_retry_aborted([conflict_is_none(lambda n=n: create(backend, seeded, held, worker_id=f"w{n}"))
+                                      for n in range(3)])
+    winner, = [doc for doc in issued if doc is not None]
+    assert backend.get(w.JOBS, winner["id"]) == winner
+    worker = winner["grant"]["worker_id"]
+    started = race_then_retry_aborted([conflict_is_none(lambda n=n: start(backend, winner, worker_id=worker,
+                                                                          lease_id=f"lease_{n}")) for n in range(3)])
+    running, = [doc for doc in started if doc is not None]
+    lease = running["lease"]["id"]
+    calls = [conflict_is_none(lambda n=n: accept(backend, winner, worker_id=worker, lease_id=lease, evidence=str(n)))
+             for n in range(3)]
+    calls.append(lambda: w.cancel(backend, winner["id"], at=15_000))
+    outcomes = race_then_retry_aborted(calls)
+    delivered = [doc for doc in outcomes[:3] if doc is not None]
+    assert len(delivered) <= 1
+    final = w.publish(backend, winner["id"], at=15_001)
+    assert final["cancel"] and (final["accepted"] is not None) == bool(delivered)
+    assert len(records(backend, seeded)) == len(delivered)
+
+
+@pytest.mark.parametrize("stop", ["expire", "cancel"])
+def test_v2_completion_callbacks_are_pure_under_forced_retry_on_each_backend(backend, task, stop):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v, completion_v2 as w
+    from tests.test_benchmark_completion_v2 import create, start
+    seeded, held = windowed_v2(backend, task)
+    transact = backend.transact
+
+    def twice(collection, identity, fn):
+        def callback(current):
+            before = copy.deepcopy(current)
+            first = fn(copy.deepcopy(current))
+            assert current == before and fn(current) == first
+            return first
+        return transact(collection, identity, callback)
+
+    backend.transact = twice
+    try:
+        doc = create(backend, seeded, held)
+        if stop == "cancel":
+            start(backend, doc)
+            assert w.cancel(backend, doc["id"], at=13_730)["status"] == "benchmark_cleanup"
+        else:
+            assert w.expire(backend, doc["id"], at=14_199)["status"] == "benchmark_cancelled"
+        hold_id = v.verification_identity(seeded["sid"])["hold_id"]
+        evidence = "stopped" if stop == "cancel" else "never_launched"
+        settled = v.settle(backend, seeded["sid"], hold_id, None, stop_evidence=evidence, at=14_200)
+        assert settled["charged"] == 1_000_000
+    finally:
+        backend.transact = transact
+
+
+def test_v2_completion_and_legacy_readers_stay_separate_on_each_backend(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q, completion_v2 as w
+    from tests.test_benchmark_completion_v2 import authorization, create
+    seeded, held = windowed_v2(backend, task)
+    with pytest.raises(e.Conflict, match="admission is not enabled"):
+        q.create(backend, seeded["ledger_id"], seeded["reservation_id"], expected_head=None, reason="initial",
+                 authorization=authorization(held), at=13_700)
+    doc = create(backend, seeded, held)
+    for refuse in (lambda: q.cancel(backend, doc["id"], at=13_701), lambda: q.publish(backend, doc["id"], at=13_701)):
+        with pytest.raises(c.ContractError):
+            refuse()
+    assert backend.get(w.JOBS, doc["id"]) == doc
