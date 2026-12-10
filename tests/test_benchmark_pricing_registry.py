@@ -35,18 +35,29 @@ def published(store, candidate=None, at=120):
 
 
 def race(calls):
-    """Run calls concurrently; retry once a call whose Firestore SDK retries were exhausted."""
+    """Return contract refusals; retry only actual Firestore ABORTED after other calls settle."""
     def run(call):
         try:
             return call()
+        except c.ContractError as exc:
+            return exc
         except ValueError as exc:
+            if exc.__cause__ is None:
+                raise
             from google.api_core.exceptions import Aborted
             if not isinstance(exc.__cause__, Aborted):
-                return exc
+                raise
             return call
+
+    def retry(call):
+        try:
+            return call()
+        except c.ContractError as exc:
+            return exc
+
     with ThreadPoolExecutor(max_workers=len(calls)) as pool:
         outcomes = list(pool.map(run, calls))
-    return [outcome() if callable(outcome) else outcome for outcome in outcomes]
+    return [retry(outcome) if callable(outcome) else outcome for outcome in outcomes]
 
 
 def test_publish_round_trip_identical_replay_and_mutation_isolation(backend):
