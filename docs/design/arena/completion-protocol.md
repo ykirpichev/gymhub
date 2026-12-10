@@ -16,7 +16,7 @@ writing a result. Retrying a worker HTTP request must not rerun an external veri
 change the admitted start count or guess a new result timestamp.
 
 Use the existing queue for execution and store a bounded, immutable completion
-record in the job's own document when it enters `finishing`. Reconciliation publishes
+record in the job's own document when it enters `benchmark_finishing`. Reconciliation publishes
 that exact record to the result journal idempotently, then closes the job. Do not
 hold a database transaction across another document write or a provider operation.
 Legacy completion behavior is unchanged until separately reviewed; this protocol is
@@ -207,7 +207,8 @@ silent history edit. That policy is another release dependency.
 ## Bounded reconciliation and retention
 
 Use the existing board maintenance mechanism, not another execution scheduler.
-Before enablement, add a bounded query/index for benchmark `benchmark_finishing` jobs, an index on publication state and due time, a page
+Before enablement, add a bounded query/index for `benchmark_finishing` jobs, filtering publication state and
+due time, a page
 cursor, per-pass count/time/read limits, backoff and durable attempt/error metadata.
 An operator-visible oldest-age/failure metric must expose stalled publication.
 The existing `Store.where` can return an unbounded set and is not sufficient as the
