@@ -742,6 +742,7 @@ function envFinish(session, task) {
         provider's usage page next to <b>Submit main</b>: the leaderboard's cost views rank unknown cost last.</p>` : "";
   const week = session.competition_id && scored;
   return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, task.team)}
+    ${!session.competition_id ? `<p class="small">Practice completed. This result does not enter the weekly leaderboard. To compete, start a new weekly challenge attempt.</p>` : ""}
     ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
     ${cost}
     ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
@@ -1231,6 +1232,22 @@ function envWireFeedback(session, rerender) {
   });
 }
 
+// This changes only how a new attempt starts; completed practice is never promoted into a challenge.
+function envAttemptPicker(task, week) {
+  if (!week) return `<p class="small">Practice: this session does not enter the weekly leaderboard.</p>`;
+  const link = `<a href="#/challenge/${encodeURIComponent(week.competition_id)}">${esc(week.title)}</a>`;
+  if (!(task.modes || []).includes("practice")) return `<p class="small">Weekly challenge: a scored attempt counts in ${link}.</p>`;
+  return `<p><label>Attempt type <select id="env-attempt-mode" aria-describedby="env-attempt-policy">
+    <option value="challenge">Weekly challenge</option><option value="practice">Practice</option></select></label></p>
+    <p class="small" id="env-attempt-policy" role="status">Weekly challenge: a scored attempt counts in ${link}.</p>`;
+}
+
+function envAttemptMode(task, week) {
+  if (!week) return "practice";
+  return (task.modes || []).includes("practice") && document.getElementById("env-attempt-mode")?.value === "practice"
+    ? "practice" : "challenge";
+}
+
 async function renderEnvTask(gym, slug) {
   clearTimeout(state.pollTimer);
   const [data, entrants] = await Promise.all([
@@ -1298,8 +1315,7 @@ async function renderEnvTask(gym, slug) {
       ${remote ? `<p class="muted small">In the browser: VS Code (Python, Rust and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
       ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
-      ${data.week ? `<p class="small"><span class="badge good">this week</span> This task is in <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>:
-        an attempt you start here counts on its leaderboard.</p>` : ""}
+      ${envAttemptPicker(task, data.week)}
       ${task.team?.parts?.length ? `<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
         <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
           <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>`}
@@ -1331,10 +1347,19 @@ async function renderEnvTask(gym, slug) {
     again.open = true;
     again.scrollIntoView({ behavior: "smooth", block: "start" });
   });
-  // In this week's challenge, attempts start through it (they rank); otherwise as practice.
-  const startSession = (where, entrant) => api(data.week ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
+  const choice = document.getElementById("env-attempt-mode");
+  choice?.addEventListener("change", () => {
+    const note = document.getElementById("env-attempt-policy");
+    note.textContent = choice.value === "practice"
+      ? "Practice: this session does not enter the weekly leaderboard. Start a new challenge attempt when you are ready."
+      : `Weekly challenge: a scored attempt counts in ${data.week.title}. Your team's attempt limits apply.`;
+  });
+  const selectedMode = () => envAttemptMode(task, data.week);
+  const startSession = (where, entrant, mode = selectedMode()) => api(mode === "challenge" && data.week
+    ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
     { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where }) });
-  envQuickWire(view, (_gym, _slug, entrant) => startSession(data.remote?.available ? "remote" : "local", entrant));
+  // Capture the selection before quick-team creation awaits its response.
+  envQuickWire(view, (_gym, _slug, entrant, mode) => startSession(data.remote?.available ? "remote" : "local", entrant, mode), selectedMode);
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
@@ -1407,7 +1432,7 @@ function envQuickBox(gym, slug, key) {
     <div class="env-quick-out small"></div></form>`;
 }
 
-function envQuickWire(root, start) {
+function envQuickWire(root, start, prepare = () => undefined) {
   root.querySelectorAll("form[data-quick]").forEach((form) => {
     const button = form.querySelector("button.primary");
     const label = () => {
@@ -1426,9 +1451,10 @@ function envQuickWire(root, start) {
       button.disabled = true;
       out.textContent = "Starting…";
       try {
+        const prepared = prepare();
         const team = (await api("/api/env/entrants/quick", { method: "POST",
           body: JSON.stringify({ agents, include_me: form.who.value === "me" }) })).entrant;
-        await start(form.dataset.gym, form.dataset.quickSlug, team.entrant_id);
+        await start(form.dataset.gym, form.dataset.quickSlug, team.entrant_id, prepared);
         localStorage.setItem("gymhub.teamGuide", "open");
         const target = `#/task/${encodeURIComponent(form.dataset.gym)}/${encodeURIComponent(form.dataset.quickSlug)}`;
         if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
