@@ -11,10 +11,47 @@ commits all of them or none; there is no separate head/index write to repair aft
 from __future__ import annotations
 
 import copy
+import sqlite3
 
 from . import admission as a, contracts as c, editions as e, results as r
 
 JOURNALS = "benchmark_result_journals"
+
+
+class ClockAhead(e.Conflict):
+    """The saved proposal needs a later board clock; retry its exact bytes."""
+    code = "clock_ahead"
+
+
+class HeadConflict(e.Conflict):
+    """Another proposal owns the expected parent; never automatically rebase."""
+    code = "head_conflict"
+
+
+class InvalidPublication(e.Conflict):
+    """Invalid proposal, admission/context or stored journal; operator resolution required."""
+    code = "invalid_publication"
+
+
+class TransientPublicationError(RuntimeError):
+    """Recognized storage interruption; commit may have happened. Retry exact identity."""
+    code = "storage_unavailable"
+
+
+def _transient(exc):
+    # Classify backend error types/codes only. An exception's text is neither a protocol nor
+    # safe durable/public metadata. Unknown errors propagate, rather than being hot-retried.
+    if isinstance(exc, sqlite3.OperationalError):
+        code = getattr(exc, "sqlite_errorcode", None)
+        return isinstance(code, int) and (code & 255) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+    try:
+        from google.api_core.exceptions import Aborted, DeadlineExceeded, ServiceUnavailable
+    except ImportError:  # SQLite-only installs need no Firestore dependency.
+        return False
+    if isinstance(exc, (Aborted, DeadlineExceeded, ServiceUnavailable)):
+        return True
+    # Firestore's transactional wrapper raises ValueError after its ABORTED retries expire.
+    return isinstance(exc, ValueError) and isinstance(exc.__cause__, Aborted)
 
 
 def _context(store, ledger_id, reservation_id):
@@ -110,13 +147,27 @@ def append(store, ledger_id, reservation_id, record, *, expected_head, at):
     This storage primitive alone must not be exposed as an entrant API.
     An identical committed revision is an idempotent retry, even after a later append.
     """
+    try:
+        return _append(store, ledger_id, reservation_id, record, expected_head=expected_head, at=at)
+    except (ClockAhead, HeadConflict):
+        raise
+    except c.ContractError as exc:
+        # Keep the diagnostic cause for local investigation; only `code` is durable metadata.
+        raise InvalidPublication("invalid result publication") from exc
+    except Exception as exc:
+        if _transient(exc):
+            raise TransientPublicationError("result publication storage interrupted") from exc
+        raise
+
+
+def _append(store, ledger_id, reservation_id, record, *, expected_head, at):
     a._time(at)
     record = r.result_revision(record)
     identity = r.revision_id(record)
     if expected_head is not None:
         c._match(r.REVISION_ID, expected_head, "expected head")
     if record["previous"] != expected_head:
-        raise e.Conflict("expected head differs from the proposed parent")
+        raise HeadConflict("expected head differs from the proposed parent")
     ledger, entry, policy, manifest = _context(store, ledger_id, reservation_id)
 
     def commit(current):
@@ -124,9 +175,9 @@ def append(store, ledger_id, reservation_id, record, *, expected_head, at):
         if any(r.revision_id(saved) == identity for saved in doc["records"]):
             return doc
         if record["recorded_at"] > at:
-            raise e.Conflict("result timestamp is ahead of board time")
+            raise ClockAhead("result timestamp is ahead of board time")
         if doc["head"] != expected_head:
-            raise e.Conflict("result head changed; read before retrying")
+            raise HeadConflict("result head changed; read before retrying")
         doc["records"].append(record)
         doc["head"] = identity
         return _journal(doc, ledger, entry, reservation_id, policy, manifest)

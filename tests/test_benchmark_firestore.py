@@ -50,9 +50,12 @@ def race_then_retry_aborted(operations):
     def run(operation):
         try:
             return False, operation()
-        except ValueError as exc:
+        except (ValueError, p.TransientPublicationError) as exc:
             from google.api_core.exceptions import Aborted
-            if not isinstance(exc.__cause__, Aborted):
+            cause = exc.__cause__
+            if isinstance(exc, p.TransientPublicationError) and isinstance(cause, ValueError):
+                cause = cause.__cause__
+            if not isinstance(cause, Aborted):
                 raise
             return True, operation
 
@@ -159,7 +162,7 @@ def test_concurrent_results_cannot_fork_and_receipt_is_immutable(backend, task):
     def append(number):
         try:
             return p.append(backend, ledger, key, next_revision(first, recorded_at=121 + number), expected_head=head, at=130)
-        except e.Conflict:
+        except p.HeadConflict:
             return None
 
     outcomes = race_then_retry_aborted([lambda n=n: append(n) for n in range(4)])
@@ -323,3 +326,26 @@ def test_budget_operations_refuse_a_mismatched_context_and_write_nothing(backend
         with pytest.raises((e.Conflict, c.ContractError)):
             operation()
     assert backend.get(b.BUDGETS, sid) == before
+
+
+def test_publication_outcomes_preserve_journal_on_each_backend(backend, task):
+    ticket, record = admitted(backend, task)
+    ledger, key = ticket["ledger_id"], ticket["reservation_id"]
+    p.receive(backend, ledger, key, record["artifact_digest"], entrant_id="entrant", at=record["submitted_at"])
+    before = p.read(backend, ledger, key)
+    with pytest.raises(p.ClockAhead):
+        p.append(backend, ledger, key, record, expected_head=None, at=119)
+    assert p.read(backend, ledger, key) == before
+    p.append(backend, ledger, key, record, expected_head=None, at=120)
+    second = next_revision(record)
+    p.append(backend, ledger, key, second, expected_head=second["previous"], at=121)
+    before = p.read(backend, ledger, key)
+    with pytest.raises(p.HeadConflict):
+        p.append(backend, ledger, key, next_revision(record, recorded_at=122),
+                 expected_head=second["previous"], at=122)
+    assert p.append(backend, ledger, key, record, expected_head=None, at=0)["head"] == before["head"]
+    assert p.read(backend, ledger, key) == before
+    backend.delete(e.TASKS, record["task_version_id"])
+    with pytest.raises(p.InvalidPublication):
+        p.append(backend, ledger, key, record, expected_head=None, at=120)
+    assert backend.get(p.JOURNALS, record["session_id"]) == before

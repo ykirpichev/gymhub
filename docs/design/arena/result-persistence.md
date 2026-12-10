@@ -55,6 +55,31 @@ revisions, crashes before/after commit, transaction retries, old-delivery retrie
 corruption, deadline checks, foreign scope and immutable receipt enforcement.
 Firestore emulator evidence is still a separate integration gate.
 
+### Typed append outcomes
+
+`append` exposes distinct exception types for the completion reconciler:
+
+| Type / stable `code` | Recovery rule |
+|---|---|
+| `ClockAhead` / `clock_ahead` | Wait for board time to reach the saved proposal timestamp; retry the same proposal. |
+| `HeadConflict` / `head_conflict` | The supplied parent differs or another proposal won it; retain a conflict for operator resolution, never rebase. |
+| `InvalidPublication` / `invalid_publication` | Invalid proposal, receipt, journal or admission/frozen context; retain an invalid state for operator resolution. |
+| `TransientPublicationError` / `storage_unavailable` | Recognized storage interruption; commit may have occurred. Retry the exact identity with bounded backoff. |
+
+The first three remain `Conflict`/`ContractError` subclasses for existing callers.
+Only SQLite BUSY/LOCKED numeric result codes and Firestore Aborted, DeadlineExceeded,
+ServiceUnavailable (including the SDK's ValueError caused by Aborted) are classified
+as transient. Permission, configuration, arbitrary runtime/programming errors and
+exception text are not treated as retry signals. Unknown errors propagate and must
+alert an operator rather than trigger an unbounded retry. Exception causes are for
+local diagnostics; only the fixed `code` belongs in durable recovery metadata.
+An already committed identical record still succeeds before clock/head checks,
+including after a later revision, but cannot bypass context or journal validation.
+`receive` and `read` retain their existing exception behavior.
+
+These types do not themselves schedule retries or persist recovery state. The job
+completion helpers must supply bounded backoff and durable conflict/invalid flags.
+
 ## Remaining runtime work
 
 Before exposing this to execution: authenticated submission/verifier entry points,

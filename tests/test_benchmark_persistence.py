@@ -86,7 +86,7 @@ def test_result_is_bound_to_persisted_receipt_and_frozen_scope(arena, change):
 
 def test_result_cannot_invent_a_submission_receipt(arena):
     store, ledger, key, record = setup(arena)
-    with pytest.raises(c.ContractError, match="accepted submission"):
+    with pytest.raises(p.InvalidPublication):
         append(store, ledger, key, record)
     assert store.get(p.JOURNALS, record["session_id"]) is None
 
@@ -95,7 +95,7 @@ def test_terminal_result_fences_late_receipt_and_early_unfinished_is_refused(are
     store, ledger, key, record = setup(arena)
     terminal = {**record, "artifact_digest": None, "submitted_at": None,
                 "outcome": {"status": "unfinished", "reward": None}}
-    with pytest.raises(c.ContractError, match="deadline"):
+    with pytest.raises(p.InvalidPublication):
         append(store, ledger, key, terminal)
     append(store, ledger, key, {**terminal, "recorded_at": 171})
     with pytest.raises(e.Conflict, match="closed submission"):
@@ -285,3 +285,134 @@ def test_result_retry_on_slow_clock_does_not_modify_committed_history(arena):
     receive(store, ledger, key, record)
     saved = append(store, ledger, key, record)
     assert p.append(store, ledger, key, record, expected_head=None, at=119) == saved
+
+
+def test_publication_clock_and_head_have_distinct_retry_rules(arena):
+    store, ledger, key, first = setup(arena)
+    receive(store, ledger, key, first)
+    before = p.read(store, ledger, key)
+    with pytest.raises(p.ClockAhead) as caught:
+        p.append(store, ledger, key, first, expected_head=None, at=first["recorded_at"] - 1)
+    assert caught.value.code == "clock_ahead"
+    assert p.read(store, ledger, key) == before
+    append(store, ledger, key, first)
+    second = next_revision(first)
+    append(store, ledger, key, second)
+    conflicting = next_revision(first, recorded_at=second["recorded_at"] + 1)
+    before = p.read(store, ledger, key)
+    with pytest.raises(p.HeadConflict) as caught:
+        append(store, ledger, key, conflicting)
+    assert caught.value.code == "head_conflict"
+    # Already committed identities bypass the clock and latest-head checks.
+    assert p.append(store, ledger, key, first, expected_head=None, at=0)["head"] == r.revision_id(second)
+    assert p.read(store, ledger, key) == before
+
+
+@pytest.mark.parametrize("damage", ["admission", "edition", "task", "unbound", "journal", "proposal"])
+def test_invalid_publication_is_permanent_and_preserves_storage(arena, damage):
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    context = store.get(a.LEDGERS, ledger)["context"]
+    if damage == "admission":
+        store.delete(a.LEDGERS, ledger)
+    elif damage == "edition":
+        store.delete(e.EDITIONS, context["edition_id"])
+    elif damage == "task":
+        store.delete(e.TASKS, context["task_version_id"])
+    elif damage == "unbound":
+        key = next(k for k, item in store.get(a.LEDGERS, ledger)["entries"].items() if item["state"] == "reserved")
+    elif damage == "journal":
+        store.set(p.JOURNALS, record["session_id"], {"head": "broken"})
+    else:
+        record = {**record, "unknown": "private-value"}
+    before = store.get(p.JOURNALS, record["session_id"])
+    with pytest.raises(p.InvalidPublication) as caught:
+        append(store, ledger, key, record)
+    assert caught.value.code == "invalid_publication"
+    assert str(caught.value) == "invalid result publication"
+    assert isinstance(caught.value.__cause__, c.ContractError)
+    assert store.get(p.JOURNALS, record["session_id"]) == before
+
+
+@pytest.mark.parametrize("after_commit", [False, True])
+@pytest.mark.parametrize("failure", ["aborted", "wrapped_aborted", "deadline", "unavailable"])
+def test_known_backend_interruptions_retry_the_same_record(arena, failure, after_commit):
+    errors = pytest.importorskip("google.api_core.exceptions")
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    transact = store.transact
+    exc = {"aborted": errors.Aborted, "wrapped_aborted": ValueError,
+           "deadline": errors.DeadlineExceeded, "unavailable": errors.ServiceUnavailable}[failure]("private-detail")
+    if failure == "wrapped_aborted":
+        exc.__cause__ = errors.Aborted("private-cause")
+
+    def interrupted(*args):
+        if after_commit:
+            transact(*args)
+        raise exc
+
+    store.transact = interrupted
+    with pytest.raises(p.TransientPublicationError) as caught:
+        append(store, ledger, key, record)
+    assert caught.value.code == "storage_unavailable" and caught.value.__cause__ is exc
+    assert "private" not in str(caught.value)
+    store.transact = transact
+    assert append(store, ledger, key, record)["revision_id"] == r.revision_id(record)
+    assert p.read(store, ledger, key)["records"] == [record]
+
+
+def test_actual_sqlite_lock_is_retryable(arena):
+    import sqlite3
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    transact = store.transact
+    with sqlite3.connect(store.path, isolation_level=None) as lock:
+        lock.execute("BEGIN IMMEDIATE")
+        def blocked(*args):
+            with sqlite3.connect(store.path, timeout=0, isolation_level=None) as other:
+                other.execute("BEGIN IMMEDIATE")
+        store.transact = blocked
+        with pytest.raises(p.TransientPublicationError) as caught:
+            append(store, ledger, key, record)
+        assert caught.value.__cause__.sqlite_errorcode == sqlite3.SQLITE_BUSY
+        lock.rollback()
+    store.transact = transact
+    append(store, ledger, key, record)
+    assert p.read(store, ledger, key)["records"] == [record]
+
+
+@pytest.mark.parametrize("exc", [RuntimeError("process lost"), ValueError("retry ABORTED"),
+                                 TypeError("programming error")])
+def test_unexpected_errors_are_never_silently_classified_as_transient(arena, exc):
+    store, ledger, key, record = setup(arena)
+    def failed(*args):
+        raise exc
+    store.get = failed
+    with pytest.raises(type(exc)) as caught:
+        append(store, ledger, key, record)
+    assert caught.value is exc
+
+
+def test_sqlite_messages_do_not_determine_retryability(arena):
+    import sqlite3
+    store, ledger, key, record = setup(arena)
+    for exc in (sqlite3.OperationalError("database is locked"), sqlite3.DatabaseError("database is locked")):
+        def failed(*args):
+            raise exc
+        store.get = failed
+        with pytest.raises(type(exc)) as caught:
+            append(store, ledger, key, record)
+        assert caught.value is exc
+
+
+@pytest.mark.parametrize("name", ["PermissionDenied", "InvalidArgument", "FailedPrecondition"])
+def test_backend_configuration_and_permission_errors_are_not_transient(arena, name):
+    errors = pytest.importorskip("google.api_core.exceptions")
+    store, ledger, key, record = setup(arena)
+    exc = getattr(errors, name)("private-detail")
+    def failed(*args):
+        raise exc
+    store.get = failed
+    with pytest.raises(type(exc)) as caught:
+        append(store, ledger, key, record)
+    assert caught.value is exc
