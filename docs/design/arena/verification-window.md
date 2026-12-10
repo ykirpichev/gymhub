@@ -128,7 +128,9 @@ E_T,X = rate_X · (P_X + Q + V_T + K_X)       (exact integers, rounded up, refus
 - At verification hold time, the board recomputes `E_T,X` for the executor class named in the board's
   authorization, from the immutable pricing profile bound to that execution authorization, and refuses the hold
   if `E_T,X > H` or the class is not approved. A cheaper amount is never accepted: the hold amount is exactly `H`, so the caller has no
-  amount to choose.
+  amount to choose. The hold is accounting only; it does not store or approve the executor class.
+  Recovering a hold for another proposed executor never skips the immutable authorization/profile check
+  at launch.
 - The profile must bind the resource shape, deployment, rate, billing granularity/rounding and finite
   provisioning/cleanup headroom. Its immutable identity must be retained with the execution authorization
   and revalidated before launch; a mutable price table or a worker-claimed cost is insufficient. The
@@ -223,7 +225,7 @@ stored or published (`window.deadline`, `run_deadline`, `E_T,X`, a reported tota
 the write, and the operation refuses if it doesn't.
 
 **I1. Workspace hold admission.** A new workspace hold of amount `a` at time `t` needs
-`fence = null`, `admitted_at <= t < D`, `t + lease <= D` (clamped as today, `lease <= MAX_LEASE_SEC = 3600`), and
+`fence = null`, `admitted_at <= t < D`, `expires_at = min(t + lease, D)` (`lease <= MAX_LEASE_SEC = 3600`), and
 
 ```text
 K + a + H·(1 − n_v) <= C
@@ -285,14 +287,15 @@ accept:             started_at <= accepted_at < lease.expires_at <= R
   `accept` at or after `R` is refused, and the executor must stop the resource at `R`.
 - **Nothing truncates `V`:** the hold and the grant are both fixed to expire at `VD`, and `R < VD`, so a
   started execution always has its hold and grant live until `R`. The hold can't be torn down or expire
-  before `VD` by time alone (I5). Only lease loss, cancellation or the fence ends it earlier, and then there
+  before `VD` by time alone (I5). Lease loss or job cancellation can end it earlier, and then there
   is no verdict, not a shorter one.
 - No verification hold is created at or after `S`, and no admission, receipt or workspace hold is accepted
   at or after `D`. `ends_at` keeps gating admission and the edition. Only an already-received artifact's
   verifier may run after it, and only until its own `VD`.
 
 **I5. Teardown.** A held verification hold is listed for teardown only once `at >= VD` (it is then
-`expired` by `_expire`), once its job is stopped, or immediately when the ledger is fenced (see below). It is **never** listed at `D` alone.
+`expired` by `_expire`) or immediately when the ledger is fenced (see below). The ledger-only
+`teardown` does not inspect job state. An earlier job stop uses the executor cleanup/settlement path. It is **never** listed at `D` alone.
 
 **I6. Accounting.** `usage()` reports `compute_micro_usd`, `held_micro_usd` and `over` over **all** holds,
 plus a breakdown by kind. `over` keeps its existing meaning exactly: the aggregate `K > C` (and the model
@@ -308,7 +311,7 @@ not set `over` unless the aggregate exceeds `C`. A per-hold overrun can use up t
 | Operation | Change from schema 1 |
 |---|---|
 | `hold(kind="workspace")` | I1 instead of the plain cap check; 63-slot limit |
-| `hold(kind="verification", job_id, executor_class)` | new. Validate the receipt/profile snapshot first; the pure budget transaction opens `window` if null, checks its existing snapshot, fence and I2, and derives key, resource and expiry. A replayed key returns the same hold; the same key with any different field is refused. |
+| `hold(kind="verification", job_id, executor_class)` | new. Validate the receipt/profile snapshot first; the pure budget transaction opens `window` if null, checks its existing snapshot, fence and I2, and derives key, resource and expiry. A replayed key returns the same hold; different stored resource, kind, amount or job bindings are refused. A recovered hold is not launch authorization. |
 | `fence(reason)` | new. Materializes the admitted ledger if absent and sets `fence` once; later fence requests preserve the first reason/time; never cleared. No hold is needed to fence. |
 | `settle` | unchanged for workspace holds. For the verification hold before `VD`: only after its job is stopped, finishing with accepted evidence, or terminal (a validated snapshot; none can return to execution). After `VD`, late settlement is allowed. Every settlement, at any time, still requires trusted confirmation that the provider resource stopped; a timestamp/job state alone is not proof. |
 | `_expire` | unchanged: a held hold past its `expires_at` becomes `expired` and is charged in full |
@@ -331,7 +334,11 @@ that stops without accepted evidence stays stopped, the session gets no verdict 
 operator is alerted. No verdict is synthesized.
 
 When a job stops before `VD`, the executor stops the resource by its stable ID and settles the hold (`None`
-or measured). Teardown at `VD` is the backstop for any hold that was not settled.
+or measured). If a hold exists but no job was committed, early settlement is deliberately refused under
+this first rule: cleanup may stop any matching resource immediately, but the hold remains reserved until
+`VD`. Then settlement still needs trusted stopped/never-launched evidence and a launch fence that prevents
+an in-flight authorization from creating a resource afterwards. A ledger fence bit alone is not that
+cross-document proof. Teardown at `VD` is the backstop for any hold that was not settled.
 
 ### Cancellation, account deletion and the creation fence
 
@@ -341,7 +348,10 @@ job, hold or window exists must also stop one from being created later.
 - Cancellation and account deletion first write the ledger fence (`fence(reason)`), then cancel the job if
   one exists. A fenced ledger refuses both kinds of new hold. Replaying an existing hold only recovers accounting;
   it does not authorize a new launch or bypass the fence.
-- `create` and `start` also refuse when they read a set fence.
+- `create` and `start` also refuse when they read a set fence. The fence does not itself atomically
+  cancel the job: renewal/acceptance racing before the job-side cancellation may still succeed, and
+  accepted evidence remains publishable. The race barrier must define this ordering before enablement.
+  This new ledger fence applies only to schema-2 sessions; it does not silently change v1 semantics.
 - What this doesn't close: `create` and `start` read the ledger outside the job transaction, so a hold
   created before the fence, followed by a `create` that read the ledger before the fence was written, can
   still produce a job. **An explicit frozen execution authorization, and a cross-document race and retention
@@ -507,7 +517,9 @@ Budget ledger:
     Settling the verification hold before `VD` while its job is running is refused; finishing with
     accepted evidence permits settlement only after trusted provider-stop confirmation. API attempts
     to clear/change a fence preserve the original; arbitrary privileged database rewrites are not
-    detectable from a mutable document alone and require separate writer/authorization controls.
+    detectable from a mutable document alone and require separate writer/authorization controls. A hold
+    with no committed job stays reserved before `VD`, even if cleanup stops its resource earlier; after
+    `VD`, settlement requires stopped/never-launched evidence and a fence against late launch.
 13. Per-hold overrun (example B): the workspace hold shows `measured > micro_usd`, `overrun_micro_usd` is
     reported, `usage.over` is empty because `K <= C`, and the verification hold is refused because
     `K + H > C`. A separate case where the aggregate exceeds `C` sets `over`.
@@ -527,7 +539,8 @@ Completion job:
 19. Examples C and D: the job stays cancelled/cleanup, no transition back to queued exists, and no verdict is
     synthesized.
 20. Schema-1 jobs: every existing completion test passes unchanged, and a schema-2 job never validates under
-    the schema-1 reader.
+    the schema-1 reader. Legacy creation helpers presented with a schema-2 session must refuse or
+    explicitly dispatch to the v2 helper, never create a reserve-free v1 ledger or v1 job.
 21. Oversized schema-2 jobs are refused. Forced callback retries (pure transactions) for `hold`, `fence`, `create`, `start` and `expire`, on
     SQLite and the Firestore emulator, with only explicit ABORTED retried.
 
