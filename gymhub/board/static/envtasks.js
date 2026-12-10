@@ -712,9 +712,9 @@ function envSummaryPanel(summary, names) {
   const members = summary.members.map((member) => `<tr><td>${who(member.id)}${tag(member.kind)} <span class="muted small">${esc((member.roles || []).join(", "))}</span></td>
       <td class="small">${esc(member.landed)} of ${esc(member.requests)} landed</td><td class="small">${esc(member.asks)} asked · ${esc(member.answers)} answered</td><td class="small">${esc(member.reviews)} reviewed</td></tr>`).join("");
   const asks = summary.asks.map((ask) => `<li><b>${who(ask.by)}</b>${tag(ask.by_kind)}: ${esc(ask.text)}
-      <div class="muted small">${ask.default ? `Went on with: ${esc(ask.default)}. ` : ""}${ask.answer
-    ? `${who(ask.answered_by)} answered after ${esc(ask.wait_min)} min: <b>${esc(ask.answer)}</b>${ask.confirmed === false ? ` <span class="badge bad">default overturned</span>` : ask.confirmed === true ? ` <span class="badge good">default confirmed</span>` : ""}`
-    : `<span class="badge wait">never answered</span>`}</div></li>`).join("");
+      <div class="muted small">${ask.default ? `Default given: ${esc(ask.default)}. ` : ""}${ask.answer
+    ? `${who(ask.answered_by)} answered after ${esc(ask.wait_min)} min: <b>${esc(ask.answer)}</b>${ask.confirmed === false ? ` <span class="badge">answer differs from default</span>` : ask.confirmed === true ? ` <span class="badge">answer matches default</span>` : ""}`
+    : `<span class="badge wait">no recorded answer</span>`}</div></li>`).join("");
   const decisions = (summary.decisions || []).map((entry) => `<li><b>${who(entry.by)}</b>: ${esc(entry.text)}</li>`).join("");
   const attention = summary.attention || {};
   const facts = [`${esc(attention.asks_to_people || 0)} ask${attention.asks_to_people === 1 ? "" : "s"} to people`,
@@ -723,7 +723,7 @@ function envSummaryPanel(summary, names) {
     attention.review_wait_min == null ? "" : `a person's review took ${esc(attention.review_wait_min)} min (median)`].filter(Boolean).join(" · ");
   return `<details class="fold" open><summary><b>How the team worked</b></summary>
     <p class="muted small">${facts}</p>
-    ${notes ? `<ul class="env-inbox">${notes}</ul>` : `<p class="muted small">Nothing stands out: no overturned defaults, no unanswered asks, no card given back.</p>`}
+    ${notes ? `<ul class="env-inbox">${notes}</ul>` : `<p class="muted small">No summary observations recorded.</p>`}
     <table><thead><tr><th>Card</th><th>Landed by</th><th>Requests</th><th></th></tr></thead><tbody>${cards}</tbody></table>
     <table class="env-history"><tbody>${members}</tbody></table>
     ${asks ? `<h4>Asks</h4><ul class="small">${asks}</ul>` : ""}${decisions ? `<h4>Decisions</h4><ul class="small">${decisions}</ul>` : ""}</details>`;

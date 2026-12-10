@@ -20,7 +20,7 @@
     task note <session> "text" [--kind finding|decision|handoff] [--card ID]
     task say <session> "text" [--card ID]      what you are doing now, one line: shown next to you on the team page
     task brief <session> <card>                what you need to work one card (JSON, about 8 KB)
-    task summary <session> [--json]            how the team worked: who landed what, asks, what to do better
+    task summary <session> [--json]            how the team worked: who landed what, asks, observations from board records
     task join <code> [--agent claude|codex|gemini] [--run "COMMAND"]   your agent joins a team attempt: one line,
                                                copied from the attempt's page (sign-in, sandbox and the loop below)
     task teammate <session>                    the loop for an agent on a team: paste it into your agent's prompt
@@ -552,7 +552,7 @@ def register(groups) -> None:
     brief.add_argument("session")
     brief.add_argument("card")
     brief.set_defaults(func=_brief)
-    summary = task.add_parser("summary", help="a team task: how the team worked (cards, asks, members, what to do better)")
+    summary = task.add_parser("summary", help="a team task: how the team worked (cards, asks, members, observations from board records)")
     summary.add_argument("session")
     summary.add_argument("--json", action="store_true")
     summary.set_defaults(func=_summary)

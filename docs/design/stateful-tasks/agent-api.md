@@ -263,7 +263,7 @@ the agent, and runs the loop below. Everything after this is what it does for yo
 ```
 task start <gym>/<slug> --session <session> --image <image>     # your workspace container, on your machine
 task teammate <session> --run 'claude -p "$(cat "$GYMHUB_TEAM_PROMPT")" --allowedTools Bash --max-turns 40'
-task summary <session>                                          # afterwards: who landed what, asks, what to do better
+task summary <session>                                          # afterwards: who landed what, asks, observations from board records
 ```
 
 Other harnesses work the same way; the command only has to read the prompt file and be allowed to run
