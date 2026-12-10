@@ -6,7 +6,8 @@ and `launch_flow.py` composes the existing helpers in the design's
 deployment descriptor and the CPU-only task matcher, and `pricing_registry.py` stores descriptors at
 `benchmark_deployments/{digest}`. This does not complete [#131](https://github.com/ykirpichev/gymhub/issues/131).
 There is no route, endpoint, scheduler, real provider adapter or SDK import, credential, runtime
-flag, compaction or index deployment. Freeze and admission still refuse schema 2, and the compatibility
+flag, compaction policy or schedule, or index deployment ([compaction](#compaction-launch_retentionpy)
+is a mechanical, unrouted helper). Freeze and admission still refuse schema 2, and the compatibility
 gate still refuses every benchmark job. [Stop, discovery and settlement](#stop-discovery-and-settlement)
 run only against injected adapters, which only test fakes implement.
 
@@ -88,6 +89,69 @@ Limits, stated plainly:
   Firestore composite index `(kind, due_at, __name__)`, and routing `budgets_v2.settle` only through
   the wrapper.
 
+## Compaction (`launch_retention.py`)
+
+`compactable(store, job_id)` returns `{eligible, code}` with no write. `compact(store, job_id)` repeats
+the same pre-reads (it never accepts a caller's eligibility result). It then makes one launch
+transaction whose callback reads only the record. That transaction writes the permanent tombstone
+`{schema: 1, kind: benchmark_launch_tombstone, job_id}`. The tombstone has no session, times,
+profile or reason.
+
+Eligibility is **mechanical only**. It says the tombstone loses nothing a later call needs. When to
+compact (the retention period, C1), who may ask, scheduling and routes are not here. Nothing deletes
+or changes the job, budget ledger, profile, control or evidence. Those supporting records are
+retained. Deleting them, and the closure contracts that deletion needs, are separate gates.
+
+Every predicate below is monotonic, so a stale pre-read stays true:
+
+| Proven | How |
+|---|---|
+| Launch | Strict `launches.launch`. Fenced, `stop` set (`never_permitted` or `inventory_complete`), session known. A stopped record **with a known session** never changes except by compaction. (A session-null `revoke_fence` placeholder can still gain its session once through `fence`, but such a record is refused as `session_unknown` and never proven.) So the transaction requires the current record to equal the proven one (`changed` otherwise). A concurrent tombstone is returned unwritten. |
+| Job, present | Strict `completion_v2._job`. Either `cancelled`/`cleanup` without accepted evidence, or `done`/`error`, which means the evidence is published. It must be bound to the record's session, hold and resource, and to the authorization's grant ID, window ID, `S`, `VD`, worker, destination and deployment. A job lease must be the projection of the launch's start decision: `start` set (and so a permit) with the same lease ID and `started_at`. A `never_permitted` record has no start, so any lease refuses. A `start` without a job lease is allowed: the projection was interrupted and the queued job was then cancelled. |
+| Job, absent | Refused for an authorized record: `authorize`'s pre-read saw the job, and jobs are not deleted before compaction. Allowed only for a never-authorized record whose ledger proof below holds. |
+| Ledger | Strict `budgets_v2._ledger`, present. With a job, the session's verification hold must be `settled` (final). The ledger's admission time and deadline, its window and receipt, its terms and `H` must all equal the job binding's; each can be changed coherently in a ledger that still passes its own strict reader, so each is compared. The authorized envelope only needs `E ≤ H`. Without a job, the ledger must be fenced and must never have held the verification hold. Holds are never removed, and a fenced ledger refuses every new hold inside its own transaction. So every `completion_v2.create` snapshot, past or future, sees no hold, and no job can follow. |
+
+Refusal codes are `launch_retention.CODES`, raised as `Retained(code)`. The message holds only the
+code. The codes are:
+
+| Code | Meaning |
+|---|---|
+| `absent`, `corrupt_launch` | No launch record, or one the strict reader refuses |
+| `unfenced`, `stop_pending`, `session_unknown` | No fence, no stop, or a `revoke_fence` placeholder whose session is still null |
+| `corrupt_job`, `job_missing`, `job_active` | Corrupt job; no job under an authorized record; job queued or running |
+| `unpublished` | `finishing` with publication pending; publish first |
+| `unpublishable` | `finishing` with publication `conflict`/`invalid`; permanent until an operator-resolution contract exists |
+| `ledger_missing`, `corrupt_ledger`, `ledger_unfenced` | No ledger, a corrupt one, or (job absent) an unfenced one |
+| `hold_open` | Verification hold `held` or `expired` |
+| `hold_without_job` | A verification hold exists, in any state, without a job |
+| `binding`, `changed` | Cross-document mismatch; record rewritten after the proof |
+
+Malformed data is never overwritten. Storage errors propagate unchanged. A tombstone replays with no
+write and reads neither the job nor the ledger.
+
+**Still gated (closure and policy):**
+
+- **`hold_without_job`.** A `completion_v2.create` whose pre-read saw the hold `held` (with `at < S`)
+  checks nothing in its own transaction. It can commit a queued job after the cancellation, budget
+  fence and settlement, with no deletion involved; a synchronized test shows this. These records stay
+  until a job-side closure exists.
+- **Deleting supporting records.** Both proofs need the job and ledger to be **kept**, and the two
+  deletions open different doors:
+  - **Job deletion.** While a terminal job exists, a stale `create` only replays it (`same(current)`).
+    Once it is deleted, a delayed `create` whose snapshot saw the held hold could commit a new queued
+    job under the tombstone. `begin` refuses a tombstone, so that job would get no lease through the
+    start wrapper, but this is neither tested nor claimed safe here.
+  - **Ledger deletion.** Recreating a verification hold needs more than job deletion. While the ledger
+    exists, its hold entry is never removed, and `hold_verification` only replays it (or a fence
+    refuses). Only deleting the budget ledger itself would let a delayed `hold_verification`, with its
+    admission and receipt still present, recreate the ledger and a held hold.
+
+  Before any job, ledger, admission or receipt deletion, a separate contract must close these.
+- **No terminal state for `unpublishable`.** There is no defined operator resolution for accepted
+  evidence that can never publish.
+- **Not implemented here.** Profile, control and evidence compaction, account-deletion wiring, and
+  the C1 retention period.
+
 ## Tests
 
 `tests/test_benchmark_pricing.py` (pure matcher: units, boundaries, every mismatch, spec),
@@ -120,3 +184,38 @@ the profile breaks),
 reports, argument checks) and `tests/test_benchmark_launch_settlement.py` (no stop refuses after `VD`,
 late proof replaces the full charge, the unchanged early rules, tombstone replay only, publication
 after the fence).
+
+`tests/test_benchmark_launch_retention.py` covers compaction on both stores:
+- **Eligible:** `never_permitted` and `inventory_complete` stops; `cancelled`, `cleanup` and published
+  `done`/`error` jobs; never-authorized records with a cancelled job and a settled hold; and the
+  fenced, never-held ledger with no job, after which later `hold_verification`, `create` and `prepare`
+  all refuse.
+- **Retained:** every refusal code. Pending evidence is retained until published; `conflict`/`invalid`
+  publication is retained permanently. Held, expired and settled jobless holds are all retained.
+  Cross-document binding mismatches are refused:
+  - **Ledger mismatches:** a ledger that passes its own strict reader but differs from the job in
+    admission time, deadline, a coherently changed `H` (terms, hold amount and charge), or another
+    receipt digest with its recomputed window.
+  - **Authorization mismatches:** grant, worker, or `E > H`.
+  - **Lease mismatches:** a job lease whose launch `start` has another lease ID or `started_at`, or
+    no `start` at all, including a started job under a `never_permitted` stop.
+
+  A `start` without a job lease (interrupted projection, then cancellation) compacts. No document
+  changes on any refusal.
+- **Replay:** a tombstone replays with no transaction and no job or ledger read, even with both
+  deleted (test-only).
+- **Races and delayed calls:** a concurrent tombstone after the proof; a rewrite after the proof;
+  pure, single-document callbacks under forced replay; and compactions racing `fence`,
+  `revoke_fence`, `confirm_stop` and `reschedule`. Delayed calls cannot resurrect the record:
+  - An `authorize` replay of the fenced record, plus `permit`, `begin`, `expire`, `prepare` and the
+    start wrapper.
+  - A genuinely paused pre-fence `authorize`: its pre-reads saw the queued job and the held hold, and
+    it is held before its launch transaction while the session is cancelled, settled and compacted.
+    On release it meets the tombstone and refuses.
+
+  A delayed `prepare` read-back carries the fence and writes nothing.
+- **The jobless-hold gap:** a `create` paused after its pre-read of the held hold commits a queued job
+  after cancellation and settlement, with no deletion. Compaction refused that record
+  (`hold_without_job`), and it is still there.
+- **Afterwards:** settled-hold replay; the integrity audit counts the tombstone, and due discovery
+  omits it.
