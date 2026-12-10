@@ -107,13 +107,18 @@ synthetic fixtures (`tests/test_benchmark_completion_v2.py`). What it does:
   `invalid_publication`; no exception text is stored.
 - **Shared private primitives.** `completion._evidence` (accepted/publication consistency) and
   `completion._guarded` were extracted from the schema-1 code without changing its behavior or bytes.
-- **Discovery.** The schema-1 `recovery.run_slice` fails closed (`operator_required`) if its query
-  returns a schema-2 job. Schema-2 recovery discovery, including sessions past `VD`, is still a gate.
+- **Publication discovery.** `recovery.run_slice` dispatches each discovered record by its own
+  schema: 1 to `completion`, 2 to `completion_v2` (reader and publisher). Accepted schema-2 evidence
+  is republished after `VD`, cancellation or a fence without a ledger read. Any other schema, or a
+  record failing its schema's validation, stops for an operator with the last cursor retained
+  ([recovery slices](recovery-slices.md#schema-dispatch)). The query and continuation format are
+  unchanged. Tested only on synthetic schema-2 records.
 
 Still not implemented, and still release gates: the pricing-profile/execution-authorization registry
 and the launch fence, the fence/job creation/start race barrier, authenticated execution intake,
-schema-2 recovery discovery (including past `VD`), provider cleanup inventory, deletion/retention
-barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
+bounded discovery of non-accepted schema-2 jobs to expire and of sessions past `VD` with open holds
+to tear down and settle (publication recovery does neither), provider cleanup inventory,
+deletion/retention barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
 above; provider-stop proof is still only the caller's assertion.
 
 ## Problem
@@ -472,7 +477,8 @@ job, hold or window exists must also stop one from being created later.
 - Teardown at `VD` is required for the remaining open verification hold. The board calls `teardown` when it
   handles the session or job (open/submit/finish/publish), never on a timer, as `budgets.md` requires.
   Bounded discovery of sessions whose `VD` has passed and that have open holds uses the
-  [recovery pages](recovery-pages.md) mechanism and is a release gate.
+  [recovery pages](recovery-pages.md) mechanism and is a release gate. (Publication recovery of
+  accepted schema-2 evidence exists; it does not discover open holds or tear anything down.)
 - Late settlement: `settle` stays valid after `VD`. An expired hold is charged in full until a measurement
   replaces it. A result revision's cost is frozen at acceptance (unknown) and is never rewritten by settlement.
 - Provider cleanup must work from the stable resource ID (the hold key) even when the admission, edition or
