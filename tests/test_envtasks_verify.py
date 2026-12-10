@@ -230,3 +230,40 @@ def test_tests_reach_the_verifier_owned_by_root(tmp_path):
     (tmp_path / "tests" / "test.sh").write_text("true\n")
     with tarfile.open(fileobj=io.BytesIO(docker.tar_folder(tmp_path / "tests", "tests"))) as tar:
         assert {(m.uid, m.gid, m.uname) for m in tar.getmembers()} == {(0, 0, "root")}
+
+
+# A task whose image exists for one architecture only (problem.json env.requires.arch, e.g. the
+# Terminal-Bench 2 tasks: amd64) is only ever placed on a task host of that architecture.
+
+def test_architecture_requirement_matches_only_that_architecture():
+    requires = routing.env_requires({"gpu": False, "tools": [], "task_host": True}, {"cpus": 1, "arch": "amd64"})
+    assert requires["arch"] == "amd64"
+    assert routing.unmet({**TASK_HOST, "arch": "x86_64"}, requires) is None
+    assert routing.unmet({**TASK_HOST, "arch": "AMD64"}, requires) is None
+    assert "amd64" in routing.unmet({**TASK_HOST, "arch": "aarch64"}, requires)
+    assert routing.unmet({k: v for k, v in TASK_HOST.items() if k != "arch"}, requires)  # unknown arch: refused
+    assert routing.unmet(None, {"arch": "amd64"})  # an older runner that reports nothing: refused
+    assert routing.unmet({**TASK_HOST, "arch": "x86_64"}, {**requires, "arch": "riscv64"})  # unreadable: refused
+    # Tasks that name no architecture are unchanged.
+    plain = routing.env_requires({"gpu": False, "tools": [], "task_host": True}, {"cpus": 1})
+    assert "arch" not in plain and routing.unmet({**TASK_HOST, "arch": "aarch64"}, plain) is None
+    assert routing.env_requires({"task_host": True}, None) == {"task_host": True}
+
+
+def test_an_amd64_only_task_is_verified_only_on_an_amd64_task_host(board):
+    from gymhub.store import open_store
+
+    owner, ann, _eve = _setup(board)
+    arm = _machine(board, owner.post("/api/workers", json={"name": "spark"}, headers=H).json()["token"],
+                   {**TASK_HOST, "arch": "aarch64"})
+    x86 = _machine(board, owner.post("/api/workers", json={"name": "x86"}, headers=H).json()["token"],
+                   {**TASK_HOST, "arch": "x86_64"})
+    digest = snapshot.digest(SNAP)
+    sub = contracts.Submission(submission_id=contracts.submission_id("ses_2", "k"), session_id="ses_2", snapshot=digest,
+                               snapshot_ref=service.snapshot_key(digest), idempotency_key="k", submitted_at=1.0)
+    job_id = service.queue_verification(open_store(), uid=_uid(ann), gym="terminal-bench", slug="tb_polyglot_c_py",
+                                        session_id="ses_2", submission=sub.to_dict(),
+                                        task_requires={"cpus": 1, "arch": "amd64"})
+    assert open_store().get("jobs", job_id)["requires"]["arch"] == "amd64"
+    assert _lease(arm) is None
+    assert _lease(x86)["id"] == job_id

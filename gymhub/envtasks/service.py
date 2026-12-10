@@ -13,6 +13,7 @@ jobqueue.complete) turns that into results/{submission_id}, once.
 from __future__ import annotations
 
 from gymhub.envtasks import contracts
+from gymhub import routing
 from gymhub.store import Store, new_id, now
 
 ACTION = "verify_env"
@@ -24,7 +25,7 @@ def snapshot_key(digest: str) -> str:
 
 
 def queue_verification(store: Store, *, uid: str, gym: str, slug: str, session_id: str, submission: dict,
-                       created_by: str = "", task_digest: str = "") -> str:
+                       created_by: str = "", task_digest: str = "", task_requires: dict | None = None) -> str:
     """One verify_env job for a submission; asking again for the same submission returns the same job."""
     sub = contracts.Submission.from_dict(submission)
     job_id = "ver_" + sub.submission_id.removeprefix("sub_")
@@ -32,7 +33,7 @@ def queue_verification(store: Store, *, uid: str, gym: str, slug: str, session_i
         store.set("jobs", job_id, {
             "action": ACTION, "gym": gym, "slug": slug, "lang": "", "uid": uid, "created_by": created_by,
             "status": "queued", "created_at": now(), "env": True,
-            "requires": {"gpu": False, "tools": [], "task_host": True},
+            "requires": routing.env_requires({"gpu": False, "tools": [], "task_host": True}, task_requires),
             "session_id": session_id, "submission_id": sub.submission_id, "snapshot": sub.snapshot,
             "snapshot_key": sub.snapshot_ref, "task_digest": task_digest,
         })
@@ -339,7 +340,8 @@ def submit(store: Store, blobs, session: dict, data: bytes, idempotency_key: str
     store.set("sessions", session["session_id"], updated)
     version = store.get("task_versions", session["task_version_id"]) or {}
     queue_verification(store, uid=session["uid"], gym=session["gym"], slug=session["slug"],
-                       session_id=session["session_id"], submission=sub.to_dict(), task_digest=version.get("digest", ""))
+                       session_id=session["session_id"], submission=sub.to_dict(), task_digest=version.get("digest", ""),
+                       task_requires=version.get("requires"))
     return doc
 
 

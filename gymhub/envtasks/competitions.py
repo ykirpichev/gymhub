@@ -32,6 +32,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from gymhub.envtasks import contracts
+from gymhub import routing
 from gymhub.store import Store, now
 
 WEEK = 7 * 24 * 3600
@@ -484,7 +485,8 @@ def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> li
                 "action": service.ACTION, "gym": version.get("gym_id") or submission.get("gym", ""),
                 "slug": version.get("task_id") or submission.get("slug", ""), "lang": "", "uid": submission.get("uid", ""),
                 "created_by": by, "status": "queued", "created_at": now(), "env": True,
-                "requires": {"gpu": False, "tools": [], "task_host": True}, "reverify": True,
+                "requires": routing.env_requires({"gpu": False, "tools": [], "task_host": True}, version.get("requires")),
+                "reverify": True,
                 "competition_id": competition_id, "session_id": submission.get("session_id", ""),
                 "submission_id": attempt["submission_id"], "snapshot": submission.get("snapshot", ""),
                 "snapshot_key": submission.get("snapshot_ref", ""), "task_digest": version.get("digest", ""),

@@ -38,6 +38,22 @@ TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", 
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)
 BENCHMARK_CAPABILITIES = frozenset({"benchmark/snapshot@1", "benchmark/git_patch@1", "benchmark/native_solution@1"})
 BENCHMARK_UNAVAILABLE = "Benchmark execution is not available on this worker."
+# CPU architectures as a task's image names them (problem.json env.requires.arch) and as machines report
+# them (platform.machine()). A task built for one architecture (e.g. Terminal-Bench 2 images: amd64
+# only) must never be placed on a machine of another.
+ARCHES = {"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"}
+
+
+def arch_name(value) -> str | None:
+    """amd64 or arm64 for a known spelling, else None."""
+    return ARCHES.get(value.lower()) if isinstance(value, str) else None
+
+
+def env_requires(base: dict, task_requires: dict | None) -> dict:
+    """A job's requirements for an environment task: `base` plus the task's architecture, if it names one.
+    An architecture we cannot read is kept as given, so `unmet` refuses it (fail closed)."""
+    arch = (task_requires or {}).get("arch") if isinstance(task_requires, dict) else None
+    return {**base, "arch": arch} if arch not in (None, "") else dict(base)
 
 
 def benchmark_job(job: dict) -> bool:
@@ -198,6 +214,12 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
         return "a task host (a worker with Docker access for environment tasks)"
     if requires.get("remote_sessions") and not (capabilities or {}).get("remote_sessions"):
         return "a task host that runs browser workspaces (the Modal task host)"
+    if "arch" in requires:  # never trusted to an older runner that reports nothing
+        wanted = arch_name(requires["arch"])
+        if wanted is None:
+            return "a valid CPU architecture requirement (amd64 or arm64)"
+        if arch_name((capabilities or {}).get("arch")) != wanted:
+            return f"a task host on {wanted} (this task's image is {wanted} only)"
     if capabilities is None:
         return None  # an older runner that does not report capabilities: trust its gym list
     if requires.get("gpu") and not capabilities.get("gpus"):

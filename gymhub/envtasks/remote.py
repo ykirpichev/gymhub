@@ -41,6 +41,7 @@ import os
 import threading
 import time
 
+from gymhub import routing
 from gymhub.store import Store, now
 
 START, SNAPSHOT, STOP, SYNC = "session_start", "session_snapshot", "session_stop", "session_sync"
@@ -89,7 +90,8 @@ def queue(store: Store, action: str, session: dict, member_id: str = "", **field
         store.set("jobs", job_id, {
             "action": action, "gym": session["gym"], "slug": session["slug"], "lang": "", "uid": session["uid"],
             "status": "queued", "created_at": now(), "env": True,
-            "requires": {"gpu": False, "tools": [], "remote_sessions": True},
+            "requires": routing.env_requires({"gpu": False, "tools": [], "remote_sessions": True},
+                                             (store.get("task_versions", session.get("task_version_id") or "") or {}).get("requires")),
             "session_id": session["session_id"], "task_version_id": session["task_version_id"],
             "sandbox_id": session.get("sandbox_id", ""), **fields,
         })

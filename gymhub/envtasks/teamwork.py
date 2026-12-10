@@ -37,6 +37,7 @@ import re
 import tarfile
 from pathlib import Path
 
+from gymhub import routing
 from gymhub.store import Store, now
 
 ROLES = ("lead", "worker", "reviewer")
@@ -502,7 +503,8 @@ def advance(store: Store, blobs, session_id: str) -> None:
             store.set("jobs", job_id, {
                 "action": service.ACTION, "gym": session["gym"], "slug": session["slug"], "lang": "",
                 "uid": session["uid"], "created_by": "", "status": "queued", "created_at": now(), "env": True,
-                "requires": {"gpu": False, "tools": [], "task_host": True}, "session_id": session_id,
+                "requires": routing.env_requires({"gpu": False, "tools": [], "task_host": True}, version.get("requires")),
+                "session_id": session_id,
                 "merge_id": merge["merge_id"], "snapshot": digest, "snapshot_key": key,
                 "task_digest": version.get("digest", ""),
             })
