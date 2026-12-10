@@ -35,3 +35,7 @@ capability rather than inheriting the bridge's claim.
 
 The admission and intent collections remain separate and produce no queue jobs.
 Firestore integration, retention rules and scoped staging remain release gates.
+
+The proposed [completion protocol](completion-protocol.md) specifies authenticated lease fencing,
+durable completion evidence and recoverable journal publication. It is a design for review,
+not an enabled writer or executor.

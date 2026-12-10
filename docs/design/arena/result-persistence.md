@@ -62,3 +62,7 @@ artifact retention and attestation, worker lease/version fencing, authorization 
 reverification and cost evidence, account export/deletion and collection retention,
 Firestore index exemptions and emulator tests, and complete ranking/replay APIs.
 The module does not enable a benchmark executor or establish upstream parity.
+
+The proposed [completion protocol](completion-protocol.md) specifies authenticated lease fencing,
+durable completion evidence and recoverable journal publication. It is a design for review,
+not an enabled writer or executor.
