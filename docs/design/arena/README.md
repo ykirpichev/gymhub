@@ -16,6 +16,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [Team board replay, first slice (C3)](team-replay.md)
 - [Matched-cohort outcome export proposal (C3)](cohort-export.md)
 - [Held-out assessment and signed outcome prototype (D1)](assessment-claims.md)
+- [Pilot economics and validation evidence plan (D2)](pilot-economics.md)
 
 ## Reproducible starting point
 
