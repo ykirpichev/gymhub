@@ -48,8 +48,8 @@ support an explicitly exploratory report, but cannot be exported as a preregiste
 ## Matching and source validation
 
 A first exporter should accept an explicit, authorized protocol and roster, with bounded inputs
-(no collection-wide scan). Use one frozen edition for a comparison. For this first contract, every arm must use its exact
-compute/model limits; a budget-as-treatment study requires a later multi-edition contract. The
+(no collection-wide scan). Use one frozen edition for a comparison. For this first contract, every arm's compute/model limits
+must equal the edition budget exactly; a budget-as-treatment study requires a later multi-edition contract. The
 current readers do not enforce arm configurations. The edition's task, verifier, denominator
 and budget bindings must agree with each admission ledger and result journal. Require the same
 predeclared task set in each arm; keep never-started tasks visible as coverage gaps. A preassigned
@@ -99,8 +99,8 @@ unimplemented. Do not expose an export merely because its caller can view a team
 
 Withdrawal requires access revocation and regeneration from the retained private membership map.
 Before capture, the protocol must specify whether withdrawal deletes captured source bytes or
-permits restricted retention for a stated purpose; absent that decision, capture must refuse. Delete
-bytes and private linkage when required by that policy, even if exact reproduction becomes impossible.
+permits restricted retention for a stated purpose; absent that decision, capture must refuse. Regenerate the export and revoke old access before deleting linkage. Delete bytes and private
+linkage when required by that policy, even if exact reproduction becomes impossible.
 A regenerated artifact gets a new capture reference and an explicit withdrawal amendment; revoke
 access to the original rather than silently replacing its bytes. Report removed units and coverage
 effects without exposing who withdrew; do not replace them with new favorable matches. State that a previously downloaded copy cannot be recalled technically.
@@ -133,7 +133,8 @@ but any claim about coordination mechanisms or reconstructed actions still does.
    results, zero-start entrants/arms, corrupt histories, repeat attempts, revisions, withdrawals and
    disclosure fields.
 2. Implement authenticated protocol registration and authorized snapshot/export writers, retaining
-   source bytes and participant-use records privately. Test denial before any payload is produced.
+   source bytes and participant-use records privately, subject to the protocol's withdrawal policy.
+   Test denial before any payload is produced.
 3. Select and independently validate the predeclared estimator for a concrete study design. Keep
    exploratory, descriptive and preregistered reports distinguishable.
 4. Run the approved hybrid and baseline study, report observations and uncertainty, and independently
