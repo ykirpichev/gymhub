@@ -456,3 +456,16 @@ def test_completion_expiry_never_releases_for_another_execution(backend, task):
 def test_bounded_due_pages_and_deleted_cursor_on_each_backend(backend):
     from tests.test_store_due_pages import exercise_pages
     exercise_pages(backend)
+
+
+def test_bounded_completion_recovery_slice_on_each_backend(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q, recovery
+    ticket, doc, report = completion_job(backend, task)
+    accepted = q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=120)
+    before = b.read(backend, doc["binding"]["session_id"])
+    first = recovery.run_slice(backend, at=121, max_items=1, max_seconds=30)
+    assert first["reason"] == "item_limit" and first["counts"]["published"] == 1
+    final = recovery.run_slice(backend, at=122, continuation=first["continuation"], max_seconds=30)
+    assert final["reason"] == "exhausted" and final["counts"]["attempted"] == 0
+    assert p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"] == [accepted["accepted"]["proposal"]]
+    assert b.read(backend, doc["binding"]["session_id"]) == before

@@ -28,8 +28,9 @@ complete later pass must restart from the beginning to see such work. A future
 reconciler must retain a fixed cutoff for a scan, cap pages/items/elapsed time per
 pass, retain its cursor between bounded slices and reset after exhaustion. It must
 also track oldest pending age and blocked jobs so continuously arriving work cannot
-hide stalled publication. None of that controller/observability behavior is supplied
-by this query primitive.
+hide stalled publication. The separate [recovery slice](recovery-slices.md) implements fixed-cutoff continuation,
+item/time checks and bounded service backoff. Durable scheduling, global backlog
+monitoring and operator alerts remain caller obligations; no maintenance hook is enabled.
 
 For Arena the intended query is:
 
