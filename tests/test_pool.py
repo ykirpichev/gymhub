@@ -286,15 +286,74 @@ def test_preempted_job_requeues_without_using_a_retry(pool_env, capsys):
     job_id = capsys.readouterr().out.strip().splitlines()[-1]
     wait_for(lambda: job_state(job_id)["status"] == "running" and agent.running)
     owner_busy.append(4242)  # the owner starts using the GPU
-    wait_for(lambda: job_state(job_id)["status"] == "queued" and not agent.running)
-    state = job_state(job_id)
-    assert state["preemptions"] == 1 and state["tries"] == 1
+    state = wait_for(lambda: (s := job_state(job_id))["status"] == "queued" and not agent.running and s)
+    # A lease already long-polling can claim the requeued job before its response
+    # observes the pause. Every issued attempt must be handed back without a retry.
+    assert state["preemptions"] == state["tries"]
+    assert 1 <= state["tries"] <= 2
     assert agent.paused and "owner is using the GPU" in agent.paused
     owner_busy.clear()
     wait_for(lambda: job_state(job_id)["status"] == "running")
     Client.member().call("POST", f"/v1/jobs/{job_id}/cancel")
     assert cli.main(["logs", job_id]) == 0
     assert "preempted" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pause_observation", ["lease", "heartbeat", "error"])
+def test_lease_returning_after_owner_busy_never_starts(pool_env, monkeypatch, pause_observation):
+    member = Client.member()
+    code = member.call("POST", "/v1/machine-codes", {"name": "box1"})["code"]
+    config = register(pool_env["url"], code, "box1", {}, [], ["*"])
+    owner_busy = []
+    def foreign():
+        if owner_busy and pause_observation == "error":
+            raise OSError("owner probe unavailable")
+        return list(owner_busy)
+
+    agent = Agent(config, pool_env["tmp"] / "late-lease", runtime=ProcessRuntime(),
+                  cpus=8, memory_gb=16, cache_gb=1, peer_port=0, foreign=foreign)
+    pool_env["agents"].append(agent)
+    member.call("PUT", "/v1/machines/box1/policy", {"idle_only": True})
+    agent.heartbeat_once(send_profile=True)
+    marker = pool_env["tmp"] / "command-started"
+    artifact = member.upload_folder(write(pool_env["tmp"] / "late-code",
+        {"job.py": f"from pathlib import Path; Path({str(marker)!r}).touch()"}))["artifact"]
+    job = member.call("POST", "/v1/jobs", {"spec": {"image": "x", "retries": 0, "code": artifact,
+        "command": ["python3", "job.py"]}})["job"]
+    fetched = []
+    ensure = agent.cache.ensure
+
+    def track_fetch(*args, **kwargs):
+        fetched.append(args[1])
+        return ensure(*args, **kwargs)
+
+    monkeypatch.setattr(agent.cache, "ensure", track_fetch)
+    original = agent.client.call
+
+    def pause_before_response(method, path, *args, **kwargs):
+        reply = original(method, path, *args, **kwargs)
+        if path == "/v1/agent/lease" and reply.get("jobs"):
+            owner_busy.append(4242)
+            if pause_observation == "heartbeat":
+                agent.check_policy()  # no Running entry exists yet
+        return reply
+
+    monkeypatch.setattr(agent.client, "call", pause_before_response)
+    assert agent.lease_once(wait=0)["id"] == job["id"]
+    wait_for(lambda: job_state(job["id"])["status"] == "queued" and not agent.running)
+    state = job_state(job["id"])
+    assert state["preemptions"] == state["tries"] == 1
+    assert not marker.exists()
+    assert fetched == []
+    assert agent.lease_once(wait=0) is None
+    monkeypatch.setattr(agent.client, "call", original)
+    owner_busy.clear()
+    agent.check_policy()
+    assert agent.lease_once(wait=0)["id"] == job["id"]
+    wait_for(lambda: job_state(job["id"])["status"] == "succeeded" and not agent.running)
+    assert marker.exists()
+    assert artifact in fetched
+    assert job_state(job["id"])["tries"] == 2
 
 
 # ---- artifacts ------------------------------------------------------------------------------------

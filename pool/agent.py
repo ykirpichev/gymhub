@@ -491,7 +491,7 @@ class DockerRuntime:
 
     def container_ids(self) -> set[str]:
         result = subprocess.run(["docker", "ps", "-q", "--no-trunc", "--filter", f"label=pool.machine={self.machine_id}"],
-                                capture_output=True, text=True)
+                                capture_output=True, text=True, check=True, timeout=5)
         return set(result.stdout.split())
 
     # How often a tag this machine already has is checked against its registry (a manifest request,
@@ -1004,9 +1004,15 @@ class Agent:
         if not in_hours(self.policy.get("hours")):
             reason = f"outside the machine's hours ({self.policy['hours']})"
         elif self.policy.get("idle_only"):
-            foreign = self.foreign()
-            if foreign:
-                reason = f"the owner is using the GPU (pid {foreign[0]})"
+            try:
+                foreign = self.foreign()
+            except Exception as exc:
+                # Unknown owner activity must not start work or strand a returned
+                # lease. Hand attempts back until the next successful policy check.
+                reason = f"cannot check owner GPU activity ({type(exc).__name__})"
+            else:
+                if foreign:
+                    reason = f"the owner is using the GPU (pid {foreign[0]})"
         if reason != self.paused:
             log(f"paused: {reason}" if reason else "resumed: the use policy allows jobs again")
         self.paused = reason
@@ -1128,6 +1134,9 @@ class Agent:
                 self.runtime.kill(stale)
             except Exception as exc:
                 log(f"{job['id']}: kill failed: {exc}")
+        # A long-poll can return after the owner becomes busy. Register first so
+        # the policy check also fences this newly leased attempt before execution.
+        self.check_policy()
         threading.Thread(target=self.execute, args=(running,), daemon=True, name=f"job-{job['id']}").start()
         return job
 
@@ -1267,6 +1276,8 @@ class Agent:
         job_socket = None
         island_job = None  # the job whose island holder runs (network: island)
         try:
+            if running.stop_reason:
+                raise JobStopped(running.stop_reason)
             log(f"{job['id']}: {job['spec']['name']}, {gpu_note(job)} (attempt {attempt})")
             dirs: dict = {"inputs": {}, "outputs": root / "outputs", "checkpoint": root / "checkpoint"}
             for path in (dirs["outputs"], dirs["checkpoint"]):
