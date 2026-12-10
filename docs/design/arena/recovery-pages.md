@@ -72,6 +72,10 @@ not prove that a production composite index exists or enforce all production ind
 requirements. Large opaque grant/proposal fields also need reviewed index exemptions
 before execution is enabled.
 
+The read-only [integrity audit](integrity-audit.md) uses a separate primitive, `Store.id_page`:
+unfiltered document-ID pages with a collection-scoped cursor and a single-field `__name__` order,
+so it needs no composite index and no due, kind, schema or status field can hide a document from it.
+
 Tests exercise equal-time ordering, deleted cursor records, scope isolation,
 exact-page exhaustion, moving-query behavior and fail-closed query validation.
 The required backend suite runs the same pagination case on SQLite and the real

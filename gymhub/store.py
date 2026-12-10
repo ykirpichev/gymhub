@@ -123,6 +123,50 @@ def _due_result(items, scope, due_field, at, limit):
     return {"items": items, "next": {"scope": scope, "due": last[0], "id": last[1]} if len(items) == limit else None}
 
 
+MAX_ID_PAGE = 100
+
+
+def _page_id(value) -> bool:
+    """A document ID this paging API can continue from: no path separator or NUL, not "." or "..",
+    and 1..1500 UTF-8 bytes. Lone surrogates are refused; backend restrictions also apply."""
+    if type(value) is not str or not value or "/" in value or "\x00" in value or value in {".", ".."}:
+        return False
+    try:
+        return len(value.encode("utf-8")) <= 1500
+    except UnicodeEncodeError:
+        return False
+
+
+def _id_query(collection, limit, after):
+    """Validate an ID page; the cursor scope binds only the (possibly prefixed) collection."""
+    if not isinstance(collection, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", collection):
+        raise ValueError("invalid ID-page collection")
+    if type(limit) is not int or not 1 <= limit <= MAX_ID_PAGE:
+        raise ValueError("invalid ID-page limit")
+    scope = hashlib.sha256(json.dumps({"page": "document_id", "collection": collection},
+                                      sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if after is not None:
+        if type(after) is not dict or set(after) != {"scope", "id"} or after["scope"] != scope:
+            raise ValueError("ID-page cursor belongs to another collection")
+        if not _page_id(after["id"]):
+            raise ValueError("invalid ID-page cursor")
+    return scope
+
+
+def _id_result(items, scope, limit, after):
+    if len(items) > limit:
+        raise ValueError("store exceeded the ID-page limit")
+    last = None if after is None else after["id"].encode("utf-8")
+    for identity, _ in items:
+        if not _page_id(identity):
+            raise ValueError("store returned a document ID a page cannot continue from")
+        key = identity.encode("utf-8")  # Firestore orders document IDs by UTF-8 bytes, as SQLite's BINARY text
+        if last is not None and key <= last:
+            raise ValueError("store returned unordered document IDs")
+        last = key
+    return {"items": items, "next": {"scope": scope, "id": items[-1][0]} if len(items) == limit else None}
+
+
 class Store:
     def get(self, collection: str, doc_id: str) -> Doc | None:
         raise NotImplementedError
@@ -163,6 +207,18 @@ class Store:
         of its document; it is scoped to this query. This is not a snapshot: repeat from the start
         in later passes to discover work inserted or rescheduled before a consumed cursor.
         Firestore requires a matching composite index; missing indexes MUST fail, never scan all.
+        """
+        raise NotImplementedError
+
+    def id_page(self, collection: str, *, limit: int = 20, after=None) -> dict:
+        """Read at most `limit` documents of `collection` in document-ID order, with no filter.
+
+        Nothing about the documents' fields decides whether or where they appear, so a page also
+        returns documents whose due, kind, schema or status fields are missing or corrupt (an
+        integrity audit's input). The next cursor names the collection (and its prefix) and the last
+        returned ID; it survives deletion of that document. `next` is None on a short page; an exactly
+        full final page needs one empty next read. Not a snapshot: documents inserted behind a consumed
+        cursor are seen only by a later pass from the start. One bounded query per call, no fallback.
         """
         raise NotImplementedError
 
@@ -277,6 +333,16 @@ class SqliteStore(Store):
         with self._connect() as db:
             rows = db.execute(query, params).fetchall()
         return _due_result([(identity, _loads(data)) for identity, data in rows], scope, due_field, at, limit)
+
+    def id_page(self, collection, *, limit=20, after=None):
+        scope = _id_query(collection, limit, after)
+        query, params = "select id, data from docs where coll=?", [collection]
+        if after is not None:
+            query += " and id > ?"
+            params.append(after["id"])
+        with self._connect() as db:
+            rows = db.execute(query + " order by id limit ?", [*params, limit]).fetchall()
+        return _id_result([(identity, _loads(data)) for identity, data in rows], scope, limit, after)
 
     def claim(self, collection, doc_id, expect, update):
         with self._lock, self._connect() as db:
@@ -427,6 +493,14 @@ class FirestoreStore(Store):
         items = [(snap.id, snap.to_dict()) for snap in query.stream()]
         return _due_result(items, scope, due_field, at, limit)
 
+    def id_page(self, collection, *, limit=20, after=None):
+        scope = _id_query(collection, limit, after)
+        query = self.client.collection(collection).order_by("__name__")  # single-field: no composite index
+        if after is not None:
+            query = query.start_after([self._ref(collection, after["id"])])
+        items = [(snap.id, snap.to_dict()) for snap in query.limit(limit).stream()]
+        return _id_result(items, scope, limit, after)
+
     def claim(self, collection, doc_id, expect, update):
         ref = self._ref(collection, doc_id)
         transaction = self.client.transaction()
@@ -509,6 +583,9 @@ class PrefixedStore(Store):
 
     def due_page(self, collection, filters, due_field, at, *, limit=20, after=None):
         return self.inner.due_page(self.prefix + collection, filters, due_field, at, limit=limit, after=after)
+
+    def id_page(self, collection, *, limit=20, after=None):
+        return self.inner.id_page(self.prefix + collection, limit=limit, after=after)
 
     def claim(self, collection, doc_id, expect, update):
         return self.inner.claim(self.prefix + collection, doc_id, expect, update)

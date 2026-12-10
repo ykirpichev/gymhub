@@ -83,7 +83,8 @@ Limits, stated plainly:
   `profile_revoked`, `worker_revoked`, `operator`); job leases are cancellation's concern. A stop that is
   never provable stays pending and is reported overdue; the hold stays reserved, or expires charged in
   full, until proof exists.
-- **Known wiring gates, unchanged:** the integrity audit for missing or malformed `due_at`, the
+- **Known wiring gates, unchanged:** scheduling and acting on the read-only
+  [integrity audit](integrity-audit.md) (phase `launches`), which reports missing or malformed `due_at` but repairs nothing, the
   Firestore composite index `(kind, due_at, __name__)`, and routing `budgets_v2.settle` only through
   the wrapper.
 

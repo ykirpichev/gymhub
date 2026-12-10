@@ -14,8 +14,8 @@ record moves past `at >= cutoff`, so it leaves the pass; a later pass (repeat fr
 `reschedule`, `confirm_stop`), each one transaction with its own preconditions.
 
 Known gates, unchanged by this slice: records whose `due_at` is missing or malformed evade the range
-query (the integrity audit), and Firestore needs the composite index (kind, due_at, __name__), which is
-not deployed. A stop that never becomes provable stays stop pending and is reported in `overdue`.
+query (the read-only `integrity.run_slice`, phase `launches`, reports them; nothing repairs them),
+and Firestore needs the composite index (kind, due_at, __name__), which is not deployed. A stop that never becomes provable stays stop pending and is reported in `overdue`.
 """
 from __future__ import annotations
 

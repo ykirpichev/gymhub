@@ -122,7 +122,8 @@ synthetic fixtures (`tests/test_benchmark_completion_v2.py`). What it does:
 
 Still not implemented, and still release gates: the pricing-profile/execution-authorization registry
 and the launch fence, the fence/job creation/start race barrier, authenticated execution intake,
-an integrity audit for jobs whose due fields evade the expiry query, bounded discovery of terminal
+scheduling and acting on the read-only [integrity audit](integrity-audit.md) that reports jobs whose
+due fields evade the expiry query (it repairs nothing), bounded discovery of terminal
 jobs and of sessions past `VD` with open holds to tear down and settle (neither publication recovery
 nor expiry discovery does this), the scheduler and alerting for both slices, provider cleanup inventory,
 deletion/retention barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
