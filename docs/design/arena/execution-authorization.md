@@ -249,7 +249,7 @@ compact tombstone that keeps only opaque IDs:
 
 | Document | Tombstone | Compaction precondition (in the same transaction, or monotonic pre-read) |
 |---|---|---|
-| launch record | `{"schema": 1, "kind": "benchmark_launch_tombstone", "job_id"}` | `fence` and `stop` set; pre-read: job terminal and its accepted evidence published (or no job), hold settled |
+| launch record | `{"schema": 1, "kind": "benchmark_launch_tombstone", "job_id"}` | `fence` and `stop` set, session known; pre-read: job terminal and its accepted evidence published and the hold settled, all bound to the record; or, for a never-authorized record with no job, a fenced budget ledger that never held the verification hold. A hold without a job is retained ([implemented conditions](launch-records.md#compaction-launch_retentionpy)) |
 | profile control | `{"schema": 1, "kind": "benchmark_profile_control_tombstone", "profile_id"}` | `closed` set; pre-read: the [revocation sweep](#profile-revocation-closure-barrier) returned for every member |
 | pricing profile | `{"schema": 1, "kind": "benchmark_pricing_profile_tombstone", "profile_id"}` | pre-read: its control is a tombstone (`close(retired)` first if it never had one) and no non-tombstoned launch record names it |
 
@@ -532,6 +532,10 @@ stay as they are and stay unrouted:
   C1 decision. Evidence is deleted outright once no non-tombstoned profile names it. A schema-2 job
   document is not deleted while its launch record exists and is not a tombstone (the lease-closure
   argument relies on job existence being monotonic until then). None of these names an entrant.
+  `launch_retention.compact` decides mechanical eligibility only and keeps the job and budget ledger.
+  Their deletion after compaction needs its own closure contract. Deleting the job would let a delayed
+  `completion_v2.create`, whose snapshot saw the held hold, commit a new queued job. Recreating a hold
+  would further need the budget ledger itself deleted. That contract is not implemented.
 - **Deletion.** Account deletion runs cancellation, waits for `stop` and publication of accepted
   evidence, then compacts the launch record; never compacts one with `stop = null`. Access removal is
   immediate.

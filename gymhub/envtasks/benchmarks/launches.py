@@ -37,7 +37,7 @@ record whose `fence` is set. Conflicting inputs refuse. No stage is backdated: `
 it is filled by a later `fence` and must then map to the job ID. Tombstones
 `{schema, kind: benchmark_launch_tombstone, job_id}` refuse authorize/permit/begin and make fence,
 revoke_fence, confirm_stop and reschedule return without writing; nothing here writes, deletes or
-compacts to a tombstone.
+compacts to a tombstone (`launch_retention.compact` does, under its proven preconditions).
 """
 
 from __future__ import annotations
