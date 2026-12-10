@@ -1,0 +1,68 @@
+name: Terminal-Bench Harbor parity
+# Arena B1 (gymhub#127): GymHub's verdicts on converted Terminal-Bench 2 tasks against the pinned upstream
+# harness itself (Harbor 0.28.0, built-in nop and oracle agents: no model, no key), for the starter, the
+# reference and each wrong answer in examples/terminal-bench/wrong/. Local Docker on the runner; no Modal,
+# no secrets, no schedule. Harbor's telemetry is off.
+on:
+  pull_request:
+    paths: ["examples/terminal-bench/**", ".github/workflows/terminal-bench-harbor.yml"]
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Space-separated task names (default: every task with wrong answers)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: terminal-bench-harbor-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  harbor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      HARBOR_TELEMETRY: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install GymHub and Harbor
+        run: |
+          pip install -q -r deploy/requirements-board.txt
+          pip install -q -e . --no-deps
+          pip install -q "harbor==0.28.0"
+          harbor --version
+      - name: Terminal-Bench 2 at the pinned commit
+        run: |
+          REV=$(python -c "import json; print(json.load(open('examples/terminal-bench/subset.json'))['revision'])")
+          git init -q "$RUNNER_TEMP/tb2" && cd "$RUNNER_TEMP/tb2"
+          git fetch -q --depth 1 https://github.com/laude-institute/terminal-bench-2 "$REV" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+      - name: Harbor vs GymHub
+        env:
+          TASKS: ${{ inputs.tasks }}
+        run: |
+          TASKS=${TASKS:-$(ls examples/terminal-bench/wrong)}
+          python examples/terminal-bench/harbor_parity.py "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" $TASKS > "$RUNNER_TEMP/harbor-parity.json"
+          python - "$RUNNER_TEMP/harbor-parity.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print(f"### Harbor {r['harbor']} vs GymHub at `{r['revision'][:12]}`\n")
+          print(f"Reviewable subset: {', '.join(r['subset']) or 'none'}\n")
+          print("| Task | Input | Expected | Harbor | GymHub | Match |\n|---|---|---|---|---|---|")
+          for t in r["tasks"]:
+              if t.get("error"):
+                  print(f"| {t['task']} | | | | error: {t['error'][:200]} | |")
+              for row in t["rows"]:
+                  print(f"| {t['task']} | {row['check']} | {row['expected']} | {row['upstream']} | {row['gymhub']} | "
+                        f"{'yes' if row['match'] else '**no**'} |")
+          PY
+      - name: Full report
+        if: always()
+        run: cat "$RUNNER_TEMP/harbor-parity.json" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-bench-harbor-parity
+          path: ${{ runner.temp }}/harbor-parity.json
