@@ -831,8 +831,8 @@ function envNavCount(items) {
 // merge is checked or a workspace starts or saves.
 function envTeamPoll(session, rerender, delay = 4000) {
   const here = location.hash;
-  clearTimeout(state.pollTimer);
-  state.pollTimer = setTimeout(async () => {
+  clearTimeout(state.teamTimer);
+  state.teamTimer = setTimeout(async () => {
     if (location.hash !== here || !document.getElementById("env-team")) return;
     const again = await envTeamWire(session, rerender).catch(() => false);
     // Otherwise look every 20 s while the tab is shown: an agent's ask or a review may have arrived.
@@ -977,9 +977,12 @@ async function envTeamWire(session, rerender) {
   const box = document.getElementById("env-team");
   if (!box) return;
   const id = encodeURIComponent(session.session_id);
-  const data = await api(`/api/env/sessions/${id}/team`);
+  // Both at once, then every box in its final place: the page does not grow and jump in steps while it loads.
+  const [data, board] = await Promise.all([api(`/api/env/sessions/${id}/team`), api(`/api/env/sessions/${id}/team/board`).catch(() => null)]);
   // Your own terminal lives in its own box, redrawn only when it changes (a redraw would reconnect it).
-  if (!box.querySelector("#env-team-body")) box.innerHTML = `<div id="env-ws-box"></div><div id="env-team-body"></div>`;
+  if (!box.querySelector("#env-team-body")) {
+    box.innerHTML = `<div id="env-room-box"></div><div id="env-ws-box"></div><div id="env-guide-box"></div><div id="env-board-body"></div><div id="env-team-body"></div>`;
+  }
   const wsBox = box.querySelector("#env-ws-box");
   const ws = data.me.workspace || {};
   const sign = session.where === "remote" ? JSON.stringify([ws.state, ws.terminal_url, ws.ide_url, ws.state === "ready" ? "" : [ws.error, data.team.main?.rev]]) : "";
@@ -993,10 +996,7 @@ async function envTeamWire(session, rerender) {
     bar.dataset.sign = barSign;
     bar.innerHTML = envMyWorkspaceBar(data.team, data.me);
   }
-  const board = await api(`/api/env/sessions/${id}/team/board`).catch(() => null);
-  if (!box.querySelector("#env-room-box")) box.insertAdjacentHTML("afterbegin", `<div id="env-room-box"></div>`);
   if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
-  if (!box.querySelector("#env-board-body")) wsBox.insertAdjacentHTML("afterend", `<div id="env-guide-box"></div><div id="env-board-body"></div>`);
   const boardBox = box.querySelector("#env-board-body");
   const guideBox = box.querySelector("#env-guide-box");
   if (board && guideBox) {
@@ -1014,16 +1014,22 @@ async function envTeamWire(session, rerender) {
   }
   // Don't redraw the board under someone who is typing an answer, an ask or a note.
   // ... or who is reading a request's changes there.
-  if (board && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))
+  const boardHtml = board ? envBoardPanel(board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }) : "";
+  if (board && boardBox.dataset.html !== boardHtml
+      && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))
       && !boardBox.querySelector("[data-diff-for]:not([hidden])")) {
-    boardBox.innerHTML = envBoardPanel(board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid });
+    boardBox.dataset.html = boardHtml;
+    boardBox.innerHTML = boardHtml;
   }
   if (board && ["ready", "running"].includes(session.state)) envNeedsYou(session, board.board, data.team);
   if (board) envNavCount((board.board.todo || []).filter((item) => !["card", "open_card"].includes(item.kind)));
   const teamBody = box.querySelector("#env-team-body");
   // Not under someone typing (a note, the spend next to Submit main): a redraw would drop what they type.
-  if (!(teamBody.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)))
-    teamBody.innerHTML = envTeamPanel(data.team, data.me, session.where, board?.board.lanes || {}, session.session_id);
+  const teamHtml = envTeamPanel(data.team, data.me, session.where, board?.board.lanes || {}, session.session_id);
+  if (teamBody.dataset.html !== teamHtml && !(teamBody.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))) {
+    teamBody.dataset.html = teamHtml;
+    teamBody.innerHTML = teamHtml;
+  }
   const out = document.getElementById("env-team-out");
   const refresh = () => envTeamPoll(session, rerender, 0);
   const act = async (promise, whole = false) => {
@@ -1151,14 +1157,36 @@ function envWireFeedback(session, rerender) {
 }
 
 async function renderEnvTask(gym, slug) {
-  const data = await api(`/api/env/tasks/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`);
+  clearTimeout(state.pollTimer);
+  const [data, entrants] = await Promise.all([
+    api(`/api/env/tasks/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`),
+    state.me?.can_run ? api("/api/env/entrants").catch(() => ({})) : {},
+  ]);
   const task = data.task;
   const sessions = data.sessions || [];
   setCrumbs([["Tasks", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
   // Teams you are a person on (solo first): start a session for one of them.
-  const teams = state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
-    .filter(envCanPlay) : [];
+  const teams = (entrants.entrants || []).filter(envCanPlay);
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
+  const page = `${gym}/${slug}`;
+  const sign = JSON.stringify([data, teams]);
+  const here = () => location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
+  const again = (delay) => {
+    clearTimeout(state.pollTimer);
+    state.pollTimer = setTimeout(() => { if (here()) renderEnvTask(gym, slug).catch(fail); }, delay);
+  };
+  // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
+  // starts or saves, every 1.5 s. The page is redrawn only when something on it changed.
+  const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);
+  const waiting = current && ((ENV_WAITING.includes(current.state) && !current.result) || starting);
+  if (view.dataset.envTask === page && view.dataset.envSign === sign && document.getElementById("env-work")) {
+    if (waiting) again(starting ? 1500 : 4000);
+    // The team panel keeps its own poll; start it again if leaving and coming back stopped it.
+    if (current?.team && ENV_ACTIVE.includes(current.state) && !state.teamTimer) envTeamPoll(current, () => renderEnvTask(gym, slug), 20000);
+    return;
+  }
+  view.dataset.envTask = page;
+  view.dataset.envSign = sign;
   const limits = task.env?.limits || {};
   const requires = task.env?.requires || {};
   const facts = [
@@ -1279,15 +1307,9 @@ async function renderEnvTask(gym, slug) {
       document.getElementById("env-team").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
       return false;
     }) : false;
+  clearTimeout(state.teamTimer);
   if (current?.team && ENV_ACTIVE.includes(current.state)) envTeamPoll(current, () => renderEnvTask(gym, slug), checking ? 4000 : 20000);
-  // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
-  // starts or saves, every 1.5 s.
-  const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);
-  if (current && ((ENV_WAITING.includes(current.state) && !current.result) || starting)) {
-    state.pollTimer = setTimeout(() => {
-      if (location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`) renderEnvTask(gym, slug).catch(fail);
-    }, starting ? 1500 : 4000);
-  }
+  if (waiting) again(starting ? 1500 : 4000);
 }
 
 // "Play with your agents" (rosters.quick): one box, one click. Pick the agent programs you use, with you or

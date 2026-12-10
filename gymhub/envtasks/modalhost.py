@@ -516,8 +516,11 @@ def watch(backend, live, log=print) -> None:
 
 
 def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
+    from gymhub import routing
     from gymhub.envtasks import taskhost
 
+    if routing.benchmark_job(job):
+        return {"status": "error", "ok": False, "output": routing.BENCHMARK_UNAVAILABLE + "\n"}
     if job.get("action") == "verify_env":
         return taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
     if str(job.get("action", "")).startswith("session_") and sessions_enabled():
