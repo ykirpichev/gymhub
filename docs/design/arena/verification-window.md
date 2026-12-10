@@ -113,11 +113,18 @@ synthetic fixtures (`tests/test_benchmark_completion_v2.py`). What it does:
   record failing its schema's validation, stops for an operator with the last cursor retained
   ([recovery slices](recovery-slices.md#schema-dispatch)). The query and continuation format are
   unchanged. Tested only on synthetic schema-2 records.
+- **Expiry discovery.** `expiry.run_slice` scans one caller-named phase: queued jobs due at
+  `grant.start_by` or running jobs due at `lease.expires_at`, schema 2 only (`requires.benchmark =
+  completion@2`). It applies the unchanged `expire` by job ID with no ledger read, and has its own
+  per-phase continuation and bounds ([expiry slices](expiry-slices.md)). A lease renewed or a
+  completion accepted after the query is left as it is. Records with missing or malformed due
+  fields can evade the range query; malformed values returned by the backend fail closed. Tested only on synthetic schema-2 records.
 
 Still not implemented, and still release gates: the pricing-profile/execution-authorization registry
 and the launch fence, the fence/job creation/start race barrier, authenticated execution intake,
-bounded discovery of non-accepted schema-2 jobs to expire and of sessions past `VD` with open holds
-to tear down and settle (publication recovery does neither), provider cleanup inventory,
+an integrity audit for jobs whose due fields evade the expiry query, bounded discovery of terminal
+jobs and of sessions past `VD` with open holds to tear down and settle (neither publication recovery
+nor expiry discovery does this), the scheduler and alerting for both slices, provider cleanup inventory,
 deletion/retention barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
 above; provider-stop proof is still only the caller's assertion.
 
@@ -478,7 +485,8 @@ job, hold or window exists must also stop one from being created later.
   handles the session or job (open/submit/finish/publish), never on a timer, as `budgets.md` requires.
   Bounded discovery of sessions whose `VD` has passed and that have open holds uses the
   [recovery pages](recovery-pages.md) mechanism and is a release gate. (Publication recovery of
-  accepted schema-2 evidence exists; it does not discover open holds or tear anything down.)
+  accepted schema-2 evidence and [expiry discovery](expiry-slices.md) of queued/running schema-2
+  jobs exist; neither discovers open holds or tears anything down.)
 - Late settlement: `settle` stays valid after `VD`. An expired hold is charged in full until a measurement
   replaces it. A result revision's cost is frozen at acceptance (unknown) and is never rewritten by settlement.
 - Provider cleanup must work from the stable resource ID (the hold key) even when the admission, edition or
