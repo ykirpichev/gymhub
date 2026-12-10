@@ -2,7 +2,7 @@ name: Terminal-Bench Harbor parity
 # Arena B1 (gymhub#127): GymHub's verdicts on converted Terminal-Bench 2 tasks against the pinned upstream
 # harness itself (Harbor 0.28.0, built-in nop and oracle agents: no model, no key), for the starter, the
 # reference and each wrong answer in examples/terminal-bench/wrong/. Local Docker on the runner; no Modal,
-# no secrets, no schedule. Harbor's telemetry is off.
+# no secrets, no schedule. Harbor's telemetry is off. Only statuses and rewards leave the runner.
 on:
   pull_request:
     paths: ["examples/terminal-bench/**", ".github/workflows/terminal-bench-harbor.yml",
@@ -49,7 +49,7 @@ jobs:
           status=0
           python examples/terminal-bench/harbor_parity.py "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" \
             "$RUNNER_TEMP/harbor-parity.json" "$RUNNER_TEMP/diagnostics.json" $TASKS || status=$?
-          # Statuses and rewards only: verifier output stays in the short-lived diagnostics artifact.
+          # Statuses and rewards only. diagnostics.json (verifier output) is never printed or uploaded.
           python - "$RUNNER_TEMP/harbor-parity.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import json, sys
           r = json.load(open(sys.argv[1]))
@@ -73,9 +73,4 @@ jobs:
         with:
           name: terminal-bench-harbor-parity
           path: ${{ runner.temp }}/harbor-parity.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: terminal-bench-harbor-diagnostics
-          path: ${{ runner.temp }}/diagnostics.json
-          retention-days: 3
+

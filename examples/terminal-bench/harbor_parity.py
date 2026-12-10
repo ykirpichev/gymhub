@@ -17,7 +17,8 @@ loosened to make one pass.
 
 Exit status: 0 only when the harness ran cleanly (no Harbor error, no exception) and every task listed
 in subset.json "reviewed" is in the subset; 1 otherwise; 2 for bad inputs (checked before any run).
-report.json has statuses and rewards only; diagnostics.json has verifier output for maintainers.
+report.json has statuses and rewards only. diagnostics.json has verifier output for whoever runs this
+locally; CI never uploads or prints it (a public repository's logs and artifacts are public).
 
 Needs Docker and the network (CI: .github/workflows/terminal-bench-harbor.yml). No Modal, no keys:
 nop and oracle are Harbor's built-in agents, which call no model.
@@ -26,6 +27,7 @@ nop and oracle are Harbor's built-in agents, which call no model.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -74,8 +76,8 @@ def harbor_verdict(task_dir: Path, agent: str, work: Path, label: str, run=subpr
         raise HarnessError(f"{label}: the trial raised {(trial['exception_info'] or {}).get('exception_type', 'an error')}")
     rewards = (trial.get("verifier_result") or {}).get("rewards") or {}
     reward = rewards.get("reward")
-    if isinstance(reward, bool) or not isinstance(reward, (int, float)):
-        raise HarnessError(f"{label}: no numeric reward")
+    if isinstance(reward, bool) or not isinstance(reward, (int, float)) or not math.isfinite(reward):
+        raise HarnessError(f"{label}: no finite numeric reward")
     return {"status": "passed" if reward >= 1.0 else "failed", "reward": float(reward)}
 
 

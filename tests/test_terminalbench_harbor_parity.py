@@ -59,8 +59,11 @@ def test_each_run_gets_a_fresh_folder_so_old_results_never_count(tmp_path):
     (fake_harbor(returncode=1), "exited 1"),
     (fake_harbor(trials=[]), "found 0"),
     (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}}] * 2), "found 2"),
-    (fake_harbor(trials=[{"verifier_result": None}]), "no numeric reward"),
-    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": True}}}]), "no numeric reward"),
+    (fake_harbor(trials=[{"verifier_result": None}]), "no finite numeric reward"),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": True}}}]), "no finite numeric reward"),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("nan")}}}]), "no finite numeric reward"),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("inf")}}}]), "no finite numeric reward"),
+    (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": float("-inf")}}}]), "no finite numeric reward"),
     (fake_harbor(trials=[{"verifier_result": {"rewards": {"reward": 1}}, "exception_info": {"exception_type": "X"}}]), "raised X"),
     (fake_harbor(extra=lambda jobs: (jobs / "run" / "trial-0" / "result.json").write_text("{")), "unreadable"),
 ])
