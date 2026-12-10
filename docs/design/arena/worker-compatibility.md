@@ -35,3 +35,12 @@ capability rather than inheriting the bridge's claim.
 
 The admission and intent collections remain separate and produce no queue jobs.
 Firestore integration, retention rules and scoped staging remain release gates.
+
+The generic queue update and completion functions also refuse benchmark envelopes,
+including records already present with a matching worker and lease. The worker API
+returns a stop request for updates and 409 for completion; neither path changes
+the record or invokes legacy grading, session, usage or progress side effects.
+Generic completion accepts only `running`, so unknown/future states cannot be
+claimed as legacy work. This does not retrofit older deployed binaries or protect
+a database from a principal with direct write credentials; the rollout gates above
+still apply.

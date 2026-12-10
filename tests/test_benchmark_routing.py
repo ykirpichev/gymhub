@@ -106,3 +106,44 @@ def test_malformed_requirements_cannot_block_following_jobs(tmp_path, requires):
     assert routing.unmet(None, requires)
     assert jobqueue.lease(store, ["algo"], "worker")["id"] == "good"
     assert store.get("jobs", "bad") == bad
+
+
+@pytest.mark.parametrize("envelope", ENVELOPES)
+@pytest.mark.parametrize("status", ["running", "benchmark_running"])
+@pytest.mark.parametrize("via_api", [False, True])
+def test_legacy_writes_refuse_existing_benchmark_jobs(board, monkeypatch, envelope, status, via_api):
+    owner = client(board)
+    sign_in(owner, "owner")
+    token = owner.post("/api/workers", json={"name": "legacy-write-guard"}, headers=H).json()["token"]
+    worker_id = token.split("_")[1]
+    worker = client(board)
+    worker.headers.update({"Authorization": f"Bearer {token}"})
+    before = {"gym": "algo", "slug": "p", "status": status, "runner": worker_id,
+              "lease_id": "lease", "lease_expires_at": 999, "output": "unchanged", **envelope}
+    board.store.set("jobs", "blocked-write", before)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("a benchmark job reached legacy completion side effects")
+
+    monkeypatch.setattr("gymhub.envtasks.service.finish", forbidden)
+    monkeypatch.setattr("gymhub.envtasks.remote.job_done", forbidden)
+    monkeypatch.setattr(jobqueue, "record_solve", forbidden)
+    monkeypatch.setattr("gymhub.health.log_finished", forbidden)
+    final = {"status": "done", "ok": True, "output": "untrusted result"}
+    if via_api:
+        response = worker.post("/v1/worker/jobs/blocked-write/update", json={"lease_id": "lease", "output": "changed"})
+        assert response.status_code == 200 and response.json() == {"stop": True}
+        assert worker.post("/v1/worker/jobs/blocked-write/complete", json={"lease_id": "lease", "final": final}).status_code == 409
+    else:
+        assert jobqueue.update(board.store, "blocked-write", worker_id, "changed", "lease") is True
+        assert jobqueue.complete(board.store, "blocked-write", worker_id, final, lease_id="lease") is False
+    assert board.store.get("jobs", "blocked-write") == before
+
+
+@pytest.mark.parametrize("status", [None, "queued", "unknown", "benchmark_running", "benchmark_finishing", "done", "error", "cancelled"])
+def test_legacy_completion_only_accepts_running_jobs(tmp_path, status):
+    store = SqliteStore(tmp_path / "states.db")
+    before = {"gym": "algo", "action": "run", "status": status, "runner": "worker", "lease_id": "lease"}
+    store.set("jobs", "state", before)
+    assert jobqueue.complete(store, "state", "worker", {"status": "done", "ok": True}, lease_id="lease") is False
+    assert store.get("jobs", "state") == before
