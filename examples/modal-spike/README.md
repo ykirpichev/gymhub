@@ -39,7 +39,8 @@ No new workflow trigger, schedule or cloud run is added by this report boundary.
 there is no cloud-launch CLI or new workflow trigger. An authorized caller uses a
 new private directory and a unique app name, records the app ID before launching
 one of the two fixed scripted scenarios, and passes `GYMHUB_MODAL_APP_ID` to the
-child. The task host looks up that existing ID with creation disabled; shutdown
+child, forces local blob storage/execution, and disables GPU fallback and the IDE.
+The task host looks up that existing ID with creation disabled; shutdown
 cannot cause it to recreate the app under a reusable name.
 
 The local child has a 900-second (agent) or 1200-second (team) deadline and a 4 MiB
@@ -50,7 +51,10 @@ A live resource triggers another scoped stop. Missing, malformed, oversized or
 failed observations stay `not_verified`, with an unknown live count. Only the
 unique app is inspected or stopped. A lost app-creation reply is reconciled by its
 preflight-absent name, and never starts the child. The private app-name/ID files
-allow operator recovery if the controller is externally killed.
+allow operator recovery if the controller is externally killed. In particular,
+SIGKILL (or an unhandled external SIGTERM) bypasses its cleanup: the detached
+child may keep running. A separate runner/watchdog boundary and operator cleanup
+are still required before enabling unattended cloud execution.
 
 `process_and_cleanup_passed` concerns the child exit and these observations only;
 callers must also run the bounded `public_summary.py` verdict checks. It is not a
@@ -61,3 +65,11 @@ validation in approved staging. Resource maxima, sandbox-count limits, a reviewe
 spending envelope, the full failure/revocation matrix and actual-cost evidence
 remain gates before a cloud-launch workflow is enabled. No approval is inferred
 from importing these helpers or passing their fake-provider tests.
+
+The app-ID binding covers Modal verification and browser-session sandboxes. It is
+not a general binding for the separate GPU fallback or IDE image warmer; the
+supervised child explicitly disables those paths. SDK review used the published
+`modal==1.7.0` wheel (SHA-256
+`bdabc75f7946dbf0666f5f466cdda1c86878747856e4b807ac91abd44f1bd859`):
+`modal/app.py` documents `App.lookup` by app ID and implements `App.stop`, and
+`modal/sandbox/_sandbox.py` implements app-scoped listing and status polling.

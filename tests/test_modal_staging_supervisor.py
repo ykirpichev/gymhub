@@ -215,3 +215,49 @@ def test_sdk_adapter_never_enumerates_or_stops_unscoped_resources():
     asyncio.run(exercise())
     assert calls == [('lookup', 'ap-OWNED', {'create_if_missing': False}), ('stop',),
                      ('inventory', {'app_id': 'ap-OWNED'})]
+
+
+def test_failed_identity_confirmation_never_stops_unconfirmed_id(tmp_path, quick_cleanup):
+    p = Provider()
+    original = p.find
+    async def unavailable(name):
+        if p.identities:
+            raise RuntimeError('confirmation unavailable')
+        return await original(name)
+    p.find = unavailable
+    out = asyncio.run(s.supervise(p, 'agent', tmp_path / 'run', child=child))
+    assert not p.stops and not out['process_and_cleanup_passed']
+    assert out['cleanup']['state'] == 'not_verified'
+
+
+def test_child_cannot_inherit_production_blob_or_pool_configuration(tmp_path, monkeypatch):
+    script = tmp_path / 'envcheck.py'
+    script.write_text('import os, json; print(json.dumps({k: os.environ[k] for k in '
+                      '["GYMHUB_BLOBS", "GYMHUB_EXECUTOR", "GYMHUB_DISPATCH_ONLY", "GYMHUB_MODAL_APP_ID"]}))')
+    monkeypatch.setenv('GYMHUB_BLOBS', 'gs://unrelated-production')
+    monkeypatch.setenv('GYMHUB_EXECUTOR', 'pool')
+    monkeypatch.setenv('GYMHUB_DISPATCH_ONLY', '1')
+    monkeypatch.setattr(s, 'PROFILES', {'agent': (str(script), 'unused', 'unused', 5)})
+    out = asyncio.run(s.run_child('agent', 'ap-OWNED', tmp_path))
+    assert out == {'code': 'exited', 'exit_code': 0}
+    assert json.loads((tmp_path / 'runner.raw.log').read_text()) == {
+        'GYMHUB_BLOBS': f'file:{tmp_path / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
+        'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_MODAL_APP_ID': 'ap-OWNED'}
+
+
+def test_cancelled_create_reconciles_without_starting_child(tmp_path, quick_cleanup):
+    p = Provider()
+    async def exercise():
+        entered = asyncio.Event()
+        async def cancelled(name):
+            p.identities[name] = 'ap-OWNED'
+            entered.set()
+            await asyncio.Future()
+        p.create = cancelled
+        task = asyncio.create_task(s.supervise(p, 'agent', tmp_path / 'run', child=child))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(exercise())
+    assert p.stops == ['ap-OWNED']

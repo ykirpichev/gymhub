@@ -111,7 +111,9 @@ async def run_child(scenario, identity, directory):
     script, gym, slug, seconds = PROFILES[scenario]
     directory = Path(directory)
     env = {**os.environ, 'GYMHUB_MODAL_APP_ID': app_id(identity), 'GYMHUB_IDE': '0',
-           'GYMHUB_GPU_FALLBACK_IMAGE': '', 'GYMHUB_TASK_HOST': 'modal'}
+           'GYMHUB_GPU_FALLBACK_IMAGE': '', 'GYMHUB_TASK_HOST': 'modal',
+           'GYMHUB_BLOBS': f'file:{directory / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
+           'GYMHUB_DISPATCH_ONLY': '0'}
     raw_report = directory / 'report.raw.json'
     proc = await asyncio.create_subprocess_exec(
         sys.executable, str(HERE / script), '--gym', gym, '--slug', slug, '--out', str(raw_report),
@@ -171,15 +173,15 @@ async def supervise(provider, scenario, directory, *, child=run_child):
             raise ValueError('staging namespace collision')
         owned = True
         try:
-            identity = app_id(await _rpc(provider.create(name)))
-        except Exception:
+            candidate = app_id(await _rpc(provider.create(name)))
+        except BaseException:
             identity = await _rpc(provider.find(name))
             if identity is not None:
                 app_id(identity)
             raise
-        if await _rpc(provider.find(name)) != identity:
-            identity = None  # A mismatched returned ID is not ours to stop.
+        if await _rpc(provider.find(name)) != candidate:
             raise ValueError('created app identity mismatch')
+        identity = candidate  # Only the confirmed app belongs to this run.
         # Persist recovery identity before any child is allowed to create a sandbox.
         (directory / 'app-id.private').write_text(identity + '\n')
         run = await child(scenario, identity, directory)
