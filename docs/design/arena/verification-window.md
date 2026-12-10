@@ -98,10 +98,13 @@ Compatibility:
   kind-specific schema-2 readers in its later slices; no generic widening of all schema-1 readers.
 - The edition record (`benchmark_edition`, schema 1) is a container, so its schema doesn't change. The
   policy's own `schema` decides the behavior.
-- **Admission records have the same shape, not the same bytes.** A schema-2 policy has a different digest, so
-  the admission context's `policy_digest`, and with it the context, reservation, session and intent IDs, are
-  derived from that new digest. Admission code needs no new fields, but it must accept the schema-2
-  validator. Every existing schema-1 record stays byte-identical, because its policy is unchanged.
+- **Admission records have the same shape, not the same bytes.** The context and intent carry the
+  schema-2 policy digest. Identity formulas stay unchanged: the ledger hashes `(edition_id, entrant_id,
+  task_version_id)`, the reservation key hashes the request key, and the session hashes ledger/request
+  IDs. The policy digest is validated context, not an extra ID salt. Adopting the rule requires a new
+  edition ID because frozen editions cannot change; request-key hashes may repeat within their separate
+  ledger scopes. Admission needs no new fields, but must accept the schema-2 validator. Existing v1
+  records retain their bytes and identities.
 - **`results.replay` needs integration.** It calls `c.edition_policy(policy)` (`gymhub/envtasks/benchmarks/results.py`),
   which today accepts only schema 1. It must call the versioned validator, so that a schema-2 edition can be
   replayed at all. The ranking math and the `starts_at`/`ends_at`/`attempt_limit` comparison don't change.
@@ -181,6 +184,9 @@ ledger for the other kind of policy is refused, and no ledger is upgraded in pla
 
 The identity is unchanged: `job_id(session, expected_head)`. Under rule @1 only `expected_head = None`
 (the initial verdict) gets a schema-2 job. The changes from schema 1 are:
+
+- Dispatch remains `action=benchmark_verify`, with a distinct `requires={benchmark: completion@2}`.
+  A v1 completion reader/consumer must reject it; legacy benchmark guards still refuse it.
 
 - `binding` gains `window: {window_id, start_by, deadline, queue_sec, grant_micro_usd}`. It is built from
   the budget ledger's window and terms and checked against them again on every transition.
@@ -286,7 +292,7 @@ accept:             started_at <= accepted_at < lease.expires_at <= R
   verifier may run after it, and only until its own `VD`.
 
 **I5. Teardown.** A held verification hold is listed for teardown only once `at >= VD` (it is then
-`expired` by `_expire`), or once its job is stopped (see below). It is **never** listed at `D` alone.
+`expired` by `_expire`), once its job is stopped, or immediately when the ledger is fenced (see below). It is **never** listed at `D` alone.
 
 **I6. Accounting.** `usage()` reports `compute_micro_usd`, `held_micro_usd` and `over` over **all** holds,
 plus a breakdown by kind. `over` keeps its existing meaning exactly: the aggregate `K > C` (and the model
@@ -408,7 +414,8 @@ refused.
 - Stored schema-1 policies, admission ledgers, intents, budget ledgers, journals and completion jobs keep
   validating with today's code paths and keep today's bytes and meaning. No migration, backfill or
   reinterpretation.
-- Schema-2 admission records have the schema-1 shape but derive their IDs from the schema-2 policy digest.
+- Schema-2 admission records have the schema-1 shape and existing scoped ID formulas, with a new
+  edition ID and the new policy digest in their validated context.
 - Schema-1 helpers already reject `schema: 2` through `_header`. Schema-2 helpers must reject schema-1
   ledgers and jobs for schema-2 sessions, and refuse to create schema-2 records for schema-1 sessions.
 - Schema-1 completion (single grant, `min(D, s + V)`) stays the only path for schema-1 editions.
@@ -474,8 +481,9 @@ Contracts and admission:
 3. Freeze refuses `Q + V > 21600` for any task. Execution authorization separately refuses
    `H < E_T,X`, an unapproved executor, or a mutable/missing pricing-profile binding. `admission._context` refuses a tampered frozen record that violates
    the window bound.
-4. For a valid schema-2 policy, admission records have the schema-1 shape and IDs derived from the new policy
-   digest. Existing schema-1 admission fixtures stay byte-identical.
+4. For a valid schema-2 policy, admission records retain the schema-1 shape and scoped ID formulas;
+   context/intent include the new policy digest. Adopting it requires a new edition ID. Existing v1
+   admission fixtures stay byte-identical; a policy rewrite under an existing ledger is refused.
 5. `results.replay` accepts a schema-2 edition through the versioned validator and gives the same ranking as
    the equivalent schema-1 records.
 
