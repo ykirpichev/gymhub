@@ -730,7 +730,7 @@ function envSummaryPanel(summary, names) {
 }
 
 // After Submit: the verdict, where it ranks this week, what the cost line means, and where to go next.
-function envFinish(session, task) {
+function envFinish(session, task, openWeek = null) {
   const result = session.result || {};
   const usage = result.usage || {};
   const agents = Number(session.entrant?.agents || 0);
@@ -742,7 +742,7 @@ function envFinish(session, task) {
         provider's usage page next to <b>Submit main</b>: the leaderboard's cost views rank unknown cost last.</p>` : "";
   const week = session.competition_id && scored;
   return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, task.team)}
-    ${!session.competition_id ? `<p class="small">Practice completed. This result does not enter the weekly leaderboard. To compete, start a new weekly challenge attempt.</p>` : ""}
+    ${!session.competition_id ? `<p class="small">Practice result: this does not enter the weekly leaderboard.${openWeek ? " To compete, start a new weekly challenge attempt." : ""}</p>` : ""}
     ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
     ${cost}
     ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
@@ -1321,7 +1321,7 @@ async function renderEnvTask(gym, slug) {
           <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>`}
       <div id="env-start-result"></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
-    work = last?.result ? `${envFinish(last, task)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
+    work = last?.result ? `${envFinish(last, task, data.week)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
       ${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}
       <details class="fold" id="env-again"><summary>Play this task again</summary>${again}</details>` : again;
   }
