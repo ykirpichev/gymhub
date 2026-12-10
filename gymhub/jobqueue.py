@@ -152,7 +152,8 @@ def update(store: Store, job_id: str, worker: str, output: str | None, lease_id:
     """Record progress output and extend the lease (and, once known, the pool machine running it).
     Returns True when the worker should stop."""
     doc = store.get("jobs", job_id)
-    if not doc or doc.get("runner") != worker or doc.get("status") != "running" or doc.get("lease_id") != lease_id:
+    if (not doc or routing.benchmark_job(doc) or doc.get("runner") != worker
+            or doc.get("status") != "running" or doc.get("lease_id") != lease_id):
         return True  # cancelled while queued, or the lease moved to another worker or another attempt
     fields: dict = {"lease_expires_at": now() + LEASE_SECONDS}
     if output is not None:
@@ -168,13 +169,13 @@ def update(store: Store, job_id: str, worker: str, output: str | None, lease_id:
 def complete(store: Store, job_id: str, worker: str, final: dict, user_progress: dict | None = None, blobs=None,
              lease_id: str | None = None) -> bool:
     """Store the result. Ignored (False) when this worker no longer holds the job, when the result
-    belongs to an earlier lease of it, or when the job already ended (a repeat changes nothing)."""
+    belongs to an earlier lease of it, or when the job is not running (a repeat changes nothing).
+    Benchmark envelopes require their own authenticated writer and never use this legacy path."""
     doc = store.get("jobs", job_id)
-    if not doc or doc.get("runner") != worker or doc.get("lease_id") != lease_id:
+    if (not doc or routing.benchmark_job(doc) or doc.get("runner") != worker
+            or doc.get("status") != "running" or doc.get("lease_id") != lease_id):
         return False
-    if doc.get("status") in {"done", "error", "cancelled", "finishing"}:
-        return False
-    if not store.claim("jobs", job_id, {"status": doc.get("status"), "runner": worker, "lease_id": lease_id},
+    if not store.claim("jobs", job_id, {"status": "running", "runner": worker, "lease_id": lease_id},
                        {"status": "finishing"}):
         return False  # a second complete for the same attempt got there first
     if doc.get("action") == "validate":
