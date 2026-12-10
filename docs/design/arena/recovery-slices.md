@@ -43,8 +43,9 @@ starve later work of the other schema.
 The continuation format (`schema: 1`, `kind: benchmark_recovery_scan`) and the query
 scope are unchanged, so checkpoints written before schema dispatch remain valid and
 resume into mixed work. This slice recovers publication of already accepted evidence
-only. Expiry of queued/running jobs, discovery of sessions past `VD` with open holds,
-teardown and settlement, and every non-accepted job remain separate gates.
+only. Expiry of queued/running schema-2 jobs is a separate slice with its own per-phase
+continuation ([expiry slices](expiry-slices.md)); the two continuations refuse each other.
+Discovery of sessions past `VD` with open holds, teardown and settlement remain separate gates.
 
 ## Continuation and interruptions
 

@@ -60,6 +60,10 @@ namespace (`jobs` or `staging-jobs`):
 | `publication.next_at` | ascending |
 | `__name__` | ascending (implicit final document-ID ordering) |
 
+Schema-2 [expiry discovery](expiry-slices.md#firestore-index-prerequisite) needs two
+more indexes per namespace: (`status`, `requires.benchmark`, `grant.start_by`) and
+(`status`, `requires.benchmark`, `lease.expires_at`).
+
 Missing indexes raise `FailedPrecondition`. There is deliberately no fallback to
 reading the collection and filtering it locally. This change creates no production
 indexes and grants no credentials; index creation remains an explicit release

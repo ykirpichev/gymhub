@@ -743,3 +743,64 @@ def test_v2_completion_and_legacy_readers_stay_separate_on_each_backend(backend,
         with pytest.raises(c.ContractError):
             refuse()
     assert backend.get(w.JOBS, doc["id"]) == doc
+
+
+def test_v2_expiry_discovery_per_phase_on_each_backend(backend, task):
+    """Bounded expiry discovery (`expiry.run_slice`) of synthetic schema-2 jobs next to a real
+    schema-1 running job: per-phase one-item cursors, a renewed lease left running until its new
+    expiry, accepted evidence preserved, a lost transaction reply recovered by an idempotent rescan,
+    and a relabelled schema-1 record stopping the running phase with its cursor retained.
+    Queued S = 710/712; running leases expire at 172/173 (renewed: 210)."""
+    from google.api_core.exceptions import ServiceUnavailable
+    from gymhub.envtasks.benchmarks import completion as q, completion_v2 as w, expiry as x
+    from tests.test_benchmark_expiry import accept, queued, renew, running
+    _, v1, _ = completion_job(backend, task)  # schema 1, running: neither phase matches it
+    q1, q2 = queued(backend, "q-1", received=110), queued(backend, "q-2", received=112)
+    r1, r2 = running(backend, "r-1", received=110), running(backend, "r-2", received=111)
+    renewed, done = running(backend, "n-1", received=111), running(backend, "a-1", received=111)
+    renew(backend, renewed, 150)
+    accepted = accept(backend, done, 150)
+    budgets = [backend.get(b.BUDGETS, doc["binding"]["session_id"]) for doc in (q1, q2, r1, r2, renewed)]
+    legacy = backend.get(q.JOBS, v1["id"])
+
+    state = {"queued": None, "running": None}
+    for phase, at in [("queued", 800), ("running", 200), ("queued", 801), ("running", 201)]:
+        out = x.run_slice(backend, phase=phase, at=at, continuation=state[phase], max_items=1, max_seconds=30)
+        assert out["reason"] == "item_limit" and out["counts"]["stopped"] == 1
+        state[phase] = out["continuation"]
+    assert (state["queued"]["after"]["id"], state["running"]["after"]["id"]) == (q2["id"], r2["id"])
+    out = x.run_slice(backend, phase="running", at=202, continuation=state["running"], max_seconds=30)
+    assert out["reason"] == "exhausted" and out["counts"]["attempted"] == 0  # lease 210 is past the cutoff
+    assert backend.get(q.JOBS, renewed["id"])["status"] == "benchmark_running"
+
+    transact = backend.transact
+
+    def lossy(collection, identity, fn):
+        transact(collection, identity, fn)
+        raise ServiceUnavailable("private backend diagnostic")
+    backend.transact = lossy
+    try:
+        lost = x.run_slice(backend, phase="running", at=210, max_seconds=30)
+    finally:
+        backend.transact = transact
+    assert lost["reason"] == "storage_unavailable" and lost["continuation"]["after"] is None
+    assert "private" not in str(lost)
+    assert backend.get(q.JOBS, renewed["id"])["status"] == "benchmark_cleanup"  # committed; the reply was lost
+    final = x.run_slice(backend, phase="running", at=212, continuation=lost["continuation"], max_seconds=30)
+    assert final["reason"] == "exhausted" and final["counts"]["attempted"] == 0
+    final = x.run_slice(backend, phase="queued", at=900, continuation=state["queued"], max_seconds=30)
+    assert final["reason"] == "exhausted" and final["counts"]["attempted"] == 0
+
+    assert [backend.get(q.JOBS, doc["id"])["status"] for doc in (q1, q2, r1, r2)] == \
+        ["benchmark_cancelled"] * 2 + ["benchmark_cleanup"] * 2
+    assert backend.get(q.JOBS, done["id"]) == accepted and accepted["status"] == "benchmark_finishing"
+    assert backend.get(q.JOBS, v1["id"]) == legacy
+    assert [backend.get(b.BUDGETS, doc["binding"]["session_id"]) for doc in (q1, q2, r1, r2, renewed)] == budgets
+
+    relabelled = {**legacy, "requires": dict(w.REQUIRES)}
+    backend.set(q.JOBS, v1["id"], relabelled)
+    with pytest.raises(x.ExpiryInterrupted) as stopped:
+        x.run_slice(backend, phase="running", at=900, max_seconds=30)
+    assert stopped.value.report["counts"]["attempted"] == 0
+    assert stopped.value.report["continuation"]["after"] is None
+    assert backend.get(q.JOBS, v1["id"]) == relabelled
