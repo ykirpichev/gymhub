@@ -38,7 +38,15 @@ and checks patch application against the base. The resulting changes must be reg
 files; symlinks, submodules, mode changes and new executables are rejected. Renames
 are checked as deletion plus addition, so neither side can bypass the path allowlist.
 Binary patches and ambiguous/escaping/Git-metadata paths are refused. An empty patch
-is accepted for a baseline run. A nonempty patch with no changes is refused.
+produces an explicit failed/zero outcome without invoking the harness, which skips
+empty predictions. Nonempty whitespace-only or no-change patches are refused.
+
+Git may ignore extra input text that an upstream fallback patch tool would parse.
+After checking the changed paths, validation regenerates a canonical diff from the
+isolated index. Only this diff is hashed as `artifact_digest`, retained for the
+receipt, and forwarded by `prepare_evaluation`; the original input digest is kept
+separately as `submitted_digest`. The execution host must use those exact canonical
+bytes. Forwarding the raw submission would invalidate the path checks.
 
 The returned tree hash is diagnostic and refers to a disposable object database;
 it is not a persisted workspace or an attestation. The accepted patch bytes and
@@ -52,10 +60,15 @@ and workspace resource limits before any participant execution.
 The parser checks the expected instance and strict boolean flags from the pinned
 harness's `get_eval_report` output. It rejects malformed, duplicate-key, missing,
 oversized and contradictory reports. Resolved/unresolved maps to binary reward
-1/0; an explicit upstream infrastructure-failure classification maps to
-`infra_error` with unknown reward, independently of the upstream resolved flag.
-Missing or unusable reports raise an infrastructure exception, never a fabricated
-failed/zero result. Hidden test names and logs are not copied into the returned
+1/0 under `outcome`. The upstream infrastructure classification is returned only
+as an advisory `infrastructure_hint`; it never automatically removes a failed
+attempt from the denominator. A hint claiming infrastructure failure alongside a
+resolved result is contradictory and is rejected. Null-patch reports cannot belong
+to our string predictions and are also rejected. Missing or unusable reports raise
+`InvalidReport`, requiring executor-side classification rather than an automatic
+infrastructure exclusion. Upstream writes no report for some participant-caused
+apply failures and timeouts; the executor must count those as failed attempts and
+distinguish independently attested provider failures before writing results. Hidden test names and logs are not copied into the returned
 outcome. The caller still authenticates the verifier, artifact and run identity.
 
 ## Evidence and next acceptance steps

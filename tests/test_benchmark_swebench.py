@@ -163,13 +163,13 @@ def report(**fields):
 @pytest.mark.parametrize("resolved", [False, True])
 def test_official_report_maps_binary_result_without_hidden_test_details(resolved):
     value = s.parse_report(report(resolved=resolved, tests_status={"private_test_name": "secret"}), INSTANCE)
-    assert value == {"status": "passed" if resolved else "failed", "reward": {"numerator": int(resolved), "denominator": 1}}
+    assert value == {"outcome": {"status": "passed" if resolved else "failed", "reward": {"numerator": int(resolved), "denominator": 1}}, "infrastructure_hint": False}
     assert "secret" not in str(value)
 
 
-def test_report_infrastructure_failure_is_not_an_invented_zero():
+def test_advisory_infrastructure_hint_cannot_exclude_a_failed_attempt():
     value = s.parse_report(report(resolved=False, patch_successfully_applied=False, infra_failure=True), INSTANCE)
-    assert value == {"status": "infra_error", "reward": None}
+    assert value == {"outcome": {"status": "failed", "reward": {"numerator": 0, "denominator": 1}}, "infrastructure_hint": True}
 
 
 @pytest.mark.parametrize("fields", [
@@ -195,8 +195,8 @@ def test_foreign_instance_and_oversized_reports_are_refused():
         s.parse_report(b"x" * (s.MAX_REPORT_BYTES + 1), INSTANCE)
 
 
-def test_prediction_and_cache_identity_bind_task_artifact_attempt_and_harness():
-    payload = s.prediction(INSTANCE, patch())
+def test_prediction_and_cache_identity_bind_task_artifact_attempt_and_harness(repository):
+    payload = s.prepare_evaluation(INSTANCE, validate(repository))["prediction"]
     assert set(payload) == {"instance_id", "model_name_or_path", "model_patch"}
     args = {"task_version_id": "bt_" + "a" * 64, "artifact_digest": "sha256:" + "b" * 64, "attempt_id": "check1"}
     first = s.run_identity(INSTANCE, **args)
@@ -204,7 +204,7 @@ def test_prediction_and_cache_identity_bind_task_artifact_attempt_and_harness():
     for change in ({"artifact_digest": "sha256:" + "c" * 64}, {"attempt_id": "check2"}, {"task_version_id": "bt_" + "d" * 64}):
         assert s.run_identity(INSTANCE, **{**args, **change}) != first
     with pytest.raises(s.c.ContractError):
-        s.prediction("../../escape", patch())
+        s.prepare_evaluation("../../escape", validate(repository))
 
 
 def test_source_filter_configuration_is_not_executed(repository):
@@ -218,3 +218,47 @@ def test_source_filter_configuration_is_not_executed(repository):
     git(repo, "config", "filter.trip.smudge", f"touch '{marker}'; cat")
     validate((repo, base))
     assert not marker.exists()
+
+
+def test_ignored_context_hunk_is_not_forwarded_to_harness_fallback(repository):
+    extra = b"\n*** a/tests/test.py\n--- b/tests/test.py\n***************\n*** 1 ****\n! private fixture\n--- 1 ----\n! modified fixture\n"
+    artifact = validate(repository, patch() + extra)
+    canonical = s.prepare_evaluation(INSTANCE, artifact)["prediction"]["model_patch"].encode()
+    assert artifact["paths"] == ["src/main.py"]
+    assert b"tests/test.py" not in canonical and b"modified fixture" not in canonical
+    assert artifact["artifact_digest"] != artifact["submitted_digest"]
+    assert validate(repository, canonical)["artifact_digest"] == artifact["artifact_digest"]
+
+
+def test_empty_submission_has_a_failed_outcome_without_upstream_or_missing_report(repository):
+    request = s.prepare_evaluation(INSTANCE, validate(repository, b""))
+    assert request == {"prediction": None, "outcome": {"status": "failed", "reward": {"numerator": 0, "denominator": 1}}}
+    with pytest.raises(s.InvalidPatch, match="whitespace-only"):
+        validate(repository, b"  \n")
+
+
+def test_canonical_artifact_cannot_be_changed_without_digest_mismatch(repository):
+    artifact = validate(repository)
+    artifact["patch"] += "\nextra"
+    with pytest.raises(s.InvalidPatch, match="digest or size"):
+        s.prepare_evaluation(INSTANCE, artifact)
+    with pytest.raises(s.c.ContractError):
+        s.prepare_evaluation(INSTANCE, patch())
+
+
+def test_null_patch_report_is_not_from_our_prediction():
+    with pytest.raises(s.InvalidReport, match="null-patch"):
+        s.parse_report(report(patch_is_None=True, patch_exists=False, patch_successfully_applied=False, resolved=False), INSTANCE)
+
+
+def test_regenerated_diff_applies_only_allowed_change_under_system_patch(repository, tmp_path):
+    import shutil
+    executable = shutil.which("patch")
+    if executable is None:
+        pytest.skip("system patch is unavailable")
+    extra = b"\n*** a/tests/test.py\n--- b/tests/test.py\n***************\n*** 1 ****\n! private fixture\n--- 1 ----\n! modified fixture\n"
+    canonical = validate(repository, patch() + extra)["patch"]
+    subprocess.run([executable, "-p1", "-t", "-N", "-F", "5"], cwd=repository[0],
+                   input=canonical.encode(), capture_output=True, timeout=5, check=True)
+    assert (repository[0] / "src/main.py").read_text() == "value = 2\n"
+    assert (repository[0] / "tests/test.py").read_text() == "private fixture\n"

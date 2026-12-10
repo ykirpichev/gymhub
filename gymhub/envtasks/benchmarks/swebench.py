@@ -50,8 +50,8 @@ def validate_patch(repository, base_revision, patch, *, allowed_paths, max_bytes
     The source worktree/index/object database are unchanged. The returned tree digest belongs
     to a disposable index, not a runnable workspace. Binary patches, symlinks, submodules,
     executable-mode changes and out-of-scope paths are refused. Renames are checked as a
-    deletion plus an addition, so both paths must be allowed. An empty patch is valid input
-    for an upstream starter/baseline run and changes no files.
+    deletion plus an addition, so both paths must be allowed. Only the regenerated diff is
+    eligible for execution and receipt hashing; ignored input text is never forwarded.
     """
     c._match(c.COMMIT, base_revision, "base revision")
     if (type(max_bytes) is not int or not 1 <= max_bytes <= MAX_PATCH_BYTES
@@ -60,6 +60,8 @@ def validate_patch(repository, base_revision, patch, *, allowed_paths, max_bytes
         raise InvalidPatch("patch limits exceed the supported bounds")
     if type(patch) is not bytes or len(patch) > max_bytes or b"\x00" in patch:
         raise InvalidPatch("patch must be bounded textual bytes without NUL")
+    if patch and not patch.strip():
+        raise InvalidPatch("whitespace-only patches are unsupported; submit an empty patch explicitly")
     try:
         patch.decode("utf-8", "strict")
     except UnicodeError as exc:
@@ -126,21 +128,53 @@ def validate_patch(repository, base_revision, patch, *, allowed_paths, max_bytes
                 raise InvalidPatch("patch changes too many files")
         if patch.strip() and not paths:
             raise InvalidPatch("nonempty patch must change an allowed file")
+        canonical = run(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames",
+                         "--full-index", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", base_revision, "--"])
+        if (len(canonical) > max_bytes or b"\x00" in canonical or b"GIT binary patch" in canonical
+                or b"Binary files " in canonical):
+            raise InvalidPatch("canonical patch exceeds the textual artifact limits")
+        try:
+            canonical_text = canonical.decode("utf-8", "strict")
+        except UnicodeError as exc:
+            raise InvalidPatch("canonical patch must be UTF-8") from exc
         tree = run(["write-tree"]).decode().strip()
-    return {"artifact_digest": "sha256:" + hashlib.sha256(patch).hexdigest(),
-            "base_revision": base_revision, "tree": tree, "paths": sorted(paths), "bytes": len(patch)}
+    return {"kind": "swebench_patch_artifact", "patch": canonical_text,
+            "artifact_digest": "sha256:" + hashlib.sha256(canonical).hexdigest(),
+            "submitted_digest": "sha256:" + hashlib.sha256(patch).hexdigest(),
+            "base_revision": base_revision, "tree": tree, "paths": sorted(paths), "bytes": len(canonical)}
 
 
-def prediction(instance_id, patch):
-    """Official JSONL-compatible payload; never includes hidden tests or reference patches."""
+def prepare_evaluation(instance_id, artifact):
+    """Use only the canonical artifact returned by validate_patch (not the raw submission).
+
+    An empty artifact scores failed/zero without invoking upstream, which otherwise skips it.
+    The caller must keep this artifact bound to its trusted validation/receipt; its digest is
+    an integrity check, not proof of authorization. Only `prediction` goes to the harness.
+    """
     c._match(INSTANCE, instance_id, "SWE-bench instance")
-    if type(patch) is not bytes or len(patch) > MAX_PATCH_BYTES:
-        raise InvalidPatch("prediction requires bounded patch bytes")
+    c._keys(artifact, "kind patch artifact_digest submitted_digest base_revision tree paths bytes", "patch artifact")
+    if artifact["kind"] != "swebench_patch_artifact" or type(artifact["patch"]) is not str:
+        raise InvalidPatch("a validated canonical patch artifact is required")
     try:
-        text = patch.decode("utf-8", "strict")
+        patch = artifact["patch"].encode("utf-8", "strict")
     except UnicodeError as exc:
-        raise InvalidPatch("prediction patch must be UTF-8") from exc
-    return {"instance_id": instance_id, "model_name_or_path": "gymhub", "model_patch": text}
+        raise InvalidPatch("canonical patch must be UTF-8") from exc
+    if (len(patch) > MAX_PATCH_BYTES or type(artifact["bytes"]) is not int or artifact["bytes"] != len(patch)
+            or artifact["artifact_digest"] != "sha256:" + hashlib.sha256(patch).hexdigest()):
+        raise InvalidPatch("canonical artifact digest or size mismatch")
+    c._match(c.COMMIT, artifact["base_revision"], "base revision")
+    c._match(c.COMMIT, artifact["tree"], "tree")
+    c._match(c.SHA256, artifact["submitted_digest"], "submitted digest")
+    if type(artifact["paths"]) is not list or len(artifact["paths"]) > MAX_PATCH_FILES:
+        raise InvalidPatch("invalid artifact path list")
+    for path in artifact["paths"]:
+        _path(path)
+    if bool(patch) != bool(artifact["paths"]) or (patch and not patch.strip()):
+        raise InvalidPatch("canonical patch and changed paths disagree")
+    if not patch:
+        return {"prediction": None, "outcome": {"status": "failed", "reward": {"numerator": 0, "denominator": 1}}}
+    return {"prediction": {"instance_id": instance_id, "model_name_or_path": "gymhub", "model_patch": artifact["patch"]},
+            "outcome": None}
 
 
 def run_identity(instance_id, *, task_version_id, artifact_digest, attempt_id):
@@ -157,9 +191,10 @@ def run_identity(instance_id, *, task_version_id, artifact_digest, attempt_id):
 def parse_report(raw, instance_id):
     """Map one authenticated official v5.0.1 report to binary outcome, without test details.
 
-    Missing reports and malformed/contradictory fields are infrastructure errors, never an
-    invented failed/zero verdict. Callers authenticate the producing run/artifact and enforce
-    time/resource limits; report contents alone prove neither origin nor isolation.
+    Missing or malformed reports require failure classification by the executor. Participant
+    apply failures/timeouts must not automatically become excludable infrastructure errors.
+    Upstream infrastructure hints are advisory and never change the binary outcome here.
+    Callers authenticate the run/artifact and enforce resource limits; reports prove no origin.
     """
     c._match(INSTANCE, instance_id, "SWE-bench instance")
     if type(raw) is not bytes or len(raw) > MAX_REPORT_BYTES:
@@ -183,15 +218,15 @@ def parse_report(raw, instance_id):
     for key in ("patch_is_None", "patch_exists", "patch_successfully_applied", "resolved", "infra_failure"):
         if type(value.get(key)) is not bool:
             raise InvalidReport("official report requires boolean result flags")
-    if value["patch_is_None"] and value["patch_exists"]:
-        raise InvalidReport("contradictory patch presence flags")
+    if value["patch_is_None"]:
+        raise InvalidReport("null-patch report cannot belong to a submitted string prediction")
     if value.get("infra_failure"):
         if value["resolved"]:
             raise InvalidReport("infrastructure failure cannot be resolved")
-        return {"status": "infra_error", "reward": None}
     if value["resolved"] and not (value["patch_exists"] and value["patch_successfully_applied"]):
         raise InvalidReport("resolved report lacks a successfully applied patch")
     if value["patch_successfully_applied"] and not value["patch_exists"]:
         raise InvalidReport("applied patch does not exist")
-    return {"status": "passed" if value["resolved"] else "failed",
-            "reward": {"numerator": int(value["resolved"]), "denominator": 1}}
+    return {"outcome": {"status": "passed" if value["resolved"] else "failed",
+                        "reward": {"numerator": int(value["resolved"]), "denominator": 1}},
+            "infrastructure_hint": value["infra_failure"]}
