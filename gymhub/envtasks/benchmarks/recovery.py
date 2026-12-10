@@ -2,13 +2,18 @@
 
 The caller owns durable continuation/backoff and operator alerts. Never feed public input to
 this helper. A slice's time limit is cooperative between storage calls, not a backend RPC timeout.
+
+The one query returns accepted, pending jobs of every schema. Each record is dispatched by its own
+`schema`: 1 to `completion` and 2 to `completion_v2` (reader and publisher both); anything else,
+including a bool or float schema, stops the slice for an operator. Only publication of already
+accepted evidence is recovered here; expiry, teardown and non-accepted jobs are separate gates.
 """
 from __future__ import annotations
 
 import json
 import time
 
-from . import admission as a, completion as q, contracts as c, persistence as p
+from . import admission as a, completion as q, completion_v2 as w, contracts as c, persistence as p
 
 FILTERS = {"status": "benchmark_finishing", "publication.state": "pending"}
 DUE = "publication.next_at"
@@ -22,6 +27,15 @@ class RecoveryInterrupted(RuntimeError):
     def __init__(self, report):
         super().__init__("benchmark recovery requires operator attention")
         self.report = report
+
+
+def _handler(snapshot):
+    """The completion module owning this record's schema. Looked up per record at call time, so
+    `module._job`/`module.publish` (and their own call-time lookups) are never captured early."""
+    schema = snapshot.get("schema") if isinstance(snapshot, dict) else None
+    if type(schema) is not int or schema not in (1, w.SCHEMA):
+        raise c.ContractError("unsupported completion job schema")
+    return q if schema == 1 else w
 
 
 def _state(value, at):
@@ -60,7 +74,8 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
 
     One-document query pages allow checkpointing every completed item without holding a stale
     page or skipping unprocessed work on a time limit. Each slice queries at most max_items pages
-    and invokes publish at most max_items times. Full proposal/context validation remains in publish.
+    and invokes publish at most max_items times. Each record is validated and published by its own
+    schema's module (1: completion, 2: completion_v2); full context validation remains in publish.
     Unexpected failures raise RecoveryInterrupted with safe partial progress; storage interruptions stop
     this slice and return capped backoff. Persist that continuation before calling again.
     """
@@ -93,8 +108,11 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
                 state = None
                 return finish("exhausted")
             identity, snapshot = page["items"][0]
-            # Validate before publishing and before exposing any identity/metadata in the result.
-            q._job(snapshot, identity)
+            # Validate with the record's own schema before publishing and before exposing any
+            # identity/metadata in the result. The publisher rereads with that schema's reader, so
+            # a record replaced by another schema in between also stops for an operator.
+            module = _handler(snapshot)
+            snapshot = module._job(snapshot, identity)
             if snapshot["status"] != FILTERS["status"] or snapshot["publication"]["state"] != "pending":
                 raise c.ContractError("recovery query returned unrelated work")
             due = snapshot["publication"]["next_at"]
@@ -102,7 +120,7 @@ def run_slice(store, *, at, continuation=None, max_items=20, max_seconds=5, cloc
             if clock() >= deadline:
                 return finish("time_limit")  # Keep the prior cursor: this fetched item was not processed.
             counts["attempted"] += 1
-            current = q.publish(store, identity, at=at)
+            current = module.publish(store, identity, at=at)
         except Exception as exc:
             if not isinstance(exc, p.TransientPublicationError) and not p._transient(exc):
                 raise RecoveryInterrupted(finish("operator_required")) from exc

@@ -1,13 +1,13 @@
 # Bounded publication recovery slices
 
 `benchmarks/recovery.run_slice` discovers and republishes only already accepted
-completion proposals. It is board-internal and has no scheduler, maintenance hook,
+completion proposals, schema 1 and schema 2 (see [schema dispatch](#schema-dispatch)). It is board-internal and has no scheduler, maintenance hook,
 API, verifier dispatch, provider access or budget settlement. The caller must own
 the namespace, trusted board clock and durable checkpoint. The existing execution
 and rollout gates in [completion storage](completion-storage.md) still apply.
 
 Each slice makes at most `max_items` one-document `due_page` queries and at most
-that many `completion.publish` calls (default 20, hard maximum 100). Single-item
+that many publish calls (default 20, hard maximum 100). Single-item
 pages deliberately trade query overhead for a checkpoint after every processed job;
 there is no buffered page to lose when time runs out. Each publication still reads
 and validates its bounded context/history and uses backend transactions/SDK retries.
@@ -18,6 +18,33 @@ query and again before publication. If a query consumes the budget, its item is 
 published and its cursor is not consumed. An in-flight storage call cannot be
 interrupted: configure backend RPC/transaction timeouts and an outer worker deadline
 before enabling this helper. This cooperative limit is not a hard wall-time SLA.
+
+## Schema dispatch
+
+The query filters (`status`, `publication.state`, due field) carry no schema, so one
+scan returns accepted, pending jobs of schema 1 and schema 2 in a single
+`(due time, document ID)` order. Each returned record is dispatched by its own
+`schema` field: an exact integer `1` is validated by `completion._job` and published by
+`completion.publish`; an exact integer `2` by `completion_v2._job` and
+`completion_v2.publish`. Both modules are looked up per record at call time. Any other
+value (missing, `3`, `true`, `2.0`, a string) or a record that fails its schema's full
+validation (binding, window, grant, lease, accepted proposal or publication metadata)
+raises `RecoveryInterrupted` with the last consumed cursor, exactly like a corrupt
+schema-1 job. The publisher rereads with the same schema's reader, so a record replaced
+by another schema between discovery and publication also stops before any append.
+
+Schema-2 publication reads no budget ledger: accepted evidence publishes after the
+lease, `R`, `VD`, cancellation or a fence, and the slice never releases, settles or
+tears down a hold. A schema-2 context that no longer validates is recorded as a typed
+`invalid_publication` and reported in `blocked`, as for schema 1. A stuck or blocked
+job of either schema leaves the pending query or moves past the cutoff; it does not
+starve later work of the other schema.
+
+The continuation format (`schema: 1`, `kind: benchmark_recovery_scan`) and the query
+scope are unchanged, so checkpoints written before schema dispatch remain valid and
+resume into mixed work. This slice recovers publication of already accepted evidence
+only. Expiry of queued/running jobs, discovery of sessions past `VD` with open holds,
+teardown and settlement, and every non-accepted job remain separate gates.
 
 ## Continuation and interruptions
 
@@ -77,3 +104,11 @@ service retry exhaustion, durable job backoff, fixed-code conflict observations,
 namespace isolation and fail-closed index/corruption errors. The required backend
 suite exercises a real accepted result through discovery/publication/continuation
 on SQLite and the loopback Firestore emulator, with its compute hold unchanged.
+`tests/test_benchmark_recovery_v2.py` covers mixed-schema order and one-item paging,
+item/publish bounds, schema-2 publication after `VD`, cancellation and a fence, lost
+append/acknowledgement replies, an old schema-1 checkpoint resuming into mixed work,
+stuck schema-2 work not starving schema-1 work, unsupported or tampered records of
+both schemas (retained cursor and counts, no quiet skip) and a schema swap between
+discovery and publication. The backend suite repeats mixed dispatch, a schema-3 stop
+and checkpoint resumption on both backends. Schema-2 jobs there are synthetic: freeze
+and admission still refuse schema 2, and none of this is execution evidence.

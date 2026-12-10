@@ -434,15 +434,29 @@ def test_schema2_helpers_refuse_a_schema1_job_and_session(arena):
     assert q.publish(store, doc["id"], at=121)["status"] == "benchmark_done"  # v1 is unchanged
 
 
-def test_schema1_recovery_scan_stops_for_an_operator_on_a_schema2_job(running):
-    """Recovery discovery for schema 2 is a release gate: the v1 scan fails closed on these jobs."""
+def test_recovery_publishes_accepted_schema2_evidence_after_vd(running):
+    """Recovery dispatches a schema-2 record to completion_v2: publication after VD reads no ledger."""
     store, seeded, held, doc = running
     accepted = accept(store, doc)
+    budget = store.get(v.BUDGETS, seeded["sid"])
+    out = recovery.run_slice(store, at=VD + 1)
+    assert out["reason"] == "exhausted" and out["counts"]["published"] == 1 and out["blocked"] == []
+    assert store.get(q.JOBS, doc["id"])["status"] == "benchmark_done"
+    assert records(store, seeded) == [accepted["accepted"]["proposal"]]
+    assert store.get(v.BUDGETS, seeded["sid"]) == budget
+    assert recovery.run_slice(store, at=VD + 2)["counts"]["attempted"] == 0
+
+
+@pytest.mark.parametrize("schema", [3, True, 2.0])
+def test_recovery_stops_for_an_operator_on_an_unsupported_schema(running, schema):
+    store, seeded, held, doc = running
+    accepted = {**accept(store, doc), "schema": schema}
+    store.set(q.JOBS, doc["id"], accepted)
     with pytest.raises(recovery.RecoveryInterrupted) as stopped:
         recovery.run_slice(store, at=15_001)
     assert stopped.value.report["reason"] == "operator_required"
+    assert stopped.value.report["continuation"]["after"] is None
     assert store.get(q.JOBS, doc["id"]) == accepted and records(store, seeded) == []
-    assert w.publish(store, doc["id"], at=15_001)["status"] == "benchmark_done"
 
 
 # 21 and refusals: corrupt jobs, oversized jobs and changed context.

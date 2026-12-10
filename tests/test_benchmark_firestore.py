@@ -471,6 +471,36 @@ def test_bounded_completion_recovery_slice_on_each_backend(backend, task):
     assert b.read(backend, doc["binding"]["session_id"]) == before
 
 
+def test_mixed_schema_recovery_dispatches_per_record_on_each_backend(backend, task):
+    """Synthetic v2 sessions (small times) interleave with a real v1 job: due 119 (v2), 120 (v1), 121 (v2)."""
+    from gymhub.envtasks.benchmarks import completion as q, recovery
+    from tests.test_benchmark_recovery_v2 import accepted_v2
+    ticket, doc, report = completion_job(backend, task)
+    v1 = q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=120)
+    first, last = (accepted_v2(backend, "window-a", accepted_at=119),
+                   accepted_v2(backend, "window-b", accepted_at=121))
+    budgets = [backend.get(b.BUDGETS, job["binding"]["session_id"]) for job in (first, v1, last)]
+    corrupt = {**backend.get(q.JOBS, last["id"]), "schema": 3}
+    backend.set(q.JOBS, last["id"], corrupt)
+    state = None
+    for at in (130, 131):
+        out = recovery.run_slice(backend, at=at, continuation=state, max_items=1, max_seconds=30)
+        assert out["reason"] == "item_limit" and out["counts"]["published"] == 1
+        state = out["continuation"]
+    assert state["after"]["id"] == v1["id"] and state["cutoff"] == 130
+    with pytest.raises(recovery.RecoveryInterrupted) as stopped:
+        recovery.run_slice(backend, at=132, continuation=state, max_seconds=30)
+    assert stopped.value.report["continuation"] == state and stopped.value.report["counts"]["attempted"] == 0
+    assert backend.get(q.JOBS, last["id"]) == corrupt
+    backend.set(q.JOBS, last["id"], last)  # operator repair, then the retained checkpoint resumes
+    final = recovery.run_slice(backend, at=133, continuation=state, max_seconds=30)
+    assert final["reason"] == "exhausted" and final["counts"]["published"] == 1
+    for job, before in zip((first, v1, last), budgets):
+        assert backend.get(q.JOBS, job["id"])["status"] == "benchmark_done"
+        assert backend.get(p.JOURNALS, job["binding"]["session_id"])["records"] == [job["accepted"]["proposal"]]
+        assert backend.get(b.BUDGETS, job["binding"]["session_id"]) == before
+
+
 def test_schema2_policy_stays_draft_and_cannot_admit_on_each_backend(backend, task):
     from tests.test_benchmark_verification_policy import test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation
     test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation(backend, task)

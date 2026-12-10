@@ -42,8 +42,9 @@ store.due_page(
 )
 ```
 
-Every returned job must still pass the completion module's full schema/binding
-validation before publication. The query does not authenticate a grant or make
+The query returns schema-1 and schema-2 jobs alike; every returned job must still
+pass its own schema's completion module's full schema/binding validation before
+publication (see [schema dispatch](recovery-slices.md#schema-dispatch)). The query does not authenticate a grant or make
 corrupt jobs safe. Unknown/blocked outcomes require operator attention, not a scan
 that silently drops them.
 
