@@ -1,6 +1,6 @@
 # Arena completion protocol — design for review
 
-Status: proposed; no executor, queue producer, endpoint or recovery worker is enabled.
+Status: storage helpers are implemented in [completion storage](completion-storage.md); no executor, queue producer, endpoint or recovery worker is enabled.
 Tracks [C1](https://github.com/ykirpichev/gymhub/issues/130), with budget/cleanup work in
 [C2](https://github.com/ykirpichev/gymhub/issues/131). The [compatibility gate](worker-compatibility.md)
 continues to refuse every benchmark job. This design builds on the existing `jobs`
@@ -199,7 +199,7 @@ silent history edit. That policy is another release dependency.
 | Journal append commits, acknowledgement is lost | Append of the exact saved revision succeeds idempotently; job acknowledgement is repaired. |
 | A later revision already superseded this one | Finding the saved revision in validated complete history is success; never rewind the head. |
 | Another proposal won the expected head | Record a bounded publication conflict; never drop the admitted attempt or change its parent. |
-| Sweep re-leases to the same worker | The old lease's acceptance fails; worker identity alone cannot authorize it. |
+| Separately authorized retry re-leases to the same worker | The old lease's acceptance fails; worker identity alone cannot authorize it. |
 | Cancellation and acceptance race | One atomic job transition wins; no cancelled-before-acceptance report is published. |
 | Teardown confirmation or cost measurement is lost | Preserve the hold/full conservative charge; retry provider cleanup by stable key and settle once confirmed. |
 | Accepted completion or journal is corrupt/oversize | Fail closed, preserve diagnostic identity, alert an operator; never truncate history or fabricate a replacement. |
