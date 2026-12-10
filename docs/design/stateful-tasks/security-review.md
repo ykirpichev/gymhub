@@ -84,3 +84,27 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
   save, stop, idle.
 - The "Modal agent end to end" workflow runs `agent_e2e.py`: a scripted agent with a team token solves
   `terminal/log_report` through the API only (reward 1, trusted), and an untouched workspace scores 0.
+- `python examples/redteam/verifier_redteam.py --all` (local Docker only, no Modal): for every task in
+  `gyms/terminal` and `gyms/teams`, the real Docker verifier scores the reference (passes), the starter,
+  workspaces whose every Python and shell file (plus `sitecustomize`, `usercustomize`, `conftest`) tries to
+  write the reward files and read or change `/tests`, and the reference with that payload. It also checks
+  that snapshots whose symlinks leave the workspace only through each other are refused. Independent
+  run on 10 Dec 2026 (RFC 001 C5, Claude): 19 tasks × 6 scenarios, all as expected.
+
+## Independent review notes (C5, Claude, 10 Dec 2026)
+
+- **T3 holds for all 19 tasks.** Forging code in the workspace never wrote `/logs/verifier`, never read or
+  changed `/tests`, and a forged starter never passed.
+- **T4, fixed here.** `snapshot.normalize` and `safe_members` checked each symlink by its own name only.
+  They now resolve symlinks through each other, the way the kernel does, and refuse members stored under a
+  symlink. Ordinary links (`lib64 -> lib`, `node_modules/.bin`) are kept.
+- **Open: tar implementations.** The verifier extracts with the image's own `tar`. GNU tar delays links that
+  contain `..`. Other tars (busybox in Alpine-based images, which imported benchmarks may use) are not
+  covered by this check. Snapshot validation, not the image's tar, should be the boundary. The fix above
+  makes it one.
+- **Open: verifier errors a participant can cause.** A snapshot that the image's `tar` cannot extract ends as
+  `verifier_error` ("never a user failure"). Before benchmark editions count denominators (C1), decide
+  whether an attempt that ends in a verifier error the participant caused counts as an attempt.
+- **Nit: tests reach the network.** `tests/test_envtasks_remote.py` uses a wake URL shaped like the real
+  staging host, and some tests make real HTTPS calls to it (a wrong key, so nothing wakes). Use a reserved
+  name such as `*.invalid`, or stub the call.

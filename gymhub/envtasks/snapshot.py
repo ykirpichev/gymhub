@@ -1,7 +1,8 @@
 """Deterministic, bounded workspace snapshots.
 
 A snapshot is a tar of the workspace with sorted names, zeroed times and owners, and only regular
-files, directories and symlinks that stay inside the workspace. The same files always give the same
+files, directories and symlinks that stay inside the workspace (resolved through each other, not just by
+name), and nothing stored under a symlink. The same files always give the same
 bytes, so the sha256 is the snapshot's identity (Submission.snapshot) and a retried submit is
 recognized. Extraction refuses anything that would leave the target folder.
 """
@@ -24,6 +25,48 @@ class BadSnapshot(ValueError):
 def _inside(name: str) -> bool:
     norm = posixpath.normpath(name)
     return not (norm.startswith("/") or norm == ".." or norm.startswith("../"))
+
+
+def _resolve(path: str, links: dict[str, str], depth: int = 0) -> str | None:
+    """Where `path` really points inside the workspace, following the archive's own symlinks the way the
+    kernel does (a ".." after a symlink climbs from the link's target, not from its name); None if it leaves.
+    A lexical check alone is not enough: with x/y -> "..", the name x/y/../t looks like x/t but is ../t."""
+    parts: list[str] = []
+    for part in path.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+            continue
+        parts.append(part)
+        target = links.get("/".join(parts))
+        if target is not None:
+            if depth >= 40 or target.startswith("/"):  # a loop, or absolute
+                return None
+            here = "/".join(parts[:-1])
+            resolved = _resolve(posixpath.join(here, target) if here else target, links, depth + 1)
+            if resolved is None:
+                return None
+            parts = resolved.split("/") if resolved else []
+    return "/".join(parts)
+
+
+def _check_links(members: list[tarfile.TarInfo]) -> None:
+    """No member is stored under a symlink, and every symlink, followed through the others, stays inside."""
+    links = {posixpath.normpath(m.name): m.linkname for m in members if m.issym()}
+    if not links:
+        return
+    for info in members:
+        parts = posixpath.normpath(info.name).split("/")
+        for i in range(1, len(parts)):
+            if "/".join(parts[:i]) in links:
+                raise BadSnapshot(f"path goes through a symlink: {info.name!r}")
+    for name, target in links.items():
+        here = posixpath.dirname(name)
+        if target.startswith("/") or _resolve(posixpath.join(here, target) if here else target, links) is None:
+            raise BadSnapshot(f"symlink leaves the workspace: {name} -> {target}")
 
 
 def normalize(raw_tar: bytes, strip: str = "", exclude: tuple[str, ...] = ("__pycache__", ".pytest_cache")) -> bytes:
@@ -66,6 +109,7 @@ def normalize(raw_tar: bytes, strip: str = "", exclude: tuple[str, ...] = ("__py
             clean.mtime = clean.uid = clean.gid = 0
             clean.uname = clean.gname = ""
             members.append((clean, data))
+    _check_links([info for info, _ in members])
     members.sort(key=lambda item: item[0].name)
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w", format=tarfile.PAX_FORMAT) as dst:
@@ -92,4 +136,5 @@ def safe_members(snapshot: bytes) -> list[tarfile.TarInfo]:
             target = posixpath.normpath(posixpath.join(posixpath.dirname(info.name), info.linkname))
             if info.linkname.startswith("/") or not _inside(target):
                 raise BadSnapshot(f"unsafe symlink {info.name!r}")
+    _check_links(members)
     return members

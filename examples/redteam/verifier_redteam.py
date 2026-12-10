@@ -151,6 +151,9 @@ def main(args: list[str]) -> int:
     root = Path(__file__).resolve().parents[2]
     tasks = ([p.parent for p in sorted((root / "gyms").glob("t*/problems/*/task/task.toml"))]
              if args == ["--all"] else [Path(a).resolve() for a in args])
+    if not tasks:
+        print("usage: verifier_redteam.py --all | <task dir>...", file=sys.stderr)
+        return 2
     ok = True
     for task in tasks:
         ok &= run_task(task)
