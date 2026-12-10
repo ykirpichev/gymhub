@@ -147,6 +147,8 @@ def replay(ledger: dict, policy: dict, records: list[dict], *, manifest: dict) -
     manifest = c.task_manifest(manifest)
     if c.task_id(manifest) != context["task_version_id"]:
         raise c.ContractError("replay task does not match admission")
+    if policy["schema"] == 2:
+        c.verification_terms(policy, manifest)
     verifier_digest = c.digest(manifest["verifier"])
     if (c.digest(policy) != context["policy_digest"]
             or context["task_version_id"] not in policy["task_versions"]

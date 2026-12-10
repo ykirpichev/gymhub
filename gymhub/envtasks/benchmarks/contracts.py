@@ -14,6 +14,8 @@ import unicodedata
 
 MAX_RECORD_BYTES = 256 * 1024  # bounded well below the Firestore document limit
 MAX_TASKS = 100
+MAX_WINDOW_SEC = 21600
+MAX_MICRO_USD = 2**53 - 1
 MAX_DEPTH = 16  # conservative headroom for persisted wrappers (Firestore limit: 20)
 SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 TASK_ID = re.compile(r"bt_[0-9a-f]{64}\Z")
@@ -191,9 +193,13 @@ def edition_policy(value: dict) -> dict:
     implementation of those policies. This module never admits or ranks a run.
     """
     value = json.loads(canonical_json(value))
+    schema = value.get("schema")
+    if type(schema) is not int or schema not in (1, 2) or value.get("kind") != "benchmark_edition_policy":
+        raise ContractError("expected benchmark_edition_policy schema 1 or 2")
     _keys(value, "schema kind task_versions starts_at ends_at attempt_limit ranking_rule "
-          "denominator_rule cohort_digest budget", "edition policy")
-    _header(value, "benchmark_edition_policy")
+          "denominator_rule cohort_digest budget" + (" verification" if schema == 2 else ""), "edition policy")
+    if schema == 1:
+        _header(value, "benchmark_edition_policy")
     tasks = value["task_versions"]
     if type(tasks) is not list or not 1 <= len(tasks) <= MAX_TASKS:
         raise ContractError("edition requires 1..100 task versions")
@@ -213,4 +219,37 @@ def edition_policy(value: dict) -> dict:
     _keys(value["budget"], "wall_sec compute_micro_usd model_micro_usd", "budget")
     for key, item in value["budget"].items():
         _integer(item, 1 if key == "wall_sec" else 0, f"budget.{key}")
+    if schema == 2:
+        verification = value["verification"]
+        _keys(verification, "rule queue_sec max_grants grant_micro_usd reverification", "verification policy")
+        if verification["rule"] != "post-submission-window@1":
+            raise ContractError("unsupported verification window rule")
+        for key in ("queue_sec", "max_grants", "grant_micro_usd"):
+            _integer(verification[key], 1, key)
+        if not 60 <= verification["queue_sec"] <= 3600 or verification["max_grants"] != 1:
+            raise ContractError("verification requires one grant and 60..3600 queue seconds")
+        if not verification["grant_micro_usd"] <= value["budget"]["compute_micro_usd"] <= MAX_MICRO_USD:
+            raise ContractError("verification reserve exceeds the bounded compute cap")
+        _keys(verification["reverification"], "max_per_session compute_micro_usd", "reverification policy")
+        for key, amount in verification["reverification"].items():
+            _integer(amount, 0, key)
+            if amount != 0:
+                raise ContractError("reverification is disabled under this rule")
     return value
+
+
+def verification_terms(policy: dict, manifest: dict) -> dict:
+    """Validate one referenced task's frozen window terms; not authority to execute or freeze.
+
+    Pricing, executor availability and receipt/start time are not inputs to this pure contract.
+    A later trusted execution authorization must separately prove the envelope fits the reserve.
+    """
+    policy = edition_policy(policy)
+    manifest = task_manifest(manifest)
+    if policy["schema"] != 2 or task_id(manifest) not in policy["task_versions"]:
+        raise ContractError("verification terms require a referenced task and schema-2 policy")
+    terms = policy["verification"]
+    verify_sec = manifest["environment"]["limits"]["verify_sec"]
+    if terms["queue_sec"] + verify_sec > MAX_WINDOW_SEC:
+        raise ContractError("verification window exceeds six hours")
+    return {key: terms[key] for key in ("rule", "queue_sec", "max_grants", "grant_micro_usd")} | {"verify_sec": verify_sec}

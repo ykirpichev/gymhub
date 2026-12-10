@@ -469,3 +469,8 @@ def test_bounded_completion_recovery_slice_on_each_backend(backend, task):
     assert final["reason"] == "exhausted" and final["counts"]["attempted"] == 0
     assert p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"] == [accepted["accepted"]["proposal"]]
     assert b.read(backend, doc["binding"]["session_id"]) == before
+
+
+def test_schema2_policy_stays_draft_and_cannot_admit_on_each_backend(backend, task):
+    from tests.test_benchmark_verification_policy import test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation
+    test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation(backend, task)
