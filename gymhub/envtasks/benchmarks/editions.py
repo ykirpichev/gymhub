@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .contracts import ContractError, canonical_json, digest, edition_policy, task_id, task_manifest
+from .contracts import ContractError, canonical_json, digest, edition_policy, task_id, task_manifest, verification_terms
 
 TASKS = "benchmark_tasks"
 EDITIONS = "benchmark_editions"
@@ -104,6 +104,12 @@ def freeze(store, identity: str, *, expected_digest: str) -> dict:
                 or record["kind"] != "benchmark_task_record" or record["id"] != task
                 or task_id(record["manifest"]) != task):
             raise ContractError(f"missing or inconsistent task version: {task}")
+        if current["policy"]["schema"] == 2:
+            verification_terms(current["policy"], record["manifest"])
+    if current["policy"]["schema"] == 2:
+        # Draft validation is useful before execution support exists. No env flag bypass:
+        # v2 budgets, completion and authorization/retention gates must be reviewed first.
+        raise Conflict("schema 2 freeze is not enabled")
 
     def finalize(doc):
         if doc is None:

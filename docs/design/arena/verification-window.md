@@ -8,6 +8,22 @@ deployment, configuration and spend approval are separate decisions. Tracks
 [admission](admission.md) and [result persistence](result-persistence.md). The
 [compatibility gate](worker-compatibility.md) continues to refuse every benchmark job.
 
+## Current implementation
+
+`contracts.edition_policy` accepts strict schema-1 or schema-2 policy records;
+`verification_terms` validates a referenced task's window and returns its frozen
+numeric terms. Draft save/edit/replay works for v2 policies. Pure result replay can
+validate those policies and keeps the existing ranking math and scoped ID formulas.
+No general schema-1 header was widened for other record kinds.
+
+`editions.freeze` validates every referenced task and window, then explicitly
+refuses schema 2. `admission._context` also refuses it, including manually written
+frozen records, so legacy budget/completion creation cannot bypass the missing v2
+reserve. There is no flag to lift these gates. Budget ledger v2, completion job v2
+and the authorization/retention/cleanup prerequisites below remain unimplemented.
+Tests exercise policy bounds, unchanged v1 bytes, draft idempotency/stale edits,
+pure replay and freeze/admission refusal on SQLite and the Firestore emulator.
+
 ## Problem
 
 Today a verification can't outlive the participant attempt:

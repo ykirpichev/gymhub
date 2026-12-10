@@ -45,6 +45,9 @@ def _context(store, edition_id, entrant_id, task_version_id):
     if edition["state"] != "frozen":
         raise e.Conflict("edition must be frozen before admission")
     policy = edition["policy"]
+    if policy["schema"] != 1:
+        # Also fence manually written frozen v2 records from legacy budget/job creation.
+        raise e.Conflict("schema 2 admission is not enabled")
     if task_version_id not in policy["task_versions"]:
         raise e.Conflict("task is not in this edition")
     if policy["attempt_limit"] > MAX_ENTRIES:
