@@ -349,3 +349,8 @@ def test_publication_outcomes_preserve_journal_on_each_backend(backend, task):
     with pytest.raises(p.InvalidPublication):
         p.append(backend, ledger, key, record, expected_head=None, at=120)
     assert backend.get(p.JOURNALS, record["session_id"]) == before
+
+
+def test_bounded_due_pages_and_deleted_cursor_on_each_backend(backend):
+    from tests.test_store_due_pages import exercise_pages
+    exercise_pages(backend)
