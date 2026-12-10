@@ -3,10 +3,10 @@
 Issue [#135](https://github.com/ykirpichev/gymhub/issues/135), coordination
 [#123](https://github.com/ykirpichev/gymhub/issues/123).
 
-`benchmarks/assessments.py` implements a bounded offline prototype with synthetic evidence. It
-provides a held-out plan schema, a versioned scoring rubric and Ed25519-signed outcome/status
+`gymhub/envtasks/benchmarks/assessments.py` implements a bounded offline prototype with synthetic evidence. It
+provides a held-out plan schema, a scoring rubric bound by schema 1 and the plan digest and Ed25519-signed outcome/status
 records. It adds no endpoint, profile write, key store, real-person credential or public release.
-Existing `profiles.py` ranges remain practice observations. Activity counts, team roles, declared
+Existing `gymhub/envtasks/profiles.py` ranges remain practice observations. Activity counts, team roles, declared
 agent names and shared-profile links are not inputs to claim issuance.
 
 ## Assessment schema and declared hold-outs
@@ -40,7 +40,9 @@ reference and either a resolved, unresolved or infrastructure-error result diges
 outcome with a null result digest. Repeated task/attempt references and undeclared tasks refuse.
 Missing tasks remain not started. Reverification/history ingestion is not implemented; a production
 writer must select the validated latest revision using existing result-journal semantics and must
-not turn a revision into another attempt.
+not turn a revision into another attempt. One claim says nothing about other attempts or claims
+for the same subject and plan; a presenter could selectively show their best outcome. The prototype
+does not enforce a retest or claim-selection policy.
 
 The outcome reports planned, started, completed, resolved, infrastructure-error, unfinished and
 not-started counts. Resolved rate is resolved/started with no infrastructure exclusion; zero starts
@@ -77,7 +79,10 @@ The claim binds issuer, local claim/subject references, assessment and capture d
 counts and lifetime. Its fixed labels are `synthetic`, `unverified` identity and `uncalibrated`.
 There is no field for a person's name, email, verified identity, ability level, employer decision,
 raw task data, event text or code. Local references and digests are still linkable; this is not an
-anonymous artifact or permission to disclose it. Task/attempt details stay in the separate capture.
+anonymous artifact or permission to disclose it. There is no holder binding: possessing or presenting
+a claim does not prove the presenter is its subject. Task/attempt details stay in the separate capture,
+but verification requires that capture, so a verifying relying party sees those details. This is not
+a selective-disclosure protocol.
 
 Signatures use [cryptography's Ed25519 implementation](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/)
 ([RFC 8032](https://www.rfc-editor.org/rfc/rfc8032)), with domain-prefixed canonical payload bytes.
@@ -107,11 +112,14 @@ Status lasts at most five minutes and never past claim expiry. Verification refu
 expired, future, revoked or below-floor status. At the exact expiration boundary it is expired.
 Successful verification means **active as of the signed status time**, not currently unrevoked.
 An old active status can remain acceptable to a new verifier within its freshness window even if
-revocation has occurred elsewhere. A verifier retaining a newer version floor rejects that rollback.
-The tests demonstrate both facts; offline verification cannot discover withheld updates.
+revocation has occurred elsewhere. A verifier retaining a newer version floor rejects a lower-version
+rollback. The floor does not detect conflicting active and revoked statuses signed at the same version
+from one predecessor; the pure helper permits such forks. Tests demonstrate both the replay window
+and this same-version fork limitation. Offline verification cannot discover withheld updates.
 
 This is a pure prototype, not a durable revocation service. A production writer must serialize
-updates, persist the latest state and never sign from an obsolete predecessor. Issuers and relying
+updates, persist the latest state and never sign from an obsolete predecessor or sign competing
+successors. Production anti-rollback state must bind status content as well as its version. Issuers and relying
 parties need authenticated status retrieval, durable anti-rollback state, key rotation/revocation,
 a defined outage policy and audit/retention controls. A copied artifact cannot be remotely erased.
 No production or signing-service enablement is implied by the helper API.

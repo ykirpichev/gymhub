@@ -216,3 +216,32 @@ process.stdin.on('end',()=>{const v=JSON.parse(s);const key=c.createPublicKey({k
 if(!c.verify(null,Buffer.from(v.message,'hex'),key,Buffer.from(v.signature,'hex')))process.exit(1);});'''
     run = subprocess.run(['node', '-e', script], input=json.dumps(data), text=True, capture_output=True, timeout=20)
     assert run.returncode == 0, run.stderr
+
+
+def test_same_version_fork_is_not_detected_by_a_version_floor(example):
+    # Deliberate prototype limit: a pure signer has no durable single-writer state.
+    key = example[0]; bundle = issue(example)
+    previous = a.advance_status(bundle['claim'], bundle['status'], key=key, as_of=NOW + 1)
+    revoked = a.advance_status(bundle['claim'], previous, key=key, as_of=NOW + 2, revoke=True)
+    active = a.advance_status(bundle['claim'], previous, key=key, as_of=NOW + 2)
+    assert revoked['payload']['version'] == active['payload']['version'] == 3
+    bundle['status'] = revoked
+    with pytest.raises(c.ContractError, match='revoked'):
+        verify(example, bundle, now=NOW + 2, minimum_status_version=3)
+    bundle['status'] = active
+    assert verify(example, bundle, now=NOW + 2, minimum_status_version=3)['status'] == 'active-as-of'
+
+
+def test_status_advance_requires_original_signing_key(example):
+    bundle = issue(example)
+    with pytest.raises(c.ContractError):
+        a.advance_status(bundle['claim'], bundle['status'], key=Ed25519PrivateKey.generate(), as_of=NOW + 1)
+
+
+def test_held_out_order_is_bound_to_claim(example):
+    bundle = issue(example)
+    before = c.digest(a.assessment(example[1]))
+    example[1]['held_out'].reverse()
+    assert c.digest(a.assessment(example[1])) != before
+    with pytest.raises(c.ContractError, match='context'):
+        verify(example, bundle)
