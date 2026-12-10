@@ -35,6 +35,45 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
 
+BOARD_READY_SEC = 30
+WORKSPACE_READY_SEC = 300
+VERDICT_SEC = 600
+TERMINAL_TOTAL_SEC = 180
+TERMINAL_MARKER_SEC = 60
+TERMINAL_FRAME_BYTES = 64 * 1024
+TERMINAL_TOTAL_BYTES = 4 * 1024 * 1024
+HTTP_RESPONSE_BYTES = 4 * 1024 * 1024
+
+
+def wait_until(probe, *, timeout, label, interval=0.5, clock=time.monotonic, sleep=time.sleep):
+    """Cooperative polling bound. A synchronous probe must bound its own I/O.
+
+    Reject late success too; never start another probe once the deadline has passed.
+    """
+    deadline = clock() + timeout
+    while True:
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise TimeoutError(f"{label} timed out")
+        value = probe()
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise TimeoutError(f"{label} timed out")
+        if value:
+            return value
+        sleep(min(interval, remaining))
+
+
+def wait_session(client, sid, *, verdict=False):
+    def probe():
+        session = client.call("GET", f"/api/env/sessions/{sid}")["session"]
+        done = (session.get("result") or session["state"] in ("failed", "expired", "cancelled")) if verdict else (
+            session["state"] not in ("queued", "provisioning"))
+        return session if done else None
+    return wait_until(probe, timeout=VERDICT_SEC if verdict else WORKSPACE_READY_SEC,
+                      label="session verdict" if verdict else "session readiness")
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -42,10 +81,12 @@ def free_port() -> int:
 
 
 class Http:
-    def __init__(self, base: str, token: str = ""):
-        self.base, self.token = base, token
+    def __init__(self, base: str, token: str = "", stop=None):
+        self.base, self.token, self.stop = base, token, stop
 
     def call(self, method: str, path: str, body=None, headers: dict | None = None, raw: bytes | None = None):
+        if self.stop is not None and self.stop.is_set():
+            raise RuntimeError("scripted actor stopped")
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         head = {"X-Gymhub": "1", "Content-Type": "application/json", **(headers or {})}
         if self.token:
@@ -53,27 +94,62 @@ class Http:
         request = urllib.request.Request(self.base + path, data=data, method=method, headers=head)
         try:
             with urllib.request.urlopen(request, timeout=60) as reply:
-                return json.loads(reply.read() or b"{}")
+                data = reply.read(HTTP_RESPONSE_BYTES + 1)
+                if len(data) > HTTP_RESPONSE_BYTES:
+                    raise RuntimeError("board response exceeds limit")
+                return json.loads(data or b"{}")
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"{method} {path}: {exc.code} {exc.read().decode(errors='replace')[:300]}") from None
+            raise RuntimeError(f"{method} {path}: {exc.code} {exc.read(300).decode(errors='replace')}") from None
+
+
+def finish_actors(workers, stop, *, timeout=60, clock=time.monotonic):
+    """One join allowance; never proceed to submission while an actor remains active."""
+    deadline = clock() + timeout
+    for worker in workers:
+        worker.join(timeout=max(0, deadline - clock()))
+    if any(worker.is_alive() for worker in workers):
+        stop.set()
+        raise TimeoutError("scripted agents did not finish")
 
 
 async def type_lines(url: str, lines: list[str]) -> str:
-    """The agent at the terminal: each line, then wait for its marker (ttyd: "0"+input, "0"+output)."""
+    """Bound connection, sends and receives; compatible with the project's Python 3.10 floor."""
+    return await asyncio.wait_for(_type_lines(url, lines), timeout=TERMINAL_TOTAL_SEC)
+
+
+async def _type_lines(url: str, lines: list[str]) -> str:
     import websockets
 
     out: list[str] = []
+    received = 0
+    total_deadline = time.monotonic() + TERMINAL_TOTAL_SEC
     async with websockets.connect(url.replace("https://", "wss://").rstrip("/") + "/ws", subprotocols=["tty"],
-                                  open_timeout=20, max_size=None) as ws:
+                                  open_timeout=20, close_timeout=5, max_size=TERMINAL_FRAME_BYTES,
+                                  max_queue=16) as ws:
         await ws.send(json.dumps({"AuthToken": "", "columns": 160, "rows": 40}))
 
-        async def until(marker: str, timeout: float = 60) -> None:
-            deadline = time.monotonic() + timeout
-            while not out or marker not in "".join(out):
-                message = await asyncio.wait_for(ws.recv(), timeout=max(0.1, deadline - time.monotonic()))
+        async def until(marker: str) -> None:
+            nonlocal received
+            deadline = min(total_deadline, time.monotonic() + TERMINAL_MARKER_SEC)
+            tail = ""
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("terminal marker timed out")
+                message = await asyncio.wait_for(ws.recv(), timeout=remaining)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("terminal marker timed out")
                 data = message if isinstance(message, (bytes, bytearray)) else message.encode()
+                received += len(data)  # Control frames also consume the bounded read allowance.
+                if received > TERMINAL_TOTAL_BYTES:
+                    raise RuntimeError("terminal output exceeds limit")
                 if data[:1] == b"0":
-                    out.append(data[1:].decode(errors="replace"))
+                    chunk = data[1:].decode(errors="replace")
+                    out.append(chunk)
+                    combined = tail + chunk
+                    if (marker and marker in combined) or (not marker and chunk):
+                        return
+                    tail = combined[-len(marker):] if marker else ""
 
         await until("")
         for n, line in enumerate(lines):
@@ -109,8 +185,7 @@ def main() -> int:
     server = uvicorn.Server(uvicorn.Config(board.app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     base = f"http://127.0.0.1:{port}"
-    while not server.started:
-        time.sleep(0.1)
+    wait_until(lambda: server.started, timeout=BOARD_READY_SEC, label="board startup", interval=0.1)
 
     admin = Http(base)  # GYMHUB_AUTH=dev: the board's admin, who owns the team and the task host
     worker_token = admin.call("POST", "/api/workers", {"name": "modal"})["token"]
@@ -135,9 +210,7 @@ def main() -> int:
         started = time.monotonic()
         session = agent.call("POST", "/api/env/sessions", {"gym": args.gym, "slug": args.slug, "where": "remote"})["session"]
         sid = session["session_id"]
-        while session["state"] in ("queued", "provisioning"):
-            time.sleep(0.5)
-            session = agent.call("GET", f"/api/env/sessions/{sid}")["session"]
+        session = wait_session(agent, sid)
         ready_s = round(time.monotonic() - started, 1)
         if session["state"] != "ready":
             raise RuntimeError(f"{label}: session {session['state']}: {session.get('error')}")
@@ -145,17 +218,7 @@ def main() -> int:
         submitted = time.monotonic()
         agent.call("POST", f"/api/env/sessions/{sid}/submit", raw=b"",
                    headers={"Idempotency-Key": f"e2e-{label}", "X-Agent-Cost-Usd": "0"})
-        while True:
-            session = agent.call("GET", f"/api/env/sessions/{sid}")["session"]
-            if session.get("result") or session["state"] in ("failed", "expired", "cancelled"):
-                break
-            time.sleep(1)
-        gone = True
-        try:
-            urllib.request.urlopen(session.get("terminal_url") or "https://invalid.invalid/", timeout=5)
-            gone = False
-        except Exception:  # noqa: BLE001
-            pass
+        session = wait_session(agent, sid, verdict=True)
         return {"ready_s": ready_s, "submit_to_verdict_s": round(time.monotonic() - submitted, 1),
                 "state": session["state"], "result": session.get("result"), "terminal_link_hidden": not session.get("terminal_url"),
                 "terminal_tail": printed[-600:]}
@@ -195,6 +258,7 @@ def main() -> int:
         failures.append(f"{type(exc).__name__}: {exc}")
     finally:
         stop.set()
+        server.should_exit = True
         import modal
 
         for info in list(live.values()):

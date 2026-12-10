@@ -18,8 +18,19 @@ invoice, and `actual_provider_usd` remains null. `provider_cleanup=not_verified`
 is deliberate: the scripts' host-local live map cannot prove a provider-wide
 inventory is empty, including resources created by an interrupted request.
 
-This reporting change does not bound the scripts' polling loops or stop all
-in-flight host operations. Bounded runtime, an isolated run namespace, independent
+Board startup polling stops after 30 seconds; workspace/session readiness after
+300 seconds; verdict polling after 600 seconds. A late response is refused and no
+new poll starts after the deadline. These are cooperative limits: a synchronous
+HTTP request already in progress retains its 60-second socket timeout, which is
+not a hard wall-clock timeout against a trickling response. HTTP bodies are capped
+at 4 MiB. Terminal connections have a 180-second operation deadline, 60-second
+marker waits, 64 KiB messages and a 4 MiB total receive allowance (including control
+messages). Timeout or output exhaustion fails the check. Team actors use one
+60-second join allowance; unfinished actors prevent submission, and their next
+HTTP call is refused after the stop signal. They are daemon threads.
+
+These bounds do not stop in-flight host/provider operations or establish a hard
+end-to-end script deadline. A hard runner boundary, an isolated run namespace, independent
 provider inventory/cleanup confirmation, failure/revocation scenarios and actual
 provider cost evidence remain necessary before claiming A1 staging acceptance.
 No new workflow trigger, schedule or cloud run is added by this report boundary.
