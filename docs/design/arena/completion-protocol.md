@@ -55,8 +55,12 @@ complete `benchmark_result_revision` from a caller.
 Legacy worker `/update` and `/complete` routes and the generic direct-store
 `jobqueue` paths must explicitly refuse benchmark actions/requirements even after
 benchmark leasing is enabled. A dedicated board-authenticated path owns acceptance.
-Benchmark storage must not be accessible to legacy direct-store runners; an HTTP
-authentication check cannot protect a runner holding database write credentials.
+On an enabled board's database, legacy direct-store runner credentials must be
+revoked; sharing the `jobs` collection cannot provide credential isolation. Require
+a reviewed deployment/credential inventory, drain old board writers and deny their
+database access before enablement. An explicit approved rollout configuration is
+necessary at startup; a feature flag alone cannot prove external credentials were
+revoked. An HTTP authentication check cannot protect against database writers.
 
 The worker reports only a bounded versioned outcome and executor evidence for that
 grant. The board validates the evidence and constructs the result's scope, receipt,
@@ -72,8 +76,23 @@ by this document or by the storage primitives.
 
 ## State transitions
 
-The existing queue owns `queued → running → finishing → done/error`. Benchmark
-completion uses the following sequence, with pure retryable callbacks:
+Extend the existing queue with disjoint benchmark state values in `jobs`; do not
+reuse states selected by old queue queries:
+
+| State | Permitted next states |
+|---|---|
+| `benchmark_queued` | `benchmark_running`, `benchmark_cancelled` |
+| `benchmark_running` | `benchmark_finishing`, `benchmark_cleanup` |
+| `benchmark_cleanup` | `benchmark_error`, `benchmark_cancelled`; an authorized retry may return to `benchmark_queued` only after confirmed cleanup |
+| `benchmark_finishing` | `benchmark_done`, `benchmark_error` after publication acknowledgement; conflicts remain here with a non-pending publication flag |
+| `benchmark_done`, `benchmark_error`, `benchmark_cancelled` | terminal; only an error/cancellation with no accepted completion and confirmed cleanup may enter a separately authorized retry |
+
+A queued cancellation has no provisioned resource. Cancellation of running work
+enters cleanup. Old `queued`/`running`/`action=run` scans cannot lease, sweep or TTL
+these records. The rollout still must remove old writers: an old by-ID completion
+endpoint is not made safe merely by a new state name. These are new transitions in
+the existing queue, not a second scheduler. Benchmark completion uses the following
+sequence, with pure retryable callbacks:
 
 1. **Prepare.** Validate the report against the authoritative binding. Hash its
    canonical, allowlisted input envelope, including its schema version, as a delivery digest. Construct one bounded
@@ -81,11 +100,11 @@ completion uses the following sequence, with pure retryable callbacks:
 2. **Accept atomically in `jobs/{job_id}`.** First check for an already accepted
    identical delivery from the same authenticated worker and lease, and return its
    saved state before any live-expiry checks. This branch is inside the transaction,
-   including ambiguous-commit retries. For a new acceptance, recheck `running`, the authenticated
+   including ambiguous-commit retries. For a new acceptance, recheck `benchmark_running`, the authenticated
    worker, exact non-null lease ID, unchanged grant/binding, no cancellation, and
    the lease/grant expiry against board time. Store the delivery digest, accepted
-   time, full canonical result proposal and its revision ID together with
-   `status=finishing`. Do not retain raw verifier output, secrets or hidden tests.
+   time, full canonical result proposal, its revision ID, authenticated worker ID and lease ID together with
+   `status=benchmark_finishing`. Do not retain raw verifier output, secrets or hidden tests.
    A competing lease, cancellation or completion can win, but both cannot win.
 3. **Publish.** A board reconciler reads the accepted completion and validates its
    schema/digest/binding. Call `persistence.append` with the saved proposal and
@@ -93,9 +112,19 @@ completion uses the following sequence, with pure retryable callbacks:
    even if a later revision is now the head. Never rebuild the proposal with a new
    timestamp, substitute current policy or silently rebase onto another head.
 4. **Acknowledge atomically in the job.** Require the same accepted completion
-   digest and `finishing` state, then save the publication revision ID and terminal
+   digest and `benchmark_finishing` state, then save the publication revision ID and terminal
    status. A retry returns the saved acknowledgement. It cannot overwrite another
    completion or imply that provider teardown has finished.
+
+A dedicated authenticated renewal path is required because legacy `/update` is
+refused. Renewal transacts on the job and requires `benchmark_running`, the exact
+worker/lease/grant, no cancellation and a live current lease. It may extend only to
+`min(board_time + heartbeat_interval, grant_expiry, hold_expiry, verification_deadline)`.
+It cannot resurrect an expired lease, change the executor/binding or create a new
+hold. Report renewal refusal as a stop request and let cleanup handle resources.
+Test renewal against cancellation, acceptance, expiry and a replacement grant.
+The grant's hold expiry is immutable during this first version; extending a hold
+requires a separate reviewed authorization rather than an incidental heartbeat.
 
 The immutable delivery digest excludes server-generated acceptance time, so a lost
 response can retry the same worker envelope on a board with a different clock.
@@ -108,8 +137,8 @@ HTTP access; board reconciliation still finishes previously accepted evidence.
 Reverification requires a new board authorization naming the existing parent and
 reason. Use one deterministic job ID per **(session, expected parent)**, with a
 sentinel for the initial empty parent. The authorized purpose is an immutable
-binding validated against that parent's transition rules; changing a purpose or
-grant does not create another competing job. Grant issuance transacts on this same
+binding validated against that parent's transition rules; a different purpose for
+the same parent is refused. Reissuing a grant never creates a competing job. Grant issuance transacts on this same
 job document and refuses a different artifact/binding or an existing active or
 accepted grant. Thus there is at most one accepted proposal for the next revision,
 not two proposals whose reconcilers race to decide the verdict.
@@ -119,13 +148,15 @@ benchmark lease must enter a fenced cleanup/retry-required state and request
 provider teardown. The first implementation performs no automatic verifier reruns.
 A separately authorized retry may replace a grant in the same job only after its
 previous execution ended without accepted evidence and all old resources are
-confirmed stopped. Reserve its new bounded budget first, then atomically issue the
+confirmed stopped. Hold IDs are deterministic per (job, grant-attempt index), so retrying authorization
+cannot allocate another hold. Reserve its new bounded budget first, then atomically issue the
 new grant/lease; reconcile an unused hold if issuance loses the race. Preserve a
 bounded grant-attempt history and refuse further retries when full. A lost HTTP
 response never issues a replacement grant. The grant/hold recovery protocol needs
 its own acceptance tests before this retry path is enabled.
 
-The journal's expected-head transaction still defends against inconsistent storage
+For sessions with a receipt, this job path is the sole journal writer; authorized
+rechecks also use it. The journal's expected-head transaction still defends against inconsistent storage
 or another authorized writer. A conflicting proposal is retained for operator
 review, not automatically retried against a different parent. Use typed outcomes
 for transient clock skew (saved timestamp ahead of this board), transient backend
@@ -133,6 +164,9 @@ errors, permanent head/binding conflicts and corrupt storage; do not parse excep
 messages. Persist a `publication_state` (`pending`, `published`, `conflict`, or
 `invalid`) plus bounded retry metadata. Only pending, due work is retried;
 conflict/invalid work alerts an operator without repeatedly attempting append.
+Step 2 must add typed outcomes to `persistence.py`. A missing/unbound admission,
+missing task/edition, changed frozen context or corrupted journal after acceptance
+is `invalid`, not permission to rebuild the proposal or bypass validation.
 
 ## Cancellation and revocation
 
@@ -140,7 +174,7 @@ Cancellation must transact against the same job state. If cancellation commits
 before acceptance, the worker report cannot be accepted. If acceptance commits
 first, cancellation requests teardown and preserves the accepted evidence; it does
 not erase or rewrite a result. In particular, a late legacy `cancel` flag on a
-`finishing` job must not suppress publication. The new cancellation path must use
+`benchmark_finishing` job must not suppress publication. The new cancellation path must use
 the job transaction; the existing generic merge-only cancel path is insufficient.
 The UI must distinguish cancelling execution from
 withdrawing a published result.
@@ -161,7 +195,7 @@ silent history edit. That policy is another release dependency.
 | Before acceptance commits | No result exists because of this report; retry must still hold the live grant/lease. |
 | Transaction callback retries | The candidate and delivery digest stay identical; no provider calls or journal writes occur in the callback. |
 | Acceptance commits, HTTP response is lost | Identical delivery recovers the saved proposal/state; no second revision or charge. |
-| Board crashes before journal append | `finishing` retains all data needed for a board reconciler; no worker resubmission required. |
+| Board crashes before journal append | `benchmark_finishing` retains all data needed for a board reconciler; no worker resubmission required. |
 | Journal append commits, acknowledgement is lost | Append of the exact saved revision succeeds idempotently; job acknowledgement is repaired. |
 | A later revision already superseded this one | Finding the saved revision in validated complete history is success; never rewind the head. |
 | Another proposal won the expected head | Record a bounded publication conflict; never drop the admitted attempt or change its parent. |
@@ -173,14 +207,14 @@ silent history edit. That policy is another release dependency.
 ## Bounded reconciliation and retention
 
 Use the existing board maintenance mechanism, not another execution scheduler.
-Before enablement, add a bounded query/index for benchmark `finishing` jobs, a page
+Before enablement, add a bounded query/index for benchmark `benchmark_finishing` jobs, an index on publication state and due time, a page
 cursor, per-pass count/time/read limits, backoff and durable attempt/error metadata.
 An operator-visible oldest-age/failure metric must expose stalled publication.
 The existing `Store.where` can return an unbounded set and is not sufficient as the
 production reconciliation API. Multiple board instances may reconcile the same job;
 all publication and acknowledgement operations must be idempotent.
 
-A finishing job must never be swept back into execution. Do not apply scratch-run
+A `benchmark_finishing` job must never be swept back into execution. Do not apply scratch-run
 TTL to these jobs. Keep accepted evidence, its grant/binding and artifact references
 through the edition's re-verification/audit window. Retention must coordinate job,
 journal, artifact and account erasure, with no deletion between acceptance and
@@ -195,7 +229,8 @@ and bounded status/error codes instead. This leaves headroom below Firestore's
 
 The account export/deletion paths currently delete owned jobs and worker records.
 Before enablement they need an explicit deletion barrier for accepted, unpublished
-benchmark work and its dependencies. Coordinate publication or a reviewed erasure
+benchmark work and its dependencies: the admission ledger, session intent, frozen
+edition, immutable task version and accepted artifact/grant records. Coordinate publication or a reviewed erasure
 resolution before deleting the job, grant, journal or artifact. A disabled account
 loses access immediately; that does not justify silently deleting pending evidence.
 The retention/erasure policy must define the final state and retention period.
@@ -225,16 +260,19 @@ reasons do not authorize it. Respect the 32-revision journal bound throughout.
    acceptance semantics; those checks belong in the new path.
 2. Add the versioned job/completion envelope and idempotent accept/publish/ack helpers;
    exercise the matrix with separate SQLite connections and forced callback retries.
-   Include unique job/grant issuance, retry-before-expiry checks, legacy-path refusal,
+   Include unique job/grant issuance, identical-delivery recovery before live-expiry
+   checks, fenced renewal, disjoint state values, legacy-path refusal,
    typed publication errors and durable conflict flags. No dispatch or route enabled
    in this slice.
 3. Run identical acceptance/recovery races against the loopback Firestore emulator.
    Unexpected transaction errors fail tests; retries preserve envelope/grant identity.
 4. Implement authenticated entrant artifact intake, frozen cohort authorization,
    approved executor grants, evidence validation and scoped worker completion routes.
+   Add the versioned verification budget window/hold schema before issuing any grant
+   that can outlive the attempt deadline; until then no such grant is permitted.
    Test anonymous/member/agent tokens, revoked workers, unapproved deployments,
    foreign artifacts, expired grants, forged provenance/cost and parent mismatches.
-5. Add bounded recovery/retention, explicit verification budget windows, idempotent
+5. Add bounded recovery/retention, idempotent
    provider teardown and cancellation tests, then sandboxed adapter execution and
    rolling old-board/old-worker rejection tests. Only a separately reviewed opt-in
    rollout may enable dispatch; live staging and provider cost/cleanup evidence are
