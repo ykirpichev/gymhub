@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gymhub.envtasks import modalhost
+from gymhub.envtasks import modalhost, staging_limits
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'examples/modal-spike/supervisor.py'
 spec = importlib.util.spec_from_file_location('modal_staging_supervisor', SCRIPT)
@@ -153,6 +153,8 @@ def test_invalid_bound_app_fails_before_provider_call(monkeypatch, identity):
 
 
 def test_host_uses_existing_app_id_and_never_falls_back(monkeypatch):
+    monkeypatch.setattr(staging_limits, '_binding', None)
+    monkeypatch.setenv('GYMHUB_STAGING_PROFILE', 'agent-v1')
     monkeypatch.setenv('GYMHUB_MODAL_APP_ID', 'ap-OWNED')
     monkeypatch.setenv('GYMHUB_MODAL_APP', 'shared-app')
     calls = []
@@ -233,7 +235,7 @@ def test_failed_identity_confirmation_never_stops_unconfirmed_id(tmp_path, quick
 def test_child_cannot_inherit_production_blob_or_pool_configuration(tmp_path, monkeypatch):
     script = tmp_path / 'envcheck.py'
     script.write_text('import os, json; print(json.dumps({k: os.environ[k] for k in '
-                      '["GYMHUB_BLOBS", "GYMHUB_EXECUTOR", "GYMHUB_DISPATCH_ONLY", "GYMHUB_MODAL_APP_ID"]}))')
+                      '["GYMHUB_BLOBS", "GYMHUB_EXECUTOR", "GYMHUB_DISPATCH_ONLY", "GYMHUB_MODAL_APP_ID", "GYMHUB_STAGING_PROFILE"]}))')
     monkeypatch.setenv('GYMHUB_BLOBS', 'gs://unrelated-production')
     monkeypatch.setenv('GYMHUB_EXECUTOR', 'pool')
     monkeypatch.setenv('GYMHUB_DISPATCH_ONLY', '1')
@@ -242,7 +244,7 @@ def test_child_cannot_inherit_production_blob_or_pool_configuration(tmp_path, mo
     assert out == {'code': 'exited', 'exit_code': 0}
     assert json.loads((tmp_path / 'runner.raw.log').read_text()) == {
         'GYMHUB_BLOBS': f'file:{tmp_path / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
-        'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_MODAL_APP_ID': 'ap-OWNED'}
+        'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_MODAL_APP_ID': 'ap-OWNED', 'GYMHUB_STAGING_PROFILE': 'agent-v1'}
 
 
 def test_cancelled_create_reconciles_without_starting_child(tmp_path, quick_cleanup):

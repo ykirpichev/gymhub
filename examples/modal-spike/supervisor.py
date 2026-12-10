@@ -113,7 +113,7 @@ async def run_child(scenario, identity, directory):
     env = {**os.environ, 'GYMHUB_MODAL_APP_ID': app_id(identity), 'GYMHUB_IDE': '0',
            'GYMHUB_GPU_FALLBACK_IMAGE': '', 'GYMHUB_TASK_HOST': 'modal',
            'GYMHUB_BLOBS': f'file:{directory / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
-           'GYMHUB_DISPATCH_ONLY': '0'}
+           'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_STAGING_PROFILE': scenario + '-v1'}
     raw_report = directory / 'report.raw.json'
     proc = await asyncio.create_subprocess_exec(
         sys.executable, str(HERE / script), '--gym', gym, '--slug', slug, '--out', str(raw_report),

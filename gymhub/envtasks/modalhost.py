@@ -49,6 +49,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import staging_limits
+
 from gymhub.envtasks import modalgpu
 
 MAIN = ("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")  # PID 1 that exits on SIGTERM
@@ -87,7 +89,9 @@ def sandbox_app(modal):
     if identity is not None:
         if not re.fullmatch(r"ap-[A-Za-z0-9]{1,100}", identity):
             raise ModalError("invalid isolated Modal app ID")
+        staging_limits.context()
         return modal.App.lookup(identity, create_if_missing=False)
+    staging_limits.context()
     return modal.App.lookup(app_name(), create_if_missing=True)
 
 
@@ -121,7 +125,7 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
         import modal
 
         app = sandbox_app(modal)
-        sandbox = modal.Sandbox.create(
+        sandbox = staging_limits.create(modal,
             *MAIN, app=app, image=modal.Image.from_registry(image), block_network=True,
             cpu=float(venv.get("cpus") or 1), memory=int(venv.get("memory_mb") or 1024),
             timeout=int(timeout) + GRACE_S, tags={"gymhub": "verify"})
@@ -227,6 +231,8 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
     try:
         import modal
 
+        if with_ide and staging_limits.context() is not None:
+            raise ModalError("staging profiles require a terminal-only workspace")
         app = sandbox_app(modal)
         editor = None
         if with_ide:
@@ -234,7 +240,7 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
                 editor = ide.built(modal, app)
             except Exception as exc:  # noqa: BLE001 - a terminal-only workspace is still a workspace
                 print(f"the editor image is not available: {type(exc).__name__}: {exc}")
-        sandbox = modal.Sandbox.create(
+        sandbox = staging_limits.create(modal,
             *SESSION_MAIN, app=app, image=modal.Image.from_registry(image),
             encrypted_ports=[PORT] + ([ide.PORT] if editor is not None else []),
             cpu=float(env.get("cpus") or 1), memory=max(memory, ide.MEMORY_MB) if editor is not None else memory,
