@@ -126,7 +126,10 @@ an integrity audit for jobs whose due fields evade the expiry query, bounded dis
 jobs and of sessions past `VD` with open holds to tear down and settle (neither publication recovery
 nor expiry discovery does this), the scheduler and alerting for both slices, provider cleanup inventory,
 deletion/retention barriers, and v2 freeze/admission themselves. Early verification settlement uses the job snapshot
-above; provider-stop proof is still only the caller's assertion.
+above; provider-stop proof is still only the caller's assertion. The pricing profile, execution authorization,
+per-profile registration/revocation closure, launch fence, start decision and the provider create-deadline
+contract that stop proof needs are proposed (not implemented) in [execution authorization](execution-authorization.md);
+no planned provider is shown to meet that contract.
 
 ## Problem
 
@@ -477,7 +480,14 @@ job, hold or window exists must also stop one from being created later.
   still produce a job. **An explicit frozen execution authorization, and a cross-document race and retention
   barrier between the fence and job creation/start, is a release gate.** It needs its own review (for
   example: single-document fencing, or a job-side fence check that `cancel` also writes, with an ordering
-  proof). The reserve doesn't provide any of this.
+  proof). The reserve doesn't provide any of this. [Execution authorization](execution-authorization.md)
+  proposes single-document fencing in a per-job launch record (permit and start decision; the job's
+  `start` becomes a projection of a pre-fence decision, returned only while live at current board time),
+  with permanent tombstones in place of deleted launch, control and profile records; it is under review
+  and not implemented. A launch fence closes admission only; with job `cancel` it closes lease authority,
+  not execution. A permit issued earlier can still create until its deadline, and stop is proved only by
+  `never_permitted` or a complete as-of provider inventory past that fixed create deadline, under a
+  provider contract no planned provider is shown to meet.
 
 ### Cleanup and late settlement
 
