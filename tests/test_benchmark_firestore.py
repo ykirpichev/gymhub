@@ -349,3 +349,87 @@ def test_publication_outcomes_preserve_journal_on_each_backend(backend, task):
     with pytest.raises(p.InvalidPublication):
         p.append(backend, ledger, key, record, expected_head=None, at=120)
     assert backend.get(p.JOURNALS, record["session_id"]) == before
+
+
+def completion_job(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q
+    ticket, record = admitted(backend, task)
+    p.receive(backend, ticket["ledger_id"], ticket["reservation_id"], record["artifact_digest"],
+              entrant_id="entrant", at=record["submitted_at"])
+    identity = q.job_id(record["session_id"], None)
+    hold = b.hold(backend, record["session_id"], q.hold_key(identity), identity, 30, at=116, lease_sec=50)
+    auth = {"worker_id": "worker", "destination_id": "approved_host", "deployment_digest": "sha256:" + "a" * 64,
+            "artifact_ref": "scoped_blob", "hold_id": hold["hold_id"], "expires_at": 160}
+    doc = q.create(backend, ticket["ledger_id"], ticket["reservation_id"], expected_head=None, reason="initial", authorization=auth, at=116)
+    q.start(backend, identity, worker_id="worker", grant_id=doc["grant"]["id"], lease_id="lease", at=117)
+    report = {"schema": 1, "kind": "benchmark_completion_delivery", "grant_id": doc["grant"]["id"],
+              "outcome": {"status": "passed", "reward": None}, "evidence_digest": "sha256:" + "e" * 64}
+    return ticket, doc, report
+
+
+def test_completion_response_loss_and_publication_recovery(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q
+    ticket, doc, report = completion_job(backend, task)
+    transact = backend.transact
+    def lose_reply(collection, identity, fn):
+        saved = transact(collection, identity, fn)
+        if collection == q.JOBS:
+            raise RuntimeError("response lost after commit")
+        return saved
+    backend.transact = lose_reply
+    with pytest.raises(RuntimeError):
+        q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=120)
+    backend.transact = transact
+    accepted = q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=999)
+    assert accepted["accepted"]["accepted_at"] == 120
+    backend.transact = lose_reply
+    with pytest.raises(RuntimeError):
+        q.publish(backend, doc["id"], at=121)
+    backend.transact = transact
+    final = q.publish(backend, doc["id"], at=122)
+    assert final["status"] == "benchmark_done"
+    assert p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"] == [accepted["accepted"]["proposal"]]
+
+
+def test_completion_competing_deliveries_and_reconcilers(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q
+    ticket, doc, report = completion_job(backend, task)
+    def submit(number):
+        try:
+            return q.accept(backend, doc["id"], {**report, "evidence_digest": "sha256:" + str(number) * 64},
+                            worker_id="worker", lease_id="lease", at=120)
+        except e.Conflict:
+            return None
+    outcomes = race_then_retry_aborted([lambda n=n: submit(n) for n in range(4)])
+    assert sum(value is not None for value in outcomes) == 1
+    finished = race_then_retry_aborted([lambda: q.publish(backend, doc["id"], at=121) for _ in range(4)])
+    assert all(value["status"] == "benchmark_done" for value in finished)
+    assert len(p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"]) == 1
+
+
+def test_completion_cancel_acceptance_race(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q
+    ticket, doc, report = completion_job(backend, task)
+    def submit():
+        try:
+            return q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=120)
+        except e.Conflict:
+            return None
+    accepted, _ = race_then_retry_aborted([submit, lambda: q.cancel(backend, doc["id"], at=120)])
+    final = q.publish(backend, doc["id"], at=121)
+    assert final["cancel"]
+    assert (final["accepted"] is not None) == (accepted is not None)
+    assert len(p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"]) == (accepted is not None)
+
+
+def test_completion_expiry_never_releases_for_another_execution(backend, task):
+    from gymhub.envtasks.benchmarks import completion as q
+    _, doc, report = completion_job(backend, task)
+    expired = q.expire(backend, doc["id"], at=147)
+    assert expired["status"] == "benchmark_cleanup"
+    for action in (lambda: q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=148),
+                   lambda: q.renew(backend, doc["id"], worker_id="worker", grant_id=doc["grant"]["id"], lease_id="lease", at=148),
+                   lambda: q.start(backend, doc["id"], worker_id="worker", grant_id=doc["grant"]["id"], lease_id="replacement", at=148)):
+        with pytest.raises(e.Conflict):
+            action()
+    assert backend.get(q.JOBS, doc["id"]) == expired
