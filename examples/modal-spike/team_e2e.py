@@ -32,7 +32,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from agent_e2e import REPO, Http, free_port, type_lines  # noqa: E402
+from agent_e2e import (REPO, Http, free_port, type_lines, wait_until, wait_session,
+                       BOARD_READY_SEC, WORKSPACE_READY_SEC)  # noqa: E402
 
 sys.path.insert(0, str(REPO))
 
@@ -45,6 +46,7 @@ def main() -> int:
     args = parser.parse_args()
     report: dict = {"task": f"{args.gym}/{args.slug}"}
     failures: list[str] = []
+    stop = threading.Event()
     workdir = Path(tempfile.mkdtemp())
     os.environ.update(GYMHUB_STORE=f"sqlite:{workdir / 'board.db'}", GYMHUB_AUTH="dev", GYMHUB_ENV_TASKS="1",
                       GYMHUB_SEED_COURSES="0", GYMHUB_ADMIN_EMAILS="local-dev", GYMHUB_BLOBS=f"file:{workdir / 'blobs'}",
@@ -70,8 +72,7 @@ def main() -> int:
     server = uvicorn.Server(uvicorn.Config(board.app, host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     base = f"http://127.0.0.1:{port}"
-    while not server.started:
-        time.sleep(0.1)
+    wait_until(lambda: server.started, timeout=BOARD_READY_SEC, label="board startup", interval=0.1)
 
     person = Http(base)  # GYMHUB_AUTH=dev: the board's admin, a person on the team
     worker_token = person.call("POST", "/api/workers", {"name": "modal"})["token"]
@@ -84,9 +85,8 @@ def main() -> int:
     for member in team["members"]:
         if member["kind"] == "agent":
             token = person.call("POST", f"/api/env/entrants/{team['entrant_id']}/agent-tokens", {"agent_id": member["id"], "name": "e2e"})
-            agents[member["name"]] = (member["id"], Http(base, token["token"]["token"]))
+            agents[member["name"]] = (member["id"], Http(base, token["token"]["token"], stop=stop))
 
-    stop = threading.Event()
     live: dict = {}
 
     def host() -> None:  # the Modal task host, as deployed, but in this process
@@ -121,9 +121,7 @@ def main() -> int:
         sid = session["session_id"]
         # A person with agents directs them by default; this run has them take cards on their own.
         person.call("POST", f"/api/env/sessions/{sid}/team/directed", {"on": False})
-        while session["state"] in ("queued", "provisioning"):  # the session's own (the lead's) sandbox starts
-            time.sleep(0.5)
-            session = person.call("GET", f"/api/env/sessions/{sid}")["session"]
+        session = wait_session(person, sid)
         timings["session_ready_s"] = round(time.monotonic() - started, 1)
         if session["state"] != "ready":
             raise RuntimeError(f"session {session['state']}: {session.get('error')}")
@@ -140,13 +138,12 @@ def main() -> int:
             mid, client = agents[name]
             t0 = time.monotonic()
             client.call("POST", f"/api/env/sessions/{sid}/team/workspace", {})
-            while True:
-                ws = team_view(client, sid)["me"]["workspace"] or {}
-                if ws.get("state") == "ready" and ws.get("terminal_url"):
-                    break
-                if ws.get("state") in ("failed", "ended"):
-                    raise RuntimeError(f"{name}: workspace {ws}")
-                time.sleep(0.5)
+            def workspace_ready():
+                workspace = team_view(client, sid)["me"]["workspace"] or {}
+                if workspace.get("state") in ("failed", "ended"):
+                    raise RuntimeError("agent workspace failed")
+                return workspace if workspace.get("state") == "ready" and workspace.get("terminal_url") else None
+            ws = wait_until(workspace_ready, timeout=WORKSPACE_READY_SEC, label="agent workspace")
             timings[f"{name}_workspace_ready_s"] = round(time.monotonic() - t0, 1)
             url = f"/api/env/sessions/{sid}/team"
             agent_ids = {m for m, _ in agents.values()}
@@ -187,7 +184,7 @@ def main() -> int:
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{name}: {type(exc).__name__}: {exc}")
 
-        workers = [threading.Thread(target=run_agent, args=(name,)) for name in agents]
+        workers = [threading.Thread(target=run_agent, args=(name,), daemon=True) for name in agents]
         for thread in workers:
             thread.start()
 
@@ -223,8 +220,12 @@ def main() -> int:
                     and "awaiting_review" not in states:
                 break
             time.sleep(1)
+        join_deadline = time.monotonic() + 60
         for thread in workers:
-            thread.join(timeout=60)
+            thread.join(timeout=max(0, join_deadline - time.monotonic()))
+        if any(thread.is_alive() for thread in workers):
+            stop.set()
+            raise TimeoutError("scripted agents did not finish")
         team_doc = team_view(person, sid)["team"]
         report["main"] = {k: team_doc["main"].get(k) for k in ("rev", "reward", "components")}
         report["merges"] = [{"lane": (m.get("review") or {}).get("lane"), "approved_by": (m.get("review") or {}).get("by"),
@@ -238,11 +239,7 @@ def main() -> int:
 
         submitted = time.monotonic()
         person.call("POST", f"/api/env/sessions/{sid}/team/submit", raw=b"", headers={"Idempotency-Key": "e2e-submit"})
-        while True:
-            session = person.call("GET", f"/api/env/sessions/{sid}")["session"]
-            if session.get("result") or session["state"] in ("failed", "expired", "cancelled"):
-                break
-            time.sleep(1)
+        session = wait_session(person, sid, verdict=True)
         timings["submit_to_verdict_s"] = round(time.monotonic() - submitted, 1)
         result = session.get("result") or {}
         report["planted_revealed"] = [m.get("planted") for m in team_view(person, sid)["team"]["merges"] if m.get("planted")]
@@ -277,6 +274,7 @@ def main() -> int:
         failures.append(f"{type(exc).__name__}: {exc}")
     finally:
         stop.set()
+        server.should_exit = True
         import modal
 
         for info in list(live.values()):
