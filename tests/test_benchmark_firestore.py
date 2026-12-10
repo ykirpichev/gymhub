@@ -107,10 +107,10 @@ def test_receipt_and_result_history_survive_response_loss(backend, task):
     ledger, key = ticket["ledger_id"], ticket["reservation_id"]
     receipt = p.receive(backend, ledger, key, record["artifact_digest"], entrant_id="entrant", at=115)
     assert p.receive(backend, ledger, key, record["artifact_digest"], entrant_id="entrant", at=999) == receipt
-    first = p.append(backend, ledger, key, record, expected_head=None)
+    first = p.append(backend, ledger, key, record, expected_head=None, at=record["recorded_at"])
     second = next_revision(record, recorded_at=250)
-    head = p.append(backend, ledger, key, second, expected_head=first["head"])["head"]
-    assert p.append(backend, ledger, key, record, expected_head=None)["head"] == head
+    head = p.append(backend, ledger, key, second, expected_head=first["head"], at=250)["head"]
+    assert p.append(backend, ledger, key, record, expected_head=None, at=record["recorded_at"])["head"] == head
     assert p.read(backend, ledger, key)["records"] == [record, second]
     before = p.read(backend, ledger, key)
     transact = backend.transact
@@ -123,10 +123,10 @@ def test_receipt_and_result_history_survive_response_loss(backend, task):
     third = next_revision(second, recorded_at=251)
     try:
         with pytest.raises(RuntimeError):
-            p.append(backend, ledger, key, third, expected_head=head)
+            p.append(backend, ledger, key, third, expected_head=head, at=251)
     finally:
         backend.transact = transact
-    p.append(backend, ledger, key, third, expected_head=head)
+    p.append(backend, ledger, key, third, expected_head=head, at=251)
     assert p.read(backend, ledger, key)["records"] == before["records"] + [third]
 
 
@@ -134,11 +134,11 @@ def test_concurrent_results_cannot_fork_and_receipt_is_immutable(backend, task):
     ticket, first = admitted(backend, task)
     ledger, key = ticket["ledger_id"], ticket["reservation_id"]
     p.receive(backend, ledger, key, first["artifact_digest"], entrant_id="entrant", at=115)
-    head = p.append(backend, ledger, key, first, expected_head=None)["head"]
+    head = p.append(backend, ledger, key, first, expected_head=None, at=120)["head"]
 
     def append(number):
         try:
-            return p.append(backend, ledger, key, next_revision(first, recorded_at=121 + number), expected_head=head)
+            return p.append(backend, ledger, key, next_revision(first, recorded_at=121 + number), expected_head=head, at=130)
         except e.Conflict:
             return None
 
