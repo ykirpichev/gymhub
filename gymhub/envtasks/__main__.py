@@ -1,4 +1,4 @@
-"""python -m gymhub.envtasks import|check|env-digest|pin ... (see importer.py)."""
+"""python -m gymhub.envtasks import|check|env-digest|pin|terminal-bench ... (see importer.py, terminalbench.py)."""
 
 import argparse
 import json
@@ -32,7 +32,25 @@ def main(argv: list[str] | None = None) -> int:
     pin = sub.add_parser("pin", help="record a CI-built image (repo:env-<digest>@sha256:...) in problem.json")
     pin.add_argument("problem")
     pin.add_argument("image")
+    tb = sub.add_parser("terminal-bench", help="Terminal-Bench 2 tasks: compatibility survey and import")
+    tb_sub = tb.add_subparsers(dest="tb_command", required=True)
+    tb_survey = tb_sub.add_parser("survey", help="assess every task of a pinned terminal-bench-2 checkout")
+    tb_survey.add_argument("root")
+    tb_survey.add_argument("--json", action="store_true", help="every task's row, not just the summary")
+    tb_survey.add_argument("--markdown", action="store_true", help="the compatibility report as Markdown")
+    tb_imp = tb_sub.add_parser("import", help="convert tasks and import them into a gym as problems/tb_<task>/")
+    tb_imp.add_argument("root")
+    tb_imp.add_argument("gym")
+    tb_imp.add_argument("tasks", nargs="+")
+    tb_par = tb_sub.add_parser("parity", help="Docker + network (CI): GymHub's offline check vs the upstream run")
+    tb_par.add_argument("root")
+    tb_par.add_argument("work", help="a scratch gym directory")
+    tb_par.add_argument("tasks", nargs="+")
     args = parser.parse_args(argv)
+    if args.command == "terminal-bench":
+        from gymhub.envtasks import terminalbench
+
+        return terminalbench.cli(args)
     if args.command == "env-digest":
         print(importer.env_digest(Path(args.problem)))
         return 0

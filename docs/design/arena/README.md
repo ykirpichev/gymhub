@@ -10,6 +10,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [A2 proposed contracts](adr-001-benchmark-contracts.md)
 - [Benchmark worker compatibility gate](worker-compatibility.md)
 - [Result revisions and count replay fixtures](result-contracts.md)
+- [Terminal-Bench 2 importer and parity (B1)](terminal-bench.md)
 - [Compute budgets and teardown (C2)](budgets.md)
 - [Native GPU/CPU exercises as benchmark tasks (B3)](native.md)
 

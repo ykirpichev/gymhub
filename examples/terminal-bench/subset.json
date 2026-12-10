@@ -1,0 +1,27 @@
+{
+  "repo": "https://github.com/laude-institute/terminal-bench-2",
+  "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+  "license": "Apache-2.0",
+  "note": "Arena B1 (gymhub#127). tasks: the emulated parity run. reviewed: tasks claimed for the Harbor-checked subset; the Harbor parity workflow fails unless each of them matches Harbor 0.28.0 on the starter, the reference and every wrong answer. excluded: known mismatches, with the reason.",
+  "tasks": [
+    "cancel-async-tasks",
+    "constraints-scheduling",
+    "distribution-search",
+    "extract-elf",
+    "git-leak-recovery",
+    "multi-source-data-merger",
+    "openssl-selfsigned-cert",
+    "polyglot-c-py",
+    "query-optimize",
+    "sqlite-db-truncate"
+  ],
+  "reviewed": [
+    "distribution-search",
+    "polyglot-c-py",
+    "sqlite-db-truncate"
+  ],
+  "excluded": {
+    "openssl-selfsigned-cert": "GymHub snapshots reset file modes (the oracle's chmod 600 key reads back as 644); kept out, isolation unchanged",
+    "fix-code-vulnerability": "GymHub snapshots reset mtimes (the repository's If-Modified-Since tests fail); kept out, isolation unchanged"
+  }
+}
