@@ -42,6 +42,7 @@ once: in its stop (or the session's save) job, or in session_ended when it ends 
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shlex
 import threading
@@ -80,6 +81,16 @@ def app_name() -> str:
     return os.environ.get("GYMHUB_MODAL_APP", "gymhub-taskhost")
 
 
+def sandbox_app(modal):
+    """An isolated run binds an existing immutable app ID; it must never recreate an app by name."""
+    identity = os.environ.get("GYMHUB_MODAL_APP_ID")
+    if identity is not None:
+        if not re.fullmatch(r"ap-[A-Za-z0-9]{1,100}", identity):
+            raise ModalError("invalid isolated Modal app ID")
+        return modal.App.lookup(identity, create_if_missing=False)
+    return modal.App.lookup(app_name(), create_if_missing=True)
+
+
 def available() -> bool:
     try:
         import modal
@@ -109,7 +120,7 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
     try:
         import modal
 
-        app = modal.App.lookup(app_name(), create_if_missing=True)
+        app = sandbox_app(modal)
         sandbox = modal.Sandbox.create(
             *MAIN, app=app, image=modal.Image.from_registry(image), block_network=True,
             cpu=float(venv.get("cpus") or 1), memory=int(venv.get("memory_mb") or 1024),
@@ -216,7 +227,7 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
     try:
         import modal
 
-        app = modal.App.lookup(app_name(), create_if_missing=True)
+        app = sandbox_app(modal)
         editor = None
         if with_ide:
             try:
