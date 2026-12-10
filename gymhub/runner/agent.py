@@ -35,7 +35,7 @@ import threading
 import time
 from pathlib import Path
 
-from gymhub import poolview
+from gymhub import poolview, routing
 from gymhub.gymversions import VALIDATE_TIMEOUT, bundle_for_job
 from gymhub.jobqueue import empty_progress
 from gymhub.runner.adapters import REPO, GymAdapter, all_adapters, bundle_adapter
@@ -301,6 +301,13 @@ class Runner:
 
     def run_job(self, job: dict) -> None:
         job_id = job["id"]
+        # Defense against an older board/direct caller handing a benchmark envelope to this
+        # runner. Reject before reading legacy fields, fetching bundles or invoking an adapter.
+        if routing.benchmark_job(job):
+            self.current_job = None
+            self.backend.complete(job_id, {"status": "error", "ok": False,
+                                           "output": routing.BENCHMARK_UNAVAILABLE + "\n"})
+            return
         slug, lang, action = job["slug"], job.get("lang", ""), job["action"]
         self.current_job = job_id
         self.user_progress = None

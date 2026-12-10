@@ -65,7 +65,7 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 
 ## Snapshot archive hardening (9 Dec 2026, C5)
 
-Scope: archive validation in `gymhub/envtasks/snapshot.py` and the red-team harness only. This is a
+Scope: archive validation in `gymhub/envtasks/snapshot.py`, team merge rejection handling, and the red-team harness. This is a
 bounded, local check of what the validator accepts. It does not show how an accepted snapshot behaves
 once Docker or Modal extracts it.
 
@@ -95,6 +95,10 @@ normalized members in `normalize` (incoming archives) and on the stored members 
 `MAX_FILES` members. Links that stay inside are kept, including chains and dangling links (`lib64 ->
 lib`, `node_modules/.bin/x -> ../x/cli.js`). Output is still deterministic, and the public functions
 and their signatures are unchanged.
+
+Team merges validate the combined tree before claiming a verifier check. If two valid branches combine
+into an invalid tree, that merge becomes `error` without spending a check or blocking later merges.
+`tests/test_snapshot_merge_queue.py` covers both symlink and regular-file ancestors.
 
 **Red-team harness (`examples/redteam/verifier_redteam.py`).**
 - **Empty selections:** it exits 2 when nothing is selected (no arguments, or `--all` with no tasks),
@@ -148,3 +152,29 @@ required.
   save, stop, idle.
 - The "Modal agent end to end" workflow runs `agent_e2e.py`: a scripted agent with a team token solves
   `terminal/log_report` through the API only (reward 1, trusted), and an untouched workspace scores 0.
+- `python examples/redteam/verifier_redteam.py --all` (local Docker only, no Modal): for every task in
+  `gyms/terminal` and `gyms/teams`, the real Docker verifier scores the reference (passes), the starter,
+  workspaces whose every Python and shell file (plus `sitecustomize`, `usercustomize`, `conftest`) tries to
+  write the reward files and read or change `/tests`, and the reference with that payload. It also checks
+  that snapshots whose symlinks leave the workspace only through each other are refused. Claude reported an independent
+  Docker run on 9 Dec 2026 (RFC 001 C5): 19 tasks × 6 scenarios. That run predates the marker and
+  selection corrections above; it is historical evidence, not validation of the corrected harness.
+
+## Earlier independent review notes (C5, Claude, 9 Dec 2026)
+
+- **T3 needs a fresh harness run.** Claude reported the expected outcomes for all 19 tasks. The original
+  shell probe suppressed success markers, so the corrected harness must be re-run before treating
+  that result as evidence that all probes failed to read or write protected paths.
+- **T4, fixed here.** `snapshot.normalize` and `safe_members` checked each symlink by its own name only.
+  They now resolve symlinks through each other, the way the kernel does, and refuse members stored under a
+  symlink. Ordinary links (`lib64 -> lib`, `node_modules/.bin`) are kept.
+- **Open: tar implementations.** The verifier extracts with the image's own `tar`. GNU tar delays links that
+  contain `..`. Other tars (busybox in Alpine-based images, which imported benchmarks may use) are not
+  covered by this check. Snapshot validation, not the image's tar, should be the boundary. The fix above
+  makes it one.
+- **Open: verifier errors a participant can cause.** A snapshot that the image's `tar` cannot extract ends as
+  `verifier_error` ("never a user failure"). Before benchmark editions count denominators (C1), decide
+  whether an attempt that ends in a verifier error the participant caused counts as an attempt.
+- **Nit: tests reach the network.** `tests/test_envtasks_remote.py` uses a wake URL shaped like the real
+  staging host, and some tests make real HTTPS calls to it (a wrong key, so nothing wakes). Use a reserved
+  name such as `*.invalid`, or stub the call.
