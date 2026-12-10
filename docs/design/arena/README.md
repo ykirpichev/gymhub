@@ -11,6 +11,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [Benchmark worker compatibility gate](worker-compatibility.md)
 - [Result revisions and count replay fixtures](result-contracts.md)
 - [Terminal-Bench 2 importer and parity (B1)](terminal-bench.md)
+- [Compute budgets and teardown (C2)](budgets.md)
 
 ## Reproducible starting point
 
