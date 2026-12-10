@@ -55,6 +55,19 @@ cap, and GymHub never meters or pays for a bring-your-own model.
 - a corrupt ledger or a raised cap is refused, never repaired;
 - every callback is pure when Firestore retries it.
 
+`tests/test_benchmark_firestore.py` runs the same ledger on SQLite and on a real local Firestore emulator
+(CI job "Arena Firestore integration", loopback demo project, no credentials):
+
+- 6 concurrent holds of 300 against a cap of 1000: exactly 3 commit, and the ledger holds only those 3;
+- 4 concurrent replays of one hold key hold once and return the same hold;
+- a lost reply after `hold` or `settle` commits: the retry with the exact hold key returns the committed
+  hold and writes nothing new, and a retried settlement with another cost is refused;
+- lease expiry under concurrent `teardown`: charged in full and still counted against the cap; of 3 racing
+  late settlements with different costs exactly one wins;
+- a tampered intent, admission ledger or budget cap makes every operation fail and writes nothing.
+
+Only an explicit Firestore ABORTED is retried by the test, with the same key; any other exception fails it.
+
 ## Not done here (next C2 slices and gates)
 
 - **Wiring.** `remote.py` and the Modal task host don't call `hold`, `settle` or `teardown` yet, and the
@@ -64,5 +77,5 @@ cap, and GymHub never meters or pays for a bring-your-own model.
   Modal functions, so the board calls `teardown` when it handles the attempt (open, submit, finish), not on a timer.
 - **Hold amounts.** A sandbox's worst case is its lease × price at its resources (`spend.price`), and a
   verification's is `verify_sec` × price. Those numbers are chosen by the caller and not fixed here.
-- Firestore emulator tests, account export/deletion and retention for the new collection (ledgers
+- Account export/deletion and retention for the new collection (ledgers
   name no person; session IDs link to entrant IDs through intents).
