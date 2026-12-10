@@ -61,7 +61,7 @@ callers must also run the bounded `public_summary.py` verdict checks. It is not 
 claim that A1 acceptance passed, that no delayed provider request can ever finish,
 or that a bill was reconciled. `actual_provider_usd` remains null. The supervisor
 requires the existing pinned Modal 1.7.0 SDK; its provider semantics still require
-validation in approved staging. Resource maxima, sandbox-count limits, a reviewed
+validation in approved staging. Provider validation of the fixed resource profiles below, a reviewed
 spending envelope, the full failure/revocation matrix and actual-cost evidence
 remain gates before a cloud-launch workflow is enabled. No approval is inferred
 from importing these helpers or passing their fake-provider tests.
@@ -73,3 +73,45 @@ supervised child explicitly disables those paths. SDK review used the published
 `bdabc75f7946dbf0666f5f466cdda1c86878747856e4b807ac91abd44f1bd859`):
 `modal/app.py` documents `App.lookup` by app ID and implements `App.stop`, and
 `modal/sandbox/_sandbox.py` implements app-scoped listing and status polling.
+
+
+The supervised child sets a fixed `GYMHUB_STAGING_PROFILE` together with its app ID.
+The task host refuses partial, unknown or changed bindings. Its creation factory
+uses Modal's `(request, hard_limit)` CPU and memory parameters and rejects a
+request outside these bounds before creating a sandbox. Only the sandbox options
+used by the workspace and verifier are accepted; additional provider options are refused.
+CPU requests below one millicore are rejected because the pinned SDK rounds their limit to zero:
+
+| Profile | Maximum CPU | Maximum RAM (MiB) | Maximum sandbox lifetime (seconds) | Creation attempts |
+|---|---:|---:|---:|---:|
+| `agent-v1` | 1 | 2048 | 1830 | 4 |
+| `team-v1` | 2 | 4096 | 5430 | 16 |
+
+The lifetime includes the host's 30-second grace allowance. The profiles cover the
+currently pinned `terminal/log_report` and `teams/inference_slo` task envelopes.
+A thread-safe counter reserves each call before the provider RPC; an ambiguous
+failure consumes its slot, and termination never refunds it. The binding cannot
+be removed or changed to reset that counter. GPUs, secrets, mounted volumes and
+IDE image builds are refused on this path, including direct calls to the GPU fallback. Ordinary hosts without an isolated
+context keep their existing resource arguments and behavior.
+
+This bounds calls from the one trusted child process, not provider-internal retry
+fan-out or other processes. Never restart a child under the same app ID. There is
+still no dollar-cap or actual-billing claim: image import/build costs, provider
+rounding, SDK retry behavior, provider enforcement, cancellation/watchdog behavior
+and the full staging matrix need review and approved live evidence. These local
+limits do not replace Arena's authenticated executor registry or budget ledger.
+
+Staging requests cannot burst above their CPU/RAM request. An understated task memory
+requirement may therefore fail here even when an ordinary host could burst; these
+profiles are not a production performance comparison. The agent profile has exactly
+two workspace and two verifier attempts: retries consume those same slots. Exhaustion
+is a staging allowance failure, not by itself evidence of a host defect.
+
+The option allowlist restricts provider features, not arbitrary hostile callers. Network
+policy values still come from the existing trusted host call sites; this helper does
+not independently validate every Modal policy object.
+
+Pinned SDK source review also checked `modal/_resources.py`: tuple values populate
+`milli_cpu_max` and `memory_mb_max`, and equal request/limit values are accepted.
+That confirms serialization, not live provider enforcement.
