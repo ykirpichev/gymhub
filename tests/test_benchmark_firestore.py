@@ -403,7 +403,23 @@ def test_completion_competing_deliveries_and_reconcilers(backend, task):
     outcomes = race_then_retry_aborted([lambda n=n: submit(n) for n in range(4)])
     assert sum(value is not None for value in outcomes) == 1
     finished = race_then_retry_aborted([lambda: q.publish(backend, doc["id"], at=121) for _ in range(4)])
-    assert all(value["status"] == "benchmark_done" for value in finished)
+    # A reconciler whose append exhausted SDK contention retries may return its durable pending
+    # snapshot before another reconciler publishes. Check the snapshot's explicit retry state,
+    # then the final stored result; an earlier return is not a promise about the latest state.
+    for value in finished:
+        if value["status"] == "benchmark_done":
+            assert value["publication"]["state"] == "published"
+        else:
+            assert value["status"] == "benchmark_finishing", value["publication"]
+            assert value["publication"]["state"] == "pending", value["publication"]
+            assert value["publication"]["code"] == "storage_unavailable", value["publication"]
+            assert value["publication"]["attempts"] >= 1 and value["publication"]["next_at"] > 121
+    current = backend.get(q.JOBS, doc["id"])
+    if current["publication"]["state"] == "pending":
+        assert current["publication"]["code"] == "storage_unavailable"
+        # One bounded recovery after concurrent writers settle, with the exact saved proposal.
+        q.publish(backend, doc["id"], at=current["publication"]["next_at"])
+    assert backend.get(q.JOBS, doc["id"])["status"] == "benchmark_done"
     assert len(p.read(backend, ticket["ledger_id"], ticket["reservation_id"])["records"]) == 1
 
 
