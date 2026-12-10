@@ -3,7 +3,7 @@
 const MONACO_BASE = "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min";
 const LEVEL_ORDER = { easy: 0, medium: 1, hard: 2 };
 const view = document.getElementById("view");
-const state = { editor: null, pollTimer: null, refreshTimer: null, monaco: null, disposers: [] };
+const state = { editor: null, pollTimer: null, teamTimer: null, refreshTimer: null, monaco: null, disposers: [] };
 
 // ---------- helpers ------------------------------------------------------------------------------
 
@@ -260,6 +260,8 @@ function clearTimers() {
   clearInterval(state.refreshTimer);
   clearInterval(state.registrationTimer);
   clearTimeout(state.pollTimer);
+  clearTimeout(state.teamTimer);
+  state.teamTimer = null;
   state.refreshTimer = null;
   state.pollTimer = null;
   if (state.editor) {
