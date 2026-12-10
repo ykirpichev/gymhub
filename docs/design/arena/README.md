@@ -14,6 +14,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [Compute budgets and teardown (C2)](budgets.md)
 - [Native GPU/CPU exercises as benchmark tasks (B3)](native.md)
 - [Team board replay, first slice (C3)](team-replay.md)
+- [Matched-cohort outcome export proposal (C3)](cohort-export.md)
 
 ## Reproducible starting point
 
