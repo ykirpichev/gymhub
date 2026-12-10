@@ -45,6 +45,12 @@ def staging_context(profile, environment):
     return {'profile': profile, 'environment': environment}
 
 
+# The pinned SDK accepts both API-token and OAuth ambient credentials. Neither may override
+# an explicitly approved local profile; endpoint/remote-mode overrides are also outside this path.
+AMBIENT_MODAL_OVERRIDES = ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET', 'MODAL_OAUTH_REFRESH_TOKEN',
+                           'MODAL_OAUTH_CLIENT_ID', 'MODAL_OAUTH_JWT_KEY', 'MODAL_SERVER_URL', 'MODAL_IS_REMOTE')
+
+
 class ModalProvider:
     """Pinned SDK adapter; constructed only by an explicitly authorized caller, never on import."""
     def __init__(self, *, profile, environment):
@@ -59,11 +65,17 @@ class ModalProvider:
 
     def _assert_context(self, *, imported=True):
         if (self.context != staging_context(os.environ.get('MODAL_PROFILE'), os.environ.get('MODAL_ENVIRONMENT'))
-                or any(os.environ.get(key) for key in ('MODAL_TOKEN_ID', 'MODAL_TOKEN_SECRET'))):
+                or any(key in os.environ for key in AMBIENT_MODAL_OVERRIDES)):
             raise RuntimeError('staging context changed or ambient credentials override the profile')
         # Modal 1.7.0 snapshots this at import; changing os.environ afterwards is insufficient.
-        if imported and self.modal.config._profile != self.context['profile']:
-            raise RuntimeError('Modal was imported under a different credential profile')
+        if imported:
+            if self.modal.config._profile != self.context['profile']:
+                raise RuntimeError('Modal was imported under a different credential profile')
+            profile = self.modal.config._user_config.get(self.context['profile'])
+            if (type(profile) is not dict
+                    or any(type(profile.get(key)) is not str or not profile[key].strip()
+                           for key in ('token_id', 'token_secret'))):
+                raise RuntimeError('staging requires API credentials stored in the named profile')
 
     async def find(self, name):
         self._assert_context()

@@ -234,11 +234,13 @@ interpreter. It sets `MODAL_PROFILE` and `MODAL_ENVIRONMENT` before importing Mo
 journals the context and name before any app lookup/create, and passes that context
 to the child. The real `ModalProvider(profile=..., environment=...)` requires the
 matching environment variables, the pinned SDK's matching import-time profile, and
-no ambient `MODAL_TOKEN_ID` or `MODAL_TOKEN_SECRET` override. Each provider operation
+API credentials stored in that profile, and no ambient token/OAuth credentials,
+server URL or remote-mode override. Empty override variables are refused too. Each provider operation
 rechecks that context. Name-based lookups explicitly name the environment; stop
 and inventory remain scoped to the confirmed app ID. A local profile name selects
 credentials; it is not an immutable attestation of workspace identity or ownership.
-The operator still verifies the intended account/environment before approving a run.
+The operator still verifies the intended credential file, account and environment
+before approving a run; `MODAL_CONFIG_PATH` can select a different local file.
 
 `recover` compares the journal's context with the provider before any RPC. A
 mismatch returns `refused_context`. Real-provider recovery also refuses older
