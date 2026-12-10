@@ -54,6 +54,20 @@ def _record(doc, identity):
     return doc
 
 
+def _task_record(record, identity, message="missing or inconsistent task version"):
+    """Strict read of one published task record; returns its validated manifest copy.
+
+    Checks the stored wrapper shape and that the manifest still hashes to `identity`.
+    A malformed manifest raises from task_id as before. Validates contents only, not who wrote them.
+    """
+    if (type(record) is not dict or set(record) != {"schema", "kind", "id", "manifest"}
+            or type(record["schema"]) is not int or record["schema"] != 1
+            or record["kind"] != "benchmark_task_record" or record["id"] != identity
+            or task_id(record["manifest"]) != identity):
+        raise ContractError(message)
+    return task_manifest(record["manifest"])
+
+
 def save_draft(store, identity: str, policy: dict, *, expected_digest: str | None = None) -> dict:
     """Create when expected_digest is None; changed drafts require an optimistic lease.
 
@@ -99,13 +113,9 @@ def freeze(store, identity: str, *, expected_digest: str) -> dict:
         raise Conflict("draft changed; read it before retrying")
     for task in current["policy"]["task_versions"]:
         record = store.get(TASKS, task)
-        if (type(record) is not dict or set(record) != {"schema", "kind", "id", "manifest"}
-                or type(record["schema"]) is not int or record["schema"] != 1
-                or record["kind"] != "benchmark_task_record" or record["id"] != task
-                or task_id(record["manifest"]) != task):
-            raise ContractError(f"missing or inconsistent task version: {task}")
+        manifest = _task_record(record, task, f"missing or inconsistent task version: {task}")
         if current["policy"]["schema"] == 2:
-            verification_terms(current["policy"], record["manifest"])
+            verification_terms(current["policy"], manifest)
     if current["policy"]["schema"] == 2:
         # Draft validation is useful before execution support exists. No env flag bypass:
         # v2 budgets, completion and authorization/retention gates must be reviewed first.

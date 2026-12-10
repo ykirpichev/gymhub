@@ -126,9 +126,49 @@ approved execution of the registered protocol with real observations; fixture su
 satisfy that acceptance criterion. Outcome comparisons do not require a complete coordination log,
 but any claim about coordination mechanisms or reconstructed actions still does.
 
+## Unregistered proposal checker (first slice)
+
+`benchmarks/cohort.py` checks a private, partial planning declaration. It is not the complete
+protocol above, and it is not a registration. `cohort_proposal(value)` validates and returns a
+canonical copy of a schema-1 `benchmark_cohort_proposal`:
+
+- The edition binding: edition ID, policy digest, cohort digest, denominator rule, attempt limit
+  and task set.
+- Two or three arms: exactly one `mixed` arm, plus a `human` baseline, an `agent` baseline or both.
+  Each arm declares its human seats and one opaque agent-configuration reference per agent seat
+  (repeats are kept), its assistance and its limits.
+- A matching classification. Each arm field is either a matching key or a treatment, exactly once.
+  `roster_type` is always a treatment and `limits` is always a key.
+- A member-reuse policy (`forbidden` or `declared-dependent`).
+- Up to 32 blocks, each with one entrant per arm. Each entrant has raw entrant ID and study-local
+  member labels.
+
+Only fields defined as unordered are reordered, and nothing is silently deduplicated. Size is
+bounded by the 256 KiB record limit and by the ranking entrant and cell limits.
+
+`bind_proposal(proposal, edition_record, task_records)` compares the proposal with the supplied
+contents of a frozen schema-1 edition and its exact task records. It checks the policy digest,
+cohort digest, denominator rule, attempt limit and task set. It also checks that every arm's limits
+equal the edition budget. It checks contents only, not authenticity: a fabricated record that is
+internally consistent passes. It reads no store, clock or network.
+
+The output never echoes entrant IDs, member labels, arm or block labels, or configuration
+references. It has fixed labels:
+
+- `status: unregistered-proposal`.
+- Configuration, membership and assignment are `declared-unverified`.
+- The cohort policy is `unresolved-digest`.
+- Registration is `absent`.
+- Participant use and task order are `unavailable`.
+- `matched_label: refused`.
+
+Reuse of labels and configurations is reported as aggregate counts, with
+`independent_unit: undetermined`. These counts and the proposal digest are not anonymization, an
+authorized release or a sample count.
+
 ## Implementation and acceptance work remaining
 
-1. Review this contract, then implement strict bounded protocol/artifact validators with golden
+1. Extend the partial proposal checker into complete protocol/artifact validation, with golden
    synthetic fixtures and adversarial cases: cross-policy input, unmatched configurations, missing
    results, zero-start entrants/arms, corrupt histories, repeat attempts, revisions, withdrawals and
    disclosure fields.

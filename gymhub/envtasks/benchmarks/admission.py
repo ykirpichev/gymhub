@@ -66,13 +66,7 @@ def _frozen_context(store, edition_id, entrant_id, task_version_id, *, schema):
         raise e.Conflict("task is not in this edition")
     if policy["attempt_limit"] > MAX_ENTRIES:
         raise c.ContractError("attempt limit exceeds the bounded admission ledger")
-    task = store.get(e.TASKS, task_version_id)
-    if (type(task) is not dict or set(task) != {"schema", "kind", "id", "manifest"}
-            or type(task["schema"]) is not int or task["schema"] != 1
-            or task["kind"] != "benchmark_task_record" or task["id"] != task_version_id
-            or c.task_id(task["manifest"]) != task_version_id):
-        raise c.ContractError("missing or inconsistent task version")
-    manifest = c.task_manifest(task["manifest"])
+    manifest = e._task_record(store.get(e.TASKS, task_version_id), task_version_id)
     if schema == 2:
         c.verification_terms(policy, manifest)  # Q + V <= MAX_WINDOW_SEC, re-checked on every read
     scope = {"edition_id": edition_id, "entrant_id": entrant_id, "task_version_id": task_version_id}
