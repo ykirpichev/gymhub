@@ -1128,6 +1128,9 @@ class Agent:
                 self.runtime.kill(stale)
             except Exception as exc:
                 log(f"{job['id']}: kill failed: {exc}")
+        # A long-poll can return after the owner becomes busy. Register first so
+        # the policy check also fences this newly leased attempt before execution.
+        self.check_policy()
         threading.Thread(target=self.execute, args=(running,), daemon=True, name=f"job-{job['id']}").start()
         return job
 
@@ -1267,6 +1270,8 @@ class Agent:
         job_socket = None
         island_job = None  # the job whose island holder runs (network: island)
         try:
+            if running.stop_reason:
+                raise JobStopped(running.stop_reason)
             log(f"{job['id']}: {job['spec']['name']}, {gpu_note(job)} (attempt {attempt})")
             dirs: dict = {"inputs": {}, "outputs": root / "outputs", "checkpoint": root / "checkpoint"}
             for path in (dirs["outputs"], dirs["checkpoint"]):
