@@ -677,7 +677,8 @@ def _s(items) -> str:
 def summary(store: Store, session: dict, mid: str, merges: list[dict]) -> dict:
     """After (or during) an attempt: who did which card and in how many requests, what was asked and
     how it was answered, what each member did, and a few plain observations about how the team used
-    people's attention. Built from the board and the merge queue; nothing new is stored."""
+    people's attention. Activity is not an ability or contribution measure; work outside the board is
+    unobserved. Built from the board and the merge queue; nothing new is stored."""
     import statistics
 
     _member(session, mid)
@@ -733,44 +734,39 @@ def summary(store: Store, session: dict, mid: str, merges: list[dict]) -> dict:
             members[row["given_back_by"]]["given_back"] += 1
     lapsed = sum(1 for e in doc.get("events") or [] if e.get("kind") == "lease_expired")
 
-    notes = []
+    notes = ["Activity records describe coordination, not ability or total contribution. "
+             "Work outside the board is not measured."]
     overturned = [a for a in asks if a["confirmed"] is False]
     if overturned:
-        notes.append(f"{len(overturned)} default{_s(overturned)} overturned by a person ({', '.join(sorted({name(a['by']) for a in overturned}))}): "
-                     "that work was redone. A decision written down before the card starts avoids it.")
+        notes.append(f"{len(overturned)} default{_s(overturned)} answered differently "
+                     f"(asked by {', '.join(sorted({name(a['by']) for a in overturned}))}).")
     silent = [a for a in asks if not a["answer"] and a["default"]]
     if silent:
-        notes.append(f"{len(silent)} ask{_s(silent)} never answered, so the work went in on the asker's own default. Check those choices.")
+        notes.append(f"{len(silent)} ask{_s(silent)} left without a recorded answer; each included a default.")
     confirmed = [a for a in asks if a["confirmed"] is True and a["by_kind"] == "agent"]
     if len(confirmed) >= 3 and not overturned:
-        notes.append(f"All {len(confirmed)} answered agent defaults were confirmed: the agents judged well, and some of those "
-                     "questions could have gone without a person.")
+        notes.append(f"{len(confirmed)} recorded agent defaults received matching answers.")
     alone = [c for c in cards.values() if c["kind"] == "judgment" and c["landed_by_kind"] == "agent"
              and not any(a["card"] == c["id"] and a["by"] == c["landed_by"] for a in asks)]
     if alone:
-        notes.append("An agent landed a judgment card without asking anything: " + ", ".join(c["title"] for c in alone[:3]) +
-                     ". The person who approved it was the only check on that call.")
+        notes.append("Judgment cards landed with no ask recorded from the landing agent on that card: " +
+                     ", ".join(c["title"] for c in alone[:3]) + ".")
     hard = [c for c in cards.values() if c["requests"] >= 3 or c["rejected"] >= 2]
     if hard:
         notes.append("Took several requests: " + ", ".join(f"{c['title']} ({c['requests']})" for c in hard[:3]) +
-                     ". Such a card needs a clearer brief, a decision up front, or a person.")
+                     ".")
     if people_fast >= 2 and any("reviewer" in m["roles"] and m["kind"] == "agent" for m in members.values()):
-        notes.append(f"People approved {people_fast} fast-lane requests that an agent reviewer could have taken.")
+        notes.append(f"People approved {people_fast} fast-lane requests.")
     if review_waits and statistics.median(review_waits) >= 5:
         notes.append(f"Requests waited a median of {round(statistics.median(review_waits), 1)} minutes for a person's review.")
     back = [c for c in cards.values() if c["given_back_by"]]
     if back:
         notes.append("Given back: " + ", ".join(f"{c['title']} by {name(c['given_back_by'])}" for c in back[:3]) + ".")
     if lapsed:
-        notes.append(f"{lapsed} card lease{'' if lapsed == 1 else 's'} ran out: an agent stopped without a handoff note.")
+        notes.append(f"{lapsed} card lease expiration{'' if lapsed == 1 else 's'} in the retained event history.")
     undone = [c for c in cards.values() if c["state"] != "done"]
     if undone and session.get("state") not in ("ready", "running"):
-        notes.append("Not finished: " + ", ".join(c["title"] for c in undone[:4]) + ".")
-    holding = {c["owner"] for c in cards.values()}
-    idle = [name(m["id"]) for m in members.values() if m["id"] not in holding
-            and not (m["landed"] or m["requests"] or m["answers"] or m["reviews"] or m["asks"] or m["given_back"])]
-    if idle and len(idle) < len(members):
-        notes.append("Did nothing the board saw: " + ", ".join(idle[:4]) + ".")
+        notes.append("Cards not marked done: " + ", ".join(c["title"] for c in undone[:4]) + ".")
     return {"state": session.get("state"), "cards": list(cards.values()), "asks": asks[-30:], "members": list(members.values()),
             "decisions": [e for e in doc.get("record") or [] if e["kind"] == "decision"][-15:],
             "attention": {**{k: v for k, v in metrics(store, session, merges).items() if k != "members"},

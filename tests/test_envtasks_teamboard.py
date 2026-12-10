@@ -417,7 +417,7 @@ pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"hand": {"
     smoke = t.cards()["smoke"]
     assert smoke["owner"] == t.eve_id and "policy call" in smoke["handoff"] and "given back" in capsys.readouterr().out
 
-    # How the team worked: who landed what in how many requests, what was asked, and what to do better.
+    # How the team worked: who landed what in how many requests, what was asked, and the limits of these observations.
     args = parser.parse_args(["task", "summary", t.sid, "--json"])
     assert args.func(args) == 0
     summary = json.loads(capsys.readouterr().out)
@@ -429,7 +429,8 @@ pathlib.Path(os.environ["GYMHUB_TEAM_REPORT"]).write_text(json.dumps({"hand": {"
     assert next(m for m in summary["members"] if m["id"] == t.ann_id)["reviews"] == 2
     assert summary["asks"][0]["answer"] == "" and summary["attention"]["asks_to_people"] == 1
     notes = " ".join(summary["notes"])
-    assert "never answered" in notes and "Given back: " in notes and "Did nothing the board saw" in notes
+    assert "without a recorded answer" in notes and "Given back: " in notes
+    assert "not ability or total contribution" in notes
     assert t.outsider.get(f"{t.url}/summary", headers=H).status_code == 404
     args = parser.parse_args(["task", "summary", t.sid])
     assert args.func(args) == 0 and "landed by claude in 2 request(s)" in capsys.readouterr().out

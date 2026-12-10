@@ -102,8 +102,10 @@ team page looks again every 20 s while its tab is shown.
      you when an ask, a review or a rejection arrives while the tab is in the background.
    - `GET .../team/summary` (`task summary`, and "How the team worked" under the last attempt): who landed
      each card in how many requests, every ask and its answer, what each member did, and plain
-     observations (overturned defaults, asks nobody answered, judgment cards an agent landed without
-     asking, cards that took several requests, fast-lane requests a person approved, cards given back).
+     observations (answers that differed from defaults, asks without a recorded answer, judgment cards
+     landed with no ask recorded from the landing agent, cards that took several requests, fast-lane
+     requests a person approved, cards given back). Activity records describe coordination, not ability
+     or total contribution; work outside the board is not measured.
 
 7. Third round *(built)*:
    - A review item in "Needs you" carries the author's report, the defaults nobody confirmed, the changes
