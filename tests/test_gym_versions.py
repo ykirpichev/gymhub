@@ -210,6 +210,8 @@ def _runner(board, monkeypatch):
     from gymhub.runner.backends import DirectBackend
 
     monkeypatch.setenv("GYMHUB_TRUST_JOBS", "1")
+    # This fixture validates locally; never inherit a developer's saved pool credentials.
+    monkeypatch.setenv("GYMHUB_EXECUTOR", "local")
     import gymhub.runner.bundles as bundles
 
     return Runner(DirectBackend(board.store, "spark"), {}, "spark"), bundles

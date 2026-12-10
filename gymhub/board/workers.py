@@ -627,7 +627,7 @@ def job_bundle(job_id: str, worker: Worker = Depends(current_worker)):
     from gymhub.gymversions import bundle_for_job
 
     job = _store().get("jobs", job_id)
-    if not job or job.get("runner") != worker.id or job.get("status") != "running":
+    if not job or routing.benchmark_job(job) or job.get("runner") != worker.id or job.get("status") != "running":
         raise HTTPException(409, "This worker does not hold that job")
     bundle = bundle_for_job(job)
     if bundle is None:
@@ -649,7 +649,7 @@ def job_snapshot(job_id: str, which: str = "", worker: Worker = Depends(current_
     job = _store().get("jobs", job_id)
     member_start = job and job.get("action") == "session_start" and job.get("member_id")  # a team member's start: main
     member_sync = job and job.get("action") == "session_sync" and job.get("member_id")
-    if not job or job.get("runner") != worker.id or job.get("status") != "running" or not (
+    if not job or routing.benchmark_job(job) or job.get("runner") != worker.id or job.get("status") != "running" or not (
             job.get("action") == "verify_env" or member_start or member_sync):
         raise HTTPException(409, "This worker does not hold that verification")
     try:
@@ -679,7 +679,7 @@ async def job_workspace(job_id: str, request: Request, worker: Worker = Depends(
 
     store = _store()
     job = store.get("jobs", job_id)
-    if not job or job.get("runner") != worker.id or job.get("status") != "running" or job.get("action") != "session_snapshot":
+    if not job or routing.benchmark_job(job) or job.get("runner") != worker.id or job.get("status") != "running" or job.get("action") != "session_snapshot":
         raise HTTPException(409, "This worker does not hold that save")
     if int(request.headers.get("content-length") or 0) > service.MAX_SNAPSHOT_UPLOAD:
         raise HTTPException(413, f"The workspace is over {service.MAX_SNAPSHOT_UPLOAD // (1024 * 1024)} MiB")
