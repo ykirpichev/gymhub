@@ -473,7 +473,9 @@ def token_agent(store: Store, token: str) -> Agent:
     if not entrant or entrant.get("archived"):
         raise RosterError(401, "This agent's team was archived")
     if doc["agent_id"] == SWARM:  # the seat is named per call (mcp.py), among this sponsor's agents on the attempt
-        return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member={"id": SWARM, "kind": "agent"}, owner_uid=doc["uid"],
+        return Agent(token_id=parts[1], entrant_id=doc["entrant_id"], member={"id": SWARM, "kind": "agent",
+                            "seats": [m["id"] for m in entrant.get("members") or []
+                                      if m.get("kind") == "agent" and sponsor(m, entrant) == doc["uid"]]}, owner_uid=doc["uid"],
                      session_id=str(doc.get("session_id") or ""), swarm=True)
     member = next((m for m in entrant.get("members") or [] if m.get("kind") == "agent" and m.get("id") == doc["agent_id"]), None)
     if not member or sponsor(member, entrant) != doc["uid"]:

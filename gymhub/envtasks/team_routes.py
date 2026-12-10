@@ -35,12 +35,16 @@ def _ctx(session_id: str, who: Principal, write: bool = False, refresh: bool = T
     from gymhub.envtasks import routes
 
     store = routes._store()
-    session = routes._own_session(store, session_id, who, refresh=refresh)
+    session = routes._own_session(store, session_id, who, refresh=False)
     if write:
         routes._writable(session, who)
     if not session.get("team"):
         raise HTTPException(404, "This session is not a team task")
-    return store, session, teamwork.member_id(session, who)
+    try:
+        mid = teamwork.member_id(session, who)
+    except teamwork.TeamError as exc:
+        _fail(exc)
+    return store, service.refresh(store, session) if refresh else session, mid
 
 
 def _fail(exc: teamwork.TeamError | service.SessionError):

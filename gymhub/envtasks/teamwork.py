@@ -252,7 +252,18 @@ def member_id(session: dict, who) -> str:
     """The roster id a request acts as; the team's owner (who may not play) acts as the lead's stand-in."""
     mid = who.started_by["id"]
     team = session.get("team") or {}
+    from gymhub.envtasks.session_identity import agent_seats, member
+
+    frozen = member(session, who.started_by["kind"], mid)
+    has_id = any(isinstance(m, dict) and m.get("id") == mid
+                 for m in (session.get("entrant") or {}).get("members") or [])
+    if who.agent and (who.agent.swarm or mid not in agent_seats(session, who.agent)):
+        raise TeamError(403, "This identity has no seat in this attempt")
+    if has_id and frozen is None:
+        raise TeamError(403, "This identity has no unambiguous seat in this attempt")
     if mid in team.get("roles", {}):
+        if frozen is None:
+            raise TeamError(403, "This identity has no seat in this attempt")
         return mid
     # session.uid is the accountable person: the starter, or the team's owner when an agent started it
     # (the roster frozen into the session carries no owner).

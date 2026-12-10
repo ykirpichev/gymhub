@@ -235,8 +235,9 @@ def may_write(session: dict, *, uid: str = "", agent=None) -> bool:
     token of the same entrant for an agent on that roster), and the entrant's owner. Team-scoped."""
     members = (session.get("entrant") or {}).get("members") or []
     if agent is not None:
-        return (agent.entrant_id == session.get("entrant_id")
-                and any(m.get("kind") == "agent" and m.get("id") == agent.member["id"] for m in members))
+        from gymhub.envtasks.session_identity import agent_seats
+
+        return not agent.swarm and bool(agent_seats(session, agent))
     if not uid:
         return False
     if session.get("uid") == uid or (session.get("entrant") or {}).get("entrant_id") == f"solo_{uid}":
@@ -247,7 +248,9 @@ def may_write(session: dict, *, uid: str = "", agent=None) -> bool:
 
 def may_read(session: dict, *, uid: str = "", agent=None) -> bool:
     if agent is not None:
-        return agent.entrant_id == session.get("entrant_id")
+        from gymhub.envtasks.session_identity import agent_seats
+
+        return bool(agent_seats(session, agent))
     return bool(uid) and (session.get("uid") == uid or uid in (session.get("member_uids") or []))
 
 
