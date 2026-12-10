@@ -37,8 +37,14 @@ Trusted caller preconditions (not checked here, and no argument here authenticat
     refuse (CorruptLedger) on any inconsistency, but a writer with direct database access could still
     forge a fully consistent record: the database is trusted.
 
+Transitions: every acceptance and every closure writes one execution_transitions row (at most one
+`accepted` and one `closed` per name) with its actor: these helpers write `trusted_internal` with no
+member id; pool/execution_access.py writes `owner` or `recovery` with the member; migration 5 backfilled
+`pre_audit` rows for records that existed before. Reads require them to match the record exactly.
+
 Not implemented (gates that stay closed)
-  - Authentication, pool membership and recovery/admin principals (slice 2).
+  - Authentication here. pool/execution_access.py is the authenticated internal layer (member tokens,
+    pool roles, server-admin recovery), with no route or consumer yet; these helpers trust their caller.
   - Clock health. `provider_time` reads Postgres `clock_timestamp()` after the key, quota and artifact
     locks, or the single SQLite host's clock. Nothing measures skew, so `production_gate()` always
     refuses: no endpoint may admit contract executions until an authenticated clock-health policy exists.
@@ -76,6 +82,7 @@ import hashlib
 import json
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
@@ -426,11 +433,32 @@ def _read_clock(db: DB, clock: Callable[[DB], int]) -> int:
 # ---- the ledger ---------------------------------------------------------------------------------------
 
 
-def _load(db: DB, row: dict | None) -> Execution | None:
-    """A stored record, after checking it against everything the ledger promises about it: its own
-    fields, its retained terms, its pins and (for an accepted create) its HELD job."""
-    if row is None:
+_RECORD = ("select e.*, t.transition as t_transition, t.actor_kind as t_actor_kind, t.actor as t_actor, t.at_us as t_at_us "
+           "from executions e left join execution_transitions t "
+           "on t.pool=e.pool and t.submitter=e.submitter and t.name=e.name "
+           "where e.pool=? and e.submitter=? and e.name=?")
+
+
+def _fetch(db: DB, scope: Scope, name: str) -> Execution | None:
+    """The record under a key, or None, checked. Its row and its transitions come from ONE statement,
+    so they are one snapshot (Postgres READ COMMITTED takes a snapshot per statement; SQLite outside a
+    transaction reads each statement on its own snapshot). A closure is the only change a committed
+    record can see (state, closed_at, closed_reason and its `closed` transition, all in this statement);
+    its pins and held job, read in later statements, never change after the commit that created them.
+    No lock is taken and nothing is retried: a caller that needs the key held uses _locked."""
+    rows = db.all(_RECORD, scope.pool, scope.submitter, name)
+    if not rows:
         return None
+    row = {key: value for key, value in rows[0].items() if not key.startswith("t_")}
+    transitions = [{"transition": r["t_transition"], "actor_kind": r["t_actor_kind"], "actor": r["t_actor"],
+                    "at_us": r["t_at_us"]} for r in rows if r["t_transition"] is not None]
+    return _load(db, row, transitions)
+
+
+def _load(db: DB, row: dict, transitions: list[dict]) -> Execution:
+    """A stored record, after checking it against everything the ledger promises about it: its own
+    fields, its retained terms, its transitions (read with the row: see _fetch), its pins and (for an
+    accepted create) its HELD job."""
     terms = _stored_terms(row["terms"])
     if row["request_digest"] != terms.digest:
         raise CorruptLedger("an execution record's digest does not match its terms")
@@ -447,6 +475,7 @@ def _load(db: DB, row: dict | None) -> Execution | None:
         shape = False
     if not (times_ok and shape):
         raise CorruptLedger("an execution record is in an inconsistent or unknown state")
+    _check_transitions(row, transitions)
     pins = tuple(r["artifact"] for r in db.all("select artifact from execution_pins where pool=? and submitter=? and name=? "
                                                "order by artifact", row["pool"], row["submitter"], row["name"]))
     if pins != (terms.artifacts if origin == "create" else ()):
@@ -463,12 +492,14 @@ def _load(db: DB, row: dict | None) -> Execution | None:
 
 
 def _locked(db: DB, scope: Scope, name: str) -> Execution:
-    """The existing record of a key, locked for this transaction (its insert just conflicted)."""
-    suffix = " for update" if db.dialect == "postgres" else ""  # SQLite: begin immediate holds the database
-    row = db.one("select * from executions where pool=? and submitter=? and name=?" + suffix, scope.pool, scope.submitter, name)
-    if row is None:
+    """The existing record of a key, locked for this transaction (its insert just conflicted), then read
+    while the lock is held (every closure needs the same lock, so nothing changes between its reads)."""
+    if db.dialect == "postgres":  # SQLite: begin immediate holds the database
+        db.one("select name from executions where pool=? and submitter=? and name=? for update", scope.pool, scope.submitter, name)
+    record = _fetch(db, scope, name)
+    if record is None:
         raise CorruptLedger("the execution name conflicted but no record is visible")
-    return _load(db, row)
+    return record
 
 
 def _claim_key(db: DB, scope: Scope, name: str, terms: Terms, state: str, origin: str, job: str | None) -> bool:
@@ -525,24 +556,9 @@ def create(db: DB, scope: Scope, name: str, request, *, quota: int,
     returns it (`new` False) whenever asked, even after create_by; nothing is re-created. Different
     terms: Conflict. Closed: NameClosed, never reopened."""
     terms = _check_call(scope, name, request, quota)
-    job_id = new_id("j")
     with db.transaction():
-        if not _claim_key(db, scope, name, terms, "pending", "create", job_id):
-            existing = _locked(db, scope, name)
-            _same_terms(existing, terms)
-            if existing.state == "closed":
-                raise NameClosed(existing)
-            return existing
-        _reserve_name(db, scope, quota)
-        _hold_artifacts(db, scope, terms.artifacts)
-        t = _read_clock(db, clock)
-        if t >= terms.create_by_us:
-            raise DeadlineReached("create_by has passed")
-        _insert_job(db, scope, job_id, terms, t)
-        _insert_pins(db, scope, name, terms)
-        db.run("update executions set accepted_at=? where pool=? and submitter=? and name=?", t, scope.pool, scope.submitter, name)
-        record = _locked(db, scope, name)
-    return replace(record, new=True)
+        record = _create_in(db, scope, name, terms, quota, clock, TRUSTED)
+    return record
 
 
 def close(db: DB, scope: Scope, name: str, request, *, quota: int,
@@ -554,20 +570,112 @@ def close(db: DB, scope: Scope, name: str, request, *, quota: int,
     needed). Closed already: return it unchanged. Different terms: Conflict, nothing closes."""
     terms = _check_call(scope, name, request, quota)
     with db.transaction():
-        if _claim_key(db, scope, name, terms, "closed", "absent", None):
-            _reserve_name(db, scope, quota)
-            t = _read_clock(db, clock)
-            db.run("update executions set closed_at=?, closed_reason=? where pool=? and submitter=? and name=?",
-                   t, CLOSED_REASON, scope.pool, scope.submitter, name)
-            return replace(_locked(db, scope, name), new=True)
-        existing = _locked(db, scope, name)  # verifies its job is still the held, never-dispatched job
+        record = _close_in(db, scope, name, terms, quota, clock, TRUSTED)
+    return record
+
+
+# ---- ledger bodies: run inside a caller's transaction, never open or end one --------------------------
+
+
+def _create_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clock: Callable[[DB], int],
+               actor: tuple[str, str | None]) -> Execution:
+    """create's work, in the caller's transaction (checked arguments). Raises to make the caller roll back."""
+    job_id = new_id("j")
+    if not _claim_key(db, scope, name, terms, "pending", "create", job_id):
+        existing = _locked(db, scope, name)
         _same_terms(existing, terms)
         if existing.state == "closed":
-            return existing
-        t = _read_clock(db, clock)  # recorded as read: an unmeasured clock is not corrected here
-        db.run("update executions set state='closed', closed_at=?, closed_reason=? "
-               "where pool=? and submitter=? and name=? and state='pending'", t, CLOSED_REASON, scope.pool, scope.submitter, name)
+            raise NameClosed(existing)
+        return existing
+    _reserve_name(db, scope, quota)
+    _hold_artifacts(db, scope, terms.artifacts)
+    t = _read_clock(db, clock)
+    if t >= terms.create_by_us:
+        raise DeadlineReached("create_by has passed")
+    _insert_job(db, scope, job_id, terms, t)
+    _insert_pins(db, scope, name, terms)
+    db.run("update executions set accepted_at=? where pool=? and submitter=? and name=?", t, scope.pool, scope.submitter, name)
+    _transition(db, scope, name, "accepted", actor, t)
+    return replace(_locked(db, scope, name), new=True)
+
+
+def _close_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clock: Callable[[DB], int],
+              actor: tuple[str, str | None]) -> Execution:
+    """close's work, in the caller's transaction (checked arguments)."""
+    if _claim_key(db, scope, name, terms, "closed", "absent", None):
+        _reserve_name(db, scope, quota)
+        t = _read_clock(db, clock)
+        _close_row(db, scope, name, t, actor, tombstone=True)
         return replace(_locked(db, scope, name), new=True)
+    existing = _locked(db, scope, name)  # verifies its job is still the held, never-dispatched job
+    _same_terms(existing, terms)
+    if existing.state == "closed":
+        return existing
+    t = _read_clock(db, clock)  # recorded as read: an unmeasured clock is not corrected here
+    _close_row(db, scope, name, t, actor, tombstone=False)
+    return replace(_locked(db, scope, name), new=True)
+
+
+def _close_row(db: DB, scope: Scope, name: str, t: int, actor: tuple[str, str | None], *, tombstone: bool) -> None:
+    """Close the locked key at `t`: a just-inserted tombstone, or a pending record. One closed transition."""
+    if tombstone:
+        changed = db.run("update executions set closed_at=?, closed_reason=? where pool=? and submitter=? and name=? "
+                         "and state='closed' and closed_at is null", t, CLOSED_REASON, scope.pool, scope.submitter, name)
+    else:
+        changed = db.run("update executions set state='closed', closed_at=?, closed_reason=? "
+                         "where pool=? and submitter=? and name=? and state='pending'",
+                         t, CLOSED_REASON, scope.pool, scope.submitter, name)
+    if changed != 1:
+        raise CorruptLedger("the locked execution record changed under its key lock")
+    _transition(db, scope, name, "closed", actor, t)
+
+
+# ---- transitions: who accepted and who closed each name ------------------------------------------------
+
+TRANSITIONS = ("accepted", "closed")
+ACTOR_KINDS = ("owner", "recovery", "trusted_internal", "pre_audit")  # pre_audit: backfilled by migration 5
+TRUSTED = ("trusted_internal", None)  # this module's own helpers: the trusted caller is not identified
+
+
+def _check_actor(actor) -> tuple[str, str | None]:
+    """owner and recovery name a member id; trusted_internal names nobody. pre_audit is never written
+    by code (only migration 5's backfill of records that existed before transitions were kept)."""
+    ok = (type(actor) is tuple and len(actor) == 2
+          and ((actor[0] in ("owner", "recovery") and _is(ID, actor[1])) or actor == TRUSTED))
+    if not ok:
+        raise InvalidRequest("the transition actor is not a known kind")
+    return actor
+
+
+def _transition(db: DB, scope: Scope, name: str, transition: str, actor, at_us: int) -> None:
+    kind, who = _check_actor(actor)
+    if (kind == "owner" and who != scope.submitter) or (kind == "recovery" and transition != "closed"):
+        raise InvalidRequest("an owner acts only on its own names, and recovery only closes")
+    db.run("insert into execution_transitions (pool, submitter, name, transition, actor_kind, actor, at_us) "
+           "values (?, ?, ?, ?, ?, ?, ?)", scope.pool, scope.submitter, name, transition, kind, who, at_us)
+
+
+def _check_transitions(row: dict, rows: list[dict]) -> None:
+    """A record has exactly the transitions its state says: accepted iff it was created (at accepted_at),
+    closed iff it is closed (at closed_at), each with an actor allowed for it. An owner is always the
+    record's own submitter. Acceptance is never by recovery (recovery cannot submit); a closure may be
+    by a recovery actor, who is anyone's member id. Checked only against the record itself, never
+    against today's members or roles, so history stays valid after a member or role is removed."""
+    expected = {}
+    if row["origin"] == "create":
+        expected["accepted"] = row["accepted_at"]
+    if row["state"] == "closed":
+        expected["closed"] = row["closed_at"]
+    found = {r["transition"]: r for r in rows}
+    if len(found) != len(rows) or set(found) != set(expected):
+        raise CorruptLedger("an execution record's transitions are missing or do not match its state")
+    for transition, r in found.items():
+        kind, who = r["actor_kind"], r["actor"]
+        actor_ok = ((kind == "owner" and type(who) is str and who == row["submitter"])
+                    or (kind == "recovery" and transition == "closed" and _is(ID, who))
+                    or (kind in ("trusted_internal", "pre_audit") and who is None))
+        if not (actor_ok and type(r["at_us"]) is int and r["at_us"] == expected[transition]):
+            raise CorruptLedger("an execution record's transitions are missing or do not match its state")
 
 
 def get(db: DB, scope: Scope, name: str) -> Execution | None:
@@ -576,7 +684,7 @@ def get(db: DB, scope: Scope, name: str) -> Execution | None:
         raise InvalidRequest("scope must be a Scope")
     Scope(scope.pool, scope.submitter)
     _check_name(name)
-    return _load(db, db.one("select * from executions where pool=? and submitter=? and name=?", scope.pool, scope.submitter, name))
+    return _fetch(db, scope, name)
 
 
 # ---- single-name ledger inventory -----------------------------------------------------------------------
@@ -624,11 +732,21 @@ class Inventory:
 
 
 class _Incomplete(Exception):
-    """Raised inside the transaction to roll back its provisional writes; carries the answer."""
+    """Raised inside the transaction to roll back its provisional writes. Carries what the answer is
+    built from after the rollback: the record as it was before this call (None: absent) and the reason."""
 
-    def __init__(self, answer: Inventory):
+    def __init__(self, before: "Execution | None", reason: str):
         super().__init__("incomplete")
-        self.answer = answer
+        self.before, self.reason = before, reason
+
+
+@dataclass(frozen=True)
+class _Draft:
+    """A complete inventory's facts, read inside the transaction; turned into an Inventory only after
+    the top-level commit."""
+
+    record: Execution
+    as_of: int
 
 
 def _view(scope: Scope, name: str, record: Execution | None, complete: bool, reason: str | None,
@@ -669,45 +787,66 @@ def inventory(db: DB, scope: Scope, name: str, expected, *, quota: int, clock: C
     connecting and the statements themselves are not bounded by it). Pins are never released and a
     name is never reused."""
     terms = _check_call(scope, name, expected, quota)
+    _check_lock_timeout(lock_timeout_ms)
+    try:
+        with _top_level(db, lock_timeout_ms):
+            draft = _inventory_in(db, scope, name, terms, quota, clock, TRUSTED)
+    except _Incomplete as incomplete:  # rolled back
+        return _view(scope, name, incomplete.before, False, incomplete.reason, None)
+    return _view(scope, name, draft.record, True, None, draft.as_of)  # only after the commit
+
+
+def _check_lock_timeout(lock_timeout_ms) -> int:
     if type(lock_timeout_ms) is not int or not 1 <= lock_timeout_ms <= MAX_INVENTORY_LOCK_TIMEOUT_MS:
         raise InvalidRequest(f"lock_timeout_ms must be an integer from 1 to {MAX_INVENTORY_LOCK_TIMEOUT_MS}")
+    return lock_timeout_ms
+
+
+@contextmanager
+def _top_level(db: DB, lock_timeout_ms: int):
+    """A timed, top-level-only transaction (its exit is the real commit), with the database's refusals
+    translated: already in a transaction -> AmbientTransaction (nothing read or written); a lock wait
+    over the timeout -> LockTimeout (rolled back). Everything else, _Incomplete included, propagates
+    after the rollback."""
     try:
         with db.transaction(lock_timeout_ms=lock_timeout_ms):
-            existing = None  # the record as it was before this call: what a rollback leaves
-            if _claim_key(db, scope, name, terms, "closed", "absent", None):
-                _reserve_name(db, scope, quota)
-                decided = _read_clock(db, clock)
-                if decided < terms.create_by_us:
-                    raise _Incomplete(_view(scope, name, None, False, "before_create_by", None))
-                db.run("update executions set closed_at=?, closed_reason=? where pool=? and submitter=? and name=?",
-                       decided, CLOSED_REASON, scope.pool, scope.submitter, name)
-            else:
-                existing = _locked(db, scope, name)  # its job must still be the held, never-dispatched job
-                _same_terms(existing, terms)
-                decided = _read_clock(db, clock)
-                if decided < terms.create_by_us:
-                    raise _Incomplete(_view(scope, name, existing, False, "before_create_by", None))
-                if existing.state == "pending":
-                    db.run("update executions set state='closed', closed_at=?, closed_reason=? "
-                           "where pool=? and submitter=? and name=? and state='pending'",
-                           decided, CLOSED_REASON, scope.pool, scope.submitter, name)
-            record = _locked(db, scope, name)
-            as_of = _read_clock(db, clock)  # after the final key lock and the closure
-            held = [t for t in (record.accepted_at_us, record.closed_at_us) if t is not None]
-            if as_of < terms.create_by_us or any(as_of < t for t in held):
-                raise _Incomplete(_view(scope, name, existing, False, "clock_regressed", None))
-            answer = _view(scope, name, record, True, None, as_of)
-    except _Incomplete as incomplete:
-        return incomplete.answer
+            yield
     except TransactionActive:
-        raise AmbientTransaction("inventory must run in its own top-level transaction; nothing was read or written") from None
+        raise AmbientTransaction("the ledger call must run in its own top-level transaction; nothing was read or "
+                                 "written") from None
     except LedgerError:
         raise
     except Exception as exc:
         if _lock_wait_failed(exc):  # DB.transaction rolled back before re-raising
             raise LockTimeout("a ledger lock was not granted in time; nothing was written or asserted") from None
         raise
-    return answer
+
+
+def _inventory_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clock: Callable[[DB], int],
+                  actor: tuple[str, str | None]) -> _Draft:
+    """inventory's work, in the caller's transaction. Raises _Incomplete (the caller must roll its writes
+    back: they are provisional) or a LedgerError; returns a draft to turn into an answer after commit."""
+    existing = None  # the record as it was before this call: what a rollback leaves
+    if _claim_key(db, scope, name, terms, "closed", "absent", None):
+        _reserve_name(db, scope, quota)
+        decided = _read_clock(db, clock)
+        if decided < terms.create_by_us:
+            raise _Incomplete(None, "before_create_by")
+        _close_row(db, scope, name, decided, actor, tombstone=True)
+    else:
+        existing = _locked(db, scope, name)  # its job must still be the held, never-dispatched job
+        _same_terms(existing, terms)
+        decided = _read_clock(db, clock)
+        if decided < terms.create_by_us:
+            raise _Incomplete(existing, "before_create_by")
+        if existing.state == "pending":
+            _close_row(db, scope, name, decided, actor, tombstone=False)
+    record = _locked(db, scope, name)
+    as_of = _read_clock(db, clock)  # after the final key lock and the closure
+    held = [t for t in (record.accepted_at_us, record.closed_at_us) if t is not None]
+    if as_of < terms.create_by_us or any(as_of < t for t in held):
+        raise _Incomplete(existing, "clock_regressed")
+    return _Draft(record, as_of)
 
 
 def unless_pinned(db: DB, artifact: str, action: Callable[[], int]) -> int:

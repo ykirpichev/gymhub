@@ -20,6 +20,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **Pool database:** migration 5 adds transition records and recovery counters for the internal, disabled execution ledger. Stop older ledger-writing processes before upgrading; mixed old/new ledger writers are unsupported. See [the execution contract](docs/design/arena/pool-execution-contract.md).
 - **Team summaries:** notes and badges describe recorded activity without inferring ability, total contribution, rework or staffing needs.
 - **Compute:** machines are private by default, an admin's machines and pool bridge too: they run only their owner's jobs until shared. *Share the pool…* on the Compute page (or *Share…* next to a machine) shares with people by email or with everyone. Other people's jobs wait with a note saying why. Boards where members ran code on the admin's pool need the admin to share it once.
 
