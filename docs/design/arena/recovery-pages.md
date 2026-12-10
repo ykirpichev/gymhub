@@ -1,0 +1,73 @@
+# Bounded recovery query pages
+
+`Store.due_page(collection, filters, due_field, at, limit=20, after=None)` prepares
+bounded discovery for the completion reconciler. No maintenance hook, scheduler or
+provider operation invokes it yet.
+
+The query uses one to four string equality filters, a nonnegative integer Unix-time
+cutoff, and a page size of 1–100. Results are ordered by `(due time, document ID)`.
+It returns `items` and a `next` cursor. At most `limit` documents are returned/read
+from Firestore per call, with no additional look-ahead document. An exactly full
+final page therefore needs one empty next call to discover exhaustion. SQLite uses
+a limited SQL query, never the `_all` materialization path; its physical query plan
+may still scan/sort matching rows. This is a returned-document bound, not a promise
+of constant database CPU time or a network time limit.
+
+A cursor contains the last due time/document ID and a digest of the collection,
+filters, order field and fixed cutoff. It survives deletion of the prior document.
+Reusing it for another cutoff, query or PrefixedStore namespace is rejected. Page
+size may change. The cursor is an internal continuation marker, not an authorization
+token: callers must authorize the query scope. Supported due fields contain integer
+seconds; malformed numeric values returned by the backend fail validation.
+
+## Moving work
+
+Pages are not a snapshot across calls. Publication changes pending jobs to published;
+retries move due times forward; new work can appear before a consumed cursor. A
+complete later pass must restart from the beginning to see such work. A future
+reconciler must retain a fixed cutoff for a scan, cap pages/items/elapsed time per
+pass, retain its cursor between bounded slices and reset after exhaustion. It must
+also track oldest pending age and blocked jobs so continuously arriving work cannot
+hide stalled publication. None of that controller/observability behavior is supplied
+by this query primitive.
+
+For Arena the intended query is:
+
+```python
+store.due_page(
+    "jobs",
+    {"status": "benchmark_finishing", "publication.state": "pending"},
+    "publication.next_at", cutoff, limit=20, after=cursor,
+)
+```
+
+Every returned job must still pass the completion module's full schema/binding
+validation before publication. The query does not authenticate a grant or make
+corrupt jobs safe. Unknown/blocked outcomes require operator attention, not a scan
+that silently drops them.
+
+## Firestore index prerequisite
+
+The production query needs a composite collection-scope index for each enabled
+namespace (`jobs` or `staging-jobs`):
+
+| Field | Ordering |
+|---|---|
+| `status` | ascending |
+| `publication.state` | ascending |
+| `publication.next_at` | ascending |
+| `__name__` | ascending (implicit final document-ID ordering) |
+
+Missing indexes raise `FailedPrecondition`. There is deliberately no fallback to
+reading the collection and filtering it locally. This change creates no production
+indexes and grants no credentials; index creation remains an explicit release
+prerequisite. The local emulator validates API and pagination behavior, but does
+not prove that a production composite index exists or enforce all production index
+requirements. Large opaque grant/proposal fields also need reviewed index exemptions
+before execution is enabled.
+
+Tests exercise equal-time ordering, deleted cursor records, scope isolation,
+exact-page exhaustion, moving-query behavior and fail-closed query validation.
+The required backend suite runs the same pagination case on SQLite and the real
+loopback Firestore emulator. A separate failure-injection test proves a missing
+index cannot invoke an unbounded fallback.

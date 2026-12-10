@@ -17,7 +17,9 @@ that moment through a TTL policy on the collections in EXPIRING (deploy/gcp.sh t
 SqliteStore has no TTL, so `delete_expired` does the same when the job sweep runs.
 """
 
+import hashlib
 import json
+import re
 import os
 import sqlite3
 import threading
@@ -74,6 +76,53 @@ def _loads(text: str):
     return json.loads(text, object_hook=_decode)
 
 
+_DUE_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,7}\Z")
+MAX_DUE_PAGE = 100
+
+
+def _due_query(collection, filters, due_field, at, limit, after):
+    """Small internal query contract; a cursor is scoped to a fixed query/cutoff, not authorization."""
+    if not isinstance(collection, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", collection):
+        raise ValueError("invalid due-page collection")
+    def field(value):
+        return isinstance(value, str) and len(value) <= 128 and _DUE_FIELD.fullmatch(value)
+    if type(filters) is not dict or not 1 <= len(filters) <= 4 or any(
+            not field(key) or type(value) is not str or not 1 <= len(value) <= 128 for key, value in filters.items()):
+        raise ValueError("due-page filters must be 1..4 named string equalities")
+    if not field(due_field) or due_field in filters or due_field == "__name__" or "__name__" in filters:
+        raise ValueError("invalid due-page order field")
+    if type(at) is not int or not 0 <= at < 2**63 or type(limit) is not int or not 1 <= limit <= MAX_DUE_PAGE:
+        raise ValueError("invalid due-page cutoff or limit")
+    scope = hashlib.sha256(json.dumps({"collection": collection, "filters": filters, "field": due_field, "at": at},
+                                     sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if after is not None:
+        if type(after) is not dict or set(after) != {"scope", "due", "id"} or after["scope"] != scope:
+            raise ValueError("due-page cursor belongs to another query")
+        identity = after["id"]
+        if (type(after["due"]) is not int or not 0 <= after["due"] <= at or type(identity) is not str
+                or not identity or len(identity.encode()) > 1500 or "/" in identity or "\x00" in identity or identity in {".", ".."}):
+            raise ValueError("invalid due-page cursor")
+    return scope
+
+
+def _due_result(items, scope, due_field, at, limit):
+    if len(items) > limit:
+        raise ValueError("store exceeded the due-page limit")
+    last = None
+    for identity, doc in items:
+        value = doc
+        for part in due_field.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        if type(value) is not int or not 0 <= value <= at:
+            raise ValueError("stored due time is not a supported integer timestamp")
+        position = (value, identity)
+        if last is not None and position <= last:
+            raise ValueError("store returned unordered due work")
+        last = position
+    # No extra read to determine exhaustion: a full final page may need one empty next read.
+    return {"items": items, "next": {"scope": scope, "due": last[0], "id": last[1]} if len(items) == limit else None}
+
+
 class Store:
     def get(self, collection: str, doc_id: str) -> Doc | None:
         raise NotImplementedError
@@ -105,6 +154,16 @@ class Store:
         """The newest `limit` documents whose `field` equals `value`, newest first by `order_field`.
         Firestore needs a composite index (field, order_field desc), created by deploy/gcp.sh; without
         it this reads every match and sorts here, which is correct but costs more."""
+        raise NotImplementedError
+
+    def due_page(self, collection: str, filters: dict, due_field: str, at: int, *, limit: int = 20, after=None) -> dict:
+        """Read at most `limit` due documents ordered by (integer due time, document ID).
+
+        Equality filters and the cutoff stay fixed across pages. The next cursor survives deletion
+        of its document; it is scoped to this query. This is not a snapshot: repeat from the start
+        in later passes to discover work inserted or rescheduled before a consumed cursor.
+        Firestore requires a matching composite index; missing indexes MUST fail, never scan all.
+        """
         raise NotImplementedError
 
     def claim(self, collection: str, doc_id: str, expect: Doc, update: Doc) -> bool:
@@ -199,6 +258,25 @@ class SqliteStore(Store):
     def recent_where(self, collection, field, value, order_field, limit):
         docs = sorted(self.where(collection, field, value), key=lambda item: item[1].get(order_field) or 0, reverse=True)
         return docs[:limit]
+
+    def due_page(self, collection, filters, due_field, at, *, limit=20, after=None):
+        scope = _due_query(collection, filters, due_field, at, limit, after)
+        path = "$." + due_field
+        clauses = ["coll=?"]
+        params = [collection]
+        for key, value in sorted(filters.items()):
+            clauses.append("json_extract(data, ?) = ?")
+            params.extend(["$." + key, value])
+        clauses.extend(["json_extract(data, ?) >= 0", "json_extract(data, ?) <= ?"])
+        params.extend([path, path, at])
+        if after is not None:
+            clauses.append("(json_extract(data, ?) > ? or (json_extract(data, ?) = ? and id > ?))")
+            params.extend([path, after["due"], path, after["due"], after["id"]])
+        query = "select id, data from docs where " + " and ".join(clauses) + " order by json_extract(data, ?), id limit ?"
+        params.extend([path, limit])
+        with self._connect() as db:
+            rows = db.execute(query, params).fetchall()
+        return _due_result([(identity, _loads(data)) for identity, data in rows], scope, due_field, at, limit)
 
     def claim(self, collection, doc_id, expect, update):
         with self._lock, self._connect() as db:
@@ -333,6 +411,22 @@ class FirestoreStore(Store):
             docs = sorted(self.where(collection, field, value), key=lambda item: item[1].get(order_field) or 0, reverse=True)
             return docs[:limit]
 
+    def due_page(self, collection, filters, due_field, at, *, limit=20, after=None):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        scope = _due_query(collection, filters, due_field, at, limit, after)
+        query = self.client.collection(collection)
+        for key, value in sorted(filters.items()):
+            query = query.where(filter=FieldFilter(key, "==", value))
+        query = (query.where(filter=FieldFilter(due_field, ">=", 0))
+                 .where(filter=FieldFilter(due_field, "<=", at))
+                 .order_by(due_field).order_by("__name__").limit(limit))
+        if after is not None:
+            query = query.start_after([after["due"], self._ref(collection, after["id"])])
+        # Deliberately no FailedPrecondition fallback: an absent index is an operational failure.
+        items = [(snap.id, snap.to_dict()) for snap in query.stream()]
+        return _due_result(items, scope, due_field, at, limit)
+
     def claim(self, collection, doc_id, expect, update):
         ref = self._ref(collection, doc_id)
         transaction = self.client.transaction()
@@ -412,6 +506,9 @@ class PrefixedStore(Store):
 
     def recent_where(self, collection, field, value, order_field, limit):
         return self.inner.recent_where(self.prefix + collection, field, value, order_field, limit)
+
+    def due_page(self, collection, filters, due_field, at, *, limit=20, after=None):
+        return self.inner.due_page(self.prefix + collection, filters, due_field, at, limit=limit, after=after)
 
     def claim(self, collection, doc_id, expect, update):
         return self.inner.claim(self.prefix + collection, doc_id, expect, update)

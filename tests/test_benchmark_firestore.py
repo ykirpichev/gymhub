@@ -451,3 +451,8 @@ def test_completion_expiry_never_releases_for_another_execution(backend, task):
         with pytest.raises(e.Conflict):
             action()
     assert backend.get(q.JOBS, doc["id"]) == expired
+
+
+def test_bounded_due_pages_and_deleted_cursor_on_each_backend(backend):
+    from tests.test_store_due_pages import exercise_pages
+    exercise_pages(backend)
