@@ -70,7 +70,7 @@ def test_ambiguous_provider_failure_consumes_attempt(monkeypatch):
 
 
 @pytest.mark.parametrize('change', [
-    {'cpu': 2}, {'cpu': True}, {'cpu': float('nan')}, {'cpu': float('inf')}, {'cpu': (1, 2)},
+    {'cpu': 2}, {'cpu': 0.0009}, {'cpu': True}, {'cpu': float('nan')}, {'cpu': float('inf')}, {'cpu': (1, 2)},
     {'memory': 4096}, {'memory': True}, {'memory': 0}, {'memory': 1024.0},
     {'timeout': 1831}, {'timeout': 0}, {'timeout': True}, {'timeout': 90.0},
     {'gpu': 'T4'}, {'secrets': ['hidden']}, {'volumes': {'/data': 'shared'}},

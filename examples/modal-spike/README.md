@@ -79,7 +79,8 @@ The supervised child sets a fixed `GYMHUB_STAGING_PROFILE` together with its app
 The task host refuses partial, unknown or changed bindings. Its creation factory
 uses Modal's `(request, hard_limit)` CPU and memory parameters and rejects a
 request outside these bounds before creating a sandbox. Only the sandbox options
-used by the workspace and verifier are accepted; additional provider options are refused:
+used by the workspace and verifier are accepted; additional provider options are refused.
+CPU requests below one millicore are rejected because the pinned SDK rounds their limit to zero:
 
 | Profile | Maximum CPU | Maximum RAM (MiB) | Maximum sandbox lifetime (seconds) | Creation attempts |
 |---|---:|---:|---:|---:|
@@ -110,3 +111,7 @@ is a staging allowance failure, not by itself evidence of a host defect.
 The option allowlist restricts provider features, not arbitrary hostile callers. Network
 policy values still come from the existing trusted host call sites; this helper does
 not independently validate every Modal policy object.
+
+Pinned SDK source review also checked `modal/_resources.py`: tuple values populate
+`milli_cpu_max` and `memory_mb_max`, and equal request/limit values are accepted.
+That confirms serialization, not live provider enforcement.

@@ -64,7 +64,7 @@ def create(modal, *args, **kwargs):
     if getattr(kwargs.get('app'), 'app_id', None) != identity:
         raise StagingLimitError('sandbox app differs from the isolated binding')
     cpu, memory, timeout = (kwargs.get(key) for key in ('cpu', 'memory', 'timeout'))
-    if (type(cpu) not in (int, float) or not math.isfinite(cpu) or not 0 < cpu <= limits['cpu']
+    if (type(cpu) not in (int, float) or not math.isfinite(cpu) or not 0.001 <= cpu <= limits['cpu']
             or type(memory) is not int or not 0 < memory <= limits['memory']
             or type(timeout) is not int or not 0 < timeout <= limits['timeout']):
         raise StagingLimitError('sandbox resources exceed the fixed staging profile')
