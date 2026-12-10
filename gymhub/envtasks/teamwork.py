@@ -480,9 +480,16 @@ def advance(store: Store, blobs, session_id: str) -> None:
             store.set("merges", merge["merge_id"], {"state": "over_budget", "base_rev": rev}, merge=True)
             log(store, session_id, merge["author"], "merge", f"#{merge['seq']}: no merge checks left ({cap})")
             continue
+        # Separately valid branches can combine into a tree with a child beneath a link/file.
+        # Validate before claiming a check so rejection cannot strand the queue in "checking".
+        try:
+            candidate = pack(merged)
+        except snapshot.BadSnapshot as exc:
+            store.claim("merges", merge["merge_id"], {"state": "queued"},
+                        {"state": "error", "base_rev": rev, "error": str(exc)})
+            continue
         if not store.claim("merges", merge["merge_id"], {"state": "queued"}, {"state": "checking", "base_rev": rev}):
             continue
-        candidate = pack(merged)
         digest = snapshot.digest(candidate)
         key = MERGE_PREFIX + "tree-" + digest.split(":", 1)[-1] + ".tar"
         blobs.put(key, candidate)

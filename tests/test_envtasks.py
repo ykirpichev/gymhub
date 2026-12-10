@@ -264,10 +264,34 @@ def test_snapshots_are_deterministic_and_drop_caches():
     ([("link", "symlink", "/etc/passwd")], "symlink leaves"),
     ([("link", "symlink", "../../etc")], "symlink leaves"),
     ([("pipe", "fifo", None)], "not a file"),
+    # Names that look inside but resolve outside through another symlink (x/y -> .. is the workspace root).
+    ([("x", "dir", None), ("x/y", "symlink", ".."), ("f", "symlink", "x/y/../tests/harness.py")], "symlink leaves"),
+    ([("x", "dir", None), ("x/y", "symlink", ".."), ("x/y/z", "symlink", "../logs")], "beneath a symlink"),
+    ([("a", "symlink", "b"), ("b", "symlink", "a")], "loops or chains"),  # a loop
+    ([("d", "symlink", "."), ("d/f", "file", b"x")], "beneath a symlink"),
+    ([("x", "dir", None), ("x/y", "symlink", ".."), ("t", "symlink", "x/y/../tests"), ("t/h.py", "file", b"x")],
+     "symlink leaves|beneath a symlink"),
 ])
 def test_unsafe_snapshots_are_refused(entries, message):
     with pytest.raises(snapshot.BadSnapshot, match=message):
         snapshot.normalize(_tar(entries))
+
+
+def test_symlinks_that_stay_inside_are_kept():
+    entries = [("lib", "dir", None), ("lib/real.py", "file", b"x"), ("lib64", "symlink", "lib"),
+               ("node_modules", "dir", None), ("node_modules/.bin", "dir", None),
+               ("node_modules/.bin/tool", "symlink", "../pkg/cli.js"), ("up", "symlink", "lib/.."),
+               ("via", "symlink", "lib64/real.py"), ("dangling", "symlink", "nowhere/yet")]
+    snap = snapshot.normalize(_tar(entries))
+    assert sorted(m.name for m in snapshot.safe_members(snap) if m.issym()) == [
+        "dangling", "lib64", "node_modules/.bin/tool", "up", "via"]
+
+
+def test_safe_members_checks_chains_in_a_stored_snapshot():
+    # A snapshot that skipped normalize (an older board, a hand-made tar) is checked again before extraction.
+    raw = _tar([("x", "dir", None), ("x/y", "symlink", ".."), ("f", "symlink", "x/y/../etc/passwd")])
+    with pytest.raises(snapshot.BadSnapshot, match="symlink leaves"):
+        snapshot.safe_members(raw)
 
 
 def test_snapshot_size_limit(monkeypatch):
