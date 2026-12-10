@@ -181,6 +181,8 @@ def misses_target(worker: str, capabilities: dict | None, job: dict) -> bool:
 
 def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
     """None when the machine can run the job, else what is missing (for messages)."""
+    if requires is not None and not isinstance(requires, dict):
+        return "valid job requirements (an object)"
     if not requires:
         return None
     if "benchmark" in requires:

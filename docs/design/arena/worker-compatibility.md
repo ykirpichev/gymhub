@@ -6,6 +6,9 @@ with one of these actions, or with a `requires.benchmark` key, is refused by the
 updated queue regardless of advertised capabilities. This includes empty,
 malformed and future requirement values. A benchmark requirement attached to a
 legacy action cannot fall through to snapshot verification or native grading.
+Non-object job requirements are also unrunnable, so a malformed queued record
+does not crash leasing or block valid jobs behind it. Missing requirements remain
+valid for legacy jobs.
 
 For capability diagnostics, `requires.benchmark` is a single exact string:
 `benchmark/snapshot@1`, `benchmark/git_patch@1`, or

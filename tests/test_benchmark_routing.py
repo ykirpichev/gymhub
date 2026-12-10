@@ -95,3 +95,14 @@ def test_worker_api_never_leases_benchmark_even_to_admin_claiming_capability(boa
     assert response.status_code == 200
     assert response.json()["job"] is None
     assert len(board.store.where("jobs", "status", "queued")) == len(ENVELOPES)
+
+
+@pytest.mark.parametrize("requires", ["benchmark", ["benchmark"], [], "", False, 0, 1])
+def test_malformed_requirements_cannot_block_following_jobs(tmp_path, requires):
+    store = SqliteStore(tmp_path / "malformed.db")
+    bad = {"gym": "algo", "action": "test", "status": "queued", "created_at": 1, "requires": requires}
+    store.set("jobs", "bad", bad)
+    store.set("jobs", "good", {"gym": "algo", "action": "test", "status": "queued", "created_at": 2})
+    assert routing.unmet(None, requires)
+    assert jobqueue.lease(store, ["algo"], "worker")["id"] == "good"
+    assert store.get("jobs", "bad") == bad
