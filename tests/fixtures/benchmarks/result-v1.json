@@ -9,6 +9,7 @@
   "reason": "initial",
   "recorded_at": 120,
   "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "submitted_at": 115,
   "verifier_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
   "outcome": {"status": "failed", "reward": {"numerator": 0, "denominator": 1}},
   "verification": "trusted_worker",

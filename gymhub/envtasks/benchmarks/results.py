@@ -25,7 +25,7 @@ def result_revision(value: dict) -> dict:
     """Validate/copy one immutable result revision, including infrastructure failures."""
     value = json.loads(c.canonical_json(value))
     c._keys(value, "schema kind session_id task_version_id policy_digest revision previous reason "
-            "recorded_at artifact_digest verifier_digest outcome verification participation cost", "result revision")
+            "recorded_at artifact_digest submitted_at verifier_digest outcome verification participation cost", "result revision")
     c._header(value, "benchmark_result_revision")
     c._match(SESSION_ID, value["session_id"], "session ID")
     c._match(c.TASK_ID, value["task_version_id"], "task version")
@@ -37,6 +37,13 @@ def result_revision(value: dict) -> dict:
     if value["revision"] > MAX_REVISIONS:
         raise c.ContractError("result history exceeds revision limit")
     c._integer(value["recorded_at"], 0, "recorded_at")
+    if value["artifact_digest"] is None:
+        if value["submitted_at"] is not None:
+            raise c.ContractError("a submission time requires an artifact")
+    else:
+        c._integer(value["submitted_at"], 0, "submitted_at")
+        if value["submitted_at"] > value["recorded_at"]:
+            raise c.ContractError("submission cannot postdate its result")
     if value["revision"] == 1:
         if value["previous"] is not None or value["reason"] != "initial":
             raise c.ContractError("initial result cannot supersede a revision")
@@ -98,7 +105,7 @@ def result_history(records: list[dict]) -> list[dict]:
     ordered = sorted(unique.items(), key=lambda item: item[1]["revision"])
     previous = None
     scope = None
-    artifact = None
+    prior = None
     recorded_at = 0
     for index, (identity, record) in enumerate(ordered, 1):
         binding = tuple(record[key] for key in ("session_id", "task_version_id", "policy_digest"))
@@ -108,14 +115,23 @@ def result_history(records: list[dict]) -> list[dict]:
             raise c.ContractError("result history changes attempt scope")
         if record["recorded_at"] < recorded_at:
             raise c.ContractError("result history time went backwards")
-        if artifact is not None and artifact != record["artifact_digest"]:
-            raise c.ContractError("reverification cannot change the submitted artifact")
+        if prior is not None:
+            if any(prior[key] != record[key] for key in ("artifact_digest", "submitted_at")):
+                raise c.ContractError("reverification cannot change the submission receipt")
+            if prior["verification"] == "trusted_worker" and record["verification"] != "trusted_worker":
+                raise c.ContractError("an unverified recheck cannot supersede a trusted verdict")
+            old_status, new_status = prior["outcome"]["status"], record["outcome"]["status"]
+            if record["reason"] == "reverification":
+                if old_status not in {"passed", "failed"} or new_status not in {"passed", "failed"}:
+                    raise c.ContractError("reverification only revises graded outcomes")
+            elif old_status != "infra_error" or new_status not in {"infra_error", "passed", "failed"}:
+                raise c.ContractError("infrastructure correction must revise an infrastructure error")
         scope, previous, recorded_at = binding, identity, record["recorded_at"]
-        artifact = record["artifact_digest"]
+        prior = record
     return [record for _, record in ordered]
 
 
-def replay(ledger: dict, policy: dict, records: list[dict]) -> dict:
+def replay(ledger: dict, policy: dict, records: list[dict], *, manifest: dict) -> dict:
     """Rebuild counts for one edition/entrant/task, from all its admitted starts and revisions.
 
     Only explicit all-starts@1 and exclude-infra@1 denominator policies are implemented. There is
@@ -126,6 +142,10 @@ def replay(ledger: dict, policy: dict, records: list[dict]) -> dict:
     ledger = a._ledger(ledger, ledger.get("id"))
     policy = c.edition_policy(policy)
     context = ledger["context"]
+    manifest = c.task_manifest(manifest)
+    if c.task_id(manifest) != context["task_version_id"]:
+        raise c.ContractError("replay task does not match admission")
+    verifier_digest = c.digest(manifest["verifier"])
     if (c.digest(policy) != context["policy_digest"]
             or context["task_version_id"] not in policy["task_versions"]
             or any(context[key] != policy[key] for key in ("starts_at", "ends_at", "attempt_limit"))):
@@ -141,8 +161,12 @@ def replay(ledger: dict, policy: dict, records: list[dict]) -> dict:
         identity = record["session_id"]
         if (identity not in attempts or record["task_version_id"] != context["task_version_id"]
                 or record["policy_digest"] != context["policy_digest"]
-                or record["recorded_at"] < attempts[identity]["bound_at"]):
+                or record["recorded_at"] < attempts[identity]["bound_at"]
+                or record["verifier_digest"] != verifier_digest):
             raise c.ContractError("result is not bound to this admitted attempt")
+        if (record["submitted_at"] is not None
+                and not attempts[identity]["bound_at"] <= record["submitted_at"] < attempts[identity]["deadline"]):
+            raise c.ContractError("submission is outside the admitted attempt window")
         histories[identity].append(record)
     counts = {key: 0 for key in ("completed", "scored", "resolved", "infra_errors", "infra_excluded",
                                 "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost")}
