@@ -458,6 +458,13 @@ def test_bounded_due_pages_and_deleted_cursor_on_each_backend(backend):
     exercise_pages(backend)
 
 
+def test_bounded_document_id_pages_on_each_backend(backend):
+    """Unfiltered ID order, malformed fields returned verbatim, deleted cursor, insertions behind and
+    ahead of the cursor, exact final page, query and namespace scope (tests/test_store_id_pages.py)."""
+    from tests.test_store_id_pages import exercise_id_pages
+    exercise_id_pages(backend)
+
+
 def test_bounded_completion_recovery_slice_on_each_backend(backend, task):
     from gymhub.envtasks.benchmarks import completion as q, recovery
     ticket, doc, report = completion_job(backend, task)

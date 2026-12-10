@@ -520,8 +520,8 @@ stay as they are and stay unrouted:
   [recovery pages](recovery-pages.md); discovery needs no completeness claim because every transition
   it makes is also reached by its owner path). Unpermitted at `start_by` → `fence(expired)`. Permitted,
   unfenced at `VD` → `fence(expired)`. Fenced and permitted → provider stop by name, then `confirm_stop`
-  at the horizon or `reschedule`. Reads no ledger, journal or job. Malformed `due_at` needs the expiry
-  slices' integrity audit. Discovery stops compute after every fence reason, including
+  at the horizon or `reschedule`. Reads no ledger, journal or job. Malformed `due_at` is reported, not repaired,
+  by the read-only [integrity audit](integrity-audit.md). Discovery stops compute after every fence reason, including
   `profile_revoked`, `worker_revoked` and `operator`; it never closes a job lease (that is
   cancellation's step 3), so a lease issued before the fence stays valid until it expires. Cleanup is
   eventual: a provider whose inventory never proves the stop leaves the record stop pending, reported

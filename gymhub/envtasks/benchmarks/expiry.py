@@ -17,7 +17,8 @@ transaction, so a concurrently accepted completion (finishing) or a renewed futu
 it is. Both `_job` and `expire` are looked up on the module at call time.
 
 This discovers only records the backend query can see. Missing or malformed due fields can evade the range query; a non-integer that does
-match is refused by the store. Such records need a separate integrity audit; discovery of terminal jobs or
+match is refused by the store. The read-only `integrity.run_slice` (phase `jobs`) reports such records and
+repairs nothing; discovery of terminal jobs or
 sessions past VD with open holds (teardown, settlement, provider cleanup) is a separate gate.
 """
 from __future__ import annotations

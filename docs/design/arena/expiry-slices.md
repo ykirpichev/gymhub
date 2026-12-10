@@ -82,7 +82,9 @@ same record again; it is never skipped silently.
 
 - Missing or malformed due fields can evade the backend range query. A non-integer that
   does match is refused by the store and stops the scan. This is not universal cleanup:
-  an integrity audit of records excluded by the query remains a separate gate.
+  The read-only [integrity audit](integrity-audit.md) (`integrity.run_slice`, phase `jobs`) reports
+  such records by ID order; it repairs nothing, and its scheduling, alerting and any repair remain
+  separate gates.
 - Discovery of terminal jobs, or of sessions past `VD` with open holds, plus teardown,
   settlement, provider cleanup inventory, retention/deletion fencing and operator resolution,
   remain separate release gates.
