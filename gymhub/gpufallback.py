@@ -10,8 +10,8 @@ When the host takes a job (`takes`, used by the board's lease rules):
     machine may: the board drops it from anyone else's heartbeat)
   - a run, test or bench of a gym that needs a GPU
   - the submitter has no online worker of their own that could grade it (their own worker always wins)
-  - today's spend is under the submitter's daily allowance (GYMHUB_GPU_FALLBACK_USER_USD, default 0.20)
-    and under the board's Modal limit (GYMHUB_DAILY_MODAL_USD, gymhub/envtasks/spend.py)
+  - today's spend is under the submitter's daily allowance (GYMHUB_GPU_FALLBACK_USER_USD, default 0.10;
+    admins have no allowance of their own) and under the board's Modal limit (GYMHUB_DAILY_MODAL_USD, gymhub/envtasks/spend.py)
 
 On demand only: the board wakes the host when it queues such a job (`wake_if_needed`); nothing is scheduled.
 The host reports each sandbox's usage with the result; the board prices it and adds it to the
@@ -38,9 +38,14 @@ def enabled() -> bool:
 def user_daily_usd() -> float:
     """The most one member's runs may cost on the cloud GPU per UTC day (0: no fallback for members)."""
     try:
-        return max(0.0, float(os.environ.get("GYMHUB_GPU_FALLBACK_USER_USD", "") or 0.20))
+        return max(0.0, float(os.environ.get("GYMHUB_GPU_FALLBACK_USER_USD", "") or 0.10))
     except ValueError:
-        return 0.20
+        return 0.10
+
+
+def is_admin(store: Store, uid: str) -> bool:
+    """Admins' runs have no per-member allowance (the board's Modal limit still applies)."""
+    return bool(uid) and (store.get("users", uid) or {}).get("role") == "admin"
 
 
 def is_fallback_host(capabilities: dict | None) -> bool:
@@ -66,7 +71,7 @@ def over_limit(store: Store, uid: str) -> str:
     from gymhub.envtasks import spend
 
     limit = user_daily_usd()
-    if not uid or not limit or spent_today(store, uid) >= limit:
+    if not uid or (not is_admin(store, uid) and (not limit or spent_today(store, uid) >= limit)):
         return ("You have used today's cloud GPU allowance. Your GPU runs wait for one of your own workers "
                 "(add one on the Compute page), or run again after 00:00 UTC.")
     board = spend.daily_usd()
@@ -171,10 +176,12 @@ def choice(store: Store, job: dict) -> dict | None:
     if not wants_gpu(job) or not available(store):
         return None
     gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
+    uid = job.get("uid") or ""
     limit = user_daily_usd()
-    left = max(0.0, limit - spent_today(store, job.get("uid") or ""))
+    left = max(0.0, limit - spent_today(store, uid))
+    allowance = "no daily limit (admin)" if is_admin(store, uid) else f"${left:.2f} of ${limit:.2f} left today"
     return {"target": {"cloud": gpu}, "name": f"Cloud {gpu} (Modal)", "kind": "cloud",
-            "hardware": f"{gpu} GPU, ${left:.2f} of ${limit:.2f} left today", "blocked": over_limit(store, job.get("uid") or "")}
+            "hardware": f"{gpu} GPU, {allowance}", "blocked": over_limit(store, job.get("uid") or "")}
 
 
 def status(store: Store, uid: str) -> dict:
@@ -182,7 +189,7 @@ def status(store: Store, uid: str) -> dict:
     if not available(store):
         return {"available": False}
     gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
-    return {"available": True, "gpu": gpu, "allowance_usd": user_daily_usd(), "spent_usd": round(spent_today(store, uid), 4),
+    return {"available": True, "gpu": gpu, "allowance_usd": None if is_admin(store, uid) else user_daily_usd(), "spent_usd": round(spent_today(store, uid), 4),
             "blocked": over_limit(store, uid)}
 
 

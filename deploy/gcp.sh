@@ -238,10 +238,10 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     env="$env|GYMHUB_ENV_TASKS=$env_tasks"
   fi
   # The cloud GPU fallback (gymhub/gpufallback.py): members' GPU runs go to the Modal task host's T4 when none
-  # of their workers is online. On for staging (STAGING_GPU_FALLBACK=0 turns it off); production only with
-  # PRODUCTION_GPU_FALLBACK=1. GYMHUB_GPU_FALLBACK_USER_USD (per member per day, default 0.20) is a board setting.
+  # of their workers is online. On for staging and production (STAGING_GPU_FALLBACK=0 / PRODUCTION_GPU_FALLBACK=0 turn it off).
+  # GYMHUB_GPU_FALLBACK_USER_USD (per member per day, default 0.10; admins have none) is a board setting.
   local gpu_fallback
-  if [[ "$target" == staging ]]; then gpu_fallback="${STAGING_GPU_FALLBACK:-1}"; else gpu_fallback="${PRODUCTION_GPU_FALLBACK:-0}"; fi
+  if [[ "$target" == staging ]]; then gpu_fallback="${STAGING_GPU_FALLBACK:-1}"; else gpu_fallback="${PRODUCTION_GPU_FALLBACK:-1}"; fi
   [[ "$gpu_fallback" != 1 ]] || env="$env|GYMHUB_GPU_FALLBACK=1"
   # Production at your own domain (deploy/gcp.sh domain): the links the board hands out (install.sh) use it.
   if [[ "$target" == production && -n "${DOMAIN:-}" && -z "${GYMHUB_PUBLIC_URL:-}" ]]; then

@@ -5,8 +5,8 @@ Modal task host grades it on a cloud T4 instead, but only while none of their ow
 
 | | |
 |---|---|
-| Board switch | `GYMHUB_GPU_FALLBACK=1` (`deploy/gcp.sh`: on for staging, production only with `PRODUCTION_GPU_FALLBACK=1`) |
-| Allowance | `GYMHUB_GPU_FALLBACK_USER_USD` per member per UTC day, default $0.20 (about 70 tests), plus the board's `GYMHUB_DAILY_MODAL_USD` |
+| Board switch | `GYMHUB_GPU_FALLBACK=1` (`deploy/gcp.sh`: on for staging and production; `STAGING_GPU_FALLBACK=0` / `PRODUCTION_GPU_FALLBACK=0` turn it off) |
+| Allowance | `GYMHUB_GPU_FALLBACK_USER_USD` per member per UTC day, default $0.10 (about 30 tests; admins have no allowance of their own), plus the board's `GYMHUB_DAILY_MODAL_USD` |
 | Host | the Modal task host (`deploy/modal/taskhost.py`) with `GYMHUB_GPU_FALLBACK_IMAGE`, an admin's worker |
 | Image | `grader:cuda` pinned by digest; built on Modal by the "Modal task host" workflow, which also runs after each new grader image on main |
 | Code | `gymhub/gpufallback.py` (board), `gymhub/envtasks/modalgpu.py` (host) |

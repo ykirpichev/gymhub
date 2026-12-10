@@ -311,7 +311,7 @@ def test_run_on_offers_the_cloud_gpu_and_it_wins_over_their_own_worker(gpu_board
     choices = _targets(ann)
     cloud = [c for c in choices if c["kind"] == "cloud"]
     assert cloud and cloud[0]["target"] == {"cloud": "T4"} and cloud[0]["name"] == "Cloud T4 (Modal)"
-    assert "$0.20 of $0.20 left" in cloud[0]["hardware"] and not cloud[0]["blocked"]
+    assert "$0.10 of $0.10 left" in cloud[0]["hardware"] and not cloud[0]["blocked"]
     reply = _submit_on(ann, {"cloud": "T4"})
     assert reply.status_code == 200, reply.text
     assert "as you chose" in reply.json()["warning"] and gpu_board.pings
@@ -344,4 +344,25 @@ def test_the_compute_page_tells_members_about_the_cloud_gpu(gpu_board):
     assert ann.get("/api/my/workers").json()["cloud_gpu"] == {"available": False}
     _host(gpu_board, owner)
     cloud = ann.get("/api/my/workers").json()["cloud_gpu"]
-    assert cloud["available"] and cloud["gpu"] == "T4" and cloud["allowance_usd"] == 0.20 and cloud["spent_usd"] == 0
+    assert cloud["available"] and cloud["gpu"] == "T4" and cloud["allowance_usd"] == 0.10 and cloud["spent_usd"] == 0
+
+
+def test_admins_have_no_daily_allowance(gpu_board, monkeypatch):
+    owner, ann = _people(gpu_board)
+    host = _host(gpu_board, owner)
+    admin = next(uid for uid, doc in gpu_board.store.recent("users", "created_at", 10) if doc.get("role") == "admin")
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.01")
+    usage = {"kind": "gpu", "gpu": "T4", "seconds": 600, "cpu": 1, "memory_mb": 4096}
+    gpufallback.charge(gpu_board.store, admin, usage, "gpu", "k")
+    assert gpufallback.over_limit(gpu_board.store, admin) == ""
+    assert gpufallback.status(gpu_board.store, admin)["allowance_usd"] is None
+    job = _submit(owner)
+    assert "allowance" not in job.get("warning", "")
+    assert _lease(host)["id"] == job["id"]
+    gpufallback.charge(gpu_board.store, "g_2", usage, "gpu", "k")
+    assert "allowance" in gpufallback.over_limit(gpu_board.store, "g_2")  # members still stop at theirs
+
+
+def test_the_default_allowance_is_ten_cents(monkeypatch):
+    monkeypatch.delenv("GYMHUB_GPU_FALLBACK_USER_USD", raising=False)
+    assert gpufallback.user_daily_usd() == 0.10

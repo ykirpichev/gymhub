@@ -643,10 +643,12 @@ function isWorkerRow(worker) {
 // The board's cloud GPU (gymhub/gpufallback.py): grades GPU runs when none of your workers is online.
 function cloudGpuNote(cloud) {
   if (!cloud?.available) return "";
-  const left = Math.max(0, cloud.allowance_usd - cloud.spent_usd);
+  const admin = cloud.allowance_usd == null;
+  const left = admin ? 0 : Math.max(0, cloud.allowance_usd - cloud.spent_usd);
   return `<div class="notice"><span><b>Cloud GPU (Modal ${esc(cloud.gpu)})</b>: when none of your workers is online, GPU runs are
     graded on a ${esc(cloud.gpu)} in the cloud, about 15 s each. You can also pick it in an exercise's <b>Run on</b> menu.
-    Today: $${left.toFixed(2)} of your $${Number(cloud.allowance_usd).toFixed(2)} daily allowance left (about ${Math.floor(left / 0.003)} tests).
+    ${admin ? `Today: $${Number(cloud.spent_usd).toFixed(2)} used; admins have no daily allowance (the board's daily Modal limit still applies).`
+      : `Today: $${left.toFixed(2)} of your $${Number(cloud.allowance_usd).toFixed(2)} daily allowance left (about ${Math.floor(left / 0.003)} tests).`}
     ${cloud.blocked ? `<br>${esc(cloud.blocked)}` : ""}</span></div>`;
 }
 
