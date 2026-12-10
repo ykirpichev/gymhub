@@ -28,14 +28,14 @@ Paths below refer to the pinned baseline. Local validation is recorded separatel
 
 | Area | Existing implementation | Arena delta / unresolved evidence |
 |---|---|---|
-| Documents | `gymhub/envtasks/contracts.py`: schema 1, typed readers, frozen entrant snapshots, native task views | Explicit benchmark identity and artifact kinds are absent. Unknown fields are ignored by typed readers and lost on typed round-trip; additive does not mean safe for old writers. |
-| Task identity | `catalog.py:task_digest`, `versions`, `publish`: task versions keyed by task digest; reference solution excluded | Digest covers `task/` except solution/cache, not all public metadata. Define how benchmark, artifact, and verifier metadata participate in identity without changing legacy task IDs. |
+| Documents | `gymhub/envtasks/contracts.py`: schema 1, typed readers, frozen entrant snapshots, native task views | Explicit benchmark identity and artifact kinds are absent. Typed round-trips discard unknown fields, although current callers primarily validate/read. Actual writer risks include stale full-session writes and field allowlists in `create_session` / `finish`. |
+| Task identity | `catalog.py:task_digest`, `versions`, `publish`: task versions keyed by task digest; reference solution excluded | Digest covers `task/` except solution/cache. Image, limits, requirements and team metadata outside that folder do not change it; publishing the same ID preserves the old version doc. New identity must bind these inputs without changing legacy task IDs. |
 | Harbor | `harbor.py`: pinned 0.28.0/schema 1.4 subset; separate verifier, no network, no GPU tasks, no symlinks | Import support does not establish official Terminal-Bench parity. Source release, supported sample, licenses and differential oracle/starter/wrong-answer evidence are outstanding. |
 | Verification | `service.py:queue_verification`, `finish`: existing job queue and task hosts, deterministic submission job IDs, trusted/self-reported result tiers | Existing artifact is a snapshot tar. B2 needs bounded patch validation, pristine base application and official harness evidence. No second scheduler. |
 | Weekly competition | `competitions.py:ensure_week`, `set_week`, `start`, `record`: version-pinned tasks, roster views, standings, re-verification | `set_week` intentionally allows replacement during a week. New benchmark editions need separate immutable semantics; legacy behavior must remain compatible. |
-| Attempts | `competitions.py:start` limits submitted attempts; `agentboard.py` tracks scored attempts | A benchmark denominator must also account for starts, incomplete attempts, infrastructure exclusions and retries under an explicit policy. |
+| Attempts | `competitions.py:start` counts sessions with a submission ID; `agentboard.py` tracks scored attempts | Legacy count-then-create does not reserve concurrent starts. New admission must account for starts, incomplete attempts, infrastructure exclusions and retries, and explicitly replace the legacy open-session reuse key. |
 | Team and remote execution | `remote.py`, `teams.py`, `teamboard_routes.py`; RFCs 002/003 | Existing implementation should be validated before new adapters. Local tests alone do not prove sandbox cleanup, live revocation or all staging modes. |
-| Storage | `gymhub/store.py`: SQLite and Firestore with `claim` and `transact` | Edition freeze and attempt reservation need a transaction design compatible with both backends; no cross-document atomicity assumption. |
+| Storage | `gymhub/store.py`: SQLite and Firestore with `claim` and `transact` | No cross-document atomicity assumption. SQLite merges top-level keys; Firestore merges nested maps and interprets dotted update paths. New records use whole-document transactions, not nested merge assumptions. |
 | Native practice | `contracts.native_task_version`, `runner/adapters.py`, `runner/pooled.py` | Preserve grading, progress and medals. B3 is an additive bridge with hardware evidence, not a Harbor conversion. |
 
 `docs/design/stateful-tasks/README.md` still describes M2.5 as designed / step 1 in
@@ -57,7 +57,14 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. /Users/ykirpichev/sources/gymhub/.venv/bi
 Result: **61 passed, 3 skipped**, 1.83 seconds. The skips cover missing local gym
 content and two opt-in Docker checks. One Starlette/httpx deprecation warning was
 reported. This was a focused baseline, not the full suite or an upstream benchmark
-comparison. Claude's independent command/results report belongs in A1.
+comparison.
+
+Claude independently validated the same platform SHA in a separate worktree and
+fetched gym content at the existing pin. Its [A1 handoff](https://github.com/ykirpichev/gymhub/issues/125#issuecomment-7574777673)
+records **116 passed, 2 skipped** in the eight target suites, then **178 passed,
+4 skipped** across all 23 environment-task modules. All four remaining skips are
+opt-in Docker checks. These tests use stand-ins for task hosts; they establish
+local behavior, not official benchmark parity or live sandbox isolation.
 
 Still required: pinned gym content validation, full CPU/browser suites, actual GPU
 checks, Firestore integration evidence, staging human/agent/mixed/agent-team flows,

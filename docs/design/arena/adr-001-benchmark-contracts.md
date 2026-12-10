@@ -20,6 +20,11 @@ pool. Source adapters under `gymhub/envtasks/benchmarks/` produce validated task
 metadata, an artifact contract and a verifier descriptor. They never provision
 resources or score attempts in the web process. Existing task hosts execute
 supported jobs; unsupported capabilities fail before allocating a workspace.
+Current routing ignores unknown requirement keys, so merely adding a patch flag
+is insufficient. Codex owns a distinct benchmark job action and explicit capability
+gate proposal; Claude reviews old-board/old-worker rejection fixtures before any
+enqueue path is enabled. New record types live in separate collections, keeping
+schema 1 records readable throughout rolling deployment.
 
 | Contract | Proposed fields / constraints | Compatibility |
 |---|---|---|
@@ -33,8 +38,11 @@ New task identity must bind the benchmark reference, artifact contract and verif
 descriptor as well as current task bytes. Preserve existing task IDs when no new
 contract is present. For new tasks, hash a canonical versioned envelope; store the
 legacy task-bytes digest separately so existing task-host byte checks can remain
-explicit. Exclude timestamps and display-only labels from identity. Pin fixtures
-before an importer or task host implements this envelope.
+explicit. Include image digest, limits, resource requirements and team parts.
+Exclude timestamps and display-only labels from identity. Use a versioned envelope,
+full SHA-256 IDs, sorted-key compact UTF-8 JSON and NFC-normalized strings; reject
+floats, non-finite values and normalized-key collisions in identity records.
+Limits use integer units. Pin fixtures before an importer implements this envelope.
 
 ## Edition lifecycle and admission
 
@@ -53,11 +61,21 @@ idempotent second step with durable reservation state and retry/reconciliation.
 Never implement a check-then-create count that permits concurrent starts to exceed
 the limit. Bound ledger growth; define cleanup only after retention requirements.
 
-Open review question: finalize the ledger document shape and reconciliation
-ownership before code. Acceptance requires concurrent freeze/edit/start tests,
+Codex owns the proposed ledger shape, Claude reviews it: one keyed document per
+(edition, entrant, task), with reserved → bound(session_id) → consumed/released
+entries. Freeze writes the edition once; admissions must not rewrite that hot
+document. Finalize timeout, reconciliation ownership and stable session-ID reuse
+before admission code. Transaction callbacks must be pure under retries and cannot
+assume cross-document query/update support in the Store interface.
+Acceptance requires concurrent freeze/edit/start tests,
 duplicate admission, crash after reservation, retry after session creation, and
 budget release without restoring a consumed scored attempt. A failed reservation
-must never provision a workspace.
+must never provision a workspace. Force transaction callback retries in fixtures.
+Set ledger and standings size bounds below Firestore's document limit; define
+partitioning before allowing unbounded entries. Retain pinned task documents,
+images and verifier descriptors through the event and re-verification window.
+Freeze uses board time; admission and submission window boundaries require
+explicit fixtures, including a start immediately before closing.
 
 ## Results, evidence and denominators
 
@@ -73,7 +91,11 @@ prove human-only or autonomous participation. Unknown model cost stays null and
 is excluded from efficiency ranking, never treated as free. Preserve upstream
 resolved rate / reward separately from GymHub time, cost and team metrics.
 
-Do not overwrite a published verdict when a new verifier runs: store immutable
+Today `service.finish` preserves the first passed/failed result, while a prior
+error can be replaced by a later completion. Re-verification changes standings
+in place and retains a single original value; it does not create result revisions.
+For new editions, treat every recorded status, including infrastructure errors,
+as an immutable revision. Do not overwrite a published verdict when a new verifier runs: store immutable
 result revisions with explicit supersession and reason, then update a projection.
 The current re-verification path is not evidence that revision history is already
 implemented. C1 owns this delta after A2.
@@ -83,16 +105,18 @@ implemented. C1 owns this delta after A2.
 The current `_Doc.from_dict` selects only declared dataclass fields, so typed
 read → write drops unknown keys. Existing records must remain readable, but new
 benchmark data must not be written through old typed models. Use dedicated new
-records plus narrowly owned merge updates for bindings, and route new jobs only
+records plus whole-document transactions for bindings, and route new jobs only
 to explicitly capable workers. If an existing field is renamed, retyped or given
 new execution semantics, bump that contract's schema and supply an explicit old
-reader; do not silently reuse schema 1. A schema 1 reader cannot be assumed to
+reader after coordinating every reader; do not silently reuse schema 1. A schema 1 reader cannot be assumed to
 reject a new optional artifact kind.
 
 Before implementing B1/B2, A2 must publish executable fixtures for:
 
 1. Legacy task/session/submission/result/competition records retaining behavior;
-   unknown-field handling tested at actual writer call sites, not only dataclasses.
+   unknown-field handling tested at actual writer call sites, not only dataclasses:
+   full-session transition writes, `service.create_session` member allowlists,
+   `service.finish` result construction, and `competitions.set_week` replacement.
 2. A pinned benchmark task envelope with deterministic digest; metadata changes
    affecting verdicts change identity, display-only changes do not.
 3. Snapshot versus patch versus native artifact dispatch; old worker rejects a
