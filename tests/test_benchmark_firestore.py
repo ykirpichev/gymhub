@@ -430,6 +430,8 @@ def test_completion_cancel_acceptance_race(backend, task):
         try:
             return q.accept(backend, doc["id"], report, worker_id="worker", lease_id="lease", at=120)
         except e.Conflict:
+            current = backend.get(q.JOBS, doc["id"])
+            assert current["cancel"] and current["status"] == "benchmark_cleanup" and current["accepted"] is None
             return None
     accepted, _ = race_then_retry_aborted([submit, lambda: q.cancel(backend, doc["id"], at=120)])
     final = q.publish(backend, doc["id"], at=121)

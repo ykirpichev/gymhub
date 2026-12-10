@@ -184,6 +184,20 @@ def _job(value, identity):
         elif (publication["state"] == "none" or value["status"] != "benchmark_finishing"
               or publication["revision_id"] is not None):
             raise c.ContractError("accepted completion has invalid publication state")
+        state, count, code, due = (publication[k] for k in ("state", "attempts", "code", "next_at"))
+        if state == "pending":
+            valid = ((count == 0 and code is None and due == accepted["accepted_at"])
+                     or (0 < count < MAX_PUBLICATION_ATTEMPTS and code in {"clock_ahead", "storage_unavailable"}
+                         and due > accepted["accepted_at"]))
+        elif state == "published":
+            valid = code is None and due == 0
+        elif state == "conflict":
+            valid = count > 0 and code == "head_conflict" and due == 0
+        else:
+            valid = (count > 0 and due == 0 and (code == "invalid_publication"
+                     or (code == "retry_limit" and count == MAX_PUBLICATION_ATTEMPTS)))
+        if not valid:
+            raise c.ContractError("publication metadata is inconsistent")
     return value
 
 
@@ -329,6 +343,8 @@ def cancel(store, identity, *, at):
         doc = _job(current, identity)
         if at < doc["grant"]["issued_at"]:
             raise e.Conflict("cancellation clock predates grant")
+        if doc["status"] in {"benchmark_done", "benchmark_error", "benchmark_cancelled"}:
+            return doc
         doc["cancel"] = True
         if doc["status"] == "benchmark_queued":
             doc["status"] = "benchmark_cancelled"
@@ -343,7 +359,9 @@ def expire(store, identity, *, at):
     a._time(at)
     def commit(current):
         doc = _job(current, identity)
-        if doc["status"] == "benchmark_running" and at >= doc["lease"]["expires_at"]:
+        if doc["status"] == "benchmark_queued" and at >= doc["grant"]["expires_at"]:
+            doc["status"], doc["cancel"] = "benchmark_cancelled", True
+        elif doc["status"] == "benchmark_running" and at >= doc["lease"]["expires_at"]:
             doc["status"] = "benchmark_cleanup"
         return _job(doc, identity)
     return store.transact(JOBS, identity, commit)
@@ -355,6 +373,17 @@ def publish(store, identity, *, at):
     Never reruns a verifier, changes a proposal, settles compute or acknowledges provider teardown.
     Unknown errors propagate; do not schedule unbounded retries for them.
     """
+    try:
+        return _publish(store, identity, at=at)
+    except Exception as exc:
+        if p._transient(exc):
+            # A failed read/ack cannot reliably persist backoff. The caller must retry this ID
+            # with bounded service-level backoff; never fabricate a successful acknowledgement.
+            raise p.TransientPublicationError("completion publication storage interrupted") from exc
+        raise
+
+
+def _publish(store, identity, *, at):
     a._time(at)
     doc = _job(store.get(JOBS, identity), identity)
     saved, meta = doc["accepted"], doc["publication"]

@@ -134,6 +134,8 @@ def test_acceptance_and_cancellation_race_has_one_atomic_winner(arena):
         try:
             return accept(SqliteStore(store.path), doc)
         except e.Conflict:
+            current = store.get(q.JOBS, doc["id"])
+            assert current["cancel"] and current["status"] == "benchmark_cleanup" and current["accepted"] is None
             return None
     def cancel():
         return q.cancel(SqliteStore(store.path), doc["id"], at=120)
@@ -165,8 +167,11 @@ def test_renewal_is_fenced_bounded_and_cannot_resurrect_or_shorten(arena):
     store, _, _, doc, _ = prepare(arena)
     start(store, doc)
     args = {"worker_id": "worker", "grant_id": doc["grant"]["id"], "lease_id": "lease", "at": 120}
-    for bad in ({"lease_id": None}, {"lease_id": "other"}, {"worker_id": "other"}, {"grant_id": "sha256:" + "f" * 64}, {"at": 137}):
-        with pytest.raises(c.ContractError):
+    with pytest.raises(c.ContractError) as invalid:
+        q.renew(store, doc["id"], **{**args, "lease_id": None})
+    assert type(invalid.value) is c.ContractError
+    for bad in ({"lease_id": "other"}, {"worker_id": "other"}, {"grant_id": "sha256:" + "f" * 64}, {"at": 137}):
+        with pytest.raises(e.Conflict):
             q.renew(store, doc["id"], **{**args, **bad})
     renewed = q.renew(store, doc["id"], **args, lease_sec=30)
     assert renewed["lease"]["expires_at"] == 150
@@ -356,3 +361,74 @@ def test_unknown_publication_errors_leave_recovery_state_unchanged(arena, monkey
     with pytest.raises(TypeError):
         q.publish(store, doc["id"], at=121)
     assert store.get(q.JOBS, doc["id"]) == saved
+
+
+@pytest.mark.parametrize("boundary", ["read", "ack_before", "ack_after"])
+def test_publication_read_and_ack_interruptions_are_typed_and_recoverable(arena, boundary):
+    errors = pytest.importorskip("google.api_core.exceptions")
+    store, ledger, key, doc, _ = prepare(arena)
+    start(store, doc)
+    saved = accept(store, doc)
+    get, transact = store.get, store.transact
+    failure = ValueError("private-sdk-wrapper")
+    failure.__cause__ = errors.Aborted("private-detail")
+    def unavailable(collection, identity):
+        if collection == q.JOBS:
+            raise failure
+        return get(collection, identity)
+    def interrupted(collection, identity, fn):
+        if collection != q.JOBS:
+            return transact(collection, identity, fn)
+        if boundary == "ack_after":
+            transact(collection, identity, fn)
+        raise failure
+    if boundary == "read":
+        store.get = unavailable
+    else:
+        store.transact = interrupted
+    with pytest.raises(p.TransientPublicationError) as caught:
+        q.publish(store, doc["id"], at=121)
+    assert caught.value.__cause__ is failure and "private" not in str(caught.value)
+    store.get, store.transact = get, transact
+    current = get(q.JOBS, doc["id"])
+    assert current["accepted"] == saved["accepted"]
+    assert q.publish(store, doc["id"], at=122)["status"] == "benchmark_done"
+    assert p.read(store, ledger, key)["records"] == [saved["accepted"]["proposal"]]
+
+
+def test_queued_grant_expiry_is_terminal_without_releasing_its_hold(arena):
+    store, _, _, doc, _ = prepare(arena)
+    assert q.expire(store, doc["id"], at=159) == doc
+    cancelled = q.expire(store, doc["id"], at=160)
+    assert cancelled["status"] == "benchmark_cancelled" and cancelled["cancel"]
+    assert b.read(store, doc["binding"]["session_id"])["held_micro_usd"] == 30
+    with pytest.raises(e.Conflict):
+        start(store, doc, at=160)
+
+
+@pytest.mark.parametrize("status", ["passed", "infra_error"])
+def test_cancelling_published_work_preserves_the_terminal_record(arena, status):
+    store, _, _, doc, _ = prepare(arena)
+    start(store, doc)
+    q.accept(store, doc["id"], report(doc, status), worker_id="worker", lease_id="lease", at=120)
+    final = q.publish(store, doc["id"], at=121)
+    assert q.cancel(store, doc["id"], at=122) == final
+    assert store.get(q.JOBS, doc["id"]) == final
+
+
+@pytest.mark.parametrize("metadata", [
+    {"state": "pending", "code": "head_conflict", "attempts": 1, "next_at": 122},
+    {"state": "conflict", "code": None, "attempts": 1, "next_at": 0},
+    {"state": "invalid", "code": "retry_limit", "attempts": 1, "next_at": 0},
+    {"state": "pending", "code": "storage_unavailable", "attempts": 32, "next_at": 122},
+    {"state": "pending", "code": None, "attempts": 0, "next_at": 0},
+])
+def test_inconsistent_publication_metadata_cannot_reenable_blocked_work(arena, metadata):
+    store, ledger, key, doc, _ = prepare(arena)
+    start(store, doc)
+    saved = accept(store, doc)
+    saved["publication"].update(metadata)
+    store.set(q.JOBS, doc["id"], saved)
+    with pytest.raises(c.ContractError, match="metadata"):
+        q.publish(store, doc["id"], at=123)
+    assert store.get(q.JOBS, doc["id"]) == saved and p.read(store, ledger, key)["records"] == []

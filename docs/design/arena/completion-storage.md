@@ -50,7 +50,9 @@ hold is a reservation snapshot, not a live metering or cross-document revocation
 shorten it under a slower heartbeat, or extend past the grant's immutable limits.
 `cancel` and `expire` transact on the same job as `accept`. An early cancellation
 refuses acceptance; cancellation after acceptance preserves the evidence and allows
-publication. An expired running lease enters `benchmark_cleanup`, never queued.
+publication. An expired running lease enters `benchmark_cleanup`, never queued. An expired queued
+grant enters `benchmark_cancelled`; no execution was started. Neither action releases
+a hold. Cancelling a published terminal job is a no-op.
 
 Acceptance saves the full bounded board-built proposal, delivery digest, timestamp,
 worker/lease and revision ID with `benchmark_finishing` in one transaction. An exact
@@ -68,7 +70,11 @@ provider teardown finished, and publication does not settle its budget hold.
 Typed clock/storage interruptions persist bounded exponential backoff (at most one
 hour between attempts). After 32 recorded failures the job needs operator resolution.
 Head conflicts and invalid context/journals are retained immediately without another
-automatic append. Only fixed error codes are stored. Unexpected errors propagate;
+automatic append. Only fixed error codes are stored, and inconsistent state/code/count/due metadata is
+rejected. Recognized storage failures in the initial job read or acknowledgement
+raise `TransientPublicationError`: a failing store cannot reliably save backoff.
+The caller must use bounded service-level backoff on that same job ID. Ambiguous
+acknowledgement retries preserve the saved result. Unexpected errors propagate;
 the future caller must alert an operator, not repeatedly retry every exception.
 Concurrent reconcilers cannot overwrite a published acknowledgement with an error,
 and identical concurrent failures cannot increment one attempt multiple times.
