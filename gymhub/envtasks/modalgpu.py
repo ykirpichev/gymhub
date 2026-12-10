@@ -29,6 +29,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import staging_limits
+
 CPU, MEMORY_MB = 1.0, 4096
 TIMEOUTS = {"run": 300, "test": 300, "bench": 600}
 GRACE_S = 60
@@ -48,7 +50,7 @@ def gpu() -> str:
 
 
 def enabled() -> bool:
-    return bool(image())
+    return staging_limits.context() is None and bool(image())
 
 
 def hardware() -> str:
@@ -74,6 +76,9 @@ def _error(text: str) -> dict:
 
 def grade(job: dict, backend, log=print) -> dict:
     """Grade one leased run/test/bench; returns the job's final (with `user_progress` for the board)."""
+    if staging_limits.context() is not None:
+        return _error("GPU fallback is unavailable in isolated staging.\n")
+
     import importlib
 
     from gymhub import gymversions

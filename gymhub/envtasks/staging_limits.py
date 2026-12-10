@@ -17,6 +17,8 @@ PROFILES = MappingProxyType({
     'agent-v1': MappingProxyType({'cpu': 1, 'memory': 2048, 'timeout': 1830, 'creates': 4}),
     'team-v1': MappingProxyType({'cpu': 2, 'memory': 4096, 'timeout': 5430, 'creates': 16}),
 })
+_ALLOWED = frozenset({'app', 'image', 'cpu', 'memory', 'timeout', 'idle_timeout', 'tags',
+                      'encrypted_ports', 'block_network', 'outbound_policy', 'outbound_cidr_allowlist'})
 _lock = threading.Lock()
 _binding = None
 _calls = 0
@@ -55,6 +57,8 @@ def create(modal, *args, **kwargs):
     binding = context()
     if binding is None:
         return modal.Sandbox.create(*args, **kwargs)
+    if set(kwargs) - _ALLOWED:
+        raise StagingLimitError('unsupported staging sandbox option')
     identity, profile = binding
     limits = PROFILES[profile]
     if getattr(kwargs.get('app'), 'app_id', None) != identity:
@@ -64,8 +68,6 @@ def create(modal, *args, **kwargs):
             or type(memory) is not int or not 0 < memory <= limits['memory']
             or type(timeout) is not int or not 0 < timeout <= limits['timeout']):
         raise StagingLimitError('sandbox resources exceed the fixed staging profile')
-    if kwargs.get('gpu') is not None or kwargs.get('secrets') or kwargs.get('volumes'):
-        raise StagingLimitError('staging profile does not allow GPUs, secrets or mounted volumes')
     idle = kwargs.get('idle_timeout')
     if idle is not None and (type(idle) is not int or not 0 < idle <= timeout):
         raise StagingLimitError('invalid staging idle timeout')

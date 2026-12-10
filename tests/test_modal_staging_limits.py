@@ -74,6 +74,7 @@ def test_ambiguous_provider_failure_consumes_attempt(monkeypatch):
     {'memory': 4096}, {'memory': True}, {'memory': 0}, {'memory': 1024.0},
     {'timeout': 1831}, {'timeout': 0}, {'timeout': True}, {'timeout': 90.0},
     {'gpu': 'T4'}, {'secrets': ['hidden']}, {'volumes': {'/data': 'shared'}},
+    {'region': 'us-east'}, {'_experimental_persistent': True}, {'env': {'X': 'y'}},
     {'idle_timeout': 91}, {'idle_timeout': True}, {'app': SimpleNamespace(app_id='ap-FOREIGN')},
 ])
 def test_invalid_envelope_never_reaches_provider_or_consumes_slot(monkeypatch, change):
@@ -167,3 +168,32 @@ def test_isolated_profile_refuses_ide_before_image_build(monkeypatch, tmp_path):
         modalhost.start_session(IMAGE, {'environment': {'cpus': 1, 'memory_mb': 2048}}, 1800, 300,
                                 'session', with_ide=True)
     assert limits._calls == 0
+
+
+def test_staging_gpu_fallback_refuses_before_provider_or_runner_import(monkeypatch):
+    from gymhub.envtasks import modalgpu
+    import importlib
+    bind(monkeypatch)
+    monkeypatch.setenv('GYMHUB_GPU_FALLBACK_IMAGE', 'image@sha256:' + 'a' * 64)
+    assert modalgpu.enabled() is False
+    def forbidden(*args, **kwargs):
+        pytest.fail('GPU path reached runner setup under staging binding')
+    monkeypatch.setattr(importlib, 'import_module', forbidden)
+    result = modalgpu.grade({'action': 'run', 'code': 'x'}, object())
+    assert result['status'] == 'error' and 'isolated staging' in result['output']
+    assert limits._calls == 0
+
+
+def test_gpu_fallback_refuses_partial_or_removed_staging_binding(monkeypatch):
+    from gymhub.envtasks import modalgpu
+    monkeypatch.setenv('GYMHUB_MODAL_APP_ID', 'ap-OWNED')
+    with pytest.raises(limits.StagingLimitError):
+        modalgpu.enabled()
+    with pytest.raises(limits.StagingLimitError):
+        modalgpu.grade({}, object())
+    bind(monkeypatch)
+    limits.context()
+    monkeypatch.delenv('GYMHUB_MODAL_APP_ID')
+    monkeypatch.delenv('GYMHUB_STAGING_PROFILE')
+    with pytest.raises(limits.StagingLimitError):
+        modalgpu.grade({}, object())

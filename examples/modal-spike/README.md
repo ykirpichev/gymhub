@@ -78,7 +78,8 @@ supervised child explicitly disables those paths. SDK review used the published
 The supervised child sets a fixed `GYMHUB_STAGING_PROFILE` together with its app ID.
 The task host refuses partial, unknown or changed bindings. Its creation factory
 uses Modal's `(request, hard_limit)` CPU and memory parameters and rejects a
-request outside these bounds before creating a sandbox:
+request outside these bounds before creating a sandbox. Only the sandbox options
+used by the workspace and verifier are accepted; additional provider options are refused:
 
 | Profile | Maximum CPU | Maximum RAM (MiB) | Maximum sandbox lifetime (seconds) | Creation attempts |
 |---|---:|---:|---:|---:|
@@ -90,7 +91,7 @@ currently pinned `terminal/log_report` and `teams/inference_slo` task envelopes.
 A thread-safe counter reserves each call before the provider RPC; an ambiguous
 failure consumes its slot, and termination never refunds it. The binding cannot
 be removed or changed to reset that counter. GPUs, secrets, mounted volumes and
-IDE image builds are refused on this path. Ordinary hosts without an isolated
+IDE image builds are refused on this path, including direct calls to the GPU fallback. Ordinary hosts without an isolated
 context keep their existing resource arguments and behavior.
 
 This bounds calls from the one trusted child process, not provider-internal retry
@@ -99,3 +100,9 @@ still no dollar-cap or actual-billing claim: image import/build costs, provider
 rounding, SDK retry behavior, provider enforcement, cancellation/watchdog behavior
 and the full staging matrix need review and approved live evidence. These local
 limits do not replace Arena's authenticated executor registry or budget ledger.
+
+Staging requests cannot burst above their CPU/RAM request. An understated task memory
+requirement may therefore fail here even when an ordinary host could burst; these
+profiles are not a production performance comparison. The agent profile has exactly
+two workspace and two verifier attempts: retries consume those same slots. Exhaustion
+is a staging allowance failure, not by itself evidence of a host defect.
