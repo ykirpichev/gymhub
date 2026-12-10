@@ -243,7 +243,29 @@ inconsistency (the database itself remains trusted). Retained terms are read wit
 structural check, not today's `normalize`. Absent-name and never-dispatched closures record
 `never_dispatched` bookkeeping, not a receipt; `get` is a plain read, not complete as-of inventory.
 Every name, its terms and the artifacts of every accepted execution (pending or closed) are retained
-indefinitely, bounded only by quota. Steps 2 to 5 remain open.
+indefinitely, bounded only by quota.
+
+Part of step 2 is implemented as internal code only: `executions.inventory` (with
+`tests/test_pool_execution_inventory.py`). It keeps step 1's trusted scope and quota inputs; there is
+still no authentication, route, audit or consumer. In one transaction it takes the name's key
+(inserting a closed tombstone, which uses quota, or locking and checking the existing record and its
+held job against the caller's exact expected terms), then reads the provider clock. Before
+`create_by` it rolls back and answers incomplete, with no `as_of`. At or after it, it closes a
+never-dispatched pending record, reads the clock again as `as_of`, and answers complete only after
+commit, and only if `as_of` is not before `create_by` or any time in the record (else it rolls back
+and answers `clock_regressed`). Each answer is one bounded entry, marked `ledger_only_unqualified`
+and clock `unmeasured`. It describes this database's record of one name, not provider resources,
+physical termination or billing, and it is not the provider contract's `inventory_by_name`.
+`DB.transaction(lock_timeout_ms=...)` bounds each database lock wait (SQLite busy timeout, Postgres
+`set local lock_timeout`). It does not bound the process lock, connecting or total time. A wait that
+runs out rolls back and raises `LockTimeout`. A timed transaction is top-level only. It checks the
+connection's actual state (sqlite3 `in_transaction`, psycopg `transaction_status`, so a raw `BEGIN`
+counts) and refuses before changing any setting. So inventory never answers after a savepoint release
+that an outer transaction could undo, and a shorter lock timeout never outlives its transaction.
+Inventory reports this refusal as `AmbientTransaction`. Untimed nested transactions behave as before.
+Authentication, recovery principals, operator configuration, audit, rate limits, clock health and
+steps 3 to 5 remain open; `production_gate()`
+still refuses.
 
 The first ledger slice can be built and tested locally/CI without creating real resources. It will
 not by itself satisfy any execution guarantee beyond its demonstrated database behavior. If the

@@ -90,7 +90,17 @@ class DB:
             self.conn().cursor().executemany(self._sql(sql), rows)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, lock_timeout_ms: int | None = None):
+        """One transaction. `lock_timeout_ms` bounds each wait for a database lock inside it (SQLite:
+        the busy timeout of `begin immediate`; Postgres: `set local lock_timeout`), raising the driver's
+        own error when exceeded. It does not bound this process's lock, connecting, statements that are
+        not waiting on a lock, or the transaction's total time. None (the default): unchanged behaviour.
+
+        A timed transaction is top-level only: if this thread's connection is already in a transaction
+        (an enclosing transaction(), a raw BEGIN, or a failed one not yet rolled back), it raises
+        TransactionActive before changing any setting. Its commit is then the real commit, and its
+        setting cannot outlive it (a Postgres savepoint release would keep a `set local` until the
+        outer transaction ends). Untimed nesting keeps its old behaviour."""
         raise NotImplementedError
         yield  # pragma: no cover
 
@@ -131,16 +141,27 @@ class SqliteDB(DB):
         return conn
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, lock_timeout_ms: int | None = None):
         with self.lock:
             conn = self.conn()
-            conn.execute("begin immediate")
+            previous = None
+            if lock_timeout_ms is not None:
+                ms = lock_timeout_bound(lock_timeout_ms)
+                if conn.in_transaction:  # the connection's own state: raw BEGINs count too
+                    raise TransactionActive("a timed transaction cannot run inside another transaction")
+                previous = conn.execute("pragma busy_timeout").fetchone()[0]
+                conn.execute(f"pragma busy_timeout = {ms}")
             try:
-                yield
-                conn.execute("commit")
-            except BaseException:
-                conn.execute("rollback")
-                raise
+                conn.execute("begin immediate")
+                try:
+                    yield
+                    conn.execute("commit")
+                except BaseException:
+                    conn.execute("rollback")
+                    raise
+            finally:
+                if previous is not None:  # restored even when begin, the body or commit failed
+                    conn.execute(f"pragma busy_timeout = {int(previous)}")
 
 
 class PostgresDB(DB):
@@ -164,10 +185,34 @@ class PostgresDB(DB):
         return sql.replace("%", "%%").replace("?", "%s")
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, lock_timeout_ms: int | None = None):
+        ms = None if lock_timeout_ms is None else lock_timeout_bound(lock_timeout_ms)
         with self.lock:
-            with self.conn().transaction():
+            conn = self.conn()
+            if ms is not None:
+                from psycopg import pq
+
+                if conn.info.transaction_status != pq.TransactionStatus.IDLE:  # raw BEGINs and failed ones too
+                    raise TransactionActive("a timed transaction cannot run inside another transaction")
+            with conn.transaction():
+                if ms is not None:  # top-level, so `set local` ends with this transaction's commit or rollback
+                    conn.execute(f"set local lock_timeout = {ms}")
                 yield
+
+
+MAX_LOCK_TIMEOUT_MS = 600_000
+
+
+class TransactionActive(RuntimeError):
+    """A top-level-only transaction was asked for while the connection is already in one."""
+
+
+def lock_timeout_bound(ms) -> int:
+    """A lock wait in whole milliseconds, 1 to 10 minutes (never 0: both databases read 0 as "forever"
+    or "never wait" differently)."""
+    if type(ms) is not int or not 1 <= ms <= MAX_LOCK_TIMEOUT_MS:
+        raise ValueError(f"lock_timeout_ms must be an integer from 1 to {MAX_LOCK_TIMEOUT_MS}")
+    return ms
 
 
 def open_db(url: str | Path) -> DB:

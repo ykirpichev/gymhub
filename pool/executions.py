@@ -1,14 +1,20 @@
 """The execution ledger: named, idempotent, non-dispatchable execution records (#131, first slice).
 
-docs/design/arena/pool-execution-contract.md, step 1 of its implementation sequence. This module is
-an internal database foundation only. It has no HTTP route, no dispatch, no executor, no receipt and
-no inventory: nothing here can start, stop or bill anything.
+docs/design/arena/pool-execution-contract.md, step 1 of its implementation sequence, plus the internal
+single-name ledger inventory of step 2. This module is an internal database foundation only. It has no
+HTTP route, no dispatch, no executor, no receipt and no consumer: nothing here can start, stop or bill
+anything.
 
 What it does
   create(db, scope, name, request, quota=...)   accept a new named execution, or read back the same one
   close(db, scope, name, request, quota=...)    close a name that was never dispatched; an absent name
                                                 gets a closed tombstone under the same key
   get(db, scope, name)                          read a record back (not an as-of inventory assertion)
+  inventory(db, scope, name, expected, quota=...)
+                                                one name's ledger state, complete only at or after
+                                                create_by; marked ledger_only_unqualified and clock
+                                                unmeasured (it describes this database, never provider
+                                                resources, physical termination or billing)
   unless_pinned(db, artifact, action)           garbage collection's guarded deletion (pool.server)
 
 Every name is unique per (pool, submitter, name) and retained indefinitely: no deletion, no reuse.
@@ -36,9 +42,10 @@ Not implemented (gates that stay closed)
   - Clock health. `provider_time` reads Postgres `clock_timestamp()` after the key, quota and artifact
     locks, or the single SQLite host's clock. Nothing measures skew, so `production_gate()` always
     refuses: no endpoint may admit contract executions until an authenticated clock-health policy exists.
-  - Dispatch tickets, executors, expiry enforcement, stop receipts, billing and complete inventory.
-    A closure here records `never_dispatched` bookkeeping; it is not a certified receipt and no
-    response here claims a complete as-of view.
+  - Dispatch tickets, executors, expiry enforcement, stop receipts, billing and any provider
+    inventory. A closure here records `never_dispatched` bookkeeping; it is not a certified receipt.
+    `inventory` is complete only about the one named ledger record, on an unmeasured clock: it is
+    not the provider contract's inventory_by_name, and nothing may treat it as qualified evidence.
   - Requests are checked against today's rules (pool.spec.normalize); retained records are read with
     a stable structural check of contract version 1 instead. If the request rules change, a retained
     name can still be read, but create/close of it need a request that is valid under the new rules.
@@ -56,7 +63,11 @@ collection takes one artifact row (select ... for update) per transaction and th
 statement, reads the pins; it never waits on a key or quota row. Neither side can wait in a cycle,
 and whichever takes an artifact's row first decides: a pin committed first keeps the artifact; a
 deletion committed first makes the create refuse. Chunk files are deleted outside these
-transactions, as before, only once no artifact row uses them.
+transactions, as before, only once no artifact row uses them. `inventory` takes the same key, then
+(for a new tombstone) the quota row, then reads the clock; it locks no artifact rows. Its
+`lock_timeout_ms` bounds each database lock wait (DB.transaction); a wait that runs out rolls the
+transaction back and raises LockTimeout. Inventory's transaction is top-level only: inside another
+transaction on the same connection it raises AmbientTransaction, never answering on a savepoint.
 """
 
 from __future__ import annotations
@@ -69,7 +80,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from pool import spec as specs
-from pool.db import DB, new_id
+from pool.db import DB, TransactionActive, new_id
 
 CONTRACT_VERSION = "pool-execution/1"
 RETENTION = ("indefinite",)  # the only retention the first slice supports
@@ -566,6 +577,137 @@ def get(db: DB, scope: Scope, name: str) -> Execution | None:
     Scope(scope.pool, scope.submitter)
     _check_name(name)
     return _load(db, db.one("select * from executions where pool=? and submitter=? and name=?", scope.pool, scope.submitter, name))
+
+
+# ---- single-name ledger inventory -----------------------------------------------------------------------
+
+EVIDENCE = "ledger_only_unqualified"  # describes this database's record of one name, nothing physical
+CLOCK = "unmeasured"  # the provider clock was read, but nothing measures its skew
+DEFAULT_LOCK_TIMEOUT_MS = 5_000
+MAX_INVENTORY_LOCK_TIMEOUT_MS = 60_000
+INCOMPLETE_REASONS = ("before_create_by", "clock_regressed")
+
+
+class LockTimeout(LedgerError):
+    """A database lock was not granted within the lock timeout; the transaction rolled back and
+    nothing is asserted."""
+
+
+class AmbientTransaction(LedgerError):
+    """inventory was called while this thread's connection is already in a transaction. It answers
+    only after its own top-level commit, so it refuses before reading or writing anything."""
+
+
+@dataclass(frozen=True)
+class Inventory:
+    """One name's ledger state. `complete` means only: at `as_of_us` on the (unmeasured) provider clock,
+    at or after create_by, under the name's key, this ledger held exactly this one record and it can
+    never be dispatched. It says nothing about provider resources, physical termination or billing."""
+
+    pool: str
+    submitter: str
+    name: str
+    complete: bool
+    reason: str | None  # why incomplete: before_create_by | clock_regressed
+    request_digest: str | None  # None: no record (an absent name before create_by)
+    spec_digest: str | None
+    state: str | None
+    origin: str | None
+    accepted_at_us: int | None
+    closed_at_us: int | None
+    as_of_us: int | None  # only when complete
+    evidence: str = EVIDENCE
+    clock: str = CLOCK
+
+    def as_dict(self) -> dict:
+        return {key: getattr(self, key) for key in self.__dataclass_fields__}
+
+
+class _Incomplete(Exception):
+    """Raised inside the transaction to roll back its provisional writes; carries the answer."""
+
+    def __init__(self, answer: Inventory):
+        super().__init__("incomplete")
+        self.answer = answer
+
+
+def _view(scope: Scope, name: str, record: Execution | None, complete: bool, reason: str | None,
+          as_of: int | None) -> Inventory:
+    if record is None:
+        return Inventory(scope.pool, scope.submitter, name, complete, reason, None, None, None, None, None, None, as_of)
+    return Inventory(scope.pool, scope.submitter, name, complete, reason, record.request_digest, record.terms.spec_digest,
+                     record.state, record.origin, record.accepted_at_us, record.closed_at_us, as_of)
+
+
+def _lock_wait_failed(exc: BaseException) -> bool:
+    """A refused lock wait: Postgres lock_not_available, or SQLite's busy timeout running out."""
+    if getattr(exc, "sqlstate", None) == "55P03":
+        return True
+    import sqlite3
+
+    return isinstance(exc, sqlite3.OperationalError) and str(exc) in ("database is locked", "database table is locked")
+
+
+def inventory(db: DB, scope: Scope, name: str, expected, *, quota: int, clock: Callable[[DB], int] = provider_time,
+              lock_timeout_ms: int = DEFAULT_LOCK_TIMEOUT_MS) -> Inventory:
+    """The ledger state of one name, complete only at or after its create_by, for the caller's exact
+    expected terms. Unqualified, ledger-only and on an unmeasured clock: see Inventory.
+
+    One transaction, the same lock order as create: take the key (insert a closed tombstone, or lock
+    the existing record and check it and its held job), reserve quota for a new tombstone, then read
+    the provider clock. Before create_by: roll everything back and answer incomplete, without as_of.
+    At or after it: close a pending (never-dispatched) record, then read the clock again as `as_of`;
+    if that reading is before create_by or before any time the record holds, roll back and answer
+    incomplete (clock_regressed). A complete answer is returned only after the commit succeeds; the
+    transaction is top-level only (a timed DB.transaction), so this is a commit, not a savepoint release:
+    called inside
+    another transaction (an enclosing DB.transaction or a raw BEGIN on this thread's connection) it
+    raises AmbientTransaction before reading or writing anything.
+    Refuses (raises): InvalidRequest, Conflict (other terms under the name), QuotaExceeded (a new
+    tombstone at quota), CorruptLedger (an inconsistent record or job, or an unknown state) and
+    LockTimeout (a lock wait over `lock_timeout_ms`, each wait bounded separately; the process lock,
+    connecting and the statements themselves are not bounded by it). Pins are never released and a
+    name is never reused."""
+    terms = _check_call(scope, name, expected, quota)
+    if type(lock_timeout_ms) is not int or not 1 <= lock_timeout_ms <= MAX_INVENTORY_LOCK_TIMEOUT_MS:
+        raise InvalidRequest(f"lock_timeout_ms must be an integer from 1 to {MAX_INVENTORY_LOCK_TIMEOUT_MS}")
+    try:
+        with db.transaction(lock_timeout_ms=lock_timeout_ms):
+            existing = None  # the record as it was before this call: what a rollback leaves
+            if _claim_key(db, scope, name, terms, "closed", "absent", None):
+                _reserve_name(db, scope, quota)
+                decided = _read_clock(db, clock)
+                if decided < terms.create_by_us:
+                    raise _Incomplete(_view(scope, name, None, False, "before_create_by", None))
+                db.run("update executions set closed_at=?, closed_reason=? where pool=? and submitter=? and name=?",
+                       decided, CLOSED_REASON, scope.pool, scope.submitter, name)
+            else:
+                existing = _locked(db, scope, name)  # its job must still be the held, never-dispatched job
+                _same_terms(existing, terms)
+                decided = _read_clock(db, clock)
+                if decided < terms.create_by_us:
+                    raise _Incomplete(_view(scope, name, existing, False, "before_create_by", None))
+                if existing.state == "pending":
+                    db.run("update executions set state='closed', closed_at=?, closed_reason=? "
+                           "where pool=? and submitter=? and name=? and state='pending'",
+                           decided, CLOSED_REASON, scope.pool, scope.submitter, name)
+            record = _locked(db, scope, name)
+            as_of = _read_clock(db, clock)  # after the final key lock and the closure
+            held = [t for t in (record.accepted_at_us, record.closed_at_us) if t is not None]
+            if as_of < terms.create_by_us or any(as_of < t for t in held):
+                raise _Incomplete(_view(scope, name, existing, False, "clock_regressed", None))
+            answer = _view(scope, name, record, True, None, as_of)
+    except _Incomplete as incomplete:
+        return incomplete.answer
+    except TransactionActive:
+        raise AmbientTransaction("inventory must run in its own top-level transaction; nothing was read or written") from None
+    except LedgerError:
+        raise
+    except Exception as exc:
+        if _lock_wait_failed(exc):  # DB.transaction rolled back before re-raising
+            raise LockTimeout("a ledger lock was not granted in time; nothing was written or asserted") from None
+        raise
+    return answer
 
 
 def unless_pinned(db: DB, artifact: str, action: Callable[[], int]) -> int:
