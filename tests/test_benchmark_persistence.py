@@ -131,7 +131,7 @@ def test_competing_appends_allow_one_winner_without_fork(arena):
     def attempt(record):
         try:
             return append(SqliteStore(store.path), ledger, key, record)
-        except e.Conflict:
+        except p.HeadConflict:
             return None
 
     with ThreadPoolExecutor(max_workers=8) as pool:

@@ -67,10 +67,14 @@ Firestore emulator evidence is still a separate integration gate.
 | `TransientPublicationError` / `storage_unavailable` | Recognized storage interruption; commit may have occurred. Retry the exact identity with bounded backoff. |
 
 The first three remain `Conflict`/`ContractError` subclasses for existing callers.
+Recovery/race callers must catch the specific type: a broad `Conflict` handler must
+not treat clock skew or invalid storage as a benign losing writer.
 Only SQLite BUSY/LOCKED numeric result codes and Firestore Aborted, DeadlineExceeded,
 ServiceUnavailable (including the SDK's ValueError caused by Aborted) are classified
 as transient. Permission, configuration, arbitrary runtime/programming errors and
-exception text are not treated as retry signals. Unknown errors propagate and must
+exception text are not treated as retry signals. Other SDK wrappers (for example
+RetryError or rollback failures that mask an earlier failure) remain unknown;
+this is deliberately narrower than every outage the Firestore SDK may surface. Unknown errors propagate and must
 alert an operator rather than trigger an unbounded retry. Exception causes are for
 local diagnostics; only the fixed `code` belongs in durable recovery metadata.
 An already committed identical record still succeeds before clock/head checks,
