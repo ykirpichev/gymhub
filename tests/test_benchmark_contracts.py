@@ -58,6 +58,7 @@ def test_task_identity_owns_copy_and_all_verdict_inputs(task):
     clean = c.task_manifest(task)
     before = c.task_id(task)
     assert before.startswith("bt_") and len(before) == 67
+    assert before == "bt_2b80e451445ea2d5131b0f106c857541846b58707cf1840e9b9527afc6bda057"
     assert c.task_id(dict(reversed(list(task.items())))) == before
     clean["environment"]["limits"]["verify_sec"] = 9
     assert task["environment"]["limits"]["verify_sec"] == 300
@@ -91,6 +92,44 @@ def test_artifact_capability_is_explicit(task, kind):
 def test_artifact_paths_reject_escapes_and_ambiguous_patterns(task, path):
     task["artifact"]["paths"] = [path]
     with pytest.raises(c.ContractError):
+        c.task_manifest(task)
+
+
+def test_path_order_is_canonical_and_overlapping_roots_are_rejected(task):
+    expected = c.task_id(task)
+    task["artifact"]["paths"].reverse()
+    assert c.task_id(task) == expected
+    task["artifact"]["paths"] = ["src", "src-other", "src/a"]
+    with pytest.raises(c.ContractError, match="overlap"):
+        c.task_manifest(task)
+
+
+@pytest.mark.parametrize("path", ["a\x7fb", "a\x85b", "a\u2028b", "a\u2029b", " src"])
+def test_nonprinting_or_untrimmed_paths_rejected(task, path):
+    task["artifact"]["paths"] = [path]
+    with pytest.raises(c.ContractError):
+        c.task_manifest(task)
+
+
+@pytest.mark.parametrize("team", [{"__name__": "x"}, {"": 1}, {"a"*1501: 1}, {"groups": [[1]]}])
+def test_backend_incompatible_team_data_rejected(task, team):
+    task["team"] = team
+    with pytest.raises(c.ContractError):
+        c.task_manifest(task)
+
+
+def test_backend_depth_limit_includes_stored_wrapper(store, task):
+    nested = {"value": 1}
+    for _ in range(20):
+        nested = {"child": nested}
+    task["team"] = nested
+    with pytest.raises(c.ContractError, match="nesting"):
+        e.publish_task(store, task)
+
+
+def test_nested_field_path_limit_checked_before_storage(task):
+    task["team"] = {"x"*800: {"y"*800: 1}}
+    with pytest.raises(c.ContractError, match="field path"):
         c.task_manifest(task)
 
 
@@ -170,6 +209,15 @@ def test_stale_edit_and_stale_freeze_are_rejected(store, task):
         with pytest.raises(e.Conflict):
             action()
     assert store.get(e.EDITIONS, "alpha") == second
+
+
+def test_lost_create_and_edit_responses_can_be_retried(store, task):
+    first = e.save_draft(store, "alpha", policy(task))
+    assert e.save_draft(store, "alpha", policy(task)) == first
+    changed = policy(task)
+    changed["attempt_limit"] = 3
+    second = e.save_draft(store, "alpha", changed, expected_digest=first["policy_digest"])
+    assert e.save_draft(store, "alpha", changed, expected_digest=first["policy_digest"]) == second
 
 
 def test_edit_racing_freeze_preflight_cannot_freeze_unchecked_tasks(store, task):

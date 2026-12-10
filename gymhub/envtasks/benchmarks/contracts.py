@@ -14,6 +14,7 @@ import unicodedata
 
 MAX_RECORD_BYTES = 256 * 1024  # bounded well below the Firestore document limit
 MAX_TASKS = 100
+MAX_DEPTH = 16  # conservative headroom for persisted wrappers (Firestore limit: 20)
 SHA256 = re.compile(r"sha256:[0-9a-f]{64}\Z")
 TASK_ID = re.compile(r"bt_[0-9a-f]{64}\Z")
 COMMIT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
@@ -24,9 +25,9 @@ class ContractError(ValueError):
     """Invalid, unsupported or inconsistent benchmark record."""
 
 
-def _normal(value, depth=0):
-    if depth > 24:
-        raise ContractError("record nesting exceeds 24 levels")
+def _normal(value, depth=0, field_path_bytes=0):
+    if depth > MAX_DEPTH:
+        raise ContractError("record nesting exceeds 16 levels")
     if value is None or type(value) is bool:
         return value
     if type(value) is int:
@@ -36,16 +37,26 @@ def _normal(value, depth=0):
     if type(value) is str:
         return unicodedata.normalize("NFC", value)
     if type(value) is list:
-        return [_normal(v, depth + 1) for v in value]
+        if any(type(v) is list for v in value):
+            raise ContractError("arrays cannot directly contain arrays")
+        return [_normal(v, depth + 1, field_path_bytes) for v in value]
     if type(value) is dict:
         result = {}
         for key, item in value.items():
             if type(key) is not str:
                 raise ContractError("object keys must be strings")
             key = unicodedata.normalize("NFC", key)
+            if (not key or len(key.encode("utf-8")) > 1500
+                    or (key.startswith("__") and key.endswith("__"))):
+                raise ContractError("invalid or reserved document field name")
+            segment = key if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) else (
+                "`" + key.replace("\\", "\\\\").replace("`", "\\`") + "`")
+            path_size = field_path_bytes + bool(field_path_bytes) + len(segment.encode("utf-8"))
+            if path_size > 1500:
+                raise ContractError("document field path exceeds 1500 bytes")
             if key in result:
                 raise ContractError("duplicate key after Unicode normalization")
-            result[key] = _normal(item, depth + 1)
+            result[key] = _normal(item, depth + 1, path_size)
         return result
     raise ContractError("identity records accept JSON values with integer numbers only")
 
@@ -78,8 +89,8 @@ def _keys(value, keys, context):
 
 
 def _text(value, context):
-    if type(value) is not str or not value.strip() or len(value) > 2048:
-        raise ContractError(f"{context}: expected nonempty text up to 2048 characters")
+    if type(value) is not str or not value.strip() or len(value) > 2048 or value != value.strip():
+        raise ContractError(f"{context}: expected trimmed nonempty text up to 2048 characters")
 
 
 def _integer(value, minimum, context):
@@ -101,7 +112,7 @@ def _image(value):
     if type(value) is not str or "@" not in value:
         raise ContractError("image must be pinned with @sha256:<64 hex>")
     repository, checksum = value.rsplit("@", 1)
-    if not repository or any(c.isspace() for c in repository):
+    if not repository or "@" in repository or any(c.isspace() for c in repository):
         raise ContractError("invalid image repository")
     _match(SHA256, checksum, "image digest")
 
@@ -129,12 +140,18 @@ def task_manifest(value: dict) -> dict:
     paths = artifact["paths"]
     if type(paths) is not list or not paths or any(type(p) is not str for p in paths):
         raise ContractError("artifact.paths must be a nonempty list of relative paths")
-    if len(set(paths)) != len(paths):
+    path_set = set(paths)
+    if len(path_set) != len(paths):
         raise ContractError("duplicate artifact path")
     for path in paths:
+        _text(path, "artifact path")
         if (any(part in ("", ".", "..") for part in path.split("/")) or "\\" in path
-                or any(ord(c) < 32 or c in "*?[]" for c in path)):
+                or any(not c.isprintable() or c in "*?[]" for c in path)):
             raise ContractError("artifact paths must be literal relative POSIX paths")
+        parts = path.split("/")
+        if any("/".join(parts[:i]) in path_set for i in range(1, len(parts))):
+            raise ContractError("artifact paths cannot overlap")
+    artifact["paths"] = sorted(paths)  # this list is a set; source order has no meaning
     if artifact["kind"] == "git_patch":
         _match(COMMIT, artifact["base_revision"], "patch base revision")
     elif artifact["base_revision"] != "":

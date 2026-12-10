@@ -55,7 +55,7 @@ def _record(doc, identity):
 
 
 def save_draft(store, identity: str, policy: dict, *, expected_digest: str | None = None) -> dict:
-    """Create only when expected_digest is None; edits require an optimistic lease.
+    """Create when expected_digest is None; changed drafts require an optimistic lease.
 
     Frozen records cannot be edited, including title-only or same-policy writes.
     A caller may retry freeze, but must create a new ID to amend a frozen policy.
@@ -74,6 +74,8 @@ def save_draft(store, identity: str, policy: dict, *, expected_digest: str | Non
             _record(current, identity)
             if current["state"] != "draft":
                 raise Conflict("frozen edition cannot be edited")
+            if canonical_json(current) == canonical_json(doc):
+                return current  # successful create/edit whose response was lost
             if expected_digest is None or current["policy_digest"] != expected_digest:
                 raise Conflict("draft changed; read it before retrying")
         return doc
