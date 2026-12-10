@@ -474,3 +474,115 @@ def test_bounded_completion_recovery_slice_on_each_backend(backend, task):
 def test_schema2_policy_stays_draft_and_cannot_admit_on_each_backend(backend, task):
     from tests.test_benchmark_verification_policy import test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation
     test_v2_freeze_and_admission_are_explicitly_disabled_without_mutation(backend, task)
+
+
+# Arena C2 schema-2 budget ledger on both backends. Synthetic frozen v2 records (freeze/admission
+# still refuse schema 2); C = 5M, H = 1M, Q = 600, V = 1800, admitted at 10 000, D = 13 600.
+
+def budgeted_v2(store, task, received=10_000):
+    from tests.test_benchmark_budgets_v2 import receive, seed
+    seeded = seed(store, task)
+    if received is not None:
+        receive(store, seeded, received)
+    return seeded["sid"]
+
+
+def test_v2_reserve_survives_concurrent_workspace_and_verification_holds(backend, task):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    sid = budgeted_v2(backend, task)
+    calls = [conflict_is_none(lambda n=n: v.hold_workspace(backend, sid, f"key-{n}", f"sandbox-{n}", 1_000_000,
+                                                            at=10_001)) for n in range(6)]
+    calls.insert(3, conflict_is_none(lambda: v.hold_verification(backend, sid, envelope_micro_usd=846_000, at=10_001)))
+    won = [hold for hold in race_then_retry_aborted(calls) if hold is not None]
+    assert sorted(hold["kind"] for hold in won) == ["verification"] + ["workspace"] * 4
+    use = v.read(backend, sid)
+    assert (use["held_micro_usd"], use["reserved_micro_usd"], use["over"]) == (5_000_000, 0, [])
+    assert sorted(backend.get(b.BUDGETS, sid)["holds"]) == sorted(hold["hold_id"] for hold in won)
+
+
+def test_v2_concurrent_verification_replays_hold_once_and_survive_response_loss(backend, task):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    sid = budgeted_v2(backend, task)
+    transact, lost = losing_reply(backend)
+    backend.transact = lost
+    try:
+        with pytest.raises(RuntimeError, match="reply lost"):
+            v.hold_verification(backend, sid, envelope_micro_usd=0, at=10_001)
+    finally:
+        backend.transact = transact
+    replays = race_then_retry_aborted([lambda n=n: v.hold_verification(backend, sid, envelope_micro_usd=0, at=10_002 + n)
+                                       for n in range(4)])
+    assert all(hold == replays[0] for hold in replays) and replays[0]["held_at"] == 10_001
+    assert replays[0]["expires_at"] == 10_000 + 600 + 1800
+    assert list(backend.get(b.BUDGETS, sid)["holds"]) == [replays[0]["hold_id"]]
+
+
+def test_v2_fence_races_holds_keeps_its_first_reason_and_refuses_later_holds(backend, task):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    sid = budgeted_v2(backend, task, received=None)
+    calls = [conflict_is_none(lambda n=n: v.hold_workspace(backend, sid, f"key-{n}", f"sandbox-{n}", 1, at=10_001))
+             for n in range(3)]
+    calls += [lambda: v.fence(backend, sid, "cancelled", at=10_001),
+              lambda: v.fence(backend, sid, "account_deleted", at=10_002)]
+    outcomes = race_then_retry_aborted(calls)
+    fences = outcomes[3:]
+    assert fences[0] == fences[1] and fences[0]["reason"] in ("cancelled", "account_deleted")
+    saved = backend.get(b.BUDGETS, sid)
+    assert saved["fence"] == fences[0]
+    assert sorted(saved["holds"]) == sorted(hold["hold_id"] for hold in outcomes[:3] if hold is not None)
+    with pytest.raises(e.Conflict, match="fenced"):
+        v.hold_workspace(backend, sid, "after", "sandbox-after", 1, at=10_003)
+    assert backend.get(b.BUDGETS, sid) == saved
+
+
+@pytest.mark.parametrize("field, value", [(("terms", "queue_sec"), 601), (("window", "start_by"), 10_601),
+                                          (("fence",), {"reason": "paused", "at": 10_001}),
+                                          (("holds",), {})])
+def test_v2_operations_refuse_a_tampered_ledger_and_write_nothing(backend, task, field, value):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    sid = budgeted_v2(backend, task)
+    sandbox = v.hold_workspace(backend, sid, "sandbox", "sandbox", 1, at=10_001)
+    v.hold_verification(backend, sid, envelope_micro_usd=0, at=10_001)
+    doc = backend.get(b.BUDGETS, sid)
+    target = doc
+    for key in field[:-1]:
+        target = target[key]
+    target[field[-1]] = value
+    backend.set(b.BUDGETS, sid, doc)
+    for operation in (lambda: v.hold_workspace(backend, sid, "new", "sandbox-new", 1, at=10_002),
+                      lambda: v.hold_verification(backend, sid, envelope_micro_usd=0, at=10_002),
+                      lambda: v.settle(backend, sid, sandbox["hold_id"], 1, stop_evidence="stopped", at=10_002),
+                      lambda: v.fence(backend, sid, "cancelled", at=10_002),
+                      lambda: v.teardown(backend, sid, at=10_002),
+                      lambda: v.read(backend, sid)):
+        with pytest.raises((e.Conflict, c.ContractError)):
+            operation()
+    assert backend.get(b.BUDGETS, sid) == doc
+
+
+def test_v2_session_is_refused_by_legacy_budget_helpers_on_each_backend(backend, task):
+    sid = budgeted_v2(backend, task)
+    with pytest.raises(e.Conflict, match="admission is not enabled"):
+        b.hold(backend, sid, "key", "resource", 1, at=10_001)
+    with pytest.raises(e.Conflict, match="admission is not enabled"):
+        b.read(backend, sid)
+    assert backend.get(b.BUDGETS, sid) is None
+
+
+@pytest.mark.parametrize("kind", ["compute", "model"])
+def test_v2_report_overflow_refuses_transaction_on_each_backend(backend, task, kind):
+    from gymhub.envtasks.benchmarks import budgets_v2 as v
+    sid = budgeted_v2(backend, task)
+    if kind == "compute":
+        first = v.hold_workspace(backend, sid, "first", "first", 0, at=10_001)
+        second = v.hold_workspace(backend, sid, "second", "second", 0, at=10_001)
+        v.settle(backend, sid, first["hold_id"], 2**63 - 1, stop_evidence="stopped", at=10_002)
+        write = lambda: v.settle(backend, sid, second["hold_id"], 1, stop_evidence="stopped", at=10_002)
+    else:
+        v.declare_model(backend, sid, "first", 2**63 - 1, at=10_001)
+        write = lambda: v.declare_model(backend, sid, "second", 1, at=10_002)
+    before = backend.get(b.BUDGETS, sid)
+    with pytest.raises(c.ContractError):
+        write()
+    assert backend.get(b.BUDGETS, sid) == before
+    c.canonical_json(v.read(backend, sid))

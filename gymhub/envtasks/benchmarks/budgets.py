@@ -54,6 +54,16 @@ def _intent(store, session_id):
     reservation, the ledger's context must equal what the frozen edition and immutable task give today
     (admission._context), and the intent must equal, canonically, what admission.materialize would write.
     Only then are its caps, admission time and deadline used."""
+    ledger, entry = _admitted(store, session_id, lambda *scope: a._context(store, *scope))
+    context = ledger["context"]
+    caps = {"compute_micro_usd": context["constraints"]["compute_micro_usd"],
+            "model_micro_usd": context["constraints"]["model_micro_usd"]}
+    return {"session_id": session_id, "caps": caps, "admitted_at": entry["bound_at"], "deadline": entry["deadline"]}
+
+
+def _admitted(store, session_id, derive):
+    """(admission ledger, bound entry) of a session whose stored intent and admission context match
+    `derive(edition_id, entrant_id, task_version_id)`, the schema-specific frozen context reader."""
     intent = store.get(a.INTENTS, session_id)
     if type(intent) is not dict or intent.get("kind") != "benchmark_session_intent" or intent.get("session_id") != session_id:
         raise e.Conflict("no admitted session intent")
@@ -65,7 +75,7 @@ def _intent(store, session_id):
     if entry is None or entry["state"] != "bound" or entry["session_id"] != session_id:
         raise e.Conflict("session is not a bound admission")
     context = ledger["context"]
-    fresh = a._context(store, context["edition_id"], context["entrant_id"], context["task_version_id"])
+    fresh = derive(context["edition_id"], context["entrant_id"], context["task_version_id"])
     if c.canonical_json(fresh) != c.canonical_json(context):
         raise e.Conflict("admission context no longer matches the frozen edition and task")
     expected = {"schema": 1, "kind": "benchmark_session_intent", "session_id": session_id,
@@ -74,9 +84,7 @@ def _intent(store, session_id):
                 "admitted_at": entry["bound_at"], "deadline": entry["deadline"], "constraints": context["constraints"]}
     if c.canonical_json(intent) != c.canonical_json(expected):
         raise e.Conflict("session intent does not match its admission")
-    caps = {"compute_micro_usd": context["constraints"]["compute_micro_usd"],
-            "model_micro_usd": context["constraints"]["model_micro_usd"]}
-    return {"session_id": session_id, "caps": caps, "admitted_at": entry["bound_at"], "deadline": entry["deadline"]}
+    return ledger, entry
 
 
 def _ledger(doc, session_id):
