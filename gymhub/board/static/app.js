@@ -1611,7 +1611,8 @@ async function route() {
     }
     const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
-    if (parts[0] === "admin") await renderAdmin();
+    if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
+    else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account") await renderAccount();
     else if (parts[0] === "review" && parts.length === 3) await renderProblem(parts[1], parts[2], true);
     else if (parts[0] === "new-gym") await renderEditor(null);
@@ -2109,6 +2110,7 @@ async function renderAdmin() {
     .join("");
   view.innerHTML = `
     <h2 class="page-title">Admin</h2>
+    ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
     <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Gyms</a> page.</p>

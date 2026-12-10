@@ -6,6 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- Opt-in admin Arena standings preview with edition/policy selection, explicit private rosters, per-task coverage, unfinished starts, and trust/cost evidence labels.
+
 - **Team tasks:** completed sessions offer an on-demand, keyboard-accessible coordination replay for roster members. It shows a redacted view of retained events and explicitly reports incomplete history; it does not reconstruct the full attempt or measure ability.
 - **Task practice:** when a task supports practice and belongs to the open weekly challenge, choose practice or challenge before starting with your roster or agents. The weekly default is unchanged; practice results stay outside the weekly leaderboard and competing requires a fresh challenge attempt.
 - **Board:** courses read like a tutorial: every exercise and lesson page has Previous and Next along the gym's path (also `[` and `]`), its place in the course, and a Contents drawer (`t`) listing each track and exercise with its status, for jumping around or reading as a reference. Questions and lessons repeat Previous and Next under the content.

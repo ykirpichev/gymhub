@@ -169,3 +169,79 @@ def test_invalid_edition_id_has_specific_error(board, owner):
     response = owner.post(URL.replace("/round/", "/invalid!id/"), json={"entrant_ids": ["ann"]}, headers=H)
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid edition ID"
+
+
+EDITIONS_URL = "/api/admin/arena/editions-preview"
+
+
+def test_edition_picker_pages_are_bounded_metered_and_do_not_scan_results(board, owner, monkeypatch):
+    policy = seed(board.store)
+    for n in range(25):
+        e.save_draft(board.store, f"round-{n:02}", policy)
+    original = board.store.id_page
+    pages = []
+
+    def page(collection, *, limit, after):
+        assert collection == e.EDITIONS and limit == 20
+        pages.append(after)
+        return original(collection, limit=limit, after=after)
+
+    monkeypatch.setattr(board.store, "id_page", page)
+    monkeypatch.setattr(board.store, "where_all", lambda *a: pytest.fail("unbounded read"))
+    first = owner.post(EDITIONS_URL, json={"after": None}, headers=H)
+    assert first.status_code == 200 and first.headers["cache-control"] == "no-store"
+    data = first.json()
+    assert len(data["editions"]) == 20 and data["execution_enabled"] is False
+    assert data["editions"][0] == {"id": "round", "state": "frozen", "policy_digest": c.digest(policy), "policy": policy}
+    assert data["consistency"] == "per-page"
+    second = owner.post(EDITIONS_URL, json={"after": data["next"]}, headers=H).json()
+    assert len(second["editions"]) == 6 and second["next"] is None and pages == [None, data["next"]]
+    assert "entrant_id" not in first.text and "records" not in first.text
+
+
+def test_edition_picker_auth_and_csrf_precede_storage(board, owner, monkeypatch):
+    monkeypatch.setattr(board.store, "id_page", lambda *a, **k: pytest.fail("unauthorized page read"))
+    assert client(board).post(EDITIONS_URL, json={"after": None}, headers=H).status_code == 401
+    assert owner.post(EDITIONS_URL, json={"after": None}).status_code == 403
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"]}, headers=H)
+    member = client(board)
+    sign_in(member, "ann")
+    assert member.post(EDITIONS_URL, json={"after": None}, headers=H).status_code == 403
+    for token in ("gp_fake", "ga_fake", "gw_fake"):
+        assert client(board).post(EDITIONS_URL, json={"after": None}, headers={**H, "Authorization": f"Bearer {token}"}).status_code == 401
+    monkeypatch.setenv("GYMHUB_SURFACE", "workers")
+    assert owner.post(EDITIONS_URL, json={"after": None}, headers=H).status_code == 404
+
+
+@pytest.mark.parametrize("body", ["[]", "{}", '{"after":null,"after":null}', '{"after":null,"limit":100}',
+    '{"after":{"scope":"x","id":"round"}}', '{"after":{"scope":"' + "a"*64 + '","id":"../x"}}'])
+def test_edition_picker_rejects_bad_cursor_before_page_read(board, owner, monkeypatch, body):
+    monkeypatch.setattr(board.store, "id_page", lambda *a, **k: pytest.fail("invalid input read editions"))
+    assert owner.post(EDITIONS_URL, content=body, headers=H).status_code == 400
+
+
+def test_edition_picker_never_returns_a_partial_corrupt_page(board, owner):
+    policy = seed(board.store)
+    board.store.set(e.EDITIONS, "zzz", {"schema": True, "state": "frozen"})
+    response = owner.post(EDITIONS_URL, json={"after": None}, headers=H)
+    assert response.status_code == 409 and "editions" not in response.json()
+    assert response.headers["cache-control"] == "no-store"
+    board.store.delete(e.EDITIONS, "zzz")
+    cursor = {"scope": "a"*64, "id": "round"}
+    assert owner.post(EDITIONS_URL, json={"after": cursor}, headers=H).status_code == 409
+    assert owner.post(EDITIONS_URL, content=iter([b" "*8192, b" "*8193]), headers=H).status_code == 413
+    assert board.store.get(e.EDITIONS, "round")["policy"] == policy
+
+
+def test_preview_capability_is_admin_only_and_obeys_both_gates(board, owner, monkeypatch):
+    assert owner.get("/api/me").json()["arena_preview"] is True
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"]}, headers=H)
+    member = client(board)
+    sign_in(member, "ann")
+    assert member.get("/api/me").json()["arena_preview"] is False
+    monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", "0")
+    assert owner.get("/api/me").json()["arena_preview"] is False
+    assert owner.post(EDITIONS_URL, json={"after": None}, headers=H).status_code == 404
+    monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", "1")
+    monkeypatch.setenv("GYMHUB_ENV_TASKS", "0")
+    assert owner.get("/api/me").json()["arena_preview"] is False

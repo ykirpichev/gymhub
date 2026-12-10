@@ -115,6 +115,12 @@ class Metered:
                 self.fuse.add("reads", max(1, len(result)) if isinstance(result, list) else 1)
                 return result
             return read
+        if name in ("id_page", "due_page"):
+            def page(*args, **kwargs):
+                result = attr(*args, **kwargs)
+                self.fuse.add("reads", max(1, len(result["items"])))
+                return result
+            return page
         if name in ("set", "delete"):
             def write(*args, **kwargs):
                 self.fuse.add("writes", 1)

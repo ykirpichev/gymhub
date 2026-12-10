@@ -957,3 +957,15 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 /* Browser workspaces: VS Code / Terminal tabs above the frames (envtasks.js envWorkspaceFrames) */
 .env-ws-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 6px; }
 .env-ws-tab.active { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+
+/* Private Arena preview: long identities and per-task tables stay within the viewport. */
+.arena-preview { min-width: 0; }
+.arena-preview label { display: block; margin: 1rem 0 .4rem; }
+.arena-preview select, .arena-preview textarea { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.arena-preview [aria-disabled="true"] { opacity: .6; }
+.arena-preview h3, .arena-meta dd { overflow-wrap: anywhere; }
+.arena-meta { display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; }
+.arena-meta dt { font-weight: 600; margin-top: .5rem; }
+.arena-meta dd { margin: 0; }
+.arena-table { max-width: 100%; overflow-x: auto; }
+.arena-table code { overflow-wrap: anywhere; }
