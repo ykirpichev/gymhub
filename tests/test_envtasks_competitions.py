@@ -70,6 +70,9 @@ def test_a_weekly_attempt_ranks_by_reward_then_time_and_filters_by_view(board, t
     assert page["standings"]["rows"] == []
 
     cid = competition["competition_id"]
+    # The task page advertises practice independently of weekly challenge participation.
+    task_page = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
+    assert "practice" in task_page["task"]["modes"] and task_page["week"]["competition_id"] == cid
     # Practice and the weekly attempt are separate sessions on the same task.
     practice = ann.post("/api/env/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
     started = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H)
