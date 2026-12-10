@@ -36,6 +36,19 @@ capabilities. A target only narrows who leases the job (`misses_target`): every 
 LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"]}
 TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)
+BENCHMARK_CAPABILITIES = frozenset({"benchmark/snapshot@1", "benchmark/git_patch@1", "benchmark/native_solution@1"})
+BENCHMARK_UNAVAILABLE = "Benchmark execution is not available on this worker."
+
+
+def benchmark_job(job: dict) -> bool:
+    """Reserve benchmark_* actions and requires.benchmark, including malformed requirements.
+
+    A benchmark envelope must never fall through to a legacy snapshot/native grader. There is
+    no benchmark executor yet, so even a worker claiming the capability cannot lease these jobs.
+    """
+    requires = job.get("requires")
+    return (str(job.get("action", "")).startswith("benchmark_")
+            or (isinstance(requires, dict) and "benchmark" in requires))
 
 
 def requirements(gym_id: str, gym_doc: dict | None, lang: str) -> dict:
@@ -71,8 +84,10 @@ def on_pool(capabilities: dict | None, job: dict) -> bool:
 def refuses(capabilities: dict | None, job: dict) -> bool:
     """A dispatcher (`dispatch_only`, in its pool report or, while the pool cannot be reached, in its
     capabilities) never takes a job it would not grade on the pool: it has nowhere else to run it.
-    Every other runner takes what its capabilities allow."""
-    return is_dispatcher(capabilities) and not on_pool(capabilities, job) and not file_edit(capabilities, job)
+    Benchmark envelopes are reserved until an executor exists. Every other runner takes what its
+    capabilities allow."""
+    return benchmark_job(job) or (is_dispatcher(capabilities) and not on_pool(capabilities, job)
+                                  and not file_edit(capabilities, job))
 
 
 FILE_ACTIONS = {"save", "reset", "hint"}
@@ -168,6 +183,13 @@ def unmet(capabilities: dict | None, requires: dict | None) -> str | None:
     """None when the machine can run the job, else what is missing (for messages)."""
     if not requires:
         return None
+    if "benchmark" in requires:
+        required = requires["benchmark"]
+        supported = (capabilities or {}).get("benchmarks")
+        if not isinstance(required, str) or required not in BENCHMARK_CAPABILITIES:
+            return "a supported versioned benchmark capability"
+        if not isinstance(supported, list) or required not in supported:
+            return f"a worker supporting {required}"
     # Environment tasks (gymhub/envtasks/service.py): only a machine that says it is a task host, never
     # an older runner that reports nothing.
     if requires.get("task_host") and not (capabilities or {}).get("task_host"):
