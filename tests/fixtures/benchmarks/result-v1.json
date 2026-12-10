@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "kind": "benchmark_result_revision",
+  "session_id": "bs_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "task_version_id": "bt_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "policy_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "revision": 1,
+  "previous": null,
+  "reason": "initial",
+  "recorded_at": 120,
+  "artifact_digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "verifier_digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+  "outcome": {"status": "failed", "reward": {"numerator": 0, "denominator": 1}},
+  "verification": "trusted_worker",
+  "participation": {"declared_mode": "agent", "evidence_level": "declared", "evidence_digest": null},
+  "cost": {"model_micro_usd": null, "model_source": "unknown", "compute_micro_usd": 42, "compute_source": "measured"}
+}

@@ -9,6 +9,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [A1 independent validation](https://github.com/ykirpichev/gymhub/issues/125)
 - [A2 proposed contracts](adr-001-benchmark-contracts.md)
 - [Benchmark worker compatibility gate](worker-compatibility.md)
+- [Result revisions and count replay fixtures](result-contracts.md)
 
 ## Reproducible starting point
 
