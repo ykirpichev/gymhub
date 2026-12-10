@@ -91,8 +91,6 @@ def receive(store, ledger_id, reservation_id, artifact_digest, *, entrant_id, at
         if doc["receipt"] is not None:
             if doc["receipt"]["artifact_digest"] != artifact_digest:
                 raise e.Conflict("submission receipt is immutable")
-            if at < doc["receipt"]["submitted_at"]:
-                raise e.Conflict("board time went backwards")
             return doc
         if doc["records"]:
             raise e.Conflict("result already closed submission")
@@ -104,13 +102,15 @@ def receive(store, ledger_id, reservation_id, artifact_digest, *, entrant_id, at
     return store.transact(JOURNALS, entry["session_id"], accept)["receipt"]
 
 
-def append(store, ledger_id, reservation_id, record, *, expected_head):
+def append(store, ledger_id, reservation_id, record, *, expected_head, at):
     """Append an authorized, board-stamped result with optimistic head fencing.
 
     The caller authenticates the verifier and validates all evidence/cost claims and the
-    supersession reason. This storage primitive alone must not be exposed as an entrant API.
+    supersession reason, and supplies trusted board time as at. New results cannot be future-dated.
+    This storage primitive alone must not be exposed as an entrant API.
     An identical committed revision is an idempotent retry, even after a later append.
     """
+    a._time(at)
     record = r.result_revision(record)
     identity = r.revision_id(record)
     if expected_head is not None:
@@ -123,6 +123,8 @@ def append(store, ledger_id, reservation_id, record, *, expected_head):
         doc = _journal(current, ledger, entry, reservation_id, policy, manifest)
         if any(r.revision_id(saved) == identity for saved in doc["records"]):
             return doc
+        if record["recorded_at"] > at:
+            raise e.Conflict("result timestamp is ahead of board time")
         if doc["head"] != expected_head:
             raise e.Conflict("result head changed; read before retrying")
         doc["records"].append(record)

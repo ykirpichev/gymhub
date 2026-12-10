@@ -24,7 +24,9 @@ closes submission. A receipt and a no-artifact result racing each other cannot b
 commit. Artifact upload and attestation occur before receipt acceptance; failed
 uploads must not call this function.
 
-`append` requires an explicit expected head matching the proposed parent, the
+`append` requires trusted board time (`at`) and rejects new future-dated records.
+An already committed retry returns its saved identity even on an instance with a
+slightly slower clock. It also requires an explicit expected head matching the proposed parent, the
 persisted receipt, the bound admission and the frozen task/policy/verifier. The
 existing transition and denominator rules apply. An identical committed revision
 is a successful retry even if a later revision is now the head; it never rewinds

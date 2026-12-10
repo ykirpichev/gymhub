@@ -23,7 +23,7 @@ def receive(store, ledger, key, record, **kwargs):
 
 
 def append(store, ledger, key, record):
-    return p.append(store, ledger, key, record, expected_head=record["previous"])
+    return p.append(store, ledger, key, record, expected_head=record["previous"], at=record["recorded_at"])
 
 
 def test_receive_retry_preserves_original_receipt_after_deadline(arena):
@@ -139,7 +139,7 @@ def test_competing_appends_allow_one_winner_without_fork(arena):
     assert sum(item is not None for item in outcomes) == 1
     assert len(p.read(store, ledger, key)["records"]) == 2
     with pytest.raises(e.Conflict, match="proposed parent"):
-        p.append(store, ledger, key, choices[0], expected_head=None)
+        p.append(store, ledger, key, choices[0], expected_head=None, at=125)
 
 
 def test_competing_receipts_allow_one_immutable_artifact(arena):
@@ -250,3 +250,38 @@ def test_revision_limit_preserves_complete_existing_history(arena):
     with pytest.raises(c.ContractError):
         append(store, ledger, key, record)
     assert p.read(store, ledger, key) == before
+
+
+def test_empty_read_preserves_admission_and_does_not_create_storage(arena):
+    store, ledger, key, record = setup(arena)
+    before = store.get(a.LEDGERS, ledger)
+    empty = p.read(store, ledger, key)
+    assert empty["receipt"] is empty["head"] is None and empty["records"] == []
+    assert store.get(p.JOURNALS, record["session_id"]) is None
+    assert store.get(a.LEDGERS, ledger) == before
+
+
+def test_receipt_retry_with_clock_skew_returns_original_timestamp(arena):
+    store, ledger, key, record = setup(arena)
+    receipt = receive(store, ledger, key, record)
+    assert receive(store, ledger, key, record, at=114) == receipt
+
+
+@pytest.mark.parametrize("status", ["failed", "unfinished"])
+def test_future_dated_result_cannot_poison_history_or_close_submission_early(arena, status):
+    store, ledger, key, record = setup(arena)
+    if status == "failed":
+        receive(store, ledger, key, record)
+    else:
+        record.update(artifact_digest=None, submitted_at=None, outcome={"status": status, "reward": None})
+    record["recorded_at"] = 10**15
+    with pytest.raises(e.Conflict, match="ahead of board time"):
+        p.append(store, ledger, key, record, expected_head=None, at=120)
+    assert p.read(store, ledger, key)["records"] == []
+
+
+def test_result_retry_on_slow_clock_does_not_modify_committed_history(arena):
+    store, ledger, key, record = setup(arena)
+    receive(store, ledger, key, record)
+    saved = append(store, ledger, key, record)
+    assert p.append(store, ledger, key, record, expected_head=None, at=119) == saved
