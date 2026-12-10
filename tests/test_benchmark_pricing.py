@@ -266,5 +266,77 @@ def test_pricing_does_not_assert_provider_support_or_time_validity():
     candidate.update(valid_from=1, not_after=2)
     result = p.reservation(bundle(candidate)[0], queue_sec=600, verify_sec=1800, grant_micro_usd=1000000)
     assert result["envelope_micro_usd"] == 846000
-    # Intentionally no authorize(), provider, registry writer or runtime integration in this slice.
-    assert not hasattr(p, "authorize")
+
+
+@pytest.mark.parametrize("key,bad", [("schema", True), ("kind", "other"), ("principal_id", ""),
+    ("principal_id", "é" * 65), ("candidate_digest", "sha256:bad"), ("approved_at", -1),
+    ("approved_at", p.MAX_INT + 1)])
+def test_approval_record_rejects_invalid_fields_directly(key, bad):
+    value = next(iter(bundle()[2].values()))
+    value[key] = bad
+    with pytest.raises(c.ContractError):
+        p.approval(value)
+
+
+@pytest.mark.parametrize("validator,record", [(p.evidence, source(b"source")),
+    (p.approval, next(iter(bundle()[2].values()))), (p.profile, bundle()[0])])
+def test_all_record_kinds_reject_unknown_and_missing_keys(validator, record):
+    for remove in (True, False):
+        value = copy.deepcopy(record)
+        if remove:
+            value.pop("schema")
+        else:
+            value["unreviewed"] = "ignored"
+        with pytest.raises(c.ContractError):
+            validator(value)
+
+
+@pytest.mark.parametrize("provider", ["", " ", "x" * 65, None, False])
+def test_invalid_evidence_provider(provider):
+    value = source(b"source")
+    value["provider"] = provider
+    with pytest.raises(c.ContractError):
+        p.evidence(value)
+
+
+@pytest.mark.parametrize("skew,visibility", [(0, 0), (60, 300), (300, 900)])
+def test_name_retention_lower_bound_tracks_the_full_horizon(skew, visibility):
+    value = plan()
+    value["contract"].update(clock_skew_sec=skew, visibility_sec=visibility,
+                             name_retention_sec=300 + skew + visibility)
+    assert p.candidate(value) == value
+    value["contract"]["name_retention_sec"] -= 1
+    with pytest.raises(c.ContractError, match="name retention"):
+        p.candidate(value)
+
+
+@pytest.mark.parametrize("field", ["evidence_records", "approval_records"])
+@pytest.mark.parametrize("bad", [None, [], True])
+def test_linked_record_containers_must_be_mappings(field, bad):
+    value, evidence, approvals = bundle()
+    args = dict(evidence_records=evidence, approval_records=approvals)
+    args[field] = bad
+    with pytest.raises(c.ContractError):
+        p.validate_bindings(value, **args)
+
+
+def test_valid_approval_id_for_another_candidate_cannot_approve_this_profile():
+    value, evidence, approvals = bundle()
+    original = approvals.pop(next(iter(approvals)))
+    foreign_plan = plan()
+    foreign_plan["price"]["unit_micro_usd"] = 1
+    foreign = {**original, "candidate_digest": p.candidate_digest(foreign_plan)}
+    approvals[p.approval_id(foreign)] = foreign
+    value["approvals"]["ids"] = sorted(approvals)
+    assert p.profile(value) == value  # Well-formed IDs alone do not establish linkage.
+    with pytest.raises(c.ContractError, match="candidate mismatch"):
+        p.validate_bindings(value, evidence_records=evidence, approval_records=approvals)
+
+
+def test_same_second_capture_and_approval_is_valid_but_times_do_not_change_approval_identity():
+    value, evidence, approvals = bundle()
+    for record in evidence.values():
+        record["captured_at"] = 100
+    assert p.validate_bindings(value, evidence_records=evidence, approval_records=approvals) == value
+    record = next(iter(approvals.values()))
+    assert p.approval_id(record) == p.approval_id({**record, "approved_at": 101})

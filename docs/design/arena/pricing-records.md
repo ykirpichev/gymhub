@@ -12,7 +12,7 @@ part of the [execution-authorization proposal](execution-authorization.md). It d
   a different approval time. Evidence IDs bind the decoded body bytes; metadata is retained separately
   in the immutable record and does not affect that body identity.
 - `validate_bindings` checks the exact linked evidence and approval set: matching body/approval IDs,
-  provider and candidate identities, two distinct principals, and evidence captured before approval.
+  provider and candidate identities, two distinct principals, and evidence captured at or before approval.
   Approval must precede profile expiry. These checks establish consistency only. Dictionaries cannot
   prove that an admin approved anything, that a price is accurate, or that a provider meets its contract.
 - `reservation` calculates `E = fixed + ceil(max(P + Q + V + K, minimum) / unit) * rate` using integers.
@@ -22,7 +22,8 @@ part of the [execution-authorization proposal](execution-authorization.md). It d
 The schema-2 queue and verification limits apply to the calculation. Price and duration bounds keep
 all supported products within the exact-integer range, with an explicit final bound check. A profile
 with false provider-contract flags or a validity interval outside the present time can still be priced:
-calculation is not authorization. GPU shape descriptions are structurally supported; no task matcher
+calculation is not authorization. Future launch callers must use stored profiles with validated linked
+evidence and approvals, never request-supplied profile dictionaries. GPU shape descriptions are structurally supported; no task matcher
 or GPU authorization is provided here.
 
 The future board registry must read evidence and approvals from authenticated immutable storage and
