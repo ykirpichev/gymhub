@@ -41,6 +41,26 @@ def backend(request, tmp_path):
         store.client.close()
 
 
+
+def race_then_retry_aborted(operations):
+    """Firestore may exhaust its bounded SDK retries. Retry only an explicit ABORTED
+    operation after the concurrent writers settle, keeping its original idempotency key/head.
+    Unexpected failures and a second abort propagate; no failed call is counted as a winner.
+    """
+    def run(operation):
+        try:
+            return False, operation()
+        except ValueError as exc:
+            from google.api_core.exceptions import Aborted
+            if not isinstance(exc.__cause__, Aborted):
+                raise
+            return True, operation
+
+    with ThreadPoolExecutor(max_workers=len(operations)) as pool:
+        outcomes = list(pool.map(run, operations))
+    return [value() if aborted else value for aborted, value in outcomes]
+
+
 def admitted(store, task):
     published = e.publish_task(store, task)
     frozen = e.freeze(store, "round", expected_digest=e.save_draft(store, "round", policy(task))["policy_digest"])
@@ -89,13 +109,13 @@ def test_concurrent_admission_enforces_cap_and_idempotency(backend, task):
         except e.Conflict:
             return None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        tickets = [ticket for ticket in pool.map(reserve, range(4)) if ticket is not None]
+    tickets = [ticket for ticket in race_then_retry_aborted([lambda n=n: reserve(n) for n in range(4)])
+               if ticket is not None]
     assert len(tickets) == 2
     ledger = backend.get(a.LEDGERS, tickets[0]["ledger_id"])
     assert len(ledger["entries"]) == 2
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        intents = list(pool.map(lambda _: a.bind(backend, tickets[0]["ledger_id"], tickets[0]["reservation_id"], at=111), range(4)))
+    intents = race_then_retry_aborted([
+        lambda: a.bind(backend, tickets[0]["ledger_id"], tickets[0]["reservation_id"], at=111) for _ in range(4)])
     assert all(intent == intents[0] for intent in intents)
     backend.delete(a.INTENTS, intents[0]["session_id"])
     recovered = a.reconcile(backend, ledger["id"], at=200)
@@ -142,8 +162,7 @@ def test_concurrent_results_cannot_fork_and_receipt_is_immutable(backend, task):
         except e.Conflict:
             return None
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        outcomes = list(pool.map(append, range(4)))
+    outcomes = race_then_retry_aborted([lambda n=n: append(n) for n in range(4)])
     assert sum(outcome is not None for outcome in outcomes) == 1
     saved = p.read(backend, ledger, key)
     assert len(saved["records"]) == 2

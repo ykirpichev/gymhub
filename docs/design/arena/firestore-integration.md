@@ -12,6 +12,12 @@ concurrent admission caps/bind retries, bound-intent recovery after loss, immuta
 receipts, complete result history, response-loss recovery and competing result
 appends. These complement the exhaustive local contract and failure-injection
 suites; they exercise the actual Firestore SDK and transaction implementation.
+The SDK may exhaust its bounded retries under contention (ABORTED / lock timeout).
+The race tests then retry that exact operation once after competing calls finish,
+preserving its request key and expected head; they still require the original cap
+and exactly one result winner. Unexpected failures and a second abort fail the test.
+Runtime callers must similarly surface transient storage failures and preserve
+idempotency when retrying, rather than treating an abort as successful admission.
 
 Local use requires a running loopback emulator:
 
