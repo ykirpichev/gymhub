@@ -51,13 +51,16 @@ def _error(code, message):
 async def standings_preview(edition_id: str, request: Request, _admin: User = Depends(require_admin)):
     if os.environ.get("GYMHUB_ARENA_PREVIEW") != "1":
         raise _error(404, "Not found")
+    try:
+        e._id(edition_id)
+    except c.ContractError:
+        raise _error(400, "Invalid edition ID") from None
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_BODY_BYTES:
             raise _error(413, "Preview request is too large")
         data.extend(chunk)
     try:
-        e._id(edition_id)
         body = json.loads(data.decode("utf-8"), object_pairs_hook=_object)
         c._keys(body, "entrant_ids", "standings preview")
         roster = body["entrant_ids"]

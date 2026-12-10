@@ -87,12 +87,18 @@ def test_anonymous_members_and_bearer_tokens_cannot_read_preview(board, owner, m
         assert client(board).post(URL, json={"entrant_ids": ["ann"]}, headers={**H, "Authorization": f"Bearer {token}"}).status_code == 401
 
 
-def test_preview_is_not_mounted_by_default_or_without_env_tasks(board, owner, monkeypatch):
+def test_preview_is_not_mounted_by_default_or_without_env_tasks(board, monkeypatch):
+    seed(board.store)
     for arena, env in (("0", "1"), ("1", "0")):
         monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", arena)
         monkeypatch.setenv("GYMHUB_ENV_TASKS", env)
         importlib.reload(board)
-        assert owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 404
+        fresh = client(board)
+        assert sign_in(fresh, "owner").status_code == 200
+        assert not any(getattr(route, "path", None) == "/api/admin/arena/editions/{edition_id}/standings-preview"
+                       for route in board.app.routes)
+        # The board SPA fallback may answer 405 for an unmounted POST path.
+        assert fresh.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code in (404, 405)
 
 
 def test_worker_surface_and_missing_csrf_header_refuse_preview(board, owner, monkeypatch):
@@ -148,3 +154,18 @@ def test_valid_admin_owned_tokens_do_not_grant_admin_session_access(board, owner
     for token in (personal, agent):
         response = client(board).post(URL, json={"entrant_ids": ["ann"]}, headers={**H, "Authorization": f"Bearer {token}"})
         assert response.status_code == 401
+
+
+def test_missing_frozen_task_returns_conflict_without_partial_preview(board, owner):
+    policy = seed(board.store)
+    board.store.delete(e.TASKS, policy["task_versions"][0])
+    response = owner.post(URL, json={"entrant_ids": ["ann", "eve"]}, headers=H)
+    assert response.status_code == 409
+    assert "preview" not in response.json()
+    assert response.headers["cache-control"] == "no-store"
+
+
+def test_invalid_edition_id_has_specific_error(board, owner):
+    response = owner.post(URL.replace("/round/", "/invalid!id/"), json={"entrant_ids": ["ann"]}, headers=H)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid edition ID"
