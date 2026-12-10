@@ -97,7 +97,31 @@ evidence exists for that task.
 
 The filter is regex-based and errs toward refusing. A task counts only after the Docker check passes.
 
-## Parity check
+## Parity against the pinned harness
+
+`examples/terminal-bench/harbor_parity.py` (CI: `.github/workflows/terminal-bench-harbor.yml`) compares
+GymHub with **Harbor 0.28.0 itself**, not a reimplementation. Harbor runs each untouched upstream task in
+Docker with its built-in agents, which call no model and need no key: `nop` (starter), `oracle`
+(reference), and `oracle` on a copy whose `solve.sh` is each wrong answer in
+`examples/terminal-bench/wrong/<task>/`. GymHub runs `importer.check` on the converted task with the same
+wrong answers. Harbor's telemetry is off.
+
+- Before the first Harbor run: the clean pinned checkout, the task names, each task at the pin, and that
+  every task listed as `reviewed` in `subset.json` is requested and has wrong answers. Otherwise exit 2.
+- Each Harbor run gets a fresh folder. A non-zero exit, a timeout, anything but exactly one trial result,
+  a trial exception, or a missing or non-numeric reward is a harness error, never a verdict.
+- A task is in the subset only when Harbor and GymHub agree on every input, the reference passes and
+  every wrong answer fails. The run exits 0 only with no harness errors and every `reviewed` task in the
+  subset. An empty `reviewed` list never passes.
+- The public report and summary carry statuses and rewards only. Verifier output goes to a diagnostics
+  artifact kept for 3 days.
+- `subset.json` `excluded` records known mismatches with their reason (file modes, mtimes). GymHub's
+  snapshot isolation is not loosened to make them pass.
+
+The first reviewed subset is `distribution-search`, `polyglot-c-py` and `sqlite-db-truncate` (6 wrong
+answers across 4 tasks, including `openssl-selfsigned-cert`, which is expected to mismatch on file modes).
+
+## Parity check (emulated upstream run)
 
 `python -m gymhub.envtasks terminal-bench parity <checkout> <scratch gym> <task...>` (Docker and network):
 

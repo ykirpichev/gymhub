@@ -61,7 +61,8 @@ jobs:
           print(f"| {r['task']} | {f(c['starter'], 'gymhub')} | {f(c['starter'], 'upstream')} | "
                 f"{f(c['reference'], 'gymhub')} | {f(c['reference'], 'upstream')} | {'ok' if r['ok'] else 'MISMATCH'} |")
           PY
-            echo "::group::$t JSON"; cat "$RUNNER_TEMP/out/$t.json"; echo "::endgroup::"
+            # statuses only in the log; verifier output stays in the artifact
+            python -c "import json,sys; d=json.load(open(sys.argv[1])); [r.pop('log', None) for t in d['tasks'] for r in t['rows']]; print(json.dumps(d))" "$RUNNER_TEMP/out/$t.json" || true
             docker image prune -af > /dev/null; docker builder prune -af > /dev/null
           done
           exit $fail
@@ -70,3 +71,4 @@ jobs:
         with:
           name: terminal-bench-parity
           path: ${{ runner.temp }}/out
+          retention-days: 3
