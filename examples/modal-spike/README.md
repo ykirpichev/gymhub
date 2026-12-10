@@ -115,3 +115,28 @@ not independently validate every Modal policy object.
 Pinned SDK source review also checked `modal/_resources.py`: tuple values populate
 `milli_cpu_max` and `memory_mb_max`, and equal request/limit values are accepted.
 That confirms serialization, not live provider enforcement.
+
+
+## Provider billing observations
+
+`billing_evidence.py` is an importable, read-only collector for the pinned SDK's
+`Environment.billing.report` API. An explicit caller supplies an existing non-main
+environment, the isolated app ID, a UTC range of complete past hours (at most one
+day), and the observation time. There is no CLI, polling loop, workspace-wide
+fallback or environment creation. The adapter requests no tags.
+
+The public result includes only fixed labels, times, row counts and the app's
+`provider_metered_usd` as an exact decimal string. It omits identities, descriptions,
+tags and resource labels. A missing app row stays `not_reported` with unknown cost;
+an explicitly reported zero is distinct. Duplicate buckets, wrong environments,
+invalid amounts and malformed or oversized reports invalidate the whole observation.
+The accepted report is capped at 4,096 rows, but the SDK materializes its response
+first; this is not a transport-memory bound. The RPC timeout is cooperative.
+
+This is an as-of provider billing observation, not a final invoice or proof of
+complete attribution. Reports can change; absent hourly buckets do not prove no
+usage. Costs on other objects, image imports and adjustments may require separate
+reconciliation. `actual_provider_usd` stays null and `final_invoice` stays false.
+Do not substitute sandbox statistics or board estimates for these rows, or declare
+A1 cost acceptance from synthetic tests. Run-to-object attribution, provider
+billing latency and final cost reconciliation still need approved live evidence.
