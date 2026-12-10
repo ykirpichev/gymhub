@@ -1,6 +1,8 @@
-"""Board-internal immutable storage for Arena pricing evidence, approvals and profiles.
+"""Board-internal immutable storage for Arena pricing evidence, approvals, profiles and deployment
+descriptors.
 
-No route, role, task matcher, launch, provider call or enablement uses these yet. `principal_id`
+No route, role, provider call or enablement uses these; only the board-internal launch path
+(`launches`, `launch_flow`) reads them. `principal_id`
 and `at` are trusted inputs, not authentication: only future authenticated board code may pass the
 auth layer's resolved admin principal and the board's own clock. Neither may come from a request
 body, and `GYMHUB_AUTH=dev` has no principal that may approve. A stored profile proves consistent
@@ -22,6 +24,7 @@ from .editions import Conflict
 EVIDENCE = "benchmark_pricing_evidence"
 APPROVALS = "benchmark_pricing_approvals"
 PROFILES = "benchmark_pricing_profiles"
+DEPLOYMENTS = "benchmark_deployments"
 PROFILE_ID = re.compile(r"pp_[0-9a-f]{64}\Z")
 
 
@@ -134,6 +137,22 @@ def publish_profile(store, candidate: dict, approval_ids, *, at: int) -> dict:
         raise c.ContractError("approval time is in the future")
     value = p.validate_bindings(value, evidence_records=sources, approval_records=approvals)
     return _create(store, PROFILES, p.profile_id(value), value)
+
+
+def retain_deployment(store, descriptor: dict) -> dict:
+    """Retain a deployment descriptor at its digest (the value a profile's `deployment_digest`
+    names). Like evidence it carries no authority: the profile's two approvals bind its digest."""
+    descriptor = p.deployment(descriptor)
+    return _create(store, DEPLOYMENTS, p.deployment_digest(descriptor), descriptor)
+
+
+def read_deployment(store, digest: str) -> dict:
+    """Strictly read a retained descriptor; missing, corrupt or not hashing to its ID refuses."""
+    c._match(c.SHA256, digest, "deployment digest")
+    record = p.deployment(_stored(store, DEPLOYMENTS, digest))
+    if p.deployment_digest(record) != digest:
+        raise c.ContractError("stored deployment descriptor does not match its ID")
+    return record
 
 
 def read_profile(store, profile_id: str) -> dict:

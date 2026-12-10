@@ -301,3 +301,27 @@ def test_strict_read_refuses_malformed_ids_missing_and_broken_links(backend):
     backend.delete(r.APPROVALS, profile["approvals"]["ids"][0])
     with pytest.raises(c.ContractError, match="missing linked"):
         r.read_profile(backend, identity)
+
+
+def test_deployment_descriptors_are_retained_once_at_their_digest(backend):
+    from tests.test_benchmark_pricing import descriptor
+    digest = p.deployment_digest(descriptor())
+    with pytest.raises(c.ContractError, match="missing"):
+        r.read_deployment(backend, digest)
+    stored = Lossy(backend)
+    with pytest.raises(ConnectionError):
+        r.retain_deployment(stored, descriptor())
+    assert r.retain_deployment(stored, descriptor()) == descriptor() == r.read_deployment(backend, digest)
+    for bad in (None, "sha256:x", digest.upper()):
+        with pytest.raises(c.ContractError):
+            r.read_deployment(backend, bad)
+    other = descriptor(memory="MiB")
+    backend.set(r.DEPLOYMENTS, digest, other)  # bytes that hash elsewhere
+    with pytest.raises(c.ContractError, match="does not match its ID"):
+        r.read_deployment(backend, digest)
+    with pytest.raises(Conflict):  # create-once: different bytes at the ID refuse, unwritten
+        r.retain_deployment(backend, descriptor())
+    assert backend.get(r.DEPLOYMENTS, digest) == other
+    backend.set(r.DEPLOYMENTS, digest, {**descriptor(), "extra": 1})
+    with pytest.raises(c.ContractError):
+        r.read_deployment(backend, digest)
