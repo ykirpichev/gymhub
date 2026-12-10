@@ -670,3 +670,28 @@ def test_remote_host_discovery_reuses_same_store_until_ttl(tmp_path, monkeypatch
     assert remote.hosts(store) == []
     stamp[0] = 131
     assert len(remote.hosts(store)) == 1
+
+
+def test_an_amd64_only_task_runs_and_verifies_only_on_an_amd64_host(board, tmp_path, _env):
+    """problem.json env.requires.arch reaches every job of the session: the workspace start, the save and
+    the verification. An arm64 host is never given any of them."""
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    pointer = board.store.get("env_tasks", "systems__fix_rate_limiter")
+    version = board.store.get("task_versions", pointer["version"])
+    board.store.set("task_versions", pointer["version"], {"requires": {**version.get("requires", {}), "arch": "amd64"}}, merge=True)
+    arm = _modal_host(board, owner, {**MODAL_HOST, "arch": "aarch64"}, name="arm-host")
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    assert _lease(arm) is None
+    host = _modal_host(board, owner)
+    start = _lease(host)
+    assert start["action"] == "session_start" and start["requires"]["arch"] == "amd64"
+    _started(host, start)
+    ann.post(f"/api/env/sessions/{sid}/submit", headers={**H, "Idempotency-Key": "arch-1"})
+    assert _lease(arm) is None
+    save = _lease(host)
+    host.post(f"/v1/worker/jobs/{save['id']}/workspace", content=_workspace({"ratelimit/limiter.py": b"# fixed\n"}))
+    _complete(host, save, {"status": "done", "ok": True, "output": "saved"})
+    assert _lease(arm) is None
+    verify = _lease(host)
+    assert verify["action"] == "verify_env" and verify["requires"]["arch"] == "amd64"

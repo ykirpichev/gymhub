@@ -84,6 +84,13 @@ local sessions are enough for the pilot, D3 slips to M3.
 pushes to GHCR, and the task version records `image@sha256:...`. Workers never build a Dockerfile
 from a task or an upload. Uploaded environment tasks are out of scope until a review step exists.
 
+A task whose base image exists for one architecture only (the Terminal-Bench 2 tasks: amd64) sets
+`env.requires.arch` (`amd64` or `arm64`) in `problem.json`; CI builds only that platform. Every job of
+such a task (workspace start, save, verification, re-verification, team merge check) carries
+`requires.arch`, and `routing.unmet` gives it only to a machine that reports that architecture
+(`x86_64`/`amd64`, `aarch64`/`arm64`). A machine that reports no architecture, or an architecture value
+nobody can read, gets none of them. Tasks that name no architecture are unchanged.
+
 ### D5. Contracts and storage (this PR)
 
 Versioned documents, `schema: 1`, additive; readers refuse newer versions (`contracts.py`):
