@@ -1,0 +1,18 @@
+{
+  "repo": "https://github.com/laude-institute/terminal-bench-2",
+  "revision": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+  "license": "Apache-2.0",
+  "note": "First parity subset (Arena B1, gymhub#127): tasks that pass the static filter, with small images and short oracles. A task joins a gym only after the Terminal-Bench parity workflow passes for it.",
+  "tasks": [
+    "cancel-async-tasks",
+    "constraints-scheduling",
+    "distribution-search",
+    "extract-elf",
+    "git-leak-recovery",
+    "multi-source-data-merger",
+    "openssl-selfsigned-cert",
+    "polyglot-c-py",
+    "query-optimize",
+    "sqlite-db-truncate"
+  ]
+}

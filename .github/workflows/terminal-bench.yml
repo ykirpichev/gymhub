@@ -1,0 +1,69 @@
+name: Terminal-Bench parity
+# Arena B1 (gymhub#127): convert pinned Terminal-Bench 2 tasks into GymHub's offline shape and check, in
+# local Docker on the runner, that GymHub's verdicts match the upstream run on the same inputs (untouched
+# workspace and the reference solution). No Modal, no cloud, no secrets, no schedule.
+on:
+  pull_request:
+    paths: ["gymhub/envtasks/terminalbench.py", "gymhub/envtasks/importer.py", "gymhub/envtasks/harbor.py",
+            "gymhub/envtasks/docker.py", "examples/terminal-bench/**", ".github/workflows/terminal-bench.yml"]
+  workflow_dispatch:
+    inputs:
+      tasks:
+        description: "Space-separated task names (default: examples/terminal-bench/subset.json)"
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: terminal-bench-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q -r deploy/requirements-board.txt
+          pip install -q -e . --no-deps
+      - name: Terminal-Bench 2 at the pinned commit
+        run: |
+          REV=$(python -c "import json; print(json.load(open('examples/terminal-bench/subset.json'))['revision'])")
+          git init -q "$RUNNER_TEMP/tb2" && cd "$RUNNER_TEMP/tb2"
+          git fetch -q --depth 1 https://github.com/laude-institute/terminal-bench-2 "$REV" && git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$REV"
+      - name: Compatibility survey
+        run: python -m gymhub.envtasks terminal-bench survey "$RUNNER_TEMP/tb2" --markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Parity, one task at a time
+        env:
+          TASKS: ${{ inputs.tasks }}
+        run: |
+          TASKS=${TASKS:-$(python -c "import json; print(' '.join(json.load(open('examples/terminal-bench/subset.json'))['tasks']))")}
+          mkdir -p "$RUNNER_TEMP/out"; fail=0
+          echo '### Parity' >> "$GITHUB_STEP_SUMMARY"
+          echo '| Task | GymHub starter | Upstream starter | GymHub oracle | Upstream oracle | Result |' >> "$GITHUB_STEP_SUMMARY"
+          echo '|---|---|---|---|---|---|' >> "$GITHUB_STEP_SUMMARY"
+          for t in $TASKS; do
+            python -m gymhub.envtasks terminal-bench parity "$RUNNER_TEMP/tb2" "$RUNNER_TEMP/work" "$t" > "$RUNNER_TEMP/out/$t.json" || fail=1
+            python - "$RUNNER_TEMP/out/$t.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          try:
+              r = json.load(open(sys.argv[1]))["tasks"][0]
+          except Exception as exc:
+              print(f"| {sys.argv[1]} | | | | | error: {exc} |"); raise SystemExit
+          c = {row["check"]: row for row in r["rows"]}
+          f = lambda row, who: f"{row[who]} ({row[who + '_reward'] if row[who + '_reward'] is not None else '-'})"
+          print(f"| {r['task']} | {f(c['starter'], 'gymhub')} | {f(c['starter'], 'upstream')} | "
+                f"{f(c['reference'], 'gymhub')} | {f(c['reference'], 'upstream')} | {'ok' if r['ok'] else 'MISMATCH'} |")
+          PY
+            docker image prune -af > /dev/null; docker builder prune -af > /dev/null
+          done
+          exit $fail
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: terminal-bench-parity
+          path: ${{ runner.temp }}/out
