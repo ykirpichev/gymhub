@@ -32,7 +32,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from agent_e2e import (REPO, Http, free_port, type_lines, wait_until, wait_session,
+from agent_e2e import (REPO, Http, free_port, type_lines, wait_until, wait_session, finish_actors,
                        BOARD_READY_SEC, WORKSPACE_READY_SEC)  # noqa: E402
 
 sys.path.insert(0, str(REPO))
@@ -220,12 +220,7 @@ def main() -> int:
                     and "awaiting_review" not in states:
                 break
             time.sleep(1)
-        join_deadline = time.monotonic() + 60
-        for thread in workers:
-            thread.join(timeout=max(0, join_deadline - time.monotonic()))
-        if any(thread.is_alive() for thread in workers):
-            stop.set()
-            raise TimeoutError("scripted agents did not finish")
+        finish_actors(workers, stop)
         team_doc = team_view(person, sid)["team"]
         report["main"] = {k: team_doc["main"].get(k) for k in ("rev", "reward", "components")}
         report["merges"] = [{"lane": (m.get("review") or {}).get("lane"), "approved_by": (m.get("review") or {}).get("by"),

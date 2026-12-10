@@ -173,3 +173,49 @@ def test_http_body_read_is_capped(monkeypatch):
     monkeypatch.setattr(runner.urllib.request, 'urlopen', lambda *a, **kw: Reply())
     with pytest.raises(RuntimeError, match='response exceeds limit'):
         runner.Http('http://example.invalid').call('GET', '/test')
+
+
+@pytest.mark.parametrize('unfinished', [False, True])
+def test_team_actors_share_one_join_allowance(unfinished):
+    clock, stop, waits = Clock(), threading.Event(), []
+    def first_join(timeout):
+        waits.append(timeout)
+        clock.now += 40
+    def second_join(timeout):
+        waits.append(timeout)
+        clock.now += timeout
+    workers = [SimpleNamespace(join=first_join, is_alive=lambda: False),
+               SimpleNamespace(join=second_join, is_alive=lambda: unfinished)]
+    if unfinished:
+        with pytest.raises(TimeoutError, match='agents did not finish'):
+            runner.finish_actors(workers, stop, clock=clock.read)
+    else:
+        runner.finish_actors(workers, stop, clock=clock.read)
+    assert waits == [60, 20] and stop.is_set() is unfinished
+
+
+def test_silent_terminal_times_out_and_closes(monkeypatch):
+    sock = Socket([])
+    async def recv():
+        await asyncio.Future()
+    sock.recv = recv
+    connect(monkeypatch, sock)
+    monkeypatch.setattr(runner, 'TERMINAL_MARKER_SEC', 0.01)
+    with pytest.raises(TimeoutError):
+        asyncio.run(runner.type_lines('https://example.invalid', []))
+    assert sock.closed
+
+
+
+def test_terminal_rejects_marker_returned_after_deadline(monkeypatch):
+    clock, sock = Clock(), Socket([])
+    async def recv():
+        clock.now += 2
+        return b'0prompt'
+    sock.recv = recv
+    connect(monkeypatch, sock)
+    monkeypatch.setattr(runner, 'time', SimpleNamespace(monotonic=clock.read))
+    monkeypatch.setattr(runner, 'TERMINAL_MARKER_SEC', 1)
+    with pytest.raises(TimeoutError):
+        asyncio.run(runner.type_lines('https://example.invalid', []))
+    assert sock.closed

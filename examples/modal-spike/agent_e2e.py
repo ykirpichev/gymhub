@@ -102,39 +102,60 @@ class Http:
             raise RuntimeError(f"{method} {path}: {exc.code} {exc.read(300).decode(errors='replace')}") from None
 
 
+def finish_actors(workers, stop, *, timeout=60, clock=time.monotonic):
+    """One join allowance; never proceed to submission while an actor remains active."""
+    deadline = clock() + timeout
+    for worker in workers:
+        worker.join(timeout=max(0, deadline - clock()))
+    if any(worker.is_alive() for worker in workers):
+        stop.set()
+        raise TimeoutError("scripted agents did not finish")
+
+
 async def type_lines(url: str, lines: list[str]) -> str:
-    """The agent at the terminal: each line, then wait for its marker (ttyd: "0"+input, "0"+output)."""
+    """Bound connection, sends and receives; compatible with the project's Python 3.10 floor."""
+    return await asyncio.wait_for(_type_lines(url, lines), timeout=TERMINAL_TOTAL_SEC)
+
+
+async def _type_lines(url: str, lines: list[str]) -> str:
     import websockets
 
-    out = ""
+    out: list[str] = []
     received = 0
     total_deadline = time.monotonic() + TERMINAL_TOTAL_SEC
-    async with asyncio.timeout(TERMINAL_TOTAL_SEC):
-        async with websockets.connect(url.replace("https://", "wss://").rstrip("/") + "/ws", subprotocols=["tty"],
-                                      open_timeout=20, close_timeout=5, max_size=TERMINAL_FRAME_BYTES,
-                                      max_queue=16) as ws:
-            await ws.send(json.dumps({"AuthToken": "", "columns": 160, "rows": 40}))
+    async with websockets.connect(url.replace("https://", "wss://").rstrip("/") + "/ws", subprotocols=["tty"],
+                                  open_timeout=20, close_timeout=5, max_size=TERMINAL_FRAME_BYTES,
+                                  max_queue=16) as ws:
+        await ws.send(json.dumps({"AuthToken": "", "columns": 160, "rows": 40}))
 
-            async def until(marker: str) -> None:
-                nonlocal out, received
-                deadline = min(total_deadline, time.monotonic() + TERMINAL_MARKER_SEC)
-                while not out or marker not in out:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        raise TimeoutError("terminal marker timed out")
-                    message = await asyncio.wait_for(ws.recv(), timeout=remaining)
-                    data = message if isinstance(message, (bytes, bytearray)) else message.encode()
-                    received += len(data)  # Control frames also consume the bounded read allowance.
-                    if received > TERMINAL_TOTAL_BYTES:
-                        raise RuntimeError("terminal output exceeds limit")
-                    if data[:1] == b"0":
-                        out += data[1:].decode(errors="replace")
+        async def until(marker: str) -> None:
+            nonlocal received
+            deadline = min(total_deadline, time.monotonic() + TERMINAL_MARKER_SEC)
+            tail = ""
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("terminal marker timed out")
+                message = await asyncio.wait_for(ws.recv(), timeout=remaining)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("terminal marker timed out")
+                data = message if isinstance(message, (bytes, bytearray)) else message.encode()
+                received += len(data)  # Control frames also consume the bounded read allowance.
+                if received > TERMINAL_TOTAL_BYTES:
+                    raise RuntimeError("terminal output exceeds limit")
+                if data[:1] == b"0":
+                    chunk = data[1:].decode(errors="replace")
+                    out.append(chunk)
+                    combined = tail + chunk
+                    if (marker and marker in combined) or (not marker and chunk):
+                        return
+                    tail = combined[-len(marker):] if marker else ""
 
-            await until("")
-            for n, line in enumerate(lines):
-                await ws.send(("0" + f"{line}; echo DONE{n}-$(({n}+1000))\r").encode())
-                await until(f"DONE{n}-{n + 1000}")
-    return out
+        await until("")
+        for n, line in enumerate(lines):
+            await ws.send(("0" + f"{line}; echo DONE{n}-$(({n}+1000))\r").encode())
+            await until(f"DONE{n}-{n + 1000}")
+    return "".join(out)
 
 
 def main() -> int:
