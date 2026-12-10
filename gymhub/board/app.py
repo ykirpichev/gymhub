@@ -52,6 +52,10 @@ def _mount_env_tasks() -> None:
 
     app.include_router(routes.router)
     app.include_router(competition_routes.router)
+    if os.environ.get("GYMHUB_ARENA_PREVIEW") == "1":
+        from gymhub.envtasks import benchmark_routes
+
+        app.include_router(benchmark_routes.router)
 
 
 _mount_env_tasks()

@@ -45,3 +45,28 @@ Limits are 64 entrants, 128 entrant/task cells, 512 bound starts and the existin
 a truncated leaderboard. The function writes nothing and leaves legacy weekly
 standings unchanged. Authentication, trusted result writers, frozen cohort
 membership, archival/export/deletion and final publication remain C1 runtime work.
+
+## Admin preview endpoint
+
+With both `GYMHUB_ENV_TASKS=1` (or `pilot`) and `GYMHUB_ARENA_PREVIEW=1`, the board
+mounts `POST /api/admin/arena/editions/{id}/standings-preview`. It requires the
+existing administrator session/IAP identity and `X-Gymhub: 1`. Personal publisher,
+agent and worker bearer tokens are not admin credentials. Local development auth
+retains the board's local-admin behavior. The route is absent by default and is
+not available on the worker-only surface. This change sets no deployment flags.
+
+The request is exactly `{"entrant_ids": ["entrant-one", "entrant-two"]}`. The
+body is streamed with a 16 KiB limit, including chunked requests; unknown or
+duplicate fields, duplicate IDs and invalid rosters are refused before benchmark
+storage is read. The response wraps the report in `preview` and has `Cache-Control:
+no-store`. Missing editions return 404; drafts, unsupported policies, inconsistent
+data or exceeded projection limits return 409 without a partial ranking.
+
+This is an explicit administrator preview, not a public leaderboard or a polling
+API. Immutable edition/task records are cached only within the request, while each
+admission and journal is read fresh. For E entrants, T tasks and S bound starts,
+benchmark reads are bounded by `1 + T + E*T + S`; no process-wide result cache hides
+new results. Authentication may perform its own board reads. Larger deployments
+still need a sealed materialized ranking and controlled refresh budget. The route
+creates no jobs, admissions, receipts or results and exposes no participant write
+path. An administrator's selected roster is not a certified cohort.
