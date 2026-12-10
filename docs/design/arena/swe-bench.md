@@ -91,13 +91,14 @@ by this module.
 `get_eval_report` and pytest log parser with invented test names and logs. The
 `SWE-bench pinned grading` CI job checks out the exact harness revision, installs
 it, requires a pristine checkout and verifies the imported modules came from it.
+The source is pinned; dependencies resolve from its declared requirements.
 A missing checkout is a CI failure; ordinary local runs without it skip this
 separate integration suite. CI retains the JUnit case results for seven days.
 
 The comparisons cover resolved and unresolved cases, regressions, skipped and
 expected-failure tests, missing tests and output boundaries, inconsistent exit
 status, apply failure, timeout, and environment versus ambiguous error hints.
-Both upstream flags and GymHub's binary outcome are asserted; advisory hints
+The upstream result, patch flags and advisory reason, plus GymHub's binary outcome, are asserted; advisory hints
 never remove a failed attempt. Reports with test details produce the same public
 outcome without those details. Actual null-patch and foreign-instance reports are
 refused.

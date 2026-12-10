@@ -1,14 +1,19 @@
 name: SWE-bench pinned grading
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'gymhub/envtasks/benchmarks/swebench.py'
+      - 'gymhub/envtasks/benchmarks/contracts.py'
+      - 'pyproject.toml'
       - 'tests/test_benchmark_swebench*.py'
       - '.github/workflows/swebench-grading.yml'
   push:
     branches: [main]
     paths:
       - 'gymhub/envtasks/benchmarks/swebench.py'
+      - 'gymhub/envtasks/benchmarks/contracts.py'
+      - 'pyproject.toml'
       - 'tests/test_benchmark_swebench*.py'
       - '.github/workflows/swebench-grading.yml'
 permissions:

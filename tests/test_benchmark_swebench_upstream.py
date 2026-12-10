@@ -42,7 +42,7 @@ def upstream():
 
 
 def official_report(upstream, tmp_path, *, f2p="PASSED", p2p="PASSED", exit_code=0,
-                    markers=True, prefix="", output=None, patch=PATCH, include_tests=True):
+                    markers=True, prefix="", output=None, patch=PATCH, include_tests=True, failure_marker=None):
     grading, constants, types = upstream
     spec = types.TestSpec(instance_id=INSTANCE, image="unused", eval_script_list=[],
                           repo="synthetic/grading", version="synthetic", FAIL_TO_PASS=[F2P],
@@ -51,42 +51,62 @@ def official_report(upstream, tmp_path, *, f2p="PASSED", p2p="PASSED", exit_code
     if markers:
         body = f"{constants.START_TEST_OUTPUT}\n{body}{constants.END_TEST_OUTPUT}\n"
     log = tmp_path / "synthetic-test-output.txt"
-    log.write_text(f"{prefix}{body}{constants.TEST_EXIT_CODE}: {exit_code}\n")
+    if failure_marker is not None:
+        prefix = getattr(constants, failure_marker) + "\n" + prefix
+    exit_line = "" if exit_code is None else f"{constants.TEST_EXIT_CODE}: {exit_code}\n"
+    log.write_text(f"{prefix}{body}{exit_line}")
     prediction = {"instance_id": INSTANCE, "model_name_or_path": "gymhub", "model_patch": patch}
     return grading.get_eval_report(spec, prediction, str(log), include_tests_status=include_tests)
 
 
+# options, resolved, infrastructure hint, patch applied, advisory reason
 CASES = [
-    pytest.param({}, True, False, id="resolved"),
-    pytest.param({"f2p": "FAILED", "exit_code": 1}, False, False, id="unresolved"),
-    pytest.param({"p2p": "FAILED", "exit_code": 1}, False, False, id="regression"),
-    pytest.param({"f2p": "SKIPPED"}, False, False, id="skipped-fix-is-not-resolved"),
-    pytest.param({"p2p": "SKIPPED"}, True, False, id="skipped-existing-test-is-maintained"),
-    pytest.param({"f2p": "XFAIL"}, True, False, id="upstream-xfail-semantics"),
-    pytest.param({"exit_code": 1}, False, False, id="nonzero-exit-with-passing-log"),
-    pytest.param({"markers": False}, False, False, id="missing-output-boundary"),
-    pytest.param({"output": "collected 0 items\nno tests ran\n"}, False, False, id="no-tests-ran"),
+    pytest.param({}, True, False, True, None, id="resolved"),
+    pytest.param({"f2p": "FAILED", "exit_code": 1}, False, False, True, None, id="unresolved"),
+    pytest.param({"p2p": "FAILED", "exit_code": 1}, False, False, True, None, id="regression"),
+    pytest.param({"f2p": "ERROR", "exit_code": 1}, False, False, True, None, id="test-error"),
+    pytest.param({"f2p": "SKIPPED"}, False, False, True, None, id="skipped-fix-is-not-resolved"),
+    pytest.param({"p2p": "SKIPPED"}, True, False, True, None, id="skipped-existing-test-is-maintained"),
+    pytest.param({"f2p": "XFAIL"}, True, False, True, None, id="upstream-xfail-semantics"),
+    pytest.param({"exit_code": None}, True, False, True, None, id="legacy-log-without-exit-code"),
+    pytest.param({"exit_code": 1}, False, False, False, None, id="nonzero-exit-with-passing-log"),
+    pytest.param({"markers": False}, False, False, False, None, id="missing-output-boundary"),
+    pytest.param({"output": "collected 0 items\nno tests ran\n"},
+                 False, False, False, "no_tests_collected", id="no-tests-ran"),
     pytest.param({"output": "FAILED unrelated.py::test_other\n", "exit_code": 1},
-                 False, False, id="expected-tests-missing"),
-    pytest.param({"markers": False, "prefix": ">>>>> Patch Apply Failed\n"},
-                 False, False, id="patch-apply-failure"),
-    pytest.param({"markers": False, "prefix": ">>>>> Tests Timed Out\nTimeout error: 30 seconds exceeded\n"},
-                 False, False, id="timeout-is-not-excluded"),
+                 False, False, True, None, id="expected-tests-missing"),
+    # Keep valid markers, passing test output and exit zero: only this failure marker refuses it.
+    pytest.param({"failure_marker": "APPLY_PATCH_FAIL"},
+                 False, False, False, None, id="patch-apply-failure"),
+    pytest.param({"failure_marker": "RESET_FAILED"},
+                 False, False, False, None, id="reset-failure"),
+    pytest.param({"failure_marker": "TESTS_ERROR"},
+                 False, False, False, None, id="test-runner-failure"),
+    pytest.param({"failure_marker": "TESTS_TIMEOUT", "prefix": "Timeout error: 30 seconds exceeded\n"},
+                 False, False, False, "tests_timed_out", id="timeout-is-not-excluded"),
     pytest.param({"markers": False, "prefix": "Cannot connect to the Docker daemon\n"},
-                 False, True, id="environment-hint-is-still-a-failed-attempt"),
+                 False, True, False, "container_unavailable", id="environment-hint-is-still-a-failed-attempt"),
     pytest.param({"markers": False, "prefix": "ModuleNotFoundError: synthetic_dependency\n"},
-                 False, False, id="ambiguous-error-is-not-excluded"),
+                 False, False, False, "missing_module", id="ambiguous-error-is-not-excluded"),
 ]
 
 
 @pytest.mark.parametrize("include_tests", [False, True], ids=["summary", "test-details"])
-@pytest.mark.parametrize("options,resolved,infra_hint", CASES)
+@pytest.mark.parametrize("options,resolved,infra_hint,applied,reason", CASES)
 def test_actual_upstream_grading_maps_to_binary_outcome(upstream, tmp_path, options, resolved,
-                                                       infra_hint, include_tests):
+                                                       infra_hint, applied, reason, include_tests):
     report = official_report(upstream, tmp_path, include_tests=include_tests, **options)
     # Assert upstream semantics independently: agreement alone could pass with two wrong results.
     assert report[INSTANCE]["resolved"] is resolved
     assert report[INSTANCE]["infra_failure"] is infra_hint
+    assert report[INSTANCE]["patch_is_None"] is False
+    assert report[INSTANCE]["patch_exists"] is True
+    assert report[INSTANCE]["patch_successfully_applied"] is applied
+    assert report[INSTANCE].get("infra_failure_reason") == reason
+    assert ("tests_status" in report[INSTANCE]) is (include_tests and applied)
+    if include_tests and applied:
+        assert F2P in json.dumps(report[INSTANCE]["tests_status"])
+        assert P2P in json.dumps(report[INSTANCE]["tests_status"])
     mapped = adapter.parse_report(json.dumps(report).encode(), INSTANCE)
     assert mapped == {"outcome": {"status": "passed" if resolved else "failed",
                                   "reward": {"numerator": int(resolved), "denominator": 1}},
