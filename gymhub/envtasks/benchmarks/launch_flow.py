@@ -9,8 +9,10 @@ Composes the existing helpers in the order of docs/design/arena/execution-author
     cancel_session      launches.fence -> budgets_v2.fence -> completion_v2.cancel, reported per step
     finish              launches.fence(finished) once the job can never execute again
     revoke_profile      close registration -> revoke_fence over the frozen member list
+    settle_verification budgets_v2.settle with stop_evidence derived from the launch record's stop
 
-Nothing here calls a provider, stops a resource, confirms a stop, settles a hold or compacts a record.
+Nothing here calls a provider, stops a resource, confirms a stop or compacts a record (provider stop
+and confirmation are `launch_stop`/`launch_discovery`).
 Every acknowledgement is exactly what its steps prove (see each function). Callers pass trusted board
 time; `clock` is the board's clock, read twice by the start wrapper. Workers, entrants and request
 bodies never choose a profile, price, shape or time.
@@ -155,8 +157,8 @@ def cancel_session(store, session_id, reason, *, at):
 
     `admission_closed`: no authorization, permit or start commits later. `lease_closed` only after
     step 3 succeeded (or found no job): no job lease is issued or renewed and no fresh completion
-    accepted; it is NOT execution stop. `stopped` only for a `never_permitted` stop (or a tombstone);
-    a permitted launch is `stop_pending` until a later slice confirms the provider stop. Accepted
+    accepted; it is NOT execution stop. `stopped` only for a recorded stop (`never_permitted` or
+    `inventory_complete`) or a tombstone; a permitted launch is `stop_pending` until `confirm_stop`. Accepted
     evidence stays publishable. Every step is idempotent: a retry after an error is safe."""
     if type(reason) is not str or reason not in v.FENCE_REASONS:
         raise c.ContractError("cancellation reason must be cancelled or account_deleted")
@@ -192,13 +194,64 @@ def finish(store, session_id, *, at):
     return l.fence(store, session_id, "finished", at=at)
 
 
+class StopPending(Conflict):
+    """No provider stop is recorded for the session's launch: settlement is refused, nothing written."""
+
+
+def settle_verification(store, session_id, hold_id, measured, *, at):
+    """Settle the session's verification hold with `stop_evidence` DERIVED from its launch record.
+
+    `measured` stays the trusted board's input (micro-USD, or None to charge in full); it is not a
+    provider invoice. The record is read strictly before the budget transaction; `stop` is written
+    once and never cleared, so a snapshot showing it stays true:
+
+        stop never_permitted       -> budgets_v2.settle(stop_evidence="never_launched")
+        stop inventory_complete    -> budgets_v2.settle(stop_evidence="stopped")
+        no record, stop null       -> StopPending, also after VD (the hold stays reserved, or expired
+                                      and charged in full, until a stop is confirmed)
+        tombstone                  -> only the replay of an ALREADY settled hold (pre-read: settled
+                                      is final); a held or expired hold refuses
+
+    Everything `budgets_v2.settle` checks still applies, unchanged: before VD the hold needs a job
+    that can never execute again (a job-less early settlement stays refused) and `never_launched`
+    refuses a job that holds a lease; a settled hold replays only with the same `measured`.
+    `hold_id` must be the session's verification hold. `budgets_v2.settle` itself stays an unrouted
+    trusted helper; this wrapper is meant to be its only caller for verification holds."""
+    ids = v.verification_identity(session_id)
+    c._match(a.HEX, hold_id, "hold ID")
+    if hold_id != ids["hold_id"]:
+        raise c.ContractError("hold is not the session's verification hold")
+    record = l.read(store, ids["job_id"])
+    if record is None:
+        raise StopPending("no launch record: the provider stop is unknown")
+    if record["kind"] == l.TOMBSTONE:
+        doc = store.get(v.BUDGETS, session_id)
+        hold = None if doc is None else v._ledger(doc, session_id)["holds"].get(hold_id)
+        if hold is None or hold["state"] != "settled":
+            raise Conflict("a compacted launch replays only an already settled hold")
+        evidence = "stopped"
+    else:
+        if record["session_id"] not in (None, session_id):
+            raise c.ContractError("launch record is bound to another session")
+        if record["authorization"] is not None and record["authorization"]["hold_id"] != hold_id:
+            raise c.ContractError("launch authorization is bound to another hold")
+        stop = record["stop"]
+        if stop is None:
+            raise StopPending("the launch is stop pending")
+        evidence = "never_launched" if stop["evidence"] == "never_permitted" else "stopped"
+    return {"stop_evidence": evidence,
+            "hold": v.settle(store, session_id, hold_id, measured, stop_evidence=evidence, at=at)}
+
+
 def revoke_profile(store, profile_id, *, operator_id, at):
     """Close `profile_id`'s registration, then `revoke_fence` every frozen member (restartable).
 
     `revocation_closed` (no error) means: no authorization, permit or start under this profile can
     commit for any job, ever. It does NOT mean leases are closed or compute stopped: `started` jobs
     may hold leases (cancel them separately) and `stop_pending` jobs had a permit and need a provider
-    stop. A compacted control (tombstone) means an earlier sweep already returned for every member.
+    stop. `launch_discovery` later stops their compute (provider stop, then `confirm_stop`) but never
+    closes a job lease. A compacted control (tombstone) means an earlier sweep already returned for
+    every member.
     A member whose record refuses validation is reported in `errors` as `{error, detail}` and the
     sweep continues; any other exception propagates (a retry is safe)."""
     control = pc.close_registration(store, profile_id, "revoked", operator_id=operator_id, at=at)

@@ -2,16 +2,23 @@
 
 Implements the launch record of docs/design/arena/execution-authorization.md: the frozen
 authorization, the single permit (provider create), the single start decision, the launch fence and
-(for now only) the `never_permitted` stop. It is the only linearization point for create and start:
-every transition is one `Store.transact` on this document whose callback reads only that document and
-precomputed arguments (no other document, clock or provider), so SDK retries and delayed calls are safe.
+the stop (`never_permitted`, or `inventory_complete` from `confirm_stop`). It is the only linearization
+point for create and start: every transition is one `Store.transact` on this document whose callback
+reads only that document and precomputed arguments (no other document, clock or provider), so SDK
+retries and delayed calls are safe.
 
     authorize     pre-reads, then writes the frozen authorization (job_id in the profile's control)
     permit        the single provider-create permit; create_by = min(S, issued_at + 300)
     begin         the single start decision {lease_id, started_at}; worker and grant checked first
     fence         first fence wins, records whether a permit/start existed; unpermitted -> stopped
     revoke_fence  the revocation sweep's per-job step; a record bound to another profile is a no-op
+    expire        discovery's fence(expired), only if the current record is unfenced and due
+    confirm_stop  first-wins `inventory_complete` from a normalized, scoped, complete inventory
+    reschedule    a fenced, stop-pending record's next discovery time, never earlier
     read          strict read; launch_request builds the only provider request, from the record alone
+
+Nothing here calls a provider: `launch_stop` drives the (injected) adapter and `launch_discovery` the
+bounded reconciliation scan.
 
 Pre-read inputs are of two kinds. Safety inputs may justify a decision: the profile, its evidence,
 approvals and deployment descriptor (immutable, content-addressed; a tombstone refuses), the task
@@ -28,8 +35,9 @@ record whose `fence` is set. Conflicting inputs refuse. No stage is backdated: `
 
 `session_id` is null only on a placeholder created by `revoke_fence` (control members are job IDs);
 it is filled by a later `fence` and must then map to the job ID. Tombstones
-`{schema, kind: benchmark_launch_tombstone, job_id}` refuse authorize/permit/begin and make fence and
-revoke_fence return without writing; nothing here writes, deletes or compacts to a tombstone.
+`{schema, kind: benchmark_launch_tombstone, job_id}` refuse authorize/permit/begin and make fence,
+revoke_fence, confirm_stop and reschedule return without writing; nothing here writes, deletes or
+compacts to a tombstone.
 """
 
 from __future__ import annotations
@@ -53,10 +61,34 @@ AUTHORIZATION_KEYS = ("grant_id window_id start_by deadline hold_id resource_id 
                       "authorized_at spec")
 WINDOW_ID = re.compile(r"bw_[0-9a-f]{64}\Z")
 CONTRACT_FLAGS = ("create_deadline", "inventory_by_name", "absolute_expiry")
+STOP_EVIDENCE = ("never_permitted", "inventory_complete")
+INVENTORY = "benchmark_provider_inventory"
+INVENTORY_KEYS = "schema kind provider destination_id deployment_digest name complete continuation as_of entries"
+INVENTORY_STATES = ("pending", "running", "terminated")
+MAX_INVENTORY_ENTRIES = 16  # a conservative accepted-response bound, not a provider completeness claim
+MAX_RESCHEDULE_SEC = 3600
 
 
 class Fenced(Conflict):
     """The launch record is fenced (or a tombstone): no authorization, permit or start can commit."""
+
+
+class InventoryRefused(c.ContractError):
+    """A provider inventory reply that is not a complete, well-formed, correctly scoped normalized
+    inventory; it proves nothing. `code` is a fixed slug, safe to report (never provider text)."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+class StopUnproven(Conflict):
+    """A valid inventory that does not (yet) prove the stop: `code` is unfenced, horizon, clock or
+    active. Nothing was written; discovery stops the resource and/or reschedules."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 class _Settled(Exception):
@@ -99,16 +131,36 @@ def _never_permitted(at):
     return {"evidence": "never_permitted", "checked_at": at, "as_of": None, "inventory_digest": None}
 
 
-def _stop(value, fence):
-    """Only the never_permitted stop exists until confirm_stop: exact keys, typed fields, then binding."""
+def horizon(record) -> int:
+    """H = permit.create_by + create_deadline_sec of a permitted record, refused beyond 2^53 - 1."""
+    return p._bound(record["permit"]["create_by"] + record["authorization"]["create_deadline_sec"],
+                    0, p.MAX_INT, "stop horizon")
+
+
+def _stop(value, record):
+    """Exact keys and typed fields, then the binding to the fence (and, for inventory, the permit).
+
+    `inventory_complete` is checked against the weaker bound `as_of <= checked_at + create_deadline_sec`
+    the record can carry; `confirm_stop` enforced the profile's exact `clock_skew_sec` when it wrote it."""
+    fence = record["fence"]
     c._keys(value, "evidence checked_at as_of inventory_digest", "launch stop")
-    if type(value["evidence"]) is not str or value["evidence"] != "never_permitted":
-        raise c.ContractError("only never_permitted stop is supported")
-    _time(value["checked_at"], "stop time")
-    if value["as_of"] is not None or value["inventory_digest"] is not None:
-        raise c.ContractError("a never_permitted stop has no inventory")
-    if fence is None or fence["permitted"] or value["checked_at"] != fence["at"]:
-        raise c.ContractError("a never_permitted stop must be written by its unpermitted fence")
+    if type(value["evidence"]) is not str or value["evidence"] not in STOP_EVIDENCE:
+        raise c.ContractError("unknown launch stop evidence")
+    checked = _time(value["checked_at"], "stop time")
+    if value["evidence"] == "never_permitted":
+        if value["as_of"] is not None or value["inventory_digest"] is not None:
+            raise c.ContractError("a never_permitted stop has no inventory")
+        if fence is None or fence["permitted"] or checked != fence["at"]:
+            raise c.ContractError("a never_permitted stop must be written by its unpermitted fence")
+        return
+    as_of = _time(value["as_of"], "inventory as_of")
+    c._match(c.SHA256, value["inventory_digest"], "inventory digest")
+    if fence is None or not fence["permitted"] or record["permit"] is None:
+        raise c.ContractError("an inventory stop needs a fenced, permitted launch")
+    edge = horizon(record)
+    ahead = p._bound(checked + record["authorization"]["create_deadline_sec"], 0, p.MAX_INT, "inventory bound")
+    if checked < fence["at"] or checked < edge or not edge <= as_of <= ahead:
+        raise c.ContractError("inventory stop is outside its horizon")
 
 
 def _record(value):
@@ -150,8 +202,8 @@ def _record(value):
             raise c.ContractError("fence does not record the permit and start it closed over")
     elif auth is None:
         raise c.ContractError("an unfenced launch record needs its session and authorization")
-    if stop is not None:  # confirm_stop (inventory_complete) is a later slice: fail closed on it
-        _stop(stop, fence)
+    if stop is not None:
+        _stop(stop, value)
     elif fence is not None and not fence["permitted"]:
         raise c.ContractError("an unpermitted fence must record never_permitted")
     due = value["due_at"]
@@ -405,6 +457,26 @@ def fence(store, session_id: str, reason: str, *, at: int) -> dict:
     return _transact(store, job_id, decide)
 
 
+def expire(store, job_id: str, *, at: int) -> dict:
+    """Discovery's expiry step: fence `expired` only if the CURRENT record is unfenced and due.
+
+    The due check runs inside the launch transaction (like `completion_v2.expire`), so a stale snapshot
+    cannot fence early: a permit that committed after the snapshot moved `due_at` from S to VD, and
+    `at < due_at` then returns the record unwritten. An existing fence (any reason) or a tombstone is
+    returned as it is; an absent record refuses (expiry never creates one)."""
+    _job_id(job_id)
+    _time(at)
+
+    def decide(current):
+        if current is None:
+            raise Conflict("expiry needs a launch record")
+        if current["kind"] == TOMBSTONE or current["fence"] is not None or at < current["due_at"]:
+            raise _Settled(current)
+        return _fence(current, "expired", at)
+
+    return _transact(store, job_id, decide)
+
+
 def revoke_fence(store, job_id: str, profile_id: str, *, at: int) -> dict:
     """The revocation sweep's step for one member of `profile_id`'s closed control.
 
@@ -451,3 +523,179 @@ def launch_request(store, job_id: str, *, launcher_id: str, now: int) -> dict:
     """`request` over a fresh strict read. Call the provider only with this, only right away: a fence
     committed after the read is not seen, so the create deadline is the backstop."""
     return request(read(store, job_id), launcher_id=launcher_id, now=now)
+
+
+# Stop confirmation (execution-authorization.md "Stop confirmation") and discovery backoff.
+
+def scope(record) -> dict:
+    """The provider scope of an authorized record: provider, destination, deployment and the name
+    (`resource_id`). Every provider call and inventory reply is bound to exactly this."""
+    auth = record["authorization"]
+    return {"provider": auth["spec"]["provider"], "destination_id": auth["destination_id"],
+            "deployment_digest": auth["deployment_digest"], "name": auth["resource_id"]}
+
+
+def _refusing(code, check, *args):
+    try:
+        return check(*args)
+    except c.ContractError as exc:
+        raise InventoryRefused(code, f"inventory reply refused ({code})") from exc
+
+
+def inventory(value) -> dict:
+    """Pure: validate and copy the trusted adapter's NORMALIZED inventory reply; entries sorted by ID.
+
+        {schema: 1, kind: benchmark_provider_inventory, provider, destination_id, deployment_digest,
+         name, complete: true, continuation: null, as_of, entries: [{id, state}]}
+
+    `state` is exactly pending, running or terminated (terminated means billing has ended). Mapping a
+    provider's raw states onto these, conservatively, is the reviewed adapter's job (the descriptor
+    binds its code); this is NOT independent attestation, and a lying adapter or provider (a complete
+    reply that omits a resource, a false `terminated`) cannot be detected here. Refuses with a typed
+    `InventoryRefused`: anything but exact keys and types, `complete` not true, a continuation, more
+    than MAX_INVENTORY_ENTRIES entries (a conservative bound, treated as truncation), duplicate IDs
+    or an unknown state. Scope (`scope(record)`) is checked by the caller that knows the record."""
+    try:
+        value = p._copy(value)
+    except (TypeError, ValueError) as exc:
+        raise InventoryRefused("shape", "inventory reply refused (shape)") from exc
+    _refusing("shape", c._keys, value, INVENTORY_KEYS, "provider inventory")
+    if type(value["schema"]) is not int or value["schema"] != 1 or value["kind"] != INVENTORY:
+        raise InventoryRefused("shape", "inventory reply refused (shape)")
+    _refusing("shape", p._opaque, value["provider"], "provider", 64)
+    _refusing("shape", p._opaque, value["destination_id"], "destination")
+    _refusing("shape", c._match, c.SHA256, value["deployment_digest"], "deployment digest")
+    _refusing("shape", p._opaque, value["name"], "resource name")
+    if value["complete"] is not True:
+        raise InventoryRefused("incomplete" if value["complete"] is False else "shape",
+                               "inventory reply is not complete")
+    if value["continuation"] is not None:
+        raise InventoryRefused("continuation", "inventory reply carries a continuation")
+    _refusing("as_of", _time, value["as_of"], "inventory as_of")
+    entries = value["entries"]
+    if type(entries) is not list:
+        raise InventoryRefused("shape", "inventory reply refused (shape)")
+    if len(entries) > MAX_INVENTORY_ENTRIES:
+        raise InventoryRefused("oversize", "inventory reply exceeds its accepted bound")
+    for entry in entries:
+        _refusing("shape", c._keys, entry, "id state", "inventory entry")
+        _refusing("shape", p._opaque, entry["id"], "provider resource ID")
+        if type(entry["state"]) is not str or entry["state"] not in INVENTORY_STATES:
+            raise InventoryRefused("state", "inventory entry has an unknown state")
+    if len({entry["id"] for entry in entries}) != len(entries):
+        raise InventoryRefused("duplicate", "inventory reply repeats a resource")
+    value["entries"] = sorted(entries, key=lambda entry: entry["id"])
+    return value
+
+
+def scoped_inventory(value, record) -> dict:
+    """`inventory(value)`, refused unless it is scoped to exactly this authorized record."""
+    value = inventory(value)
+    if {key: value[key] for key in ("provider", "destination_id", "deployment_digest", "name")} != scope(record):
+        raise InventoryRefused("scope", "inventory reply is for another provider scope")
+    return value
+
+
+def _skew(store, record):
+    """Safety pre-read: the record's immutable profile (a tombstone or broken link refuses) must still
+    bind every authorization field it froze; returns the exact `clock_skew_sec`."""
+    auth = record["authorization"]
+    profile = registry.read_profile(store, record["profile_id"])
+    contract = profile["contract"]
+    if ((profile["provider"], profile["destination_id"], profile["deployment_digest"], profile["not_after"])
+            != (auth["spec"]["provider"], auth["destination_id"], auth["deployment_digest"], auth["not_after"])
+            or any(contract[flag] is not True for flag in CONTRACT_FLAGS)
+            or contract["clock_skew_sec"] + contract["visibility_sec"] != auth["create_deadline_sec"]):
+        raise c.ContractError("the stored profile does not bind this launch authorization")
+    return contract["clock_skew_sec"]
+
+
+def _proves(record, value, checked_at, skew):
+    """The stop rule over the current record (pure); refuses with StopUnproven."""
+    fence = record["fence"]
+    if fence is None:
+        raise StopUnproven("unfenced", "stop confirmation needs a fenced launch")
+    edge = horizon(record)
+    if checked_at < fence["at"] or checked_at < edge or value["as_of"] < edge:
+        raise StopUnproven("horizon", "inventory precedes the stop horizon")
+    if value["as_of"] > p._bound(checked_at + skew, 0, p.MAX_INT, "inventory clock bound"):
+        raise StopUnproven("clock", "inventory as_of is ahead of the board clock beyond the skew")
+    if any(entry["state"] != "terminated" for entry in value["entries"]):
+        raise StopUnproven("active", "inventory lists a pending or running resource")
+
+
+def confirm_stop(store, job_id: str, reply, *, checked_at: int) -> dict:
+    """Write `stop = inventory_complete` once the rule holds; return the record.
+
+    `reply` is the adapter's normalized inventory for `scope(record)`; `checked_at` is the board clock
+    read AFTER the reply was received. Checks (execution-authorization.md "Stop confirmation"): fence
+    and permit set; the stored profile still binds the authorization (pre-read, immutable: exact
+    `clock_skew_sec`); with H = create_by + create_deadline_sec: `checked_at >= max(H, fence.at)`,
+    `H <= as_of <= checked_at + clock_skew_sec`; every entry terminated. An empty complete inventory
+    is accepted, which is sound only under the provider contract. Refusals: `InventoryRefused`
+    (malformed or wrong scope), `StopUnproven` (valid but not proof), or Conflict/ContractError.
+
+    Readback contract. Stop is first-wins and monotonic. Arguments are ALWAYS validated first: job ID,
+    `checked_at` and the reply's shape, then its scope against the stored authorization (a placeholder
+    without one has no scope to compare). Then a record that already has a stop (never_permitted, or
+    an earlier inventory whose response was lost) or a tombstone is returned as saved: no profile or
+    evidence read, no write, and the reply's entries and times are not compared with the saved stop.
+    That return is a read-back of the earlier proof, never new proof; a profile corrupted or retired
+    after the stop cannot block it. Recovery that has no fresh reply uses `read`, which needs no
+    inventory and no profile."""
+    _job_id(job_id)
+    _time(checked_at, "checked_at")
+    value = inventory(reply)  # shape first, before any read
+    saved = read(store, job_id)
+    if saved is None:
+        raise Conflict("stop confirmation needs a launch record")
+    if saved["kind"] == TOMBSTONE:
+        return saved
+    if saved["authorization"] is not None:
+        value = scoped_inventory(value, saved)
+    if saved["stop"] is not None:
+        return saved
+    skew = _skew(store, saved)
+    stop = {"evidence": "inventory_complete", "checked_at": checked_at, "as_of": value["as_of"],
+            "inventory_digest": c.digest(value)}
+
+    def decide(current):
+        if current is None:
+            raise Conflict("launch record disappeared")
+        if current["kind"] == TOMBSTONE or current["stop"] is not None:
+            raise _Settled(current)
+        if (current["profile_id"], current["authorization"]) != (saved["profile_id"], saved["authorization"]):
+            raise Conflict("launch authorization differs from its pre-read")
+        _proves(current, value, checked_at, skew)
+        return {**current, "stop": stop, "due_at": None}
+
+    return _transact(store, job_id, decide)
+
+
+def reschedule(store, job_id: str, *, due_at: int, at: int) -> dict:
+    """Move a fenced, stop-pending record's `due_at` later, to `at < due_at <= at + 3600`; never earlier.
+
+    Refuses an unfenced record (its due time belongs to authorize/permit) and `at < fence.at`. A stop
+    or a tombstone, or a stored `due_at >= due_at` (a newer reschedule, or this one replayed after a
+    lost response), returns the saved record unwritten. Because `due_at > at >= cutoff`, a rescheduled
+    record always leaves the current discovery pass."""
+    _job_id(job_id)
+    _time(at)
+    _time(due_at, "due time")
+    if not at < due_at <= at + MAX_RESCHEDULE_SEC:
+        raise c.ContractError("a reschedule must be within (at, at + 3600]")
+
+    def decide(current):
+        if current is None:
+            raise Conflict("reschedule needs a launch record")
+        if current["kind"] == TOMBSTONE or current["stop"] is not None:
+            raise _Settled(current)
+        if current["fence"] is None:
+            raise Conflict("reschedule needs a fenced launch")
+        if at < current["fence"]["at"]:
+            raise Conflict("board time precedes the fence")
+        if current["due_at"] >= due_at:
+            raise _Settled(current)
+        return {**current, "due_at": due_at}
+
+    return _transact(store, job_id, decide)
