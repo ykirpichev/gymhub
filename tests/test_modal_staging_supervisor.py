@@ -196,7 +196,7 @@ def test_cancelled_controller_still_stops_owned_app(tmp_path, quick_cleanup):
     assert p.stops == ['ap-OWNED']
 
 
-def test_sdk_adapter_never_enumerates_or_stops_unscoped_resources():
+def test_sdk_adapter_never_enumerates_or_stops_unscoped_resources(monkeypatch):
     calls = []
     async def stop():
         calls.append(('stop',))
@@ -209,13 +209,23 @@ def test_sdk_adapter_never_enumerates_or_stops_unscoped_resources():
         calls.append(('inventory', kw))
         yield SimpleNamespace(object_id='sb-ONE', poll=SimpleNamespace(aio=poll))
     provider = s.ModalProvider.__new__(s.ModalProvider)
-    provider.modal = SimpleNamespace(App=SimpleNamespace(lookup=SimpleNamespace(aio=lookup)),
+    provider.context = {'profile': 'test-profile', 'environment': 'test-staging'}
+    monkeypatch.setenv('MODAL_PROFILE', 'test-profile')
+    monkeypatch.setenv('MODAL_ENVIRONMENT', 'test-staging')
+    for key in s.AMBIENT_MODAL_OVERRIDES:
+        monkeypatch.delenv(key, raising=False)
+    provider.modal = SimpleNamespace(config=SimpleNamespace(_profile='test-profile', _user_config={
+        'test-profile': {'token_id': 'fake-id', 'token_secret': 'fake-secret'}}), App=SimpleNamespace(lookup=SimpleNamespace(aio=lookup)),
                                      Sandbox=SimpleNamespace(list=SimpleNamespace(aio=inventory)))
     async def exercise():
+        assert await provider.find('unique-name') == 'ap-OWNED'
+        assert await provider.create('unique-name') == 'ap-OWNED'
         await provider.stop('ap-OWNED')
         assert await provider.inventory('ap-OWNED') == {'seen': 1, 'live': 0}
     asyncio.run(exercise())
-    assert calls == [('lookup', 'ap-OWNED', {'create_if_missing': False}), ('stop',),
+    assert calls == [('lookup', 'unique-name', {'environment_name': 'test-staging', 'create_if_missing': False}),
+                     ('lookup', 'unique-name', {'environment_name': 'test-staging', 'create_if_missing': True}),
+                     ('lookup', 'ap-OWNED', {'create_if_missing': False}), ('stop',),
                      ('inventory', {'app_id': 'ap-OWNED'})]
 
 
@@ -263,3 +273,69 @@ def test_cancelled_create_reconciles_without_starting_child(tmp_path, quick_clea
             await task
     asyncio.run(exercise())
     assert p.stops == ['ap-OWNED']
+
+
+@pytest.mark.parametrize('profile,environment', [
+    (None, 'staging'), ('test', None), ('', 'staging'), ('test', 'main'),
+    ('bad/profile', 'staging'), ('test', ' bad'), ('test', 'a' * 65), ([], 'staging'),
+])
+def test_staging_context_refuses_implicit_or_invalid_configuration(profile, environment):
+    with pytest.raises(ValueError):
+        s.ModalProvider(profile=profile, environment=environment)
+
+
+@pytest.mark.parametrize('changed', ['profile', 'environment', 'token', 'sdk_profile'])
+@pytest.mark.parametrize('operation', ['find', 'create', 'stop', 'inventory'])
+def test_sdk_adapter_refuses_changed_context_before_provider_call(monkeypatch, changed, operation):
+    provider = s.ModalProvider.__new__(s.ModalProvider)
+    provider.context = {'profile': 'test-profile', 'environment': 'test-staging'}
+    provider.modal = SimpleNamespace(config=SimpleNamespace(_profile='test-profile', _user_config={
+        'test-profile': {'token_id': 'fake-id', 'token_secret': 'fake-secret'}}))
+    monkeypatch.setenv('MODAL_PROFILE', 'test-profile')
+    monkeypatch.setenv('MODAL_ENVIRONMENT', 'test-staging')
+    for key in s.AMBIENT_MODAL_OVERRIDES:
+        monkeypatch.delenv(key, raising=False)
+    if changed == 'profile':
+        monkeypatch.setenv('MODAL_PROFILE', 'other')
+    elif changed == 'environment':
+        monkeypatch.setenv('MODAL_ENVIRONMENT', 'other')
+    elif changed == 'token':
+        monkeypatch.setenv('MODAL_TOKEN_ID', 'fake-ambient-override')
+    else:
+        provider.modal.config._profile = 'other'
+    async def exercise():
+        return await getattr(provider, operation)('ap-OWNED')
+    with pytest.raises(RuntimeError):
+        asyncio.run(exercise())
+
+
+@pytest.mark.parametrize('override', s.AMBIENT_MODAL_OVERRIDES)
+@pytest.mark.parametrize('value', ['', 'fake-override'])
+def test_ambient_modal_overrides_refused_before_sdk_import(monkeypatch, override, value):
+    import importlib.metadata
+    monkeypatch.setenv('MODAL_PROFILE', 'test-profile')
+    monkeypatch.setenv('MODAL_ENVIRONMENT', 'test-staging')
+    for key in s.AMBIENT_MODAL_OVERRIDES:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv(override, value)
+    def forbidden(*args):
+        pytest.fail('SDK metadata/import reached before rejecting ambient override')
+    monkeypatch.setattr(importlib.metadata, 'version', forbidden)
+    with pytest.raises(RuntimeError):
+        s.ModalProvider(profile='test-profile', environment='test-staging')
+
+
+@pytest.mark.parametrize('profile', [None, {}, {'token_id': 'fake-id'},
+    {'token_id': '', 'token_secret': 'fake-secret'}, {'token_id': 'fake-id', 'token_secret': []},
+    {'oauth_refresh_token': 'fake-refresh', 'oauth_client_id': 'fake-client', 'oauth_jwt_key': 'fake-jwt'}])
+def test_missing_or_oauth_only_profile_refused_before_provider_call(monkeypatch, profile):
+    provider = s.ModalProvider.__new__(s.ModalProvider)
+    provider.context = {'profile': 'test-profile', 'environment': 'test-staging'}
+    provider.modal = SimpleNamespace(config=SimpleNamespace(_profile='test-profile',
+        _user_config={} if profile is None else {'test-profile': profile}))
+    monkeypatch.setenv('MODAL_PROFILE', 'test-profile')
+    monkeypatch.setenv('MODAL_ENVIRONMENT', 'test-staging')
+    for key in s.AMBIENT_MODAL_OVERRIDES:
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(RuntimeError):
+        asyncio.run(provider.find('unique-name'))

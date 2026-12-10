@@ -582,3 +582,68 @@ def test_post_spawn_reader_setup_failure_still_reaps_creator(tmp_path, monkeypat
             except ProcessLookupError:
                 pass
             proc.wait(timeout=2)
+
+
+CONFIGURATION = {'profile': 'test-profile', 'environment': 'test-staging',
+                 'app_name': 'gymhub-staging-' + 'f' * 32}
+
+
+def test_configured_run_binds_preallocated_name_and_recovery_context(runs):
+    run = runs('ok', configuration=CONFIGURATION,
+               env={'MODAL_PROFILE': 'ambient-other', 'MODAL_ENVIRONMENT': 'main'}).start()
+    assert run.report()['process_and_cleanup_passed']
+    journal = g.Journal.load(run.dir)
+    try:
+        assert journal.name == CONFIGURATION['app_name']
+        assert journal.context == {'profile': 'test-profile', 'environment': 'test-staging'}
+    finally:
+        journal.close()
+    assert set(run.provider.state()['apps']) == {CONFIGURATION['app_name']}
+    assert json.loads((run.root / 'child-env.json').read_text())['modal_context'] == {
+        'profile': 'test-profile', 'environment': 'test-staging'}
+    before = run.calls()
+    run.provider.context = {'profile': 'other', 'environment': 'test-staging'}
+    assert run.recover()['recovery'] == 'refused_context'
+    assert run.calls() == before
+    run.provider.context = {'profile': 'test-profile', 'environment': 'test-staging'}
+    assert run.recover()['cleanup']['state'] == 'observed_empty'
+
+
+@pytest.mark.parametrize('configuration', [
+    {}, {**CONFIGURATION, 'environment': 'main'}, {**CONFIGURATION, 'profile': ''},
+    {**CONFIGURATION, 'app_name': 'foreign-app'}, {**CONFIGURATION, 'extra': True},
+])
+def test_bad_configuration_refuses_before_directory_or_guardian(tmp_path, configuration):
+    directory = tmp_path / 'not-created'
+    with pytest.raises(ValueError):
+        asyncio.run(g.supervise_guarded('agent', directory, configuration=configuration))
+    assert not directory.exists()
+
+
+def test_production_entry_requires_configuration_even_with_valid_lifeline(tmp_path):
+    directory = tmp_path / 'fresh'
+    directory.mkdir(mode=0o700)
+    proc = subprocess.Popen([*g.GUARDIAN_COMMAND, 'agent', str(directory)],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    stdout, stderr = proc.communicate(timeout=5)
+    assert proc.returncode == 2 and stdout == b'' and stderr == b''
+    assert not any(directory.iterdir())
+
+
+def test_journal_context_is_ordered_and_strict(tmp_path):
+    directory = tmp_path / 'run'
+    directory.mkdir(mode=0o700)
+    journal = g.Journal.create(directory)
+    try:
+        for context in ({}, {'profile': 'test', 'environment': 'main'},
+                        {'profile': [], 'environment': 'test-staging'}):
+            with pytest.raises(g.JournalError):
+                journal.append('context', context)
+        journal.append('context', {'profile': 'test-profile', 'environment': 'test-staging'})
+        with pytest.raises(g.JournalError):
+            journal.append('create')
+        journal.append('name', CONFIGURATION['app_name'])
+        with pytest.raises(g.JournalError):
+            journal.append('context', {'profile': 'other', 'environment': 'test-staging'})
+    finally:
+        journal.close()

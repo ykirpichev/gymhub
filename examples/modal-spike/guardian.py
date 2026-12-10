@@ -1,7 +1,7 @@
 """Guarded isolated staging runs: a detached guardian owns the app and the creator process.
 
 Importable preparation, not a workflow, CLI or spend approval. `supervise_guarded(scenario,
-directory)` is the caller API. It creates a new private directory and starts one guardian process
+directory, configuration=...)` is the caller API. It creates a new private directory and starts one guardian process
 in a new session. The caller keeps only the write end of a lifeline pipe and makes no provider
 calls. The guardian holds an exclusive run lock for its whole life. It writes a private journal and
 performs every provider operation. It runs the fixed profile script through `lifeline_launcher.py`,
@@ -71,7 +71,7 @@ LOCAL_STATES = ('confirmed', 'not_confirmed', 'not_started')
 TERMINATIONS = ('none', 'controller_lost', 'guardian_signal', 'guardian_deadline', 'guardian_failed')
 RECOVERY = ('cleaned', 'cleaned_unjournaled', 'no_journal', 'no_owned_app', 'unresolved',
             'refused_run_active', 'refused_journal_invalid', 'refused_identity_mismatch',
-            'refused_directory')
+            'refused_directory', 'refused_context')
 
 
 def budget(scenario):
@@ -90,7 +90,8 @@ class JournalError(Exception):
 _NAME = re.compile(r'gymhub-staging-[0-9a-f]{32}')
 _SEED = 'gymhub-staging-journal-v1'
 _TRANSITIONS = {
-    'start': {'name': 'named'},
+    'start': {'context': 'configured', 'name': 'named'},
+    'configured': {'name': 'named'},
     'named': {'absent': 'absent', 'collision': 'foreign'},
     'absent': {'create': 'creating'},
     'creating': {'confirmed': 'confirmed', 'reconciled': 'reconciled', 'mismatch': 'mismatch',
@@ -104,7 +105,22 @@ _TRANSITIONS = {
 }
 
 
+def _configuration(value):
+    if type(value) is not dict or set(value) != {'profile', 'environment', 'app_name'}:
+        raise ValueError('expected explicit staging profile, environment and app name')
+    context = s.staging_context(value['profile'], value['environment'])
+    if type(value['app_name']) is not str or _NAME.fullmatch(value['app_name']) is None:
+        raise ValueError('invalid preallocated staging app name')
+    return {**context, 'app_name': value['app_name']}
+
+
 def _value_ok(event, value):
+    if event == 'context':
+        try:
+            return (type(value) is dict and set(value) == {'profile', 'environment'}
+                    and value == s.staging_context(value['profile'], value['environment']))
+        except ValueError:
+            return False
     if event == 'name':
         return type(value) is str and _NAME.fullmatch(value) is not None
     if event in ('confirmed', 'reconciled'):
@@ -123,7 +139,7 @@ def _value_ok(event, value):
 
 
 def _line(n, event, value, prev):
-    digest = hashlib.sha256(json.dumps([prev, n, event, value]).encode()).hexdigest()[:16]
+    digest = hashlib.sha256(json.dumps([prev, n, event, value], sort_keys=True).encode()).hexdigest()[:16]
     text = json.dumps({'n': n, 'e': event, 'v': value, 'h': digest}, sort_keys=True, separators=(',', ':'))
     return (text + '\n').encode(), digest
 
@@ -138,7 +154,7 @@ def _private_file(fd):
 class Journal:
     def __init__(self, fd):
         self.fd, self.state, self.n, self.prev, self.size = fd, 'start', 0, _SEED, 0
-        self.name = self.identity = None
+        self.name = self.identity = self.context = None
 
     def _advance(self, event, value):
         if event == 'abort' and self.state != 'start':
@@ -147,7 +163,9 @@ class Journal:
             nxt = _TRANSITIONS[self.state].get(event)
         if nxt is None or not _value_ok(event, value):
             raise JournalError('invalid journal transition')
-        if event == 'name':
+        if event == 'context':
+            self.context = dict(value)
+        elif event == 'name':
             self.name = value
         elif event in ('confirmed', 'reconciled'):
             self.identity = value
@@ -192,14 +210,14 @@ class Journal:
         line, digest = _line(self.n, event, value, self.prev)
         if self.size + len(line) > MAX_JOURNAL:
             raise JournalError('journal limit')
-        state = (self.state, self.name, self.identity)
+        state = (self.state, self.name, self.identity, self.context)
         self._advance(event, value)
         try:
             if os.write(self.fd, line) != len(line):
                 raise JournalError('short journal write')
             os.fsync(self.fd)
         except BaseException:
-            self.state, self.name, self.identity = state
+            self.state, self.name, self.identity, self.context = state
             self.size = MAX_JOURNAL  # a partial write invalidates the file; refuse further appends
             raise
         self.n, self.prev, self.size = self.n + 1, digest, self.size + len(line)
@@ -476,7 +494,7 @@ async def _terminate(proc, w_life, out):
     return 'confirmed' if proc.returncode is not None and gone and out['eof'] else 'not_confirmed'
 
 
-async def _guard(provider_factory, scenario, directory, lock_fd):
+async def _guard(provider_factory, scenario, directory, lock_fd, configuration=None):
     loop = asyncio.get_running_loop()
     abort = asyncio.Event()
     reason = []
@@ -506,7 +524,12 @@ async def _guard(provider_factory, scenario, directory, lock_fd):
     try:
         provider = provider_factory()
         journal = Journal.create(directory)
-        name = 'gymhub-staging-' + uuid.uuid4().hex
+        if configuration is not None:
+            context = {key: configuration[key] for key in ('profile', 'environment')}
+            if getattr(provider, 'context', None) != context:
+                raise ValueError('provider context differs from staging configuration')
+            journal.append('context', context)
+        name = configuration['app_name'] if configuration else 'gymhub-staging-' + uuid.uuid4().hex
         journal.append('name', name)
         _write_private(directory / 'app-name.private', (name + '\n').encode())
         if abort.is_set():
@@ -578,8 +601,17 @@ async def _guard(provider_factory, scenario, directory, lock_fd):
 def main(argv, provider_factory=None):
     """Internal guardian entry point. Refuses unless started by supervise_guarded's handshake."""
     sys.dont_write_bytecode = True
-    if len(argv) != 2 or argv[0] not in s.PROFILES:
+    if len(argv) not in (2, 5) or argv[0] not in s.PROFILES:
         return 2
+    try:
+        configuration = _configuration(dict(zip(('profile', 'environment', 'app_name'), argv[2:]))) if len(argv) == 5 else None
+    except ValueError:
+        return 2
+    if configuration is None and provider_factory is None:
+        return 2  # real providers require explicit configuration; no ambient default
+    if configuration is not None:
+        os.environ['MODAL_PROFILE'] = configuration['profile']
+        os.environ['MODAL_ENVIRONMENT'] = configuration['environment']
     scenario, directory = argv[0], Path(argv[1])
     # Kernel-enforced bound first: SIGALRM's default action ends this process however it stalls.
     signal.signal(signal.SIGALRM, signal.SIG_DFL)  # ignored dispositions survive exec
@@ -596,15 +628,18 @@ def main(argv, provider_factory=None):
         return 2
     if lock_fd is None:
         return 3
-    asyncio.run(_guard(provider_factory or s.ModalProvider, scenario, directory, lock_fd))
+    factory = provider_factory or (lambda: s.ModalProvider(profile=configuration['profile'], environment=configuration['environment']))
+    asyncio.run(_guard(factory, scenario, directory, lock_fd, configuration))
     return 0
 
 
 # --- Caller API ----------------------------------------------------------------------------------
 
-async def supervise_guarded(scenario, directory):
+async def supervise_guarded(scenario, directory, *, configuration=None):
     """Run one fixed scenario under a detached guardian; return its public report.
 
+    Production requires explicit profile/environment/app_name configuration. Retain the preallocated
+    name and context privately off-host before launch; this API does not perform that retention.
     Requires prior approval of the configuration and spending envelope; importing or calling this
     grants none. The caller makes no provider call. If this coroutine is cancelled or the caller
     dies, the lifeline closes and the guardian stops the creator and cleans up on its own; the
@@ -613,6 +648,8 @@ async def supervise_guarded(scenario, directory):
     """
     if scenario not in s.PROFILES:
         raise ValueError('unknown staging scenario')
+    configuration = _configuration(configuration) if configuration is not None else None
+    configured_args = [configuration[key] for key in ('profile', 'environment', 'app_name')] if configuration else []
     directory = Path(directory)
     directory.mkdir(mode=0o700, parents=False, exist_ok=False)
     os.chmod(directory, 0o700)
@@ -620,7 +657,7 @@ async def supervise_guarded(scenario, directory):
     read, write = os.pipe()
     try:
         try:
-            proc = subprocess.Popen([*GUARDIAN_COMMAND, scenario, str(directory)], stdin=read,
+            proc = subprocess.Popen([*GUARDIAN_COMMAND, scenario, str(directory), *configured_args], stdin=read,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                     start_new_session=True)
         finally:
@@ -677,7 +714,11 @@ async def recover(provider, directory):
         except (JournalError, OSError):
             return result('refused_journal_invalid')
         try:
-            if journal.state in ('named', 'absent', 'foreign'):
+            if journal.context is not None and getattr(provider, 'context', None) != journal.context:
+                return result('refused_context')
+            if journal.context is None and isinstance(provider, s.ModalProvider):
+                return result('refused_context')
+            if journal.state in ('configured', 'named', 'absent', 'foreign'):
                 return result('no_owned_app')
             if journal.state == 'mismatch':
                 return result('refused_identity_mismatch')

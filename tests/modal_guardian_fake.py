@@ -36,6 +36,7 @@ class FileProvider:
 
     def __init__(self, root):
         self.root = Path(root)
+        self.context = {'profile': os.environ.get('MODAL_PROFILE'), 'environment': os.environ.get('MODAL_ENVIRONMENT')}
 
     def flag(self, name):
         return (self.root / name).exists()
@@ -141,7 +142,8 @@ def child(root, mode):
     app = os.environ['GYMHUB_MODAL_APP_ID']
     (root / 'child-env.json').write_text(json.dumps({
         'env': {key: os.environ.get(key) for key in CHILD_ENV}, 'extra_fds': open_fds(),
-        'same_group_as_launcher': os.getpgrp() == os.getppid()}))
+        'same_group_as_launcher': os.getpgrp() == os.getppid(),
+        'modal_context': provider.context}))
     record_pid(root, 'child')
     record_pid(root, 'launcher', os.getppid())
     if mode == 'flood':
@@ -185,7 +187,7 @@ def main(argv):
     if config.get('inherit_alarm'):
         signal.signal(signal.SIGALRM, signal.SIG_IGN)
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
-    report = asyncio.run(g.supervise_guarded('agent', config['run']))
+    report = asyncio.run(g.supervise_guarded('agent', config['run'], configuration=config.get('configuration')))
     (Path(config['root']) / 'controller-report.json').write_text(json.dumps(report))
     return 0
 
