@@ -223,6 +223,28 @@ Do not retrofit arbitrary dollar estimates or zero-cost claims to ordinary volun
 5. Only after every required flag has evidence, register the approved immutable deployment/profile
    and integrate the existing Arena launcher. Runtime enablement remains a separate decision.
 
+### Implementation status
+
+Step 1 is implemented as an internal module, `pool/executions.py`, with migration 4 (`executions`,
+`execution_pins`, `execution_quota`) and `tests/test_pool_executions.py` (SQLite locally, Postgres in
+CI's `pool-postgres` job, two independent DB instances per concurrency test). It has no route, no
+dispatch and no executor; `production_gate()` always refuses. Its callers are trusted: they supply
+an authenticated submitter, have authorized every artifact and pass the operator's retained-name
+quota (no default). Specs must be exactly `pool.spec.normalize` output, with a pinned image, no
+floats, no gang, retries 0, network `none` and fully resolved `sha256:` artifacts; deadlines are
+integer UTC microseconds. A create takes the key, then the quota row, then each artifact's row
+(sorted, `for share`), and requires each artifact to still exist and be owned by the submitter;
+then it reads provider time (Postgres `clock_timestamp()`, or the SQLite host clock; health not
+measured). Garbage collection deletes ownership or artifact rows one artifact per transaction,
+after locking that artifact's row and re-reading the pins, so a concurrent create either pins first
+or sees the deletion and refuses; chunk files are still deleted outside transactions. Pins are
+derived from the terms, and reads verify each record's state, pins and held job, refusing on any
+inconsistency (the database itself remains trusted). Retained terms are read with a stable
+structural check, not today's `normalize`. Absent-name and never-dispatched closures record
+`never_dispatched` bookkeeping, not a receipt; `get` is a plain read, not complete as-of inventory.
+Every name, its terms and the artifacts of every accepted execution (pending or closed) are retained
+indefinitely, bounded only by quota. Steps 2 to 5 remain open.
+
 The first ledger slice can be built and tested locally/CI without creating real resources. It will
 not by itself satisfy any execution guarantee beyond its demonstrated database behavior. If the
 executor cannot supply deadline or expiry guarantees, leave the provider unqualified and report

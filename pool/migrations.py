@@ -191,10 +191,26 @@ create table if not exists held_artifacts (
   primary key (artifact, machine));
 """
 
+EXECUTIONS = """
+create table if not exists executions (
+  pool text not null, submitter text not null, name text not null, request_digest text not null, terms text not null,
+  state text not null, origin text not null, job text unique, accepted_at {BIG}, closed_at {BIG}, closed_reason text,
+  primary key (pool, submitter, name));
+create table if not exists execution_pins (
+  pool text not null, submitter text not null, name text not null, artifact text not null,
+  primary key (pool, submitter, name, artifact));
+create index if not exists execution_pins_artifact on execution_pins(artifact);
+create table if not exists execution_quota (
+  pool text not null, submitter text not null, used {BIG} not null, primary key (pool, submitter));
+"""
+
 MIGRATIONS: list[Migration] = [
     Migration(1, "baseline: the schema of M2 to M6", BASELINE),
     Migration(2, "M7: gossip mixing weights (pool/gossip.py), gang plans (pool/planner.py)", M7),
     Migration(3, "#156: island-first reduce trees for rounds (round_partials), peer-held artifacts", TREE),
+    Migration(4, "#131: execution ledger, named non-dispatchable executions, their artifact pins and retained-name quota "
+              "(pool/executions.py)",
+              EXECUTIONS),
 ]
 
 VERSION_TABLE = "create table if not exists schema_version (version integer primary key, name text not null, applied_at {REAL} not null)"

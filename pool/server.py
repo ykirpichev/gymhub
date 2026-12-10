@@ -46,7 +46,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, Field
 
 import pool
-from pool import actors, coord, installer, metrics, migrations, rounds, trust, artifacts as arts, peers as peering, scheduler, spec as specs, update
+from pool import actors, coord, executions, installer, metrics, migrations, rounds, trust, artifacts as arts, peers as peering, scheduler, spec as specs, update
 from pool.artifacts import ArtifactError, ChunkStore
 from pool.db import DB, FINAL, load_job, load_machine, new_id, now, open_db
 
@@ -1370,7 +1370,10 @@ def create_app(data_dir: str | os.PathLike, public_url: str | None = None, max_a
 
 def collect_garbage(db: DB, chunks: ChunkStore) -> dict:
     """Expire unpinned artifacts past their pool's retention, then delete artifacts nobody owns and
-    chunks no artifact uses. Artifacts that queued or running jobs or models use are kept."""
+    chunks no artifact uses. Artifacts that queued or running jobs or models use are kept (a snapshot,
+    as before). Artifacts that accepted ledger executions pin (pool/executions.py, whose jobs are never
+    queued) are kept too, checked per artifact under its row lock by executions.unless_pinned, so an
+    execution accepted while this runs is never left without its inputs."""
     in_use = set()
     for row in db.all("select spec from jobs where status in ('queued', 'running')"):
         in_use.update(specs.artifacts_of(json.loads(row["spec"])))
@@ -1381,13 +1384,19 @@ def collect_garbage(db: DB, chunks: ChunkStore) -> dict:
         for row in db.all("select artifact, member from artifact_owners where pool=? and pinned=0 and created_at < ?",
                           pool_row["id"], now() - days * 86400):
             if row["artifact"] not in in_use:
-                expired += db.run("delete from artifact_owners where artifact=? and member=?", row["artifact"], row["member"])
+                expired += executions.unless_pinned(db, row["artifact"], lambda artifact=row["artifact"], member=row["member"]: db.run(
+                    "delete from artifact_owners where artifact=? and member=?", artifact, member))
     orphans = [row["id"] for row in db.all("select id from artifacts a where not exists "
                                            "(select 1 from artifact_owners o where o.artifact=a.id)") if row["id"] not in in_use]
-    for artifact in orphans:
+
+    def drop(artifact: str) -> int:
+        if db.one("select 1 as x from artifact_owners where artifact=? limit 1", artifact):
+            return 0  # owned again since the list above
         db.run("delete from artifact_chunks where artifact=?", artifact)
         db.run("delete from held_artifacts where artifact=?", artifact)
-        db.run("delete from artifacts where id=?", artifact)
+        return db.run("delete from artifacts where id=?", artifact)
+
+    deleted = sum(executions.unless_pinned(db, artifact, lambda artifact=artifact: drop(artifact)) for artifact in orphans)
     freed = 0
     stale = db.all("select sha from chunks c where created_at < ? and not exists (select 1 from artifact_chunks a where a.chunk=c.sha)",
                    now() - 86400)
@@ -1396,7 +1405,7 @@ def collect_garbage(db: DB, chunks: ChunkStore) -> dict:
         db.run("delete from chunks where sha=?", row["sha"])
         db.run("delete from chunk_proofs where chunk=?", row["sha"])
         db.run("delete from chunk_locations where chunk=?", row["sha"])
-    return {"expired_owners": expired, "artifacts_deleted": len(orphans), "chunks_deleted": len(stale), "bytes_freed": freed}
+    return {"expired_owners": expired, "artifacts_deleted": deleted, "chunks_deleted": len(stale), "bytes_freed": freed}
 
 
 def exposure_warning(host: str, default_route: str | None = None) -> str | None:
