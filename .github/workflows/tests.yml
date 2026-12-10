@@ -73,3 +73,74 @@ jobs:
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
         run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py
+
+  envtasks-docker:
+    # A1: exercise the four opt-in lifecycle tests on a real engine, serially because they share
+    # image tags. Only disposable runner-local containers; no provider credentials or services.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GYMHUB_DOCKER_TESTS: "1"
+      GYMHUB_EXECUTOR: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -q -r deploy/requirements-board.txt
+          pip install -q -e ".[hub]" pytest httpx
+      - name: Require the Docker engine
+        run: docker info > "$RUNNER_TEMP/docker-info.log" 2>&1
+      - name: Docker lifecycle acceptance
+        timeout-minutes: 20
+        run: |
+          # Failure details may include private verifier output. Keep raw pytest/JUnit files on
+          # the disposable runner; publish only fixed counts, never assertion messages or logs.
+          status=0
+          python -m pytest -q --tb=no --show-capture=no \
+            tests/test_envtasks.py::test_spike_lifecycle_in_docker \
+            tests/test_envtasks_import.py::test_check_in_docker_starter_fails_reference_passes_wrong_fails \
+            tests/test_envtasks_sessions.py::test_end_to_end_with_docker_a_real_task_host \
+            tests/test_envtasks_verify.py::test_task_host_verifies_a_real_snapshot_in_docker \
+            --junitxml="$RUNNER_TEMP/docker-tests.xml" > "$RUNNER_TEMP/docker-tests.log" 2>&1 || status=$?
+          python - "$status" <<'PYCODE'
+          import os, sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+          try:
+              cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "docker-tests.xml").findall(".//testcase")
+              counts = {key: sum(case.find(key) is not None for case in cases)
+                        for key in ("failure", "error", "skipped")}
+          except (OSError, ET.ParseError):
+              print("Docker lifecycle report missing or invalid")
+              sys.exit(1)
+          ok = sys.argv[1] == "0" and len(cases) == 4 and not any(counts.values())
+          summary = (f"Docker lifecycle: {len(cases)}/4 tests; "
+                     f"{counts['failure']} failures, {counts['error']} errors, {counts['skipped']} skipped. "
+                     f"Gate: {'passed' if ok else 'failed'}.\n")
+          print(summary, end="")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(summary)
+          sys.exit(0 if ok else 1)
+          PYCODE
+      - name: Detect and remove leftover task containers
+        if: always()
+        timeout-minutes: 2
+        run: |
+          python - <<'PYCODE'
+          import subprocess, sys
+          try:
+              result = subprocess.run(["docker", "ps", "-aq", "--filter", "label=gymhub.envtask"],
+                                      capture_output=True, timeout=30, check=True)
+              ids = result.stdout.decode("ascii").split()
+              if ids:
+                  subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60, check=True)
+          except (OSError, UnicodeError, subprocess.SubprocessError):
+              print("Task container cleanup could not be confirmed")
+              sys.exit(1)
+          print(f"Leftover task containers: {len(ids)}; cleanup completed.")
+          # Cleanup does not hide a lifecycle leak, even if removal succeeded.
+          sys.exit(1 if ids else 0)
+          PYCODE
