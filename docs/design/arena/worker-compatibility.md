@@ -44,3 +44,7 @@ Generic completion accepts only `running`, so unknown/future states cannot be
 claimed as legacy work. This does not retrofit older deployed binaries or protect
 a database from a principal with direct write credentials; the rollout gates above
 still apply.
+
+The proposed [completion protocol](completion-protocol.md) specifies authenticated lease fencing,
+durable completion evidence and recoverable journal publication. It is a design for review,
+not an enabled writer or executor.
