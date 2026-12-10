@@ -10,6 +10,7 @@ It does not enable a benchmark league or change existing competition behavior.
 - [A2 proposed contracts](adr-001-benchmark-contracts.md)
 - [Benchmark worker compatibility gate](worker-compatibility.md)
 - [Result revisions and count replay fixtures](result-contracts.md)
+- [Compute budgets and teardown (C2)](budgets.md)
 
 ## Reproducible starting point
 
