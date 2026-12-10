@@ -294,6 +294,8 @@ def _machine(doc: dict, runner: dict) -> dict:
     """What the Compute page shows of a worker's machine, from its latest heartbeat (runners/{id})."""
     # The host's links carry its key: the board uses them, no page shows them.
     caps = {k: v for k, v in (runner.get("capabilities") or {}).items() if k not in ("wake_url", "tool_url")}
+    if (runner.get("capabilities") or {}).get("wake_url"):
+        caps["on_demand"] = True  # a host the board wakes for each job (Modal): no heartbeat between jobs
     online = time.time() - (runner.get("heartbeat_at") or 0) < health.RUNNER_ONLINE_SECONDS
     return {"online": online, "busy": runner.get("busy") if online else None, "gpu": runner.get("gpu"), "platform": runner.get("platform"),
             "capabilities": caps or None, "last_seen": max(doc.get("last_seen") or 0, runner.get("heartbeat_at") or 0) or None,

@@ -622,3 +622,12 @@ def test_one_attempt_takes_one_slot_and_admins_have_no_daily_limit(tmp_path, mon
         assert remote.take_slot(store, "u_admin", attempt=f"s_{n}") == ""
     monkeypatch.setenv("GYMHUB_REMOTE_SESSIONS_BOARD_PER_DAY", "22")
     assert "board" in remote.take_slot(store, "u_admin", attempt="s_more")  # the board's limit holds for admins
+
+
+def test_the_compute_page_shows_the_modal_host_as_on_demand_without_its_links(board, tmp_path):
+    _gym, owner, _ann, _eve = _setup(board, tmp_path)
+    _modal_host(board, owner, {**MODAL_HOST, "tool_url": "https://x.modal.run?k=secret"})
+    row = next(w for w in owner.get("/api/my/workers", headers=H).json()["workers"] if w["name"] == "modal")
+    caps = row["capabilities"]
+    assert caps["on_demand"] is True and caps["task_host"] is True  # the page says "on demand", not offline
+    assert "wake_url" not in caps and "tool_url" not in caps  # links carry the host's key
