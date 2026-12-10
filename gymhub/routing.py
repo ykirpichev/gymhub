@@ -50,10 +50,12 @@ def arch_name(value) -> str | None:
 
 
 def env_requires(base: dict, task_requires: dict | None) -> dict:
-    """A job's requirements for an environment task: `base` plus the task's architecture, if it names one.
-    An architecture we cannot read is kept as given, so `unmet` refuses it (fail closed)."""
-    arch = (task_requires or {}).get("arch") if isinstance(task_requires, dict) else None
-    return {**base, "arch": arch} if arch not in (None, "") else dict(base)
+    """A job's requirements for an environment task: `base` plus the task's architecture whenever the
+    task has an `arch` key at all. A value we cannot read (null, "", a list, "riscv64", ...) is kept as
+    given, so `unmet` refuses it (fail closed). Only a task with no `arch` key is placed anywhere."""
+    if isinstance(task_requires, dict) and "arch" in task_requires:
+        return {**base, "arch": task_requires["arch"]}
+    return dict(base)
 
 
 def benchmark_job(job: dict) -> bool:

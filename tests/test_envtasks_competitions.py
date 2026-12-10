@@ -264,3 +264,18 @@ def test_a_closed_week_gets_its_final_check_once(board, tmp_path, monkeypatch):
     _verify(host, 1)
     competitions.clear_cache()
     assert ann.get(f"/api/env/competitions/{cid}", headers=H).json()["final"]["final"] is True
+
+
+def test_a_reverification_keeps_the_tasks_architecture(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    cid = ann.get("/api/env/competitions/current", headers=H).json()["competition"]["competition_id"]
+    host = _host(board, owner)
+    attempt = ann.post(f"/api/env/competitions/{cid}/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
+    _submit(ann, attempt["session_id"], _workspace({"a.py": b"x"}))
+    _verify(host, 1)
+    version_id = store.get("sessions", attempt["session_id"])["task_version_id"]
+    store.set("task_versions", version_id, {"requires": {"cpus": 1, "arch": "amd64"}}, merge=True)
+    assert owner.post(f"/api/env/competitions/{cid}/reverify", json={"top": 5}, headers=H).json()["queued"] == 1
+    jobs = [doc for _id, doc in store.where("jobs", "reverify", True)]
+    assert [job["requires"]["arch"] for job in jobs] == ["amd64"]

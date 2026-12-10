@@ -243,7 +243,12 @@ def test_architecture_requirement_matches_only_that_architecture():
     assert "amd64" in routing.unmet({**TASK_HOST, "arch": "aarch64"}, requires)
     assert routing.unmet({k: v for k, v in TASK_HOST.items() if k != "arch"}, requires)  # unknown arch: refused
     assert routing.unmet(None, {"arch": "amd64"})  # an older runner that reports nothing: refused
-    assert routing.unmet({**TASK_HOST, "arch": "x86_64"}, {**requires, "arch": "riscv64"})  # unreadable: refused
+    for unreadable in ("riscv64", None, "", ["amd64"], {"arch": "amd64"}, True, 64):  # present but unreadable
+        kept = routing.env_requires({"task_host": True}, {"arch": unreadable})
+        assert kept["arch"] == unreadable and routing.unmet({**TASK_HOST, "arch": "x86_64"}, kept), unreadable
+    arm = routing.env_requires({"task_host": True}, {"arch": "arm64"})
+    assert routing.unmet({**TASK_HOST, "arch": "aarch64"}, arm) is None and routing.unmet({**TASK_HOST, "arch": "ARM64"}, arm) is None
+    assert routing.unmet({**TASK_HOST, "arch": "x86_64"}, arm)
     # Tasks that name no architecture are unchanged.
     plain = routing.env_requires({"gpu": False, "tools": [], "task_host": True}, {"cpus": 1})
     assert "arch" not in plain and routing.unmet({**TASK_HOST, "arch": "aarch64"}, plain) is None
@@ -267,3 +272,19 @@ def test_an_amd64_only_task_is_verified_only_on_an_amd64_task_host(board):
     assert open_store().get("jobs", job_id)["requires"]["arch"] == "amd64"
     assert _lease(arm) is None
     assert _lease(x86)["id"] == job_id
+
+
+@pytest.mark.parametrize("arch", [None, ""])
+def test_a_present_but_empty_architecture_is_never_leased(board, arch):
+    from gymhub.store import open_store
+
+    owner, ann, _eve = _setup(board)
+    hosts = [_machine(board, owner.post("/api/workers", json={"name": name}, headers=H).json()["token"],
+                      {**TASK_HOST, "arch": host_arch}) for name, host_arch in (("spark", "aarch64"), ("x86", "x86_64"))]
+    digest = snapshot.digest(SNAP)
+    sub = contracts.Submission(submission_id=contracts.submission_id("ses_3", "k"), session_id="ses_3", snapshot=digest,
+                               snapshot_ref=service.snapshot_key(digest), idempotency_key="k", submitted_at=1.0)
+    job_id = service.queue_verification(open_store(), uid=_uid(ann), gym="terminal-bench", slug="tb_polyglot_c_py",
+                                        session_id="ses_3", submission=sub.to_dict(), task_requires={"arch": arch})
+    assert open_store().get("jobs", job_id)["requires"]["arch"] == arch
+    assert all(_lease(host) is None for host in hosts)

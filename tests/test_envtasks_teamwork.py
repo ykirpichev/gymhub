@@ -383,3 +383,13 @@ def test_a_planted_request_that_goes_stale_is_withdrawn_and_may_be_planted_again
     team = board.store.get("sessions", sid)["team"]
     # The next landing may plant another one (never the same one again).
     assert team["planted_tried"] == ["loose_smoke"] and team["planted_done"] is False
+
+
+def test_a_team_merge_check_keeps_the_tasks_architecture(board, tmp_path):
+    sid, _ann, eve, _outsider, host, base, _ann_id, _eve_id = _setup(board, tmp_path)
+    version_id = board.store.get("sessions", sid)["task_version_id"]
+    board.store.set("task_versions", version_id, {"requires": {"cpus": 1, "arch": "amd64"}}, merge=True)
+    reply = _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# eve's fix\n"}, "arch-1", part="limiter")
+    assert reply.status_code == 200, reply.text
+    job = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    assert job["merge_id"] and job["requires"]["arch"] == "amd64"
