@@ -37,8 +37,11 @@ cancel, inventory and receipt read-back use retained ownership, independently of
 or role changes; they still require a currently valid credential for that identity. Credential
 revocation never leaves the old credential usable. An operator recovery principal must be able to
 cancel and read back existing executions when a submitter can no longer authenticate. Pool admins
-also get contract-path cancellation, with audited scope checks. Pool deletion must refuse while
-executions are unsettled; later archival retains name, ownership and recovery records. A name is an opaque bounded identifier, independent of the legacy job display name.
+also get contract-path cancellation, with audited scope checks. A recovery/admin operation explicitly
+names the target submitter after authorization; it always reads/writes the target's unique key,
+including absent-name tombstones. Never substitute the recovery principal's ID for that target.
+Pool deletion must refuse while executions are unsettled; later archival retains name, ownership
+and recovery records. A name is an opaque bounded identifier, independent of the legacy job label.
 
 The immutable request binds a canonical digest of the fully resolved execution specification
 (including image digest, input digests, resource limits and isolation/network policy), deployment
@@ -54,6 +57,15 @@ compare the winning record in a new transaction. Different immutable terms under
 are a conflict. Do not use only a process lock, a pre-insert lookup or the autocommit `create_jobs`
 helper. Ledger/job insertion must roll back together on either backend.
 
+New names, including absent-name cancel/inventory tombstones, consume the same operator-configured
+per-submitter retained-name quota and rate allowance. Enforce the quota atomically with first-name
+insertion across processes; roll back capacity on failed insertion, and never count retries twice.
+A full quota refuses a new name and any complete-inventory/stop assertion which would require that
+name. Existing-name read-back and closure must remain possible at the limit. Recovery acts against
+the target submitter's capacity; it cannot bypass quotas by changing principal. Operators may
+increase capacity explicitly, but must not evict retained names to make room. Admission integration
+must handle exhaustion before issuing new work permits. No unbounded permanent-row allocation.
+
 Provider time means Postgres `clock_timestamp()` read after the relevant row/key lock (not the
 transaction-start `now()`), or the single SQLite host's UTC clock. Clock health must be monitored
 against the profile's UTC skew bound; refuse new admission/dispatch and complete inventory claims
@@ -61,10 +73,12 @@ when that bound is unknown. Qualified executors need their own measured bound an
 recovery behavior. Ordinary unsynchronized server `time.time()` is not interchangeable with this
 contract clock in a multi-process deployment.
 
-For a new name, compare authoritative provider time with `create_by` immediately before the guarded
-insert. At or after the deadline, refuse without reserving a machine or starting preparation.
-A transaction admitted before the deadline may commit afterward: it is an accepted pending create,
-must be included in inventory, and still cannot start after the execution-side deadline below.
+For a new name, provisionally reserve the unique key inside the transaction, then read authoritative
+provider time and compare it with `create_by`. At or after the deadline, roll back the entire
+transaction, including quota/ledger/job writes, without reserving a machine or starting preparation.
+Only a successful pre-deadline decision can commit a new create. That transaction may commit after
+the deadline: it is an accepted pending create, must be included in inventory, and still cannot
+start after the execution-side deadline below.
 Reading a prior compatible name after the deadline never launches or recreates work. The board may
 still refuse that read-back under its own stricter rules.
 
@@ -73,16 +87,17 @@ horizon. For the initial implementation, retain them indefinitely; do not invent
 payload deletion until retention and replay horizons are reviewed. A rejected request creates no
 resource, but its rejection is not stop evidence: a transient refusal can be followed by a new
 accepted request before the deadline. Only the explicit closed-name protocol below proves that
-future creation is fenced. Deleting or restoring a database is a change of deployment identity: do not accept old permits
-against a restored deployment without a reviewed recovery barrier preserving all used names.
+future creation is fenced. Deleting or restoring a database is a change of deployment identity:
+do not accept old permits against a restored deployment without a reviewed recovery barrier
+preserving all used names.
 
 ## Single dispatch and delayed work
 
 The server transaction grants one execution ticket to one qualified machine, bound to the ledger,
 request digest, machine identity, deployment identity and both absolute deadlines. A durable
 conditional transition prevents a second dispatch and rechecks `create_by` on the provider clock.
-At or after that deadline the transition refuses and closes an undispatched entry. An uncertain or lost dispatch response is
-read back using the same ticket; it is never reassigned to another machine merely because a lease
+At or after that deadline the transition refuses and closes an undispatched entry. An uncertain or
+lost dispatch response is read back using the same ticket; it is never reassigned to another machine merely because a lease
 expired. Exclude these jobs from ordinary `claim`, `expire_leases`, `requeue_preempted`,
 `requeue_siblings`, `fail_siblings`, actor `cancel_live`/`cancel_queued`, heartbeat cancellation and
 the agent's `SUPERSEDED` re-lease handling. Route their cancellation through the contract path.
@@ -111,8 +126,10 @@ atomically close dispatch and record a server-issued `never_dispatched` terminat
 receipt is zero **execution** charge only under a profile with no admission/fixed charge and no
 preparation before dispatch; it says nothing about the host VM invoice. Dispatch and this closure
 contend on the same row, so exactly one wins. Missing receipts are never inferred from a terminal
-job status. A cancelled database job, expired lease, missing heartbeat, disconnected host or successful
-HTTP cancellation request is not terminal evidence. Never redispatch to make progress while the
+job status. Once a ticket has been granted, the server can never issue `never_dispatched`, even if
+the executor never acknowledges it. An irretrievably lost executor leaves stop unknown indefinitely
+and the hold charged under Arena's existing policy. A cancelled database job, expired lease,
+missing heartbeat, disconnected host or successful HTTP cancellation request is not terminal evidence. Never redispatch to make progress while the
 first resource's state is uncertain.
 
 ## Expiry, inventory and charges
@@ -147,6 +164,13 @@ closing an unrelated execution. If create is in flight, the unique-key conflict 
 its commit and closes/reads that record, or closure wins and the create refuses. A failed or timed
 out transaction produces no stop assertion. A closed tombstone cannot be reopened by any retry.
 
+On Postgres, use `INSERT ... ON CONFLICT DO NOTHING` followed by `SELECT ... FOR UPDATE` under
+READ COMMITTED for closure/inventory. A conflicting insertion waits for the other transaction;
+the following statement sees and locks its committed row. A plain unique violation requires
+rollback and a new transaction before reading; never continue in an aborted transaction. Any
+serialization failure under stronger isolation must retry from the beginning or refuse, without
+returning an inventory assertion. Read `as_of` only after the final successful lock.
+
 For the first single-resource subset, require the caller's expected immutable terms for inventory
 and serve a complete answer only at provider time at or after their `create_by`. Before that,
 return an explicit incomplete/pending response. Under a transaction, insert a closed tombstone if
@@ -160,8 +184,8 @@ The tombstone may be represented as a terminated, never-dispatched entry with it
 never return empty inventory for an unresolved name. This is provider-side bookkeeping, not resource
 creation. The board still checks its stricter confirmation horizon and clock-skew bounds.
 
-Inventory is scoped by the authenticated submitter (or recovery principal) and exact name. It reports a transactionally
-consistent, complete ledger view with a provider `as_of` and no hidden pagination. Unknown or
+Inventory is scoped by the target submitter and exact name, after authorizing the caller to that
+scope. It reports a transactionally consistent, complete ledger view with a provider `as_of` and no hidden pagination. Unknown or
 malformed state refuses completeness. An accepted queued job is `pending`; an execution that might
 still exist must not be mapped to `terminated`. Retained completed records remain in inventory.
 The first subset permits one execution resource; rejecting unsupported multiplicity is preferable
@@ -179,10 +203,12 @@ Do not retrofit arbitrary dollar estimates or zero-cost claims to ordinary volun
 
 ## Implementation and qualification sequence
 
-1. Add the bounded ledger and named-create transaction with synthetic specs, a non-dispatchable job status and no execution route.
+1. Add the bounded ledger and named-create transaction with synthetic specs, a non-dispatchable job
+   status and no execution route.
    Test SQLite and real Postgres concurrent callers, conflicting retries, deadline boundaries,
    rollback between ledger/job writes, lost responses, terminal-name replay, retained tombstones,
-   cancel-before-create, never-dispatched closure and invisibility to ordinary scheduler paths.
+   cancel-before-create, never-dispatched closure, quota races/exhaustion and invisibility to ordinary
+   scheduler paths.
 2. Wire authenticated opt-in submission and inventory only after their semantics are implemented;
    keep the provider profile unqualified. Test cross-pool/submitter denial, bounded reads, obsolete
    deployment permits, ownership/credential changes, and inventory racing an uncommitted create.
