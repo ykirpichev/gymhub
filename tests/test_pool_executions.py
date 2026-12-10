@@ -730,5 +730,5 @@ def test_the_migration_is_appended(db_url):
     from pool import migrations
 
     db = open_db(db_url)
-    assert migrations.latest() == 4 and migrations.MIGRATIONS[3].name.startswith("#131")
+    assert migrations.latest() >= 4 and migrations.MIGRATIONS[3].name.startswith("#131")
     assert {"executions", "execution_quota"} <= migrations.tables(db)

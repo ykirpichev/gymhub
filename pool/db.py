@@ -25,6 +25,8 @@ Tables:
   rounds, contributions         M5 rounds (pool/rounds.py); round_partials: the island stages of a tree round
   held_artifacts                artifacts whose chunks stay on the machine that made them (tree rounds)
   executions, execution_quota   named, non-dispatchable executions and retained-name counts (pool/executions.py)
+  execution_transitions         who accepted and who closed each retained name (at most one row of each)
+  execution_access              bounded aggregate counters of server-admin recovery calls (pool/execution_access.py)
 
 The schema is created and upgraded by numbered migrations when the server starts (pool/migrations.py):
 to change it, append a migration.
@@ -104,6 +106,34 @@ class DB:
         raise NotImplementedError
         yield  # pragma: no cover
 
+    def _savepoint_ready(self, conn) -> bool:
+        raise NotImplementedError
+
+    @contextmanager
+    def savepoint(self):
+        """A savepoint inside this thread's current transaction: if the body raises, its work alone is
+        rolled back (the outer transaction's earlier work stays, and the outer transaction stays usable)
+        and the exception is re-raised; otherwise it is released. A release is not a commit: nothing is
+        committed until the outer transaction commits.
+
+        It needs a valid active transaction: with no transaction (an idle connection) or in a failed
+        Postgres transaction it raises NoTransaction before doing anything. Its name is generated here
+        (a fixed prefix and 64 random bits, never caller input), which avoids colliding with a caller's
+        own savepoint or an enclosing one (a caller would have to pick the same random name)."""
+        with self.lock:
+            conn = self.conn()
+            if not self._savepoint_ready(conn):
+                raise NoTransaction("a savepoint needs an active, valid transaction on this connection")
+            name = "pool_sp_" + secrets.token_hex(8)
+            conn.execute(f"savepoint {name}")
+            try:
+                yield
+            except BaseException:
+                conn.execute(f"rollback to savepoint {name}")
+                conn.execute(f"release savepoint {name}")
+                raise
+            conn.execute(f"release savepoint {name}")
+
     def setup(self) -> None:
         from pool import migrations
 
@@ -163,6 +193,9 @@ class SqliteDB(DB):
                 if previous is not None:  # restored even when begin, the body or commit failed
                     conn.execute(f"pragma busy_timeout = {int(previous)}")
 
+    def _savepoint_ready(self, conn) -> bool:
+        return conn.in_transaction  # SQLite has no aborted-transaction state: a failed statement leaves it usable
+
 
 class PostgresDB(DB):
     dialect = "postgres"
@@ -199,12 +232,21 @@ class PostgresDB(DB):
                     conn.execute(f"set local lock_timeout = {ms}")
                 yield
 
+    def _savepoint_ready(self, conn) -> bool:
+        from psycopg import pq
+
+        return conn.info.transaction_status == pq.TransactionStatus.INTRANS  # not IDLE, not INERROR
+
 
 MAX_LOCK_TIMEOUT_MS = 600_000
 
 
 class TransactionActive(RuntimeError):
     """A top-level-only transaction was asked for while the connection is already in one."""
+
+
+class NoTransaction(RuntimeError):
+    """A savepoint was asked for outside a valid active transaction."""
 
 
 def lock_timeout_bound(ms) -> int:

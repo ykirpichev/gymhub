@@ -204,6 +204,22 @@ create table if not exists execution_quota (
   pool text not null, submitter text not null, used {BIG} not null, primary key (pool, submitter));
 """
 
+EXECUTION_AUDIT = """
+create table if not exists execution_transitions (
+  pool text not null, submitter text not null, name text not null, transition text not null, actor_kind text not null,
+  actor text, at_us {BIG} not null, primary key (pool, submitter, name, transition));
+create table if not exists execution_access (
+  actor text not null, pool text not null, submitter text not null, name_key text not null, action text not null,
+  outcome text not null, min_observed_at_us {BIG} not null, max_observed_at_us {BIG} not null, count {BIG} not null,
+  saturated integer not null, primary key (actor, pool, submitter, name_key, action, outcome));
+insert into execution_transitions (pool, submitter, name, transition, actor_kind, actor, at_us)
+  select pool, submitter, name, 'accepted', 'pre_audit', null, accepted_at from executions where accepted_at is not null
+  on conflict do nothing;
+insert into execution_transitions (pool, submitter, name, transition, actor_kind, actor, at_us)
+  select pool, submitter, name, 'closed', 'pre_audit', null, closed_at from executions where closed_at is not null
+  on conflict do nothing
+"""
+
 MIGRATIONS: list[Migration] = [
     Migration(1, "baseline: the schema of M2 to M6", BASELINE),
     Migration(2, "M7: gossip mixing weights (pool/gossip.py), gang plans (pool/planner.py)", M7),
@@ -211,6 +227,8 @@ MIGRATIONS: list[Migration] = [
     Migration(4, "#131: execution ledger, named non-dispatchable executions, their artifact pins and retained-name quota "
               "(pool/executions.py)",
               EXECUTIONS),
+    Migration(5, "#131: execution transitions (who accepted/closed each name; pre_audit backfill of existing records) "
+              "and bounded recovery access counters (pool/execution_access.py)", EXECUTION_AUDIT),
 ]
 
 VERSION_TABLE = "create table if not exists schema_version (version integer primary key, name text not null, applied_at {REAL} not null)"

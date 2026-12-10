@@ -267,6 +267,63 @@ Authentication, recovery principals, operator configuration, audit, rate limits,
 steps 3 to 5 remain open; `production_gate()`
 still refuses.
 
+The rest of step 2's ledger access is implemented as an internal library only:
+`pool/execution_access.py` (with `tests/test_pool_execution_access.py`), migration 5 and
+`DB.savepoint()`. There is still no route, CLI, configuration switch, consumer or deploy flag, and
+`production_gate()` still refuses. Every call takes a member token and an operator `LedgerConfig`
+(fixed deployment and destination, a positive bounded per-submitter name quota and lock timeout,
+re-validated at each use) and runs in one timed top-level transaction. In it, before any ledger
+lock, it reads and locks the authority rows: the token's member (by token hash), the target member,
+the pool and the target's pool role (Postgres `for share`; SQLite's `begin immediate` holds the
+database). No authority snapshot taken before the transaction is used, and nothing transferable is
+issued. Owners submit only with an explicit `admin` or `member` role in an existing pool (no
+server-admin fallback) and only for the configured deployment and destination. A scope's existing
+names stay readable and closable with a valid token. An absent name needs a fence: a current
+submit role, or at least one retained name in that scope. So a former owner keeps their names, and
+an unrelated scope refuses. Server admins (`members.is_admin`) recover a target's original key
+(read, close, inventory) in an existing pool when the target scope is fenced in the same way, which
+includes deleted or removed targets that retained names. Tombstones count against the target's
+quota. Pool-admin recovery is deferred. Every authority refusal has one fixed message and rolls the
+whole transaction back before any audit row. Revocation is a direct database change for now
+(token, admin flag, member, role or pool rows). A call that locked the rows first finishes and the
+revocation waits for its commit; a call waiting on an uncommitted revocation sees it. Both orders are
+tested on two independent DB instances; the Postgres behaviour is shown only by CI's
+`pool-postgres` job.
+
+Audit is bounded aggregates, not access history. `execution_transitions` holds at most one
+`accepted` and one `closed` row per retained name, with the actor kind (`owner`, `recovery`,
+`trusted_internal`, or `pre_audit` for records from before migration 5) and the member when known.
+Reads refuse a record whose transitions are missing or do not match it. An `owner` actor must be the
+record's own submitter, and acceptance is never by `recovery`; a recovery closure names the admin.
+These checks use only the record itself, never today's members or roles, so history stays valid after
+a member or role is removed. A record and its transitions are read in one joined statement (one
+snapshot, also under Postgres READ COMMITTED), so a read that races a committed closure answers with
+the state it read rather than a false CorruptLedger. The pins and held job, read afterwards, never
+change after the commit that created them. Reads take no key lock and never retry. `execution_access` counts
+authorized server-admin recovery calls per (admin, pool, submitter, name or one `''` bucket for
+names not retained afterwards, action, outcome). So rows are bounded by the admins who ever made
+such a call, eligible scopes and the retained names (the historical maximum, not today's quota),
+and arbitrary absent names never allocate rows. Authorized recovery calls are counted whether they
+end ok, incomplete or with a defined ledger refusal. Authorization refusals, timeouts and unexpected
+failures leave no aggregate. A count rises by one per call up to 2**53 - 1; the call that reaches
+the cap is counted with `saturated` still 0. Every later call leaves the count at the cap and sets
+`saturated` to 1 ("one or more calls were not counted"). This never fails a call or blocks a
+closure. A counter row that breaks these rules refuses (CorruptLedger) and rolls
+everything back. `min_observed_at_us` and `max_observed_at_us` are the lowest and highest clock
+values observed, not first and last events: the clock is unmeasured and may move backwards.
+Recovery runs its ledger work in a savepoint taken after the authority locks. An incomplete
+inventory or a defined ledger refusal (Conflict, QuotaExceeded, CorruptLedger, ...) rolls the
+savepoint back, then commits its counter before answering or raising. Authority refusals, lock
+timeouts and other database failures roll back everything. Complete answers are built only after
+the top-level commit; a savepoint release is not a commit. Database I/O or commit failures can
+still lose bookkeeping, and nothing here says anything about physical teardown. Migrating to
+migration 5 backfills one `pre_audit` row per recorded `accepted_at`/`closed_at`, with no actor.
+Stop every older ledger writer before migrating: older code writes no transitions, so its new
+records would read as corrupt. Running old and new ledger writers together is not supported
+(nothing writes the ledger in production yet). Not in this slice: per-event history, audit
+retention or deletion, rate limits, clock health, restore detection, executors and any enabled
+service.
+
 The first ledger slice can be built and tested locally/CI without creating real resources. It will
 not by itself satisfy any execution guarantee beyond its demonstrated database behavior. If the
 executor cannot supply deadline or expiry guarantees, leave the provider unqualified and report

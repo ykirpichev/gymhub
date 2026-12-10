@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field
 import pool
 from pool import actors, coord, executions, installer, metrics, migrations, rounds, trust, artifacts as arts, peers as peering, scheduler, spec as specs, update
 from pool.artifacts import ArtifactError, ChunkStore
+from pool.credentials import token_hash
 from pool.db import DB, FINAL, load_job, load_machine, new_id, now, open_db
 
 CODE_DAYS = 7
@@ -58,10 +59,6 @@ ROLES = ("admin", "member", "viewer")
 KINDS = ("data", "code", "result", "model", "checkpoint", "log")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 SPEEDTEST = os.urandom(1 << 20)
-
-
-def token_hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def new_code() -> str:
