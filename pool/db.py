@@ -24,6 +24,7 @@ Tables:
   task_leases, task_results     (pool/coord.py)
   rounds, contributions         M5 rounds (pool/rounds.py); round_partials: the island stages of a tree round
   held_artifacts                artifacts whose chunks stay on the machine that made them (tree rounds)
+  executions, execution_quota   named, non-dispatchable executions and retained-name counts (pool/executions.py)
 
 The schema is created and upgraded by numbered migrations when the server starts (pool/migrations.py):
 to change it, append a migration.

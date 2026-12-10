@@ -1,0 +1,582 @@
+"""The execution ledger: named, idempotent, non-dispatchable execution records (#131, first slice).
+
+docs/design/arena/pool-execution-contract.md, step 1 of its implementation sequence. This module is
+an internal database foundation only. It has no HTTP route, no dispatch, no executor, no receipt and
+no inventory: nothing here can start, stop or bill anything.
+
+What it does
+  create(db, scope, name, request, quota=...)   accept a new named execution, or read back the same one
+  close(db, scope, name, request, quota=...)    close a name that was never dispatched; an absent name
+                                                gets a closed tombstone under the same key
+  get(db, scope, name)                          read a record back (not an as-of inventory assertion)
+  unless_pinned(db, artifact, action)           garbage collection's guarded deletion (pool.server)
+
+Every name is unique per (pool, submitter, name) and retained indefinitely: no deletion, no reuse.
+A created name holds one job in the `jobs` table with status HELD, which no ordinary scheduler path
+reads (claim and fair_order take 'queued'; lease expiry, preemption, gang and actor paths take
+'queued'/'running'). There is no path from HELD to anything else in this slice, so the only closure
+possible is of a never-dispatched entry.
+
+Trusted caller preconditions (not checked here, and no argument here authenticates anyone)
+  - `scope.submitter` comes from a verified credential, never from a request body, and that
+    identity is a member of `scope.pool` allowed to submit (for create).
+  - The caller has authorized the submitter to read every artifact in the spec (the server's
+    `member_reads`). At acceptance the ledger additionally requires, under lock, that each artifact
+    still exists and has an ownership row for the submitter (shared model/ref artifacts owned only by
+    someone else are refused in this slice). The check is scoped to the submitter, so a refusal
+    reveals nothing about what other members stored.
+  - `quota` is the operator's configured retained-name capacity for this submitter. There is no
+    default: an unbounded ledger is not possible.
+  - Nothing else writes the ledger tables or the HELD jobs. Reads verify the stored invariants and
+    refuse (CorruptLedger) on any inconsistency, but a writer with direct database access could still
+    forge a fully consistent record: the database is trusted.
+
+Not implemented (gates that stay closed)
+  - Authentication, pool membership and recovery/admin principals (slice 2).
+  - Clock health. `provider_time` reads Postgres `clock_timestamp()` after the key, quota and artifact
+    locks, or the single SQLite host's clock. Nothing measures skew, so `production_gate()` always
+    refuses: no endpoint may admit contract executions until an authenticated clock-health policy exists.
+  - Dispatch tickets, executors, expiry enforcement, stop receipts, billing and complete inventory.
+    A closure here records `never_dispatched` bookkeeping; it is not a certified receipt and no
+    response here claims a complete as-of view.
+  - Requests are checked against today's rules (pool.spec.normalize); retained records are read with
+    a stable structural check of contract version 1 instead. If the request rules change, a retained
+    name can still be read, but create/close of it need a request that is valid under the new rules.
+
+Retention: names, terms and closures are kept forever (bounded only by each submitter's quota), and
+the artifacts of an accepted execution (`execution_pins`, derived from its terms) stay pinned against
+garbage collection while its record exists, closed or not, until a reviewed retention/release
+protocol exists. Terms hold digests and the full spec: treat them as private.
+
+Concurrency: every write is one transaction (`DB.transaction()`: SQLite `begin immediate`, Postgres
+READ COMMITTED). A ledger write takes its locks in one order: the name's key (insert ... on conflict
+do nothing, then select ... for update), then the submitter's quota row (a conditional update), then
+its artifacts' rows in sorted order (select ... for share), then reads the provider clock. Garbage
+collection takes one artifact row (select ... for update) per transaction and then, in a new
+statement, reads the pins; it never waits on a key or quota row. Neither side can wait in a cycle,
+and whichever takes an artifact's row first decides: a pin committed first keeps the artifact; a
+deletion committed first makes the create refuse. Chunk files are deleted outside these
+transactions, as before, only once no artifact row uses them.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import dataclass, field, replace
+from typing import Callable
+
+from pool import spec as specs
+from pool.db import DB, new_id
+
+CONTRACT_VERSION = "pool-execution/1"
+RETENTION = ("indefinite",)  # the only retention the first slice supports
+HELD = "ledger_held"  # the job status of a ledger execution: never queued, never claimed
+STATES = ("pending", "closed")
+ORIGINS = ("create", "absent")  # an accepted create, or a tombstone closing an absent name
+CLOSED_REASON = "never_dispatched"
+
+# Every identifier is checked with fullmatch: `$` alone would accept a final newline.
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")  # opaque execution names, used exactly as given
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")  # pool and member ids
+OPAQUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")  # deployment and destination identities
+PINNED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,180}@sha256:[0-9a-f]{64}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SPEC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+INPUT_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+
+FIELDS = ("contract_version", "deployment", "destination", "create_by_us", "expires_at_us", "retention", "spec",
+          "spec_digest")
+MIN_US = 1_577_836_800_000_000  # 2020-01-01T00:00:00Z
+MAX_US = 4_102_444_800_000_000  # 2100-01-01T00:00:00Z
+MAX_WINDOW_US = 7 * 24 * 3600 * 1_000_000  # expires_at - create_by
+MAX_QUOTA = 1_000_000
+MAX_SPEC_BYTES = 64 * 1024
+MAX_DEPTH = 8
+MAX_NODES = 4096
+MAX_STRING = 4096
+MAX_INT = 2 ** 53
+SPEC_KEYS = {"name", "image", "command", "resources", "code", "inputs", "env", "timeout_minutes", "retries", "network",
+             "priority", "cost"}
+RESOURCE_KEYS = {"gpus", "gpu_memory_gb", "cpus", "memory_gb", "labels", "shm_gb", "tmp_gb", "pids"}
+
+
+class LedgerError(Exception):
+    """Base class. Messages are safe to log: they never hold a spec, a digest or a credential."""
+
+
+class InvalidRequest(LedgerError, ValueError):
+    """Refused before touching the database."""
+
+
+class Conflict(LedgerError):
+    """The name is already bound to different terms."""
+
+
+class NameClosed(LedgerError):
+    """The name is closed; it never reopens. `record` is its durable state."""
+
+    def __init__(self, record: "Execution"):
+        super().__init__("this execution name is closed")
+        self.record = record
+
+
+class QuotaExceeded(LedgerError):
+    """The submitter's retained names are at the configured quota; nothing was written."""
+
+
+class MissingArtifact(LedgerError):
+    """An artifact of the spec is gone or not owned by the submitter at acceptance; nothing was written."""
+
+
+class DeadlineReached(LedgerError):
+    """Provider time was at or after create_by when the create was decided; nothing was written."""
+
+
+class GateUnavailable(LedgerError):
+    """Contract admission is not available in this deployment."""
+
+
+class CorruptLedger(LedgerError):
+    """A stored record or its job/pins break the ledger's invariants: refuse rather than guess."""
+
+
+# ---- terms ----------------------------------------------------------------------------------------
+
+
+def canonical(value) -> str:
+    """The canonical JSON of bounded canonical data (see _check_data)."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+
+
+def sha256(text: str) -> str:
+    return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
+
+
+def _is(pattern: re.Pattern, value) -> bool:
+    return type(value) is str and pattern.fullmatch(value) is not None
+
+
+def _check_data(value, where: str) -> None:
+    """Only dicts with string keys, lists, strings, integers, booleans and null; bounded in depth,
+    size and count. No floats: their encodings are not settled as identities."""
+    nodes = 0
+    stack = [(value, 0)]
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if nodes > MAX_NODES or depth > MAX_DEPTH:
+            raise InvalidRequest(f"{where} is too large or too deeply nested")
+        if item is None or isinstance(item, bool):
+            continue
+        if type(item) is int:
+            if not -MAX_INT <= item <= MAX_INT:
+                raise InvalidRequest(f"{where} holds an integer out of range")
+        elif type(item) is str:
+            if len(item) > MAX_STRING:
+                raise InvalidRequest(f"{where} holds a string longer than {MAX_STRING}")
+        elif type(item) is list:
+            stack.extend((child, depth + 1) for child in item)
+        elif type(item) is dict:
+            for key, child in item.items():
+                if type(key) is not str or len(key) > 128:
+                    raise InvalidRequest(f"{where} has a key that is not a short string")
+                stack.append((child, depth + 1))
+        else:  # floats, tuples, bytes, sets, subclasses, custom objects
+            raise InvalidRequest(f"{where} holds a {type(item).__name__}; only objects, lists, strings, "
+                                 "integers, booleans and null are allowed")
+
+
+def pins_of(spec: dict) -> tuple[str, ...]:
+    """The artifacts a spec uses, derived structurally (code and inputs[].artifact), sorted and unique.
+    Raises ValueError unless every reference is a sha256: id. Stable: it never consults normalize."""
+    found = []
+    if spec.get("code") is not None:
+        found.append(spec["code"])
+    inputs = spec.get("inputs")
+    if type(inputs) is not list:
+        raise ValueError("inputs")
+    for item in inputs:
+        if type(item) is not dict or set(item) != {"path", "artifact"} or not _is(INPUT_PATH, item["path"]):
+            raise ValueError("inputs")
+        found.append(item["artifact"])
+    if not all(_is(DIGEST, a) for a in found):
+        raise ValueError("artifacts")
+    return tuple(sorted(set(found)))
+
+
+def _check_spec(spec) -> str:
+    """The spec's canonical JSON. The spec must already be exactly what pool.spec.normalize returns
+    (every default explicit): nothing is filled in or rewritten here."""
+    if type(spec) is not dict:
+        raise InvalidRequest("spec must be an object")
+    _check_data(spec, "spec")
+    text = canonical(spec)
+    if len(text) > MAX_SPEC_BYTES:
+        raise InvalidRequest(f"spec is larger than {MAX_SPEC_BYTES} bytes")
+    unsupported = set(spec) - SPEC_KEYS
+    if unsupported:
+        raise InvalidRequest(f"spec fields not supported for contract executions: {', '.join(sorted(unsupported))}")
+    try:
+        resolved = specs.normalize(spec)
+    except specs.SpecError as exc:
+        raise InvalidRequest(f"spec: {exc}") from None
+    if canonical(resolved) != text:
+        raise InvalidRequest("spec must be fully resolved: exactly as pool.spec.normalize returns it, every default explicit")
+    if not _is(PINNED_IMAGE, spec["image"]):
+        raise InvalidRequest("spec.image must be pinned by digest (name@sha256:...)")
+    if not _is(SPEC_NAME, spec["name"]) or not all(_is(ENV_KEY, key) for key in spec["env"]):
+        raise InvalidRequest("spec.name and spec.env keys must be plain identifiers")
+    if set(spec["resources"]) - RESOURCE_KEYS:
+        raise InvalidRequest(f"spec.resources may hold only {', '.join(sorted(RESOURCE_KEYS))} for contract executions")
+    if spec["network"] != "none":
+        raise InvalidRequest("spec.network must be none")
+    if spec["retries"] != 0:
+        raise InvalidRequest("spec.retries must be 0: a failure consumes the execution")
+    try:
+        pins_of(spec)
+    except ValueError:
+        raise InvalidRequest("spec.code and spec.inputs must be fully resolved artifacts (sha256: ids, {path, artifact})") from None
+    return text
+
+
+@dataclass(frozen=True)
+class Terms:
+    """A request's immutable terms. Build with Terms.parse (requests) or from a stored record;
+    an instance built any other way is re-validated wherever it is accepted."""
+
+    contract_version: str
+    deployment: str
+    destination: str
+    create_by_us: int
+    expires_at_us: int
+    retention: str
+    spec_json: str  # canonical JSON
+    spec_digest: str
+
+    @property
+    def spec(self) -> dict:
+        return json.loads(self.spec_json)
+
+    @property
+    def artifacts(self) -> tuple[str, ...]:
+        return pins_of(self.spec)
+
+    def as_request(self) -> dict:
+        return {"contract_version": self.contract_version, "deployment": self.deployment,
+                "destination": self.destination, "create_by_us": self.create_by_us,
+                "expires_at_us": self.expires_at_us, "retention": self.retention, "spec": self.spec,
+                "spec_digest": self.spec_digest}
+
+    def canonical(self) -> str:
+        return canonical(self.as_request())
+
+    @property
+    def digest(self) -> str:
+        return sha256(self.canonical())
+
+    @classmethod
+    def parse(cls, request) -> "Terms":
+        if isinstance(request, Terms):  # never trusted as built: check it like any request
+            try:
+                request = request.as_request()
+            except (TypeError, ValueError):
+                raise InvalidRequest("the terms do not parse") from None
+        if type(request) is not dict:
+            raise InvalidRequest("the request must be an object")
+        if set(request) != set(FIELDS):
+            missing, unknown = set(FIELDS) - set(request), set(request) - set(FIELDS)
+            raise InvalidRequest("request fields: " + "; ".join(
+                part for part in (f"missing {', '.join(sorted(missing))}" if missing else "",
+                                  f"unknown {', '.join(sorted(map(str, unknown)))}" if unknown else "") if part))
+        if type(request["contract_version"]) is not str or request["contract_version"] != CONTRACT_VERSION:
+            raise InvalidRequest(f"contract_version must be {CONTRACT_VERSION}")
+        for key in ("deployment", "destination"):
+            if not _is(OPAQUE, request[key]):
+                raise InvalidRequest(f"{key} must be an opaque identity: letters, digits and ._:/@-, at most 128")
+        for key in ("create_by_us", "expires_at_us"):
+            if type(request[key]) is not int or not MIN_US <= request[key] <= MAX_US:
+                raise InvalidRequest(f"{key} must be integer microseconds since the Unix epoch (UTC), 2020 to 2100")
+        if not 0 < request["expires_at_us"] - request["create_by_us"] <= MAX_WINDOW_US:
+            raise InvalidRequest("expires_at_us must be after create_by_us, by at most 7 days")
+        if type(request["retention"]) is not str or request["retention"] not in RETENTION:
+            raise InvalidRequest(f"retention must be one of {', '.join(RETENTION)}")
+        text = _check_spec(request["spec"])
+        if type(request["spec_digest"]) is not str or request["spec_digest"] != sha256(text):
+            raise InvalidRequest("spec_digest is not the sha256 of the spec's canonical JSON")
+        return cls(request["contract_version"], request["deployment"], request["destination"], request["create_by_us"],
+                   request["expires_at_us"], request["retention"], text, request["spec_digest"])
+
+
+def _stored_terms(text) -> Terms:
+    """Retained terms, checked structurally against contract version 1: stable, independent of
+    today's request rules (normalize may change; retained names must stay readable)."""
+    try:
+        stored = json.loads(text)
+        ok = (type(stored) is dict and set(stored) == set(FIELDS) and stored["contract_version"] == CONTRACT_VERSION
+              and _is(OPAQUE, stored["deployment"]) and _is(OPAQUE, stored["destination"])
+              and all(type(stored[k]) is int and MIN_US <= stored[k] <= MAX_US for k in ("create_by_us", "expires_at_us"))
+              and 0 < stored["expires_at_us"] - stored["create_by_us"] <= MAX_WINDOW_US
+              and stored["retention"] in RETENTION and type(stored["spec"]) is dict
+              and _is(PINNED_IMAGE, stored["spec"].get("image")) and _is(DIGEST, stored["spec_digest"]))
+        if not ok:
+            raise ValueError("terms")
+        _check_data(stored["spec"], "stored spec")
+        pins_of(stored["spec"])
+        terms = Terms(stored["contract_version"], stored["deployment"], stored["destination"], stored["create_by_us"],
+                      stored["expires_at_us"], stored["retention"], canonical(stored["spec"]), stored["spec_digest"])
+    except (TypeError, ValueError, KeyError, AttributeError, InvalidRequest):
+        raise CorruptLedger("an execution record's terms do not parse") from None
+    if terms.canonical() != text or sha256(terms.spec_json) != terms.spec_digest:
+        raise CorruptLedger("an execution record's terms are not canonical or do not match their spec digest")
+    return terms
+
+
+@dataclass(frozen=True)
+class Scope:
+    """Whose names: a pool and the submitter. Trusted input: the caller authenticated the submitter."""
+
+    pool: str
+    submitter: str
+
+    def __post_init__(self):
+        for key in ("pool", "submitter"):
+            if not _is(ID, getattr(self, key)):
+                raise InvalidRequest(f"scope.{key} must be an id")
+
+
+@dataclass(frozen=True)
+class Execution:
+    pool: str
+    submitter: str
+    name: str
+    terms: Terms
+    request_digest: str
+    state: str  # pending | closed
+    origin: str  # create | absent
+    job: str | None
+    accepted_at_us: int | None
+    closed_at_us: int | None
+    closed_reason: str | None  # never_dispatched (bookkeeping, not a certified receipt)
+    new: bool = field(default=False, compare=False)  # this call wrote the record
+
+
+def _check_name(name) -> str:
+    if not _is(NAME, name):
+        raise InvalidRequest("name must be an opaque name: letters, digits and ._:-, at most 128")
+    return name
+
+
+def _check_quota(quota) -> int:
+    if type(quota) is not int or not 1 <= quota <= MAX_QUOTA:
+        raise InvalidRequest(f"quota must be the operator's configured retained-name capacity, 1 to {MAX_QUOTA}")
+    return quota
+
+
+def _check_call(scope, name, request, quota) -> Terms:
+    if not isinstance(scope, Scope):
+        raise InvalidRequest("scope must be a Scope")
+    Scope(scope.pool, scope.submitter)  # a Scope built around __post_init__ is checked again
+    _check_name(name)
+    terms = Terms.parse(request)
+    _check_quota(quota)
+    return terms
+
+
+# ---- the clock --------------------------------------------------------------------------------------
+
+
+def provider_time(db: DB) -> int:
+    """Microseconds since the epoch on the provider clock, read now (call it after taking locks).
+    Postgres: clock_timestamp(), not the transaction's now(). SQLite: this host's clock. Its health is
+    not measured: see production_gate."""
+    if db.dialect == "postgres":
+        return int(db.one("select (extract(epoch from clock_timestamp()) * 1000000)::bigint as us")["us"])
+    return time.time_ns() // 1000
+
+
+def production_gate() -> None:
+    """Refuses always: contract admission needs an authenticated clock-health policy, executor
+    qualification and receipts, none of which exist yet. Any future endpoint must call this first."""
+    raise GateUnavailable("contract executions are not available: no authenticated clock-health policy, "
+                          "qualified executor or stop receipts exist")
+
+
+def _read_clock(db: DB, clock: Callable[[DB], int]) -> int:
+    value = clock(db)
+    if type(value) is not int:
+        raise CorruptLedger("the clock did not return integer microseconds")
+    return value
+
+
+# ---- the ledger ---------------------------------------------------------------------------------------
+
+
+def _load(db: DB, row: dict | None) -> Execution | None:
+    """A stored record, after checking it against everything the ledger promises about it: its own
+    fields, its retained terms, its pins and (for an accepted create) its HELD job."""
+    if row is None:
+        return None
+    terms = _stored_terms(row["terms"])
+    if row["request_digest"] != terms.digest:
+        raise CorruptLedger("an execution record's digest does not match its terms")
+    state, origin, job = row["state"], row["origin"], row["job"]
+    accepted, closed, reason = row["accepted_at"], row["closed_at"], row["closed_reason"]
+    times_ok = all(t is None or type(t) is int for t in (accepted, closed))
+    if origin == "create":
+        shape = (type(job) is str and type(accepted) is int and accepted < terms.create_by_us
+                 and ((state == "pending" and closed is None and reason is None)
+                      or (state == "closed" and type(closed) is int and reason == CLOSED_REASON)))
+    elif origin == "absent":
+        shape = (state == "closed" and job is None and accepted is None and type(closed) is int and reason == CLOSED_REASON)
+    else:
+        shape = False
+    if not (times_ok and shape):
+        raise CorruptLedger("an execution record is in an inconsistent or unknown state")
+    pins = tuple(r["artifact"] for r in db.all("select artifact from execution_pins where pool=? and submitter=? and name=? "
+                                               "order by artifact", row["pool"], row["submitter"], row["name"]))
+    if pins != (terms.artifacts if origin == "create" else ()):
+        raise CorruptLedger("an execution record's artifact pins do not match its terms")
+    if origin == "create":
+        held = db.one("select * from jobs where id=?", job)
+        if (held is None or held["status"] != HELD or held["pool"] != row["pool"] or held["owner"] != row["submitter"]
+                or held["spec"] != terms.spec_json or held["name"] is not None or held["machine"] is not None
+                or held["gpus"] is not None or held["lease_expires"] is not None or held["started_at"] is not None
+                or held["finished_at"] is not None or held["tries"] != 0 or held["preemptions"] != 0):
+            raise CorruptLedger("an execution record's job is missing or no longer the held job it created")
+    return Execution(row["pool"], row["submitter"], row["name"], terms, row["request_digest"], state, origin, job,
+                     accepted, closed, reason)
+
+
+def _locked(db: DB, scope: Scope, name: str) -> Execution:
+    """The existing record of a key, locked for this transaction (its insert just conflicted)."""
+    suffix = " for update" if db.dialect == "postgres" else ""  # SQLite: begin immediate holds the database
+    row = db.one("select * from executions where pool=? and submitter=? and name=?" + suffix, scope.pool, scope.submitter, name)
+    if row is None:
+        raise CorruptLedger("the execution name conflicted but no record is visible")
+    return _load(db, row)
+
+
+def _claim_key(db: DB, scope: Scope, name: str, terms: Terms, state: str, origin: str, job: str | None) -> bool:
+    """Insert the key, or wait for and lose to the transaction that holds it. True if inserted."""
+    return bool(db.run(
+        "insert into executions (pool, submitter, name, request_digest, terms, state, origin, job) "
+        "values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (pool, submitter, name) do nothing",
+        scope.pool, scope.submitter, name, terms.digest, terms.canonical(), state, origin, job))
+
+
+def _reserve_name(db: DB, scope: Scope, quota: int) -> None:
+    """Count one more retained name, atomically against every process, or refuse."""
+    db.run("insert into execution_quota (pool, submitter, used) values (?, ?, 0) on conflict (pool, submitter) do nothing",
+           scope.pool, scope.submitter)
+    if not db.run("update execution_quota set used=used+1 where pool=? and submitter=? and used < ?",
+                  scope.pool, scope.submitter, quota):
+        raise QuotaExceeded("the submitter's retained execution names are at quota")
+
+
+def _hold_artifacts(db: DB, scope: Scope, artifacts: tuple[str, ...]) -> None:
+    """Lock each artifact's row against garbage collection (sorted order), then check, in new
+    statements, that it still exists and the submitter still owns it."""
+    share = " for share" if db.dialect == "postgres" else ""
+    for artifact in artifacts:
+        if not db.one("select id from artifacts where id=?" + share, artifact):
+            raise MissingArtifact("an artifact of the spec is not available to the submitter")
+    for artifact in artifacts:
+        if not db.one("select 1 as x from artifact_owners where artifact=? and member=?", artifact, scope.submitter):
+            raise MissingArtifact("an artifact of the spec is not available to the submitter")
+
+
+def _insert_job(db: DB, scope: Scope, job_id: str, terms: Terms, accepted_at_us: int) -> None:
+    db.run("insert into jobs (id, pool, owner, name, priority, spec, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)",
+           job_id, scope.pool, scope.submitter, None, terms.spec["priority"], terms.spec_json, HELD, accepted_at_us / 1e6)
+
+
+def _insert_pins(db: DB, scope: Scope, name: str, terms: Terms) -> None:
+    db.many("insert into execution_pins (pool, submitter, name, artifact) values (?, ?, ?, ?)",
+            [(scope.pool, scope.submitter, name, artifact) for artifact in terms.artifacts])
+
+
+def _same_terms(record: Execution, terms: Terms) -> None:
+    if record.request_digest != terms.digest or record.terms != terms:
+        raise Conflict("this execution name is bound to different terms")
+
+
+def create(db: DB, scope: Scope, name: str, request, *, quota: int,
+           clock: Callable[[DB], int] = provider_time) -> Execution:
+    """Accept a named execution, or read back the one already under this name.
+
+    New name: in one transaction, take the key, count it against `quota`, lock and check its
+    artifacts, read the provider clock and refuse at or after create_by (everything rolls back), else
+    insert the ledger record, its HELD job and its artifact pins. Existing name with the same terms:
+    returns it (`new` False) whenever asked, even after create_by; nothing is re-created. Different
+    terms: Conflict. Closed: NameClosed, never reopened."""
+    terms = _check_call(scope, name, request, quota)
+    job_id = new_id("j")
+    with db.transaction():
+        if not _claim_key(db, scope, name, terms, "pending", "create", job_id):
+            existing = _locked(db, scope, name)
+            _same_terms(existing, terms)
+            if existing.state == "closed":
+                raise NameClosed(existing)
+            return existing
+        _reserve_name(db, scope, quota)
+        _hold_artifacts(db, scope, terms.artifacts)
+        t = _read_clock(db, clock)
+        if t >= terms.create_by_us:
+            raise DeadlineReached("create_by has passed")
+        _insert_job(db, scope, job_id, terms, t)
+        _insert_pins(db, scope, name, terms)
+        db.run("update executions set accepted_at=? where pool=? and submitter=? and name=?", t, scope.pool, scope.submitter, name)
+        record = _locked(db, scope, name)
+    return replace(record, new=True)
+
+
+def close(db: DB, scope: Scope, name: str, request, *, quota: int,
+          clock: Callable[[DB], int] = provider_time) -> Execution:
+    """Close a name so that no execution can ever be created or dispatched under it.
+
+    Absent name: insert a closed tombstone bound to these terms (it counts against `quota`, like a
+    create; it pins nothing). Pending, never-dispatched name with the same terms: close it (no quota
+    needed). Closed already: return it unchanged. Different terms: Conflict, nothing closes."""
+    terms = _check_call(scope, name, request, quota)
+    with db.transaction():
+        if _claim_key(db, scope, name, terms, "closed", "absent", None):
+            _reserve_name(db, scope, quota)
+            t = _read_clock(db, clock)
+            db.run("update executions set closed_at=?, closed_reason=? where pool=? and submitter=? and name=?",
+                   t, CLOSED_REASON, scope.pool, scope.submitter, name)
+            return replace(_locked(db, scope, name), new=True)
+        existing = _locked(db, scope, name)  # verifies its job is still the held, never-dispatched job
+        _same_terms(existing, terms)
+        if existing.state == "closed":
+            return existing
+        t = _read_clock(db, clock)  # recorded as read: an unmeasured clock is not corrected here
+        db.run("update executions set state='closed', closed_at=?, closed_reason=? "
+               "where pool=? and submitter=? and name=? and state='pending'", t, CLOSED_REASON, scope.pool, scope.submitter, name)
+        return replace(_locked(db, scope, name), new=True)
+
+
+def get(db: DB, scope: Scope, name: str) -> Execution | None:
+    """The record under a name, or None. A plain read: not a complete or as-of inventory answer."""
+    if not isinstance(scope, Scope):
+        raise InvalidRequest("scope must be a Scope")
+    Scope(scope.pool, scope.submitter)
+    _check_name(name)
+    return _load(db, db.one("select * from executions where pool=? and submitter=? and name=?", scope.pool, scope.submitter, name))
+
+
+def unless_pinned(db: DB, artifact: str, action: Callable[[], int]) -> int:
+    """Run one of garbage collection's deletions for `artifact` (ownership expiry, or removing the
+    artifact's rows) unless an accepted execution pins it. In one transaction: lock the artifact's row
+    first (creates hold it `for share` while they pin), then read the pins in a new statement, so a
+    pin committed before the lock is seen and a create waiting on the lock sees the deletion and
+    refuses. Chunk files are never deleted here. Returns what `action` returns, or 0 when pinned."""
+    with db.transaction():
+        if db.dialect == "postgres":
+            db.one("select id from artifacts where id=? for update", artifact)
+        if db.one("select 1 as x from execution_pins where artifact=? limit 1", artifact):
+            return 0
+        return action()
