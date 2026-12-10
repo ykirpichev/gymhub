@@ -1,0 +1,150 @@
+"""Authenticated, bounded Arena previews with real board auth and persisted admissions."""
+
+import importlib
+import json
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from gymhub.envtasks import benchmark_routes as routes
+from gymhub.envtasks.benchmarks import admission as a, contracts as c, editions as e, persistence as p
+from tests.test_board_auth import H, board, client, sign_in  # noqa: F401
+from tests.test_benchmark_results import result
+
+URL = "/api/admin/arena/editions/round/standings-preview"
+
+
+@pytest.fixture(autouse=True)
+def preview_on(monkeypatch):
+    monkeypatch.setenv("GYMHUB_ENV_TASKS", "1")
+    monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", "1")
+
+
+@pytest.fixture
+def owner(board):
+    person = client(board)
+    sign_in(person, "owner")
+    return person
+
+
+def seed(store):
+    manifest = json.loads((Path(__file__).parent / "fixtures/benchmarks/task-v1.json").read_text())
+    task = e.publish_task(store, manifest)
+    policy = {"schema": 1, "kind": "benchmark_edition_policy", "task_versions": [task["id"]],
+              "starts_at": 100, "ends_at": 200, "attempt_limit": 2, "ranking_rule": "resolved-rate@1",
+              "denominator_rule": "all-starts@1", "cohort_digest": "sha256:" + "e" * 64,
+              "budget": {"wall_sec": 60, "compute_micro_usd": 100, "model_micro_usd": 100}}
+    draft = e.save_draft(store, "round", policy)
+    e.freeze(store, "round", expected_digest=draft["policy_digest"])
+    for who in ("ann", "eve"):
+        ticket = a.reserve(store, "round", who, task["id"], "first", at=110)
+        intent = a.bind(store, ticket["ledger_id"], ticket["reservation_id"], at=111)
+        if who == "ann":
+            record = result(session_id=intent["session_id"], task_version_id=task["id"],
+                            verifier_digest=c.digest(manifest["verifier"]), policy_digest=draft["policy_digest"],
+                            outcome={"status": "passed", "reward": None})
+            p.receive(store, ticket["ledger_id"], ticket["reservation_id"], record["artifact_digest"], entrant_id=who, at=115)
+            p.append(store, ticket["ledger_id"], ticket["reservation_id"], record, expected_head=None, at=120)
+    return policy
+
+
+def test_admin_preview_includes_unfinished_starts_and_private_labels(board, owner, monkeypatch):
+    seed(board.store)
+    reads = Counter()
+    real = board.store.get
+
+    def counted(collection, identity):
+        reads[(collection, identity)] += 1
+        return real(collection, identity)
+
+    monkeypatch.setattr(board.store, "get", counted)
+    response = owner.post(URL, json={"entrant_ids": ["ann", "eve"]}, headers=H)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    report = response.json()["preview"]
+    assert report["scope"] == "caller-selected-roster" and report["consistency"] == "per-document"
+    assert [(row["entrant_id"], row["resolved"], row["unfinished"]) for row in report["rows"]] == [("ann", 1, 0), ("eve", 0, 1)]
+    assert all(n == 1 for (collection, _), n in reads.items() if collection in (e.TASKS, e.EDITIONS))
+    assert "artifact_digest" not in response.text and "evidence_digest" not in response.text
+    # No cache survives a request: a changed journal is visible next time.
+    before = reads.copy()
+    owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H)
+    assert reads[(e.EDITIONS, "round")] == before[(e.EDITIONS, "round")] + 1
+
+
+def test_anonymous_members_and_bearer_tokens_cannot_read_preview(board, owner, monkeypatch):
+    def never(*args):
+        pytest.fail("unauthorized request reached standings")
+
+    monkeypatch.setattr(routes.ranking, "standings", never)
+    assert client(board).post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 401
+    owner.put("/api/admin/settings", json={"allowed_domains": ["example.com"]}, headers=H)
+    member = client(board)
+    sign_in(member, "ann")
+    assert member.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 403
+    for token in ("gp_fake_token", "ga_fake_token", "gw_fake_token"):
+        assert client(board).post(URL, json={"entrant_ids": ["ann"]}, headers={**H, "Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_preview_is_not_mounted_by_default_or_without_env_tasks(board, owner, monkeypatch):
+    for arena, env in (("0", "1"), ("1", "0")):
+        monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", arena)
+        monkeypatch.setenv("GYMHUB_ENV_TASKS", env)
+        importlib.reload(board)
+        assert owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 404
+
+
+def test_worker_surface_and_missing_csrf_header_refuse_preview(board, owner, monkeypatch):
+    assert owner.post(URL, json={"entrant_ids": ["ann"]}).status_code == 403
+    monkeypatch.setenv("GYMHUB_SURFACE", "workers")
+    assert owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 404
+
+
+@pytest.mark.parametrize("body", ["not json", "[]", '{"entrant_ids": ["a"], "entrant_ids": ["b"]}',
+    '{"entrant_ids": ["a"], "policy": {}}', '{"entrant_ids": []}', '{"entrant_ids": ["a", "a"]}',
+    '{"entrant_ids": [true]}', '{"entrant_ids": "a"}', '{"entrant_ids": ["../x"]}',
+    json.dumps({"entrant_ids": [str(i) for i in range(65)]})])
+def test_bad_inputs_fail_before_reading_edition(board, owner, monkeypatch, body):
+    original = board.store.get
+
+    def no_arena(collection, identity):
+        assert not collection.startswith("benchmark_"), "invalid input read benchmark storage"
+        return original(collection, identity)
+
+    monkeypatch.setattr(board.store, "get", no_arena)
+    assert owner.post(URL, content=body, headers=H).status_code == 400
+
+
+def test_chunked_request_is_bounded(board, owner):
+    chunks = iter([b" " * 8192, b" " * 8192, b" "])
+    assert owner.post(URL, content=chunks, headers=H).status_code == 413
+
+
+def test_unknown_draft_and_corrupt_editions_do_not_return_partial_rankings(board, owner):
+    assert owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H).status_code == 404
+    policy = seed(board.store)
+    e.save_draft(board.store, "draft", policy)
+    response = owner.post(URL.replace("/round/", "/draft/"), json={"entrant_ids": ["ann"]}, headers=H)
+    assert response.status_code == 409 and "preview" not in response.json()
+    doc = board.store.get(e.EDITIONS, "round")
+    doc["policy_digest"] = "sha256:" + "0" * 64
+    board.store.set(e.EDITIONS, "round", doc)
+    response = owner.post(URL, json={"entrant_ids": ["ann"]}, headers=H)
+    assert response.status_code == 409 and response.headers["cache-control"] == "no-store"
+
+
+def test_valid_admin_owned_tokens_do_not_grant_admin_session_access(board, owner):
+    from gymhub.board import auth
+    from gymhub.envtasks import rosters
+
+    uid = owner.get("/api/me").json()["user"]["uid"]
+    personal = "gp_preview_test-secret"
+    board.store.set("api_tokens", "preview", {"uid": uid, "hash": auth.token_hash("test-secret")})
+    assert auth.token_user(personal).is_admin
+    team = rosters.create(board.store, uid, "Owner", "Bots", include_me=False, agents=[{"name": "Unit bot"}])
+    agent = rosters.new_token(board.store, team["entrant_id"], uid, team["members"][0]["id"])["token"]
+    assert rosters.token_agent(board.store, agent).owner_uid == uid
+    for token in (personal, agent):
+        response = client(board).post(URL, json={"entrant_ids": ["ann"]}, headers={**H, "Authorization": f"Bearer {token}"})
+        assert response.status_code == 401
