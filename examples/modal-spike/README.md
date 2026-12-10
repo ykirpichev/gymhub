@@ -51,10 +51,87 @@ A live resource triggers another scoped stop. Missing, malformed, oversized or
 failed observations stay `not_verified`, with an unknown live count. Only the
 unique app is inspected or stopped. A lost app-creation reply is reconciled by its
 preflight-absent name, and never starts the child. The private app-name/ID files
-allow operator recovery if the controller is externally killed. In particular,
-SIGKILL (or an unhandled external SIGTERM) bypasses its cleanup: the detached
-child may keep running. A separate runner/watchdog boundary and operator cleanup
-are still required before enabling unattended cloud execution.
+allow operator recovery. The low-level in-process `supervise(provider, ...)` stays
+as it was: SIGKILL (or an unhandled external SIGTERM) bypasses its cleanup, and the
+detached child may keep running.
+
+### Guarded runs (`guardian.py`)
+
+`supervise_guarded(scenario, directory)` is the caller API for controller death. It
+is importable only: there is no CLI, workflow or new trigger. The caller creates the
+new 0700 directory and starts one guardian process in a new session. The caller keeps
+only the write end of a lifeline pipe and makes no provider calls. The guardian
+entry point is internal and fixed. It refuses unless it inherits that pipe and an
+empty private directory. It accepts only a profile name, and the production adapter
+is still the pinned Modal 1.7.0 SDK.
+
+The guardian takes a nonblocking exclusive lock on `run.lock` and holds it for its
+whole life. It writes `journal.private`: one record per line, 0600, fsynced before
+the next step, hash-chained, at most 64 KiB, in a fixed order. The records are name,
+preflight absence, create intent, then the confirmed immutable app ID (also saved
+as `app-id.private`), launch, local termination and cleanup. No creation precedes
+a durable absence record. No child starts before the confirmed ID is durable. An
+ambiguous create is reconciled only by two equal lookups of that unique name; there
+is no global app search or stop. A collision or a mismatched identity is never
+stopped, and no child runs on any ambiguous setup path.
+
+The child runs under `lifeline_launcher.py`, which leads a new process group. The
+launcher and the fixed script inherit the run lock, and only the launcher holds the
+read end of the guardian's lifeline. When that pipe reaches EOF (the guardian
+finished, or died even by SIGKILL), the launcher SIGKILLs its whole group. The child
+environment, the profile deadline and the 4 MiB output cap are unchanged. Before any
+cleanup, the guardian closes the lifeline, SIGKILLs the group and reaps the
+launcher. It then requires that the group is gone and that the captured output pipe
+reached EOF. Only then is `local_termination` reported as `confirmed`. A report can
+pass only with a zero exit, confirmed local termination, an intact journal, no
+termination event and `observed_empty`. An empty inventory is an observation, not
+proof that nothing leaked.
+
+| Event | Effect |
+|---|---|
+| Caller cancelled, exits, gets SIGTERM or SIGKILL | Lifeline EOF. The guardian stops the creator, cleans up, writes `result.json` (`controller_lost`). Read it with `read_result`. |
+| Guardian SIGTERM | The same path, labelled `guardian_signal`. |
+| Guardian SIGKILL | The launcher kills the creator's group. No provider cleanup runs, so it is unverified until `recover` succeeds. |
+| Guardian budget expires | `ITIMER_REAL` with no SIGALRM handler. The kernel ends the guardian even if the interpreter or SDK is stalled, then as for SIGKILL. |
+| Caller deadline (budget + grace) | The caller SIGKILLs the guardian, then as for SIGKILL. |
+| Whole runner, container/cgroup or host lost | Nothing local survives. Only the provider sandbox lifetimes bound the run. |
+
+`recover(provider, directory)` acquires the run lock without blocking before any
+provider operation, in every journal phase. While the guardian, launcher or script
+still holds it, the result is `refused_run_active` and no provider call is made.
+With the lock it does the following, and repeating it is harmless:
+- stops and observes the confirmed or reconciled app;
+- reconciles an unfinished create by name only;
+- touches nothing for a collision or an unstarted create;
+- refuses an identity mismatch, or a corrupt, truncated, reordered or oversized
+  journal, for manual handling.
+
+There is no caller override for "the creator's host is lost". Fencing a lost host
+independently is future work.
+
+Limits that remain:
+- The lock and the group kill cover only the trusted creator processes: guardian,
+  launcher, script and descendants that stay in the group.
+- A descendant that calls `setsid`/`setpgid`, is reparented elsewhere, or drops the
+  lock is not covered. One that keeps the output pipe makes the run fail with
+  `not_confirmed`; one that also closes it cannot be detected.
+- RPC, child and cleanup deadlines are cooperative asyncio deadlines. Only the
+  guardian's SIGALRM budget and the caller's SIGKILL are enforced outside the
+  interpreter, and the caller's bound exists only while the caller lives.
+- The caller must not fork while it holds the lifeline: an inherited write end can
+  hide caller death. The fixed child settings are environment overrides, not a
+  complete environment allowlist or an interpreter isolation boundary.
+- The guardian is a same-host process. If the target runner kills the whole job
+  process tree, cgroup or container when the controller ends (job-end orphan
+  cleanup, `docker stop`, pod deletion, systemd `KillMode=control-group`), the
+  guardian dies too.
+
+Before unattended cloud execution, these gates still remain:
+- show that the real runner lets the guardian's session outlive the controller for
+  its cleanup budget;
+- escrow the recovery identity off the host, or add an independent cleanup boundary
+  for runner loss;
+- the billing and spending gates below.
 
 `process_and_cleanup_passed` concerns the child exit and these observations only;
 callers must also run the bounded `public_summary.py` verdict checks. It is not a

@@ -4,6 +4,8 @@ Callers must first approve a concrete configuration and spending envelope. No CL
 resources. `supervise` creates one unique app, runs a bounded child, stops that same immutable app,
 and samples its provider inventory. A failed observation is never evidence of zero live resources.
 This is not a platform-wide cleanup service or an absolute guarantee about delayed provider work.
+`supervise` runs in the caller's process, so killing the caller skips its cleanup; guardian.py's
+`supervise_guarded` and `recover` cover controller death (see README).
 """
 from __future__ import annotations
 
@@ -106,17 +108,28 @@ async def cleanup(provider, identity, *, timeout=CLEANUP_SEC, interval=1):
         return {'state': 'not_verified', 'samples': None, 'live': None}
 
 
+def child_env(scenario, identity, directory):
+    """The fixed child environment: bound app and profile, local blobs/execution, no GPU or IDE."""
+    return {**os.environ, 'GYMHUB_MODAL_APP_ID': app_id(identity), 'GYMHUB_IDE': '0',
+            'GYMHUB_GPU_FALLBACK_IMAGE': '', 'GYMHUB_TASK_HOST': 'modal',
+            'GYMHUB_BLOBS': f'file:{Path(directory) / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
+            'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_STAGING_PROFILE': scenario + '-v1'}
+
+
+def child_args(scenario, directory):
+    """Fixed script and arguments for a profile (run with this interpreter, never a shell)."""
+    script, gym, slug, _ = PROFILES[scenario]
+    return [str(HERE / script), '--gym', gym, '--slug', slug,
+            '--out', str(Path(directory) / 'report.raw.json')]
+
+
 async def run_child(scenario, identity, directory):
     """Fixed script/arguments, private bounded log, hard process-group termination on timeout or flood."""
-    script, gym, slug, seconds = PROFILES[scenario]
+    seconds = PROFILES[scenario][3]
     directory = Path(directory)
-    env = {**os.environ, 'GYMHUB_MODAL_APP_ID': app_id(identity), 'GYMHUB_IDE': '0',
-           'GYMHUB_GPU_FALLBACK_IMAGE': '', 'GYMHUB_TASK_HOST': 'modal',
-           'GYMHUB_BLOBS': f'file:{directory / "blobs"}', 'GYMHUB_EXECUTOR': 'local',
-           'GYMHUB_DISPATCH_ONLY': '0', 'GYMHUB_STAGING_PROFILE': scenario + '-v1'}
-    raw_report = directory / 'report.raw.json'
+    env = child_env(scenario, identity, directory)
     proc = await asyncio.create_subprocess_exec(
-        sys.executable, str(HERE / script), '--gym', gym, '--slug', slug, '--out', str(raw_report),
+        sys.executable, *child_args(scenario, directory),
         env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         start_new_session=True)
 
