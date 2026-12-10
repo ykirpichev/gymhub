@@ -37,7 +37,7 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 | T1 | Participant reads tests or solution | **Met.** Tests go only into the verify sandbox, which is fresh and network-less. The workspace sandbox never receives them. The Modal host image carries tests, never `solution/` or `wrong/`. | `modalhost.verify`; `deploy/modal/taskhost.py` SKIP; `test_slices` |
 | T2 | Forging reward files from the session | **Met.** Only the workdir tar crosses over, into a fresh sandbox. | `modalhost.verify` writes `/in/snapshot.tar` into a new sandbox |
 | T3 | Reward forged by code inside the verifier | **Met for the pilot tasks.** The harness pattern applies: uid 65534, `timeout -s KILL`. Re-verifying top results: **built** (Admin, `POST /api/env/competitions/{id}/reverify`; the harnesses draw fresh random cases each run; the lower reward stands, marked on the standings). | gyms CI wrong-answer checks; harbor spike; `test_top_results_are_verified_again_and_the_lower_reward_stands` |
-| T4 | Snapshot attacks | **Met.** `snapshot.normalize` / `safe_members` runs on the board for both upload paths. The 16 MiB cap is checked in the sandbox before reading. | `tests/test_envtasks.py`; `test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it` |
+| T4 | Snapshot attacks | **Archive validation met and unit-tested; extraction in live sandboxes not re-checked.** `snapshot.normalize` / `safe_members` runs on the board for both upload paths and again before every extraction. Since 9 Dec it also checks the symlink graph, duplicate names, NUL and path bounds (see below). The 16 MiB cap is checked in the sandbox before reading. How Docker and Modal extract an accepted snapshot was not re-verified in that pass. | `tests/test_envtasks.py`; `tests/test_snapshot_links.py`; `test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it` |
 | T5 | Snapshot taken with a trojaned `tar` | **Accepted, changed.** The tar runs in the participant's own sandbox, so they can replace it. That only changes *their own* snapshot, which is then normalized and verified fresh. It cannot touch the verifier, the tests or anyone else. Same outcome as uploading any tar. | design note |
 | T6 | Escape to the host | **Met for Modal.** gVisor; no secrets, volumes or GPU in workspace sandboxes; hard `timeout`; `idle_timeout`. No public sessions on plain Docker (local mode runs on the participant's own machine). | `test_a_workspace_sandbox_is_locked_down_and_bounded`; `session_check.py` |
 | T7 | Docker socket exposure | **Met.** The Modal host has no Docker. Spark task-host mode remains opt-in and admin-only. | ADR D1 |
@@ -62,6 +62,70 @@ M2 runs remote workspaces and verification in **Modal Sandboxes** instead. Three
 | T21 | The wake endpoint is abused to burn Modal time | **Met.** It needs a key that only the board sees, and does nothing while a drain is running. The drain runs on 1/8 core with at most one container. | `deploy/modal/taskhost.py` `wake` |
 | T22 | Someone with Modal workspace access (Yury's account) | **Trusted, as an admin.** The Modal Dict holds the host's worker token. Removing the worker on the board cuts it off. | `taskhost.py` |
 | T23 | An orphaned sandbox keeps billing | **Met.** Hard `timeout` = wall clock + 30 s and `idle_timeout` = 5 min on every workspace; terminate on Submit or Give up; the host reports workspaces that ended on their own. | remote tests; `session_check.py` `stop`, `idle_ended` |
+
+## Snapshot archive hardening (9 Dec 2026, C5)
+
+Scope: archive validation in `gymhub/envtasks/snapshot.py` and the red-team harness only. This is a
+bounded, local check of what the validator accepts. It does not show how an accepted snapshot behaves
+once Docker or Modal extracts it.
+
+**Gap.** Before this change `normalize` and `safe_members` checked each symlink on its own, lexically.
+A chain of links that each look harmless (one link that goes up a level, a second that uses `..`
+through it) could point outside the extraction folder. A member stored beneath a symlink could be
+written through it. Two members with the same name were both kept, so the archive's order decided
+which won. A PAX name or link target containing NUL was accepted.
+
+**Change.** Every member's stored name and link target are first checked as stored, before `normpath`
+can drop a component. They may not contain NUL, may not exceed `MAX_PATH_BYTES` (4095 bytes) and may
+not be more than `MAX_PATH_DEPTH` (256) components deep. One check, `_check_tree`, then runs on the
+normalized members in `normalize` (incoming archives) and on the stored members in `safe_members`
+(before any extraction, without trusting that `normalize` produced them). It:
+- refuses two members with the same normalized name (including `./a` next to `a`, and a name that only
+  collides after `strip`);
+- refuses any member whose ancestor is a symlink or a regular file. This is one sorted pass over the
+  names, not a per-member walk of every ancestor;
+- resolves every link target one component at a time through the archive's other links, applying `..`
+  only to an already resolved (link-free) path. It refuses absolute or empty targets, any step above
+  the workspace root, a resolution that uses more than `MAX_LINK_HOPS` (40) symlinks counting the link
+  itself (cycles), and a resolved path deeper or longer than the limits above;
+- charges every target's components to a per-snapshot budget (`MAX_LINK_STEPS`, 1,000,000) *before*
+  they are split and queued, so a self-referencing target cannot grow the queue past the budget.
+
+`safe_members` also requires names in normalized form (no `./`, `..`, `//`, trailing `/`) and at most
+`MAX_FILES` members. Links that stay inside are kept, including chains and dangling links (`lib64 ->
+lib`, `node_modules/.bin/x -> ../x/cli.js`). Output is still deterministic, and the public functions
+and their signatures are unchanged.
+
+**Red-team harness (`examples/redteam/verifier_redteam.py`).**
+- **Empty selections:** it exits 2 when nothing is selected (no arguments, or `--all` with no tasks),
+  instead of passing without checking anything. `--all` covers only the `terminal` and `teams` gyms.
+- **Visible markers:** the shell probe silences only each failing command, so its success markers reach
+  the verifier log. A reward write, a test read or a test write each print a marker that `check()`
+  detects.
+- **Literal paths:** the probe's paths and the workspace folder are shell-quoted, so they are never
+  interpreted as shell syntax.
+
+**Evidence from this pass (local unit tests, no Docker).**
+- `tests/test_snapshot_links.py` covers:
+  - escaping chains and cycles;
+  - exactly 40 and 41 symlinks;
+  - the step budget, charged before expansion;
+  - name, target and resolved-path bounds, at the limit and one over;
+  - NUL in PAX names and targets;
+  - members beneath links and files;
+  - duplicates and non-normalized stored names;
+  - legitimate links and chains, which are kept and give deterministic output.
+
+  Hostile cases are checked through both `normalize` and `safe_members`.
+- `tests/test_redteam_harness.py`: empty, malformed and over-broad selections fail or are narrowed. The
+  shell and Python probes, run against temporary folders (including one whose name holds spaces and
+  shell metacharacters), emit detectable markers when they succeed and stay silent when they fail.
+- `tests/test_envtasks*.py` still pass.
+
+**Not verified by this pass.** The harness's Docker scenarios were not re-run, and this review makes no
+claim about their results. Docker, Modal and GPU behaviour, extraction by the real `tar` in a sandbox,
+and live sandbox isolation remain unverified by it. The independent review in item 1 below is still
+required.
 
 ## Open before the pilot (M3)
 
