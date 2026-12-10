@@ -128,17 +128,18 @@ def set_workspace(store: Store, session_id: str, member_id: str, fields: dict) -
 
 # ---- whether this board can start one ------------------------------------------------------------
 
-_hosts: dict[str, tuple[float, list[dict]]] = {}
+_hosts: dict[str, tuple[Store, float, list[dict]]] = {}
 
 
 def hosts(store: Store) -> list[dict]:
-    """Admins' task hosts that run remote sessions (runners/ docs), cached for 30 s per instance."""
+    """Admins' task hosts that run remote sessions (runners/ docs), cached for 30 s for the same Store instance."""
     cached = _hosts.get("all")
-    if cached and time.time() - cached[0] < 30:
-        return cached[1]
+    if cached and cached[0] is store and time.time() - cached[1] < 30:
+        return cached[2]
     found = [doc for _id, doc in store.recent("runners", "heartbeat_at", 100)
              if (doc.get("capabilities") or {}).get("remote_sessions")]
-    _hosts["all"] = (time.time(), found)
+    # Keep one entry, including its owner: a different store must never inherit host links.
+    _hosts["all"] = (store, time.time(), found)
     return found
 
 

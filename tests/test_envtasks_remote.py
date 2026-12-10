@@ -631,3 +631,42 @@ def test_the_compute_page_shows_the_modal_host_as_on_demand_without_its_links(bo
     caps = row["capabilities"]
     assert caps["on_demand"] is True and caps["task_host"] is True  # the page says "on demand", not offline
     assert "wake_url" not in caps and "tool_url" not in caps  # links carry the host's key
+
+
+def test_remote_host_discovery_never_reuses_another_stores_links(tmp_path, monkeypatch, _env):
+    from gymhub.store import SqliteStore
+
+    first = SqliteStore(str(tmp_path / "first.db"))
+    second = SqliteStore(str(tmp_path / "second.db"))
+    one = {"heartbeat_at": remote.now(), "capabilities": MODAL_HOST}
+    first.set("runners", "one", one)
+    assert remote.available(first)
+    assert not remote.available(second)
+    remote.wake_hosts(second)
+    assert _env == []
+    with pytest.raises(remote.ToolError, match="No task host"):
+        remote.tool_call(second, "sandbox", "read", {"path": "/app/file"})
+
+    # Switching stores in either direction invalidates the one-entry cache.
+    remote.wake_hosts(first)
+    assert _env == [WAKE]
+    second.set("runners", "two", {"heartbeat_at": remote.now(), "capabilities": {
+        **MODAL_HOST, "wake_url": "https://unit-two.modal.run?k=fake",
+        "tool_url": "https://unit-two.modal.run?k=fake"}})
+    calls = []
+    monkeypatch.setattr(remote, "_post_json", lambda url, body, timeout: calls.append(url) or {"ok": True})
+    assert remote.tool_call(second, "sandbox", "read", {"path": "/app/file"}) == {"ok": True}
+    assert calls == ["https://unit-two.modal.run?k=fake"]
+
+
+def test_remote_host_discovery_reuses_same_store_until_ttl(tmp_path, monkeypatch):
+    from gymhub.store import SqliteStore
+
+    store = SqliteStore(str(tmp_path / "cache.db"))
+    stamp = [100.0]
+    monkeypatch.setattr(remote.time, "time", lambda: stamp[0])
+    assert remote.hosts(store) == []
+    store.set("runners", "one", {"heartbeat_at": 100, "capabilities": MODAL_HOST})
+    assert remote.hosts(store) == []
+    stamp[0] = 131
+    assert len(remote.hosts(store)) == 1
