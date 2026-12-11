@@ -1,0 +1,10 @@
+diff --git a/sympy/__init__.py b/sympy/__init__.py
+index 3d5cab161a995f09fc96b69a2f806fe3168e3d3f..418082ff6c541046d11e5f4d48b22dc6d8000d0c 100644
+--- a/sympy/__init__.py
++++ b/sympy/__init__.py
+@@ -534,3 +534,5 @@ __all__.extend([
+     'tensor',
+     'utilities',
+ ])
++
++# GymHub unresolved control: preserve the pinned base behavior.
