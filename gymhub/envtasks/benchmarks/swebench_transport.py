@@ -410,7 +410,8 @@ class Transport(nd._Lifecycle):
     def __init__(self, *, image_id: str, image_name: str, instance_id: str, base_commit: str, inputs: Inputs,
                  stage: AttemptStage, profile: Profile = Profile(),
                  journal: Callable[[str, str], None] | None = None,
-                 record: Callable[[dict], None] | None = None, cancel: threading.Event | None = None):
+                 record: Callable[[dict], None] | None = None, cancel: threading.Event | None = None,
+                 sampler=None):
         if not nd.IMAGE_ID.match(image_id or ""):
             raise ValueError("the image must be a local image ID (sha256:...)")
         if type(image_name) is not str or not IMAGE_NAME.match(image_name):
@@ -439,6 +440,10 @@ class Transport(nd._Lifecycle):
         self.eval_output_bytes = 0
         self._current = nd._Run()
         self._used = False
+        # Optional host measurement (swebench_probes.CgroupSampler). Measurements never feed summary(),
+        # classification or cleanup: every sampler call is contained in _sample/_measure.
+        self.sampler = sampler
+        self.eval_wall_ms: int | None = None
 
     # --- journal and records -------------------------------------------------------------------------------
 
@@ -470,6 +475,37 @@ class Transport(nd._Lifecycle):
                 "eval_exit": eval_ops[-1].get("exit") if eval_ops else None,
                 "eval_timed_out": bool(eval_ops and eval_ops[-1].get("limit") == "wall_timeout"),
                 "eval_output_bytes": self.eval_output_bytes, "oom_killed": self.oom_killed, "execs": self.execs}
+
+    def measurements(self) -> dict:
+        """Host measurements, kept apart from summary(): the sampler's fixed result (None without a
+        sampler) and the eval's host wall time in milliseconds (None if eval never ran)."""
+        cgroup = None
+        if self.sampler is not None:
+            try:
+                cgroup = self.sampler.result()
+            except Exception:
+                cgroup = None
+        return {"cgroup": cgroup, "eval_wall_ms": self.eval_wall_ms}
+
+    # --- host measurement ----------------------------------------------------------------------------------
+
+    def _measure(self, call, *args) -> None:
+        """Run one sampler call; a measurement failure never changes the attempt."""
+        if self.sampler is None:
+            return
+        try:
+            call(*args)
+        except Exception:
+            pass
+
+    def _expired(self) -> bool:
+        """True once the attempt's absolute deadline has passed. Telemetry never spends what is left
+        for cleanup: past the deadline a sample is recorded as skipped, with no kernel read."""
+        return self._deadline is not None and time.monotonic() >= self._deadline
+
+    def _sample(self, point: str) -> None:
+        if self.sampler is not None:
+            self._measure(self.sampler.skip if self._expired() else self.sampler.sample, point)
 
     # --- container lifecycle -------------------------------------------------------------------------------
 
@@ -525,9 +561,18 @@ class Transport(nd._Lifecycle):
             ok = result.returncode == 0
         except (OSError, subprocess.SubprocessError):
             ok = False
-        if not ok or not self._running():
+        state = self._inspect(self.container_id) if ok else None
+        if state is None or state.get("Running") is not True:
             self._fault("engine")
         self.started = True
+        if self.sampler is not None:
+            # The host PID comes from the same trusted State document; the cgroup is resolved once
+            # while the container runs, because its scope disappears when the container stops.
+            if self._expired():
+                self._measure(self.sampler.skip)
+            else:
+                self._measure(self.sampler.attach, self.container_id, state.get("Pid"))
+            self._sample("start")
         steps = {
             "stage_env": (["tar", "-xf", f"{INPUTS_DIR}/{ENV_ARCHIVE}", "-C", ENV_DIR, "--strip-components=1",
                            "--no-same-owner"], None),
@@ -572,6 +617,7 @@ class Transport(nd._Lifecycle):
     def _kill(self, reason: str) -> None:
         if self.limit is None:
             self.limit = reason
+        self._sample("before_kill")  # the container's cgroup is gone once it is killed
         try:
             nd._docker("kill", self.container_id, timeout=self._timeout())
         except (OSError, subprocess.SubprocessError):
@@ -583,6 +629,12 @@ class Transport(nd._Lifecycle):
             if self.state == "uncertain":
                 raise nd.CleanupUncertain(self.name)
             return
+        if self.sampler is not None:
+            try:
+                if self.started and self.limit is None:
+                    self._sample("before_close")  # still running: removal stops it and its cgroup
+            finally:
+                self._measure(self.sampler.release)
         if self.started and not self.oom_killed:
             _started, self.oom_killed = self._state(self.container_id)
         self._remove(self.name, self.container_id, self._current)
@@ -663,6 +715,7 @@ class Transport(nd._Lifecycle):
         if not self._running():
             self._record({"op": op, "fault": "engine"})
             self._fault("engine")  # the container died under an exec we did not stop
+        self._sample(op)
         entry["exit"] = run.proc.returncode
         self._record(entry)
         return run.proc.returncode, bytes(run.out.data)
@@ -767,6 +820,9 @@ class Transport(nd._Lifecycle):
                 raise
             output = bytes(self._current.out.data) if self._current.out is not None else b""
             return output.decode(errors="replace"), True, time.monotonic() - started
+        finally:
+            # Host wall time of the eval exec (kill and settle included); telemetry only.
+            self.eval_wall_ms = int((time.monotonic() - started) * 1000)
         self.eval_output_bytes = len(output)
         return output.decode(errors="replace"), False, time.monotonic() - started
 

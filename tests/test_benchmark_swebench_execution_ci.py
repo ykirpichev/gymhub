@@ -123,7 +123,8 @@ def test_oom_cannot_hide_a_transport_interface_fault():
     assert ci.classify(summary, None, "synthetic__grading-1") == "infra_error"
 
 
-@pytest.mark.parametrize("change", ["manifest", "source", "environment", "eval", "profile", "recipe"])
+@pytest.mark.parametrize("change", ["manifest", "source", "environment", "eval", "profile", "recipe",
+                                    "probe_recipe"])
 def test_execution_version_changes_with_every_execution_input(monkeypatch, change):
     from dataclasses import replace
     from gymhub.envtasks.benchmarks.swebench_transport import Profile
@@ -143,7 +144,8 @@ def test_execution_version_changes_with_every_execution_input(monkeypatch, chang
         profile = replace(profile, eval_wall_sec=30)
     else:
         digest = ci.prep.digest
-        monkeypatch.setattr(ci.prep, "digest", lambda path: "d" * 64 if path.name == "swebench_transport.py" else digest(path))
+        name = "swebench_probes.py" if change == "probe_recipe" else "swebench_transport.py"
+        monkeypatch.setattr(ci.prep, "digest", lambda path: "d" * 64 if path.name == name else digest(path))
     assert ci.execution_version(manifest, prepared, script, profile) != before
 
 
@@ -163,3 +165,199 @@ def test_capacity_guard_accounts_for_utf8_expansion(tmp_path, monkeypatch):
         ci.require_attempt_capacity(tmp_path, Profile())
     monkeypatch.setattr(ci.shutil, "disk_usage", lambda path: SimpleNamespace(free=48 * 1024**2))
     ci.require_attempt_capacity(tmp_path, Profile())
+
+
+# --- the @2 public summary: measurements beside, never inside, the verdicts ---------------------------------
+
+MANIFEST = {"instances": [{"instance_id": "synthetic__grading-1",
+                           "verifier_test_counts": {"baseline": 21, "target": 1}}]}
+
+
+def _cgroup(status="complete"):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    value = dict.fromkeys(probes.RESULT_KEYS)
+    value.update(status=status, reason=None, samples=11, failed_samples=0, skipped_samples=0,
+                 captured_before_stop=True)
+    if status == "unavailable":
+        value.update(reason="no_pid", samples=0)
+        return value
+    value.update(memory_peak_bytes=900 * 1024**2, pids_peak=40, pids_peak_source="kernel",
+                 shmem_max_sampled_bytes=1024, anon_max_sampled_bytes=2048, memory_max_events=0, oom_events=0,
+                 oom_kill_events=0, cpu_usage_usec=10**7, cpu_nr_throttled=None, cpu_throttled_usec=None)
+    if status == "partial":
+        value.update(reason="sample_failed", failed_samples=1)
+    return value
+
+
+def _controller(peak=True):
+    return {"platform": "linux", "service_memory_peak_bytes": 400 * 1024**2 if peak else None,
+            "service_peak_source": "kernel" if peak else "unavailable", "rss_reported_unit": "kibibytes",
+            "rss_self_bytes": 90 * 1024**2, "rss_largest_child_bytes": 60 * 1024**2}
+
+
+def summary(*, statuses=("complete",) * 6, peak=True, work_samples=12, matrix_passed=True, leftovers=0):
+    rows = []
+    for candidate, lane in ci.ATTEMPTS:
+        rows.append({"candidate": candidate, "lane": lane, "status": "passed" if candidate == "reference" else "failed",
+                     "matches": True, "baseline_passed": 21, "target_passed": 1 if candidate == "reference" else 0,
+                     "output_bytes": 5000, "removed": True, "diagnostics": ci.output_diagnostics(b""),
+                     "measurements": {"cgroup": _cgroup(statuses[len(rows)]), "eval_wall_ms": 4200}})
+    work = {"work_used_max_sampled_bytes": 300 * 1024**2 if work_samples else None, "work_samples": work_samples,
+            "work_failed_samples": 0}
+    measurements = ci.run_measurements([row["measurements"]["cgroup"] for row in rows], _controller(peak), work)
+    return {"schema": ci.SCHEMA, "instance": "synthetic__grading-1", "source_sha256": "a" * 64,
+            "harness_revision": ci.adapter.HARNESS_REVISION, "official_task": True, "trusted_live_scoring": False,
+            "matrix_passed": matrix_passed,
+            "passed": matrix_passed and leftovers == 0 and measurements["gate"] == "complete",
+            "attempts": rows, "leftovers": leftovers, "empty_artifact_reward": 0, "private_postimages_in_bundle": 0,
+            "environment_bytes": 10**9, "measurements": measurements}
+
+
+def test_a_complete_measured_matrix_passes():
+    value = summary()
+    ci.validate_public_summary(value, MANIFEST)
+    assert value["passed"] and value["measurements"]["gate"] == "complete"
+    assert value["measurements"]["profile_frozen"] is False
+    assert value["measurements"]["scope"] == "one_linux_runner_one_instance"
+
+
+@pytest.mark.parametrize("kw,gate", [
+    ({"statuses": ("complete",) * 5 + ("unavailable",)}, "partial"),
+    ({"statuses": ("complete",) * 5 + ("partial",)}, "partial"),
+    ({"peak": False}, "partial"),
+    ({"work_samples": 7}, "partial"),
+    ({"statuses": ("unavailable",) * 6, "peak": False, "work_samples": 0}, "unavailable"),
+])
+def test_missing_measurements_fail_the_run_but_keep_every_attempt_status(kw, gate):
+    value = summary(**kw)
+    ci.validate_public_summary(value, MANIFEST)
+    assert value["measurements"]["gate"] == gate and value["matrix_passed"] and not value["passed"]
+    assert [row["status"] for row in value["attempts"]] == [row["status"] for row in summary()["attempts"]]
+
+
+def _drop_row_measurements(v):
+    del v["attempts"][0]["measurements"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda v: v.pop("measurements"),
+    lambda v: v.pop("matrix_passed"),
+    lambda v: v.update(extra=1),
+    lambda v: v.update(schema="gymhub-swebench-execution@1"),
+    _drop_row_measurements,
+    lambda v: v["attempts"][0]["measurements"].update(log="x"),
+    lambda v: v["attempts"][0]["measurements"].update(eval_wall_ms=-1),
+    lambda v: v["attempts"][0]["measurements"].update(eval_wall_ms=ci.MAX_EVAL_WALL_MS + 1),
+    lambda v: v["attempts"][0]["measurements"].update(eval_wall_ms=1.5),
+    lambda v: v["attempts"][0]["measurements"]["cgroup"].pop("pids_peak"),
+    lambda v: v["attempts"][0]["measurements"]["cgroup"].update(path="/sys/fs/cgroup/x"),
+    lambda v: v["attempts"][0]["measurements"]["cgroup"].update(memory_peak_bytes=2**40 * 1024),
+    lambda v: v["attempts"][1]["measurements"].update(cgroup={**_cgroup("unavailable"), "memory_peak_bytes": 0}),
+    lambda v: v["measurements"].update(gate="partial"),                  # gate disagrees with its parts
+    lambda v: v["measurements"].update(profile_frozen=True),
+    lambda v: v["measurements"].update(scope="all_runners"),
+    lambda v: v["measurements"].update(work_samples=13),
+    lambda v: v["measurements"].update(work_used_max_sampled_bytes=None),  # samples without a value
+    lambda v: v["measurements"]["controller"].update(rss_reported_unit="bytes"),
+    lambda v: v["measurements"]["controller"].update(service_memory_peak_bytes=None),
+    lambda v: v["measurements"]["controller"].update(private="x"),
+    lambda v: v.update(passed=False),                                     # verdict disagrees with its parts
+    lambda v: v.update(matrix_passed=False),
+    lambda v: v.update(attempts=v["attempts"][::-1]),
+    lambda v: v.update(trusted_live_scoring=True),
+])
+def test_the_public_summary_is_strict(change):
+    value = summary()
+    ci.validate_public_summary(value, MANIFEST)
+    change(value)
+    with pytest.raises(PreparationError):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+def test_a_partial_gate_cannot_claim_a_pass():
+    value = summary(peak=False)
+    value["passed"] = True
+    with pytest.raises(PreparationError, match="verdict"):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+def test_work_usage_is_a_bounded_sample_never_zero_when_missing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    usage = ci.WorkUsage(tmp_path)
+    values = iter([10, 30, 20])
+    monkeypatch.setattr(ci.shutil, "disk_usage", lambda path: SimpleNamespace(used=next(values)))
+    for _ in range(3):
+        usage.sample()
+    assert usage.result() == {"work_used_max_sampled_bytes": 30, "work_samples": 3, "work_failed_samples": 0}
+    def broken(path):
+        raise OSError("gone")
+    monkeypatch.setattr(ci.shutil, "disk_usage", broken)
+    failed = ci.WorkUsage(tmp_path)
+    for _ in range(ci.MAX_WORK_SAMPLES + 5):
+        failed.sample()
+    assert failed.result() == {"work_used_max_sampled_bytes": None, "work_samples": 0,
+                               "work_failed_samples": ci.MAX_WORK_SAMPLES}
+
+
+def test_an_invalid_sampler_result_is_published_as_unavailable():
+    from types import SimpleNamespace
+    transport = SimpleNamespace(measurements=lambda: {"cgroup": {"status": "complete", "memory_peak_bytes": 0},
+                                                      "eval_wall_ms": -5})
+    measured = ci.attempt_measurements(transport)
+    assert measured["eval_wall_ms"] is None
+    assert (measured["cgroup"]["status"], measured["cgroup"]["reason"]) == ("unavailable", "result_invalid")
+    assert measured["cgroup"]["memory_peak_bytes"] is None
+    absent = ci.attempt_measurements(SimpleNamespace(measurements=lambda: {"cgroup": None, "eval_wall_ms": None}))
+    assert absent["cgroup"]["status"] == "unavailable"
+
+
+def test_publication_reports_the_gate_and_matrix_separately(tmp_path, capsys):
+    import json
+    work = tmp_path / "work"; work.mkdir()
+    (work / "summary.json").write_text(json.dumps(summary(peak=False)))
+    ci.publish(work, tmp_path / "public", MANIFEST)
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {"passed": False, "matrix_passed": True, "measurement_gate": "partial", "attempts": 6,
+                       "leftovers": 0}
+    assert (tmp_path / "public" / "summary.json").stat().st_size < 65536
+
+
+def _set(row, **fields):
+    return lambda v: v["attempts"][row].update(fields)
+
+
+@pytest.mark.parametrize("change", [
+    _set(0, removed=False),                                   # a match must have been removed
+    _set(0, status="failed"),                                  # reference match must pass
+    _set(1, status="passed"),                                  # starter match must fail
+    _set(0, baseline_passed=20),                               # a match keeps every baseline test
+    _set(2, target_passed=1),                                  # a wrong patch cannot fix the target
+    _set(0, target_passed=0),
+    _set(3, baseline_passed=22),                               # more than the official list holds
+    lambda v: v.update(empty_artifact_reward=1),
+    lambda v: v.update(leftovers=1),                           # matrix_passed true with leftovers
+    lambda v: v["attempts"][4].update(matches=False),          # matrix_passed true with a mismatch
+])
+def test_contradictory_status_claims_are_refused(change):
+    value = summary()
+    change(value)
+    with pytest.raises(PreparationError):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+def test_a_non_matching_row_is_kept_as_recorded():
+    value = summary(matrix_passed=False)
+    # Aggregate counts can agree while the per-test maps differ between lanes.
+    value["attempts"][4]["matches"] = False
+    ci.validate_public_summary(value, MANIFEST)
+    value["attempts"][5].update(matches=False, status="infra_error", removed=False, baseline_passed=0, target_passed=0)
+    ci.validate_public_summary(value, MANIFEST)
+    assert not value["passed"] and not value["matrix_passed"]
+    value["matrix_passed"] = True
+    with pytest.raises(PreparationError, match="matrix"):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+def test_the_manifest_must_carry_the_verifier_counts():
+    with pytest.raises(PreparationError, match="manifest"):
+        ci.validate_public_summary(summary(), {"instances": [{"instance_id": "synthetic__grading-1"}]})

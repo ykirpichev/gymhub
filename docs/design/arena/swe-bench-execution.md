@@ -1,9 +1,14 @@
 # SWE-bench official task execution — B2 design
 
-Status: implementation draft, revision 3, for review ([gymhub#128](https://github.com/ykirpichev/gymhub/issues/128),
+Status: implementation draft, revision 4, for review ([gymhub#128](https://github.com/ykirpichev/gymhub/issues/128),
 coordinated in #123). Source preparation, bounded transport and the official-task CI matrix are
-implemented; real Docker evidence is pending. The capacity/provenance and hostile-patch checks
-below remain acceptance work, not completed evidence. It extends
+implemented. [PR #215](https://github.com/ykirpichev/gymhub/pull/215) merged after the real
+[official-task matrix passed](https://github.com/ykirpichev/gymhub/actions/runs/48707659854): all six
+expected attempts matched, reference executions passed all 22 tests, and all containers were removed.
+Host-side resource measurement is implemented (see "Capacity measurements (host side)") but has
+no run evidence yet. The rest of the capacity probe,
+the provenance probe and the hostile-patch checks below remain acceptance work, not completed
+evidence. It extends
 [swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
 
 This design runs **official-harness execution with bounded transport**:
@@ -428,7 +433,8 @@ jobs, `source` and then `execute`, and only `source.tar` and its digest pass bet
 
 Publication rules:
 
-- The only upload is a fixed-schema summary: enums, integers, booleans and public digests.
+- The only upload is a fixed-schema summary: enums, integers, booleans, public digests, and
+  `null` for unavailable measurements. It contains no paths, cgroup names or log text.
   Diagnostic counts are restricted to this CI-controlled candidate matrix; they must never
   be published for participant-controlled code, which could encode hidden data in counts.
 - The execution workflow publishes no raw logs or JUnit. The separate synthetic grader/transport
@@ -463,14 +469,123 @@ Also required:
   and booleans.
 - **Provenance:** the booleans from "Install and log-grading limits".
 - **Capacity probe:**
-  - `env.tar` bytes and members;
-  - peak tmpfs use per mount;
-  - container `memory.peak` and PIDs;
-  - controller peak RSS;
-  - the high-water mark on `work`;
-  - reference eval wall time and output bytes.
+  - `env.tar` bytes (already published as `environment_bytes`) and members (pending);
+  - sampled tmpfs use per mount (pending: container-side `statfs` can report an end state,
+    not a kernel high-water mark; this slice adds neither);
+  - container `memory.peak` and PIDs (implemented, host side; see below);
+  - the controller service's `memory.peak` and `ru_maxrss` (implemented);
+  - sampled used bytes on `work` (implemented; a sampled maximum, not a high-water mark);
+  - eval wall time (implemented) and output bytes (already published).
 
   The profile freezes only from these numbers, in a reviewed follow-up.
+
+### Capacity measurements (host side)
+
+`swebench_probes.py` measures from the host only. Nothing runs in the container for it, and it
+never feeds `classify`, `summary()` or cleanup. The evidence it gives is one Linux runner and one
+instance. `measurements.scope` is `one_linux_runner_one_instance` and `measurements.profile_frozen`
+is `false` until a reviewed follow-up.
+
+**Container cgroup.** The transport resolves the cgroup once, after `docker start`, from trusted
+host data:
+
+- the host PID comes from the same `State` document that confirms the container runs;
+- host `/proc/<pid>/cgroup` must be exactly one cgroup v2 line (`0::/…`);
+- its last path component must name the full 64-hex container ID (`docker-<id>.scope` for the
+  systemd driver, `<id>` for cgroupfs);
+- empty, `.` and `..` components are refused;
+- the directory is opened one component at a time with `O_NOFOLLOW` and kept as a descriptor.
+
+Kernel files are read through that descriptor, at most 4 KiB each, with `O_NOFOLLOW`:
+
+- values must be bounded decimal integers;
+- duplicate keys are refused;
+- kernel-known extra keys are allowed;
+- the required keys must be present: `memory.peak`, `pids.current`, `memory.events`
+  (`max`, `oom`, `oom_kill`), `memory.stat` (`anon`, `file`, `shmem`) and `cpu.stat`
+  (`usage_usec`).
+
+The throttling fields of `cpu.stat` are optional. `pids.peak` may be absent only as a missing file
+(`ENOENT`, an older kernel). If the file is present but symlinked, unreadable, oversized, malformed
+or out of range, the sample fails; it never falls back to `pids.current`.
+
+**When samples are taken.** Samples are taken after start, after each staging step and after each
+successful counted exec. Because the container's scope disappears when it stops, the transport
+always takes one more sample:
+
+- before `docker kill` on a timeout, output overflow or cancellation;
+- before removal otherwise.
+
+The cap is a fixed 32 samples per attempt. The worst case is 20: 1 start, 5 staging steps,
+12 execs, 1 before kill and 1 before removal. A test checks the cap against the transport's
+constants. Sampling adds one descriptor read per file, with no Docker call. The PID comes from the
+inspect the start check already makes, so sampling consumes no part of the attempt's deadline
+beyond local file reads. Once the attempt's absolute deadline has passed, the transport makes
+no attach and no kernel read. It counts each sample it skips (`skipped_samples`, reason
+`deadline`), so the attempt cannot be `complete`. It still releases the cgroup descriptor and
+runs cleanup as before. Classification is unchanged.
+
+**Published per attempt** (`attempts[i].measurements`):
+
+| Field | Meaning |
+|---|---|
+| `memory_peak_bytes` | the kernel's `memory.peak` |
+| `pids_peak` with `pids_peak_source` | `kernel` (`pids.peak` in every sample) or `sampled_current` (the largest sampled `pids.current` on kernels without `pids.peak`). A sampled value is never labelled a peak. |
+| `shmem_max_sampled_bytes` | the largest sampled `memory.stat` value, combining every tmpfs; not a per-mount peak |
+| `anon_max_sampled_bytes` | the largest sampled `memory.stat` value |
+| `memory_max_events`, `oom_events`, `oom_kill_events` | from `memory.events` |
+| CPU usage and throttling | from `cpu.stat` |
+| `eval_wall_ms` | the eval exec's host wall time |
+
+**Status.** Each attempt's cgroup measurement `status` is:
+
+- `complete`: attached, no failed sample, a final sample before stop, within the cap;
+- `partial`: some good samples (reason `sample_cap`, `deadline`, `sample_failed` or
+  `no_final_sample`);
+- `unavailable`: with a reason enum.
+
+Missing values are `null`, never `0`.
+
+**Published per run** (`measurements`):
+
+- `controller`: the service's own `memory.peak`, read from `/proc/self/cgroup`, which includes
+  every Docker CLI child. Beside it, `ru_maxrss` for the controller process and for its largest
+  single reaped child, normalized to bytes. `rss_reported_unit` states the platform's unit:
+  `kibibytes` on Linux, `bytes` on macOS. The RSS maxima are never added to each other or to the
+  service peak.
+- `work_used_max_sampled_bytes`: the work filesystem's used bytes, sampled before and after each
+  attempt (12 samples). Usage between samples, such as an eval log while it is written, is not seen.
+- `gate`:
+  - `complete` only if every attempt's cgroup is complete, the service peak was read and all 12
+    work samples succeeded;
+  - `unavailable` if none were;
+  - `partial` otherwise.
+
+The summary schema is `gymhub-swebench-execution@2`. `matrix_passed` is the previous
+`passed`: every attempt matched, with no leftovers. `passed` is true only when `matrix_passed` is
+true and the gate is `complete`. So a measurement failure fails the run while every attempt's
+`status` stays as classified. The validator checks fixed keys at every level, enums, bounds, null
+and status consistency, attempt order, and that the gate and `passed` agree with their parts.
+It also refuses contradictory status claims:
+
+- `matrix_passed` must equal "all six rows match and there are zero leftovers";
+- `empty_artifact_reward` must be 0;
+- no row's counts may exceed the manifest's `verifier_test_counts`;
+- a matching row must be removed, with the expected status (`passed` for the reference,
+  `failed` otherwise), every baseline test passing, and the full target count for the reference
+  and 0 for the others.
+
+A non-matching row is kept as recorded, because per-test maps can differ between lanes even when
+these aggregate counts agree.
+
+**Known limits.**
+
+- The service peak covers the whole service lifetime, including the matrix's setup before the
+  first attempt.
+- `ru_maxrss` of children covers reaped children only.
+- No per-mount tmpfs peak.
+- `memory.peak` needs kernel 5.19 or later; on an older kernel the gate is not `complete`.
+- No container-side probe of any kind.
 
 ### B. Planned synthetic adversarial bounds checks (not yet CI evidence)
 
@@ -551,7 +666,8 @@ Test-only seams cover the rest:
    - loop filesystems;
    - the bounded `systemd-run` service;
    - both lanes;
-   - the probes;
-   - the closed-schema summary.
+   - the probes (host resource measurement is in `swebench_probes.py`; image comparison,
+     provenance and per-mount tmpfs probes are still to come);
+   - the closed-schema summary (`gymhub-swebench-execution@2`).
 5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
    numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.
