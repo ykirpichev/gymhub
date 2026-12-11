@@ -26,6 +26,7 @@ from . import swebench_source as source
 from . import swebench_preparation as prep
 from . import swebench_image as image_source
 from . import swebench_probes as probes
+from . import swebench_post_eval as post_eval
 
 
 def extract_source(bundle: Path, destination: Path, expected: str) -> None:
@@ -149,6 +150,68 @@ def private_blob_probe(repository: Path, base: str, row: dict, work: Path) -> di
                 "private_postimages_in_bundle": sum(oid in bundle_objects for oid in nonbase)}
 
 
+def post_eval_request(repository: Path, base: str, patch: bytes, paths: list[str], work: Path):
+    """Private expected postimages for the exact executed CI patch, without mutating solver source.
+
+    These six controlled candidates modify existing regular files. Deletions are not represented by
+    this observation protocol and are refused here, not silently counted as verified. No test patch,
+    path or object ID is added to public output. The disposable object store is removed before eval.
+    """
+    if (type(patch) is not bytes or len(patch) > adapter.MAX_PATCH_BYTES
+            or type(paths) is not list or len(paths) > post_eval.MAX_PATHS
+            or len(set(paths)) != len(paths)):
+        raise prep.PreparationError("post-eval input exceeds its contract")
+    if not patch:
+        if paths:
+            raise prep.PreparationError("post-eval input paths mismatch")
+        return post_eval.encode_request([])
+    objects = str(repository.resolve() / ".git/objects")
+    if any(c in objects for c in "\n\r"):
+        raise prep.PreparationError("post-eval source path unsupported")
+    env = {"PATH": os.defpath, "LC_ALL": "C", "GIT_CONFIG_NOSYSTEM": "1",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}
+    with tempfile.TemporaryDirectory(dir=work, prefix="post-eval-index-") as tmp:
+        root = Path(tmp)
+        (root / "template").mkdir()
+        env["GIT_TEMPLATE_DIR"] = str(root / "template")
+        def git(*args, data=None):
+            try:
+                result = subprocess.run(["git", *args], env=env, input=data, capture_output=True, timeout=15)
+            except (OSError, subprocess.SubprocessError):
+                raise prep.PreparationError("post-eval index preparation failed") from None
+            if result.returncode or len(result.stdout) > 1024**2 or len(result.stderr) > 1024**2:
+                raise prep.PreparationError("post-eval index preparation failed")
+            return result.stdout
+        git("init", "--bare", "--quiet", str(root / "git"))
+        (root / "git/objects/info/alternates").write_text(objects + "\n")
+        env.update(GIT_DIR=str(root / "git"), GIT_INDEX_FILE=str(root / "index"))
+        git("read-tree", base)
+        git("apply", "--cached", "--whitespace=nowarn", "-", data=patch)
+        records = git("diff-index", "--cached", "--raw", "-z", "--no-abbrev", "--no-renames", base, "--").split(b"\0")
+        entries = []
+        try:
+            if records[-1] != b"" or (len(records) - 1) % 2:
+                raise ValueError
+            for offset in range(0, len(records) - 1, 2):
+                oldmode, mode, oldoid, oid, status = records[offset].decode("ascii").lstrip(":").split()
+                path = source._path(records[offset + 1])
+                if status != "M" or oldmode != mode or mode not in {"100644", "100755"}:
+                    raise ValueError
+                entries.append((path, oid))
+            if sorted(path for path, _ in entries) != sorted(paths):
+                raise ValueError
+            return post_eval.encode_request(entries)
+        except (ValueError, source.SourceError):
+            raise prep.PreparationError("post-eval changed files unsupported") from None
+
+
+def post_eval_gate(attempts: list, profile) -> bool:
+    """Separate controlled compatibility gate; never changes candidate classification."""
+    caps = post_eval.caps_from_profile(profile)
+    return bool(len(attempts) == len(ATTEMPTS) and all(
+        post_eval.compatible(row["post_eval"], caps) for row in attempts))
+
+
 def journal_at(work: Path):
     path = work / "containers.jsonl"
     def journal(event, name):
@@ -241,7 +304,7 @@ def admit(repository: Path, base: str, patch: bytes, policy: list[str]) -> dict:
 def execution_version(manifest: dict, prepared: dict, eval_script: bytes, profile) -> str:
     """Private experiment identity includes every staged input and the execution recipe."""
     recipes = ("swebench.py", "swebench_source.py", "swebench_preparation.py",
-               "swebench_transport.py", "swebench_probes.py", "swebench_image.py", "swebench_execution_ci.py", "native_docker.py")
+               "swebench_transport.py", "swebench_probes.py", "swebench_image.py", "swebench_post_eval.py", "swebench_execution_ci.py", "native_docker.py")
     value = {"manifest": manifest, "source_sha256": prepared["source"]["bundle_sha256"],
              "environment_sha256": prepared["environment"]["sha256"],
              "eval_sha256": hashlib.sha256(eval_script).hexdigest(),
@@ -259,7 +322,7 @@ def require_attempt_capacity(work: Path, profile) -> None:
         raise prep.PreparationError("private work capacity exhausted before attempt")
 
 
-SCHEMA = "gymhub-swebench-execution@4"
+SCHEMA = "gymhub-swebench-execution@5"
 ATTEMPTS = (("reference", "official"), ("starter", "official"), ("wrong", "official"),
             ("reference", "gymhub"), ("wrong", "gymhub"), ("reference", "gymhub_repeat"))
 MAX_WORK_SAMPLES = 2 * len(ATTEMPTS)  # before and after each attempt
@@ -337,6 +400,12 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     }
     if adapter.prepare_evaluation(pin["instance_id"], artifacts["starter"])["outcome"]["reward"]["numerator"] != 0:
         raise prep.PreparationError("empty artifact did not fail statically")
+    # Validate every observation request before creating the first container. A late unsupported
+    # patch must not discard already-run grading rows. Requests remain private host memory only.
+    executions = {(candidate, lane): raw[candidate] if lane == "official" else artifacts[candidate]["patch"].encode()
+                  for candidate, lane in ATTEMPTS}
+    requests = {key: post_eval_request(repository, pin["base_commit"], patch, artifacts[key[0]]["paths"], work)
+                for key, patch in executions.items()}
     task = execution_version(manifest, prepared, spec.eval_script.encode(), profile)
     attempts = work / "attempts"
     attempts.mkdir()
@@ -348,7 +417,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         usage.sample()
         artifact = artifacts[candidate]
         attempt_id = uuid.uuid4().hex
-        executed = raw[candidate] if lane == "official" else artifact["patch"].encode()
+        executed = executions[candidate, lane]
         executed_digest = "sha256:" + hashlib.sha256(executed).hexdigest()
         identity = adapter.run_identity(pin["instance_id"], task_version_id=task,
             artifact_digest=executed_digest, attempt_id=attempt_id)
@@ -365,9 +434,11 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
             with operations.open("a") as output:
                 output.write(json.dumps(entry) + "\n")
                 output.flush()
+        request = requests[candidate, lane]
         transport = tr.Transport(image_id=pin["image"]["config_digest"], image_name=private["image"],
             instance_id=pin["instance_id"], base_commit=pin["base_commit"], inputs=inputs, stage=stage,
-            profile=profile, journal=journal_at(work), record=record, sampler=probes.CgroupSampler())
+            profile=profile, journal=journal_at(work), record=record, sampler=probes.CgroupSampler(),
+            post_eval_request=request)
         result = None
         try:
             with working_directory(attempt):
@@ -395,22 +466,29 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         else:
             maps[candidate] = status_map
         success = success and ok
+        observation = transport.post_eval()
+        post_eval.validate_published(observation, post_eval.caps_from_profile(profile))
+        if observation["changed_files"] != request.count:
+            raise prep.PreparationError("post-eval request count mismatch")
         measured = attempt_measurements(transport)
         cgroups.append(measured["cgroup"])
         rows.append({"candidate": candidate, "lane": lane, "status": status, "matches": bool(ok),
                      "baseline_passed": p2p, "target_passed": f2p,
                      "output_bytes": summary["eval_output_bytes"], "removed": summary["container"] == "removed",
-                     "diagnostics": diagnostics, "measurements": measured, "source_staged": summary["staged"]})
+                     "diagnostics": diagnostics, "measurements": measured, "source_staged": summary["staged"],
+                     "post_eval": observation})
         usage.sample()
         if prep.digest(stage_root / "inputs/source.tar") != prepared["source"]["bundle_sha256"]:
             raise prep.PreparationError("source artifact changed during execution")
     leftovers = tr.leftovers()
     measurements = run_measurements(cgroups, probes.controller(), usage.result())
     matrix_passed = bool(success and not leftovers)
+    post_eval_passed = post_eval_gate(rows, profile)
     return {"schema": SCHEMA, "instance": pin["instance_id"],
             "source_sha256": prepared["source"]["bundle_sha256"], "harness_revision": adapter.HARNESS_REVISION,
             "official_task": True, "trusted_live_scoring": False, "matrix_passed": matrix_passed,
-            "passed": matrix_passed and measurements["gate"] == "complete" and image_use["passed"],
+            "passed": matrix_passed and measurements["gate"] == "complete" and image_use["passed"] and post_eval_passed,
+            "post_eval_passed": post_eval_passed,
             "attempts": rows, "leftovers": len(leftovers), "empty_artifact_reward": 0,
             "private_postimages_in_bundle": prepared["blob_probe"]["private_postimages_in_bundle"],
             "environment_bytes": prepared["environment"]["bytes"], "measurements": measurements,
@@ -528,7 +606,7 @@ def validate_measurements(value: dict, attempts: list) -> None:
 def validate_public_summary(value: dict, manifest: dict) -> None:
     keys = {"schema", "instance", "source_sha256", "harness_revision", "official_task", "trusted_live_scoring",
             "matrix_passed", "passed", "attempts", "leftovers", "empty_artifact_reward",
-            "private_postimages_in_bundle", "environment_bytes", "measurements", "image_comparison", "image_use"}
+            "private_postimages_in_bundle", "environment_bytes", "measurements", "image_comparison", "image_use", "post_eval_passed"}
     if type(value) is not dict or set(value) != keys:
         raise prep.PreparationError("public summary fields mismatch")
     if (value["schema"] != SCHEMA or value["instance"] != manifest["instances"][0]["instance_id"]
@@ -547,7 +625,7 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
     if type(value["attempts"]) is not list or len(value["attempts"]) != 6:
         raise prep.PreparationError("public summary attempt count mismatch")
     for row in value["attempts"]:
-        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements", "source_staged"}:
+        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements", "source_staged", "post_eval"}:
             raise prep.PreparationError("public attempt fields mismatch")
         if row["candidate"] not in {"reference", "starter", "wrong"} or row["lane"] not in {"official", "gymhub", "gymhub_repeat"} or row["status"] not in {"passed", "failed", "infra_error", "held"}:
             raise prep.PreparationError("public attempt enum mismatch")
@@ -581,10 +659,23 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
         raise prep.PreparationError("public summary matrix claim mismatch")
     validate_measurements(value["measurements"], value["attempts"])
     image_source.validate_use(value["image_use"], value["image_comparison"], manifest["instances"][0].get("image"))
-    # Independent preparation and measurement gates preserve every attempt's status.
+    from . import swebench_transport as tr
+    try:
+        caps = post_eval.caps_from_profile(tr.Profile())
+        for row in value["attempts"]:
+            post_eval.validate_published(row["post_eval"], caps)
+            changed = row["post_eval"]["changed_files"]
+            if changed is None or (changed == 0) != (row["candidate"] == "starter"):
+                raise post_eval.PostEvalError("post-eval candidate count mismatch")
+        observed_pass = post_eval_gate(value["attempts"], tr.Profile())
+    except post_eval.PostEvalError:
+        raise prep.PreparationError("public post-eval observation mismatch") from None
+    if type(value["post_eval_passed"]) is not bool or value["post_eval_passed"] is not observed_pass:
+        raise prep.PreparationError("public post-eval gate mismatch")
+    # Independent preparation, observation and measurement gates preserve every attempt's status.
     if value["passed"] is not (value["matrix_passed"] and value["leftovers"] == 0
                                and value["measurements"]["gate"] == "complete"
-                               and value["image_use"]["passed"]):
+                               and value["image_use"]["passed"] and value["post_eval_passed"]):
         raise prep.PreparationError("public summary verdict mismatch")
 
 
@@ -596,7 +687,7 @@ def failure_record(exc: BaseException, phase: str) -> dict:
     while frame:
         name = Path(frame.tb_frame.f_code.co_filename).stem
         if name in {"swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport",
-                    "swebench_probes", "swebench_image"}:
+                    "swebench_probes", "swebench_image", "swebench_post_eval"}:
             origin, line = name, frame.tb_lineno
         frame = frame.tb_next
     return {"status": "failed", "phase": phase, "exception": type(exc).__name__ if type(exc).__name__ in names else "other",
@@ -615,7 +706,7 @@ def publish(work: Path, destination: Path, manifest: dict) -> None:
         print(json.dumps({"passed": value["passed"], "matrix_passed": value["matrix_passed"],
                           "measurement_gate": value["measurements"]["gate"],
                           "image_source_passed": value["image_comparison"]["passed"],
-                          "image_use_passed": value["image_use"]["passed"], "attempts": len(value["attempts"]),
+                          "image_use_passed": value["image_use"]["passed"], "post_eval_passed": value["post_eval_passed"], "attempts": len(value["attempts"]),
                           "leftovers": value["leftovers"]}))
     else:
         failure = work / "failure.json"
@@ -628,7 +719,7 @@ def publish(work: Path, destination: Path, manifest: dict) -> None:
         if (type(value) is not dict or set(value) != {"status", "phase", "exception", "origin", "line"}
                 or value["status"] != "failed" or value["phase"] not in {"setup", "prepare", "run"}
                 or value["exception"] not in {"PreparationError", "SourceError", "CleanupUncertain", "TransportFault", "TransportRefused", "LimitExceeded", "ValueError", "OSError", "PermissionError", "FileNotFoundError", "MemoryError", "other", "not_recorded"}
-                or value["origin"] not in {"none", "swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport", "swebench_probes", "swebench_image"}
+                or value["origin"] not in {"none", "swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport", "swebench_probes", "swebench_image", "swebench_post_eval"}
                 or type(value["line"]) is not int or not 0 <= value["line"] < 10000):
             raise prep.PreparationError("failure summary schema mismatch")
         (destination / "failure.json").write_text(json.dumps(value) + "\n")

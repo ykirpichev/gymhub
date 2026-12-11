@@ -43,7 +43,7 @@ jobs:
       - name: Install the pinned upstream grader
         run: python -m pip install -e . -e "$GYMHUB_SWEBENCH_CHECKOUT" pytest
       - name: Compare actual upstream reports from synthetic logs
-        run: python -m pytest -v tests/test_benchmark_swebench_upstream.py tests/test_benchmark_swebench_transport.py --junitxml="$RUNNER_TEMP/swebench-grading.xml"
+        run: python -m pytest -v tests/test_benchmark_swebench_upstream.py tests/test_benchmark_swebench_transport.py tests/test_benchmark_swebench_post_eval.py tests/test_benchmark_swebench_execution_ci.py --junitxml="$RUNNER_TEMP/swebench-grading.xml"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

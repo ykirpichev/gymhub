@@ -124,7 +124,7 @@ def test_oom_cannot_hide_a_transport_interface_fault():
 
 
 @pytest.mark.parametrize("change", ["manifest", "source", "environment", "eval", "profile", "recipe",
-                                    "probe_recipe", "image_recipe"])
+                                    "probe_recipe", "image_recipe", "post_eval_recipe"])
 def test_execution_version_changes_with_every_execution_input(monkeypatch, change):
     from dataclasses import replace
     from gymhub.envtasks.benchmarks.swebench_transport import Profile
@@ -144,7 +144,7 @@ def test_execution_version_changes_with_every_execution_input(monkeypatch, chang
         profile = replace(profile, eval_wall_sec=30)
     else:
         digest = ci.prep.digest
-        name = {"probe_recipe": "swebench_probes.py", "image_recipe": "swebench_image.py"}.get(change, "swebench_transport.py")
+        name = {"probe_recipe": "swebench_probes.py", "image_recipe": "swebench_image.py", "post_eval_recipe": "swebench_post_eval.py"}.get(change, "swebench_transport.py")
         monkeypatch.setattr(ci.prep, "digest", lambda path: "d" * 64 if path.name == name else digest(path))
     assert ci.execution_version(manifest, prepared, script, profile) != before
 
@@ -209,11 +209,23 @@ def _image_comparison():
     return result
 
 
+def _post_eval(count=1):
+    from gymhub.envtasks.benchmarks.swebench_transport import Profile
+    pe = ci.post_eval
+    caps = pe.caps_from_profile(Profile())
+    request = pe.encode_request([(f"sympy/invented{i}.py", "a" * 40) for i in range(count)])
+    fields = ["found", "testbed", str(count), str(count), "0", "0", "0", "not_applicable", *("-",) * 5]
+    for name in pe.MOUNT_NAMES:
+        fields.extend([str(caps[name] * 256), "1", "4096"])
+    return pe.parse_output((pe.OUTPUT_MAGIC + " " + " ".join(fields) + "\n").encode(), request, caps)
+
+
 def summary(*, statuses=("complete",) * 6, peak=True, work_samples=12, matrix_passed=True, leftovers=0):
     rows = []
     for candidate, lane in ci.ATTEMPTS:
         rows.append({"candidate": candidate, "lane": lane, "status": "passed" if candidate == "reference" else "failed",
                      "matches": True, "baseline_passed": 21, "target_passed": 1 if candidate == "reference" else 0,
+                     "post_eval": _post_eval(0 if candidate == "starter" else 1),
                      "output_bytes": 5000, "removed": True, "source_staged": True, "diagnostics": ci.output_diagnostics(b""),
                      "measurements": {"cgroup": _cgroup(statuses[len(rows)]), "eval_wall_ms": 4200}})
     work = {"work_used_max_sampled_bytes": 300 * 1024**2 if work_samples else None, "work_samples": work_samples,
@@ -221,7 +233,7 @@ def summary(*, statuses=("complete",) * 6, peak=True, work_samples=12, matrix_pa
     measurements = ci.run_measurements([row["measurements"]["cgroup"] for row in rows], _controller(peak), work)
     return {"schema": ci.SCHEMA, "instance": "synthetic__grading-1", "source_sha256": "a" * 64,
             "harness_revision": ci.adapter.HARNESS_REVISION, "official_task": True, "trusted_live_scoring": False,
-            "matrix_passed": matrix_passed,
+            "matrix_passed": matrix_passed, "post_eval_passed": True,
             "passed": matrix_passed and leftovers == 0 and measurements["gate"] == "complete",
             "attempts": rows, "leftovers": leftovers, "empty_artifact_reward": 0, "private_postimages_in_bundle": 0,
             "environment_bytes": 10**9, "measurements": measurements, "image_comparison": _image_comparison(),
@@ -333,7 +345,7 @@ def test_publication_reports_the_gate_and_matrix_separately(tmp_path, capsys):
     ci.publish(work, tmp_path / "public", MANIFEST)
     printed = json.loads(capsys.readouterr().out)
     assert printed == {"passed": False, "matrix_passed": True, "measurement_gate": "partial", "attempts": 6,
-                       "leftovers": 0, "image_source_passed": True, "image_use_passed": True}
+                       "leftovers": 0, "image_source_passed": True, "image_use_passed": True, "post_eval_passed": True}
     assert (tmp_path / "public" / "summary.json").stat().st_size < 65536
 
 
@@ -493,3 +505,220 @@ def test_reviewed_mode_child_keeps_raw_mismatch_visible_and_requires_pristine_st
     value["attempts"][0]["source_staged"] = False
     with pytest.raises(PreparationError, match="match claim"):
         ci.validate_public_summary(value, manifest)
+
+
+@pytest.mark.parametrize("kind", ["unavailable", "mismatch", "wrong_size", "outside_mismatch"])
+def test_post_eval_failure_is_separate_from_original_grading(kind):
+    from gymhub.envtasks.benchmarks.swebench_transport import Profile
+    value = summary()
+    observation = value["attempts"][0]["post_eval"]
+    if kind == "unavailable":
+        observation = ci.post_eval.unavailable("limit_wall", ci.post_eval.encode_request([("sympy/example.py", "a" * 40)]))
+    elif kind == "mismatch":
+        observation.update(testbed_matches=0, testbed_mismatches=1)
+    elif kind == "wrong_size":
+        observation.update(tmpfs_env_size_bytes=0, tmpfs_env_used_bytes=0, tmpfs_env_size_matches_profile=False)
+    else:
+        observation.update(origin="outside_testbed", outside_copy="mapped", outside_matches=0,
+                           outside_mismatches=1, outside_missing=0, outside_refused=0, outside_unmapped=0)
+    value["attempts"][0]["post_eval"] = observation
+    value.update(post_eval_passed=False, passed=False)
+    assert not ci.post_eval_gate(value["attempts"], Profile())
+    ci.validate_public_summary(value, MANIFEST)
+    assert value["matrix_passed"] and all(row["matches"] for row in value["attempts"])
+    assert value["attempts"][0]["status"] == "passed"
+    value["passed"] = True
+    with pytest.raises(PreparationError, match="verdict"):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+@pytest.mark.parametrize("change", [
+    lambda v: v.pop("post_eval_passed"),
+    lambda v: v.update(post_eval_passed=1),
+    lambda v: v.update(post_eval_passed=False),
+    lambda v: v["attempts"][0].pop("post_eval"),
+    lambda v: v["attempts"][0]["post_eval"].update(raw="invented private output"),
+    lambda v: v["attempts"][0]["post_eval"].update(tmpfs_env_size_bytes=0, tmpfs_env_used_bytes=0),
+    lambda v: v["attempts"][1].update(post_eval=_post_eval(1)),
+    lambda v: v["attempts"][0].update(post_eval=_post_eval(0)),
+    lambda v: v["attempts"][0].update(post_eval=ci.post_eval.skipped("not_requested")),
+])
+def test_public_post_eval_claims_are_recomputed(change):
+    value = summary()
+    change(value)
+    with pytest.raises(PreparationError):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+@pytest.fixture
+def observation_repo(tmp_path):
+    import subprocess
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.PIPE)
+    git("init", "--quiet", "--template=")
+    (repo / "LICENSE").write_bytes(b"invented public license\n")
+    (repo / "sympy").mkdir()
+    (repo / "sympy/example.py").write_bytes(b"value = 1\n")
+    git("add", ".")
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "parent")
+    parent = git("rev-parse", "HEAD").decode().strip()
+    git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD").decode().strip()
+    clone = tmp_path / "shallow"
+    subprocess.run(["git", "clone", "--quiet", "--depth=1", repo.as_uri(), str(clone)], check=True, capture_output=True)
+    repo = clone
+    assert parent.encode() not in git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)")
+    patch = b"--- a/sympy/example.py\n+++ b/sympy/example.py\n@@ -1 +1 @@\n-value = 1\n+value = 2\n"
+    (repo / ".git/shallow").write_text(base + "\n")
+    export = tmp_path / "exported"
+    ci.source.prepare(repo, base, export, license_sha256=hashlib.sha256((repo / "LICENSE").read_bytes()).hexdigest())
+    repo = export / "repo"
+    assert (repo / ".git/config").read_bytes() == ci.source.GIT_CONFIG
+    assert (repo / ".git/shallow").read_text() == base + "\n"
+    return repo, base, patch
+
+
+def test_expected_postimage_comes_from_executed_patch_and_leaves_source_untouched(tmp_path, observation_repo):
+    repo, base, patch = observation_repo
+    def state():
+        return {str(p.relative_to(repo)): p.read_bytes() for p in repo.rglob("*") if p.is_file()}
+    before = state()
+    request = ci.post_eval_request(repo, base, patch, ["sympy/example.py"], tmp_path)
+    body = b"value = 2\n"
+    oid = hashlib.sha1(b"blob " + str(len(body)).encode() + b"\0" + body).hexdigest()
+    assert request.count == 1
+    assert request.payload == ci.post_eval.encode_request([("sympy/example.py", oid)]).payload
+    assert state() == before
+    assert not list(tmp_path.glob("post-eval-index-*"))
+    assert ci.post_eval_request(repo, base, b"", [], tmp_path).count == 0
+
+
+@pytest.mark.parametrize("kind", ["different_paths", "duplicate", "empty_with_paths", "bad_patch", "deleted", "added", "mode", "symlink", "binary", "object_path"])
+def test_postimage_request_refuses_unsupported_or_inconsistent_input(tmp_path, observation_repo, kind):
+    repo, base, patch = observation_repo
+    paths = ["sympy/example.py"]
+    if kind == "different_paths":
+        paths = ["sympy/other.py"]
+    elif kind == "duplicate":
+        paths *= 2
+    elif kind == "empty_with_paths":
+        patch = b""
+    elif kind == "bad_patch":
+        patch = b"invented malformed diff"
+    elif kind == "added":
+        patch = b"--- /dev/null\n+++ b/sympy/new.py\n@@ -0,0 +1 @@\n+value = 2\n"
+        paths = ["sympy/new.py"]
+    elif kind == "mode":
+        patch = b"diff --git a/sympy/example.py b/sympy/example.py\nold mode 100644\nnew mode 100755\n"
+    elif kind == "symlink":
+        patch = b"diff --git a/sympy/new.py b/sympy/new.py\nnew file mode 120000\n--- /dev/null\n+++ b/sympy/new.py\n@@ -0,0 +1 @@\n+example.py\n"
+        paths = ["sympy/new.py"]
+    elif kind == "binary":
+        patch = b"GIT binary patch\nliteral 0\n"
+    elif kind == "object_path":
+        renamed = repo.with_name("repo\rpath")
+        repo.rename(renamed)
+        repo = renamed
+    else:
+        patch = b"--- a/sympy/example.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-value = 1\n"
+    with pytest.raises(PreparationError):
+        ci.post_eval_request(repo, base, patch, paths, tmp_path)
+    assert not list(tmp_path.glob("post-eval-index-*"))
+
+
+@pytest.mark.parametrize("probe_failure", [False, True])
+def test_run_matrix_wires_private_requests_and_preserves_grading(tmp_path, observation_repo, monkeypatch, probe_failure):
+    import copy
+    import json
+    import sys
+    from types import ModuleType, SimpleNamespace
+    from gymhub.envtasks.benchmarks import swebench_transport as tr
+    # Real admission and private postimage preparation, invented source and fake engine/harness.
+    repo, base, patch = observation_repo
+    work, stage, checkout, upstream = [tmp_path / x for x in ("work", "stage", "checkout", "upstream")]
+    for path in (work, stage, checkout, upstream):
+        path.mkdir()
+    (work / "solver-source").symlink_to(repo, target_is_directory=True)
+    inputs = stage / "inputs"; inputs.mkdir()
+    (inputs / "source.tar").write_bytes(b"invented source bundle")
+    wrong = checkout / "examples/swe-bench/wrong/sympy__sympy-20590.diff"
+    wrong.parent.mkdir(parents=True)
+    wrong.write_bytes(patch.replace(b"+value = 2", b"+value = 3"))
+    manifest = copy.deepcopy(MANIFEST)
+    pin = manifest["instances"][0]
+    pin["base_commit"] = base
+    instance = pin["instance_id"]
+    prepared = {"source": {"bundle_sha256": ci.prep.digest(inputs / "source.tar")},
+                "environment": {"sha256": "b" * 64, "bytes": 100},
+                "blob_probe": {"private_postimages_in_bundle": 0}, "image_comparison": _image_comparison()}
+    (work / "preparation.json").write_text(json.dumps(prepared))
+    monkeypatch.setattr(ci.prep, "check_harness", lambda *a: None)
+    monkeypatch.setattr(ci.prep, "load_private_row", lambda *a: {"patch": patch.decode(), "image": "invented:latest"})
+    monkeypatch.setattr(ci, "check_source", lambda *a: {"allowed": ["sympy/example.py"]})
+    monkeypatch.setattr(ci.probes, "controller", lambda: _controller())
+    monkeypatch.setattr(ci, "require_attempt_capacity", lambda *a: None)
+    monkeypatch.setattr(ci.shutil, "disk_usage", lambda path: SimpleNamespace(used=1024, free=1024**3))
+    spec = SimpleNamespace(eval_script="invented eval", PASS_TO_PASS=[f"baseline{i}" for i in range(21)], FAIL_TO_PASS=["target"])
+    utils, official, grading, harness = [ModuleType(n) for n in ("swebench.harness.utils", "swebench.harness.run_evaluation", "swebench.harness.grading", "swebench.harness")]
+    utils.make_test_spec = lambda row: spec
+    official.__file__ = str(upstream / "swebench/harness/run_evaluation.py")
+    official.RUN_EVALUATION_LOG_DIR = Path("logs/run_evaluation")
+    official.LOG_TEST_OUTPUT = "test_output.txt"
+    maps = {}
+    grading.get_logs_eval = lambda spec, path: (maps[path], True)
+    for name, module in (("utils", utils), ("run_evaluation", official), ("grading", grading)):
+        setattr(harness, name, module)
+        monkeypatch.setitem(sys.modules, "swebench.harness." + name, module)
+    monkeypatch.setitem(sys.modules, "swebench.harness", harness)
+    seen, prepared_requests = [], []
+    real_request = ci.post_eval_request
+    def request(*args):
+        assert not seen, "every request must be prepared before the first container"
+        found = real_request(*args)
+        prepared_requests.append(found)
+        return found
+    monkeypatch.setattr(ci, "post_eval_request", request)
+    monkeypatch.setattr(tr, "Inputs", lambda *a, **k: object())
+    monkeypatch.setattr(tr, "leftovers", lambda: [])
+    class FakeTransport:
+        def __init__(self, *, post_eval_request, **kwargs):
+            assert len(prepared_requests) == 6
+            ci.post_eval.validate_request(post_eval_request)
+            self.request = post_eval_request
+            self.state = "created"
+            self.eval_output = None
+            seen.append(self)
+        def run_official(self, module, test_spec, pred, identity, *, timeout, skip_patch):
+            assert module is official and test_spec is spec
+            executed = pred["model_patch"].encode()
+            expected_request = real_request(repo, base, executed, [] if skip_patch else ["sympy/example.py"], work)
+            assert self.request == expected_request
+            reference = b"+value = 2" in executed
+            log = Path.cwd() / official.RUN_EVALUATION_LOG_DIR / identity / "gymhub" / instance / official.LOG_TEST_OUTPUT
+            log.parent.mkdir(parents=True); log.write_text("invented output")
+            maps[str(log)] = {**dict.fromkeys(spec.PASS_TO_PASS, "PASSED"), "target": "PASSED" if reference else "FAILED"}
+            self.state = "removed"
+            self.starter = skip_patch
+            return instance, {instance: {"patch_is_None": False, "patch_exists": not skip_patch,
+                "patch_successfully_applied": not skip_patch, "resolved": reference, "infra_failure": False}}
+        def summary(self):
+            return {"container": self.state, "fault": None, "limit": None, "started": True,
+                    "staged": True, "oom_killed": False, "apply_exits": [] if self.starter else [0], "eval_output_bytes": 0}
+        def measurements(self):
+            return {"cgroup": _cgroup(), "eval_wall_ms": 100}
+        def post_eval(self):
+            if probe_failure and seen.index(self) == 0:
+                return ci.post_eval.unavailable("limit_wall", self.request)
+            return _post_eval(self.request.count)
+    # Exposes exactly the production accessor, so a controller naming mismatch fails this test.
+    assert callable(tr.Transport.post_eval)
+    monkeypatch.setattr(tr, "Transport", FakeTransport)
+    value = ci.run_matrix(manifest, stage, work, upstream, checkout)
+    assert len(seen) == 6 and value["matrix_passed"]
+    assert all(row["matches"] for row in value["attempts"])
+    assert [row["status"] for row in value["attempts"]] == ["passed", "failed", "failed", "passed", "failed", "passed"]
+    assert value["post_eval_passed"] is (not probe_failure)
+    assert value["passed"] is (not probe_failure)
+    ci.validate_public_summary(value, manifest)

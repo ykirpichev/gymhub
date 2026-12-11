@@ -12,11 +12,13 @@ files, hashes them, and drives the Docker CLI.
     AttemptStage(root, eval_script)    per attempt: the official eval script, one read-only file at
                                        /gymhub/eval.sh
     Transport(image_id=, image_name=, instance_id=, base_commit=, inputs=, stage=, profile=,
-              journal=, record=, cancel=)
+              journal=, record=, cancel=, sampler=, post_eval_request=)
         .run_official(run_evaluation, test_spec, pred, run_id, timeout=, skip_patch=)
                                        the actual pinned run_instance with the four hooks installed
         .installed(run_evaluation)     the context manager that swaps exactly those four globals
         .summary()                     enums/ints/bools only; no output text, paths or patch bytes
+        .post_eval()                   the optional post-evaluation observation (swebench_post_eval's
+                                       closed result), never part of summary()
 
 Archive layouts:
 - env.tar comes from `docker cp <c>:/opt/miniconda3/envs/testbed -`. Every entry is under `testbed/`.
@@ -58,6 +60,32 @@ Deltas from upstream (also in the design doc):
 - `/tmp/patch.diff` is written through `docker exec -i`.
 - A post-eval `git diff` larger than the exec bound ends the attempt as `output_limit`, although
   upstream would still have graded it.
+
+Optional post-evaluation observation (`post_eval_request`, a swebench_post_eval.Request). For the six
+CI-controlled candidates only; it proves nothing about what the eval imported and is no attestation or
+trusted grading. No fifth hook and no upstream change:
+- run_official binds the exact report path the pinned run_instance will write (cwd /
+  RUN_EVALUATION_LOG_DIR / run_id / model_name_or_path with "/" -> "__" / instance_id / LOG_REPORT)
+  and refuses to start if anything already exists there (upstream would return that file instead).
+- cleanup_container (upstream's `finally`, the only hook that runs after the report) probes at most
+  once, and only if: nothing was cancelled, faulted or limited; the last eval exited; exactly one `diff`
+  followed it and exited; the last exec is settled; the bound report is a fresh, single-link, regular,
+  non-symlink file of at most 1 MiB that swebench.parse_report accepts; and the engine positively
+  reports the container started and running. Otherwise the result is `skipped/<reason>` and the
+  lifecycle, samples and OOM query are exactly as without a request.
+- Once those hold, the candidate's measurements are frozen BEFORE the probe: the engine's OOMKilled
+  from that same State document becomes `oom_killed`, the cgroup sampler takes its usual final
+  `before_close` sample and is released. _close then neither samples, releases nor queries OOM again.
+  So summary()["oom_killed"] and measurements() cover the attempt through grading and the report,
+  and never the probe; a probe OOM or kill cannot change them.
+- The probe is one bounded `docker exec -i` (POST_EVAL_WALL_SEC, POST_EVAL_KEEP_BYTES, stdin at most
+  swebench_post_eval.MAX_REQUEST_BYTES) of the env Python with its NORMAL startup (no -I/-S: that would
+  change the resolution being observed), so candidate-written startup code may run in it. It is not
+  counted in execs, ops or records and never sets fault or limit. It runs only if its whole allowance
+  plus half the management reserve fits before the attempt deadline. On wall, output or cancellation
+  it kills the whole container; client, readers and stdin writer are always settled, and an unsettled
+  one makes removal CleanupUncertain, which overrides everything.
+- The fallback `installed()` exit (_ensure_closed) never probes.
 """
 
 from __future__ import annotations
@@ -80,6 +108,7 @@ from typing import Callable
 
 from . import native_docker as nd
 from . import swebench as sb
+from . import swebench_post_eval as pe
 
 LABEL = "gymhub.swebench"
 UID = 10001
@@ -129,7 +158,24 @@ STAGE_SOURCE = ('test "$(stat -f -c %T .)" = tmpfs && '
 
 ExecResult = namedtuple("ExecResult", ["exit_code", "output"])  # docker-py's field names, as run_instance reads
 
+# The optional post-evaluation probe (swebench_post_eval). These bound the probe exec WITHIN the same absolute
+# attempt deadline: attempt_sec is not extended, and the probe runs only if wall + half the management
+# reserve still fit before that deadline (otherwise skipped/deadline).
+POST_EVAL_WALL_SEC = pe.PROPOSED_EXEC_WALL_SEC        # 30
+POST_EVAL_KEEP_BYTES = pe.PROPOSED_OUTPUT_KEEP_BYTES  # 4096
+REPORT_LOG_DIR = ("logs", "run_evaluation")          # pinned RUN_EVALUATION_LOG_DIR
+REPORT_NAME = "report.json"                          # pinned LOG_REPORT
+STARTED_AT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}")
+
 _INSTALL_LOCK = threading.Lock()
+
+
+class _ObserverRun(nd._Run):
+    """The probe's exec, with its stdin writer, so settlement and removal account for the writer too."""
+
+    def __init__(self):
+        super().__init__()
+        self.writer: threading.Thread | None = None
 
 
 class TransportFault(RuntimeError):
@@ -416,7 +462,7 @@ class Transport(nd._Lifecycle):
                  stage: AttemptStage, profile: Profile = Profile(),
                  journal: Callable[[str, str], None] | None = None,
                  record: Callable[[dict], None] | None = None, cancel: threading.Event | None = None,
-                 sampler=None):
+                 sampler=None, post_eval_request: pe.Request | None = None):
         if not nd.IMAGE_ID.match(image_id or ""):
             raise ValueError("the image must be a local image ID (sha256:...)")
         if type(image_name) is not str or not IMAGE_NAME.match(image_name):
@@ -449,6 +495,15 @@ class Transport(nd._Lifecycle):
         # classification or cleanup: every sampler call is contained in _sample/_measure.
         self.sampler = sampler
         self.eval_wall_ms: int | None = None
+        # Optional post-evaluation probe (module docstring). None keeps the attempt exactly as before.
+        if post_eval_request is not None:
+            pe.validate_request(post_eval_request)
+        self.post_eval_request = post_eval_request
+        self._report: tuple[str, tuple[str, ...]] | None = None  # (bound cwd, components below it)
+        self._post_eval: dict | None = None
+        self._post_eval_attempted = False
+        self._frozen = False                      # candidate OOM + cgroup measurements taken before the probe
+        self._observer: _ObserverRun | None = None
 
     # --- journal and records -------------------------------------------------------------------------------
 
@@ -481,9 +536,21 @@ class Transport(nd._Lifecycle):
                 "eval_timed_out": bool(eval_ops and eval_ops[-1].get("limit") == "wall_timeout"),
                 "eval_output_bytes": self.eval_output_bytes, "oom_killed": self.oom_killed, "execs": self.execs}
 
+    def post_eval(self) -> dict | None:
+        """The post-evaluation observation (None without a request): swebench_post_eval's closed result,
+        `skipped/no_cleanup_hook` if upstream never reached cleanup. Untrusted, candidate-influenced
+        compatibility evidence; publish or gate it only through swebench_post_eval.validate_published /
+        compatible with caps_from_profile(profile)."""
+        if self.post_eval_request is None:
+            return None
+        if self._post_eval is None:
+            return pe.skipped("no_cleanup_hook", self.post_eval_request)
+        return dict(self._post_eval)
+
     def measurements(self) -> dict:
         """Host measurements, kept apart from summary(): the sampler's fixed result (None without a
-        sampler) and the eval's host wall time in milliseconds (None if eval never ran)."""
+        sampler) and the eval's host wall time in milliseconds (None if eval never ran). With a post-eval
+        probe that ran, the cgroup result ends at the pre-probe `before_close` sample."""
         cgroup = None
         if self.sampler is not None:
             try:
@@ -629,20 +696,48 @@ class Transport(nd._Lifecycle):
             pass
 
     def _close(self) -> None:
-        """Remove and confirm; CleanupUncertain (journal "uncertain") otherwise. Idempotent once removed."""
+        """Remove and confirm; CleanupUncertain (journal "uncertain") otherwise. Idempotent once removed.
+        After a post-eval freeze the final sample, release and OOM query already happened; removal then
+        settles the probe's run (client, readers and stdin writer)."""
         if self.container_id is None or self.state in ("removed", "uncertain"):
             if self.state == "uncertain":
                 raise nd.CleanupUncertain(self.name)
             return
-        if self.sampler is not None:
-            try:
-                if self.started and self.limit is None:
-                    self._sample("before_close")  # still running: removal stops it and its cgroup
-            finally:
-                self._measure(self.sampler.release)
-        if self.started and not self.oom_killed:
+        if self.sampler is not None and not self._frozen:
+            self._freeze_sampler()
+        if self.started and not self.oom_killed and not self._frozen:
             _started, self.oom_killed = self._state(self.container_id)
-        self._remove(self.name, self.container_id, self._current)
+        self._remove(self.name, self.container_id, self._observer if self._observer is not None else self._current)
+
+    def _freeze_sampler(self) -> None:
+        try:
+            if self.started and self.limit is None:
+                self._sample("before_close")  # still running: removal stops it and its cgroup
+        finally:
+            self._measure(self.sampler.release)
+
+    def _settle(self, run: nd._Run) -> bool:
+        """native_docker's settle, plus the stdin writer of a probe run: unsettled if it is still alive.
+        Never raises (so removal is always attempted); anything it cannot account for is unsettled."""
+        try:
+            settled = super()._settle(run)
+        except Exception:
+            settled = False
+        writer = getattr(run, "writer", None)
+        if writer is None and not isinstance(run, _ObserverRun):
+            return settled  # the original upstream exec owns its writer separately
+        if writer is None or writer.ident is None:  # no writer started: close its unused pipe
+            try:
+                if run.proc is not None and run.proc.stdin is not None:
+                    run.proc.stdin.close()
+            except OSError:
+                pass
+            return settled
+        try:
+            writer.join(timeout=self._timeout())
+        except Exception:
+            return False
+        return settled and not writer.is_alive()
 
     def _ensure_closed(self) -> None:
         if self.state == "uncertain":
@@ -833,10 +928,215 @@ class Transport(nd._Lifecycle):
 
     def cleanup_container(self, client, container, logger):
         if container is None:
+            if self.post_eval_request is not None and self._post_eval is None:
+                self._post_eval = pe.skipped("no_eval", self.post_eval_request)
             return
         if container is not self.proxy:
             self._fault("refused", TransportRefused("cleanup target"))
-        self._close()
+        if self.post_eval_request is None or self._post_eval_attempted:
+            self._close()
+            return
+        self._post_eval_attempted = True  # before anything else: at most one probe, whatever happens
+        try:
+            try:
+                self._post_eval = self._observe()
+            except Exception:
+                self._post_eval = pe.unavailable("program_error", self.post_eval_request)
+        finally:
+            self._close()
+
+    # --- the optional post-evaluation probe -----------------------------------------------------------------
+
+    def _bind_report(self, run_evaluation, test_spec, pred, run_id) -> None:
+        """The exact path the pinned run_instance writes its report to, bound before it is called."""
+        if (getattr(run_evaluation, "RUN_EVALUATION_LOG_DIR", None) != Path(*REPORT_LOG_DIR)
+                or getattr(run_evaluation, "LOG_REPORT", None) != REPORT_NAME):
+            raise TransportRefused("pinned interface: report path")
+        model = pred.get("model_name_or_path", "None") if isinstance(pred, dict) else None
+        if getattr(test_spec, "instance_id", None) != self.instance_id or type(model) is not str:
+            raise TransportRefused("report path")
+        parts = (*REPORT_LOG_DIR, run_id, model.replace("/", "__"), self.instance_id, REPORT_NAME)
+        if not all(type(p) is str and p not in ("", ".", "..") and "/" not in p and "\x00" not in p for p in parts):
+            raise TransportRefused("report path")
+        cwd = os.getcwd()
+        if os.path.lexists(os.path.join(cwd, *parts)):
+            raise TransportRefused("report exists")  # upstream would return the existing file instead
+        self._report = (cwd, parts)
+
+    def _read_report(self) -> str | None:
+        """None if the bound report is a fresh valid official report; else a skip reason."""
+        if self._report is None:
+            return "report_unbound"
+        cwd, parts = self._report
+        try:
+            if os.getcwd() != cwd:
+                return "report_unbound"
+        except OSError:
+            return "report_unbound"
+        directory = os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0)
+        nofollow = getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(cwd, directory)
+        except OSError:
+            return "report_unbound"
+        handle = None
+        try:
+            for part in parts[:-1]:
+                try:
+                    child = os.open(part, directory | nofollow, dir_fd=fd)
+                except FileNotFoundError:
+                    return "report_missing"
+                except OSError:
+                    return "report_invalid"
+                os.close(fd)
+                fd = child
+            try:
+                handle = os.open(parts[-1], os.O_RDONLY | nofollow | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0),
+                                 dir_fd=fd)
+            except FileNotFoundError:
+                return "report_missing"
+            except OSError:
+                return "report_invalid"
+        finally:
+            os.close(fd)
+        try:
+            info = os.fstat(handle)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > sb.MAX_REPORT_BYTES:
+                return "report_invalid"
+            data = bytearray()
+            while len(data) <= sb.MAX_REPORT_BYTES:
+                chunk = os.read(handle, sb.MAX_REPORT_BYTES + 1 - len(data))
+                if not chunk:
+                    break
+                data += chunk
+            sb.parse_report(bytes(data), self.instance_id)  # refuses oversized, malformed and wrong-instance
+        except Exception:
+            return "report_invalid"
+        finally:
+            os.close(handle)
+        return None
+
+    def _no_budget(self) -> bool:
+        """The probe's whole wall allowance plus half the management reserve no longer fits before the
+        attempt's absolute deadline (which the probe never extends)."""
+        return (self._deadline is not None
+                and self._deadline - time.monotonic() < POST_EVAL_WALL_SEC + self.management_sec / 2)
+
+    def _precondition(self) -> str | None:
+        """A skip reason, or None when the probe may run. In-memory checks first, then the budget, and
+        only then the report read: past the budget nothing probe-specific touches disk or the engine."""
+        if self.cancel is not None and self.cancel.is_set():
+            return "cancelled"
+        if self.fault is not None:
+            return "fault"
+        if self.limit is not None:
+            return "limit"
+        if self.state != "created" or not (self.started and self.staged):
+            return "not_running"
+        evals = [i for i, op in enumerate(self.ops) if op["op"] == "eval"]
+        if not evals or type(self.ops[evals[-1]].get("exit")) is not int:
+            return "no_eval"
+        after = self.ops[evals[-1] + 1:]
+        if len(after) != 1 or set(after[0]) != {"op", "exit"} or after[0]["op"] != "diff" \
+                or type(after[0]["exit"]) is not int:
+            return "no_post_diff"
+        run = self._current
+        if run.proc is None or run.proc.poll() is None or any(t.is_alive() for t in run.threads):
+            return "not_running"
+        if self._no_budget():
+            return "deadline"
+        return self._read_report()
+
+    def _observe(self) -> dict:
+        request = self.post_eval_request
+        reason = self._precondition()
+        if reason is not None:
+            return pe.skipped(reason, request)
+        if self._no_budget():  # report validation may have consumed the remaining probe allowance
+            return pe.skipped("deadline", request)
+        state = self._inspect(self.container_id)
+        # Unknown is never taken as "not OOM-killed": every field must be present and well-typed, else
+        # nothing is frozen and _close queries the engine exactly as without a request.
+        if (state is None or type(state.get("OOMKilled")) is not bool or type(state.get("Running")) is not bool
+                or type(state.get("StartedAt")) is not str or not STARTED_AT.match(state["StartedAt"])):
+            return pe.skipped("state_unknown", request)
+        if state["Running"] is not True or state["StartedAt"].startswith("0001-"):
+            return pe.skipped("not_running", request)
+        # Freeze the candidate's measurements: nothing the probe does can change them.
+        self.oom_killed = state["OOMKilled"]
+        if self.sampler is not None:
+            self._freeze_sampler()
+        self._frozen = True
+        if self.cancel is not None and self.cancel.is_set():
+            return pe.skipped("cancelled", request)
+        if self._no_budget():  # checked again immediately before the exec
+            return pe.skipped("deadline", request)
+        outcome, code, output = self._observe_exec(pe.argv(), request.payload)
+        if outcome is not None:
+            return pe.unavailable(outcome, request)
+        if code in (126, 127):
+            return pe.unavailable("interpreter_missing", request)
+        if code != 0:
+            return pe.unavailable("program_error", request)
+        return pe.parse_output(output, request, pe.caps_from_profile(self.profile))
+
+    def _observe_exec(self, argv: list[str], stdin: bytes) -> tuple[str | None, int | None, bytes]:
+        """One bounded probe exec: (unavailable reason or None, exit code, output). Never calls _exec,
+        _fault or _kill and never touches ops, execs, limit, fault, eval output or self._current."""
+        if type(stdin) is not bytes or len(stdin) > pe.MAX_REQUEST_BYTES:
+            return "request_rejected", None, b""
+        cmd = ["docker", "exec", "-i", "--user", USER, "--workdir", pe.WORKDIR, self.container_id,
+               "/bin/bash", "-c", MERGE, "gymhub", *argv]
+        run = self._observer = _ObserverRun()
+        stop = threading.Event()
+        try:
+            run.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        start_new_session=True)
+        except OSError:
+            return "engine", None, b""
+        try:
+            run.out = nd._Drain(run.proc.stdout, POST_EVAL_KEEP_BYTES, stop.set)
+            run.err = nd._Drain(run.proc.stderr, ERR_KEEP)
+            for thread in (run.out, run.err):
+                thread.start()
+                run.threads.append(thread)  # only started threads: _settle joins exactly these
+            run.writer = threading.Thread(target=self._feed, args=(run.proc.stdin, stdin), daemon=True)
+            run.writer.start()
+        except RuntimeError:  # a thread could not start: stop the container; removal settles the rest
+            self._kill_container()
+            self._settle(run)
+            return "engine", None, b""
+        deadline = time.monotonic() + POST_EVAL_WALL_SEC
+        reason = None
+        while run.proc.poll() is None:
+            if self.cancel is not None and self.cancel.is_set():
+                reason = "cancelled"
+                break
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                reason = "limit_wall"
+                break
+            if stop.wait(min(0.05, remaining)):
+                reason = "limit_output"
+                break
+        if reason is not None:
+            self._kill_container()
+        settled = self._settle(run)
+        if reason is None and run.out.overflow:
+            reason = "limit_output"
+            self._kill_container()
+        if reason is not None:
+            return reason, None, b""
+        if not settled or run.out.read_failed or run.err.read_failed:
+            return "output_stream", None, b""
+        return None, run.proc.returncode, bytes(run.out.data)
+
+    def _kill_container(self) -> None:
+        """Kill the whole container for the probe; unlike _kill it records no limit and samples nothing."""
+        try:
+            nd._docker("kill", self.container_id, timeout=self._timeout())
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     # --- entry points ---------------------------------------------------------------------------------------
 
@@ -869,7 +1169,10 @@ class Transport(nd._Lifecycle):
 
     def run_official(self, run_evaluation, test_spec, pred, run_id, *, timeout, skip_patch=False):
         """The actual pinned run_instance under the bounded transport. Returns its (instance_id, report) or
-        None. Faults and limits that upstream swallows are in summary(). CleanupUncertain always propagates."""
+        None. Faults and limits that upstream swallows are in summary(). CleanupUncertain always propagates.
+        With a post-eval request the report path is bound first; an existing report there is refused."""
+        if self.post_eval_request is not None:
+            self._bind_report(run_evaluation, test_spec, pred, run_id)
         with self.installed(run_evaluation):
             return run_evaluation.run_instance(test_spec, pred, RefusingClient(), run_id, timeout=timeout,
                                                skip_patch=skip_patch)
