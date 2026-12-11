@@ -96,6 +96,15 @@ function noMarks() {
       assert.match(await row("oc").innerText(), /turns live only when your agent's first call reaches GymHub/);
       noMarks();
 
+      // Connect leaves focus on the picker while the person starts their agent in a terminal.
+      // Heartbeats and expiry must still update the badge without stealing that focus.
+      await page.evaluate(() => { board.heard.oc = Date.now() / 1000; draw(); });
+      assert.equal(await row("oc").locator(".badge.good", { hasText: "live" }).count(), 1);
+      assert.equal(await focused(), "client/oc");
+      await page.evaluate(() => { board.heard.oc = Date.now() / 1000 - 400; draw(); });
+      assert.equal(await row("oc").locator(".badge.bad", { hasText: "stopped" }).count(), 1);
+      assert.equal(await focused(), "client/oc");
+
       // The reference agent: Anthropic by default, the exact command a shell reads.
       await page.locator('[data-join="ref"]').click();
       await page.locator('[data-sdk-backend="ref"]').waitFor();
@@ -146,6 +155,10 @@ function noMarks() {
       await page.locator('[data-sdk-tools="ref"]').focus();
       await page.keyboard.press("Space");
       assert.equal(await error("tools"), "");
+      await page.evaluate(() => { board.heard.ref = Date.now() / 1000; draw(); });
+      assert.equal(await row("ref").locator(".badge.good", { hasText: "live" }).count(), 1);
+      assert.equal(await focused(), "tools/ref");
+      assert.equal(await page.locator('[data-sdk-tools="ref"]').isChecked(), true);
       const spec = `openai:qwen3:8b';touch$IFS${MARK}-model;'@${url}`;
       args = argv(await block("ref", 0));
       assert.deepEqual(args, [TOKEN, "--url", URL1, "--model", spec]);
@@ -156,7 +169,8 @@ function noMarks() {
 
       // Typing survives a poll; after it, the redraw keeps every value and puts the focus back.
       await model.focus();
-      await page.keyboard.press("End");
+      // Set the starting caret explicitly: the End key differs between macOS and Linux.
+      await model.evaluate((input) => input.setSelectionRange(input.value.length, input.value.length));
       await page.keyboard.type("-q4");
       await page.evaluate(() => { board.heard.cc = Date.now() / 1000; draw(); });
       assert.equal(await focused(), "model/ref");

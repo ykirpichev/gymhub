@@ -666,7 +666,8 @@ function envTeamGuide(board, team, me, session) {
 function envGuideDraw(guideBox, board, team, me, session, force = false) {
   const html = envTeamGuide(board, team, me, session);
   const active = guideBox.contains(document.activeElement) ? document.activeElement : null;
-  if (guideBox.dataset.html === html || (!force && active && active.tagName !== "BUTTON")) return;
+  const typing = active?.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])");
+  if (guideBox.dataset.html === html || (!force && typing)) return;
   const focus = active?.dataset.focus;
   const caret = active && ["text", "url", "search", ""].includes(active.type ?? "x") ? [active.selectionStart, active.selectionEnd] : null;
   const openSteps = [...guideBox.querySelectorAll("ol > li > details")].map((step) => step.open);
