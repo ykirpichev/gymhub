@@ -321,13 +321,14 @@ controller output. Per attempt, the writes are bounded before they happen:
 
 | Item | Bound |
 |---|---|
-| `test_output.txt` | ≤ `eval_keep_bytes` (8 MiB) |
+| `test_output.txt` | ≤ 3 × `eval_keep_bytes` (24 MiB): upstream UTF-8 replacement can triple raw bytes |
 | `run_instance.log` | ≤ the fixed number of proxy execs (at most 12) × `exec_keep_bytes`, plus the report and small fixed text: < 16 MiB |
 | `patch.diff` | ≤ 1 MiB |
 | `eval.sh` copy | the pinned eval-script size |
 | `report.json` | ≤ 1 MiB |
 
-That is under 32 MiB per attempt. The initial official-task matrix has six actual attempts, under 192 MiB. Hostile bounds checks
+Reserve 48 MiB per attempt (3 × the eval byte cap + 12 × the exec byte cap + 12 MiB
+for the other files and fixed log text). The initial matrix has six actual attempts, under 288 MiB. Hostile bounds checks
 remain a separate planned matrix and must be included in the capacity calculation when added. Before
 each attempt the controller refuses unless the free space on `work` is at least the
 per-attempt bound. `RLIMIT_FSIZE` is set as a per-file guard only; it is not the aggregate
@@ -375,7 +376,10 @@ The candidates are:
 
 Each candidate × lane is a fresh attempt: a new `attempt_id`, a new `run_identity`, and a new
 upstream `run_id`. The log directory must not exist before the run. The GymHub reference runs
-twice with distinct IDs. No report is ever reused.
+twice with distinct IDs. No report is ever reused. The private task-version digest binds the manifest,
+source and environment archive digests, eval-script digest, full transport profile and the source
+digests of the adapter, source/preparation/controller/transport code and native lifecycle helper.
+A change to staging or transport therefore changes the experiment identity.
 
 ## Classification (GymHub lane)
 

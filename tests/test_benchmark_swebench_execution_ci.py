@@ -121,3 +121,45 @@ def test_observed_candidate_oom_is_not_excluded_as_an_engine_fault():
 def test_oom_cannot_hide_a_transport_interface_fault():
     summary = {"container":"removed","fault":"refused","limit":None,"started":True,"staged":True,"oom_killed":True}
     assert ci.classify(summary, None, "synthetic__grading-1") == "infra_error"
+
+
+@pytest.mark.parametrize("change", ["manifest", "source", "environment", "eval", "profile", "recipe"])
+def test_execution_version_changes_with_every_execution_input(monkeypatch, change):
+    from dataclasses import replace
+    from gymhub.envtasks.benchmarks.swebench_transport import Profile
+    manifest = {"synthetic": "pinned"}
+    prepared = {"source": {"bundle_sha256": "a" * 64}, "environment": {"sha256": "b" * 64}}
+    script, profile = b"synthetic eval", Profile()
+    before = ci.execution_version(manifest, prepared, script, profile)
+    if change == "manifest":
+        manifest["synthetic"] = "different"
+    elif change == "source":
+        prepared["source"]["bundle_sha256"] = "c" * 64
+    elif change == "environment":
+        prepared["environment"]["sha256"] = "c" * 64
+    elif change == "eval":
+        script += b" changed"
+    elif change == "profile":
+        profile = replace(profile, eval_wall_sec=30)
+    else:
+        digest = ci.prep.digest
+        monkeypatch.setattr(ci.prep, "digest", lambda path: "d" * 64 if path.name == "swebench_transport.py" else digest(path))
+    assert ci.execution_version(manifest, prepared, script, profile) != before
+
+
+def test_execution_version_ignores_dictionary_order():
+    from gymhub.envtasks.benchmarks.swebench_transport import Profile
+    prepared = {"source": {"bundle_sha256": "a" * 64}, "environment": {"sha256": "b" * 64}}
+    assert ci.execution_version({"a": 1, "b": 2}, prepared, b"eval", Profile()) == ci.execution_version(
+        {"b": 2, "a": 1}, prepared, b"eval", Profile())
+
+
+def test_capacity_guard_accounts_for_utf8_expansion(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from gymhub.envtasks.benchmarks.swebench_transport import Profile
+    # A 32 MiB free-space floor allowed a worst-case 24 MiB decoded eval log plus exec logs.
+    monkeypatch.setattr(ci.shutil, "disk_usage", lambda path: SimpleNamespace(free=32 * 1024**2))
+    with pytest.raises(PreparationError, match="capacity"):
+        ci.require_attempt_capacity(tmp_path, Profile())
+    monkeypatch.setattr(ci.shutil, "disk_usage", lambda path: SimpleNamespace(free=48 * 1024**2))
+    ci.require_attempt_capacity(tmp_path, Profile())

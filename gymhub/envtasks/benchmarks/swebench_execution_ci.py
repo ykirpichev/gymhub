@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import hashlib
 import importlib
 import json
@@ -229,6 +230,27 @@ def admit(repository: Path, base: str, patch: bytes, policy: list[str]) -> dict:
     return artifact
 
 
+def execution_version(manifest: dict, prepared: dict, eval_script: bytes, profile) -> str:
+    """Private experiment identity includes every staged input and the execution recipe."""
+    recipes = ("swebench.py", "swebench_source.py", "swebench_preparation.py",
+               "swebench_transport.py", "swebench_execution_ci.py", "native_docker.py")
+    value = {"manifest": manifest, "source_sha256": prepared["source"]["bundle_sha256"],
+             "environment_sha256": prepared["environment"]["sha256"],
+             "eval_sha256": hashlib.sha256(eval_script).hexdigest(),
+             "profile": dataclasses.asdict(profile),
+             "recipe": {name: prep.digest(Path(__file__).with_name(name)) for name in recipes}}
+    return "bt_" + hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def require_attempt_capacity(work: Path, profile) -> None:
+    from . import swebench_transport as tr
+    # Upstream decodes invalid UTF-8 with replacement: raw eval bytes can triple on disk.
+    # Exec logs use strict UTF-8. Extra space covers patch, script, report and fixed log text.
+    bound = 3 * profile.eval_keep_bytes + tr.MAX_EXECS * profile.exec_keep_bytes + 12 * 1024**2
+    if shutil.disk_usage(work).free < bound:
+        raise prep.PreparationError("private work capacity exhausted before attempt")
+
+
 def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, checkout: Path) -> dict:
     from . import swebench_transport as tr
     from swebench.harness.utils import make_test_spec
@@ -256,15 +278,14 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     }
     if adapter.prepare_evaluation(pin["instance_id"], artifacts["starter"])["outcome"]["reward"]["numerator"] != 0:
         raise prep.PreparationError("empty artifact did not fail statically")
-    task = "bt_" + hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()
+    task = execution_version(manifest, prepared, spec.eval_script.encode(), profile)
     attempts = work / "attempts"
     attempts.mkdir()
     rows, maps = [], {}
     success = True
     for candidate, lane in (("reference", "official"), ("starter", "official"), ("wrong", "official"),
                             ("reference", "gymhub"), ("wrong", "gymhub"), ("reference", "gymhub_repeat")):
-        if shutil.disk_usage(work).free < 32 * 1024**2:
-            raise prep.PreparationError("private work capacity exhausted before attempt")
+        require_attempt_capacity(work, profile)
         artifact = artifacts[candidate]
         attempt_id = uuid.uuid4().hex
         executed = raw[candidate] if lane == "official" else artifact["patch"].encode()
