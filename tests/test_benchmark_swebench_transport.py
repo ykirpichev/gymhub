@@ -412,7 +412,8 @@ def test_an_attempt_stages_by_exit_code_then_applies_and_evaluates(engine, tmp_p
     argvs = ops(fake)
     assert argvs[0] == ["tar", "-xf", "/gymhub-inputs/env.tar", "-C", "/opt/miniconda3/envs/testbed",
                         "--strip-components=1", "--no-same-owner"]
-    assert argvs[1] == ["tar", "-xf", "/gymhub-inputs/source.tar", "-C", "/testbed", "--no-same-owner"]
+    assert argvs[1] == ["/bin/bash", "-c", tr.STAGE_SOURCE, "gymhub-stage", "/gymhub-inputs/source.tar"]
+    assert fake.execs[1]["workdir"] == "/testbed"
     assert argvs[2][-1] == BASE and fake.execs[2]["workdir"] == "/testbed"
     assert "read-tree" in argvs[2][2]
     assert argvs[3][-1] == BASE
@@ -828,3 +829,37 @@ def test_the_actual_pinned_run_instance_runs_through_the_hooks(engine, tmp_path,
     assert result is not None and result[1][INSTANCE]["resolved"] is True
     assert [r["op"] for r in records][5:] == ["copy", "apply0", "diff", "eval_map", "eval", "diff"]
     assert journal == ["planned", "created", "removed"] and transport.summary()["fault"] is None
+
+
+def test_source_mount_guard_failure_stops_before_source_or_candidate_use(engine, tmp_path):
+    fake, transport, journal, records = engine(when(
+        lambda a: len(a) > 2 and a[2] == tr.STAGE_SOURCE, "raise SystemExit(1)"))
+    assert official(transport, tmp_path) is None
+    assert transport.summary()["fault"] == "stage_source"
+    assert not transport.summary()["staged"]
+    assert len(fake.execs) == 2 and EVAL_ARGV not in ops(fake)
+    assert journal == ["planned", "created", "removed"]
+
+
+@pytest.mark.parametrize("filesystem,entries,find_exit,allowed", [
+    ("tmpfs", "", 0, True),
+    ("ext2/ext3", "", 0, False),
+    ("tmpfs", "./hidden-image-object", 0, False),
+    ("tmpfs", "", 1, False),
+])
+def test_source_guard_requires_empty_tmpfs_before_extraction(tmp_path, filesystem, entries, find_exit, allowed):
+    # Exercise the actual shell guard with invented command shims, never a task or Docker.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, script in {
+        "stat": f"#!/bin/sh\nprintf '%s\\n' '{filesystem}'\n",
+        "find": f"#!/bin/sh\nprintf '%s' '{entries}'\nexit {find_exit}\n",
+        "tar": "#!/bin/sh\nprintf extracted > marker\n",
+    }.items():
+        path = bin_dir / name
+        path.write_text(script)
+        path.chmod(0o755)
+    result = subprocess.run(["/bin/bash", "-c", tr.STAGE_SOURCE, "gymhub-stage", "invented.tar"],
+                            cwd=tmp_path, env={"PATH": str(bin_dir)}, capture_output=True, timeout=5)
+    assert (result.returncode == 0) is allowed
+    assert (tmp_path / "marker").exists() is allowed

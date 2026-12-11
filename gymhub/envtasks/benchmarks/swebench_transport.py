@@ -121,6 +121,11 @@ PROXY_COMMANDS = {
     ("git -c core.fileMode=false diff", UPSTREAM_WORKDIR, None): "diff",
 }
 STAGE_OPS = ("stage_env", "stage_source", "stage_index", "stage_head", "stage_clean")
+# Inside the existing source-staging allowance: verify the raw image worktree is masked before
+# extracting anything. Assignment preserves find's failure exit status, even with empty stdout.
+STAGE_SOURCE = ('test "$(stat -f -c %T .)" = tmpfs && '
+                'entries="$(find . -mindepth 1 -maxdepth 1 -print -quit)" && test -z "$entries" && '
+                'exec tar -xf "$1" -C . --no-same-owner')
 
 ExecResult = namedtuple("ExecResult", ["exit_code", "output"])  # docker-py's field names, as run_instance reads
 
@@ -576,8 +581,8 @@ class Transport(nd._Lifecycle):
         steps = {
             "stage_env": (["tar", "-xf", f"{INPUTS_DIR}/{ENV_ARCHIVE}", "-C", ENV_DIR, "--strip-components=1",
                            "--no-same-owner"], None),
-            "stage_source": (["tar", "-xf", f"{INPUTS_DIR}/{SOURCE_ARCHIVE}", "-C", TESTBED, "--no-same-owner"],
-                             None),
+            "stage_source": (["/bin/bash", "-c", STAGE_SOURCE, "gymhub-stage",
+                              f"{INPUTS_DIR}/{SOURCE_ARCHIVE}"], TESTBED),
             "stage_index": (["/bin/bash", "-c", 'rm -f .git/index && git read-tree "$1"',
                              "gymhub-stage", self.base], TESTBED),
             "stage_head": (["/bin/bash", "-c", 'test "$(git rev-parse --verify --quiet "HEAD^{commit}")" = "$1"',

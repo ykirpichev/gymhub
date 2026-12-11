@@ -258,9 +258,14 @@ refuses. The job never falls back to a writable root, unbounded output, the netw
 Staging runs inside `create_container`, before `run_instance` copies or applies anything, so
 before any candidate bytes are in the container. The execs are:
 
-- `tar -xf /gymhub/env.tar -C /opt/miniconda3/envs/testbed --no-same-owner`;
-- `tar -xf /gymhub/source.tar -C /testbed --no-same-owner`;
-- a check that `git rev-parse HEAD` = base and that the worktree is clean.
+- `tar -xf /gymhub-inputs/env.tar -C /opt/miniconda3/envs/testbed --strip-components=1 --no-same-owner`;
+- in `/testbed`, require `stat -f -c %T .` to report `tmpfs` and a successful bounded-depth
+  `find` to report no entries, then extract `/gymhub-inputs/source.tar` with `--no-same-owner`;
+- rebuild the stat-free index from base, check `git rev-parse HEAD` = base and require a clean
+  worktree, including ignored and untracked files.
+
+The empty-tmpfs check runs inside the existing `stage_source` exec and allowance. It adds no
+exec or wall allowance and fails before source extraction if the image worktree is exposed.
 
 Each exec runs as uid 10001 with a 64 KiB output bound and `stage_wall_sec`. Staging output is
 discarded unread and never published.
@@ -486,7 +491,8 @@ Also required:
 
 ### Image comparison
 
-Implemented in `swebench_image.py`, with real pinned-image CI evidence pending. Preparation
+Implemented in `swebench_image.py`. The first real pinned-image run completed the comparison
+and failed its strict identity/mode gate (evidence below). Preparation
 exports `/testbed` from the pinned local image ID using a container that is never started. It
 checks the image has no declared volumes, journals creation/removal, caps the export at 2 GiB
 and confirms container removal before parsing. The export cannot pull, execute task code or
@@ -498,6 +504,12 @@ A raw tar header scan runs before Python's tar parser. It bounds member count, l
 extended headers; global PAX, sparse and unsupported formats are refused. Parsing accepts only
 regular files and directories under `testbed`, with no duplicate paths, links, devices, privileged
 modes, escapes or nested Git metadata. Path names are bounded individually and in aggregate.
+The parser member cache is cleared per entry; links are refused, so no cached link target is
+needed. Retained names are capped at 64 MiB plus set overhead. The base/mode maps hold at most
+4,096 paths. Bounded Git queries can transiently hold a drain buffer and its byte copy (up to
+two times 192 MiB for the object inventory, or two times 64 MiB for the HEAD listing); the
+inventory is released before reading the HEAD listing. The aggregate 1 GiB service limit
+remains the final memory bound.
 Worktree content is streamed into Git blob hashes and compared with the trusted base's path,
 mode and object ID. The image's index is never used, and worktree files are never extracted.
 
@@ -508,10 +520,16 @@ config before host Git runs read-only object and reference queries. These comman
 source helper's deadlines, output bounds and disabled hooks, fsmonitor, external protocols,
 replacement objects and lazy fetching. No repository code is imported on the host.
 
-`image_comparison` has the closed schema `gymhub-swebench-image-source@1`. It publishes only
+`image_comparison` has the closed schema `gymhub-swebench-image-source@2`. It publishes only
 counts and booleans: HEAD/base identity, HEAD-tree/base-tree identity, tracked-file missing,
 content and mode differences, untracked file/byte counts, archive and metadata sizes, object
-and non-base-object counts, extra-history presence and reference count. It publishes no file
+and non-base-object counts, extra-history presence and reference count. Additional bounded
+diagnostics compare HEAD tree paths/content/modes against the base, identify whether HEAD has
+exactly one parent equal to base, and check whether the image holds an authentic base commit
+that names the trusted base tree. Mode diagnostics distinguish executable-bit widenings,
+narrowings and file-type changes, and compare the worktree with HEAD per path so equal totals
+cannot hide different changed paths. These do not change the strict raw comparison gate.
+It publishes no file
 names, reference names, object contents or raw Git/parser output. Extra history and untracked
 files are informational. A pass requires both identities and zero tracked differences.
 
@@ -523,6 +541,28 @@ changing any grading result. The image-comparison implementation is included in 
 execution recipe digest. This is source evidence for one pinned image; install provenance,
 log-grading integrity, hostile resource checks and live task-host integration remain separate
 acceptance work.
+
+**Observed initial mismatch.** The [first image-comparison run](https://github.com/ykirpichev/gymhub/actions/runs/48713121379)
+at `7f0a304ee0dc95ab60c2313c019a4ee22306a4e5` failed the comparison gate. All six grading rows
+still matched, the resource-measurement gate was complete, and there were zero leftover
+containers or private postimages in the solver bundle. The bounded export/parser succeeded.
+
+| Image observation | Count or result |
+|---|---|
+| HEAD equals base / HEAD tree equals base tree | false / false |
+| Base tracked files / missing / content differences | 1,828 / 0 / 0 |
+| Worktree mode differences | 1,758 |
+| Untracked files / bytes | 7 / 75,595 |
+| Archive bytes / members | 109,550,592 / 2,452 |
+| Sanitized Git metadata bytes | 71,778,864 |
+| Git objects / objects beyond base closure / refs | 311,384 / 309,419 / 76 |
+| Holds commit history beyond the base closure | true |
+
+These counts do not establish the cause of the different HEAD/tree or modes. The strict gate
+remains unchanged while bounded HEAD-tree diagnostics and independent design review determine
+what is appropriate for this image. The trusted source bundle still supplies each attempt's
+fresh `/testbed`; the raw image worktree is never substituted for it. This run is mismatch
+evidence, not a passing image-identity result.
 
 ### Capacity measurements (host side)
 

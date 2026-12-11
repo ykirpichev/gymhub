@@ -21,8 +21,19 @@ The comparison:
   private directory on the work filesystem. The config is replaced by the exact source config. Hooks,
   index, alternates, grafts and every other file are never written. Host Git then runs read-only
   object and ref queries there through swebench_source._git.
+- Read-only diagnostics describe the image's HEAD commit separately from its worktree: HEAD's
+  recursive tree is compared with the trusted base (counts only), whether HEAD's only parent is the
+  pinned base, and whether the image holds an authentic copy of the base commit with the base tree.
+  They explain a failure; they never change `passed`.
 - The result is a closed, fixed-schema dict of counts, booleans and enums (validate_comparison).
   Failures raise PreparationError with a constant reason, never raw tar or Git output.
+
+Memory bounds (the preparation service has 1 GiB): tarfile's member cache is cleared on every
+iteration, so at most the current TarInfo is retained (each bounded by the 64 KiB extended-header
+cap). Retained data is the set of member names (at most MAX_TOTAL_NAME_BYTES), the trusted base map
+(at most source.MAX_FILES entries), the object inventory output (at most MAX_GIT_OBJECTS * 48 bytes)
+and the HEAD tree listing (at most HEAD_LISTING_BYTES); each Git output is capped by _git's limit
+before it is held, and a cap hit is a constant failure.
 """
 from __future__ import annotations
 
@@ -39,7 +50,7 @@ from . import native_docker as nd
 from . import swebench_preparation as prep
 from . import swebench_source as source
 
-SCHEMA = "gymhub-swebench-image-source@1"
+SCHEMA = "gymhub-swebench-image-source@2"
 ARCHIVE_NAME = "image-testbed.tar"        # on the stage filesystem
 SCRATCH_NAME = "image-git"                # on the private work filesystem
 ARCHIVE_BYTES = 2 * 1024**3               # spool cap (stage)
@@ -58,6 +69,9 @@ MAX_PACKED_REF_LINE = 4096
 MAX_GIT_OBJECTS = 4_000_000
 MAX_REFS = 1_000_000
 MAX_TRACKED = source.MAX_FILES
+MAX_HEAD_FILES = 1_000_000
+HEAD_LISTING_BYTES = 64 * 1024**2
+MAX_COMMIT_BYTES = 1024**2
 BLOCK = 512
 ROOT = "testbed"
 OID = re.compile(r"[0-9a-f]{40}\Z")
@@ -72,13 +86,22 @@ REFUSED_METADATA = {"commondir", "gitdir", "info/grafts", "objects/info/alternat
 KEYS = ("schema", "passed", "head_is_base", "head_tree_is_base_tree", "tracked_files", "tracked_missing",
         "content_mismatch", "mode_mismatch", "untracked_files", "untracked_bytes", "archive_bytes",
         "archive_members", "git_metadata_bytes", "ignored_git_metadata", "git_objects", "nonbase_objects",
-        "holds_history_beyond_base", "refs")
+        "holds_history_beyond_base", "refs", "head_files", "head_missing_base_paths", "head_extra_paths",
+        "head_content_mismatch", "head_mode_mismatch", "head_parent_is_base", "base_commit_present",
+        "base_tree_matches", "head_mode_widened", "head_mode_narrowed", "head_type_mismatch",
+        "worktree_mode_widened", "worktree_mode_narrowed", "worktree_head_mode_mismatch")
 BOUNDS = {"tracked_files": MAX_TRACKED, "tracked_missing": MAX_TRACKED, "content_mismatch": MAX_TRACKED,
           "mode_mismatch": MAX_TRACKED, "untracked_files": MAX_MEMBERS, "untracked_bytes": MAX_LOGICAL_BYTES,
           "archive_bytes": ARCHIVE_BYTES, "archive_members": MAX_MEMBERS,
           "git_metadata_bytes": GIT_METADATA_BYTES, "ignored_git_metadata": MAX_MEMBERS,
-          "git_objects": MAX_GIT_OBJECTS, "nonbase_objects": MAX_GIT_OBJECTS, "refs": MAX_REFS}
-FLAGS = ("passed", "head_is_base", "head_tree_is_base_tree", "holds_history_beyond_base")
+          "git_objects": MAX_GIT_OBJECTS, "nonbase_objects": MAX_GIT_OBJECTS, "refs": MAX_REFS,
+          "head_files": MAX_HEAD_FILES, "head_missing_base_paths": MAX_TRACKED, "head_extra_paths": MAX_HEAD_FILES,
+          "head_content_mismatch": MAX_TRACKED, "head_mode_mismatch": MAX_TRACKED,
+          "head_mode_widened": MAX_TRACKED, "head_mode_narrowed": MAX_TRACKED,
+          "head_type_mismatch": MAX_TRACKED, "worktree_mode_widened": MAX_TRACKED,
+          "worktree_mode_narrowed": MAX_TRACKED, "worktree_head_mode_mismatch": MAX_TRACKED}
+FLAGS = ("passed", "head_is_base", "head_tree_is_base_tree", "holds_history_beyond_base", "head_parent_is_base",
+         "base_commit_present")
 
 
 def _fail(reason: str):
@@ -311,11 +334,15 @@ def _blob(stream, size: int) -> str:
 def _walk(archive, trusted: dict, metadata: Path, members: int) -> dict:
     entries = trusted["entries"]
     counts = {"tracked_seen": 0, "content_mismatch": 0, "mode_mismatch": 0, "untracked_files": 0,
-              "untracked_bytes": 0, "git_metadata_bytes": 0, "ignored_git_metadata": 0}
+              "untracked_bytes": 0, "git_metadata_bytes": 0, "ignored_git_metadata": 0,
+              "worktree_mode_widened": 0, "worktree_mode_narrowed": 0, "worktree_modes": {}}
     seen, name_bytes, root, git_root, head = set(), 0, False, False, False
     archive.seek(0)
     with tarfile.open(fileobj=archive, mode="r|", errorlevel=2) as stream:
         for member in stream:
+            # tarfile appends every TarInfo to `members`; nothing here needs earlier entries (links are
+            # refused, so no link target lookup), so keep at most the current one.
+            stream.members.clear()
             if len(seen) >= members:
                 _fail("image archive members are ambiguous")
             rel = _name(member)
@@ -369,8 +396,11 @@ def _walk(archive, trusted: dict, metadata: Path, members: int) -> dict:
             counts["tracked_seen"] += 1
             if _blob(stream.extractfile(member), member.size) != expected[1]:
                 counts["content_mismatch"] += 1
-            if ("100755" if member.mode & 0o100 else "100644") != expected[0]:
+            actual_mode = "100755" if member.mode & 0o100 else "100644"
+            counts["worktree_modes"][path] = actual_mode  # at most MAX_TRACKED base paths; private only
+            if actual_mode != expected[0]:
                 counts["mode_mismatch"] += 1
+                counts["worktree_mode_widened" if actual_mode == "100755" else "worktree_mode_narrowed"] += 1
     if len(seen) != members:
         _fail("image archive members are ambiguous")  # tarfile stopped where the pre-scan did not
     if not root:
@@ -382,34 +412,102 @@ def _walk(archive, trusted: dict, metadata: Path, members: int) -> dict:
 
 # --- the comparison ---------------------------------------------------------------------------------------------
 
-def _query(repo: Path, trusted: dict, base: str) -> dict:
+def _git_or(repo: Path, reason: str, *args, limit: int = 1024 * 1024) -> bytes:
     try:
-        head = source._git(repo, "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-        tree = source._git(repo, "rev-parse", "--verify", "HEAD^{tree}").decode().strip()
-        inventory = source._git(repo, "cat-file", "--batch-all-objects",
-                                "--batch-check=%(objectname) %(objecttype)", limit=MAX_GIT_OBJECTS * 48)
-        refs = source._git(repo, "for-each-ref", "--format=r", limit=MAX_REFS * 2).count(b"\n")
+        return source._git(repo, *args, limit=limit)
     except source.SourceError:
-        _fail("image Git metadata could not be read")
+        _fail(reason)
+
+
+def _head_tree(repo: Path, trusted: dict, worktree_modes: dict) -> dict:
+    """HEAD's recursive tree against the trusted base map, as counts. Every non-tree entry counts
+    (symlinks and submodule links too); a path that appears twice counts as extra the second time."""
+    listing = _git_or(repo, "image HEAD tree could not be read", "ls-tree", "-rz", "HEAD",
+                      limit=HEAD_LISTING_BYTES)
+    entries = trusted["entries"]
+    matched: set = set()
+    files = extra = content = mode = widened = narrowed = types = disagreement = 0
+    for record in listing.split(b"\0"):
+        if not record:
+            continue
+        header, tab, raw = record.partition(b"\t")
+        fields = header.split(b" ")
+        if not tab or len(fields) != 3 or not OID.match(fields[2].decode("ascii", "replace")):
+            _fail("image HEAD tree could not be read")
+        files += 1
+        if files > MAX_HEAD_FILES:
+            _fail("image HEAD tree exceeds its bound")
+        try:
+            path = raw.decode("utf-8")
+        except UnicodeError:
+            path = None
+        expected = entries.get(path) if path is not None and path not in matched else None
+        if expected is None:
+            extra += 1
+            continue
+        matched.add(path)
+        content += fields[2].decode() != expected[1]
+        actual_mode = fields[0].decode("ascii", "replace")
+        mode += actual_mode != expected[0]
+        types += actual_mode not in ("100644", "100755") or fields[1] != b"blob"
+        widened += expected[0] == "100644" and actual_mode == "100755"
+        narrowed += expected[0] == "100755" and actual_mode == "100644"
+        disagreement += path in worktree_modes and worktree_modes[path] != actual_mode
+    return {"head_files": files, "head_missing_base_paths": len(entries) - len(matched),
+            "head_extra_paths": extra, "head_content_mismatch": content, "head_mode_mismatch": mode,
+            "head_mode_widened": widened, "head_mode_narrowed": narrowed, "head_type_mismatch": types,
+            "worktree_head_mode_mismatch": disagreement}
+
+
+def _base_copy(repo: Path, trusted: dict, base: str, present: bool):
+    """Whether the image's copy of the base commit is authentic (its bytes hash to the base ID; Git does
+    not verify on read) and names the trusted base tree. None when the image has no base commit."""
+    if not present:
+        return None
+    data = _git_or(repo, "image base commit could not be read", "cat-file", "commit", base, limit=MAX_COMMIT_BYTES)
+    if hashlib.sha1(b"commit %d\0" % len(data) + data).hexdigest() != base:
+        return False
+    first = data.split(b"\n", 1)[0]
+    return first == b"tree " + trusted["tree"].encode()
+
+
+def _query(repo: Path, trusted: dict, base: str, worktree_modes: dict) -> dict:
+    head = _git_or(repo, "image Git HEAD could not be read", "rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+    tree = _git_or(repo, "image Git HEAD could not be read", "rev-parse", "--verify", "HEAD^{tree}").decode().strip()
+    # Parents as Git sees them through the image's own shallow boundary: a shallow HEAD has none.
+    parents = _git_or(repo, "image Git HEAD parents could not be read", "rev-list", "--parents", "-n", "1",
+                      "HEAD", limit=64 * 1024).split()
+    if not parents or parents[0].decode("ascii", "replace") != head:
+        _fail("image Git HEAD parents could not be read")
+    inventory = _git_or(repo, "image Git objects could not be read", "cat-file", "--batch-all-objects",
+                        "--batch-check=%(objectname) %(objecttype)", limit=MAX_GIT_OBJECTS * 48)
+    refs = _git_or(repo, "image Git refs could not be read", "for-each-ref", "--format=r",
+                   limit=MAX_REFS * 2).count(b"\n")
     objects = nonbase = 0
-    history = False
+    history = present = False
     closure = trusted["closure"]
+    target = base.encode()
     offset = 0
     while offset < len(inventory):
         end = inventory.find(b"\n", offset)
         if end < 0:
-            _fail("image Git metadata could not be read")
+            _fail("image Git objects could not be read")
         line = inventory[offset:end]
         offset = end + 1
         oid, _, kind = line.partition(b" ")
         objects += 1
+        present = present or (oid == target and kind == b"commit")
         if oid.decode("ascii", "replace") not in closure:
             nonbase += 1
             history = history or kind == b"commit"
     if objects > MAX_GIT_OBJECTS or refs > MAX_REFS:
         _fail("image Git metadata exceeds its bound")
+    del inventory  # do not retain the object inventory while allocating the HEAD listing
     return {"head_is_base": head == base, "head_tree_is_base_tree": tree == trusted["tree"],
-            "git_objects": objects, "nonbase_objects": nonbase, "holds_history_beyond_base": history, "refs": refs}
+            "git_objects": objects, "nonbase_objects": nonbase, "holds_history_beyond_base": history, "refs": refs,
+            "head_parent_is_base": [p.decode("ascii", "replace") for p in parents[1:]] == [base],
+            "base_commit_present": present, "base_tree_matches": _base_copy(repo, trusted, base, present),
+            **_head_tree(repo, trusted, worktree_modes)}
 
 
 def _check_refs(metadata: Path) -> None:
@@ -501,7 +599,7 @@ def _compare_spool(spool, size: int, repository: Path, base: str, scratch: Path)
             (metadata / name).mkdir(mode=0o700, exist_ok=True)
         # Written before any Git command: the exact source config, no hooks directory at all.
         (metadata / "config").write_bytes(source.GIT_CONFIG)
-        found = _query(repo, trusted, base)
+        found = _query(repo, trusted, base, counts["worktree_modes"])
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
         if os.path.lexists(scratch):
@@ -510,6 +608,8 @@ def _compare_spool(spool, size: int, repository: Path, base: str, scratch: Path)
     result = {"schema": SCHEMA, "tracked_files": tracked,
               "tracked_missing": tracked - counts["tracked_seen"],
               "content_mismatch": counts["content_mismatch"], "mode_mismatch": counts["mode_mismatch"],
+              "worktree_mode_widened": counts["worktree_mode_widened"],
+              "worktree_mode_narrowed": counts["worktree_mode_narrowed"],
               "untracked_files": counts["untracked_files"], "untracked_bytes": counts["untracked_bytes"],
               "archive_bytes": size, "archive_members": shape["members"],
               "git_metadata_bytes": counts["git_metadata_bytes"],
@@ -564,9 +664,32 @@ def validate_comparison(value) -> None:
         _fail("image comparison schema mismatch")
     if any(type(value[key]) is not int or not 0 <= value[key] <= high for key, high in BOUNDS.items()):
         _fail("image comparison schema mismatch")
+    if not any(value["base_tree_matches"] is allowed for allowed in (True, False, None)):  # 1 == True
+        _fail("image comparison schema mismatch")
     if (value["tracked_missing"] + max(value["content_mismatch"], value["mode_mismatch"]) > value["tracked_files"]
             or value["nonbase_objects"] > value["git_objects"]
             or (value["holds_history_beyond_base"] and value["nonbase_objects"] == 0)):
+        _fail("image comparison schema mismatch")
+    # HEAD-tree diagnostics: every base path is either missing or present exactly once.
+    present = value["tracked_files"] - value["head_missing_base_paths"]
+    if (present < 0 or value["head_files"] != present + value["head_extra_paths"]
+            or max(value["head_content_mismatch"], value["head_mode_mismatch"]) > present):
+        _fail("image comparison schema mismatch")
+    if (value["head_mode_mismatch"] != value["head_mode_widened"] + value["head_mode_narrowed"] + value["head_type_mismatch"]
+            or value["mode_mismatch"] != value["worktree_mode_widened"] + value["worktree_mode_narrowed"]
+            or value["worktree_head_mode_mismatch"] > min(present, value["tracked_files"] - value["tracked_missing"])):
+        _fail("image comparison schema mismatch")
+    clean_head_tree = (value["head_missing_base_paths"] == 0 and value["head_extra_paths"] == 0
+                       and value["head_content_mismatch"] == 0 and value["head_mode_mismatch"] == 0)
+    if value["head_tree_is_base_tree"] and not clean_head_tree:
+        _fail("image comparison schema mismatch")
+    if (value["base_tree_matches"] is None) is value["base_commit_present"]:
+        _fail("image comparison schema mismatch")  # null exactly when the image has no base commit
+    if value["head_is_base"] and (not value["base_commit_present"] or value["head_parent_is_base"]):
+        _fail("image comparison schema mismatch")  # HEAD is the base: present, and not its own parent
+    if value["head_is_base"] and value["base_tree_matches"] and not value["head_tree_is_base_tree"]:
+        _fail("image comparison schema mismatch")
+    if value["head_parent_is_base"] and not value["base_commit_present"]:
         _fail("image comparison schema mismatch")
     expected = (value["head_is_base"] and value["head_tree_is_base_tree"] and value["tracked_missing"] == 0
                 and value["content_mismatch"] == 0 and value["mode_mismatch"] == 0)

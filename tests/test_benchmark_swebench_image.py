@@ -414,7 +414,11 @@ def _valid():
             "tracked_files": 4, "tracked_missing": 0, "content_mismatch": 0, "mode_mismatch": 0,
             "untracked_files": 2, "untracked_bytes": 10, "archive_bytes": 20480, "archive_members": 40,
             "git_metadata_bytes": 900, "ignored_git_metadata": 12, "git_objects": 9, "nonbase_objects": 2,
-            "holds_history_beyond_base": True, "refs": 2}
+            "holds_history_beyond_base": True, "refs": 2, "head_files": 4, "head_missing_base_paths": 0,
+            "head_extra_paths": 0, "head_content_mismatch": 0, "head_mode_mismatch": 0,
+            "head_parent_is_base": False, "base_commit_present": True, "base_tree_matches": True,
+            "head_mode_widened": 0, "head_mode_narrowed": 0, "head_type_mismatch": 0,
+            "worktree_mode_widened": 0, "worktree_mode_narrowed": 0, "worktree_head_mode_mismatch": 0}
 
 
 @pytest.mark.parametrize("change", [
@@ -657,3 +661,214 @@ else:
                             capture_output=True, timeout=5)
     assert result.returncode == 0, result.stderr.decode()
     assert fifo.exists()
+
+
+
+# --- HEAD-tree diagnostics (explain a failure; never change `passed`) --------------------------------------
+
+DIAGNOSTICS = ("head_files", "head_missing_base_paths", "head_extra_paths", "head_content_mismatch",
+               "head_mode_mismatch", "head_parent_is_base", "base_commit_present", "base_tree_matches")
+
+
+def diag(result):
+    return {key: result[key] for key in DIAGNOSTICS}
+
+
+def child(upstream, tmp_path, change, message="image child"):
+    tree = image_tree(upstream, tmp_path)
+    change(tree)
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", message)
+    return tree
+
+
+def test_the_exact_source_has_clean_head_diagnostics(upstream, solver, tmp_path):
+    result = compare(image_tree(upstream, tmp_path), tmp_path, solver)
+    assert result["schema"] == "gymhub-swebench-image-source@2" and result["passed"]
+    assert diag(result) == {"head_files": 4, "head_missing_base_paths": 0, "head_extra_paths": 0,
+                            "head_content_mismatch": 0, "head_mode_mismatch": 0,
+                            # the shallow base has no parent as Git sees it
+                            "head_parent_is_base": False, "base_commit_present": True, "base_tree_matches": True}
+
+
+def test_a_committed_mode_only_child_of_the_base(upstream, solver, tmp_path):
+    tree = child(upstream, tmp_path, lambda t: (t / "pkg" / "a.py").chmod(0o755))
+    result = compare(tree, tmp_path, solver)
+    assert not result["passed"] and not result["head_is_base"] and not result["head_tree_is_base_tree"]
+    assert result["mode_mismatch"] == 1 and result["content_mismatch"] == 0  # the worktree follows HEAD
+    assert diag(result) == {"head_files": 4, "head_missing_base_paths": 0, "head_extra_paths": 0,
+                            "head_content_mismatch": 0, "head_mode_mismatch": 1,
+                            "head_parent_is_base": True, "base_commit_present": True, "base_tree_matches": True}
+
+
+def test_a_content_changing_child_of_the_base(upstream, solver, tmp_path):
+    tree = child(upstream, tmp_path, lambda t: (t / "pkg" / "a.py").write_text("x = 9\n"))
+    result = compare(tree, tmp_path, solver)
+    assert not result["passed"] and result["content_mismatch"] == 1
+    assert (result["head_content_mismatch"], result["head_mode_mismatch"], result["head_parent_is_base"]) == (1, 0, True)
+
+
+def test_extra_and_removed_head_paths(upstream, solver, tmp_path):
+    def change(t):
+        (t / "added.py").write_text("z = 1\n")
+        (t / "LICENSE").unlink()
+    result = compare(child(upstream, tmp_path, change), tmp_path, solver)
+    assert (result["head_files"], result["head_extra_paths"], result["head_missing_base_paths"]) == (4, 1, 1)
+    assert result["tracked_missing"] == 1 and result["untracked_files"] == 1 and not result["passed"]
+
+
+def test_a_grandchild_is_not_reported_as_a_child(upstream, solver, tmp_path):
+    tree = child(upstream, tmp_path, lambda t: (t / "one.py").write_text("1\n"))
+    (tree / "two.py").write_text("2\n")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "grandchild")
+    result = compare(tree, tmp_path, solver)
+    assert not result["head_parent_is_base"] and result["base_commit_present"] and result["head_extra_paths"] == 2
+
+
+def test_a_worktree_that_differs_from_a_base_head(upstream, solver, tmp_path):
+    tree = image_tree(upstream, tmp_path)
+    (tree / "pkg" / "a.py").write_text("uncommitted\n")
+    (tree / "run.sh").chmod(0o644)
+    result = compare(tree, tmp_path, solver)
+    assert result["head_is_base"] and result["head_tree_is_base_tree"] and not result["passed"]
+    assert (result["content_mismatch"], result["mode_mismatch"]) == (1, 1)
+    assert (result["head_content_mismatch"], result["head_mode_mismatch"], result["head_extra_paths"]) == (0, 0, 0)
+
+
+def test_an_unrelated_history_without_the_base_commit(solver, tmp_path):
+    # Same files, independently committed: HEAD's tree is the base tree, but the base commit is absent.
+    tree = tmp_path / "unrelated"
+    git(tmp_path, "clone", "-q", "--depth", "1", solver[0].as_uri(), str(tree))
+    shutil_rmtree(tree / ".git")
+    git(tree, "init", "-q")
+    git(tree, "add", "-A")
+    subprocess.run(["git", "-c", "user.name=Other", "-c", "user.email=other@example.invalid", "commit", "-qm", "x"],
+                   cwd=tree, env={**ENV, "GIT_AUTHOR_DATE": "2021-01-01T00:00:00Z"}, check=True)
+    result = compare(tree, tmp_path, solver)
+    assert result["head_tree_is_base_tree"] and not result["head_is_base"] and not result["passed"]
+    assert (result["base_commit_present"], result["base_tree_matches"], result["head_parent_is_base"]) == (False, None, False)
+    assert result["head_mode_mismatch"] == 0 and result["head_files"] == 4
+
+
+def test_a_forged_base_commit_object_is_not_authentic(solver, tmp_path):
+    import zlib
+    tree = tmp_path / "forged"
+    git(tmp_path, "clone", "-q", "--depth", "1", solver[0].as_uri(), str(tree))
+    shutil_rmtree(tree / ".git")
+    git(tree, "init", "-q")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "unrelated")
+    # A loose object named with the base ID whose bytes do not hash to it (Git does not verify on read).
+    body = b"tree " + git(tree, "rev-parse", "HEAD^{tree}").strip() + b"\nauthor a <a@x> 0 +0000\n" \
+           b"committer a <a@x> 0 +0000\n\nforged\n"
+    base = solver[1]
+    loose = tree / ".git" / "objects" / base[:2] / base[2:]
+    loose.parent.mkdir(exist_ok=True)
+    loose.write_bytes(zlib.compress(b"commit %d\0" % len(body) + body))
+    result = compare(tree, tmp_path, solver)
+    assert (result["base_commit_present"], result["base_tree_matches"]) == (True, False)
+    assert not result["passed"]
+
+
+def shutil_rmtree(path):
+    import shutil
+    shutil.rmtree(path)
+
+
+@pytest.mark.parametrize("change", [
+    lambda v: v.update(head_mode_mismatch=1),                         # a clean HEAD tree claims a difference
+    lambda v: v.update(head_files=5),                                 # files != present + extra
+    lambda v: v.update(head_extra_paths=1),                           # likewise
+    lambda v: v.update(head_missing_base_paths=5, head_files=0),      # more missing than tracked
+    lambda v: v.update(head_is_base=False, head_tree_is_base_tree=False, passed=False,
+                       head_missing_base_paths=1, head_files=3, head_content_mismatch=4),
+    lambda v: v.update(base_tree_matches=None),                       # present base with no verdict
+    lambda v: v.update(base_commit_present=False),                    # HEAD is base but base absent
+    lambda v: v.update(head_parent_is_base=True),                     # HEAD would be its own parent
+    lambda v: v.update(base_tree_matches=1),
+    lambda v: v.update(head_parent_is_base=None),
+    lambda v: v.update(head_tree_is_base_tree=False, passed=False),   # HEAD is base with the base tree
+    lambda v: v.pop("head_files"),
+])
+def test_contradictory_diagnostic_claims_are_refused(change):
+    value = _valid()
+    im.validate_comparison(value)
+    change(value)
+    with pytest.raises(prep.PreparationError, match="schema"):
+        im.validate_comparison(value)
+
+
+def test_an_absent_base_needs_a_null_tree_verdict():
+    value = _valid()
+    value.update(head_is_base=False, head_tree_is_base_tree=False, passed=False, base_commit_present=False,
+                 base_tree_matches=None)
+    im.validate_comparison(value)
+    value["base_tree_matches"] = False
+    with pytest.raises(prep.PreparationError, match="schema"):
+        im.validate_comparison(value)
+    value.update(base_tree_matches=None, head_parent_is_base=True)  # a parent that is absent
+    with pytest.raises(prep.PreparationError, match="schema"):
+        im.validate_comparison(value)
+
+
+def test_the_tarinfo_cache_stays_bounded_while_streaming(upstream, solver, tmp_path, monkeypatch):
+    tree = image_tree(upstream, tmp_path)
+    bulk = tree / "bulk"
+    bulk.mkdir()
+    for i in range(3000):
+        (bulk / f"f{i}").write_bytes(b"x")
+    sizes = []
+    real = tarfile.TarFile.next
+    def spy(self):
+        found = real(self)
+        sizes.append(len(self.members))
+        return found
+    monkeypatch.setattr(tarfile.TarFile, "next", spy)
+    result = compare(tree, tmp_path, solver)
+    assert result["untracked_files"] == 3000 and result["passed"]
+    assert len(sizes) > 3000 and max(sizes) <= 2  # never the whole archive's TarInfo list
+
+
+@pytest.mark.parametrize("path,mode,widened,narrowed", [("pkg/a.py", 0o755, 1, 0), ("run.sh", 0o644, 0, 1)])
+def test_mode_direction_and_worktree_agreement(upstream, solver, tmp_path, path, mode, widened, narrowed):
+    tree = child(upstream, tmp_path, lambda t: (t / path).chmod(mode))
+    result = compare(tree, tmp_path, solver)
+    assert (result["head_mode_widened"], result["head_mode_narrowed"]) == (widened, narrowed)
+    assert (result["worktree_mode_widened"], result["worktree_mode_narrowed"]) == (widened, narrowed)
+    assert result["head_type_mismatch"] == result["worktree_head_mode_mismatch"] == 0
+
+
+def test_equal_mode_difference_totals_cannot_hide_different_paths(upstream, solver, tmp_path):
+    tree = child(upstream, tmp_path, lambda t: (t / "pkg/a.py").chmod(0o755))
+    (tree / "pkg/a.py").chmod(0o644)
+    (tree / "LICENSE").chmod(0o755)
+    result = compare(tree, tmp_path, solver)
+    assert result["head_mode_widened"] == result["worktree_mode_widened"] == 1
+    assert result["worktree_head_mode_mismatch"] == 2
+    assert not result["passed"]
+
+
+def test_head_symlink_type_is_not_mislabeled_as_a_mode_widening(upstream, solver, tmp_path):
+    tree = image_tree(upstream, tmp_path)
+    path = tree / "pkg/a.py"
+    path.unlink()
+    path.symlink_to("../../outside")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "type change")
+    # The archive's worktree is safe and has base bytes; HEAD still holds a symlink entry.
+    path.unlink()
+    path.write_text("x = 2\n")
+    result = compare(tree, tmp_path, solver)
+    assert result["head_type_mismatch"] == 1
+    assert result["head_mode_widened"] == result["head_mode_narrowed"] == 0
+    assert result["worktree_head_mode_mismatch"] == 1 and not result["passed"]
+
+
+@pytest.mark.parametrize("field", ["head_mode_widened", "head_mode_narrowed", "head_type_mismatch",
+                                   "worktree_mode_widened", "worktree_mode_narrowed"])
+def test_direction_counts_must_agree_with_total_mode_differences(field):
+    value = _valid()
+    value[field] = 1
+    with pytest.raises(prep.PreparationError, match="schema"):
+        im.validate_comparison(value)

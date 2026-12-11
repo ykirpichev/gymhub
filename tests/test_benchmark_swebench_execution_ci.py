@@ -199,7 +199,9 @@ def _image_comparison():
     result = dict.fromkeys(ci.image_source.KEYS, 0)
     result.update(schema=ci.image_source.SCHEMA, passed=True, head_is_base=True,
                   head_tree_is_base_tree=True, holds_history_beyond_base=False,
-                  tracked_files=4, archive_members=20, archive_bytes=10240,
+                  tracked_files=4, head_files=4, head_parent_is_base=False,
+                  base_commit_present=True, base_tree_matches=True,
+                  archive_members=20, archive_bytes=10240,
                   git_objects=8, git_metadata_bytes=2000, refs=1)
     return result
 
@@ -376,6 +378,8 @@ def test_the_manifest_must_carry_the_verifier_counts():
 def test_image_difference_fails_run_without_changing_matrix(field):
     value = summary()
     value["image_comparison"].update({field: 1, "passed": False})
+    if field == "mode_mismatch":
+        value["image_comparison"]["worktree_mode_widened"] = 1
     value["passed"] = False
     ci.validate_public_summary(value, MANIFEST)
     assert value["matrix_passed"] and all(row["matches"] for row in value["attempts"])
