@@ -186,7 +186,7 @@ def prepare_private(manifest: dict, stage: Path, work: Path, public: Path, upstr
     image_comparison = image_source.compare_image(
         manifest["instances"][0]["image"]["config_digest"], repository,
         manifest["instances"][0]["base_commit"], stage, work, journal_at(work))
-    image_source.validate_comparison(image_comparison)
+    image_source.evaluate_use(image_comparison, manifest["instances"][0]["image"])
     env = prep.export_environment(manifest["instances"][0]["image"]["config_digest"], inputs / "env.tar", journal_at(work))
     for path in inputs.iterdir():
         path.chmod(0o444)
@@ -259,7 +259,7 @@ def require_attempt_capacity(work: Path, profile) -> None:
         raise prep.PreparationError("private work capacity exhausted before attempt")
 
 
-SCHEMA = "gymhub-swebench-execution@3"
+SCHEMA = "gymhub-swebench-execution@4"
 ATTEMPTS = (("reference", "official"), ("starter", "official"), ("wrong", "official"),
             ("reference", "gymhub"), ("wrong", "gymhub"), ("reference", "gymhub_repeat"))
 MAX_WORK_SAMPLES = 2 * len(ATTEMPTS)  # before and after each attempt
@@ -321,7 +321,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     private = prep.load_private_row(manifest, work / "dataset.parquet")
     spec = make_test_spec(private)
     prepared = json.loads((work / "preparation.json").read_bytes())
-    image_source.validate_comparison(prepared.get("image_comparison"))
+    image_use = image_source.evaluate_use(prepared.get("image_comparison"), pin["image"])
     repository = work / "solver-source"
     policy = check_source(repository, manifest)["allowed"]
     require_no_private_blobs(prepared["blob_probe"])
@@ -400,7 +400,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         rows.append({"candidate": candidate, "lane": lane, "status": status, "matches": bool(ok),
                      "baseline_passed": p2p, "target_passed": f2p,
                      "output_bytes": summary["eval_output_bytes"], "removed": summary["container"] == "removed",
-                     "diagnostics": diagnostics, "measurements": measured})
+                     "diagnostics": diagnostics, "measurements": measured, "source_staged": summary["staged"]})
         usage.sample()
         if prep.digest(stage_root / "inputs/source.tar") != prepared["source"]["bundle_sha256"]:
             raise prep.PreparationError("source artifact changed during execution")
@@ -410,11 +410,11 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     return {"schema": SCHEMA, "instance": pin["instance_id"],
             "source_sha256": prepared["source"]["bundle_sha256"], "harness_revision": adapter.HARNESS_REVISION,
             "official_task": True, "trusted_live_scoring": False, "matrix_passed": matrix_passed,
-            "passed": matrix_passed and measurements["gate"] == "complete" and prepared["image_comparison"]["passed"],
+            "passed": matrix_passed and measurements["gate"] == "complete" and image_use["passed"],
             "attempts": rows, "leftovers": len(leftovers), "empty_artifact_reward": 0,
             "private_postimages_in_bundle": prepared["blob_probe"]["private_postimages_in_bundle"],
             "environment_bytes": prepared["environment"]["bytes"], "measurements": measurements,
-            "image_comparison": prepared["image_comparison"]}
+            "image_comparison": prepared["image_comparison"], "image_use": image_use}
 
 
 def attempt_measurements(transport) -> dict:
@@ -528,7 +528,7 @@ def validate_measurements(value: dict, attempts: list) -> None:
 def validate_public_summary(value: dict, manifest: dict) -> None:
     keys = {"schema", "instance", "source_sha256", "harness_revision", "official_task", "trusted_live_scoring",
             "matrix_passed", "passed", "attempts", "leftovers", "empty_artifact_reward",
-            "private_postimages_in_bundle", "environment_bytes", "measurements", "image_comparison"}
+            "private_postimages_in_bundle", "environment_bytes", "measurements", "image_comparison", "image_use"}
     if type(value) is not dict or set(value) != keys:
         raise prep.PreparationError("public summary fields mismatch")
     if (value["schema"] != SCHEMA or value["instance"] != manifest["instances"][0]["instance_id"]
@@ -547,11 +547,11 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
     if type(value["attempts"]) is not list or len(value["attempts"]) != 6:
         raise prep.PreparationError("public summary attempt count mismatch")
     for row in value["attempts"]:
-        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements"}:
+        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements", "source_staged"}:
             raise prep.PreparationError("public attempt fields mismatch")
         if row["candidate"] not in {"reference", "starter", "wrong"} or row["lane"] not in {"official", "gymhub", "gymhub_repeat"} or row["status"] not in {"passed", "failed", "infra_error", "held"}:
             raise prep.PreparationError("public attempt enum mismatch")
-        if type(row["matches"]) is not bool or type(row["removed"]) is not bool:
+        if any(type(row[k]) is not bool for k in ("matches", "removed", "source_staged")):
             raise prep.PreparationError("public attempt boolean mismatch")
         validate_diagnostics(row["diagnostics"])
         for key in ("baseline_passed", "target_passed", "output_bytes"):
@@ -573,18 +573,18 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
         # as recorded: status maps can differ between lanes even when these aggregate counts agree.
         if row["matches"]:
             reference = row["candidate"] == "reference"
-            if (not row["removed"] or row["status"] != ("passed" if reference else "failed")
+            if (not row["removed"] or not row["source_staged"] or row["status"] != ("passed" if reference else "failed")
                     or row["baseline_passed"] != counts["baseline"]
                     or row["target_passed"] != (counts["target"] if reference else 0)):
                 raise prep.PreparationError("public attempt match claim mismatch")
     if value["matrix_passed"] is not (all(row["matches"] for row in value["attempts"]) and value["leftovers"] == 0):
         raise prep.PreparationError("public summary matrix claim mismatch")
     validate_measurements(value["measurements"], value["attempts"])
-    image_source.validate_comparison(value["image_comparison"])
+    image_source.validate_use(value["image_use"], value["image_comparison"], manifest["instances"][0].get("image"))
     # Independent preparation and measurement gates preserve every attempt's status.
     if value["passed"] is not (value["matrix_passed"] and value["leftovers"] == 0
                                and value["measurements"]["gate"] == "complete"
-                               and value["image_comparison"]["passed"]):
+                               and value["image_use"]["passed"]):
         raise prep.PreparationError("public summary verdict mismatch")
 
 
@@ -614,7 +614,8 @@ def publish(work: Path, destination: Path, manifest: dict) -> None:
         (destination / "summary.json").write_text(json.dumps(value, indent=2) + "\n")
         print(json.dumps({"passed": value["passed"], "matrix_passed": value["matrix_passed"],
                           "measurement_gate": value["measurements"]["gate"],
-                          "image_source_passed": value["image_comparison"]["passed"], "attempts": len(value["attempts"]),
+                          "image_source_passed": value["image_comparison"]["passed"],
+                          "image_use_passed": value["image_use"]["passed"], "attempts": len(value["attempts"]),
                           "leftovers": value["leftovers"]}))
     else:
         failure = work / "failure.json"

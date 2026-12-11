@@ -872,3 +872,80 @@ def test_direction_counts_must_agree_with_total_mode_differences(field):
     value[field] = 1
     with pytest.raises(prep.PreparationError, match="schema"):
         im.validate_comparison(value)
+
+
+# Image use is a separate reviewed policy; the raw comparison remains visibly false.
+def _mode_child_policy():
+    return {"config_digest": IMAGE, "source_use_policy": {"id": im.USE_POLICY, "config_digest": IMAGE,
+            "head_relation": "single_mode_child", "mode_widenings": 1}}
+
+
+def _mode_child_comparison():
+    value = _valid()
+    value.update(passed=False, head_is_base=False, head_tree_is_base_tree=False, head_parent_is_base=True,
+                 mode_mismatch=1, head_mode_mismatch=1, head_mode_widened=1, worktree_mode_widened=1)
+    return value
+
+
+def test_pinned_mode_child_use_preserves_raw_identity_failure():
+    value = _mode_child_comparison()
+    result = im.evaluate_use(value, _mode_child_policy())
+    assert result["passed"] and not value["passed"]
+    im.validate_use(result, value, _mode_child_policy())
+    assert result == {"schema": im.USE_SCHEMA, "policy": im.USE_POLICY, "head_relation": "single_mode_child",
+                      "expected_mode_widenings": 1, "passed": True}
+
+
+@pytest.mark.parametrize("change", [
+    {"tracked_missing": 1},
+    {"content_mismatch": 1},
+    {"head_missing_base_paths": 1, "head_files": 3},
+    {"head_extra_paths": 1, "head_files": 5},
+    {"head_content_mismatch": 1},
+    {"head_parent_is_base": False},
+    {"base_tree_matches": False},
+    {"head_parent_is_base": False, "base_commit_present": False, "base_tree_matches": None},
+    {"head_mode_widened": 0, "head_type_mismatch": 1, "worktree_head_mode_mismatch": 1},
+    {"head_mode_widened": 0, "head_mode_narrowed": 1, "worktree_mode_widened": 0, "worktree_mode_narrowed": 1},
+    {"worktree_head_mode_mismatch": 2},
+    {"mode_mismatch": 2, "worktree_mode_widened": 2, "worktree_head_mode_mismatch": 1},
+])
+def test_image_use_rejects_each_unreviewed_source_difference(change):
+    value = _mode_child_comparison()
+    value.update(change)
+    im.validate_comparison(value)  # honest diagnostic, not malformed evidence
+    assert not im.evaluate_use(value, _mode_child_policy())["passed"]
+
+
+def test_image_use_pins_exact_mode_count_and_head_relation():
+    pin = _mode_child_policy()
+    pin["source_use_policy"]["mode_widenings"] = 2
+    assert not im.evaluate_use(_mode_child_comparison(), pin)["passed"]
+    pin["source_use_policy"].update(head_relation="base", mode_widenings=0)
+    assert not im.evaluate_use(_mode_child_comparison(), pin)["passed"]
+    assert im.evaluate_use(_valid(), pin)["passed"]
+
+
+@pytest.mark.parametrize("change", [
+    lambda p: p.pop("source_use_policy"),
+    lambda p: p.update(config_digest="sha256:" + "a" * 64),
+    lambda p: p["source_use_policy"].update(config_digest="sha256:" + "b" * 64),
+    lambda p: p["source_use_policy"].update(id="allow_anything"),
+    lambda p: p["source_use_policy"].update(head_relation="any_child"),
+    lambda p: p["source_use_policy"].update(mode_widenings=True),
+    lambda p: p["source_use_policy"].update(mode_widenings=0),
+    lambda p: p["source_use_policy"].update(mode_widenings=im.MAX_TRACKED+1),
+    lambda p: p["source_use_policy"].update(allow_extra=True),
+])
+def test_image_use_refuses_missing_unknown_or_unbound_policy(change):
+    pin = _mode_child_policy()
+    change(pin)
+    with pytest.raises(prep.PreparationError, match="image use policy"):
+        im.evaluate_use(_mode_child_comparison(), pin)
+
+
+def test_image_use_history_and_untracked_counts_stay_informational():
+    value = _mode_child_comparison()
+    value.update(untracked_files=5, untracked_bytes=12345, git_objects=100, nonbase_objects=90)
+    assert im.evaluate_use(value, _mode_child_policy())["passed"]
+    assert not value["passed"] and value["holds_history_beyond_base"]

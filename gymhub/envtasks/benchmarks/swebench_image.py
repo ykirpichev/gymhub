@@ -695,3 +695,51 @@ def validate_comparison(value) -> None:
                 and value["content_mismatch"] == 0 and value["mode_mismatch"] == 0)
     if value["passed"] is not expected:
         _fail("image comparison schema mismatch")
+
+
+USE_SCHEMA = "gymhub-swebench-image-use@1"
+USE_POLICY = "pristine_bundle@1"
+
+
+def evaluate_use(comparison: dict, image_pin: dict) -> dict:
+    """Reviewed use of a digest-pinned image with its raw /testbed masked by a pristine bundle.
+
+    Raw comparison facts remain unchanged. This gate does not establish environment provenance,
+    trusted grading or what earlier tests imported. The controller must additionally require every
+    attempt's empty-tmpfs/source staging checks, grading matrix and resource gate.
+    """
+    validate_comparison(comparison)
+    if type(image_pin) is not dict:
+        _fail("image use policy is missing")
+    digest = image_pin.get("config_digest")
+    policy = image_pin.get("source_use_policy")
+    if (type(digest) is not str or not nd.IMAGE_ID.fullmatch(digest) or type(policy) is not dict
+            or set(policy) != {"id", "config_digest", "head_relation", "mode_widenings"}
+            or policy["id"] != USE_POLICY or policy["config_digest"] != digest
+            or policy["head_relation"] not in ("base", "single_mode_child")
+            or type(policy["mode_widenings"]) is not int
+            or not 0 <= policy["mode_widenings"] <= MAX_TRACKED
+            or (policy["mode_widenings"] == 0) != (policy["head_relation"] == "base")):
+        _fail("image use policy is unsupported")
+    count = policy["mode_widenings"]
+    clean_content = all(comparison[k] == 0 for k in (
+        "tracked_missing", "content_mismatch", "head_missing_base_paths", "head_extra_paths",
+        "head_content_mismatch", "head_type_mismatch", "head_mode_narrowed",
+        "worktree_mode_narrowed", "worktree_head_mode_mismatch"))
+    expected_modes = comparison["head_mode_widened"] == comparison["worktree_mode_widened"] == count
+    if policy["head_relation"] == "base":
+        relation = comparison["head_is_base"] and comparison["head_tree_is_base_tree"]
+    else:
+        relation = (not comparison["head_is_base"] and not comparison["head_tree_is_base_tree"]
+                    and comparison["head_parent_is_base"])
+    passed = bool(clean_content and expected_modes and relation and comparison["tracked_files"] > 0
+                  and comparison["base_commit_present"] and comparison["base_tree_matches"] is True)
+    return {"schema": USE_SCHEMA, "policy": USE_POLICY, "head_relation": policy["head_relation"],
+            "expected_mode_widenings": count, "passed": passed}
+
+
+def validate_use(value: dict, comparison: dict, image_pin: dict) -> None:
+    expected = evaluate_use(comparison, image_pin)
+    if (type(value) is not dict or set(value) != set(expected)
+            or any(type(value[k]) is not type(expected[k]) or value[k] != expected[k] for k in expected)):
+        _fail("image use result disagrees with pinned policy")
