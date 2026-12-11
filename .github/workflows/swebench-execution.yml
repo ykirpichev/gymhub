@@ -186,3 +186,116 @@ jobs:
             if mountpoint -q "$RUNNER_TEMP/swe-$name"; then sudo umount "$RUNNER_TEMP/swe-$name"; fi
             rm -f "$RUNNER_TEMP/swe-$name.img"
           done
+  hostile:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: SWE-bench/SWE-bench
+          ref: 87ab1f6ced28f75ba73ca899dc759b019310944a
+          path: .tools/swebench
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: swebench-public-source
+          path: ${{ runner.temp }}/swe-public
+      - name: Install the pinned official harness
+        run: |
+          python -m venv "$RUNNER_TEMP/swe-venv"
+          "$RUNNER_TEMP/swe-venv/bin/pip" install -e . -e .tools/swebench
+      - name: Pull the immutable verifier image before execution
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          docker pull swebench/sweb.eval.x86_64.sympy_1776_sympy-20590@sha256:bcdff110a35d19a6838fde5f678d1b5103610234bd034e5703df46878aad3b63
+          test "$(docker image inspect --format '{{.Id}}' swebench/sweb.eval.x86_64.sympy_1776_sympy-20590@sha256:bcdff110a35d19a6838fde5f678d1b5103610234bd034e5703df46878aad3b63)" = sha256:fcfe2aec281d3a1af6a71bedef4637a446bcb076e0acdec6fec03b9b25a346f2
+          docker volume ls -q | sort > "$RUNNER_TEMP/swe-volumes-before.txt"
+      - name: Prepare fixed-capacity private filesystems
+        run: |
+          set -euo pipefail
+          for entry in stage:3072 work:1024; do
+            name="${entry%:*}"
+            size="${entry#*:}"
+            fallocate -l "${size}M" "$RUNNER_TEMP/swe-$name.img"
+            mkfs.ext4 -q "$RUNNER_TEMP/swe-$name.img"
+            mkdir "$RUNNER_TEMP/swe-$name"
+            sudo mount -o loop,nosuid,nodev,noexec "$RUNNER_TEMP/swe-$name.img" "$RUNNER_TEMP/swe-$name"
+            sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/swe-$name"
+          done
+          mkdir "$RUNNER_TEMP/swe-work/home"
+          chmod 700 "$RUNNER_TEMP/swe-work"
+      - name: Prepare private inputs without running task code
+        run: |
+          set -euo pipefail
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --unit="gymhub-swe-prepare-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            -p MemoryMax=1G -p MemorySwapMax=0 -p TasksMax=64 -p CPUQuota=100% \
+            -p RuntimeMaxSec=900 -p TimeoutStopSec=90 -p ProtectSystem=strict \
+            -p "ReadWritePaths=$RUNNER_TEMP/swe-work $RUNNER_TEMP/swe-stage" \
+            --setenv="PATH=$PATH" --setenv=PYTHONDONTWRITEBYTECODE=1 \
+            --setenv="HOME=$RUNNER_TEMP/swe-work/home" --setenv="TMPDIR=$RUNNER_TEMP/swe-work" \
+            --working-directory="$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/swe-venv/bin/python" -I -m gymhub.envtasks.benchmarks.swebench_execution_ci prepare \
+            --manifest "$GITHUB_WORKSPACE/examples/swe-bench/source.json" \
+            --work "$RUNNER_TEMP/swe-work" --stage "$RUNNER_TEMP/swe-stage" \
+            --public "$RUNNER_TEMP/swe-public" --upstream "$GITHUB_WORKSPACE/.tools/swebench"
+          sudo mount -o remount,ro "$RUNNER_TEMP/swe-stage"
+      - name: Exercise bounded hostile fixtures on the official task
+        run: |
+          set -euo pipefail
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" \
+            --unit="gymhub-swe-hostile-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            -p MemoryMax=1G -p MemorySwapMax=0 -p TasksMax=64 -p CPUQuota=100% \
+            -p RuntimeMaxSec=4800 -p TimeoutStopSec=90 -p ProtectSystem=strict \
+            -p "ReadWritePaths=$RUNNER_TEMP/swe-work" -p IPAddressDeny=any \
+            --setenv="PATH=$PATH" --setenv=PYTHONDONTWRITEBYTECODE=1 \
+            --setenv="HOME=$RUNNER_TEMP/swe-work/home" --setenv="TMPDIR=$RUNNER_TEMP/swe-work" \
+            --setenv=HF_HUB_OFFLINE=1 --setenv=HF_DATASETS_OFFLINE=1 \
+            --working-directory="$GITHUB_WORKSPACE" \
+            "$RUNNER_TEMP/swe-venv/bin/python" -I -m gymhub.envtasks.benchmarks.swebench_hostile_ci run \
+            --manifest "$GITHUB_WORKSPACE/examples/swe-bench/source.json" \
+            --work "$RUNNER_TEMP/swe-work" --stage "$RUNNER_TEMP/swe-stage" \
+            --upstream "$GITHUB_WORKSPACE/.tools/swebench"
+      - name: Publish only validated status counts
+        if: always()
+        run: |
+          "$RUNNER_TEMP/swe-venv/bin/python" -I -m gymhub.envtasks.benchmarks.swebench_hostile_ci publish \
+            --manifest "$GITHUB_WORKSPACE/examples/swe-bench/source.json" \
+            --work "$RUNNER_TEMP/swe-work" --public "$RUNNER_TEMP/swe-report"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swebench-hostile-status
+          path: ${{ runner.temp }}/swe-report/*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Confirm teardown and remove private filesystems
+        if: always()
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import re, subprocess
+          found = subprocess.check_output(['docker','ps','-aq','--filter','label=gymhub.swebench'], text=True, timeout=30).split()
+          if any(not re.fullmatch(r'[0-9a-f]{12,64}', value) for value in found):
+              raise SystemExit('Invalid recovery identity')
+          if found:
+              subprocess.run(['docker','rm','-f',*found], check=True, capture_output=True, timeout=60)
+          remaining = subprocess.check_output(['docker','ps','-aq','--filter','label=gymhub.swebench'], text=True, timeout=30).split()
+          print('Recovered containers:',len(found),'Remaining containers:',len(remaining))
+          if remaining: raise SystemExit(1)
+          PY
+          docker volume ls -q | sort > "$RUNNER_TEMP/swe-volumes-after.txt"
+          diff -q "$RUNNER_TEMP/swe-volumes-before.txt" "$RUNNER_TEMP/swe-volumes-after.txt"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          for name in work stage; do
+            if mountpoint -q "$RUNNER_TEMP/swe-$name"; then sudo umount "$RUNNER_TEMP/swe-$name"; fi
+            rm -f "$RUNNER_TEMP/swe-$name.img"
+          done

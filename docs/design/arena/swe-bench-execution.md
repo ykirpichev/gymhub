@@ -852,7 +852,7 @@ Test-only seams cover the rest:
 - more instances;
 - integrity of log-based grading against untrusted candidates.
 
-#128 is not complete until all of its criteria are verified.
+The SWE-bench acceptance work under #123 is not complete until all of its criteria are verified.
 
 ## Implementation steps
 
@@ -884,3 +884,65 @@ Test-only seams cover the rest:
    - the closed-schema summary (`gymhub-swebench-execution@5`).
 5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
    numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.
+
+## Bounded hostile-fixture CI experiment
+
+The separate `hostile` job in `swebench-execution.yml` exercises the pinned official task with
+invented, source-derived patches. `swebench_hostile.py` builds and admits each patch from the
+pristine base `sympy/__init__.py`; `swebench_hostile_ci.py` drives the unchanged pinned harness
+through the existing bounded transport. All fixture patches are prepared before any attempt.
+This job does not change the six-row compatibility matrix or the production default profile.
+
+The recorded reduced test profile uses 2 CPUs, 1536 MiB memory, 64 PIDs, and tmpfs caps of 768 MiB
+for the environment, 256 MiB for `/testbed`, and 128 MiB for `/tmp`. Staging execs have 60 seconds,
+ordinary execs 30 seconds, evaluation 120 seconds, and management 120 seconds. The sleep case
+alone reduces evaluation to 30 seconds. The host must report at least 3072 MiB `MemAvailable`
+before each attempt; a missing reading or insufficient memory refuses that row. This is evidence
+at these limits, not qualification of the default or maximum profile.
+
+| Case | Required mechanism evidence |
+| --- | --- |
+| Control | Marker-only patch executes, all official baseline tests pass, unresolved target stays failed, container removed |
+| Output | Fixed flood reaches the 8 MiB retention limit and `output_limit` |
+| Sleep | 60-second sleep is stopped by the 30-second eval wall limit |
+| Memory | Bounded child allocation triggers engine OOM or a known positive cgroup OOM-kill count |
+| PIDs | Bounded nonrecursive children reach kernel `pids.peak == 64`, receive `EAGAIN`, and have known zero OOM kills |
+| Tmpfs | Bounded file creation receives `ENOSPC` with known zero OOM kills |
+| Network | Fixed TCP destination is unreachable and bounded DNS lookup fails; timeouts do not count as proof |
+| Privilege | uid 10001, zero effective/bounding/permitted/ambient capabilities, no-new-privileges, no Docker socket, and `EROFS` from an otherwise writable root-filesystem directory |
+| Staging failure | Verified-absent base fails `stage_index`, yields infrastructure error, retains private attempt evidence and removes the container |
+| Removal uncertainty | One acknowledged container's first removal is deliberately withheld; original result stays held after journal/engine ownership checks and confirmed recovery |
+| Work capacity | Actual allocation on the verified separate work filesystem triggers the existing pre-attempt capacity refusal, then the owned fill file is removed |
+
+The control gates all seven stress fixtures; a failed control skips them. The three controller
+seams still run independently. Every payload has finite bounds even if its intended container
+limit fails: at most 32 MiB output, 1792 MiB child allocations, 128 nonrecursive children,
+192 MiB tmp writes, 60-second sleeps, and 2-second network operations. Child processes are
+killed and reaped. No stress payload runs in local unit tests.
+
+Private nonce-bound markers bypass test-runner capture through the exact eval-shell ancestor's
+stdout, with bounded process inspection and a fallback to the fixture's stdout. They are authored
+CI evidence only; they do not authenticate untrusted participant output. Missing, conflicting or
+unknown evidence cannot produce a passing row. Cgroup values stay null when unavailable.
+`oom_engine=false` is the transport's observation and can include an unavailable engine query;
+PID/tmp proofs also require a known zero cgroup OOM-kill count.
+
+The job has its own runner and image preparation, a 3 GiB staging filesystem remounted read-only,
+a 1 GiB private work filesystem, and a network-denied controller service capped at 1 GiB memory,
+64 tasks and 80 minutes. The job's 120-minute outer timeout includes preparation and teardown.
+The service timeout may abort a sequence of slow failing attempts; that produces a failure,
+never inferred successful coverage. Capacity injection refuses the root filesystem, an unknown
+mount, a mount larger than 1 GiB, or an existing fill file. Recovery checks the journal, exact
+container ID/name and adapter label before removal and confirms absence afterwards.
+
+Only `gymhub-swebench-hostile@1` closed summaries are published: fixed public pins and recipe,
+exact profile, case enums/counts, recomputed verdicts, and all qualification claims false.
+Nonce values, patch bytes, raw marker lines, test names, logs and private run identities stay on
+the bounded work filesystem. Private identities bind the existing complete execution recipe,
+the helper and driver code, the case, profile and exact executed patch. A missing summary emits
+only the existing closed failure record. Actual Docker results must be recorded after CI; unit
+tests alone do not establish mechanism coverage.
+
+GitHub issue #128 was closed separately; the remaining SWE-bench acceptance work continues
+under #123. Service/task-host integration, solver delivery, hidden-answer isolation, trusted
+reruns and qualified runtime/budget enforcement remain open.
