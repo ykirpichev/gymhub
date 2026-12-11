@@ -102,6 +102,7 @@ class FakeEngine:
         self.oom, self.volumes, self.pid, self.on_stop = oom, volumes, pid, on_stop
         self.calls, self.execs, self.procs, self.removed = [], [], [], set()
         self.running = False
+        self.state_unknown = False  # the engine cannot say (State inspect fails)
 
     def docker(self, *args, input=None, timeout=None):
         self.calls.append(args)
@@ -140,6 +141,8 @@ class FakeEngine:
             if args[-1] in self.removed:
                 return done(code=1, err=b"Error: No such container: x")
             if args[3] == "{{json .State}}":
+                if self.state_unknown:
+                    return done(code=1, err=b"Error response from daemon")
                 return done(json.dumps({"Running": self.running, "StartedAt": "2026-12-10T00:00:00Z",
                                         "OOMKilled": self.oom, "Pid": self.pid if self.running else 0}).encode())
             return done(CID.encode())
@@ -183,7 +186,8 @@ def when(match, code, otherwise=benign):
 def engine(monkeypatch, tmp_path, inputs_dir):
     real = subprocess.Popen
 
-    def make(program=benign, *, profile=tr.Profile(), cancel=None, eval_script=EVAL, sampler=None, **kw):
+    def make(program=benign, *, profile=tr.Profile(), cancel=None, eval_script=EVAL, sampler=None,
+             post_eval_request=None, **kw):
         fake = FakeEngine(program, **kw)
         monkeypatch.setattr(nd, "_docker", fake.docker)
         monkeypatch.setattr(tr.subprocess, "Popen", fake.popen(real))
@@ -194,7 +198,7 @@ def engine(monkeypatch, tmp_path, inputs_dir):
         transport = tr.Transport(image_id=IMAGE, image_name=IMAGE_NAME, instance_id=INSTANCE, base_commit=BASE,
                                  inputs=_inputs(inputs_dir(), profile), stage=stage, profile=profile,
                                  journal=lambda e, n: journal.append(e), record=records.append, cancel=cancel,
-                                 sampler=sampler)
+                                 sampler=sampler, post_eval_request=post_eval_request)
         return fake, transport, journal, records
     yield make
 
@@ -599,7 +603,8 @@ def test_the_transport_runs_nothing_on_the_host_but_docker():
     # Every subprocess the transport starts is a `docker` CLI call (FakeEngine.popen asserts `docker exec`;
     # management calls go through native_docker._docker). It imports no upstream or task module itself.
     source = Path(tr.__file__).read_text()
-    assert "import swebench" not in source.replace("from . import swebench as sb", "")
+    assert "import swebench" not in source.replace("from . import swebench as sb", "").replace(
+        "from . import swebench_post_eval as pe", "")
     for banned in ("os.system", "shell=True", "importlib", "runpy", "subprocess.run("):
         assert banned not in source
 
@@ -863,3 +868,678 @@ def test_source_guard_requires_empty_tmpfs_before_extraction(tmp_path, filesyste
                             cwd=tmp_path, env={"PATH": str(bin_dir)}, capture_output=True, timeout=5)
     assert (result.returncode == 0) is allowed
     assert (tmp_path / "marker").exists() is allowed
+
+
+# --- the optional post-evaluation probe -------------------------------------------------------------------
+# The probe exec is played by an invented program that checks its stdin and prints a fixed line; the
+# real PROGRAM is exercised against invented fixtures in test_benchmark_swebench_post_eval.py.
+
+from gymhub.envtasks.benchmarks import swebench_post_eval as pe  # noqa: E402
+
+PE_REQUEST = pe.encode_request([("sympy/m.py", "1" * 40)])
+CAPS = pe.caps_from_profile(tr.Profile())
+MODEL = "gymhub/ctl"
+REPORT = {INSTANCE: {"patch_is_None": False, "patch_exists": True, "patch_successfully_applied": True,
+                     "resolved": True, "infra_failure": False}}
+
+
+def is_probe(argv):
+    return argv == pe.argv()
+
+
+def probe_line(request=PE_REQUEST):
+    n = request.count
+    mounts = " ".join(f"{CAPS[m] * 256} {CAPS[m] * 256 - 7} 4096" for m in pe.MOUNT_NAMES)
+    return f"{pe.OUTPUT_MAGIC} found testbed {n} {n} 0 0 0 not_applicable - - - - - {mounts}\n"
+
+
+def probe_code(request=PE_REQUEST):
+    """Prints the fixed line only if stdin is exactly the request."""
+    return (f"import os, sys\ndata = sys.stdin.buffer.read()\n"
+            f"os.write(1, {probe_line(request).encode()!r} if data == {request.payload!r} else b'other\\n')\n")
+
+
+def probing(code=None, request=PE_REQUEST, seen=None, otherwise=benign):
+    def program(argv):
+        if is_probe(argv):
+            if seen is not None:
+                seen.append(argv)
+            return probe_code(request) if code is None else (code() if callable(code) else code)
+        return otherwise(argv)
+    return program
+
+
+def report_path(root, run_id="run1"):
+    return root / "logs" / "run_evaluation" / run_id / MODEL.replace("/", "__") / INSTANCE / "report.json"
+
+
+def reporting(workdir, report="valid", post_diff=True, cleanup=True):
+    """upstream_shaped plus the pinned report write (path, early return for an existing report)."""
+    def run_instance(module, spec, pred, client, run_id, timeout=None, skip_patch=False):
+        model = pred.get("model_name_or_path", "None").replace("/", "__")
+        log_dir = module.RUN_EVALUATION_LOG_DIR / run_id / model / spec.instance_id
+        path = log_dir / module.LOG_REPORT
+        if path.exists():
+            return spec.instance_id, "cached"
+        container = None
+        try:
+            container = module.create_container(spec, client, run_id, None)
+            container.start()
+            if not skip_patch:
+                src = workdir / "patch.diff"
+                src.write_text(pred["model_patch"])
+                module.copy_to_container(container, src, tr.PurePosixPath("/tmp/patch.diff"))
+                if container.exec_run("git apply --verbose /tmp/patch.diff", workdir="/testbed", user="root").exit_code:
+                    raise RuntimeError("apply failed")
+            container.exec_run("git -c core.fileMode=false diff", workdir="/testbed")
+            eval_file = workdir / "eval.sh"
+            eval_file.write_text(spec.eval_script)
+            module.copy_to_container(container, eval_file, tr.PurePosixPath("/eval.sh"))
+            output, timed_out, _ = module.exec_run_with_timeout(container, "/bin/bash /eval.sh", timeout)
+            if timed_out:
+                raise RuntimeError("timed out")
+            if post_diff:
+                container.exec_run("git -c core.fileMode=false diff", workdir="/testbed")
+            write_report(log_dir, path, report)
+            return spec.instance_id, output
+        except Exception:
+            return None
+        finally:
+            if cleanup:
+                module.cleanup_container(client, container, None)
+    return fake_run_evaluation(run_instance, RUN_EVALUATION_LOG_DIR=Path("logs/run_evaluation"),
+                               LOG_REPORT="report.json")
+
+
+def write_report(log_dir, path, kind):
+    valid = json.dumps(REPORT).encode()
+    elsewhere = log_dir.parent.parent / "elsewhere"
+    if kind == "ancestor_symlink":
+        elsewhere.mkdir(parents=True, exist_ok=True)
+        log_dir.parent.mkdir(parents=True, exist_ok=True)
+        log_dir.symlink_to(elsewhere)
+    else:
+        log_dir.mkdir(parents=True, exist_ok=True)
+    if kind is None:
+        return
+    if kind in ("valid", "ancestor_symlink"):
+        path.write_bytes(valid)
+    elif kind == "malformed":
+        path.write_bytes(b'{"' + INSTANCE.encode() + b'": ')
+    elif kind == "wrong_instance":
+        path.write_bytes(json.dumps({"other__repo-1": REPORT[INSTANCE]}).encode())
+    elif kind == "duplicate":
+        path.write_bytes(b"{" + (json.dumps(INSTANCE).encode() + b": {}, ") + valid[1:])
+    elif kind == "oversized":
+        path.write_bytes(valid + b" " * tr.sb.MAX_REPORT_BYTES)
+    elif kind == "symlink":
+        (log_dir / "real.json").write_bytes(valid)
+        path.symlink_to(log_dir / "real.json")
+    elif kind == "hardlink":
+        path.write_bytes(valid)
+        os.link(path, log_dir / "second.json")
+    elif kind == "fifo":
+        os.mkfifo(path)
+    elif kind == "directory":
+        path.mkdir()
+    else:
+        raise AssertionError(kind)
+
+
+def run_probed(transport, tmp_path, *, report="valid", post_diff=True, cleanup=True, patch=PATCH, timeout=30,
+               run_id="run1"):
+    module = reporting(tmp_path, report, post_diff, cleanup)
+    return transport.run_official(module, SPEC, {"model_patch": patch, "model_name_or_path": MODEL}, run_id,
+                                  timeout=timeout)
+
+
+def after_post_diff(transport, action):
+    """Run `action` right after the post-eval diff is recorded (before the report and cleanup)."""
+    original, seen = transport._record_cb, []
+
+    def record(entry):
+        original(entry)
+        seen.append(entry["op"])
+        if entry["op"] == "diff" and "eval" in seen:
+            action()
+    transport._record_cb = record
+
+
+def candidate_view(transport, records, journal):
+    return transport.summary(), [dict(r) for r in records], list(journal)
+
+
+def test_without_a_request_the_attempt_is_identical(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    views = []
+    for request in (None, PE_REQUEST):
+        spy = SpySampler()
+        fake, transport, journal, records = engine(probing(), sampler=spy, post_eval_request=request)
+        result = run_probed(transport, tmp_path, run_id=f"run-{request is None}")
+        views.append((result, *candidate_view(transport, records, journal), spy.points(),
+                      [a for a in ops(fake) if not is_probe(a)]))
+        if request is None:
+            assert transport.post_eval() is None and not any(is_probe(a) for a in ops(fake))
+            assert transport._report is None and not transport._frozen
+        else:
+            assert transport.post_eval()["status"] == "complete"
+            assert [a for a in ops(fake) if is_probe(a)] == [pe.argv()]
+    assert views[0] == views[1]
+    # and the request-less attempt is the original lifecycle: before_close then release, then rm
+    assert views[0][4][-1] == "before_close"
+
+
+def test_the_probe_runs_once_after_the_report_with_the_request_on_stdin(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    spy, at_probe = SpySampler(), []
+
+    def code():
+        at_probe.append((report_path(tmp_path).is_file(), list(spy.events)))
+        return probe_code()
+    fake, transport, journal, records = engine(probing(code), sampler=spy, post_eval_request=PE_REQUEST)
+    assert run_probed(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    result = transport.post_eval()
+    pe.validate_published(result, CAPS)
+    assert result["status"] == "complete" and result["changed_files"] == 1 and pe.compatible(result, CAPS)
+    probe = [e for e in fake.execs if is_probe(e["argv"])]
+    assert len(probe) == 1 and probe[0]["workdir"] == "/" and probe[0]["stdin"]
+    assert probe[0]["argv"] == ["/opt/miniconda3/envs/testbed/bin/python", "-c", pe.PROGRAM]
+    assert "-I" not in probe[0]["argv"] and "-S" not in probe[0]["argv"]
+    assert fake.execs[-1]["argv"] == pe.argv()  # nothing ran after it
+    (report_existed, events_then), = at_probe
+    assert report_existed
+    # the candidate's measurements were final before the probe started; nothing was sampled after it
+    assert [e[0] for e in events_then][-2:] == ["sample", "release"] and events_then[-2][1] == "before_close"
+    assert spy.events == events_then
+    summary = transport.summary()
+    assert summary["fault"] is None and summary["limit"] is None and summary["execs"] == 5
+    assert [r["op"] for r in records][-3:] == ["eval_map", "eval", "diff"]
+    assert journal == ["planned", "created", "removed"]
+    assert "post_eval" not in summary and "post_eval" not in transport.measurements()
+    # a second cleanup call (upstream or a caller) never probes again
+    transport.cleanup_container(None, transport.proxy, None)
+    assert len([e for e in fake.execs if is_probe(e["argv"])]) == 1 and journal[-1] == "removed"
+
+
+def _set_running_false(fake):
+    fake.running = False
+
+
+SKIPS = {
+    "eval_timeout": ("limit", {"program": when(lambda a: a == EVAL_ARGV, "import time\ntime.sleep(60)")},
+                     {"timeout": 1}),
+    "eval_overflow": ("limit", {"program": when(lambda a: a == EVAL_ARGV,
+                                                "import os\nwhile True:\n    os.write(1, b'x' * 65536)\n"),
+                                "profile": tr.Profile(eval_keep_bytes=4096)}, {}),
+    "stage_fault": ("fault", {"program": when(lambda a: len(a) > 2 and "rev-parse" in a[2], "raise SystemExit(1)")},
+                    {}),
+    "dies": ("fault", {"dies_after": 8}, {}),
+    "apply_failure": ("no_eval", {"program": when(lambda a: a[:2] == ["git", "apply"], "raise SystemExit(1)")}, {}),
+    "no_post_diff": ("no_post_diff", {}, {"post_diff": False}),
+    "report_missing": ("report_missing", {}, {"report": None}),
+    "report_malformed": ("report_invalid", {}, {"report": "malformed"}),
+    "report_wrong_instance": ("report_invalid", {}, {"report": "wrong_instance"}),
+    "report_duplicate_key": ("report_invalid", {}, {"report": "duplicate"}),
+    "report_oversized": ("report_invalid", {}, {"report": "oversized"}),
+    "report_symlink": ("report_invalid", {}, {"report": "symlink"}),
+    "report_ancestor_symlink": ("report_invalid", {}, {"report": "ancestor_symlink"}),
+    "report_hardlink": ("report_invalid", {}, {"report": "hardlink"}),
+    "report_fifo": ("report_invalid", {}, {"report": "fifo"}),
+    "report_directory": ("report_invalid", {}, {"report": "directory"}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(SKIPS))
+def test_a_failed_precondition_skips_the_probe_and_changes_nothing(engine, tmp_path, monkeypatch, case):
+    monkeypatch.chdir(tmp_path)
+    reason, make, run = SKIPS[case]
+    views = []
+    for request in (None, PE_REQUEST):
+        spy = SpySampler()
+        program = probing(otherwise=make.get("program", benign))
+        fake, transport, journal, records = engine(program, sampler=spy, post_eval_request=request,
+                                                   **{k: v for k, v in make.items() if k != "program"})
+        started = time.monotonic()
+        result = run_probed(transport, tmp_path, run_id=f"run-{request is None}", **run)
+        assert time.monotonic() - started < 30
+        views.append((result, *candidate_view(transport, records, journal), spy.points(), ops(fake)))
+    assert views[0] == views[1]
+    value = transport.post_eval()
+    assert (value["status"], value["reason"]) == ("skipped", reason)
+    assert all(value[k] is None for k in pe.KEYS[6:]) and not pe.compatible(value, CAPS)
+    assert not transport._frozen and transport._observer is None
+
+
+def _run_with(engine, tmp_path, monkeypatch, action=None, **kw):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST, **kw)
+    if action is not None:
+        after_post_diff(transport, lambda: action(fake, transport))
+    result = run_probed(transport, tmp_path)
+    return fake, transport, journal, records, result
+
+
+@pytest.mark.parametrize("case,reason", [("cancelled", "cancelled"), ("not_running", "not_running"),
+                                         ("state_unknown", "state_unknown"), ("cwd", "report_unbound")])
+def test_late_conditions_skip_the_probe(engine, tmp_path, monkeypatch, case, reason):
+    cancel = threading.Event()
+    other = tmp_path / "elsewhere-cwd"
+    other.mkdir()
+    actions = {"cancelled": lambda fake, t: cancel.set(),
+               "not_running": lambda fake, t: _set_running_false(fake),
+               "state_unknown": lambda fake, t: setattr(fake, "state_unknown", True),
+               "cwd": lambda fake, t: os.chdir(other)}
+    spy = SpySampler()
+    fake, transport, journal, records, result = _run_with(engine, tmp_path, monkeypatch, actions[case],
+                                                          cancel=cancel, sampler=spy)
+    value = transport.post_eval()
+    assert (value["status"], value["reason"]) == ("skipped", reason)
+    assert not any(is_probe(a) for a in ops(fake)) and not transport._frozen
+    assert journal[-1] == "removed" and transport.summary()["fault"] is None
+    if case == "state_unknown":
+        # unknown is never frozen as "not OOM-killed": _close asks again, exactly as without a request
+        assert transport.summary()["oom_killed"] is False
+        assert sum(c[:4] == ("container", "inspect", "--format", "{{json .State}}") for c in fake.calls) >= 2
+
+
+@pytest.mark.parametrize("case", ["no_budget", "expired"])
+def test_no_budget_skips_before_any_probe_specific_read_and_freezes_nothing(engine, tmp_path, monkeypatch, case):
+    """An early deadline skip spends nothing: no report read, no extra inspect, no extra sample; _close
+    runs exactly as without a request (its usual final sample, or a skip past the deadline)."""
+    monkeypatch.chdir(tmp_path)
+    if case == "no_budget":
+        monkeypatch.setattr(tr, "POST_EVAL_WALL_SEC", 10 ** 7)
+    views = []
+    for request in (None, PE_REQUEST):
+        spy = SpySampler()
+        fake, transport, journal, records = engine(probing(), sampler=spy, post_eval_request=request)
+        reads = []
+        transport._read_report = lambda: reads.append(1) or "report_invalid"
+        if case == "expired":
+            after_post_diff(transport, lambda: setattr(transport, "_deadline", time.monotonic() - 1))
+        result = run_probed(transport, tmp_path, run_id=f"run-{request is None}")
+        assert reads == [] and not transport._frozen and transport._observer is None
+        # every engine call but create (its argv names this attempt's own container and stage dirs)
+        views.append((result, *candidate_view(transport, records, journal), [c for c in fake.calls if c[0] != "create"],
+                      [e[:2] for e in spy.events]))
+    assert views[0] == views[1]
+    assert (transport.post_eval()["status"], transport.post_eval()["reason"]) == ("skipped", "deadline")
+    from gymhub.envtasks.benchmarks import swebench_execution_ci as ci
+    assert ci.classify(views[0][1], None, INSTANCE) == ci.classify(views[1][1], None, INSTANCE)
+    final, release = views[1][-1][-2:]
+    assert final == (("sample" if case == "no_budget" else "skip"), "before_close") and release[0] == "release"
+
+
+@pytest.mark.parametrize("state", [
+    {"Running": True, "StartedAt": "2026-12-10T00:00:00Z"},                       # no OOMKilled
+    {"Running": True, "StartedAt": "2026-12-10T00:00:00Z", "OOMKilled": None},
+    {"Running": True, "StartedAt": "2026-12-10T00:00:00Z", "OOMKilled": 0},
+    {"Running": True, "StartedAt": "2026-12-10T00:00:00Z", "OOMKilled": "false"},
+    {"Running": 1, "StartedAt": "2026-12-10T00:00:00Z", "OOMKilled": False},
+    {"StartedAt": "2026-12-10T00:00:00Z", "OOMKilled": False},                     # no Running
+    {"Running": True, "StartedAt": "", "OOMKilled": False},
+    {"Running": True, "StartedAt": "yesterday", "OOMKilled": False},
+    {"Running": True, "StartedAt": 20261210, "OOMKilled": False},
+    {"Running": True, "OOMKilled": False},                                        # no StartedAt
+], ids=["no-oom", "oom-null", "oom-int", "oom-str", "running-int", "no-running", "started-empty",
+        "started-word", "started-int", "no-started"])
+def test_a_malformed_state_is_unknown_and_freezes_nothing(engine, tmp_path, monkeypatch, state):
+    monkeypatch.chdir(tmp_path)
+    spy = SpySampler()
+    fake, transport, journal, records = engine(probing(), sampler=spy, post_eval_request=PE_REQUEST)
+    real = fake.docker
+
+    def docker(*args, **kw):
+        if fake.malformed and args[:4] == ("container", "inspect", "--format", "{{json .State}}"):
+            fake.calls.append(args)
+            answered.append(args)
+            return subprocess.CompletedProcess(args, 0, json.dumps(state).encode(), b"")
+        return real(*args, **kw)
+    fake.malformed, answered = False, []
+    monkeypatch.setattr(nd, "_docker", docker)
+    after_post_diff(transport, lambda: setattr(fake, "malformed", True))
+    assert run_probed(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    assert (transport.post_eval()["status"], transport.post_eval()["reason"]) == ("skipped", "state_unknown")
+    assert not transport._frozen and not any(is_probe(a) for a in ops(fake))
+    # the baseline fallback: _close samples, releases and asks the engine for OOM itself, as before
+    assert spy.points()[-1] == "before_close" and journal[-1] == "removed"
+    assert len(answered) == 2  # the probe's one State read, then _close's own OOM query (unchanged)
+    assert transport.summary()["oom_killed"] is False and transport.summary()["fault"] is None
+
+
+def test_no_cleanup_hook_and_the_fallback_close_never_probe(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST)
+    assert run_probed(transport, tmp_path, cleanup=False) == (INSTANCE, "out1\nout2\n")
+    value = transport.post_eval()
+    assert (value["status"], value["reason"]) == ("skipped", "no_cleanup_hook")
+    assert not any(is_probe(a) for a in ops(fake)) and journal[-1] == "removed"
+
+
+@pytest.mark.parametrize("setup", ["file", "symlink", "unsafe_run_id", "no_constants", "spec"])
+def test_the_report_path_is_bound_before_the_call(engine, tmp_path, monkeypatch, setup):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST)
+    path = report_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    module, run_id, spec = reporting(tmp_path), "run1", SPEC
+    if setup == "file":
+        path.write_bytes(json.dumps(REPORT).encode())
+    elif setup == "symlink":
+        path.symlink_to(tmp_path / "missing-target")
+    elif setup == "unsafe_run_id":
+        run_id = ".."
+    elif setup == "no_constants":
+        module = upstream_shaped(tmp_path)
+    else:
+        spec = types.SimpleNamespace(**{**vars(SPEC), "instance_id": "other__repo-1"})
+    with pytest.raises(tr.TransportRefused):
+        transport.run_official(module, spec, {"model_patch": PATCH, "model_name_or_path": MODEL}, run_id, timeout=30)
+    assert fake.calls == [] and fake.execs == [] and journal == []
+
+
+SLEEP = "import time\ntime.sleep(60)\n"
+
+
+@pytest.mark.parametrize("case", ["timeout", "overflow", "cancelled"])
+def test_a_probe_limit_kills_the_container_but_not_the_candidate_result(engine, tmp_path, monkeypatch, case):
+    monkeypatch.setattr(tr, "POST_EVAL_WALL_SEC", 1)
+    monkeypatch.chdir(tmp_path)
+    cancel = threading.Event()
+    code = {"timeout": SLEEP, "overflow": "import os\nos.write(1, b'z' * 9000)\nimport time\ntime.sleep(60)\n",
+            "cancelled": lambda: threading.Timer(0.3, cancel.set).start() or SLEEP}[case]
+    views = []
+    for request in (None, PE_REQUEST):
+        sampler, stop = _scope(tmp_path / f"scope-{request is None}")
+        fake, transport, journal, records = engine(probing(code), post_eval_request=request, cancel=cancel,
+                                                   sampler=sampler, on_stop=stop)
+        started = time.monotonic()
+        result = run_probed(transport, tmp_path, run_id=f"run-{request is None}")
+        assert time.monotonic() - started < 20
+        views.append((result, transport.summary(), [dict(r) for r in records], list(journal)))
+    assert views[0] == views[1]
+    value = transport.post_eval()
+    expected = {"timeout": "limit_wall", "overflow": "limit_output", "cancelled": "cancelled"}[case]
+    assert (value["status"], value["reason"]) == ("unavailable", expected)
+    assert ("kill", CID) in fake.calls and journal == ["planned", "created", "removed"]
+    summary = transport.summary()
+    assert summary["limit"] is None and summary["fault"] is None and summary["oom_killed"] is False
+    # the measurement gate covers the candidate through its report, and the probe kill cannot fail it
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    measured = transport.measurements()["cgroup"]
+    probes.validate_result(measured)
+    assert measured["status"] == "complete" and measured["failed_samples"] == 0 and sampler._fd is None
+
+
+class _FailingDrain(nd._Drain):
+    armed = False
+
+    def run(self):
+        super().run()
+        if _FailingDrain.armed:
+            self.read_failed = True
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("engine", ("unavailable", "engine")), ("read_failure", ("unavailable", "output_stream")),
+    ("missing_interpreter", ("unavailable", "interpreter_missing")), ("exit", ("unavailable", "program_error")),
+    ("garbage", ("unavailable", "malformed")), ("silent", ("unavailable", "no_output")),
+    ("startup_noise", ("unavailable", "malformed")),
+])
+def test_probe_failures_are_closed_reasons_and_never_candidate_faults(engine, tmp_path, monkeypatch, case, expected):
+    monkeypatch.setattr(nd, "_Drain", _FailingDrain)
+    monkeypatch.setattr(_FailingDrain, "armed", False)
+
+    def code():
+        if case == "engine":
+            raise OSError("docker could not be started")
+        if case == "read_failure":
+            _FailingDrain.armed = True
+            return probe_code()
+        return {"missing_interpreter": "raise SystemExit(127)", "exit": "raise SystemExit(3)",
+                "garbage": "print('/testbed/sympy/m.py ' + 'f' * 40)", "silent": "pass",
+                "startup_noise": "import os\nos.write(1, b'Warning: sitecustomize\\n')\n" + probe_code()}[case]
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(code), post_eval_request=PE_REQUEST)
+    assert run_probed(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    value = transport.post_eval()
+    assert (value["status"], value["reason"]) == expected
+    assert all(value[k] is None for k in pe.KEYS[6:])
+    summary = transport.summary()
+    assert summary["fault"] is None and summary["limit"] is None and journal[-1] == "removed"
+    assert "testbed/sympy" not in json.dumps(value)
+
+
+def test_a_probe_that_never_reads_its_stdin_is_killed_and_its_writer_settles(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(tr, "POST_EVAL_WALL_SEC", 1)
+    big = pe.encode_request([(f"sympy/{i:03d}" + "p" * 4000, "2" * 40) for i in range(100)])
+    assert len(big.payload) > 256 * 1024  # far beyond any pipe buffer
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(SLEEP, request=big), post_eval_request=big)
+    assert run_probed(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    assert (transport.post_eval()["status"], transport.post_eval()["reason"]) == ("unavailable", "limit_wall")
+    assert not transport._observer.writer.is_alive() and journal[-1] == "removed"
+
+
+def test_removal_failure_overrides_a_successful_probe(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST, removable=False)
+    with pytest.raises(nd.CleanupUncertain):
+        run_probed(transport, tmp_path)
+    assert journal[-1] == "uncertain" and transport.post_eval()["status"] == "complete"
+
+
+@pytest.mark.parametrize("before,during", [(False, True), (True, False), (True, True)])
+def test_the_candidate_oom_snapshot_is_taken_before_the_probe(engine, tmp_path, monkeypatch, before, during):
+    monkeypatch.chdir(tmp_path)
+    holder = {}
+
+    def code():
+        fake = holder["fake"]
+        holder["calls"] = len(fake.calls)
+        if during:
+            fake.oom = True  # the probe itself is OOM-killed
+        return probe_code()
+    fake, transport, journal, records = engine(probing(code), post_eval_request=PE_REQUEST, oom=before)
+    holder["fake"] = fake
+    run_probed(transport, tmp_path)
+    assert transport.summary()["oom_killed"] is before
+    state_queries = [c for c in fake.calls[holder["calls"]:] if c[:4] == ("container", "inspect", "--format",
+                                                                           "{{json .State}}")]
+    assert state_queries == []  # _close never asked the engine again after the probe
+    assert transport.post_eval()["status"] == "complete" and journal[-1] == "removed"
+
+
+# --- the actual pinned run_instance with the probe (dedicated CI job) ------------------------------------------
+
+def _pinned(engine, tmp_path, monkeypatch, request, **kw):
+    configured = os.environ.get("GYMHUB_SWEBENCH_CHECKOUT")
+    if not configured:
+        if os.environ.get("GYMHUB_SWEBENCH_TESTS") == "required":
+            pytest.fail("the required pinned SWE-bench checkout is missing")
+        pytest.skip("pinned SWE-bench checkout is exercised by the dedicated CI job")
+    run_evaluation = importlib.import_module("swebench.harness.run_evaluation")
+    constants = importlib.import_module("swebench.harness.constants")
+    swe_types = importlib.import_module("swebench.types")
+    assert Path(run_evaluation.__file__).resolve().is_relative_to(Path(configured).resolve() / "swebench")
+    assert run_evaluation.RUN_EVALUATION_LOG_DIR == Path(*tr.REPORT_LOG_DIR) and run_evaluation.LOG_REPORT == tr.REPORT_NAME
+    f2p, p2p = "test_synthetic.py::test_repaired", "test_synthetic.py::test_preserved"
+    spec = swe_types.TestSpec(instance_id=INSTANCE, image=IMAGE_NAME, eval_script_list=["pytest -rA"],
+                              repo="synthetic/grading", version="synthetic", FAIL_TO_PASS=[f2p], PASS_TO_PASS=[p2p],
+                              log_parser="parse_log_pytest", eval_type="pass_and_fail", image_assets={})
+    log = (f"{constants.START_TEST_OUTPUT}\nPASSED {f2p}\nPASSED {p2p}\n{constants.END_TEST_OUTPUT}\n"
+           f"{constants.TEST_EXIT_CODE}: 0\n")
+    seen = []
+    program = probing(seen=seen, otherwise=when(lambda a: a == EVAL_ARGV, f"import os\nos.write(1, {log.encode()!r})\n"))
+    fake, transport, journal, records = engine(program, eval_script=spec.eval_script.encode(),
+                                               post_eval_request=request, **kw)
+    monkeypatch.chdir(tmp_path)
+    pred = {"instance_id": INSTANCE, "model_name_or_path": MODEL, "model_patch": PATCH}
+    result = transport.run_official(run_evaluation, spec, pred, "gymhub-ctl-1", timeout=60)
+    return run_evaluation, fake, transport, journal, records, result, seen
+
+
+def test_the_actual_pinned_run_instance_probes_after_its_report(engine, tmp_path, monkeypatch):
+    views = []
+    for request in (None, PE_REQUEST):
+        root = tmp_path / str(request is None)
+        root.mkdir()
+        _, fake, transport, journal, records, result, seen = _pinned(engine, root, monkeypatch, request)
+        assert result is not None and result[1][INSTANCE]["resolved"] is True
+        assert report_path(root, "gymhub-ctl-1").is_file()
+        views.append((transport.summary(), [r["op"] for r in records], journal))
+        assert len(seen) == (0 if request is None else 1)
+    assert views[0] == views[1]
+    assert views[1][1][5:] == ["copy", "apply0", "diff", "eval_map", "eval", "diff"]
+    value = transport.post_eval()
+    assert value["status"] == "complete" and pe.compatible(value, CAPS)
+
+
+def test_the_actual_pinned_run_instance_without_a_report_never_probes(engine, tmp_path, monkeypatch):
+    configured = os.environ.get("GYMHUB_SWEBENCH_CHECKOUT")
+    if configured:
+        run_evaluation = importlib.import_module("swebench.harness.run_evaluation")
+
+        def broken(**kwargs):
+            raise RuntimeError("report generation failed")
+        monkeypatch.setattr(run_evaluation, "get_eval_report", broken)
+    _, fake, transport, journal, records, result, seen = _pinned(engine, tmp_path, monkeypatch, PE_REQUEST)
+    assert result is None and seen == [] and not report_path(tmp_path, "gymhub-ctl-1").exists()
+    value = transport.post_eval()
+    assert (value["status"], value["reason"]) == ("skipped", "report_missing")
+    summary = transport.summary()
+    assert summary["fault"] is None and summary["limit"] is None and summary["eval_exit"] == 0
+    assert journal == ["planned", "created", "removed"]
+
+
+# --- cleanup bounds for the probe's own client, readers and stdin writer ---------------------------------------
+
+class _ProbeThreads:
+    """tr.threading stand-in: a probe stdin writer whose start() fails; everything else is real."""
+
+    Event = threading.Event
+
+    class Thread(threading.Thread):
+        def start(self):
+            if self._args and self._args[-1] == PE_REQUEST.payload:
+                raise RuntimeError("can't start new thread")
+            super().start()
+
+
+def test_a_writer_that_cannot_start_still_ends_in_confirmed_removal(engine, tmp_path, monkeypatch):
+    monkeypatch.setattr(tr, "threading", _ProbeThreads)
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(SLEEP), post_eval_request=PE_REQUEST)
+    assert run_probed(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    assert (transport.post_eval()["status"], transport.post_eval()["reason"]) == ("unavailable", "engine")
+    assert transport._settle(transport._observer) is True  # never raises; an unstarted writer is nothing to join
+    assert ("kill", CID) in fake.calls and ("rm", "-f", CID) in fake.calls
+    assert journal == ["planned", "created", "removed"] and transport.summary()["fault"] is None
+
+
+def test_a_settle_that_raises_still_attempts_removal_and_ends_uncertain(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST)
+
+    def broken(self, run):
+        raise RuntimeError("cannot join thread before it is started")
+    monkeypatch.setattr(nd._Lifecycle, "_settle", broken)
+    with pytest.raises(nd.CleanupUncertain):
+        run_probed(transport, tmp_path)
+    assert ("rm", "-f", CID) in fake.calls and journal[-1] == "uncertain"
+
+
+class _AliveClient:
+    """A docker exec client that never reports exit and cannot be reaped (the real child is killed)."""
+
+    def __init__(self, proc):
+        self._proc = proc
+
+    def __getattr__(self, name):
+        return getattr(self._proc, name)
+
+    def poll(self):
+        return None
+
+    def wait(self, timeout=None):
+        raise subprocess.TimeoutExpired("docker", timeout)
+
+    def kill(self):
+        self._proc.kill()
+
+
+class _StuckDrain(nd._Drain):
+    armed = False
+    release = None
+
+    def run(self):
+        if _StuckDrain.armed:
+            _StuckDrain.release.wait(30)  # a reader that does not finish within the bound
+        super().run()
+
+
+@pytest.mark.parametrize("stuck", ["client", "reader", "writer"])
+def test_an_unsettled_probe_client_reader_or_writer_makes_cleanup_uncertain(engine, tmp_path, monkeypatch, stuck):
+    monkeypatch.setattr(nd, "DOCKER_TIMEOUT", 0.5)
+    monkeypatch.setattr(tr, "POST_EVAL_WALL_SEC", 1)
+    release = threading.Event()
+    monkeypatch.setattr(_StuckDrain, "release", release)
+    monkeypatch.setattr(_StuckDrain, "armed", False)
+    monkeypatch.setattr(nd, "_Drain", _StuckDrain)
+    real_feed = tr.Transport._feed
+
+    def feed(stream, data):
+        if stuck == "writer" and data == PE_REQUEST.payload:
+            release.wait(30)
+        real_feed(stream, data)
+    monkeypatch.setattr(tr.Transport, "_feed", staticmethod(feed))
+    monkeypatch.chdir(tmp_path)
+
+    def code():
+        if stuck == "reader":
+            _StuckDrain.armed = True
+        return probe_code()
+    fake, transport, journal, records = engine(probing(code), post_eval_request=PE_REQUEST)
+    if stuck == "client":
+        popen = tr.subprocess.Popen
+
+        def wrapped(args, **kw):
+            proc = popen(args, **kw)
+            return _AliveClient(proc) if args[-len(pe.argv()):] == pe.argv() else proc
+        monkeypatch.setattr(tr.subprocess, "Popen", wrapped)
+    try:
+        started = time.monotonic()
+        with pytest.raises(nd.CleanupUncertain):
+            run_probed(transport, tmp_path)
+        assert time.monotonic() - started < 20
+        assert journal[-1] == "uncertain" and transport.summary()["container"] == "uncertain"
+        assert ("rm", "-f", CID) in fake.calls  # removal was still attempted
+        assert transport.post_eval()["status"] == "unavailable"
+        summary = transport.summary()
+        assert summary["fault"] is None and summary["limit"] is None
+    finally:
+        release.set()
+
+
+def test_deadline_expiring_during_report_read_skips_probe_inspect(engine, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(), post_eval_request=PE_REQUEST)
+    read_report, inspect = transport._read_report, transport._inspect
+    expired, inspected = [], []
+    def slow_report():
+        result = read_report()
+        transport._deadline = time.monotonic() - 1
+        expired.append(True)
+        return result
+    def checked_inspect(container):
+        if expired:
+            inspected.append(transport._post_eval is not None)
+        return inspect(container)
+    monkeypatch.setattr(transport, "_read_report", slow_report)
+    monkeypatch.setattr(transport, "_inspect", checked_inspect)
+    run_probed(transport, tmp_path)
+    assert transport.post_eval()["reason"] == "deadline"
+    assert not transport._frozen and transport._observer is None
+    assert inspected == [True]  # only original _close's OOM read after the skip was recorded
+    assert not any(is_probe(a) for a in ops(fake))
+    assert journal[-1] == "removed"

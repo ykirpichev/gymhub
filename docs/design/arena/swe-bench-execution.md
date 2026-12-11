@@ -1,6 +1,6 @@
 # SWE-bench official task execution — B2 design
 
-Status: implementation draft, revision 5, for review ([gymhub#128](https://github.com/ykirpichev/gymhub/issues/128),
+Status: implementation draft, revision 6, for review ([gymhub#128](https://github.com/ykirpichev/gymhub/issues/128),
 coordinated in #123). Source preparation, bounded transport and the official-task CI matrix are
 implemented. [PR #215](https://github.com/ykirpichev/gymhub/pull/215) merged after the real
 [official-task matrix passed](https://github.com/ykirpichev/gymhub/actions/runs/48707659854): all six
@@ -8,8 +8,8 @@ expected attempts matched, reference executions passed all 22 tests, and all con
 Host-side resource measurement has passing Linux/Docker evidence (see "Capacity measurements
 (host side)"). Raw image comparison has observed mismatch evidence and a reviewed, digest-pinned
 image-use policy with passing integrated Linux/Docker evidence (see "Image comparison"). The rest of the capacity probe,
-the provenance probe and the hostile-patch checks below remain acceptance work, not completed
-evidence. It extends
+the hostile-patch checks below remain acceptance work. A bounded post-eval compatibility and
+per-mount usage observation is implemented; its integrated CI evidence is pending. It extends
 [swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
 
 This design runs **official-harness execution with bounded transport**:
@@ -21,9 +21,9 @@ This design runs **official-harness execution with bounded transport**:
 
 Public pins are in [`examples/swe-bench/source.json`](../../../examples/swe-bench/source.json).
 
-The planned GitHub CI evidence checks compatibility and bounds on one instance. It does not qualify a benchmark
-runtime, and it is not trusted live scoring. Offline compatibility of the selected task is
-unproven until that CI runs.
+The GitHub CI evidence checks compatibility and bounds on one instance. It does not qualify a benchmark
+runtime, and it is not trusted live scoring. The selected task has passed the offline official
+matrix; new observation and adversarial checks require their own recorded evidence.
 
 ## Instance selection
 
@@ -35,7 +35,7 @@ pins as before).
   there; we use the copy of the instance in the pinned Lite release.
 - The instance's full official test set is 21 baseline tests plus 1 target test. We keep all of
   them and never filter them. Test names stay verifier-only.
-- The SymPy suite is not expected to need network access. Only the CI run can establish this.
+- The selected SymPy task passed its full official test set with network access disabled in the recorded CI runs.
 
 **Rejected: `psf__requests-2317`.** Its baseline `test_requests.py` calls an external httpbin
 service, and the official eval script starts no local server. Making it run would mean opening
@@ -416,29 +416,63 @@ order:
 4. **Otherwise** `parse_report` gives `resolved` (1) or `unresolved` (0). The upstream
    `infrastructure_hint` stays advisory.
 
-## Install and log-grading limits (provenance probe still pending)
+## Post-evaluation compatibility observation and grading limits
 
-A "Successfully installed" line in the log is not attestation: candidate code can print it. In
-this controlled CI, every candidate is CI-controlled. The evidence is:
+`swebench_post_eval.py` and the optional transport probe observe all six controlled attempts
+once the official report has been written, before removal. This is a separate compatibility
+check; it is not proof of what the earlier eval imported or an environment-provenance attestation.
+Integrated Linux/Docker evidence for this new probe is pending.
 
-1. **Journal exit codes** for staging and apply.
-2. **A trusted post-eval provenance exec** (GymHub lane only, controlled CI only, before
-   cleanup). The env's Python runs `importlib.util.find_spec("sympy")`, which locates the
-   module without importing it. The exec reports whether the origin is `/testbed`, and if it is
-   an installed copy, whether the files the patch changed match `/testbed` byte for byte. Only
-   booleans are published.
-3. **Outcomes:** the reference resolves (all 22 tests pass), and the starter and wrong patch do
-   not.
+The controller applies the exact executed candidate patch to a private disposable Git index and
+builds a bounded request of admitted paths and expected postimage blob IDs. This index and its
+new objects are removed before evaluation; the solver source stays unchanged. Only existing
+regular-file modifications are supported by this observation protocol. The starter has zero
+changed paths. All requests are validated before any container starts. The request contains no test patch or raw candidate patch, and is never published.
 
-**Integrity limit.** Candidate code runs inside the same container as the eval script, the logs
-and the provenance exec. It can print fake test results, edit `/testbed` or the env, and
-influence later execs in that container. This is inherent to upstream log-based grading, and
-bounded transport does not change it. So these results are compatibility evidence for
-CI-controlled candidates only. They are not trusted live scoring of untrusted submissions.
+The probe uses the environment's normal Python startup, from `/`, removes the current-directory
+entries from `sys.path`, and calls top-level `importlib.util.find_spec("sympy")`. It classifies the
+package location as `/testbed/sympy`, elsewhere under `/testbed`, outside `/testbed`, or unsupported.
+The program itself does not import SymPy, but startup, `.pth`, `sitecustomize` and installed finders
+can execute candidate-influenced code. Changing to isolated Python without site initialization
+would measure a different resolution path. Neither path establishes historical imports.
+
+For each admitted path it compares `/testbed` bytes to the expected Git blob ID. If resolution
+points to an outside package copy, it also checks the corresponding `sympy/...` file there. Opens
+refuse symlinks in every component, non-regular files, oversized files and observed size/mtime
+changes. Other layouts are reported as unsupported or unmapped. It samples `statvfs` once for the
+environment, `/testbed` and `/tmp`; these are end-state usage samples, never peaks. The host
+recomputes each size-match claim from the fixed transport profile.
+
+Execution is limited to 30 seconds, 4 KiB output and a 512 KiB request with at most 100 paths.
+It uses the existing absolute attempt deadline and cleanup reserve without extending the profile
+or counted upstream exec allowance. The cleanup hook requires completed eval and post-eval diff,
+no transport fault/limit/cancellation, a running container, and a fresh bounded valid official
+report. Engine OOM and the final cgroup sample are frozen before the probe. Probe failure cannot
+change the original grading summary or cgroup measurement gate. Whole-container kill on probe
+limits, process settlement and confirmed removal remain mandatory; cleanup uncertainty overrides
+all results. A missing cleanup hook never runs the probe later as a fallback.
+
+The public result `gymhub-swebench-post-eval@1` contains only closed enums, counts, booleans and
+nulls. It reports changed-file matches/mismatches/missing/refused counts, resolution classification,
+and per-mount sampled total/used bytes. These counts reveal aggregate properties of the reference
+patch (changed-file count and page-granular storage use); publication is restricted to this public
+instance with controlled CI candidates. They are not hidden-answer confidentiality evidence.
+`post_eval_passed` is recomputed separately: every attempt
+must have a complete observation, all expected file bytes must match, and all three mount sizes
+must equal the reviewed profile. Skipped or unavailable observations fail this gate while the
+original six grading results remain visible. A host-side contract violation aborts publication
+rather than accepting contradictory evidence; this differs from a valid unavailable probe result. Raw output, file paths and object IDs stay private.
+
+**Integrity limit.** Candidate code runs with access to the eval script, logs, source and writable
+environment. It can change the interpreter, startup hooks and files, leave concurrent processes,
+forge output or encode information into counts. Probe stdin is not confidential from processes in
+that container. The protocol is restricted to the six CI-controlled candidates and must not be
+reused to publish participant-controlled observations. It is compatibility evidence only; hidden
+answer isolation and trusted live grading remain open acceptance work.
 
 ## Real-Docker CI (`swebench-execution.yml`)
 
-The workflow runs on `ubuntu-latest` (amd64), triggered by `workflow_dispatch` and PR path
+The workflow runs on `ubuntu-24.04` (amd64), triggered by `workflow_dispatch` and PR path
 filters. It has `contents: read`, no secrets and `persist-credentials: false`. There are two
 jobs, `source` and then `execute`, and only `source.tar` and its digest pass between them.
 
@@ -652,7 +686,9 @@ successful counted exec. Because the container's scope disappears when it stops,
 always takes one more sample:
 
 - before `docker kill` on a timeout, output overflow or cancellation;
-- before removal otherwise.
+- before the optional post-eval probe, or before removal when no probe runs. The sampler is
+  released at that point; container resource figures exclude the probe and cover staging through
+  report completion. The separate controller service peak still includes its probe CLI child.
 
 The cap is a fixed 32 samples per attempt. The worst case is 20: 1 start, 5 staging steps,
 12 execs, 1 before kill and 1 before removal. A test checks the cap against the transport's
@@ -699,10 +735,11 @@ Missing values are `null`, never `0`.
   - `unavailable` if none were;
   - `partial` otherwise.
 
-The summary schema is `gymhub-swebench-execution@4`. `matrix_passed` records every attempt
+The summary schema is `gymhub-swebench-execution@5`. `matrix_passed` records every attempt
 matching with no leftovers. `passed` is true only when `matrix_passed` is true, the measurement
-gate is `complete`, and the independently computed `image_use.passed` is true. Raw image
-identity differences remain visible. A failed use policy or measurement gate fails the run
+gate is `complete`, and both independently computed `image_use.passed` and `post_eval_passed`
+are true. Raw image identity differences remain visible. A failed use policy, observation or
+measurement gate fails the run
 while every attempt's
 `status` stays as classified. The validator checks fixed keys at every level, enums, bounds, null
 and status consistency, attempt order, and that the gate and `passed` agree with their parts.
@@ -743,7 +780,8 @@ dotted kernel counter. The fix keeps byte, sample, integer and duplicate limits 
 - `ru_maxrss` of children covers reaped children only.
 - No per-mount tmpfs peak.
 - `memory.peak` needs kernel 5.19 or later; on an older kernel the gate is not `complete`.
-- No container-side probe of any kind.
+- The optional container-side post-eval observation is separate from these host measurements;
+  its output is candidate-influenced and its per-mount usage samples are not peaks.
 
 ### B. Planned synthetic adversarial bounds checks (not yet CI evidence)
 
@@ -770,11 +808,10 @@ Test-only seams cover the rest:
 
 ## Unresolved technical risks
 
-- **Offline compatibility of the SymPy eval.** The eval script runs `pip install`. With no
-  network this may fail; for example, pip may want build dependencies. If the reference does
-  not resolve offline, the instance is rejected or the profile is revised in review. The
-  possible fixes include a digest-pinned read-only wheelhouse, which would be a recorded delta.
-  The network is never the fix.
+- **Portability of offline installation.** This pinned image and task passed offline, including
+  the eval script's `pip install`. Other images or tasks can still need build dependencies. A
+  failing reference requires rejecting the instance or reviewing a recorded preparation change,
+  such as a digest-pinned read-only wheelhouse. Network access remains disabled.
 - **Docker behaviour.** Support for `--tmpfs uid=/gid=/exec`, and whether the image's `tar`
   and `git` work as uid 10001 with `HOME` on tmpfs. Some apply-chain steps request root, which
   the proxy does not grant; for admitted patches only the first command should run.
@@ -825,7 +862,8 @@ Test-only seams cover the rest:
    - the bounded `systemd-run` service;
    - both lanes;
    - the probes (host resource measurement is in `swebench_probes.py` and image comparison in
-     `swebench_image.py`; provenance and per-mount tmpfs probes are still to come);
-   - the closed-schema summary (`gymhub-swebench-execution@4`).
+     `swebench_image.py`; post-eval resolution/byte consistency and per-mount end-state samples
+     are in `swebench_post_eval.py`, with integrated CI evidence pending);
+   - the closed-schema summary (`gymhub-swebench-execution@5`).
 5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
    numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.
