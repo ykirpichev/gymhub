@@ -1040,7 +1040,12 @@ def test_the_pinned_cpu_exemplar_qualifies_and_gets_a_new_identity():
                               harness_revision=old["verifier"]["revision"], candidate_image=PROFILE_ARGS["candidate_image"],
                               verifier_image=old["verifier"]["image"], architecture="amd64",
                               case_set_digest=q.case_set_digest, case_count=q.count)
-    assert task["task_digest"] == old["task_digest"] and task["benchmark"] == old["benchmark"]
+    current = n.manifest(packages.load(GYMS / "algo"), "bellman_ford", "python", gyms_revision=lock,
+                         harness_revision=old["verifier"]["revision"], image=old["verifier"]["image"],
+                         architecture="amd64")
+    # The historical schema-1 fixture remains immutable. The current gym revision has its own
+    # source binding even when the native grader bytes and functional cases are unchanged.
+    assert task["task_digest"] == old["task_digest"] and task["benchmark"] == current["benchmark"]
     assert c.task_id(task) != EXEMPLARS[0]["task_id"]
 
 
