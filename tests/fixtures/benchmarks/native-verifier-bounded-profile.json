@@ -1,0 +1,94 @@
+{
+  "about": "native.bounded_profile_manifest (native-cpu-functional@2) for the synthetic demo/pairs gym written by tests/test_native_bounded.py (write_gym, configure). Separate from native-verifier-profile.json (@1), which is unchanged. A change here is a change of task identity: review it as one.",
+  "exemplar": {
+    "about": "The pinned CPU exemplar at gyms.lock under the PUBLIC CI test key sha256(b'gymhub-native-ci-test-key@2'). The key is public: this binding is reproducible by anyone and carries no confidentiality claim. Images are bound per deployment, so no @2 task ID is pinned for it. Provenance: these values were computed at development time by running the trusted worker in a separate local Python process (no Docker, no container); that is not evidence for the @2 execution path. Only the CI job native-bounded-verifier-docker, which recomputes them inside a real verifier container (tests/test_native_bounded_docker.py), qualifies it.",
+    "instance_id": "algo/bellman_ford/python",
+    "gyms_revision": "2b80eee8f892e05b852e28912ae4e4329d724ac8",
+    "params": [
+      "n",
+      "edges",
+      "source"
+    ],
+    "dependencies": [],
+    "test_key": "550ef7dc3ea030bcbcc1fdf05bd0c83f4a25fda9b4f5988e9fb9e78b29614996",
+    "case_count": 10,
+    "slice_digest": "sha256:e2eecf0feba7c383b4e8d5cc9f42819731558d2d9979c130b02351af51bf5fb0",
+    "case_set_digest": "sha256:b505e2b28e4f8daf4b7421aa52f7272dda5f172ce60b0dfcf6166d86cfeb9c52"
+  },
+  "case_set_digest": "sha256:f5bf745e3ea98d3aac50b49023155cde739a4ff36741263b816539ff495d4cb5",
+  "slice_digest": "sha256:db03a74a3ea8823b7380b44903229fa557cbf58cc758d910222db33c73d8abec",
+  "config": {
+    "allowances": {
+      "case_wall_sec": 10,
+      "compare_sec": 30,
+      "container_sec": 10,
+      "qualify_sec": 60,
+      "reserve_sec": 60
+    },
+    "budget": {
+      "cpus": 1,
+      "memory_mb": 4096,
+      "storage_mb": 2048,
+      "verify_sec": 900
+    },
+    "candidate_image": "ghcr.io/example/candidate@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "case_count": 4,
+    "case_set_digest": "sha256:f5bf745e3ea98d3aac50b49023155cde739a4ff36741263b816539ff495d4cb5",
+    "denominator_rule": "all-starts@1",
+    "dependencies": [],
+    "file": "solution.py",
+    "gym_requires": {},
+    "harness_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "isolation": "linux-container-cpu@2",
+    "kind": "native_grading",
+    "lang": "python",
+    "limits": {
+      "compare_control_cap": 65536,
+      "compare_result_cap": 1024,
+      "max_attempt_bytes": 16777216,
+      "max_attempt_diagnostics": 1048576,
+      "max_case_diagnostics": 65536,
+      "max_cases": 256,
+      "max_depth": 32,
+      "max_items": 10000,
+      "max_message_bytes": 1048576,
+      "max_nodes": 100000,
+      "max_params": 64,
+      "max_string_bytes": 65536,
+      "qualify_control_cap": 1024,
+      "qualify_result_cap": 16908288,
+      "storage_cap_bytes": 69599232,
+      "supervisor_memory_mb": 256,
+      "supervisor_storage_mb": 64,
+      "tmpfs_mb": 16
+    },
+    "mode": "functional",
+    "params": [
+      "a",
+      "b"
+    ],
+    "profile": "native-cpu-functional@2",
+    "roles": {
+      "candidate": {
+        "cpus": "1",
+        "memory_mb": 256,
+        "nofile": 64,
+        "pids": 64
+      },
+      "verifier": {
+        "cpus": "1",
+        "memory_mb": 512,
+        "nofile": 64,
+        "pids": 32
+      }
+    },
+    "runtime": "gymkit",
+    "schema": 3,
+    "slice_digest": "sha256:db03a74a3ea8823b7380b44903229fa557cbf58cc758d910222db33c73d8abec",
+    "slug": "pairs",
+    "starter_sha256": "728c2c73206e1b52d37072427213cf0e6f88e86ea8f0f232000aec46d74000b7",
+    "verifier_image": "ghcr.io/example/verifier@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "config_digest": "sha256:b218386dbd6a732991410f7823fd008746524baa446d25d85b0e1ceaa9443b65",
+  "task_id": "bt_9f4bf21451920213240214365d3ca42836d01e4e8c4a63a2a19ca494ee5df043"
+}

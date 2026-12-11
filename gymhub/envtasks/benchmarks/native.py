@@ -9,6 +9,8 @@ compared fairly: the hardware class it ran on, and when a trusted rerun agrees w
     manifest(package, slug, lang, ...)   the benchmark_task envelope (contracts.task_manifest)
     profile_manifest(...)                the same for the isolated CPU functional verifier profile
                                          (native_verifier.py): new config schema 2, new task IDs
+    bounded_profile_manifest(...)        the same for profile native-cpu-functional@2 (native_bounded.py):
+                                         config schema 3, separate task IDs; bounded_profile_config validates
     hardware(capabilities)               the allowlisted hardware record of the machine that graded
     rerun_agrees(first, rerun)           (bool, reason): does a trusted rerun confirm a native result
 
@@ -237,6 +239,171 @@ def profile_config(task: dict, config: dict) -> dict:
                               "paths": [rebuilt["file"]], "base_revision": ""})
     if not bound:
         raise c.ContractError(f"not a {nv.PROFILE} task configuration")
+    return rebuilt
+
+
+# --- profile native-cpu-functional@2 (native_bounded.py): separate builders, config schema 3 -------------
+
+BOUNDED_HARNESS = "gymhub-native-bounded-verifier"
+_BOUNDED_KEYS = ("schema kind mode profile isolation denominator_rule runtime lang file slug params dependencies "
+                 "gym_requires harness_revision candidate_image verifier_image case_set_digest case_count "
+                 "slice_digest starter_sha256 allowances roles budget limits")
+
+
+def bounded_limits() -> dict:
+    """The fixed wire, frame, traffic and storage bounds of the @2 profile (bound into its configuration)."""
+    from . import native_bounded as nb
+    from .native_sandbox import frames
+
+    return {**frames.ROLE_LIMITS, "max_case_diagnostics": nb.MAX_CASE_DIAGNOSTICS,
+            "max_attempt_diagnostics": nb.MAX_ATTEMPT_DIAGNOSTICS, "tmpfs_mb": nb.TMPFS_MB,
+            "storage_cap_bytes": nb.STORAGE_CAP_BYTES, "supervisor_memory_mb": nb.SUPERVISOR_MEMORY_MB,
+            "supervisor_storage_mb": nb.SUPERVISOR_STORAGE_MB}
+
+
+def bounded_grading_config(*, slug: str, lang: str, file: str, params, dependencies, gym_requires: dict,
+                           harness_revision: str, candidate_image: str, verifier_image: str, case_set_digest: str,
+                           case_count: int, slice_digest: str, starter_sha256: str, allowances: dict, roles: dict,
+                           verify_sec: int, memory_mb: int, storage_mb: int, cpus: int = 1) -> dict:
+    """The schema-3 `native_grading` configuration of profile `native-cpu-functional@2`, validated: the one
+    builder both `bounded_profile_manifest` and `bounded_profile_config` use. It binds the exercise, the
+    caller-frozen params, the dependency allowlist, both images (content digests must differ), the keyed
+    case-set root and count, the private slice's digest (key and role file included), the public starter's
+    hash, the Q/G/A/S/R allowances, the per-role resource caps and the task budget they must fit (time,
+    memory, storage and CPUs: no role's CPU quota above the task's cpus)."""
+    from . import native_bounded as nb
+    from . import native_slice
+    from .native_sandbox import frames
+
+    c._text(lang, "lang")
+    c._text(file, "file")
+    if not file.endswith(".py") or "/" in file:
+        raise c.ContractError(f"the {nb.PROFILE} profile covers Python solutions only (one file)")
+    if type(gym_requires) is not dict or gym_requires.get("gpu"):
+        raise c.ContractError(f"the {nb.PROFILE} profile covers CPU gymkit exercises only")
+    try:
+        params = list(frames.check_params(params))
+        if type(dependencies) not in (list, tuple):
+            raise native_slice.SliceError("bad dependency allowlist")
+        dependencies = list(dependencies)
+        native_slice.layout(slug, dependencies)
+    except (frames.FrameError, native_slice.SliceError) as exc:
+        raise c.ContractError(f"{nb.PROFILE}: {exc}") from None
+    c._match(c.COMMIT, harness_revision, "gymhub revision")
+    for name, value in (("case set digest", case_set_digest), ("slice digest", slice_digest)):
+        c._match(c.SHA256, value, name)
+    c._match(frames.HEX64, starter_sha256, "starter sha256")
+    c._image(candidate_image)
+    c._image(verifier_image)
+    if _image_digest(candidate_image) == _image_digest(verifier_image):
+        raise c.ContractError("the candidate image must not be the verifier image (same content digest)")
+    for name, value in (("verify_sec", verify_sec), ("memory_mb", memory_mb), ("storage_mb", storage_mb),
+                        ("cpus", cpus)):
+        if type(value) is not int or value < 1:
+            raise c.ContractError(f"{name} must be a positive integer")
+    try:
+        bound_allowances = nb.Allowances(**allowances) if type(allowances) is dict else None
+        bound_roles = nb.Roles(**roles) if type(roles) is dict else None
+        if bound_allowances is None or bound_roles is None:
+            raise nb.BindingError("allowances and roles are objects")
+        nb.check_budget(bound_allowances, bound_roles, case_count, verify_sec=verify_sec, memory_mb=memory_mb,
+                        storage_mb=storage_mb, cpus=cpus)
+    except (nb.BindingError, TypeError) as exc:
+        raise c.ContractError(f"{nb.PROFILE}: {exc}") from None
+    config = {"schema": 3, "kind": "native_grading", "mode": nb.MODE, "profile": nb.PROFILE,
+              "isolation": nb.ISOLATION_PROFILE, "denominator_rule": nb.DENOMINATOR_RULE, "runtime": "gymkit",
+              "lang": lang, "file": file, "slug": slug, "params": params, "dependencies": dependencies,
+              "gym_requires": dict(gym_requires), "harness_revision": harness_revision,
+              "candidate_image": candidate_image, "verifier_image": verifier_image,
+              "case_set_digest": case_set_digest, "case_count": case_count, "slice_digest": slice_digest,
+              "starter_sha256": starter_sha256, "allowances": bound_allowances.as_config(),
+              "roles": bound_roles.as_config(),
+              "budget": {"verify_sec": verify_sec, "memory_mb": memory_mb, "storage_mb": storage_mb, "cpus": cpus},
+              "limits": bounded_limits()}
+    return json.loads(c.canonical_json(config))
+
+
+def bounded_profile_manifest(package: packages.Package, slug: str, lang: str, *, gyms_revision: str,
+                             harness_revision: str, candidate_image: str, verifier_image: str, architecture: str,
+                             params, case_set_digest: str, case_count: int, slice_digest: str, allowances: dict,
+                             roles: dict, dependencies=(), wall_sec: int = 3600, verify_sec: int = 900,
+                             cpus: int = 1, memory_mb: int = 4096, storage_mb: int = 2048) -> dict:
+    """The benchmark_task for one Python gymkit exercise graded by profile `native-cpu-functional@2`: new
+    task identities, separate from `manifest` (schema 1) and `profile_manifest` (@1), whose IDs and fixtures
+    stay as they are. A description, not a qualification: the CI harness is not a qualified runtime and
+    benchmark dispatch stays disabled."""
+    from . import native_bounded as nb
+
+    if package.runtime != "gymkit" or (package.manifest.get("requires") or {}).get("gpu"):
+        raise c.ContractError(f"{package.id}: the {nb.PROFILE} profile covers CPU gymkit exercises only")
+    if slug not in package.slugs():
+        raise c.ContractError(f"{package.id} has no exercise {slug!r}")
+    if package.meta(slug).get("kind", "code") != "code" or not (package.problem_dir(slug) / "problem.py").is_file():
+        raise c.ContractError(f"{package.id}/{slug} is not a graded code exercise")
+    entry = _lang(package, lang)
+    c._match(c.COMMIT, gyms_revision, "gymhub-gyms revision")
+    starter = package.problem_dir(slug) / "starter" / entry["file"]
+    if not starter.is_file():
+        raise c.ContractError(f"{package.id}/{slug} has no {lang} starter")
+    config = bounded_grading_config(
+        slug=slug, lang=lang, file=entry["file"], params=params, dependencies=list(dependencies),
+        gym_requires=dict(package.manifest.get("requires") or {}), harness_revision=harness_revision,
+        candidate_image=candidate_image, verifier_image=verifier_image, case_set_digest=case_set_digest,
+        case_count=case_count, slice_digest=slice_digest,
+        starter_sha256=hashlib.sha256(starter.read_bytes()).hexdigest(), allowances=allowances, roles=roles,
+        verify_sec=verify_sec, memory_mb=memory_mb, storage_mb=storage_mb, cpus=cpus)
+    value = {
+        "schema": 1, "kind": "benchmark_task",
+        "benchmark": {"source": "gymhub-gyms", "release": f"{package.id}@{package.tests_hash(slug)}",
+                      "instance_id": f"{package.id}/{slug}/{lang}", "source_revision": gyms_revision,
+                      "license": LICENSE, "source_url": f"{GYMS_REPO}/tree/{gyms_revision}/{package.id}/problems/{slug}"},
+        "task_digest": task_digest(package, slug),
+        "artifact": {"kind": "native_solution", "max_bytes": MAX_SOLUTION_BYTES, "max_files": 1,
+                     "paths": [entry["file"]], "base_revision": ""},
+        "verifier": {"harness": BOUNDED_HARNESS, "revision": harness_revision, "image": verifier_image,
+                     "config_digest": c.digest(config), "capability": "benchmark/native_solution@1"},
+        "environment": {"image": candidate_image, "architecture": architecture, "network": "none",
+                        "limits": {"wall_sec": wall_sec, "verify_sec": verify_sec},
+                        "resources": {"cpus": cpus, "memory_mb": memory_mb, "storage_mb": storage_mb, "gpus": 0}},
+        "team": {},
+    }
+    return c.task_manifest(value)
+
+
+def bounded_profile_config(task: dict, config: dict) -> dict:
+    """Validate `config` as exactly the @2 configuration `task` was frozen with and return a normalized
+    copy; ContractError otherwise. The configuration is rebuilt by `bounded_grading_config` from its own
+    fields and the task's own budget and must be identical; the task must bind the same harness, revision,
+    candidate image (environment.image), verifier image (verifier.image), exercise and language, file, source
+    and zero GPUs. A self-consistent configuration with unsupported values is refused by the rebuild."""
+    from . import native_bounded as nb
+
+    task = c.task_manifest(task)
+    try:
+        c._keys(config, _BOUNDED_KEYS, "native_grading config")
+        env, verifier, artifact = task["environment"], task["verifier"], task["artifact"]
+        rebuilt = bounded_grading_config(
+            slug=config["slug"], lang=config["lang"], file=config["file"], params=config["params"],
+            dependencies=config["dependencies"], gym_requires=config["gym_requires"],
+            harness_revision=config["harness_revision"], candidate_image=config["candidate_image"],
+            verifier_image=config["verifier_image"], case_set_digest=config["case_set_digest"],
+            case_count=config["case_count"], slice_digest=config["slice_digest"],
+            starter_sha256=config["starter_sha256"], allowances=config["allowances"], roles=config["roles"],
+            verify_sec=env["limits"]["verify_sec"], memory_mb=env["resources"]["memory_mb"],
+            storage_mb=env["resources"]["storage_mb"], cpus=env["resources"]["cpus"])
+        normalized = json.loads(c.canonical_json(config))
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise c.ContractError(f"not a {nb.PROFILE} task configuration") from exc
+    instance = task["benchmark"]["instance_id"].split("/")
+    bound = (rebuilt == normalized and c.digest(rebuilt) == verifier["config_digest"]
+             and verifier["harness"] == BOUNDED_HARNESS and verifier["revision"] == rebuilt["harness_revision"]
+             and env["image"] == rebuilt["candidate_image"] and verifier["image"] == rebuilt["verifier_image"]
+             and env["resources"]["gpus"] == 0 and task["benchmark"]["source"] == "gymhub-gyms"
+             and len(instance) == 3 and instance[1] == rebuilt["slug"] and instance[2] == rebuilt["lang"]
+             and artifact == {"kind": "native_solution", "max_bytes": MAX_SOLUTION_BYTES, "max_files": 1,
+                              "paths": [rebuilt["file"]], "base_revision": ""})
+    if not bound:
+        raise c.ContractError(f"not a {nb.PROFILE} task configuration")
     return rebuilt
 
 
