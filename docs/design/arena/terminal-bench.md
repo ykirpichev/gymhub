@@ -143,6 +143,33 @@ passes upstream but fails through GymHub's file-mode normalization. This support
 only, not equivalence across Terminal-Bench. The run tested the importer PR head; none of its
 parity-relevant files changed between that head and main `efc9ddc`.
 
+**Second batch (11 Dec 2026, #212).** Each of the six remaining emulated candidates got one plausible wrong
+answer: a sequential `run_tasks`, a scheduler that forgets Carol's lunch, a big-endian ELF reader, a
+secret recovery that leaves the leak in place, an inverted source priority, and the unoptimized query
+resubmitted. In [Harbor parity run 48686634120](https://github.com/ykirpichev/gymhub/actions/runs/48686634120)
+at `2bc1243`:
+
+- `cancel-async-tasks`, `constraints-scheduling`, `extract-elf` and `multi-source-data-merger` matched on
+  starter, reference and wrong answer (12 comparisons). They are now in `reviewed`, which therefore lists seven tasks.
+- `git-leak-recovery` is **excluded**. Its wrong answer (secret recovered, leaked commit left in the repo)
+  *passes* both on Harbor and in GymHub. The upstream verifier can't tell: the reflog keeps the leaked
+  commit reachable, and its "unreachable objects" test only reads dangling commit objects, never the
+  blob they reach. A task whose verifier accepts a plausible wrong answer is not publishable.
+- `query-optimize` is **excluded**. Its first wrong answer used Python, which the task image does not have
+  (harness error, agent exit). The shell-only one, resubmitting the unoptimized query, ran in
+  [Harbor run 48691813449](https://github.com/ykirpichev/gymhub/actions/runs/48691813449) at `1c80e56`:
+  the upstream verifier hit its 900 s timeout (`VerifierTimeoutError`) instead of failing. That is a
+  harness error, not wrong-answer evidence. Its database is not reachable from our sandbox, so a fast
+  wrong answer can't be designed and checked here, and its runtime test (median ≤ 1.05× golden) is
+  timing-based anyway. Its emulated starter/reference check does match (run 48691813515).
+
+The same run 48691813449 repeated the first run's result for the other tasks: every reviewed task
+matched on starter, reference and every wrong answer (7 tasks, 22 comparisons). `openssl-selfsigned-cert`
+still differs on the reference, as recorded.
+
+`reviewed` means Harbor-checked here. It does not publish a task. Only the three tasks Yury approved are in
+the `terminal-bench` gym; adding any of these needs his approval and a gymhub-gyms PR.
+
 ## B1 acceptance evidence
 
 The scoped importer and selected-task acceptance criteria in [#127](https://github.com/ykirpichev/gymhub/issues/127)
