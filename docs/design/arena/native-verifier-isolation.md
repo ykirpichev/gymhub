@@ -482,8 +482,8 @@ discards the content.
 The static unchanged-starter check precedes the recheck: it returns `unchanged_starter`, as
 in @1, without starting a verifier container. The admitted start remains counted.
 
-**`qualify`** runs at offline qualification and again at the start of every other attempt, as a
-recheck. As in @1, the worker:
+**`qualify`** runs at offline qualification and again at the start of every attempt that passes
+the unchanged-starter check, as a recheck. As in @1, the worker:
 
 - runs the generator twice and, for every case, the reference twice, and requires identical
   results;
@@ -634,13 +634,15 @@ In addition, a canary placed in expected values and in reference prints must be 
 published log. The cases are:
 
 - **Correct and incorrect submissions:** correct, starter, wrong answer, wrong type, and the @1
-  representation parity set, all through `compare`. Verdicts must match @1 on the same
-  submissions, and the @1 tests and fixtures still pass unchanged.
+  representation parity set. The starter uses static `unchanged_starter` with no verifier
+  container; the others go through `compare`. Verdicts must match @1 on the same submissions,
+  and the @1 tests and fixtures still pass unchanged.
 - **Qualification:** determinism, a recheck equal to the @2 fixture root, and every `refused`
   reason, with `traffic_limit` tested at its boundary.
 - **Hostile control:** edited or swapped leaves or inputs, a wrong index, count or root, a
   request with edited arguments or `case_id`, and wrong hashes. Each gives `infra_error` with
-  `verifier_protocol` exactly, never a verdict.
+  `verifier_protocol` exactly, never a verdict. The in-range wrong-index fixture uses distinct
+  arguments so the request mismatch is observable.
 - **Drift:**
   - Production staging refuses a changed slice byte before any container starts
     (`verifier_unavailable`).
