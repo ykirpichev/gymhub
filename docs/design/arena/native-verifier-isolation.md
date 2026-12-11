@@ -2,8 +2,13 @@
 
 Part of [B3 #129](https://github.com/ykirpichev/gymhub/issues/129) and [C5
 #134](https://github.com/ykirpichev/gymhub/issues/134), coordinated in
-[#123](https://github.com/ykirpichev/gymhub/issues/123). This design precedes implementation and
-trusted result integration. It enables no executor, route, capability or provider workload.
+[#123](https://github.com/ykirpichev/gymhub/issues/123). This design precedes trusted result
+integration. It enables no executor, route, capability or provider workload. Parts of steps 1
+and 2 of the implementation order below exist as a CI harness. That harness is not a qualified
+runtime and does not meet every bound those steps require: the trusted parser, comparator and
+reference still have no process, time or resource ceilings on the host, and the runtime gates
+(aggregate budget, deadlines, stop receipts, crash recovery, evidence) remain open. Its scope
+and remaining gaps are listed in [native.md](native.md#native-verifier-harness-cpu-functional-profile-ci-only).
 
 The B3 acceptance remains one native CPU and one CUDA/Triton exemplar scored through Arena,
 unchanged native regression behavior, hardware metadata and a trusted rerun. This proposal does not
