@@ -18,7 +18,7 @@ FILES = {
     "memory.events": b"low 0\nhigh 0\nmax 2\noom 0\noom_kill 0\noom_group_kill 0\n",
     "memory.stat": b"anon 50000\nfile 9000\nkernel 100\nshmem 4096\nfile_mapped 10\n",
     "cpu.stat": b"usage_usec 123456\nuser_usec 100000\nsystem_usec 23456\nnr_periods 9\n"
-                b"nr_throttled 3\nthrottled_usec 777\n",
+                b"nr_throttled 3\nthrottled_usec 777\ncore_sched.force_idle_usec 0\n",
 }
 
 
@@ -370,3 +370,17 @@ def test_skipped_counts_are_validated(tmp_path, change):
     change(result)
     with pytest.raises(probes.ProbeError):
         probes.validate_result(result)
+
+
+def test_dotted_kernel_keys_are_allowed_but_duplicates_are_refused():
+    assert probes.parse_keyed(FILES["cpu.stat"], probes.CPU_STAT_REQUIRED)["core_sched.force_idle_usec"] == 0
+    with pytest.raises(probes.ProbeError, match="duplicate"):
+        probes.parse_keyed(FILES["cpu.stat"] + b"core_sched.force_idle_usec 1\n", probes.CPU_STAT_REQUIRED)
+
+
+@pytest.mark.parametrize("change", [{"samples": 1}, {"captured_before_stop": True}])
+def test_unavailable_cannot_claim_successful_samples(change):
+    value = probes.CgroupSampler().result()
+    value.update(change)
+    with pytest.raises(probes.ProbeError, match="schema"):
+        probes.validate_result(value)

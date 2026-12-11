@@ -44,7 +44,7 @@ MAX_PID = 4_194_304
 MAX_SAMPLES = 32
 INSPECT_SEC = 5.0
 CONTAINER_ID = re.compile(r"[0-9a-f]{64}\Z")
-KEY = re.compile(rb"[a-z][a-z0-9_]{0,63}\Z")
+KEY = re.compile(rb"[a-z][a-z0-9_.]{0,63}\Z")
 POINT = re.compile(r"[a-z][a-z0-9_]{0,31}\Z")
 FINAL_POINTS = ("before_kill", "before_close")
 MEMORY_EVENTS_REQUIRED = ("max", "oom", "oom_kill")
@@ -345,7 +345,8 @@ def validate_result(value) -> None:
     if any(number is not None and not _bounded(number, _BOUNDS[key]) for key, number in numbers.items()):
         raise ProbeError("schema")
     if status == "unavailable":
-        if reason is None or any(number is not None for number in numbers.values()) or value["pids_peak_source"] is not None:
+        if (reason is None or samples != 0 or final or any(number is not None for number in numbers.values())
+                or value["pids_peak_source"] is not None):
             raise ProbeError("schema")
         return
     required = [key for key in _BOUNDS if key not in _OPTIONAL]

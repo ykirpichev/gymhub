@@ -179,7 +179,7 @@ def _cgroup(status="complete"):
     value.update(status=status, reason=None, samples=11, failed_samples=0, skipped_samples=0,
                  captured_before_stop=True)
     if status == "unavailable":
-        value.update(reason="no_pid", samples=0)
+        value.update(reason="no_pid", samples=0, captured_before_stop=False)
         return value
     value.update(memory_peak_bytes=900 * 1024**2, pids_peak=40, pids_peak_source="kernel",
                  shmem_max_sampled_bytes=1024, anon_max_sampled_bytes=2048, memory_max_events=0, oom_events=0,
