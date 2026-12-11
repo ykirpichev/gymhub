@@ -7,7 +7,7 @@ implemented. [PR #215](https://github.com/ykirpichev/gymhub/pull/215) merged aft
 expected attempts matched, reference executions passed all 22 tests, and all containers were removed.
 Host-side resource measurement has passing Linux/Docker evidence (see "Capacity measurements
 (host side)"). Raw image comparison has observed mismatch evidence and a reviewed, digest-pinned
-image-use policy whose integrated CI result is pending (see "Image comparison"). The rest of the capacity probe,
+image-use policy with passing integrated Linux/Docker evidence (see "Image comparison"). The rest of the capacity probe,
 the provenance probe and the hostile-patch checks below remain acceptance work, not completed
 evidence. It extends
 [swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
@@ -567,7 +567,7 @@ evidence, not a passing image-identity result.
 
 **Observed diagnostic run.** The [second run](https://github.com/ykirpichev/gymhub/actions/runs/48714751205)
 at `1b6f3d05278a8a7b784f08c5d3390482b3a5735c` confirmed that HEAD has exactly one parent, the
-pinned base. The base commit is present, hashes to the pinned ID and names the trusted base tree.
+pinned base, as recorded in the digest-pinned image object store. The base commit is present, hashes to the pinned ID and names the trusted base tree.
 HEAD has 1,828 paths with no extra, missing, content-changed or type-changed paths. Its only
 changes are exactly 1,758 `100644` to `100755` widenings, with zero narrowings. The raw worktree
 matches HEAD's modes per path (zero disagreements). All six attempts passed the empty-tmpfs and
@@ -584,6 +584,8 @@ keeps the raw comparison unchanged and visible, and makes a separate, narrower u
 - `source.json` pins `pristine_bundle@1` to the exact image config digest, a
   `single_mode_child` relationship and exactly 1,758 mode widenings. A `base` policy is available
   only with zero widenings; neither policy accepts a different relationship or unknown fields.
+  The repeated config digest checks consistency within the manifest; actual byte identity comes
+  from the engine image-ID check at export and before every attempt create.
 - Require an authentic base commit naming the trusted tree; no raw worktree missing/content
   differences; no HEAD missing, extra, content or type differences; zero mode narrowings; the
   pinned widening count in both HEAD and worktree; and per-path HEAD/worktree mode agreement.
@@ -599,7 +601,13 @@ keeps the raw comparison unchanged and visible, and makes a separate, narrower u
 HEAD relationship, expected widening count and computed pass boolean. Publication recomputes
 it from the raw comparison and pinned manifest and refuses inconsistent types or claims.
 `image_comparison.passed` stays false for this image even when `image_use.passed` is true.
-The integrated policy still needs a passing real run and final independent review.
+The [integrated policy run](https://github.com/ykirpichev/gymhub/actions/runs/48715571212)
+at `1e1c0778cf29e856f88a6e1584fc43607bfad2cd` passed with summary `@4`: `image_use.passed` true,
+raw identity false, all six expected rows matching with `source_staged` true, complete resource
+measurements, zero OOM kills, zero leftovers and zero private postimages in the solver bundle.
+Independent Claude review cleared that exact code head and reran all 554 synthetic/pinned-harness
+tests; Codex independently validated the public artifact. The image-use gate is compatibility
+evidence within the limits below, not completion of #128.
 
 History and untracked counts remain informational because the exact digest pins those bytes and
 the source tmpfs excludes them. This is not an environment-provenance guarantee: the exported
