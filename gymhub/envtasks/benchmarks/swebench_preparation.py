@@ -170,11 +170,12 @@ class _FileDrain(threading.Thread):
             self.stop.set()
 
 
-def export_environment(image: str, destination: Path, journal) -> dict:
-    """Export from an acknowledged container that is never started; always remove it."""
-    if os.path.lexists(destination):
-        raise PreparationError("environment destination must be new")
-    writer = None
+EXPORT_SEC = 600
+EXPORT_PATHS = ("/opt/miniconda3/envs/testbed", "/testbed")  # the only image paths ever copied out
+
+
+def check_pinned_image(image: str) -> None:
+    """A local image ID whose engine identity matches and that declares no volumes. Never pulls."""
     if not nd.IMAGE_ID.fullmatch(image):
         raise PreparationError("a pinned local image ID is required")
     inspected = nd._docker("image", "inspect", image, "--format", "{{json .}}")
@@ -183,8 +184,21 @@ def export_environment(image: str, destination: Path, journal) -> dict:
     metadata = json.loads(inspected.stdout)
     if metadata.get("Id") != image or metadata.get("Config", {}).get("Volumes"):
         raise PreparationError("image identity or volume configuration is unsupported")
+
+
+def export_path(image: str, source: str, destination: Path, journal, *, cap: int, what: str, finish):
+    """`docker cp` one fixed image path, as a tar stream, into a new file of at most `cap` bytes, from an
+    acknowledged container that is never started; always remove it and confirm removal.
+
+    `finish(destination)` runs on the complete spool before the container is removed; its result is
+    returned. On any failure, only a spool this call created is deleted. Removal uncertainty
+    (CleanupUncertain) overrides every other outcome. The caller checks that `destination` is new and
+    the image is pinned before calling."""
+    if source not in EXPORT_PATHS:
+        raise PreparationError(f"{what} export path is not allowed")
+    writer = None
     life = nd._Lifecycle(journal, management_sec=60)
-    life._begin(600)
+    life._begin(EXPORT_SEC)
     name = "gymhub-swe-export-" + uuid.uuid4().hex
     run = nd._Run()
     journal("planned", name)
@@ -195,30 +209,39 @@ def export_environment(image: str, destination: Path, journal) -> dict:
     try:
         journal("created", name)
         stop = threading.Event()
-        proc = subprocess.Popen(["docker", "cp", container + ":/opt/miniconda3/envs/testbed", "-"],
+        proc = subprocess.Popen(["docker", "cp", container + ":" + source, "-"],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        writer = _FileDrain(proc.stdout, destination, ENV_BYTES, stop)
+        writer = _FileDrain(proc.stdout, destination, cap, stop)
         error = nd._Drain(proc.stderr, 65536, stop.set)
         writer.start(); error.start()
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + EXPORT_SEC
         try:
             while proc.poll() is None:
                 if stop.wait(.05) or time.monotonic() >= deadline:
                     proc.kill()
-                    raise PreparationError("environment export exceeded its bound")
+                    raise PreparationError(f"{what} export exceeded its bound")
             writer.join(5); error.join(5)
-            if proc.returncode or writer.failed or writer.total > ENV_BYTES or writer.is_alive() or error.is_alive() or error.overflow or error.read_failed:
-                raise PreparationError("environment export failed")
+            if proc.returncode or writer.failed or writer.total > cap or writer.is_alive() or error.is_alive() or error.overflow or error.read_failed:
+                raise PreparationError(f"{what} export failed")
         finally:
             if proc.poll() is None:
                 proc.kill()
             proc.wait(timeout=5)
             writer.join(5); error.join(5)
             proc.stdout.close(); proc.stderr.close()
-        return check_environment_archive(destination)
+        return finish(destination)
     except BaseException:
         if writer is not None and writer.created:
             destination.unlink(missing_ok=True)
         raise
     finally:
         life._remove(name, container, run)
+
+
+def export_environment(image: str, destination: Path, journal) -> dict:
+    """Export from an acknowledged container that is never started; always remove it."""
+    if os.path.lexists(destination):
+        raise PreparationError("environment destination must be new")
+    check_pinned_image(image)
+    return export_path(image, "/opt/miniconda3/envs/testbed", destination, journal, cap=ENV_BYTES,
+                       what="environment", finish=check_environment_archive)

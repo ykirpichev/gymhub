@@ -308,6 +308,9 @@ writable locations. The stage filesystem is removed from that allowlist during e
 **`stage`, 3 GiB.** Written only during preparation, then remounted read-only before the first
 attempt.
 
+- Before `env.tar`, the image comparison spools `/testbed` into `image-testbed.tar` here,
+  capped at 2 GiB. That spool and the private Git scratch are removed before environment export,
+  so the two large archives never coexist. See "Image comparison".
 - `env.tar` is exported with no code running: `docker create` (never started), then
   `docker cp <c>:/opt/miniconda3/envs/testbed -`. The stream is capped before each write at 2 GiB. Before any extraction, the archive scan
   refuses more than 200,000 members, nested symlink ancestors, escapes, or a member that is
@@ -322,7 +325,9 @@ The large `env.tar` is accounted for here and nowhere else. The stage filesystem
 mounted read-only into containers.
 
 **`work`, 1 GiB.** Holds the parquet, the journal, `run_instance` logs and reports, and the
-controller output. Per attempt, the writes are bounded before they happen:
+controller output. During preparation it also holds at most 512 MiB of sanitized image Git
+metadata, removed before the environment export and before any attempt. Per attempt, the writes
+are bounded before they happen:
 
 | Item | Bound |
 |---|---|
@@ -479,6 +484,46 @@ Also required:
 
   The profile freezes only from these numbers, in a reviewed follow-up.
 
+### Image comparison
+
+Implemented in `swebench_image.py`, with real pinned-image CI evidence pending. Preparation
+exports `/testbed` from the pinned local image ID using a container that is never started. It
+checks the image has no declared volumes, journals creation/removal, caps the export at 2 GiB
+and confirms container removal before parsing. The export cannot pull, execute task code or
+start a container. The existing 900 s preparation-service deadline and 1 GiB memory bound still
+apply to all preparation together; each copy also retains its 600 s deadline. Hitting any bound
+fails preparation; it does not extend that budget.
+
+A raw tar header scan runs before Python's tar parser. It bounds member count, logical bytes and
+extended headers; global PAX, sparse and unsupported formats are refused. Parsing accepts only
+regular files and directories under `testbed`, with no duplicate paths, links, devices, privileged
+modes, escapes or nested Git metadata. Path names are bounded individually and in aggregate.
+Worktree content is streamed into Git blob hashes and compared with the trusted base's path,
+mode and object ID. The image's index is never used, and worktree files are never extracted.
+
+Only allowlisted Git metadata is written to a new private scratch directory, with a 512 MiB cap.
+Repository redirection files, alternates and grafts are refused. Image config, hooks, index and
+other ignored metadata are never written. The exact trusted source config replaces the image
+config before host Git runs read-only object and reference queries. These commands retain the
+source helper's deadlines, output bounds and disabled hooks, fsmonitor, external protocols,
+replacement objects and lazy fetching. No repository code is imported on the host.
+
+`image_comparison` has the closed schema `gymhub-swebench-image-source@1`. It publishes only
+counts and booleans: HEAD/base identity, HEAD-tree/base-tree identity, tracked-file missing,
+content and mode differences, untracked file/byte counts, archive and metadata sizes, object
+and non-base-object counts, extra-history presence and reference count. It publishes no file
+names, reference names, object contents or raw Git/parser output. Extra history and untracked
+files are informational. A pass requires both identities and zero tracked differences.
+
+The comparison runs before environment export and removes its own spool and metadata scratch
+on success or failure. Existing destinations are refused and preserved. Container removal
+uncertainty overrides a comparison result. Unsafe metadata or malformed archives fail preparation;
+a safe tracked difference is retained in the final summary and fails the overall run without
+changing any grading result. The image-comparison implementation is included in the private
+execution recipe digest. This is source evidence for one pinned image; install provenance,
+log-grading integrity, hostile resource checks and live task-host integration remain separate
+acceptance work.
+
 ### Capacity measurements (host side)
 
 `swebench_probes.py` measures from the host only. Nothing runs in the container for it, and it
@@ -561,9 +606,10 @@ Missing values are `null`, never `0`.
   - `unavailable` if none were;
   - `partial` otherwise.
 
-The summary schema is `gymhub-swebench-execution@2`. `matrix_passed` is the previous
-`passed`: every attempt matched, with no leftovers. `passed` is true only when `matrix_passed` is
-true and the gate is `complete`. So a measurement failure fails the run while every attempt's
+The summary schema is `gymhub-swebench-execution@3`. `matrix_passed` records every attempt
+matching with no leftovers. `passed` is true only when `matrix_passed` is true, the measurement
+gate is `complete`, and `image_comparison.passed` is true. A failed comparison or measurement
+gate fails the run while every attempt's
 `status` stays as classified. The validator checks fixed keys at every level, enums, bounds, null
 and status consistency, attempt order, and that the gate and `passed` agree with their parts.
 It also refuses contradictory status claims:
@@ -684,8 +730,8 @@ Test-only seams cover the rest:
    - loop filesystems;
    - the bounded `systemd-run` service;
    - both lanes;
-   - the probes (host resource measurement is in `swebench_probes.py`; image comparison,
-     provenance and per-mount tmpfs probes are still to come);
-   - the closed-schema summary (`gymhub-swebench-execution@2`).
+   - the probes (host resource measurement is in `swebench_probes.py` and image comparison in
+     `swebench_image.py`; provenance and per-mount tmpfs probes are still to come);
+   - the closed-schema summary (`gymhub-swebench-execution@3`).
 5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
    numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.
