@@ -9,7 +9,7 @@ Host-side resource measurement has passing Linux/Docker evidence (see "Capacity 
 (host side)"). Raw image comparison has observed mismatch evidence and a reviewed, digest-pinned
 image-use policy with passing integrated Linux/Docker evidence (see "Image comparison"). The rest of the capacity probe,
 the hostile-patch checks below remain acceptance work. A bounded post-eval compatibility and
-per-mount usage observation is implemented; its integrated CI evidence is pending. It extends
+per-mount usage observation has passing integrated CI evidence (see below). It extends
 [swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
 
 This design runs **official-harness execution with bounded transport**:
@@ -421,7 +421,21 @@ order:
 `swebench_post_eval.py` and the optional transport probe observe all six controlled attempts
 once the official report has been written, before removal. This is a separate compatibility
 check; it is not proof of what the earlier eval imported or an environment-provenance attestation.
-Integrated Linux/Docker evidence for this new probe is pending.
+The first integrated [Linux/Docker run](https://github.com/ykirpichev/gymhub/actions/runs/48719401802)
+at `ad6946845c1a21be291664de8c4a0ab3ec778019` passed all six observations and the original matrix.
+Each observation was complete, resolved to `/testbed/sympy`, matched all requested postimage bytes
+and reported exactly the configured mount sizes. All six containers were removed, cgroup
+measurements were complete, OOM kills and private postimages in solver source were zero.
+The raw image identity mismatch remains visible alongside the passing pinned image-use policy.
+
+| Post-eval usage sample | Observed bytes |
+|---|---:|
+| Environment tmpfs, every attempt | 210,423,808 |
+| `/testbed` tmpfs, every attempt | 58,998,784 |
+| `/tmp`, starter | 4,096 |
+| `/tmp`, other attempts | 8,192 |
+
+These are end-state samples from one runner and instance, not peaks or runtime qualification.
 
 The controller applies the exact executed candidate patch to a private disposable Git index and
 builds a bounded request of admitted paths and expected postimage blob IDs. This index and its
@@ -441,7 +455,10 @@ points to an outside package copy, it also checks the corresponding `sympy/...` 
 refuse symlinks in every component, non-regular files, oversized files and observed size/mtime
 changes. Other layouts are reported as unsupported or unmapped. It samples `statvfs` once for the
 environment, `/testbed` and `/tmp`; these are end-state usage samples, never peaks. The host
-recomputes each size-match claim from the fixed transport profile.
+recomputes each size-match claim from the fixed default transport profile. Publication currently
+accepts that same default profile only; future non-default runs need a corresponding schema and
+validation change. Exit codes 126/127 are labeled `interpreter_missing` as an advisory diagnostic;
+candidate-influenced startup can return those codes for other reasons.
 
 Execution is limited to 30 seconds, 4 KiB output and a 512 KiB request with at most 100 paths.
 It uses the existing absolute attempt deadline and cleanup reserve without extending the profile
@@ -863,7 +880,7 @@ Test-only seams cover the rest:
    - both lanes;
    - the probes (host resource measurement is in `swebench_probes.py` and image comparison in
      `swebench_image.py`; post-eval resolution/byte consistency and per-mount end-state samples
-     are in `swebench_post_eval.py`, with integrated CI evidence pending);
+     are in `swebench_post_eval.py`, with integrated CI evidence recorded above);
    - the closed-schema summary (`gymhub-swebench-execution@5`).
 5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
    numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.

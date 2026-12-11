@@ -1543,3 +1543,22 @@ def test_deadline_expiring_during_report_read_skips_probe_inspect(engine, tmp_pa
     assert inspected == [True]  # only original _close's OOM read after the skip was recorded
     assert not any(is_probe(a) for a in ops(fake))
     assert journal[-1] == "removed"
+
+
+@pytest.mark.parametrize("stream", ["out", "err"])
+def test_reader_start_failure_closes_unused_probe_stdin(engine, tmp_path, monkeypatch, stream):
+    monkeypatch.chdir(tmp_path)
+    fake, transport, journal, records = engine(probing(SLEEP), post_eval_request=PE_REQUEST)
+    start = nd._Drain.start
+    def fail_probe_reader(reader):
+        observer = transport._observer
+        if observer is not None and reader is getattr(observer, stream):
+            raise RuntimeError("can't start new reader")
+        return start(reader)
+    monkeypatch.setattr(nd._Drain, "start", fail_probe_reader)
+    run_probed(transport, tmp_path)
+    assert transport._observer.writer is None
+    assert transport._observer.proc.stdin.closed
+    assert transport.post_eval()["reason"] == "engine"
+    assert transport.summary()["fault"] is None and transport.summary()["limit"] is None
+    assert journal[-1] == "removed" and ("rm", "-f", CID) in fake.calls

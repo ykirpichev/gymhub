@@ -724,9 +724,9 @@ class Transport(nd._Lifecycle):
         except Exception:
             settled = False
         writer = getattr(run, "writer", None)
-        if writer is None:
-            return settled
-        if writer.ident is None:  # never started: nothing to join; close the pipe it would have closed
+        if writer is None and not isinstance(run, _ObserverRun):
+            return settled  # the original upstream exec owns its writer separately
+        if writer is None or writer.ident is None:  # no writer started: close its unused pipe
             try:
                 if run.proc is not None and run.proc.stdin is not None:
                     run.proc.stdin.close()
