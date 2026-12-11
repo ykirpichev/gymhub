@@ -22,12 +22,12 @@
     "extract-elf",
     "multi-source-data-merger",
     "polyglot-c-py",
-    "query-optimize",
     "sqlite-db-truncate"
   ],
   "excluded": {
     "openssl-selfsigned-cert": "GymHub snapshots reset file modes (the oracle's chmod 600 key reads back as 644); kept out, isolation unchanged",
     "fix-code-vulnerability": "GymHub snapshots reset mtimes (the repository's If-Modified-Since tests fail); kept out, isolation unchanged",
-    "git-leak-recovery": "upstream verifier accepts a wrong answer: recovering the secret but leaving the leaked commit in the repository passes on Harbor 0.28.0 too (the reflog keeps the commit, and the tests only cat-file dangling commit objects, never the blob they reach); not publishable without a stronger verifier"
+    "git-leak-recovery": "upstream verifier accepts a wrong answer: recovering the secret but leaving the leaked commit in the repository passes on Harbor 0.28.0 too (the reflog keeps the commit, and the tests only cat-file dangling commit objects, never the blob they reach); not publishable without a stronger verifier",
+    "query-optimize": "no checked wrong answer: resubmitting the unoptimized query makes the upstream verifier time out (Harbor VerifierTimeoutError at 900 s) instead of failing, and its database is not reachable from our sandbox to design and check a fast wrong answer; the runtime test is also timing-based"
   }
 }
