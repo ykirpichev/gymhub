@@ -1341,3 +1341,40 @@ def test_the_exemplar_slice_digest_is_the_fixtures_with_the_public_test_key(tmp_
     assert key == hashlib.sha256(b"gymhub-native-ci-test-key@2").digest()
     s = ns.snapshot(gym, "bellman_ford", exemplar["params"], key, tmp_path, exemplar["dependencies"])
     assert s.digest == exemplar["slice_digest"]
+
+
+@pytest.mark.parametrize("step", ["release", "size_scan"])
+def test_recoverable_host_io_failure_is_infrastructure_and_cleans_up(frozen, monkeypatch, step):
+    if step == "release":
+        real = nd._remove_dir
+        failed = False
+
+        def fail_once(path):
+            nonlocal failed
+            if not failed and path.name.startswith("control-"):
+                failed = True
+                raise OSError("synthetic removal failure")
+            return real(path)
+        monkeypatch.setattr(nd, "_remove_dir", fail_once)
+    else:
+        real = Path.iterdir
+
+        def fail_scan(path):
+            if path.name.startswith("control-"):
+                raise OSError("synthetic size scan failure")
+            return real(path)
+        monkeypatch.setattr(Path, "iterdir", fail_scan)
+    evidence = attempt(frozen, CORRECT, InProcessRunner()).run().evidence
+    assert evidence["status"] == "infra_error"
+    assert evidence["stop"] == {"index": None, "reason": "runtime_unavailable"}
+    assert list(frozen[4].iterdir()) == []
+
+
+def test_removal_is_idempotent_when_the_parent_is_already_gone(tmp_path):
+    parent = tmp_path / "removed-parent"
+    parent.mkdir()
+    stage = nd.Stage(parent, b"pass")
+    stage.remove()
+    parent.rmdir()
+    stage.remove()
+    assert not parent.exists()

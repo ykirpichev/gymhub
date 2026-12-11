@@ -94,7 +94,10 @@ def remove_tree(path: Path | str) -> None:
     and made writable only through that descriptor. OSError when the tree cannot be removed within
     MAX_REMOVE_ENTRIES / MAX_REMOVE_DEPTH or at all; whatever remains is left for the caller."""
     path = Path(path)
-    parent = os.open(path.parent, os.O_RDONLY | _DIRECTORY)
+    try:
+        parent = os.open(path.parent, os.O_RDONLY | _DIRECTORY)
+    except FileNotFoundError:
+        return  # The owned tree is already absent, including its parent.
     try:
         try:
             info = os.stat(path.name, dir_fd=parent, follow_symlinks=False)

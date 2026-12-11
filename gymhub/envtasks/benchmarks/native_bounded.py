@@ -744,3 +744,7 @@ class Attempt:
             return done("passed", n, n)
         except _Infra as infra:
             return done("infra_error", attempted, passed, position, infra.reason)
+        except OSError:
+            # Recoverable host I/O faults are infrastructure; final cleanup and any
+            # held container still take precedence in run().
+            return done("infra_error", attempted, passed, position, "runtime_unavailable")

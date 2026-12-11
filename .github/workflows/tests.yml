@@ -279,6 +279,13 @@ jobs:
                      f"{counts['failure']} failures, {counts['error']} errors, {counts['skipped']} skipped. "
                      f"Gate: {'passed' if ok else 'failed'}.\n")
           print(summary, end="")
+          # Counts by collection ordinal identify a failing public test without
+          # publishing JUnit names, assertion values, messages or captured output.
+          for ordinal, case in enumerate(cases, 1):
+              failures = int(case.find("failure") is not None)
+              errors = int(case.find("error") is not None)
+              if failures or errors:
+                  print(f"Test ordinal {ordinal}: {failures} failures, {errors} errors")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
               out.write(summary)
           sys.exit(0 if ok else 1)
