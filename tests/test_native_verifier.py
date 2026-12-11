@@ -128,7 +128,9 @@ def test_qualification_binds_the_whole_case_set(gym, qualified):
     text = repr(qualified)
     assert "'t'" not in text and "random" not in text and "GYM_STARTER" not in text  # private data stays out of reprs
     problem = gym / "problems" / "shortest" / "problem.py"
-    problem.write_text(PROBLEM_PY.replace("Random(7)", "Random(8)"))
+    # This synthetic fixture is edited in place; pinned production packages are immutable.
+    # Change its size too, so same-second timestamp/size bytecode caching cannot mask the edit.
+    problem.write_text(PROBLEM_PY.replace("Random(7)", "Random(80)"))
     assert nv.qualify_gym(gym, "shortest", "python").case_set_digest != qualified.case_set_digest
 
 
@@ -514,8 +516,21 @@ def test_bridge_normalizes_numpy_string_keys():
     np = pytest.importorskip("numpy")
     value = normalized({np.str_("k"): np.int64(2), "n": {np.str_("m"): np.array([1])}})
     assert value == {"k": 2, "n": {"m": [1]}} and all(type(k) is str for k in value)
+    # Equal keys have already coalesced during Python dict construction, before the bridge runs.
+    coalesced = {np.str_("k"): 1, "k": 2}
+    assert len(coalesced) == 1 and normalized(coalesced) == {"k": 2}
+
+    class Distinct(np.str_):
+        def __hash__(self):
+            return id(self)
+
+        def __eq__(self, other):
+            return self is other
+
+    colliding = {Distinct("k"): 1, Distinct("k"): 2}
+    assert len(colliding) == 2  # both keys reach normalization, where they become the same string
     with pytest.raises(wire.WireError):
-        normalized({np.str_("k"): 1, "k": 2})  # equal after normalization: refused, not merged
+        normalized(colliding)
 
 
 def test_bridge_refuses_colliding_keys_and_unsupported_values():
