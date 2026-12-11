@@ -1,0 +1,43 @@
+{
+  "about": "native.profile_manifest for the synthetic demo/shortest gym written by tests/test_native_verifier.py (write_gym, PROFILE_ARGS). A change here is a change of task identity: review it as one.",
+  "exemplar": {
+    "about": "native_verifier.qualify_gym of the pinned CPU exemplar at gyms.lock; images are bound per deployment, so no profile task ID is pinned for it here.",
+    "instance_id": "algo/bellman_ford/python",
+    "gyms_revision": "2b80eee8f892e05b852e28912ae4e4329d724ac8",
+    "case_count": 10,
+    "case_set_digest": "sha256:767485ef825722b25c4b26b182ee1d85031094335fa66d4896a49a44f4bf62c9"
+  },
+  "case_set_digest": "sha256:f7c028270bf01d107ccaf28e22d9df7ee7d74c5f826d05ce94c4970ac28338bb",
+  "config": {
+    "candidate_image": "ghcr.io/example/candidate@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "case_count": 6,
+    "case_set_digest": "sha256:f7c028270bf01d107ccaf28e22d9df7ee7d74c5f826d05ce94c4970ac28338bb",
+    "denominator_rule": "all-starts@1",
+    "file": "solution.py",
+    "gym_requires": {},
+    "harness_revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "isolation": "linux-container-cpu@1",
+    "kind": "native_grading",
+    "lang": "python",
+    "limits": {
+      "candidate_memory_mb": 256,
+      "case_wall_sec": 10,
+      "max_attempt_bytes": 16777216,
+      "max_attempt_diagnostics": 1048576,
+      "max_case_diagnostics": 65536,
+      "max_cases": 256,
+      "max_depth": 32,
+      "max_items": 10000,
+      "max_message_bytes": 1048576,
+      "max_nodes": 100000,
+      "max_string_bytes": 65536,
+      "overhead_sec": 120
+    },
+    "mode": "functional",
+    "profile": "native-cpu-functional@1",
+    "runtime": "gymkit",
+    "schema": 2
+  },
+  "config_digest": "sha256:8b4b03a6cb06f866c176c99a57f4fd2b712061181cca63910ca5c0bbfa1692bb",
+  "task_id": "bt_fb8e94741fe0b540f98d5c6a8be7f695b1d78706d9a7ad06fe192f6d260fb54d"
+}

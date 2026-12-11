@@ -7,6 +7,8 @@ freeze it next to Harbor and SWE-bench tasks. It also defines what a native resu
 compared fairly: the hardware class it ran on, and when a trusted rerun agrees with it.
 
     manifest(package, slug, lang, ...)   the benchmark_task envelope (contracts.task_manifest)
+    profile_manifest(...)                the same for the isolated CPU functional verifier profile
+                                         (native_verifier.py): new config schema 2, new task IDs
     hardware(capabilities)               the allowlisted hardware record of the machine that graded
     rerun_agrees(first, rerun)           (bool, reason): does a trusted rerun confirm a native result
 
@@ -17,6 +19,7 @@ stays disabled (docs/design/arena/worker-compatibility.md).
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from pathlib import Path
 
@@ -96,6 +99,145 @@ def manifest(package: packages.Package, slug: str, lang: str, *, gyms_revision: 
         "team": {},
     }
     return c.task_manifest(value)
+
+
+def profile_manifest(package: packages.Package, slug: str, lang: str, *, gyms_revision: str, harness_revision: str,
+                     candidate_image: str, verifier_image: str, architecture: str, case_set_digest: str,
+                     case_count: int, case_wall_sec: int = 10, overhead_sec: int = 120,
+                     candidate_memory_mb: int = 256, wall_sec: int = 3600, verify_sec: int = 600, cpus: int = 1,
+                     memory_mb: int = 4096, storage_mb: int = 2048) -> dict:
+    """The benchmark_task for one Python gymkit exercise graded by the isolated functional verifier
+    (native_verifier.PROFILE). An optional, versioned alternative to `manifest`, whose schema-1 identities
+    stay as they are: this configuration (schema 2) binds the mode, the profile and isolation versions,
+    the `all-starts@1` denominator, the wire bounds, the per-case allowance, and the qualified case set
+    (`case_set_digest`, `case_count` from native_verifier.qualify_gym), so every such task has a new
+    task ID. `environment.image` is the minimal candidate image; `verifier.image` the trusted verifier's
+    image, which must differ. GPU gyms, compiled languages and call hooks are outside this profile.
+
+    A manifest is a description, not a qualification: the CI Docker harness is not a qualified runtime,
+    and benchmark dispatch stays disabled."""
+    from . import native_verifier as nv
+
+    if package.runtime != "gymkit" or (package.manifest.get("requires") or {}).get("gpu"):
+        raise c.ContractError(f"{package.id}: the {nv.PROFILE} profile covers CPU gymkit exercises only")
+    if slug not in package.slugs():
+        raise c.ContractError(f"{package.id} has no exercise {slug!r}")
+    if package.meta(slug).get("kind", "code") != "code" or not (package.problem_dir(slug) / "problem.py").is_file():
+        raise c.ContractError(f"{package.id}/{slug} is not a graded code exercise")
+    entry = _lang(package, lang)
+    c._match(c.COMMIT, gyms_revision, "gymhub-gyms revision")
+    c._image(verifier_image)
+    config =profile_grading_config(
+        lang=lang, file=entry["file"], gym_requires=dict(package.manifest.get("requires") or {}),
+        harness_revision=harness_revision, candidate_image=candidate_image, case_set_digest=case_set_digest,
+        case_count=case_count, case_wall_sec=case_wall_sec, overhead_sec=overhead_sec,
+        candidate_memory_mb=candidate_memory_mb, verify_sec=verify_sec, memory_mb=memory_mb)
+    if _image_digest(candidate_image) == _image_digest(verifier_image):
+        raise c.ContractError("the candidate image must not be the verifier image (same content digest)")
+    value = {
+        "schema": 1, "kind": "benchmark_task",
+        "benchmark": {"source": "gymhub-gyms", "release": f"{package.id}@{package.tests_hash(slug)}",
+                      "instance_id": f"{package.id}/{slug}/{lang}", "source_revision": gyms_revision,
+                      "license": LICENSE, "source_url": f"{GYMS_REPO}/tree/{gyms_revision}/{package.id}/problems/{slug}"},
+        "task_digest": task_digest(package, slug),
+        "artifact": {"kind": "native_solution", "max_bytes": nv.MAX_SOLUTION_BYTES, "max_files": 1,
+                     "paths": [entry["file"]], "base_revision": ""},
+        "verifier": {"harness": PROFILE_HARNESS, "revision": harness_revision, "image": verifier_image,
+                     "config_digest": c.digest(config), "capability": "benchmark/native_solution@1"},
+        "environment": {"image": candidate_image, "architecture": architecture, "network": "none",
+                        "limits": {"wall_sec": wall_sec, "verify_sec": verify_sec},
+                        "resources": {"cpus": cpus, "memory_mb": memory_mb, "storage_mb": storage_mb, "gpus": 0}},
+        "team": {},
+    }
+    return c.task_manifest(value)
+
+
+PROFILE_HARNESS = "gymhub-native-verifier"
+_CONFIG_KEYS = ("schema kind mode profile isolation denominator_rule runtime lang file gym_requires harness_revision "
+                "candidate_image case_set_digest case_count limits")
+_LIMIT_KEYS = "case_wall_sec overhead_sec candidate_memory_mb"
+
+
+def _image_digest(image: str) -> str:
+    return image.rsplit("@", 1)[1]
+
+
+def profile_grading_config(*, lang: str, file: str, gym_requires: dict, harness_revision: str, candidate_image: str,
+                           case_set_digest: str, case_count: int, case_wall_sec: int, overhead_sec: int,
+                           candidate_memory_mb: int, verify_sec: int, memory_mb: int) -> dict:
+    """The schema-2 `native_grading` configuration of the CPU functional profile, validated: the one
+    builder both `profile_manifest` and `profile_config` use. `verify_sec` and `memory_mb` are the task's
+    own budget, which every case's full allowance plus the overhead reserve, and the candidate memory,
+    must fit."""
+    from . import native_verifier as nv
+
+    c._text(lang, "lang")
+    c._text(file, "file")
+    if not file.endswith(".py") or "/" in file:
+        raise c.ContractError(f"the {nv.PROFILE} profile covers Python solutions only (one file)")
+    if type(gym_requires) is not dict or gym_requires.get("gpu"):
+        raise c.ContractError(f"the {nv.PROFILE} profile covers CPU gymkit exercises only")
+    c._match(c.COMMIT, harness_revision, "gymhub revision")
+    c._match(c.SHA256, case_set_digest, "case set digest")
+    c._image(candidate_image)
+    for name, value in (("verify_sec", verify_sec), ("memory_mb", memory_mb)):
+        if type(value) is not int or value < 1:
+            raise c.ContractError(f"{name} must be a positive integer")
+    for name, value, low, high in (("case_count", case_count, 1, nv.MAX_CASES),
+                                   ("case_wall_sec", case_wall_sec, 1, nv.MAX_CASE_WALL_SEC),
+                                   ("overhead_sec", overhead_sec, 1, verify_sec),
+                                   ("candidate_memory_mb", candidate_memory_mb, 64, memory_mb)):
+        if type(value) is not int or not low <= value <= high:
+            raise c.ContractError(f"{name} must be an integer in [{low}, {high}]")
+    if case_count * case_wall_sec + overhead_sec > verify_sec:
+        raise c.ContractError("every case's full allowance plus the overhead reserve must fit verify_sec")
+    config = {"schema": 2, "kind": "native_grading", "mode": nv.MODE, "profile": nv.PROFILE,
+              "isolation": nv.ISOLATION_PROFILE, "denominator_rule": nv.DENOMINATOR_RULE,
+              "runtime": "gymkit", "lang": lang, "file": file, "gym_requires": dict(gym_requires),
+              "harness_revision": harness_revision, "candidate_image": candidate_image,
+              "case_set_digest": case_set_digest, "case_count": case_count,
+              "limits": {**nv.LIMITS, "case_wall_sec": case_wall_sec, "overhead_sec": overhead_sec,
+                         "candidate_memory_mb": candidate_memory_mb}}
+    return json.loads(c.canonical_json(config))
+
+
+def profile_config(task: dict, config: dict) -> dict:
+    """Validate `config` as exactly the schema-2 CPU functional-profile configuration `task` was frozen with,
+    and return a normalized copy; ContractError otherwise. Matching the digest is necessary, not
+    sufficient: the configuration is rebuilt with `profile_grading_config` from its own fields and the
+    task's budget and must be identical (exact keys, fixed mode/profile/isolation/denominator and wire
+    bounds), and the task must bind the same harness, revision, file, language, candidate image (with a
+    different verifier image digest), source and zero GPUs. A schema-1 `manifest` task never matches."""
+    from . import native_verifier as nv
+
+    task = c.task_manifest(task)
+    try:
+        c._keys(config, _CONFIG_KEYS, "native_grading config")
+        c._keys(config["limits"], " ".join(nv.LIMITS) + " " + _LIMIT_KEYS, "native_grading limits")
+        env, verifier, artifact = task["environment"], task["verifier"], task["artifact"]
+        limits = config["limits"]
+        rebuilt = profile_grading_config(
+            lang=config["lang"], file=config["file"], gym_requires=config["gym_requires"],
+            harness_revision=config["harness_revision"], candidate_image=config["candidate_image"],
+            case_set_digest=config["case_set_digest"], case_count=config["case_count"],
+            case_wall_sec=limits["case_wall_sec"], overhead_sec=limits["overhead_sec"],
+            candidate_memory_mb=limits["candidate_memory_mb"], verify_sec=env["limits"]["verify_sec"],
+            memory_mb=env["resources"]["memory_mb"])
+        normalized = json.loads(c.canonical_json(config))
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise c.ContractError(f"not a {nv.PROFILE} task configuration") from exc
+    instance = task["benchmark"]["instance_id"].split("/")
+    bound = (rebuilt == normalized and c.digest(rebuilt) == verifier["config_digest"]
+             and verifier["harness"] == PROFILE_HARNESS and verifier["revision"] == rebuilt["harness_revision"]
+             and env["image"] == rebuilt["candidate_image"]
+             and _image_digest(verifier["image"]) != _image_digest(env["image"])
+             and env["resources"]["gpus"] == 0 and task["benchmark"]["source"] == "gymhub-gyms"
+             and len(instance) == 3 and instance[2] == rebuilt["lang"]
+             and artifact == {"kind": "native_solution", "max_bytes": nv.MAX_SOLUTION_BYTES, "max_files": 1,
+                              "paths": [rebuilt["file"]], "base_revision": ""})
+    if not bound:
+        raise c.ContractError(f"not a {nv.PROFILE} task configuration")
+    return rebuilt
 
 
 def _short(value, limit=128):
