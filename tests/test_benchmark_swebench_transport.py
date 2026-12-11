@@ -676,10 +676,20 @@ def test_a_limit_samples_before_the_kill_and_never_after(engine, tmp_path, limit
     spy = SpySampler()
     make, run = LIMITS[limit]
     cancel = threading.Event() if limit == "cancelled" else None
-    fake, transport, journal, records = engine(make["program"], sampler=spy, cancel=cancel,
+    delayed = False
+    def program(argv):
+        nonlocal delayed
+        if cancel is not None:
+            if argv == EVAL_ARGV:
+                cancel.set()  # the eval exec has been entered, so eval wall telemetry must exist
+            elif not delayed:
+                # Reproduce staging slower than the old 0.5-second timer. Cancellation before
+                # eval correctly has no eval telemetry; this test specifically targets eval.
+                time.sleep(0.6)
+                delayed = True
+        return make["program"](argv)
+    fake, transport, journal, records = engine(program, sampler=spy, cancel=cancel,
                                                **{k: v for k, v in make.items() if k != "program"})
-    if cancel is not None:
-        threading.Timer(0.5, cancel.set).start()
     assert official(transport, tmp_path, **run) is None
     assert transport.summary()["limit"] == limit and journal[-1] == "removed"
     points = spy.points()

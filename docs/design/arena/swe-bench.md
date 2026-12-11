@@ -1,9 +1,10 @@
 # SWE-bench adapter boundary — B2
 
 `benchmarks/swebench.py` implements patch admission and the official prediction and
-report boundary. It does not yet run a verifier, import a task corpus or expose a
-solver API. B2 stays open until a selected licensed subset has official harness
-parity evidence and bounded isolated execution.
+report boundary. The separate CI controller now runs one pinned official task with bounded transport,
+source-only solver-bundle preparation, compatibility observations and hostile-fixture evidence.
+The adapter itself does not expose a solver API or enable product execution. Remaining
+service/task-host integration and runtime acceptance continue under #123; #128 was closed separately.
 
 ## Upstream pin
 
@@ -78,12 +79,12 @@ source-state preservation, scope/metadata escape attempts, file modes, renames,
 byte/file/time limits, inherited Git settings, malformed reports and cache identity.
 These are adapter contract tests, not upstream benchmark parity.
 
-Remaining B2 acceptance: select and record licensed source instances, pin dataset
-and target repository revisions and verifier images, construct separate public
-solver/private verifier bundles, run reference/starter/wrong-patch comparisons with
-the official harness, and connect the existing task host with hard resource,
-network and teardown limits. No `gyms.lock` change or benchmark execution is enabled
-by this module.
+The execution experiment records one selected source instance with dataset, repository and image
+pins, prepares source-only solver inputs separately from private evaluation inputs, and runs
+reference/starter/wrong-patch comparisons with the official harness. Remaining acceptance
+includes solver delivery, service/task-host integration, hidden-answer isolation, trusted
+reruns and qualified runtime/budget enforcement. No `gyms.lock` change or product benchmark
+execution is enabled by this module.
 
 ## Pinned upstream grading comparison
 
@@ -103,17 +104,18 @@ never remove a failed attempt. Reports with test details produce the same public
 outcome without those details. Actual null-patch and foreign-instance reports are
 refused.
 
-These checks establish grading-interface compatibility, not benchmark scores or
-execution parity. The logs are synthetic: no patch is executed, no task corpus
-is imported, no image is built and no provider is called. Licensed task selection,
-reference/starter/wrong-patch execution comparisons, isolated resource limits and
-the solver/private-verifier separation remain B2 acceptance work.
+These synthetic grading-interface checks alone do not establish benchmark scores or execution
+parity. They do not execute patches, import a corpus, build images or call a provider. The
+separate execution workflow supplies real controlled-task evidence described below; it does
+not establish product runtime qualification or hidden-answer isolation.
 
-The proposed design for that work is
+The implemented CI experiment and its remaining runtime boundaries are documented in
 [swe-bench-execution.md](swe-bench-execution.md), with public pins in
 [`examples/swe-bench/source.json`](../../../examples/swe-bench/source.json).
 It covers one pinned instance, `sympy__sympy-20590`, and a solver bundle prepared
 from source only. The pinned `run_instance` orchestration and the official grading
 code run unchanged; only the container transport is replaced, by reviewed bounded
-hooks (official-harness execution with bounded transport). The design is not
-implemented yet, and the task's offline compatibility still needs real CI.
+hooks (official-harness execution with bounded transport). Real CI passed the six grading
+rows, source/image policy, host measurements, post-evaluation observations and eleven bounded
+hostile/seam cases. See the execution document for pinned run receipts and the exact evidence
+scope; a passing controlled CI case is not trusted live participant scoring.
