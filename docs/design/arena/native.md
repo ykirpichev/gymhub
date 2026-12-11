@@ -50,7 +50,7 @@ Nothing else from the capabilities is copied: no UUIDs, wake URLs or tool lists.
 
 - the same passed/failed verdict;
 - a timed result: both timed, on the same known hardware class, within 10% of the slower time;
-- an untimed result (a CPU exercise without a benchmark): the verdict alone.
+- an untimed mode: the verdict alone.
 
 A hardware class must be a canonical known value: a trimmed, printable, nonempty string of at most 128
 characters that is not `unknown`. Anything else never matches, even itself. The class is coarse on
@@ -61,6 +61,9 @@ anything else is a configuration error, even when no times are compared.
 
 ## Not done here (next B3 slices)
 
+- Establish the [isolated verifier and trustworthy evidence producer](native-verifier-isolation.md)
+  before mapping native output into trusted Arena completion. The first CPU profile is functional;
+  the exemplar's separate performance benchmark needs a distinct reviewed measurement policy.
 - Turning a native grading job's output into a benchmark result record (`results.py`) with this
   hardware record, and the native executor behind `benchmark/native_solution@1`. Both stay behind the
   disabled dispatch gate.
