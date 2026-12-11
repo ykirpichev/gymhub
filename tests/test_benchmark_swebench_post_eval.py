@@ -49,12 +49,13 @@ class Fixture:
         self.write(package / "__init__.py", f"open({str(self.marker)!r}, 'w').close()\n".encode())
         return package
 
-    def run(self, entries, *, path_entry: Path | None = None, package: str = "sympy", mounts=None) -> bytes:
+    def run(self, entries, *, path_entry: Path | None = None, package: str = "sympy", mounts=None,
+            extra_path_entries=()) -> bytes:
         program = post.render_program(testbed=str(self.testbed), package=package,
                                       mounts={k: str(v) for k, v in (mounts or self.mounts).items()})
         request = post.encode_request(entries)
         env = {"PATH": os.defpath, "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": str(path_entry or self.testbed)}
+               "PYTHONPATH": os.pathsep.join(str(p) for p in (path_entry or self.testbed, *extra_path_entries))}
         proc = subprocess.run([sys.executable, "-s", "-c", program], input=request.payload, capture_output=True,
                               env=env, cwd=self.root, timeout=60)
         assert proc.returncode == 0
@@ -248,7 +249,12 @@ def test_unsupported_layouts_are_reported_not_guessed(tmp_path, layout):
     data = fx.write(fx.testbed / "sympy" / "a.py", b"a = 1\n")
     entry = fx.testbed
     package = "sympy"
-    if layout == "module":
+    if layout == "namespace":
+        # A namespace portion does not shadow a later regular package. Full CI installs real SymPy
+        # through torch, so use an invented name for the namespace-only classification fixture.
+        package = "gymhub_post_eval_namespace_fixture"
+        (fx.testbed / package).mkdir()
+    elif layout == "module":
         entry = fx.site
         fx.write(fx.site / "sympy.py", f"open({str(fx.marker)!r}, 'w').close()\n".encode())
     elif layout == "nested":
@@ -635,3 +641,17 @@ def test_a_partly_invalid_statvfs_is_reported_wholly_unobserved(tmp_path, bad):
     result = post.parse_output(proc.stdout, post.encode_request([]), CAPS)
     assert (result["status"], result["reason"]) == ("partial", "tmpfs_unavailable")
     assert result["tmpfs_tmp_size_bytes"] is None and type(result["tmpfs_env_size_bytes"]) is int
+
+
+
+def test_regular_package_after_namespace_portion_is_observed_as_outside_copy(tmp_path):
+    fx = Fixture(tmp_path)
+    data = fx.write(fx.testbed / "sympy" / "a.py", b"invented namespace portion\n")
+    installed = fx.package(fx.site)
+    fx.write(installed / "a.py", data)
+    # Reproduce the full CI layout without depending on an installed real package: an earlier
+    # namespace portion is followed by a regular package. Python correctly chooses the latter.
+    result, _ = fx.observe([("sympy/a.py", oid(data))], extra_path_entries=(fx.site,))
+    assert result["origin"] == "outside_testbed" and result["status"] == "complete"
+    assert result["outside_copy"] == "mapped" and result["outside_matches"] == 1
+    assert result["testbed_matches"] == 1 and not fx.marker.exists()

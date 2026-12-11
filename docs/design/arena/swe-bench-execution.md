@@ -425,7 +425,7 @@ The first integrated [Linux/Docker run](https://github.com/ykirpichev/gymhub/act
 at `ad6946845c1a21be291664de8c4a0ab3ec778019` passed all six observations and the original matrix.
 Each observation was complete, resolved to `/testbed/sympy`, matched all requested postimage bytes
 and reported exactly the configured mount sizes. All six containers were removed, cgroup
-measurements were complete, OOM kills and private postimages in solver source were zero.
+measurements were complete, OOM kills and private postimages in the source bundle were zero.
 The raw image identity mismatch remains visible alongside the passing pinned image-use policy.
 
 | Post-eval usage sample | Observed bytes |
