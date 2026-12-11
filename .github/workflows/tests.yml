@@ -144,3 +144,81 @@ jobs:
           # Cleanup does not hide a lifecycle leak, even if removal succeeded.
           sys.exit(1 if ids else 0)
           PYCODE
+
+  native-verifier-docker:
+    # The native CPU functional verifier (docs/design/arena/native.md) on the pinned exemplar
+    # algo/bellman_ford/python: hostile candidates run only in the adapter's containers, built from a
+    # three-file context. A CI harness, not runtime qualification; no provider accounts or workloads.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GYMHUB_NATIVE_VERIFIER_DOCKER: required
+      GYMHUB_EXECUTOR: local
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the pinned gyms (task code for the trusted verifier only, gyms.lock)
+        run: python3 -m gymhub.gymsfetch
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          pip install -q numpy==2.2.6
+          pip install -q -r deploy/requirements-board.txt
+          pip install -q -e ".[hub]" pytest httpx
+      - name: Require the Docker engine
+        run: docker info > "$RUNNER_TEMP/docker-info.log" 2>&1
+      - name: Build the minimal candidate image (bridge, codec, Python and pinned NumPy only)
+        run: |
+          image=$(python -m gymhub.envtasks.benchmarks.native_docker build 2> "$RUNNER_TEMP/native-build.log")
+          echo "GYMHUB_NATIVE_VERIFIER_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Native verifier isolation acceptance
+        timeout-minutes: 20
+        run: |
+          # Candidate diagnostics, hidden cases and expected values may appear in failure details. Keep
+          # raw pytest/JUnit files on the disposable runner; publish only fixed counts.
+          status=0
+          python -m pytest -q -p no:cacheprovider --tb=no --show-capture=no tests/test_native_verifier_docker.py \
+            --junitxml="$RUNNER_TEMP/native-tests.xml" > "$RUNNER_TEMP/native-tests.log" 2>&1 || status=$?
+          python - "$status" <<'PYCODE'
+          import os, sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+          EXPECTED = 29
+          try:
+              cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "native-tests.xml").findall(".//testcase")
+              counts = {key: sum(case.find(key) is not None for case in cases)
+                        for key in ("failure", "error", "skipped")}
+          except (OSError, ET.ParseError):
+              print("Native verifier report missing or invalid")
+              sys.exit(1)
+          ok = sys.argv[1] == "0" and len(cases) == EXPECTED and not any(counts.values())
+          summary = (f"Native verifier: {len(cases)}/{EXPECTED} tests; "
+                     f"{counts['failure']} failures, {counts['error']} errors, {counts['skipped']} skipped. "
+                     f"Gate: {'passed' if ok else 'failed'}.\n")
+          print(summary, end="")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write(summary)
+          sys.exit(0 if ok else 1)
+          PYCODE
+      - name: Detect and remove leftover verifier containers
+        if: always()
+        timeout-minutes: 2
+        run: |
+          python - <<'PYCODE'
+          import subprocess, sys
+          try:
+              result = subprocess.run(["docker", "ps", "-aq", "--filter", "label=gymhub.native-verifier"],
+                                      capture_output=True, timeout=30, check=True)
+              ids = result.stdout.decode("ascii").split()
+              if ids:
+                  subprocess.run(["docker", "rm", "-f", *ids], capture_output=True, timeout=60, check=True)
+          except (OSError, UnicodeError, subprocess.SubprocessError):
+              print("Verifier container cleanup could not be confirmed")
+              sys.exit(1)
+          print(f"Leftover verifier containers: {len(ids)}; cleanup completed.")
+          # Cleanup does not hide a leak, even if removal succeeded.
+          sys.exit(1 if ids else 0)
+          PYCODE
