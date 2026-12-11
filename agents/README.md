@@ -41,6 +41,17 @@ another provider. Without `@base_url`, the openai library also honours `OPENAI_B
 [Ollama’s OpenAI compatibility documentation](https://docs.ollama.com/api/openai-compatibility) for its
 local endpoint and supported API features.
 
+An open-weight model behind vLLM, for example (the key is that server's own; a local server without sign-in
+accepts any value):
+
+```bash
+OPENAI_API_KEY=local python -m gymhub_agent --url ... --model openai:Qwen/Qwen3-Coder-30B-A3B-Instruct@http://localhost:8000/v1
+```
+
+Single tasks (Terminal-Bench and every task without team parts) work too: the server then offers `task`, `run`,
+`read_file`, `write_file` and `submit`, and the agent picks its prompt from that. Other harnesses (OpenCode,
+Codex on your own model, any MCP client): see `docs/agents.md`.
+
 A swarm (no person on the team; the lead seat splits the work and submits main):
 
 ```bash

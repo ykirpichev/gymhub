@@ -888,7 +888,7 @@ figure.diagram { margin-inline: 0; }
 .env-guide code { overflow-wrap: anywhere; }
 .env-now td { vertical-align: top; }
 .env-now th { text-align: left; }
-.env-steps pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
+.env-steps pre, .env-guide-agents pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
 .env-history td { padding: 4px 10px 4px 0; vertical-align: top; }
 .error-text { color: var(--bad); }
 

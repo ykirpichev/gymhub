@@ -1,4 +1,4 @@
-"""The reference agent: the loop between a model and one seat of a GymHub team attempt.
+"""The reference agent: the loop between a model and one seat of a GymHub team attempt (or a single task).
 
     conn = Connection(url, token)                      # the link and token from the attempt's page
     Agent(conn, ClaudeModel("claude-opus-5-5")).run()
@@ -17,10 +17,12 @@ from gymhub_agent.models import Call, Model, Result
 
 TASK = ("Use the gymhub tools: work this GymHub team attempt until no card is left for you. Start with `team`, then "
         "follow the loop in the instructions. Keep each `say` to one short line.")
+SOLO_TASK = ("Use the gymhub tools: solve this GymHub task in its workspace. Start with `task`, work with `run`, `read_file` and "
+             "`write_file`, check your work, then call `submit` once.")
 
 
 class Agent:
-    def __init__(self, conn: Connection, model: Model, task: str = TASK, max_steps: int = 400, budget_tokens: int = 2_000_000,
+    def __init__(self, conn: Connection, model: Model, task: str = "", max_steps: int = 400, budget_tokens: int = 2_000_000,
                  poll_s: float = 15, log=print, name: str = ""):
         self.conn, self.model, self.task, self.max_steps, self.budget = conn, model, task, max_steps, budget_tokens
         self.poll_s, self.log, self.name = poll_s, log, name or conn.as_seat or "agent"
@@ -46,6 +48,7 @@ class Agent:
 
     def run(self) -> str:
         tools = self.conn.tools()
+        self.task = self.task or (SOLO_TASK if self.conn.solo() else TASK)
         self.model.begin(self.system(), tools, self.task)
         self.log(f"[{self.name}] connected: {len(tools)} tools, model {self.model.name}")
         final = ""

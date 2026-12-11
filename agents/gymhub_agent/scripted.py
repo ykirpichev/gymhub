@@ -138,3 +138,25 @@ class Policy:
                     return None, -1
                 return card, i
         return None, -1
+
+
+class SoloPolicy:
+    """The same for a single task (gymhub/envtasks/solo_mcp.py): read the task, run its fix, submit."""
+
+    def __init__(self, fix: str, wait_s: float = 4, sleep=time.sleep):
+        self.fix, self.wait_s, self.sleep = fix, wait_s, sleep
+
+    def next(self, history: list[dict]):
+        if not history:
+            return _call("task")
+        last = history[-1]
+        if "attempt is over" in last["text"]:
+            return _done("Submitted. The attempt is over.")
+        if not last["error"] and "Call this again in" in last["text"]:
+            self.sleep(self.wait_s)
+            return _call(last["name"], **last["args"])
+        if not any(h["name"] == "run" and h["text"].startswith("exit 0") for h in history):
+            if sum(h["name"] == "run" for h in history) >= 3:
+                return _done("The fix does not run here; giving up.")
+            return _call("run", command=self.fix, timeout=300)
+        return _call("submit")

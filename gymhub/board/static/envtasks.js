@@ -417,16 +417,19 @@ function envTeamNow(board, team, me) {
 // and only when something in it changes, so an open step stays open. An agent's owner presses Connect:
 // the page makes a token for this attempt only and shows what to paste into that agent. In a browser
 // attempt that is the attempt's MCP link (gymhub/envtasks/mcp.py: the agent gets tools and a hosted
-// workspace, nothing to install); with one's own Docker it is the `task join` line.
-// "<session>/<member>" (or "<session>/*" for a swarm link) -> {url, token, code, kind, sdk}: made in this tab
-// and kept in memory only (a token is shown once; model settings are never stored or sent anywhere).
+// workspace, nothing to install); with one's own Docker it is the `task join` line. A single task's agent
+// (solo_mcp.py) connects the same way, from envSoloAgents below.
+// "<session>/<member>" (or "<session>/*" for a swarm link, "<session>/<agent>" on a single task) ->
+// {url, token, code, kind, setup, prompt, swarm}: made in this tab and kept in memory only (a token is shown
+// once; model settings are never stored or sent anywhere).
 const envJoin = {};
 const ENV_PROMPT_ONE = "Use the gymhub tools: join this GymHub team attempt and follow the instructions the gymhub server gives you. Keep reading your inbox (wait 25) until the attempt is over.";
-const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"],
+const ENV_PROMPT_SOLO = "Use only the gymhub tools: this GymHub task lives in a workspace behind them, not on this machine. Call task first, work with run, read_file and write_file, check your work, then call submit once.";
+const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex (open source)"], ["cursor", "Cursor"],
   ["opencode", "OpenCode (open source)"], ["sdk", "GymHub reference agent (open source, Python)"],
-  ["other", "Another MCP client or your own harness"]];
-const ENV_CLIENT_GROUPS = [["Coding agents", ["claude", "codex", "cursor"]], ["Open source: any model you choose, local ones too", ["opencode", "sdk"]],
-  ["Your own", ["other"]]];
+  ["other", "Another MCP client or your own harness (OpenHands, Goose...)"]];
+const ENV_CLIENT_GROUPS = [["Open source: the model you choose, local ones too", ["opencode", "codex", "sdk"]],
+  ["Coding agents", ["claude", "cursor"]], ["Your own", ["other"]]];
 const ENV_REPO = "https://github.com/ykirpichev/gymhub";
 const ENV_OPENCODE_DOCS = "https://opencode.ai/docs/mcp-servers/";
 
@@ -434,12 +437,16 @@ function envJoinCode(board, session, token) {
   return btoa(JSON.stringify({ b: board, s: session, t: token })).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-// Which program the declared harness (or model) names: a label the owner typed, used only to preselect.
+// Which program the declared harness (or model) names: a label the owner typed, used only to preselect. A
+// program it does not name is "another MCP client", never silently one of the others.
 function envClientKind(declared) {
   const text = String(declared || "").toLowerCase();
   if (/open\s*code/.test(text)) return "opencode";
   if (text.includes("gymhub") || text.includes("reference")) return "sdk";
-  return (ENV_CLIENTS.find(([key]) => text.includes(key)) || (text.includes("gpt") || text.includes("openai") ? ENV_CLIENTS[1] : ENV_CLIENTS[0]))[0];
+  if (/another|openhands|goose|aider|\bmcp\b/.test(text)) return "other";
+  const named = ENV_CLIENTS.find(([key]) => key !== "other" && text.includes(key));
+  if (named) return named[0];
+  return text.includes("gpt") || text.includes("openai") ? "codex" : "other";
 }
 
 function envClientPicker(key, kind) {
@@ -453,13 +460,21 @@ function envShellWord(text) {
   return /^[A-Za-z0-9_./:%@+-]+$/.test(value) && !value.startsWith("-") ? value : `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-// The reference agent's model, as `python -m gymhub_agent --model` takes it (agents/gymhub_agent/models.py
-// from_spec: claude:<model>, openai:<model>[@base_url]). The browser only writes the command: the agent, on
-// the owner's machine, reaches the model with the owner's key. GymHub never contacts the endpoint.
-const ENV_BACKENDS = [["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI"], ["custom", "OpenAI-compatible endpoint (local server or another provider)"]];
+// Which model a program uses. The browser only writes the lines: the program, on the owner's machine, reaches
+// the model with a key from that terminal. GymHub never contacts the endpoint or sees a key.
+// sdk: agents/gymhub_agent/models.py from_spec (claude:<model>, openai:<model>[@base_url]), Chat Completions.
+// opencode: its own model, or an OpenAI-compatible provider in its config (Chat Completions).
+// codex: its own model, or a model provider that serves the OpenAI Responses API.
+const ENV_BACKENDS = {
+  sdk: [["anthropic", "Anthropic (Claude)"], ["openai", "OpenAI"], ["custom", "OpenAI-compatible endpoint (local server or another provider)"]],
+  opencode: [["own", "The model you set up in OpenCode"], ["custom", "OpenAI-compatible endpoint (local server or another provider)"]],
+  codex: [["own", "The model you set up in Codex"], ["custom", "Your own endpoint with the OpenAI Responses API"]],
+};
+const ENV_KEY_VAR = { sdk: "OPENAI_API_KEY", opencode: "MODEL_API_KEY", codex: "MODEL_API_KEY" };
 
-function envSdkDefaults() {
-  return { backend: "anthropic", models: { anthropic: "claude-opus-5-5", openai: "", custom: "" }, endpoint: "", tools: false };
+function envSetupDefaults() {
+  return { backend: { sdk: "anthropic", opencode: "own", codex: "own" }, models: { anthropic: "claude-opus-5-5", openai: "", custom: "" },
+    endpoint: "", tools: false, responses: false, version: "v2" };
 }
 
 function envModelError(model) {
@@ -476,7 +491,7 @@ function envEndpointError(text) {
   if (text.length > 500) return "At most 500 characters.";
   if (/[^\x21-\x7e]/.test(text)) return "Only a plain URL: no spaces, control or non-ASCII characters.";
   if (!/^https?:\/\//i.test(text)) return "An absolute URL that starts with http:// or https://.";
-  if (text.includes("@")) return "No user name or password (no @) in the URL: the key goes in OPENAI_API_KEY on your machine.";
+  if (text.includes("@")) return "No user name or password (no @) in the URL: the key goes in an environment variable on your machine.";
   if (/[?#\\]/.test(text)) return "No query (?), fragment (#) or backslash: just the base URL.";
   let url;
   try { url = new URL(text); } catch { return "This is not a valid URL."; }
@@ -484,88 +499,131 @@ function envEndpointError(text) {
   return "";
 }
 
-// {spec, errors}: spec is "" unless every field is valid. Nothing falls back to another provider.
-function envSdkCheck(sdk) {
-  const model = (sdk.models[sdk.backend] || "").trim();
+// {ok, backend, model, endpoint, errors}: ok only when every field the choice needs is valid. Programs without
+// a model choice are always ok. Nothing falls back to another provider or model.
+function envSetupCheck(kind, setup) {
+  const backend = ENV_BACKENDS[kind] ? setup.backend[kind] : "own";
+  if (backend === "own") return { ok: true, backend, errors: {} };
+  const model = (setup.models[backend] || "").trim();
+  const endpoint = setup.endpoint.trim();
   const errors = { model: envModelError(model) };
-  if (sdk.backend === "custom") {
-    errors.endpoint = envEndpointError(sdk.endpoint.trim());
-    errors.tools = sdk.tools ? "" : "Confirm that this model calls tools: the agent works only through tool calls.";
+  if (backend === "custom") {
+    errors.endpoint = envEndpointError(endpoint);
+    errors.tools = setup.tools ? "" : "Confirm that this model calls tools: the agent works only through tool calls.";
+    if (kind === "codex") errors.responses = setup.responses ? "" : "Confirm that this endpoint serves the OpenAI Responses API: Codex needs it.";
   }
-  const ok = !Object.values(errors).some(Boolean);
-  const spec = !ok ? "" : sdk.backend === "anthropic" ? `claude:${model}` : sdk.backend === "openai" ? `openai:${model}` : `openai:${model}@${sdk.endpoint.trim()}`;
-  return { spec, errors };
+  return { ok: !Object.values(errors).some(Boolean), backend, model, endpoint, errors };
 }
 
 function envDomId(key, what) {
   return `env-c-${[...String(key)].map((c) => c.codePointAt(0).toString(16)).join("-")}-${what}`;
 }
 
-function envSdkForm(key, made) {
-  const sdk = made.sdk;
-  const { errors } = envSdkCheck(sdk);
-  const field = (what, label, input, hint) => `<label for="${envDomId(key, what)}">${label}</label>${input}
-    ${hint ? `<div class="muted small" id="${envDomId(key, `${what}-hint`)}">${hint}</div>` : ""}
-    <div class="error-text small" id="${envDomId(key, `${what}-error`)}" data-sdk-error="${what}">${esc(errors[what] || "")}</div>`;
-  const described = (what, hint) => `aria-describedby="${hint ? `${envDomId(key, `${what}-hint`)} ` : ""}${envDomId(key, `${what}-error`)}" aria-invalid="${errors[what] ? "true" : "false"}"`;
-  const backendHint = {
-    anthropic: "Uses the Anthropic key in that terminal (ANTHROPIC_API_KEY, or <code>ant auth login</code>).",
-    openai: "Uses OPENAI_API_KEY in that terminal, with OpenAI's API. Pick a model that supports tool (function) calling. If OPENAI_BASE_URL is set there, the openai library sends your key to that address instead: unset it, or choose an OpenAI-compatible endpoint.",
-    custom: "A compatible server with the Chat Completions API: a local one (Ollama, vLLM, llama.cpp, LM Studio...) or another provider. Your machine reaches it, not GymHub.",
-  }[sdk.backend];
-  const backend = `<label for="${envDomId(key, "backend")}">Model backend</label>
-    <select id="${envDomId(key, "backend")}" data-sdk-backend="${esc(key)}" data-focus="backend/${esc(key)}" aria-describedby="${envDomId(key, "backend-hint")}">${ENV_BACKENDS.map(([value, label]) => `<option value="${value}" ${value === sdk.backend ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
-    <div class="muted small" id="${envDomId(key, "backend-hint")}">${backendHint}</div>`;
-  const placeholder = { anthropic: "claude-opus-5-5", openai: "gpt-5.5", custom: "qwen3-coder" }[sdk.backend];
-  const model = field("model", "Model identifier", `<input id="${envDomId(key, "model")}" data-sdk-model="${esc(key)}" data-focus="model/${esc(key)}" value="${esc(sdk.models[sdk.backend])}"
-      placeholder="${placeholder}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" ${described("model", true)}>`,
-    sdk.backend === "anthropic" ? "As the provider names it." : "As the server names it. It must call tools (functions): GymHub cannot check that.");
-  const custom = sdk.backend !== "custom" ? "" : `${field("endpoint", "Endpoint base URL", `<input id="${envDomId(key, "endpoint")}" data-sdk-endpoint="${esc(key)}" data-focus="endpoint/${esc(key)}" value="${esc(sdk.endpoint)}"
-      placeholder="http://localhost:11434/v1" maxlength="500" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" ${described("endpoint", true)}>`,
-    "For example <code>http://localhost:11434/v1</code>, where Ollama serves this API by default. Nothing is checked there from here: run the server and pull the model yourself.")}
-    <label class="check"><input type="checkbox" data-sdk-tools="${esc(key)}" data-focus="tools/${esc(key)}" ${sdk.tools ? "checked" : ""} ${described("tools", false)}>
-      <span>This model supports tool calling on that server</span></label>
-    <div class="error-text small" id="${envDomId(key, "tools-error")}" data-sdk-error="tools">${esc(errors.tools || "")}</div>
-    <p class="muted small">The agent sends OPENAI_API_KEY from your terminal to this endpoint. Set it to <b>this endpoint's own key</b>; a local server without
-      sign-in usually accepts any value (<code>export OPENAI_API_KEY=local</code>). Changing the endpoint never makes another provider's key safe to send there.</p>`;
-  return `<div class="env-connect-form" data-sdk-form="${esc(key)}">${backend}${model}${custom}</div>`;
+// The model fields of one connection (reference agent, OpenCode, Codex): what they need, nothing more.
+function envSetupForm(key, made) {
+  const kind = made.kind;
+  if (!ENV_BACKENDS[kind]) return "";
+  const setup = made.setup;
+  const { backend, errors } = envSetupCheck(kind, setup);
+  const id = (what) => envDomId(key, what);
+  const error = (what) => `<div class="error-text small" id="${id(`${what}-error`)}" data-setup-error="${what}">${esc(errors[what] || "")}</div>`;
+  const described = (what, hint) => `aria-describedby="${hint ? `${id(`${what}-hint`)} ` : ""}${id(`${what}-error`)}" aria-invalid="${errors[what] ? "true" : "false"}"`;
+  const version = kind !== "opencode" ? "" : `<label for="${id("version")}">OpenCode version</label>
+    <select id="${id("version")}" data-setup-version="${esc(key)}" data-focus="version/${esc(key)}" aria-describedby="${id("version-hint")}">
+      <option value="v2" ${setup.version !== "v1" ? "selected" : ""}>2.x (current: mcp.servers)</option>
+      <option value="v1" ${setup.version === "v1" ? "selected" : ""}>1.x (opencode-ai 1.x: mcp.gymhub)</option></select>
+    <div class="muted small" id="${id("version-hint")}">Their settings differ: pick the version you run (<code>opencode --version</code>).</div>`;
+  const hint = {
+    "sdk/anthropic": "Uses the Anthropic key in that terminal (ANTHROPIC_API_KEY, or <code>ant auth login</code>).",
+    "sdk/openai": "Uses OPENAI_API_KEY in that terminal, with OpenAI's API. Pick a model that supports tool (function) calling. If OPENAI_BASE_URL is set there, the openai library sends your key to that address instead: unset it, or choose an OpenAI-compatible endpoint.",
+    "sdk/custom": "A compatible server with the Chat Completions API and tool calls: a local one (Ollama, vLLM, llama.cpp, LM Studio...) or another provider. Your machine reaches it, not GymHub.",
+    "opencode/own": "OpenCode uses the model you set up in it (hosted or local), with its own provider settings and keys.",
+    "opencode/custom": "A compatible server with the Chat Completions API and tool calls: a local one (Ollama, vLLM, llama.cpp, LM Studio...) or another provider. OpenCode reaches it from your machine, not GymHub.",
+    "codex/own": "Codex uses the model and sign-in you set up in it.",
+    "codex/custom": "Codex talks to its model with the OpenAI Responses API (/v1/responses), not Chat Completions. Use only a server that implements it, with tool calls: many compatible servers serve only Chat Completions, and Codex cannot use those.",
+  }[`${kind}/${backend}`];
+  const chooser = `<label for="${id("backend")}">${kind === "sdk" ? "Model backend" : "Model"}</label>
+    <select id="${id("backend")}" data-setup-backend="${esc(key)}" data-focus="backend/${esc(key)}" aria-describedby="${id("backend-hint")}">${ENV_BACKENDS[kind].map(([value, label]) => `<option value="${value}" ${value === backend ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
+    <div class="muted small" id="${id("backend-hint")}">${hint}</div>`;
+  if (backend === "own") return `<div class="env-connect-form" data-setup-form="${esc(key)}">${version}${chooser}</div>`;
+  const placeholder = { anthropic: "claude-opus-5-5", openai: "gpt-5.5", custom: "qwen3-coder" }[backend];
+  const model = `<label for="${id("model")}">Model identifier</label>
+    <input id="${id("model")}" data-setup-model="${esc(key)}" data-focus="model/${esc(key)}" value="${esc(setup.models[backend])}"
+      placeholder="${placeholder}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" ${described("model", true)}>
+    <div class="muted small" id="${id("model-hint")}">${backend === "anthropic" ? "As the provider names it." : "As the server names it. It must call tools (functions): GymHub cannot check that."}</div>${error("model")}`;
+  if (backend !== "custom") return `<div class="env-connect-form" data-setup-form="${esc(key)}">${version}${chooser}${model}</div>`;
+  const example = kind === "codex" ? "http://localhost:8000/v1" : "http://localhost:11434/v1";
+  const check = (what, text) => `<label class="check"><input type="checkbox" data-setup-${what}="${esc(key)}" data-focus="${what}/${esc(key)}" ${setup[what] ? "checked" : ""} ${described(what, false)}>
+      <span>${text}</span></label>${error(what)}`;
+  const keyVar = ENV_KEY_VAR[kind];
+  return `<div class="env-connect-form" data-setup-form="${esc(key)}">${version}${chooser}${model}
+    <label for="${id("endpoint")}">Endpoint base URL</label>
+    <input id="${id("endpoint")}" data-setup-endpoint="${esc(key)}" data-focus="endpoint/${esc(key)}" value="${esc(setup.endpoint)}"
+      placeholder="${example}" maxlength="500" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" ${described("endpoint", true)}>
+    <div class="muted small" id="${id("endpoint-hint")}">${kind === "codex" ? `For example <code>${example}</code>, if your server there serves the Responses API.`
+      : `For example <code>${example}</code>, where Ollama serves this API by default.`} Nothing is checked there from here: run the server and get the model yourself.</div>${error("endpoint")}
+    ${check("tools", "This model supports tool calling on that server")}
+    ${kind === "codex" ? check("responses", "This endpoint serves the OpenAI Responses API (/v1/responses)") : ""}
+    <p class="muted small">${kind === "sdk" ? "The agent" : kind === "opencode" ? "OpenCode" : "Codex"} sends ${keyVar} from your terminal to this endpoint. Set it to <b>this endpoint's own key</b>;
+      a local server without sign-in usually accepts any value (<code>export ${keyVar}=local</code>). Changing the endpoint never makes another provider's key safe to send there.</p></div>`;
 }
 
-// The reference agent's lines, only for valid settings; else what to fix.
-function envSdkOutput(key, made, swarm) {
-  const { spec } = envSdkCheck(made.sdk);
-  if (!spec) return `<p class="small muted" data-sdk-invalid>Fix the model settings above to get the command.</p>`;
-  const extra = made.sdk.backend === "anthropic" ? "claude" : "openai";
-  const command = `pip install "gymhub-agent[${extra}] @ git+${ENV_REPO}#subdirectory=agents"
-export GYMHUB_TOKEN=${envShellWord(made.token)}
-python -m gymhub_agent --url ${envShellWord(made.url)}${swarm ? " --swarm" : ""} --model ${envShellWord(spec)}`;
-  const key_note = made.sdk.backend === "anthropic" ? "Set your Anthropic key in that terminal first (ANTHROPIC_API_KEY or ant auth login)."
-    : made.sdk.backend === "openai" ? "Set OPENAI_API_KEY in that terminal first." : "Set OPENAI_API_KEY in that terminal to this endpoint's key first (see above).";
-  return [["In a terminal (Python 3.10+)", command], ["", `${key_note} It is never part of this command and GymHub never sees it.${swarm ? " --swarm runs one agent per seat." : ""}`]]
-    .map(envSnippet(key)).join("");
-}
-
-// What the owner pastes, per agent program. [[caption, text], ...]. Claude Code, Codex and the reference agent
-// are checked end to end by examples/agent-clients/check.py (workflow "Agent clients check"): keep them in step.
+// What the owner pastes, per agent program: [[caption, text], ...], or null while the model settings are not
+// valid (then nothing can be copied). Every value a person or the board supplied is quoted for the shell (or
+// serialized as JSON/TOML). Claude Code, Codex, OpenCode and the reference agent are checked end to end by
+// examples/agent-clients/check.py (workflow "Agent clients check"): keep them in step.
 function envConnectSnippets(kind, made, prompt) {
   const { url, token } = made;
-  const ENV_PROMPT = prompt || ENV_PROMPT_ONE;
-  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp remove gymhub\nclaude mcp add --transport http gymhub ${url} --header "Authorization: Bearer ${token}"\nclaude --allowedTools "mcp__gymhub" -- "${ENV_PROMPT}"`],
+  const setup = made.setup || envSetupDefaults();
+  const ENV_PROMPT = prompt || made.prompt || ENV_PROMPT_ONE;
+  const sh = envShellWord;
+  const check = envSetupCheck(kind, setup);
+  if (!check.ok) return null;
+  const custom = check.backend === "custom";
+  const keyNote = (name) => `Set ${name} in that terminal to this endpoint's own key first (a local server without sign-in usually accepts any value, such as local). It is never part of these lines and GymHub never sees it; never send another provider's key to this endpoint.`;
+  if (kind === "claude") return [["In a terminal, where you use Claude Code", `claude mcp remove gymhub\nclaude mcp add --transport http gymhub ${sh(url)} --header ${sh(`Authorization: Bearer ${token}`)}\nclaude --allowedTools "mcp__gymhub" -- ${sh(ENV_PROMPT)}`],
     ["", "The first line drops the gymhub server an earlier attempt added in this folder (it says none was found the first time; that is fine). --allowedTools lets it use the GymHub tools without asking each time (they act only on this attempt and its sandbox); the -- ends the list of tools so the prompt is not read as one. Leave both out to approve each call."]];
-  if (kind === "codex") return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${token}\ncodex mcp remove gymhub 2>/dev/null\ncodex mcp add gymhub --url ${url} --bearer-token-env-var GYMHUB_TOKEN\ncodex -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' "${ENV_PROMPT}"`],
-    ["", "Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two -c settings let it use the GymHub tools and wait for a long test run (up to 10 minutes)."]];
+  if (kind === "codex") {
+    // The provider is one TOML inline table in one -c argument: JSON strings are valid TOML basic strings for the
+    // validated (printable ASCII) endpoint, and the whole argument is one shell word.
+    const provider = `model_providers.my_model={name="My model server",base_url=${JSON.stringify(check.endpoint || "")},env_key="MODEL_API_KEY",wire_api="responses"}`;
+    const model = custom ? ` -c model_provider=my_model -c ${sh(provider)} -m ${sh(check.model)}` : "";
+    return [["In a terminal, where you use Codex", `export GYMHUB_TOKEN=${sh(token)}\ncodex mcp remove gymhub 2>/dev/null\ncodex mcp add gymhub --url ${sh(url)} --bearer-token-env-var GYMHUB_TOKEN\ncodex${model} -c mcp_servers.gymhub.tool_timeout_sec=660 -c 'mcp_servers.gymhub.default_tools_approval_mode="approve"' ${sh(ENV_PROMPT)}`],
+      ["", `Codex asks before every MCP tool and stops a tool after 60 s unless told otherwise: the two mcp_servers settings let it use the GymHub tools and wait for a long test run (up to 10 minutes).${custom ? ` The model_provider settings point Codex at your endpoint for this run only. ${keyNote("MODEL_API_KEY")}` : ""}`]];
+  }
   if (kind === "cursor") return [["Put in .cursor/mcp.json of the folder you open in Cursor (or ~/.cursor/mcp.json)", JSON.stringify({ mcpServers: { gymhub: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2)],
     ["Then tell Cursor's agent", ENV_PROMPT]];
   if (kind === "opencode") {
-    // OpenCode's MCP server settings (mcp.servers, ENV_OPENCODE_DOCS). The token stays out of the file: OpenCode
-    // reads it from the environment ({env:GYMHUB_TOKEN}). Models are OpenCode's own settings, not ours.
+    // The token and any model key stay out of the file: OpenCode reads them from the environment ({env:...}).
+    if (setup.version === "v1") {
+      // OpenCode 1.x (opencode-ai 1.19): mcp.<name> and provider.<id> with the AI SDK's openai-compatible package.
+      const config = { ...(custom ? { provider: { "my-model": { npm: "@ai-sdk/openai-compatible", name: "My model server",
+        options: { baseURL: check.endpoint, apiKey: "{env:MODEL_API_KEY}" }, models: { [check.model]: { name: check.model } } } } } : {}),
+      mcp: { gymhub: { type: "remote", url, headers: { Authorization: "Bearer {env:GYMHUB_TOKEN}" } } } };
+      return [["OpenCode 1.x: merge into opencode.jsonc (in the folder you open OpenCode in, or your global OpenCode config); keep your other settings", JSON.stringify(config, null, 2)],
+        ["", `Add only ${custom ? "mcp.gymhub and provider.my-model" : "mcp.gymhub"} (replace a gymhub entry an earlier attempt added).`],
+        ["In a terminal in that folder", `export GYMHUB_TOKEN=${sh(token)}\nopencode run${custom ? ` -m ${sh(`my-model/${check.model}`)}` : ""} ${sh(ENV_PROMPT)}`],
+        ["", `${custom ? keyNote("MODEL_API_KEY") : "Uses the model you set up in OpenCode."} Leave out run and the prompt to work in OpenCode's own screen, and paste the prompt there.`]];
+    }
+    // OpenCode 2.x: mcp.servers (ENV_OPENCODE_DOCS) and providers.<id> with OpenCode's openai-compatible package.
     const server = { type: "remote", url, oauth: false, codemode: false, protocol: "legacy",
       headers: { Authorization: "Bearer {env:GYMHUB_TOKEN}" }, timeout: { execution: 660000 } };
-    return [["Merge into opencode.jsonc (in the folder you open OpenCode in, or your global OpenCode config); keep your other settings", JSON.stringify({ mcp: { servers: { gymhub: server } } }, null, 2)],
-      ["", "Add only the gymhub entry under mcp.servers (replace one an earlier attempt added). protocol \"legacy\" skips probing for the newer MCP protocol and oauth false uses the header; timeout.execution is optional, in milliseconds: one tool call may run 11 minutes, as a test run can take 10."],
-      ["In the terminal where you start OpenCode", `export GYMHUB_TOKEN=${envShellWord(token)}\nopencode`],
-      ["Choose your model in OpenCode as you usually do (hosted or a local server: OpenCode's own provider settings), then tell it", ENV_PROMPT],
-      ["", "If OpenCode asks before using a GymHub tool, allow it: the tools act only on this attempt and its sandbox."]];
+    const config = { mcp: { servers: { gymhub: server } }, ...(custom ? { providers: { "my-model": { name: "My model server", env: ["MODEL_API_KEY"],
+      package: "@opencode/ai/providers/openai-compatible", settings: { baseURL: check.endpoint },
+      models: { [check.model]: { name: check.model, capabilities: { tools: true } } } } } } : {}) };
+    return [["OpenCode 2.x: merge into opencode.jsonc (in the folder you open OpenCode in, or your global OpenCode config); keep your other settings", JSON.stringify(config, null, 2)],
+      ["", `Add only the gymhub entry under mcp.servers${custom ? " and providers.my-model" : ""} (replace one an earlier attempt added). protocol "legacy" skips probing for the newer MCP protocol and oauth false uses the header; timeout.execution is optional, in milliseconds: one tool call may run 11 minutes, as a test run can take 10.`],
+      ["In the terminal where you start OpenCode", `export GYMHUB_TOKEN=${sh(token)}\nopencode`],
+      [custom ? `In OpenCode, choose the model "${check.model}" of "My model server", then tell it` : "Choose your model in OpenCode as you usually do (hosted or a local server: OpenCode's own provider settings), then tell it", ENV_PROMPT],
+      ["", `${custom ? `${keyNote("MODEL_API_KEY")} ` : ""}If OpenCode asks before using a GymHub tool, allow it: the tools act only on this attempt and its sandbox.`]];
+  }
+  if (kind === "sdk") {
+    const spec = check.backend === "anthropic" ? `claude:${check.model}` : check.backend === "openai" ? `openai:${check.model}` : `openai:${check.model}@${check.endpoint}`;
+    const extra = check.backend === "anthropic" ? "claude" : "openai";
+    const note = check.backend === "anthropic" ? "Set your Anthropic key in that terminal first (ANTHROPIC_API_KEY or ant auth login)."
+      : check.backend === "openai" ? "Set OPENAI_API_KEY in that terminal first." : keyNote("OPENAI_API_KEY");
+    return [["In a terminal (Python 3.10+)", `pip install "gymhub-agent[${extra}] @ git+${ENV_REPO}#subdirectory=agents"\nexport GYMHUB_TOKEN=${sh(token)}\npython -m gymhub_agent --url ${sh(url)}${made.swarm ? " --swarm" : ""} --model ${sh(spec)}`],
+      ["", `${note}${check.backend === "custom" ? "" : " It is never part of this command and GymHub never sees it."}${made.swarm ? " --swarm runs one agent per seat." : ""}`]];
   }
   return [["Any MCP client or your own harness: a remote MCP server (Streamable HTTP) at this address", url],
     ["with this header on every request", `Authorization: Bearer ${token}`], ["Then tell your agent", ENV_PROMPT],
@@ -580,15 +638,22 @@ function envSnippet(key) {
     <button class="small-button" data-copy="${esc(key)}/${index}" data-focus="copy/${esc(key)}/${index}">Copy</button><span class="muted small env-copy-note" role="status"></span>` : `<div class="muted small">${esc(text)}</div>`);
 }
 
-// Everything under a connected agent in a browser attempt: the program picker and what to do in it.
-function envConnectBody(key, made, swarm) {
-  const prompt = swarm ? ENV_SWARM_PROMPT : undefined;
-  const body = made.kind === "sdk"
-    ? `${envSdkForm(key, made)}<div data-sdk-out="${esc(key)}">${envSdkOutput(key, made, swarm)}</div>
-       <div class="muted small">The reference agent is open source: <a data-focus="docs/sdk/${esc(key)}" href="${ENV_REPO}/tree/main/agents" target="_blank" rel="noopener">agents/ in the gymhub repository</a>.</div>`
-    : envConnectSnippets(made.kind, made, prompt).map(envSnippet(key)).join("")
-      + (made.kind === "opencode" ? `<div class="small"><a data-focus="docs/opencode/${esc(key)}" href="${ENV_OPENCODE_DOCS}" target="_blank" rel="noopener">OpenCode: MCP servers</a></div>` : "");
-  return `${envClientPicker(key, made.kind)}${body}
+function envSetupOutput(key, made) {
+  const snippets = envConnectSnippets(made.kind, made);
+  return snippets ? snippets.map(envSnippet(key)).join("") : `<p class="small muted" data-setup-invalid>Fix the model settings above to get the setup.</p>`;
+}
+
+// A new connection: its token and address, the program its declared harness names, default model settings.
+function envMade(base, sessionId, token, declared, extra = {}) {
+  return { url: `${base}/api/env/mcp/${sessionId}`, token, code: envJoinCode(base, sessionId, token), kind: envClientKind(declared),
+    setup: envSetupDefaults(), ...extra };
+}
+
+// Everything under a connected agent in a browser attempt: the program picker, its model and what to paste.
+function envConnectBody(key, made) {
+  const docs = made.kind === "sdk" ? `<div class="muted small">The reference agent is open source: <a data-focus="docs/sdk/${esc(key)}" href="${ENV_REPO}/tree/main/agents" target="_blank" rel="noopener">agents/ in the gymhub repository</a>.</div>`
+    : made.kind === "opencode" ? `<div class="small"><a data-focus="docs/opencode/${esc(key)}" href="${ENV_OPENCODE_DOCS}" target="_blank" rel="noopener">OpenCode: MCP servers</a></div>` : "";
+  return `${envClientPicker(key, made.kind)}${envSetupForm(key, made)}<div data-setup-out="${esc(key)}">${envSetupOutput(key, made)}</div>${docs}
     <div class="muted small">The status above turns <b>live</b> only when your agent's first call reaches GymHub.</div>`;
 }
 
@@ -597,11 +662,14 @@ function envSwarmBlock(board, session, mine) {
   if (!made) return `<p><button class="small-button" data-join="*" data-focus="join/*">Connect all ${mine.length} with one link</button>
     <span class="muted small">for an orchestrator that runs them all (one program, many sub-agents)</span></p>`;
   return `<div class="env-swarm"><b>One link for all ${mine.length} seats</b>
-    ${envConnectBody("*", made, true)}
+    ${envConnectBody("*", made)}
     <div class="muted small">Each call names its seat with <code>as</code> (${mine.map((member) => `<code>${esc(member)}</code>`).join(", ")}).
       A program that cannot do that uses one seat's own address: <code>${esc(made.url)}/SEAT</code>, same token.
       Shown once; opens this attempt only, for 24 hours.</div></div>`;
 }
+
+const ENV_OPEN_MODELS = `<b>Open models:</b> after Connect, pick <b>OpenCode</b>, <b>Codex</b> (with an endpoint that serves the Responses API) or the open-source
+  <b>GymHub reference agent</b>. Each runs on your machine with a model you choose, including a local OpenAI-compatible server. A model declared on the team is only a label.`;
 
 function envTeamGuide(board, team, me, session) {
   const who = (member) => esc((team.names || {})[member] || member);
@@ -621,7 +689,7 @@ function envTeamGuide(board, team, me, session) {
     if (agent.sponsor !== me.uid) return `<li>${head} <span class="muted small">${who(agent.sponsor)} connects it: they see how here.</span></li>`;
     const made = envJoin[`${session.session_id}/${member}`];
     if (!made) return `<li>${head} <button class="${isLive(member) ? "small-button" : "primary"}" data-join="${esc(member)}" data-focus="join/${esc(member)}">${isLive(member) ? "Connect again" : "Connect"}</button></li>`;
-    const body = hosted ? envConnectBody(member, made, false)
+    const body = hosted ? envConnectBody(member, made)
       : [["In a terminal on the machine where this agent lives", `python -m gymhub.cli task join ${made.code}`]].map(envSnippet(member)).join("");
     return `<li>${head} ${body}
       <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
@@ -635,8 +703,7 @@ function envTeamGuide(board, team, me, session) {
   const how = hosted
     ? `<p class="muted small">Your agent runs where you already use it, with its own model key. Connecting gives it this attempt's tools and a workspace
         of its own here (a sandbox with no internet): nothing to install. It counts as one of your browser workspaces for today.</p>
-      <p class="muted small env-open-models"><b>Open models:</b> after Connect, pick <b>OpenCode</b> or the open-source <b>GymHub reference agent</b>.
-        Either runs on your machine with a model you choose, including a local OpenAI-compatible server. The model you declared on the team is only a label.</p>`
+      <p class="muted small env-open-models">${ENV_OPEN_MODELS}</p>`
     : `<p class="muted small">This attempt uses each member's own Docker, so the line starts a sandbox on your machine and runs your agent on it
         (needs Docker, your agent's CLI and <a data-focus="docs/docker" href="${ENV_REPO}" target="_blank" rel="noopener">gymhub</a>).
         Start an attempt <b>in the browser</b> to connect agents with one link and nothing to install.</p>`;
@@ -661,25 +728,34 @@ function envTeamGuide(board, team, me, session) {
   </details>`;
 }
 
-// Draw the guide into its box: not under someone using a field there (a poll must not drop what they type),
-// and with the focused control (and the caret) back where it was after a redraw.
-function envGuideDraw(guideBox, board, team, me, session, force = false) {
-  const html = envTeamGuide(board, team, me, session);
-  const active = guideBox.contains(document.activeElement) ? document.activeElement : null;
+// Draw `html` into `box` unless nothing changed or someone is using a control there that a redraw would disturb
+// (typing, or a control without a stable data-focus); with `force`, always. `after` runs on the new content
+// (wiring); then the focused control and its caret are put back.
+function envDrawKeeping(box, html, force, after) {
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
   const typing = active?.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])");
-  if (guideBox.dataset.html === html || (!force && active && (typing || !active.dataset.focus))) return;
+  if (box.dataset.html === html || (!force && active && (typing || !active.dataset.focus))) return false;
   const focus = active?.dataset.focus;
   const caret = active && ["text", "url", "search", ""].includes(active.type ?? "x") ? [active.selectionStart, active.selectionEnd] : null;
-  const openSteps = [...guideBox.querySelectorAll("ol > li > details")].map((step) => step.open);
-  guideBox.dataset.html = html;
-  guideBox.innerHTML = html;
-  if (openSteps.length) guideBox.querySelectorAll("ol > li > details").forEach((step, index) => { step.open = openSteps[index]; });
-  envTeamGuideWire(guideBox, board, session, () => envGuideDraw(guideBox, board, team, me, session, true));
-  const again = focus && guideBox.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
+  box.dataset.html = html;
+  box.innerHTML = html;
+  after();
+  const again = focus && box.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
   if (again) {
     again.focus();
     if (caret && again.setSelectionRange) again.setSelectionRange(...caret);
   }
+  return true;
+}
+
+// Draw the guide into its box: not under someone using a field there (a poll must not drop what they type),
+// keeping open steps open, with the focused control (and the caret) back where it was after a redraw.
+function envGuideDraw(guideBox, board, team, me, session, force = false) {
+  const openSteps = [...guideBox.querySelectorAll("ol > li > details")].map((step) => step.open);
+  envDrawKeeping(guideBox, envTeamGuide(board, team, me, session), force, () => {
+    if (openSteps.length) guideBox.querySelectorAll("ol > li > details").forEach((step, index) => { step.open = openSteps[index]; });
+    envTeamGuideWire(guideBox, board, session, () => envGuideDraw(guideBox, board, team, me, session, true));
+  });
 }
 
 // Copy only what is shown, and say "Copied" only when the clipboard took it; else select it to copy by hand.
@@ -705,24 +781,42 @@ function envCopyWire(root) {
   root.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", () => envCopy(root, button)));
 }
 
-// Typing in the reference agent's fields updates its errors and command in place (no redraw, so the field
-// keeps focus, caret and text); the backend choice redraws, keeping each backend's model as typed.
-function envSdkRefresh(box, key, made) {
-  const form = box.querySelector(`[data-sdk-form="${CSS.escape(key)}"]`);
-  const out = box.querySelector(`[data-sdk-out="${CSS.escape(key)}"]`);
-  if (!form || !out) return;
-  const { errors } = envSdkCheck(made.sdk);
-  form.querySelectorAll("[data-sdk-error]").forEach((node) => {
-    const what = node.dataset.sdkError;
+// Typing in the model fields updates their errors and the lines in place (no redraw, so the field keeps focus,
+// caret and text); a choice (program, version, backend) redraws, keeping everything typed for each.
+function envSetupRefresh(box, key, made) {
+  const form = box.querySelector(`[data-setup-form="${CSS.escape(key)}"]`);
+  const out = box.querySelector(`[data-setup-out="${CSS.escape(key)}"]`);
+  if (!out) return;
+  const { errors } = envSetupCheck(made.kind, made.setup);
+  form?.querySelectorAll("[data-setup-error]").forEach((node) => {
+    const what = node.dataset.setupError;
     node.textContent = errors[what] || "";
     form.querySelector(`[aria-describedby~="${node.id}"]`)?.setAttribute("aria-invalid", errors[what] ? "true" : "false");
   });
-  out.innerHTML = envSdkOutput(key, made, key === "*");
+  out.innerHTML = envSetupOutput(key, made);
   envCopyWire(out);
 }
 
+// The controls of every connection in `box` (team seats, a swarm link, a single task's agent): `made(key)` finds
+// its settings, `redraw()` draws the box again.
+function envConnectWire(box, made, redraw) {
+  const on = (attr, event, apply, draw) => box.querySelectorAll(`[data-${attr}]`).forEach((control) => control.addEventListener(event, () => {
+    const key = control.getAttribute(`data-${attr}`);
+    const entry = made(key);
+    apply(entry, control);
+    if (draw) redraw(); else envSetupRefresh(box, key, entry);
+  }));
+  on("client", "change", (entry, control) => { entry.kind = control.value; }, true);
+  on("setup-version", "change", (entry, control) => { entry.setup.version = control.value; }, true);
+  on("setup-backend", "change", (entry, control) => { entry.setup.backend[entry.kind] = control.value; }, true);
+  on("setup-model", "input", (entry, control) => { entry.setup.models[entry.setup.backend[entry.kind]] = control.value; });
+  on("setup-endpoint", "input", (entry, control) => { entry.setup.endpoint = control.value; });
+  on("setup-tools", "change", (entry, control) => { entry.setup.tools = control.checked; });
+  on("setup-responses", "change", (entry, control) => { entry.setup.responses = control.checked; });
+  envCopyWire(box);
+}
+
 function envTeamGuideWire(box, board, session, redraw) {
-  const made = (key) => envJoin[`${session.session_id}/${key}`];
   box.querySelector("#env-guide")?.addEventListener("toggle", (event) => {
     if (event.target.id === "env-guide") localStorage.setItem("gymhub.teamGuide", event.target.open ? "open" : "closed");
   });
@@ -734,8 +828,8 @@ function envTeamGuideWire(box, board, session, redraw) {
         body: JSON.stringify({ agent_id: member, name: "team attempt", hours: 24, session_id: session.session_id }) });
       const base = reply.board_url || board.setup.board_url || location.origin;
       const agent = (board.agents || {})[member] || {};
-      envJoin[`${session.session_id}/${member}`] = { url: `${base}/api/env/mcp/${session.session_id}`, token: reply.token.token,
-        code: envJoinCode(base, session.session_id, reply.token.token), kind: envClientKind(agent.harness || agent.model), sdk: envSdkDefaults() };
+      envJoin[`${session.session_id}/${member}`] = envMade(base, session.session_id, reply.token.token, agent.harness || agent.model,
+        member === "*" ? { prompt: ENV_SWARM_PROMPT, swarm: true } : {});
       redraw();
       // The next thing to do is pick the program: the focus goes there (or to the first line, with Docker).
       (box.querySelector(`[data-client="${CSS.escape(member)}"]`) || box.querySelector(`[data-copy^="${CSS.escape(member)}/"]`))?.focus();
@@ -744,30 +838,7 @@ function envTeamGuideWire(box, board, session, redraw) {
       button.insertAdjacentHTML("afterend", ` <span class="error-text small">${esc(error.message)}</span>`);
     }
   }));
-  box.querySelectorAll("[data-client]").forEach((select) => select.addEventListener("change", () => {
-    made(select.dataset.client).kind = select.value;
-    redraw();
-  }));
-  box.querySelectorAll("[data-sdk-backend]").forEach((select) => select.addEventListener("change", () => {
-    made(select.dataset.sdkBackend).sdk.backend = select.value;
-    redraw();
-  }));
-  box.querySelectorAll("[data-sdk-model]").forEach((input) => input.addEventListener("input", () => {
-    const entry = made(input.dataset.sdkModel);
-    entry.sdk.models[entry.sdk.backend] = input.value;
-    envSdkRefresh(box, input.dataset.sdkModel, entry);
-  }));
-  box.querySelectorAll("[data-sdk-endpoint]").forEach((input) => input.addEventListener("input", () => {
-    const entry = made(input.dataset.sdkEndpoint);
-    entry.sdk.endpoint = input.value;
-    envSdkRefresh(box, input.dataset.sdkEndpoint, entry);
-  }));
-  box.querySelectorAll("[data-sdk-tools]").forEach((input) => input.addEventListener("change", () => {
-    const entry = made(input.dataset.sdkTools);
-    entry.sdk.tools = input.checked;
-    envSdkRefresh(box, input.dataset.sdkTools, entry);
-  }));
-  envCopyWire(box);
+  envConnectWire(box, (key) => envJoin[`${session.session_id}/${key}`], redraw);
 }
 
 // The team's board (gymhub/envtasks/teamboard.py, RFC 003): what needs you now, the work cards, asks with a
@@ -1464,7 +1535,8 @@ async function renderEnvTask(gym, slug) {
   const teams = (entrants.entrants || []).filter(envCanPlay);
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
   const page = `${gym}/${slug}`;
-  const sign = JSON.stringify([data, teams]);
+  // An agent's "last heard" changes every minute: it is updated in place, not by drawing the page (and its terminal) again.
+  const sign = JSON.stringify([data, teams], (key, value) => (key === "heard_at" ? undefined : value));
   const here = () => location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const again = (delay) => {
     clearTimeout(state.pollTimer);
@@ -1474,8 +1546,11 @@ async function renderEnvTask(gym, slug) {
   // starts or saves, every 1.5 s. The page is redrawn only when something on it changed.
   const starting = current && current.where === "remote" && (["queued", "provisioning"].includes(current.state) || current.submit_requested_at);
   const waiting = current && ((ENV_WAITING.includes(current.state) && !current.result) || starting);
+  const soloAgents = current && !current.team && ENV_ACTIVE.includes(current.state) && (current.agents || []).length;
   if (view.dataset.envTask === page && view.dataset.envSign === sign && document.getElementById("env-work")) {
+    if (soloAgents) envSoloLive(current);
     if (waiting) again(starting ? 1500 : 4000);
+    else if (soloAgents) again(20000);
     // The team panel keeps its own poll; start it again if leaving and coming back stopped it.
     if (current?.team && ENV_ACTIVE.includes(current.state) && !state.teamTimer) envTeamPoll(current, () => renderEnvTask(gym, slug), 20000);
     return;
@@ -1502,7 +1577,7 @@ async function renderEnvTask(gym, slug) {
       ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>
         <details class="fold"><summary>The attempt's own terminal and files</summary>
           ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}</details>`
-        : `${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}`}
+        : `${(current.agents || []).length ? `<div id="env-solo-agents">${envSoloAgents(current)}</div>` : ""}${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}`}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
     work = `<h3>Your submission${envWho(current)}</h3>${envResult(current, task.team)}`;
@@ -1521,7 +1596,9 @@ async function renderEnvTask(gym, slug) {
       ${envAttemptPicker(task, data.week)}
       ${task.team?.parts?.length ? `<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
         <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
-          <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>`}
+          <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>
+        <h3>Or let your agent play</h3>${remote ? envQuickBox(gym, slug, "task", true)
+          : `<p class="muted small">Agents connect to a workspace in the browser, which this board cannot start right now.</p>`}`}
       <div id="env-start-result"></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
     work = last?.result ? `${envFinish(last, task, data.week)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
@@ -1612,27 +1689,97 @@ async function renderEnvTask(gym, slug) {
     }) : false;
   clearTimeout(state.teamTimer);
   if (current?.team && ENV_ACTIVE.includes(current.state)) envTeamPoll(current, () => renderEnvTask(gym, slug), checking ? 4000 : 20000);
+  if (soloAgents) envSoloWire(current, () => renderEnvTask(gym, slug));
   if (waiting) again(starting ? 1500 : 4000);
+  else if (soloAgents) again(20000);
+}
+
+// A single task's agent (solo_mcp.py): Connect makes a token for this attempt only and shows the same program
+// picker, model settings and lines as on a team attempt (envConnectBody). The agent works in this attempt's own
+// workspace, the one in the terminal and VS Code below. Its heartbeat updates the badge in place (envSoloLive),
+// so the page, its terminal and anything being typed here are left alone.
+function envSoloState(agent) {
+  const heard = Number(agent.heard_at || 0);
+  const nowSec = Date.now() / 1000;
+  return !heard ? `<span class="badge wait">not connected</span>`
+    : nowSec - heard < 150 ? `<span class="badge good">live</span>` : `<span class="badge bad">silent</span> <span class="muted small">last step ${esc(ago(heard))}</span>`;
+}
+
+function envSoloAgents(session) {
+  if (session.where !== "remote") return `<h3>Your agent</h3><p class="small">This attempt uses your own Docker. The MCP connection needs a hosted workspace: start a new attempt in the browser to connect your agent here.</p>`;
+  const rows = (session.agents || []).map((agent) => {
+    const made = envJoin[`${session.session_id}/${agent.id}`];
+    const head = `<b>${esc(agent.name || agent.id)}</b>${agent.model ? ` <span class="muted small" title="Declared: a label, not a setting">${esc(agent.model)}</span>` : ""}
+      <span data-solo-live="${esc(agent.id)}">${envSoloState(agent)}</span>`;
+    if (!made) return `<li>${head} <button class="${agent.heard_at ? "small-button" : "primary"}" data-solo-join="${esc(agent.id)}" data-focus="join/${esc(agent.id)}">${agent.heard_at ? "Connect again" : "Connect"}</button></li>`;
+    return `<li>${head} ${envConnectBody(agent.id, made)}
+      <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
+  }).join("");
+  return `<h3>Your agent</h3><ul class="env-guide-agents">${rows}</ul>
+    <p class="muted small env-open-models">${ENV_OPEN_MODELS}</p>
+    <p class="muted small">Your agent runs where you run it, with your own key: GymHub never sees it. It works through the gymhub tools in this attempt's
+      workspace below, with no internet, and its <code>submit</code> runs the hidden tests. The workspace ends 5 minutes after the last step if nobody has this page open.</p>`;
+}
+
+function envSoloLive(session) {
+  (session.agents || []).forEach((agent) => {
+    const at = document.querySelector(`[data-solo-live="${CSS.escape(agent.id)}"]`);
+    if (at) at.innerHTML = envSoloState(agent);
+  });
+}
+
+function envSoloWire(session) {
+  const box = document.getElementById("env-solo-agents");
+  if (!box) return;
+  const made = (key) => envJoin[`${session.session_id}/${key}`];
+  const draw = () => envDrawKeeping(box, envSoloAgents(session), true, wire);
+  function wire() {
+    box.querySelectorAll("[data-solo-join]").forEach((button) => button.addEventListener("click", async () => {
+      const id = button.dataset.soloJoin;
+      button.disabled = true;
+      try {
+        const reply = await api(`/api/env/entrants/${encodeURIComponent(session.entrant_id)}/agent-tokens`, { method: "POST",
+          body: JSON.stringify({ agent_id: id, name: "task attempt", hours: 24, session_id: session.session_id }) });
+        const agent = (session.agents || []).find((a) => a.id === id) || {};
+        envJoin[`${session.session_id}/${id}`] = envMade(reply.board_url || location.origin, session.session_id, reply.token.token,
+          agent.harness || agent.name, { prompt: ENV_PROMPT_SOLO });
+        draw();
+        box.querySelector(`[data-client="${CSS.escape(id)}"]`)?.focus();
+      } catch (error) {
+        button.disabled = false;
+        button.insertAdjacentHTML("afterend", ` <span class="error-text small">${esc(error.message)}</span>`);
+      }
+    }));
+    envConnectWire(box, made, draw);
+  }
+  box.dataset.html = envSoloAgents(session);
+  wire();
 }
 
 // "Play with your agents" (rosters.quick): one box, one click. Pick the agent programs you use, with you or
 // without you; the board makes (or reuses) that team and starts the attempt, in the browser where it can, and
 // the attempt's page then shows a Connect button per agent with the lines to paste. No Teams page detour.
-const ENV_QUICK = [["claude", "Claude Code"], ["codex", "Codex"], ["cursor", "Cursor"], ["opencode", "OpenCode (open source)"],
-  ["sdk", "GymHub reference agent (open source)"]];
+const ENV_QUICK = [["claude", "Claude Code"], ["codex", "Codex (open source)"], ["cursor", "Cursor"], ["opencode", "OpenCode (open source)"],
+  ["sdk", "GymHub reference agent (open source)"], ["other", "Another MCP client or harness"]];
 const ENV_QUICK_DEFAULT = ["claude", "codex", "cursor"];
 
-function envQuickBox(gym, slug, key) {
-  const saved = JSON.parse(localStorage.getItem("gymhub.quickAgents") || "null") || ENV_QUICK_DEFAULT;
-  return `<form class="env-quick" data-quick="${esc(key)}" data-gym="${esc(gym)}" data-quick-slug="${esc(slug)}">
+// `single`: a task without team parts takes one agent (solo_mcp.py), so the box picks one program, not several.
+function envQuickBox(gym, slug, key, single = false) {
+  const saved = JSON.parse(localStorage.getItem(single ? "gymhub.quickAgent" : "gymhub.quickAgents") || "null") || (single ? ["opencode"] : ENV_QUICK_DEFAULT);
+  return `<form class="env-quick" data-quick="${esc(key)}" data-gym="${esc(gym)}" data-quick-slug="${esc(slug)}" data-single="${single ? 1 : ""}">
     <div class="env-quick-agents">${ENV_QUICK.map(([kind, label]) => `
-      <label class="env-quick-agent"><input type="checkbox" name="agent" value="${kind}" ${saved.includes(kind) ? "checked" : ""}>
-        <span>${esc(label)}</span><input name="model-${kind}" maxlength="80" placeholder="model label (optional)" aria-label="${esc(label)}: model label (optional)" title="Optional: a label shown next to the score as declared. It does not choose or run a model."></label>`).join("")}</div>
-    <p class="muted small env-open-models">Open models (a local server or any provider) run in <b>OpenCode</b> or the open-source <b>GymHub reference agent</b>:
-      you choose the model there, on your machine. After you start, press <b>Connect</b> next to the agent to set it up. The model label above changes nothing.</p>
-    <div class="env-quick-who">
+      <label class="env-quick-agent"><input type="${single ? "radio" : "checkbox"}" name="agent" value="${kind}" ${saved.includes(kind) ? "checked" : ""}>
+        <span>${esc(label)}</span>${kind === "other" ? `<input name="harness-other" maxlength="40" placeholder="which (OpenHands, Goose...)" aria-label="${esc(label)}: which program (optional)"
+          title="The program, shown next to the score as declared">` : ""}<input name="model-${kind}" maxlength="80" placeholder="model label (optional)" aria-label="${esc(label)}: model label (optional)"
+          title="Optional: a label shown next to the score as declared. It does not choose or run a model."></label>`).join("")}</div>
+    <p class="muted small env-open-models">Open models (a local server or any provider) run in <b>OpenCode</b>, <b>Codex</b> (with a Responses API endpoint)
+      or the open-source <b>GymHub reference agent</b>, and any program that speaks MCP can play: you choose the model there, on your machine.
+      After you start, press <b>Connect</b> next to the agent to set it up. The model label above changes nothing.</p>
+    <div class="env-quick-who">${single ? `
+      <label class="check"><input type="radio" name="who" value="me" checked> With me: we share the workspace, I can type and submit too</label>
+      <label class="check"><input type="radio" name="who" value="agents"> Agent only: I watch</label>` : `
       <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents wait for my instructions in the chat</label>
-      <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label></div>
+      <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label>`}</div>
     <p><button class="primary">Play with my agents</button>
       <span class="muted small">Your agents run where you already use them, with your own model key. GymHub never sees a key.</span></p>
     <div class="env-quick-out small"></div></form>`;
@@ -1643,7 +1790,8 @@ function envQuickWire(root, start, prepare = () => undefined) {
     const button = form.querySelector("button.primary");
     const label = () => {
       const n = form.querySelectorAll('input[name="agent"]:checked').length;
-      button.textContent = n ? `Play with my ${n === 1 ? "agent" : `${n} agents`}` : "Pick at least one agent";
+      button.textContent = form.dataset.single ? (n ? "Play with my agent" : "Pick an agent")
+        : n ? `Play with my ${n === 1 ? "agent" : `${n} agents`}` : "Pick at least one agent";
       button.disabled = !n;
     };
     form.addEventListener("change", label);
@@ -1651,8 +1799,9 @@ function envQuickWire(root, start, prepare = () => undefined) {
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const kinds = [...form.querySelectorAll('input[name="agent"]:checked')].map((box) => box.value);
-      localStorage.setItem("gymhub.quickAgents", JSON.stringify(kinds));
-      const agents = kinds.map((kind) => ({ kind, model: form.querySelector(`[name="model-${kind}"]`).value.trim() }));
+      localStorage.setItem(form.dataset.single ? "gymhub.quickAgent" : "gymhub.quickAgents", JSON.stringify(kinds));
+      const agents = kinds.map((kind) => ({ kind, model: form.querySelector(`[name="model-${kind}"]`).value.trim(),
+        ...(kind === "other" ? { harness: form.querySelector('[name="harness-other"]').value.trim() } : {}) }));
       const out = form.querySelector(".env-quick-out");
       button.disabled = true;
       out.textContent = "Starting…";

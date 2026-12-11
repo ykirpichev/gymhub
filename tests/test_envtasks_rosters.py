@@ -81,7 +81,19 @@ def test_quick_teams_take_opencode_as_a_declared_harness(board, tmp_path):
     again = ann.post("/api/env/entrants/quick", json={**picks, "agents": picks["agents"][::-1]}, headers=H).json()["entrant"]
     assert again["entrant_id"] == team["entrant_id"]
     assert ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "open-code"}]}, headers=H).status_code == 400
-    assert set(rosters.QUICK_AGENTS) == {"claude", "codex", "cursor", "opencode", "sdk"}
+    assert set(rosters.QUICK_AGENTS) == {"claude", "codex", "cursor", "opencode", "sdk", "other"}
+
+    # Another MCP harness, named by the person: a declared label (cleaned and capped), the generic one if unnamed.
+    # Only "other" takes a harness name; a name sent with another kind changes nothing.
+    named = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "other", "harness": "  OpenHands\n0.9 ", "model": "qwen3"}],
+                                                       "include_me": False}, headers=H).json()["entrant"]
+    assert [(m["kind"], m["name"], m["harness"], m["model"]) for m in named["members"]] == [("agent", "OpenHands 0.9", "OpenHands 0.9", "qwen3")]
+    unnamed = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "other"}], "include_me": False}, headers=H).json()["entrant"]
+    assert [m["harness"] for m in unnamed["members"]] == ["Another MCP agent"] and unnamed["entrant_id"] != named["entrant_id"]
+    long = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "other", "harness": "x" * 100}], "include_me": False}, headers=H).json()["entrant"]
+    assert len(long["members"][0]["harness"]) <= 40
+    ignored = ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "codex", "harness": "Not Codex"}], "include_me": False}, headers=H).json()["entrant"]
+    assert [m["harness"] for m in ignored["members"]] == ["Codex"]
 
 
 def test_invites_are_single_use_owner_only_and_expire(board, tmp_path):

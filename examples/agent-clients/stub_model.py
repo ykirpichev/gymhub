@@ -22,7 +22,9 @@ _ids = itertools.count(1)
 
 
 def _base(name: str) -> str:
-    return str(name or "").split("__")[-1]
+    """A tool's own name, whatever prefix the harness gives MCP tools (mcp__gymhub__x, gymhub__x, gymhub_x)."""
+    base = str(name or "").split("__")[-1]
+    return base.removeprefix("gymhub_") if base.startswith("gymhub_") else base
 
 
 def _text_of(content) -> str:
@@ -123,8 +125,8 @@ class Stub:
 
     def decide(self, api: str, tools: list, history: list[dict]):
         names = _tool_names(tools)
-        gym = {_base(n): n for n in names if "gymhub" in n.lower() or _base(n) in ("inbox", "take_card", "request_merge")}
-        if "inbox" not in gym:  # a side request of the harness (a title, a summary...), or tools not loaded
+        gym = {_base(n): n for n in names if "gymhub" in n.lower() or _base(n) in ("inbox", "take_card", "request_merge", "task", "submit")}
+        if "inbox" not in gym and "submit" not in gym:  # a team attempt has `inbox`, a single task `submit`  # a side request of the harness (a title, a summary...), or tools not loaded
             LOG.append({"api": api, "tools": len(names), "gymhub_tools": 0, "sample": names[:8]})
             return ("text", "OK.", {})
         kind, name, args = self.policy.next(history)
