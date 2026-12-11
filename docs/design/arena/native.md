@@ -178,15 +178,130 @@ What this harness does not establish:
   never as a change to the initial result revision. The whole-edition confirmation gate is a
   pilot-only trade-off that accepts denial-of-service risk.
 
+## Bounded native verifier harness (profile native-cpu-functional@2, CI only)
+
+A first implementation of the
+[bounded verifier execution amendment](native-verifier-isolation.md#amendment-bounded-verifier-execution-profile-native-cpu-functional2).
+It is a CI harness: not runtime-qualified, and the amendment is not complete. The @1 harness, its
+API, its configuration and its fixtures are unchanged.
+
+- `benchmarks/native_sandbox/frames.py`: the @2 frames (`qualify`/`compare` controls and results,
+  the role file), canonical bytes only, with byte, depth and shape bounds; the keyed case-set
+  binding (input digests, HMAC leaves, root) and the slice digest.
+- `benchmarks/native_sandbox/worker.py`: the verifier container's entry point. It reserves the
+  frame descriptor and sends stdout to stderr before importing task code; SIGINT/SIGTERM end it
+  with exit 70 and no frame, while a `KeyboardInterrupt` raised by task code is an ordinary
+  exception. `qualify` runs the whole case set twice; `compare` checks the separately passed root
+  and index, the control's own root, fresh inputs, the exact request and the response hash, then
+  parses and compares.
+- `benchmarks/native_slice.py`: the private grader slice (key, role file, `gym.json`,
+  `problem.py`, reviewed dependency files). Sources are read with per-component `O_NOFOLLOW` (the
+  gym directory's last component included), must be singly linked, and have byte bounds. The
+  mounted `grader/` tree (0555/0444) sits inside a private 0700 `slice-<id>/` directory whatever
+  the caller's workdir mode. It is re-checked by descriptor before every operation: no symlinks,
+  hard links, extra entries, mode or content changes. A failed snapshot removes everything it
+  created. Removal (`remove_tree`) never follows a link: it unlinks links, makes directories
+  writable only through descriptors opened with `O_NOFOLLOW`, is bounded in entries and depth, and
+  leaves what it cannot remove for the caller to retain.
+- `benchmarks/native_bounded.py`: the supervisor. `qualify_offline`, `Frozen.from_config` and
+  `Attempt.run` / `Attempt.cancel`. The host imports no task module, reference or parser; it
+  stages files, validates frames, builds requests and forwards raw response bytes.
+  - `Frozen` checks every invariant itself, whether built directly or by `from_config`. That
+    includes two distinct image content IDs, and budget fits for time, memory, storage and CPUs.
+    `from_config` rebuilds the configuration with `native.bounded_grading_config` and refuses any
+    difference. Role caps are read-only once validated.
+  - Each attempt or qualification owns one private 0700 directory, created first. Everything it
+    writes goes inside, and the directory is removed at the end or retained as a whole.
+  - The engine preflight (seccomp present and not unconfined, images present by ID) runs at the
+    real entry points before any container. In an attempt it may use only the slack before the
+    recheck's full allowance, at most S. In offline qualification it is bounded by S.
+  - Outcome precedence after the final cleanup: a held container (CleanupUncertain), then owned
+    files that could not be removed (CleanupIncomplete), then cancellation (no outcome), then a
+    verdict finished after the window (`window_exhausted`), then the verdict.
+- `benchmarks/native_docker.py`: the shared container lifecycle (`_Lifecycle`) used unchanged by
+  the @1 candidate sandbox and by the new `VerifierContainer`. The verifier role fixes mounts per
+  operation, image, user, entry point, frame cap per operation and tmpfs; diagnostics are drained
+  and only counted; a cancel flag stops a container.
+  - With S set, one absolute operation deadline (wall + S) covers every management call.
+  - The worker starts only if its full wall allowance plus half of S still fits, so a slow create
+    refuses the start rather than overrunning.
+  - A cleanup call after the deadline gets 1 ms and so holds the name.
+  - `build-verifier` builds the separate verifier image (worker, codec, `gymkit` grader modules
+    and pinned NumPy).
+- `native.bounded_grading_config`, `bounded_profile_manifest`, `bounded_profile_config`: the
+  schema-3 configuration binding images, allowances, role caps, case count, root, slice digest,
+  params, dependencies, starter hash and budget (including the task's `cpus`; no role's CPU quota
+  may exceed it). A forged self-consistent unsupported configuration is refused by the rebuild.
+- Fixture `tests/fixtures/benchmarks/native-verifier-bounded-profile.json`: the synthetic task's
+  configuration and ID, and the pinned exemplar's slice digest and case-set root under the
+  public CI test key `sha256("gymhub-native-ci-test-key@2")`. That key is public: the exemplar
+  binding is reproducible and claims no confidentiality.
+  - The exemplar values were computed at development time by the trusted worker in a separate
+    local Python process, not in Docker. That is not evidence for the @2 execution path.
+  - The CI job recomputes them inside a real verifier container, and only that qualifies the path.
+
+Where the acceptance cases are tested: frames, binding, slice, worker classification (hostile
+control, drift through the test seam, refusals, traffic boundary), budget, cancellation, cleanup
+holds, the verifier container's lifecycle (fake engine) and configuration tampering in
+`tests/test_native_frames.py` and `tests/test_native_bounded.py`, where the worker runs in-process on
+synthetic benign tasks as a stand-in, not as container evidence. Real containers, in
+`tests/test_native_bounded_docker.py` (CI job `native-bounded-verifier-docker`, exact count, zero
+skips, counts-only output, leftover check):
+- the exemplar: its root and slice digest; correct, starter, wrong answer and wrong type;
+- representation parity: all six of @1's declared representations, with @1's isolated verdicts (the
+  five valid forms pass, the documented iter-override difference fails);
+- isolation: the candidate cannot see the slice or the key, and the verifier sees only its fixed
+  mounts;
+- print and flood discard, with a canary inside the expected values;
+- looping and allocating generator and reference, both offline (a refusal) and after admission
+  inside `compare` (infra, from a stable fixture that branches on the worker's operation);
+- looping and allocating comparator;
+- a task-code frame overrun (infra);
+- hostile controls in a real `compare`: an edited or swapped leaf, a wrong root or index argument,
+  an edited request and a wrong response hash all give `verifier_protocol`, while the untouched
+  inputs give a verdict;
+- reference drift with the same inputs, via a test-only slice swap: `case_set_drift`;
+- descendants;
+- SIGTERM against a raised `KeyboardInterrupt`;
+- cancellation in a candidate and in a `compare`.
+
+The SIGTERM and cancellations are sent only after the test fixture writes a harmless marker in its
+own container's `/tmp`, immediately before it sleeps. The test sees the marker through bounded
+`docker exec` polling. A readiness timeout or failed action fails the test, and still cancels
+the attempt so nothing hangs.
+
+Gaps, stated rather than claimed:
+
+- Everything the amendment lists under "Gates this amendment does not close" stays open: no C2
+  budget or clock, no stop receipts, ledger, crash recovery, profile registry, evidence writer,
+  admission integration or `all-starts@1` enforcement. Local deadlines bound a running supervisor
+  only; they cannot interrupt an uninterruptible kernel or filesystem operation or survive a
+  supervisor crash. Retained paths on a cleanup hold are not a durable recovery record.
+- The key is passed in by the caller; there is no private key storage. CI uses the public key.
+- The `gym.json` check is a denylist of path-like keys plus `runtime == "gymkit"`, applied by the
+  worker inside the verifier container (it ends without a frame: `verifier_unavailable`), not by
+  the host before any container starts as the amendment's slice case asks.
+- Wall time and deadlines come from the host's monotonic clock; peak memory and storage are
+  checked against stated caps and reserves, not measured.
+- An observed verifier OOM with a complete frame is tested with the in-process stand-in only; in
+  Docker the allocating cases end without a frame.
+- Slow creates, expired management deadlines and refused preflights are tested against a fake
+  engine and a simulated clock, not a real engine.
+- Half of S is reserved for cleanup after the worker starts. That is a local rule, not a measured
+  bound on how long the engine takes to remove a container.
+- The preflight may use only the attempt's slack before the recheck. A binding whose `verify_sec`
+  equals the minimum total leaves it no time, so the attempt ends as infrastructure.
+- The checks are not atomic against a concurrent attacker running as the same host user. Removal
+  and re-checks use descriptors and `O_NOFOLLOW`, but the gym source and the workdir must still be
+  trusted, host-local paths.
+- No route, runner, pool or dispatcher calls this; the trusted result writer stays disabled.
+
 ## Not done here (next B3 slices)
 
 - Turn the verifier harness into the [trustworthy evidence producer](native-verifier-isolation.md)
   under a qualified runtime before mapping native output into trusted Arena completion. The
   exemplar's separate performance benchmark needs a distinct reviewed measurement policy.
-  The next step is proposed, not implemented, in the
-  [bounded verifier execution amendment](native-verifier-isolation.md#amendment-bounded-verifier-execution-profile-native-cpu-functional2)
-  (profile `native-cpu-functional@2`). It moves the generator, reference, parser and comparator
-  into verifier containers (qualification included) and leaves the @1 harness and its fixtures unchanged.
+  The @2 CI harness above is the first step and closes none of the amendment's open gates.
 - Turning a native grading job's output into a benchmark result record (`results.py`) with this
   hardware record, and the native executor behind `benchmark/native_solution@1`. Both stay behind the
   disabled dispatch gate.

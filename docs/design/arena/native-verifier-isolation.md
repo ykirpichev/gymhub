@@ -322,7 +322,10 @@ policy until the executor, evidence writer and ranking gate all support it; disp
 
 ## Amendment: bounded verifier execution (profile native-cpu-functional@2)
 
-Status: proposed, not implemented. In `native-cpu-functional@1` (the CI harness), the generator,
+Status: partially implemented as a CI harness, not runtime-qualified and not complete (see
+[native.md, "Bounded native verifier harness"](native.md#bounded-native-verifier-harness-profile-native-cpu-functional2-ci-only)
+for what exists, where each acceptance case is tested, and the gaps that remain). In
+`native-cpu-functional@1` (the CI harness), the generator,
 reference, parser and comparator run in the host process with no ceilings. Profile
 `native-cpu-functional@2` runs all of them, offline qualification included, in one-shot verifier
 containers, using two operations, `qualify` and `compare`. On the @2 path the host imports and
