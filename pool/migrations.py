@@ -220,6 +220,19 @@ insert into execution_transitions (pool, submitter, name, transition, actor_kind
   on conflict do nothing
 """
 
+EXECUTION_TICKETS = """
+create table if not exists execution_executors (
+  machine text primary key, pool text not null, deployment text not null, destination text not null,
+  identity text not null, registered_at_us {BIG} not null, digest text not null);
+create table if not exists execution_tickets (
+  pool text not null, submitter text not null, name text not null, ticket text unique not null,
+  request_digest text not null, job text unique not null, machine text not null, deployment text not null,
+  destination text not null, executor_identity text not null, executor_registered_at_us {BIG} not null,
+  executor_digest text not null, create_by_us {BIG} not null, expires_at_us {BIG} not null,
+  granted_at_us {BIG} not null, digest text not null, primary key (pool, submitter, name));
+create index if not exists execution_tickets_machine on execution_tickets(machine)
+"""
+
 MIGRATIONS: list[Migration] = [
     Migration(1, "baseline: the schema of M2 to M6", BASELINE),
     Migration(2, "M7: gossip mixing weights (pool/gossip.py), gang plans (pool/planner.py)", M7),
@@ -229,6 +242,8 @@ MIGRATIONS: list[Migration] = [
               EXECUTIONS),
     Migration(5, "#131: execution transitions (who accepted/closed each name; pre_audit backfill of existing records) "
               "and bounded recovery access counters (pool/execution_access.py)", EXECUTION_AUDIT),
+    Migration(6, "#131: single-dispatch execution tickets and unqualified internal executor registrations "
+              "(pool/executions.py; no backfill, existing rows unchanged)", EXECUTION_TICKETS),
 ]
 
 VERSION_TABLE = "create table if not exists schema_version (version integer primary key, name text not null, applied_at {REAL} not null)"

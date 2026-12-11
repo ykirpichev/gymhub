@@ -658,15 +658,37 @@ def create_app(data_dir: str | os.PathLike, public_url: str | None = None, max_a
         db.run("update machines set policy=? where id=?", json.dumps(policy), row["id"])
         return {"policy": policy}
 
-    def drop_machine(machine_id: str) -> None:
-        db.run("delete from machines where id=?", machine_id)
-        db.run("delete from chunk_locations where machine=?", machine_id)
-        db.run("update jobs set lease_expires=0 where machine=? and status='running'", machine_id)
-        scheduler.expire_leases(db)  # its running jobs go back to the queue (or fail, out of retries)
+    def drop_machine(authorized: dict) -> None:
+        machine_id = authorized["id"]
+        # Serialize deletion against ticket issuance on the machine row. The ticket lookup is a
+        # separate statement after this lock, so Postgres sees a grant that committed while we waited.
+        # A ticket has no stop receipt in this slice; neither cancellation nor time releases the guard.
+        with db.lock:
+            try:
+                with executions._top_level(db, executions.DEFAULT_LOCK_TIMEOUT_MS):
+                    lock = " for update" if db.dialect == "postgres" else ""
+                    identity = ("id", "pool", "owner", "token_hash", "created_at")
+                    current = db.one("select id,pool,owner,token_hash,created_at from machines where id=?" + lock,
+                                     machine_id)
+                    if current is None:
+                        return  # another authorized removal already committed
+                    if any(current[key] != authorized[key] for key in identity):
+                        raise HTTPException(404, "Machine identity changed; retry with current credentials.")
+                    executions.refuse_ticketed_machine(db, machine_id)
+                    db.run("delete from execution_executors where machine=?", machine_id)
+                    db.run("delete from machines where id=?", machine_id)
+                    db.run("delete from chunk_locations where machine=?", machine_id)
+                    db.run("update jobs set lease_expires=0 where machine=? and status='running'", machine_id)
+            except executions.MachineHasTicket:
+                raise HTTPException(409, "This machine has an execution ticket whose stop is unconfirmed.") from None
+            except executions.LockTimeout:
+                raise HTTPException(503, "Machine removal is busy; retry later.") from None
+            # Ordinary lease recovery stays outside the deletion transaction: it may touch unrelated jobs.
+            scheduler.expire_leases(db)
 
     @app.delete("/v1/machines/{machine_id}")
     def remove_machine(machine_id: str, who: dict = Depends(member)):
-        drop_machine(owned_machine(machine_id, who)["id"])
+        drop_machine(owned_machine(machine_id, who))
         return {"ok": True}
 
     # ---- artifacts --------------------------------------------------------------------------------
@@ -1185,9 +1207,11 @@ def create_app(data_dir: str | os.PathLike, public_url: str | None = None, max_a
                 "running": [row["id"] for row in running]}
 
     @app.delete("/v1/agent/me")
-    def agent_unregister(me: dict = Depends(machine)):
+    def agent_unregister(me: dict = Depends(machine), authorization: str | None = Header(None)):
         """The machine removes itself (pool-agent uninstall): its token stops working, its jobs requeue."""
-        drop_machine(me["id"])
+        # load_machine deliberately strips token_hash; bind this already-authenticated request's
+        # credential without adding credential material to the machine view used by other routes.
+        drop_machine({**me, "token_hash": token_hash(bearer(authorization))})
         return {"ok": True, "name": me["name"]}
 
     @app.post("/v1/agent/heartbeat")
