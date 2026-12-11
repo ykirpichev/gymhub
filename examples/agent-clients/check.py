@@ -20,11 +20,11 @@ Then, on one team task (default teams/inference_slo, four parts):
              reference swarm orchestrator (gymhub_agent.run_swarm) runs every seat; the lead seat submits
   solo       a single task (no team parts, like every Terminal-Bench task; --gym terminal --slug fix_rate_limiter):
              one attempt per open harness on an "open model" (the stub as an OpenAI-compatible server, the way
-             vLLM, Ollama or OpenRouter serve one), each started with the board's "Play with my agents" call and
-             connected with exactly the lines the page shows (gymhub/board/static/envtasks.js envConnectSnippets):
-               opencode     OpenCode (`opencode run`), provider @ai-sdk/openai-compatible -> Chat Completions
-               codex        Codex CLI (`codex exec`), a custom model provider -> Responses API
-               sdk-openai   the reference agent, --model openai:<model>@<base_url> -> Chat Completions
+             vLLM, Ollama or OpenRouter serve one), each started with the board's "Play with my agents" call:
+               opencode     OpenCode (`opencode run`): the page's MCP settings (static/envtasks.js) plus the
+                            person's own provider (@ai-sdk/openai-compatible) -> Chat Completions
+               codex        Codex CLI (`codex exec`): the page's lines plus a custom model provider -> Responses API
+               sdk-openai   the reference agent, --model openai:<model>@<base_url> (the page's command) -> Chat Completions
              each submits through the `submit` tool and the hidden tests must pass (reward 1)
 
 The stub "model" follows a script (gymhub_agent.scripted.Policy) that types each card's own fix
@@ -395,22 +395,38 @@ def solo(board: Board, report: dict, failures: list, skip: set, stub_url: str) -
         out[seat] = ran
 
 
+def _page_opencode(url: str) -> dict:
+    """The opencode.json the attempt's page shows for this link (static/envtasks.js envConnectSnippets)."""
+    script = """
+const fs = require('node:fs'), vm = require('node:vm');
+const ctx = vm.createContext({ URL, document: { addEventListener() {} }, window: { addEventListener() {} } });
+vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+ctx.made = { url: process.argv[2], token: 'never-in-the-file' };
+const found = vm.runInContext("envConnectSnippets('opencode', made)", ctx).flatMap(([, text]) => {
+  try { const v = JSON.parse(text); return v.mcp ? [v] : []; } catch (_) { return []; } });
+process.stdout.write(JSON.stringify(found[0]));
+"""
+    done = subprocess.run(["node", "-e", script, str(REPO / "gymhub/board/static/envtasks.js"), url], capture_output=True, text=True,
+                          timeout=30, check=True)
+    return json.loads(done.stdout)
+
+
 def _opencode(url: str, token: str, base: str) -> dict:
     if not shutil.which("opencode"):
         return {"skipped": "no opencode on PATH (npm i -g opencode-ai)"}
     home, work = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
-    # exactly the opencode.json the page shows with a model server filled in
-    config = {"$schema": "https://opencode.ai/config.json",
-              "provider": {"my-model": {"npm": "@ai-sdk/openai-compatible", "name": "My model server",
-                                        "options": {"baseURL": base, "apiKey": "{env:MODEL_API_KEY}"}, "models": {"stub": {"name": "stub"}}}},
-              "mcp": {"gymhub": {"type": "remote", "url": url, "headers": {"Authorization": "Bearer {env:GYMHUB_TOKEN}"}}}}
+    # the page's MCP settings, plus the person's own model server as an OpenAI-compatible provider
+    config = _page_opencode(url)
+    config["provider"] = {"my-model": {"npm": "@ai-sdk/openai-compatible", "name": "My model server",
+                                       "options": {"baseURL": base, "apiKey": "{env:MODEL_API_KEY}"}, "models": {"stub": {"name": "stub"}}}}
     (work / "opencode.json").write_text(json.dumps(config, indent=2))
     # PWD too: OpenCode takes its project folder (and so opencode.json) from it, not from the process's cwd
     env = _clean_env(HOME=str(home), PWD=str(work), GYMHUB_TOKEN=token, MODEL_API_KEY="stub-no-key", OPENCODE_DISABLE_AUTOUPDATE="1",
                      OPENCODE_DISABLE_SHARE="1")
+    version = subprocess.run(["opencode", "--version"], capture_output=True, text=True, env=env, timeout=60).stdout.strip()
     done = subprocess.run(["opencode", "run", "--print-logs", "-m", "my-model/stub", SOLO_PROMPT], stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, env=env, cwd=work, timeout=900)
-    return {"exit": done.returncode, "out": done.stdout[-1200:], "err": done.stderr[-1500:]}
+    return {"version": version, "config_mcp": config["mcp"], "exit": done.returncode, "out": done.stdout[-1200:], "err": done.stderr[-1500:]}
 
 
 def _codex_open(url: str, token: str, base: str) -> dict:

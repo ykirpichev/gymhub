@@ -261,12 +261,15 @@ jobs:
           # Failure details may contain case data; keep raw pytest/JUnit files on the disposable runner and
           # publish only fixed counts.
           status=0
+          # tests/test_native_completion_docker.py: the exemplar through the schema-1 Arena chain by the
+          # CI-only harness (tests/native_completion_support.py); integration evidence, not C2 or a live path.
           python -m pytest -q -p no:cacheprovider --tb=no --show-capture=no tests/test_native_bounded_docker.py \
+            tests/test_native_completion_docker.py \
             --junitxml="$RUNNER_TEMP/bounded-tests.xml" > "$RUNNER_TEMP/bounded-tests.log" 2>&1 || status=$?
           python - "$status" <<'PYCODE'
           import os, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          EXPECTED = 40
+          EXPECTED = 40 + 3  # bounded verifier acceptance + native completion integration
           try:
               cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "bounded-tests.xml").findall(".//testcase")
               counts = {key: sum(case.find(key) is not None for case in cases)
