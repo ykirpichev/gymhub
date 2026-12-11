@@ -1,0 +1,6 @@
+{
+  "note": "Public pins of examples/swe-bench with the invented recipe in tests/test_benchmark_swebench_task.py and wall_sec 3600. Regenerate only in a reviewed change that intends a new identity.",
+  "task_id": "bt_1a881851b6b013eb5597da9f2a03173033f55f4a37487c17cd3d2901e0f07eb3",
+  "config_digest": "sha256:1a08b9732e06f6993b62329a61fb3051319ffaa08cce50b03c01b274bb5c75e4",
+  "task_digest": "sha256:d10aa960a0e29e9e78c9147fcbbe9bf23aab647b9231ea31fee78f2d57507a04"
+}
