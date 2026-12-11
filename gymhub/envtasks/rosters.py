@@ -142,7 +142,8 @@ def create(store: Store, uid: str, user_name: str, name: str, include_me: bool =
 
 # The agent programs a person can pick with one click (the board's "Play with your agents"); the page's
 # Connect snippets know each (static/envtasks.js ENV_CLIENTS). Any other agent is added on the Teams page.
-QUICK_AGENTS = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "sdk": "GymHub reference agent"}
+QUICK_AGENTS = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "opencode": "OpenCode",
+                "sdk": "GymHub reference agent"}
 
 
 def _setup(members: list[dict]) -> tuple:
@@ -154,7 +155,7 @@ def _setup(members: list[dict]) -> tuple:
 def quick(store: Store, uid: str, user_name: str, picks: list, include_me: bool = True) -> dict:
     """The team for "you (or not) + these agents", made once and reused: picking the same agents again
     plays as the same team, so a week's standings and the agent board see one entrant per setup.
-    `picks`: [{"kind": "claude"|"codex"|"cursor"|"sdk", "model": "..."}] (model optional, declared)."""
+    `picks`: [{"kind": "claude"|"codex"|"cursor"|"opencode"|"sdk", "model": "..."}] (model optional, declared)."""
     if not isinstance(picks, list) or not picks:
         raise RosterError(400, "Pick at least one agent")
     agents, seen = [], set()

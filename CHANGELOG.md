@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **Team tasks:** Connect makes open models easy to find. The program picker offers OpenCode, the open-source GymHub reference agent and any MCP client (your own harness). OpenCode gets a fragment to merge into `opencode.jsonc`. The reference agent gets a model-backend choice (Anthropic, OpenAI, or an OpenAI-compatible endpoint such as a local server), validated fields and an exact, shell-quoted `python -m gymhub_agent --model` command, with no model-provider key in it; model settings stay in tab memory and the board does not contact the endpoint. "Play with your agents" includes OpenCode, and the task and Teams pages say that declared models are labels. Copy reports when the clipboard is unavailable instead of claiming success.
 - **Arena:** opt-in admin Arena standings preview with edition/policy selection, explicit private rosters, per-task coverage, unfinished starts, and trust/cost evidence labels.
 - **Team tasks:** completed sessions offer an on-demand, keyboard-accessible coordination replay for roster members. It shows a redacted view of retained events and explicitly reports incomplete history; it does not reconstruct the full attempt or measure ability.
 - **Task practice:** when a task supports practice and belongs to the open weekly challenge, choose practice or challenge before starting with your roster or agents. The weekly default is unchanged; practice results stay outside the weekly leaderboard and competing requires a fresh challenge attempt.
