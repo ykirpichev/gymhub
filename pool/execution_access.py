@@ -88,6 +88,15 @@ Recovery transactions
   whole transaction back. A commit that fails leaves neither the ledger change nor its counter. None of
   this promises that bookkeeping survives database I/O failures, or anything about physical teardown.
 
+Dispatched names (migration 6; tickets are granted only by executions.dispatch, never here)
+  close of a dispatched name, by any of the three authorities, records one `stop_requested` transition
+  with that actor kind (counted `ok` for recovery and pool-admin calls) and returns the name still
+  `dispatched` with closed_reason None: nothing here ever reports such a name closed or
+  never_dispatched. inventory of it is incomplete (`dispatched_stop_unknown`; counted `incomplete`)
+  and writes nothing. Views show stop_requested, its time and actor kind (only for dispatched names:
+  every other view keeps its shape). A stop request is not a stop, a receipt or evidence of anything
+  physical.
+
 Migrating: migration 5 backfills one pre_audit transition for each accepted_at / closed_at already
 recorded (no actor). Stop every process that writes the ledger with older code before migrating:
 older code does not write transitions, and its records would then read as CorruptLedger. Running old
@@ -149,9 +158,12 @@ class LedgerView:
     new: bool
     evidence: str = EVIDENCE
     clock: str = CLOCK
+    stop_requested: bool = False  # dispatched names only (as_dict shows these three only then)
+    stop_requested_at_us: int | None = None
+    stop_requested_by: str | None = None  # actor kind; a request, never evidence that anything stopped
 
     def as_dict(self) -> dict:
-        return {key: getattr(self, key) for key in self.__dataclass_fields__}
+        return ex._bounded_dict(self)
 
 
 class ClosedName(AccessError):
@@ -197,7 +209,8 @@ def _check_id(value, what: str) -> str:
 def _view(record: Execution) -> LedgerView:
     return LedgerView(record.pool, record.submitter, record.name, record.request_digest, record.terms.spec_digest,
                       record.state, record.origin, record.accepted_at_us, record.closed_at_us, record.closed_reason,
-                      record.new)
+                      record.new, stop_requested=record.stop_requested, stop_requested_at_us=record.stop_requested_at_us,
+                      stop_requested_by=record.stop_requested_by)
 
 
 # ---- authority, locked in the ledger's transaction ---------------------------------------------------
@@ -376,7 +389,9 @@ def close(db: DB, token: str, pool: str, name: str, request, *, config: LedgerCo
           authority: str | None = None, clock: Callable[[DB], int] = provider_time) -> LedgerView:
     """Close a name that was never dispatched (an absent name gets a tombstone that counts against the
     scope's quota). Owner (no target, no authority), or recovery of the target's original key under the
-    explicitly chosen `authority`: server_admin (the default when a target is given) or pool_admin."""
+    explicitly chosen `authority`: server_admin (the default when a target is given) or pool_admin.
+    A dispatched name is never closed: the call records one stop request and the view stays
+    `dispatched` (closed_reason None, stop_requested set). Read `state`; a return is not a closure."""
     if authority is not None and (type(authority) is not str or authority not in AUTHORITIES):
         raise InvalidRequest(f"authority must be one of {', '.join(AUTHORITIES)}")
     if authority is not None and target is None:

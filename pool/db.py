@@ -27,6 +27,8 @@ Tables:
   executions, execution_quota   named, non-dispatchable executions and retained-name counts (pool/executions.py)
   execution_transitions         who accepted and who closed each retained name (at most one row of each)
   execution_access              bounded aggregate counters of server-admin recovery calls (pool/execution_access.py)
+  execution_executors           internal, unqualified executor registrations: machine, binding, identity digest
+  execution_tickets             at most one dispatch ticket per execution name, never reassigned (pool/executions.py)
 
 The schema is created and upgraded by numbered migrations when the server starts (pool/migrations.py):
 to change it, append a migration.

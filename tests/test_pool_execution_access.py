@@ -753,8 +753,8 @@ def test_migration_5_backfills_only_recorded_transitions(db_url):
         db.run("drop table execution_transitions")
         db.run("drop table execution_access")
         db.run("delete from schema_version where version=5")
-    assert migrations.migrate(db) == [5] and migrations.latest() == 5
-    assert migrations.MIGRATIONS[4].name.startswith("#131") and len(migrations.MIGRATIONS) == 5
+    assert migrations.migrate(db) == [5] and migrations.latest() == 6  # 6 (tickets) stays applied
+    assert migrations.MIGRATIONS[4].name.startswith("#131") and len(migrations.MIGRATIONS) == 6
     assert transitions(db, "pending") == {"accepted": ("pre_audit", None, T0)}
     assert transitions(db, "closed") == {"accepted": ("pre_audit", None, T0 + 1), "closed": ("pre_audit", None, T0 + 2)}
     assert transitions(db, "tomb") == {"closed": ("pre_audit", None, T0 + 3)}

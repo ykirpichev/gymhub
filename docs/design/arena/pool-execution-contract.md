@@ -371,3 +371,100 @@ The first ledger slice can be built and tested locally/CI without creating real 
 not by itself satisfy any execution guarantee beyond its demonstrated database behavior. If the
 executor cannot supply deadline or expiry guarantees, leave the provider unqualified and report
 that limitation; do not weaken the existing Arena contract through implementation shortcuts.
+
+### Single-dispatch ticket bookkeeping
+
+The next part of step 3 records a single dispatch decision in the database. It does not dispatch
+work to a machine. Migration 6 adds internal executor registrations and execution tickets; the
+ordinary job remains `ledger_held`, with no machine, lease, start time or execution attempt. There
+is no scheduler, agent, route or provider consuming a ticket. `production_gate()` still refuses.
+Registration means an operator-selected database binding, **not executor qualification**.
+
+A trusted internal caller registers a machine against a pool, deployment and destination. The
+registration also binds the machine's retained identity, including its owner, credential identity
+and creation time. Ordinary registration, a machine token or self-reported capabilities cannot
+create this separate binding. A changed machine identity refuses a fresh ticket. Removing a
+machine without a ticket removes its executor registration in the same transaction, so a later
+machine cannot inherit that registration by reusing an ID. No new credential or approval endpoint
+is supplied here.
+
+`dispatch` checks the accepted execution's exact immutable terms and issues one immutable ticket,
+with at least 128 random bits in its ID. The ticket binds the scoped name, request, held job,
+machine, executor registration snapshot, deployment and both deadlines. It uses the existing
+provider clock only after taking the execution, machine and registration locks. A time before
+acceptance or registration refuses without writing. Otherwise, at or after `create_by`, it commits
+a never-dispatched closure instead of a ticket. A successful ticket insert, state change
+and audit transition commit together. Failure rolls them all back. This demonstrates ordering
+on the database's **unmeasured** clock; it establishes no physical creation deadline.
+
+| Ledger state | Ticket | Close request | Meaning |
+|---|---|---|---|
+| `pending` | Absent | Closes as `never_dispatched` | Accepted bookkeeping, no dispatch decision |
+| `closed` | Absent | Returns the retained closure | The name cannot be reopened |
+| `dispatched` | Exactly one | Records `stop_requested`, remains `dispatched` | One decision; physical execution and stop are unknown |
+
+A ticket has no terminal transition in this slice. Passing either deadline, cancellation, a lost
+heartbeat or a terminal ordinary-job status cannot turn it into a stopped resource. After a ticket
+exists, no call may write `never_dispatched`. Close through owner, server-admin recovery or pool-admin
+recovery returns the dispatched state with bounded stop-request metadata. New stop-request times,
+like registration and grant times, must be integer microseconds within 2020–2100; readers also
+reject stored stop-request times outside those bounds. A successful close call
+then means that the stop request was recorded, not that execution stopped. Inventory remains
+incomplete with `dispatched_stop_unknown`, even after `expires_at`; it is never provider stop proof.
+Quota and artifact pins survive dispatch and stop requests.
+
+A lost-response retry recovers the same ticket only for the same machine and terms. It does not
+recheck the live machine's eligibility, read the clock, issue a second ticket or reassign work.
+The retained ticket carries enough immutable registration information to validate independently
+of live machine state. Its reply includes the current stop request. `new` distinguishes the one
+database decision from replay; neither a replay nor a fresh ticket is runtime authorization.
+An actual executor still needs a separately reviewed acceptance and enforcement protocol.
+Revoking a submitter's membership is not this dispatch barrier: trusted cancellation must close
+the execution name. No new authenticated dispatch interface is enabled.
+
+The locking order is deliberately narrow:
+
+- Fresh dispatch: execution key, machine shared row lock, executor registration shared row lock,
+  then provider time. Registration takes the machine exclusively before the registration row,
+  so a concurrent fresh grant waits for that registration decision.
+- Machine removal: process lock, timed top-level database transaction, machine exclusive row lock,
+  then a separate ticket query. That query observes a ticket committed while removal waited.
+- Close and inventory contend on the execution key; they need no machine lock. Existing access
+  authority locks and artifact-GC ordering remain unchanged.
+
+Both member machine removal and agent self-unregister return 409 for a machine with any ticket.
+There is no receipt or retirement path that releases this guard, so it lasts indefinitely in
+this slice. A lock timeout returns 503 without deleting anything. The process database lock is held during
+that bounded wait, so other database work in the same process may wait too. The existing machine
+authentication liveness update can also wait behind a dispatch/registration row lock; the deletion
+transaction's timeout does not bound that earlier authentication step or the whole HTTP request.
+Removal rechecks the
+authorized machine identity under its row lock; a stale request cannot remove a replacement with
+the same ID. Machines without tickets keep
+ordinary removal behavior: registration, machine and cache-location removal and lease invalidation
+commit together, then ordinary lease recovery runs after that commit. A lease-recovery error does
+not undo the committed deletion. Neither removal route can bypass the ticket guard. The existing
+agent uninstaller can still remove local configuration after a refused unregister request; this
+does not remove the server record, release a ticket or prove stop. Retain operator recovery access
+and resolve the server-side refusal before uninstalling a ticketed machine.
+
+Migration 6 leaves existing execution rows and terms unchanged. Readers validate the execution,
+its ticket and transitions from a consistent statement snapshot, rejecting missing tickets,
+tickets on pending/closed records, inconsistent bindings and contradictory transitions. Older
+servers refuse the newer migration version; older already-connected ledger writers do not
+understand dispatched states. Stop and upgrade all ledger readers and writers before using this
+slice, as with migration 5. The database and its direct writers remain trusted.
+
+Tests cover independent connections on SQLite and real Postgres in `pool-postgres`: competing
+grants, close-versus-grant and machine-removal races in both orders, deadline boundaries, clock
+regression, rollback and lock timeout, immutable replay, machine identity changes, ordinary scheduler
+exclusion, quota/pin retention, and all three access-layer close paths. These are database and HTTP
+integration tests, not executor qualification. No test result in this section establishes a
+physical stop, billing cutoff, absolute expiry, measured clock or complete provider inventory.
+
+Still required: executor-side durable ticket acceptance, deadline enforcement at the actual
+creation authority, independent expiry through the stated failure model, authenticated stop
+receipts, scoped executor credentials, retirement/recovery, reviewed billing boundaries, and
+runtime qualification. The rejected container-init timeout proposal does not supply these:
+its code runs after creation, exec can race its check, a paused host can delay its timer, and a
+Docker listing with a timestamp cannot account for accepted but invisible creates.

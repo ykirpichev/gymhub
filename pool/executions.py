@@ -1,27 +1,66 @@
-"""The execution ledger: named, idempotent, non-dispatchable execution records (#131, first slice).
+"""The execution ledger: named, idempotent execution records and their single-dispatch tickets (#131).
 
-docs/design/arena/pool-execution-contract.md, step 1 of its implementation sequence, plus the internal
-single-name ledger inventory of step 2. This module is an internal database foundation only. It has no
-HTTP route, no dispatch, no executor, no receipt and no consumer: nothing here can start, stop or bill
-anything.
+docs/design/arena/pool-execution-contract.md, steps 1 and 3 of its implementation sequence (database
+part only), plus the internal single-name ledger inventory of step 2. This module is an internal
+database foundation only. It has no HTTP route, no executor, no receipt and no consumer: nothing here
+can start, stop or bill anything, and a ticket is bookkeeping, never authority to run.
 
 What it does
   create(db, scope, name, request, quota=...)   accept a new named execution, or read back the same one
   close(db, scope, name, request, quota=...)    close a name that was never dispatched; an absent name
-                                                gets a closed tombstone under the same key
+                                                gets a closed tombstone under the same key; a dispatched
+                                                name only gets a stop request recorded (see Tickets)
   get(db, scope, name)                          read a record back (not an as-of inventory assertion)
   inventory(db, scope, name, expected, quota=...)
                                                 one name's ledger state, complete only at or after
-                                                create_by; marked ledger_only_unqualified and clock
-                                                unmeasured (it describes this database, never provider
-                                                resources, physical termination or billing)
+                                                create_by and never for a dispatched name; marked
+                                                ledger_only_unqualified and clock unmeasured (it
+                                                describes this database, never provider resources,
+                                                physical termination or billing)
+  register_executor(db, pool=, machine=, deployment=, destination=)
+                                                an internal, unqualified executor registration
+  dispatch(db, scope, name, expected, machine=) the single ticket of a pending name, or read it back
+  ticket(db, scope, name)                       a name's ticket, or None (a plain checked read)
+  refuse_ticketed_machine(db, machine)          machine removal's guard (pool.server)
   unless_pinned(db, artifact, action)           garbage collection's guarded deletion (pool.server)
 
 Every name is unique per (pool, submitter, name) and retained indefinitely: no deletion, no reuse.
 A created name holds one job in the `jobs` table with status HELD, which no ordinary scheduler path
 reads (claim and fair_order take 'queued'; lease expiry, preemption, gang and actor paths take
-'queued'/'running'). There is no path from HELD to anything else in this slice, so the only closure
-possible is of a never-dispatched entry.
+'queued'/'running'). A ticket lives in its own table: dispatch never changes the HELD job (its machine
+stays null), so a dispatched name stays invisible to every ordinary scheduler path too.
+
+Tickets (migration 6; trusted internal callers only, no route, no flag, no consumer)
+  States: pending (accepted, no ticket) -> closed (never_dispatched), or pending -> dispatched (exactly
+  one ticket). There is no way out of `dispatched` in this slice: no time, timeout, expiry, lease,
+  job status or closure ever makes it stopped. A close of a dispatched name records one
+  `stop_requested` transition (its time and actor kind are shown on the record) and leaves the state
+  `dispatched` with closed_reason null; it never writes `closed` or never_dispatched. inventory of a
+  dispatched name is incomplete (`dispatched_stop_unknown`) and writes nothing.
+  register_executor records that the operator's trusted code chose `machine` to hold tickets for one
+  (pool, deployment, destination). It binds the machine's current identity: a digest over its id,
+  pool, owner, token hash and created_at (the token hash itself is never stored or returned), so a
+  later machine reusing the id, or a credential change, voids it for new grants. It is unqualified
+  bookkeeping: nothing measures, attests or authenticates the executor, and no agent can register
+  itself (there is no route). Machine removal (pool.server) deletes a ticketless machine's registration.
+  dispatch grants at most one ticket per name, ever: one timed top-level transaction locks the key,
+  answers a replay (the existing ticket, for the same machine only: another machine is a Conflict,
+  never a reassignment) before looking at any machine, registration or clock, and otherwise locks the
+  machine row (for share; it must be in the pool, not drained, with the registered identity), then
+  the registration (for share; same pool, deployment and destination as the terms), then reads the
+  provider clock. Before max(accepted_at, registered_at): ClockRegressed, nothing written. At or after
+  create_by: the name is closed never_dispatched, that commits, then DeadlineReached. Otherwise the
+  ticket (a random 128-bit id, every binding field, an immutable snapshot of the registration and a
+  digest) is inserted with the state change and one `dispatched` transition (trusted_internal).
+  `Dispatched.new` True means only that this call made the single database decision; a replay
+  (`new` False) never grants anything and carries the record's current stop request. Neither is
+  runtime authority: the executor, its acceptance, receipts and stop evidence do not exist yet.
+  Readers check a ticket only against its record and its own snapshot, never against the live
+  machine or registration rows (which may change or go), and refuse (CorruptLedger) any mismatch: a
+  ticket on a pending or closed record, a dispatched record without one, a field, snapshot or digest
+  that disagrees, or transitions that do not match. Code from before migration 6 reads `dispatched`
+  as an unknown state (CorruptLedger) and cannot close it as never_dispatched; older servers refuse
+  the migrated database. Stop every ledger reader and writer before migrating.
 
 Trusted caller preconditions (not checked here, and no argument here authenticates anyone)
   - `scope.submitter` comes from a verified credential, never from a request body, and that
@@ -51,8 +90,9 @@ Not implemented (gates that stay closed)
   - Clock health. `provider_time` reads Postgres `clock_timestamp()` after the key, quota and artifact
     locks, or the single SQLite host's clock. Nothing measures skew, so `production_gate()` always
     refuses: no endpoint may admit contract executions until an authenticated clock-health policy exists.
-  - Dispatch tickets, executors, expiry enforcement, stop receipts, billing and any provider
+  - Executors, executor qualification, expiry enforcement, stop receipts, billing and any provider
     inventory. A closure here records `never_dispatched` bookkeeping; it is not a certified receipt.
+    A ticket is not a receipt, not evidence of anything physical and not permission to start.
     `inventory` is complete only about the one named ledger record, on an unmeasured clock: it is
     not the provider contract's inventory_by_name, and nothing may treat it as qualified evidence.
   - Requests are checked against today's rules (pool.spec.normalize); retained records are read with
@@ -77,25 +117,36 @@ transactions, as before, only once no artifact row uses them. `inventory` takes 
 `lock_timeout_ms` bounds each database lock wait (DB.transaction); a wait that runs out rolls the
 transaction back and raises LockTimeout. Inventory's transaction is top-level only: inside another
 transaction on the same connection it raises AmbientTransaction, never answering on a savepoint.
+Tickets add, each in its own timed top-level transaction (LockTimeout, AmbientTransaction):
+  dispatch            key -> machines row (for share) -> execution_executors row (for share) -> clock
+  register_executor   machines row (for update) -> execution_executors row (read / insert) -> clock
+  machine removal     machines row (for update) -> tickets (new statement) -> delete registration,
+                      machine, chunk locations (pool.server; refuse_ticketed_machine takes the lock)
+A removal holds the machine row and waits on nothing a dispatch holds before it, so they serialize on
+that row: removal first, the dispatch finds no machine (NotDispatchable); dispatch first, the
+removal's later statement sees the ticket (MachineHasTicket). No ledger path locks a machine or
+registration before a key, and dispatch locks no quota or artifact row (the pins were taken at create).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import secrets
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Callable
 
 from pool import spec as specs
-from pool.db import DB, TransactionActive, new_id
+from pool.db import DB, NoTransaction, TransactionActive, new_id
 
 CONTRACT_VERSION = "pool-execution/1"
 RETENTION = ("indefinite",)  # the only retention the first slice supports
 HELD = "ledger_held"  # the job status of a ledger execution: never queued, never claimed
-STATES = ("pending", "closed")
+STATES = ("pending", "closed", "dispatched")  # dispatched: one ticket, stop unknown, permanent in this slice
 ORIGINS = ("create", "absent")  # an accepted create, or a tombstone closing an absent name
 CLOSED_REASON = "never_dispatched"
 
@@ -105,6 +156,7 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")  # pool and member ids
 OPAQUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")  # deployment and destination identities
 PINNED_IMAGE = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,180}@sha256:[0-9a-f]{64}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+TICKET = re.compile(r"t[0-9a-f]{32}")  # "t" + 128 random bits
 SPEC_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 INPUT_PATH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
@@ -154,7 +206,27 @@ class MissingArtifact(LedgerError):
 
 
 class DeadlineReached(LedgerError):
-    """Provider time was at or after create_by when the create was decided; nothing was written."""
+    """Provider time was at or after create_by when a create or a first dispatch was decided. A create
+    wrote nothing. A dispatch committed the name's never_dispatched closure first: `record` is it."""
+
+    def __init__(self, message: str = "create_by has passed", record: "Execution | None" = None):
+        super().__init__(message)
+        self.record = record
+
+
+class NotDispatchable(LedgerError):
+    """No ticket can be granted: no accepted name, or the machine or its registration is missing, in
+    another pool, drained, bound to other terms, or no longer the registered identity. Nothing was
+    written. Also refuses a registration of a machine that is missing, in another pool or unusable."""
+
+
+class ClockRegressed(LedgerError):
+    """The provider clock read before the name's acceptance or the executor's registration: nothing
+    was written."""
+
+
+class MachineHasTicket(LedgerError):
+    """A machine named by an execution ticket cannot be removed: its stop is unconfirmed."""
 
 
 class GateUnavailable(LedgerError):
@@ -376,13 +448,76 @@ class Execution:
     name: str
     terms: Terms
     request_digest: str
-    state: str  # pending | closed
+    state: str  # pending | closed | dispatched
     origin: str  # create | absent
     job: str | None
     accepted_at_us: int | None
     closed_at_us: int | None
-    closed_reason: str | None  # never_dispatched (bookkeeping, not a certified receipt)
-    new: bool = field(default=False, compare=False)  # this call wrote the record
+    closed_reason: str | None  # never_dispatched (bookkeeping, not a certified receipt); never set once dispatched
+    ticket: "Ticket | None" = None  # exactly when dispatched
+    stop_requested_at_us: int | None = None  # dispatched only: when a close asked for a stop (unmeasured clock)
+    stop_requested_by: str | None = None  # its actor kind; a request, never evidence that anything stopped
+    new: bool = field(default=False, compare=False)  # this call wrote the record (or its stop request)
+
+    @property
+    def stop_requested(self) -> bool:
+        return self.stop_requested_at_us is not None
+
+
+@dataclass(frozen=True)
+class Ticket:
+    """The one dispatch ticket of a name, as stored: immutable once granted. `executor_*` is a snapshot of
+    the registration it was granted under (identity digest, registration time, binding digest), so it can
+    be checked without the live machine or registration rows. Bookkeeping only: not a receipt, not
+    authority to start, and nothing physical."""
+
+    ticket: str
+    pool: str
+    submitter: str
+    name: str
+    request_digest: str
+    job: str
+    machine: str
+    deployment: str
+    destination: str
+    executor_identity: str
+    executor_registered_at_us: int
+    executor_digest: str
+    create_by_us: int
+    expires_at_us: int
+    granted_at_us: int
+    digest: str
+
+    def body(self) -> dict:
+        return {key: getattr(self, key) for key in self.__dataclass_fields__ if key != "digest"}
+
+
+@dataclass(frozen=True)
+class Executor:
+    """An internal, unqualified executor registration. `identity` is a digest of the machine row it was
+    made for (id, pool, owner, token hash, created_at); no credential material is kept."""
+
+    machine: str
+    pool: str
+    deployment: str
+    destination: str
+    identity: str
+    registered_at_us: int
+    digest: str
+    new: bool = field(default=False, compare=False)  # this call wrote it
+
+
+@dataclass(frozen=True)
+class Dispatched:
+    """dispatch's answer. `new` True: this call made the single database grant decision. False: a replay,
+    which grants nothing. Either way not runtime authority; a set stop request means: do not start."""
+
+    ticket: Ticket
+    record: Execution
+    new: bool
+    stop_requested: bool
+    stop_requested_at_us: int | None
+    stop_requested_by: str | None
 
 
 def _check_name(name) -> str:
@@ -436,32 +571,37 @@ def _read_clock(db: DB, clock: Callable[[DB], int]) -> int:
 # ---- the ledger ---------------------------------------------------------------------------------------
 
 
-_RECORD = ("select e.*, t.transition as t_transition, t.actor_kind as t_actor_kind, t.actor as t_actor, t.at_us as t_at_us "
+_TICKET_COLUMNS = ("ticket", "request_digest", "job", "machine", "deployment", "destination", "executor_identity",
+                   "executor_registered_at_us", "executor_digest", "create_by_us", "expires_at_us", "granted_at_us", "digest")
+_RECORD = ("select e.*, t.transition as t_transition, t.actor_kind as t_actor_kind, t.actor as t_actor, t.at_us as t_at_us, "
+           + ", ".join(f"k.{c} as k_{c}" for c in _TICKET_COLUMNS) + " "
            "from executions e left join execution_transitions t "
            "on t.pool=e.pool and t.submitter=e.submitter and t.name=e.name "
+           "left join execution_tickets k on k.pool=e.pool and k.submitter=e.submitter and k.name=e.name "
            "where e.pool=? and e.submitter=? and e.name=?")
 
 
 def _fetch(db: DB, scope: Scope, name: str) -> Execution | None:
-    """The record under a key, or None, checked. Its row and its transitions come from ONE statement,
-    so they are one snapshot (Postgres READ COMMITTED takes a snapshot per statement; SQLite outside a
-    transaction reads each statement on its own snapshot). A closure is the only change a committed
-    record can see (state, closed_at, closed_reason and its `closed` transition, all in this statement);
+    """The record under a key, or None, checked. Its row, its transitions and its ticket come from ONE
+    statement, so they are one snapshot (Postgres READ COMMITTED takes a snapshot per statement; SQLite
+    outside a transaction reads each statement on its own snapshot). A closure, a grant and a stop
+    request are the only changes a committed record can see (each with its rows, all in this statement);
     its pins and held job, read in later statements, never change after the commit that created them.
     No lock is taken and nothing is retried: a caller that needs the key held uses _locked."""
     rows = db.all(_RECORD, scope.pool, scope.submitter, name)
     if not rows:
         return None
-    row = {key: value for key, value in rows[0].items() if not key.startswith("t_")}
+    row = {key: value for key, value in rows[0].items() if not key.startswith(("t_", "k_"))}
     transitions = [{"transition": r["t_transition"], "actor_kind": r["t_actor_kind"], "actor": r["t_actor"],
                     "at_us": r["t_at_us"]} for r in rows if r["t_transition"] is not None]
-    return _load(db, row, transitions)
+    ticket = None if rows[0]["k_ticket"] is None else {c: rows[0]["k_" + c] for c in _TICKET_COLUMNS}
+    return _load(db, row, transitions, ticket)
 
 
-def _load(db: DB, row: dict, transitions: list[dict]) -> Execution:
+def _load(db: DB, row: dict, transitions: list[dict], ticket_row: dict | None = None) -> Execution:
     """A stored record, after checking it against everything the ledger promises about it: its own
-    fields, its retained terms, its transitions (read with the row: see _fetch), its pins and (for an
-    accepted create) its HELD job."""
+    fields, its retained terms, its transitions and ticket (read with the row: see _fetch), its pins and
+    (for an accepted create) its HELD job."""
     terms = _stored_terms(row["terms"])
     if row["request_digest"] != terms.digest:
         raise CorruptLedger("an execution record's digest does not match its terms")
@@ -470,7 +610,7 @@ def _load(db: DB, row: dict, transitions: list[dict]) -> Execution:
     times_ok = all(t is None or type(t) is int for t in (accepted, closed))
     if origin == "create":
         shape = (type(job) is str and type(accepted) is int and accepted < terms.create_by_us
-                 and ((state == "pending" and closed is None and reason is None)
+                 and ((state in ("pending", "dispatched") and closed is None and reason is None)
                       or (state == "closed" and type(closed) is int and reason == CLOSED_REASON)))
     elif origin == "absent":
         shape = (state == "closed" and job is None and accepted is None and type(closed) is int and reason == CLOSED_REASON)
@@ -478,7 +618,10 @@ def _load(db: DB, row: dict, transitions: list[dict]) -> Execution:
         shape = False
     if not (times_ok and shape):
         raise CorruptLedger("an execution record is in an inconsistent or unknown state")
-    _check_transitions(row, transitions)
+    if (state == "dispatched") != (ticket_row is not None):
+        raise CorruptLedger("an execution record's ticket does not match its state")
+    ticket = None if ticket_row is None else _load_ticket(row, terms, ticket_row)
+    stop = _check_transitions(row, transitions, ticket)
     pins = tuple(r["artifact"] for r in db.all("select artifact from execution_pins where pool=? and submitter=? and name=? "
                                                "order by artifact", row["pool"], row["submitter"], row["name"]))
     if pins != (terms.artifacts if origin == "create" else ()):
@@ -491,7 +634,42 @@ def _load(db: DB, row: dict, transitions: list[dict]) -> Execution:
                 or held["finished_at"] is not None or held["tries"] != 0 or held["preemptions"] != 0):
             raise CorruptLedger("an execution record's job is missing or no longer the held job it created")
     return Execution(row["pool"], row["submitter"], row["name"], terms, row["request_digest"], state, origin, job,
-                     accepted, closed, reason)
+                     accepted, closed, reason, ticket=ticket,
+                     stop_requested_at_us=None if stop is None else stop["at_us"],
+                     stop_requested_by=None if stop is None else stop["actor_kind"])
+
+
+def _executor_digest(machine: str, pool: str, deployment: str, destination: str, identity: str,
+                     registered_at_us: int) -> str:
+    return sha256(canonical({"machine": machine, "pool": pool, "deployment": deployment, "destination": destination,
+                             "identity": identity, "registered_at_us": registered_at_us}))
+
+
+def _load_ticket(row: dict, terms: Terms, k: dict) -> Ticket:
+    """A stored ticket, checked against its record and terms and against its own registration snapshot
+    and digest. Never against the live machine or registration rows: they may change or be removed."""
+    ints = ("executor_registered_at_us", "create_by_us", "expires_at_us", "granted_at_us")
+    try:
+        ok = (all(type(k[c]) is int for c in ints) and all(type(k[c]) is str for c in _TICKET_COLUMNS if c not in ints)
+              and _is(TICKET, k["ticket"]) and _is(ID, k["machine"]) and _is(DIGEST, k["executor_identity"])
+              and _is(DIGEST, k["executor_digest"]) and _is(DIGEST, k["digest"])
+              and k["request_digest"] == row["request_digest"] and k["job"] == row["job"]
+              and k["deployment"] == terms.deployment and k["destination"] == terms.destination
+              and k["create_by_us"] == terms.create_by_us and k["expires_at_us"] == terms.expires_at_us
+              and MIN_US <= k["executor_registered_at_us"] <= k["granted_at_us"] < terms.create_by_us
+              and row["accepted_at"] <= k["granted_at_us"]
+              and k["executor_digest"] == _executor_digest(k["machine"], row["pool"], k["deployment"], k["destination"],
+                                                           k["executor_identity"], k["executor_registered_at_us"]))
+        if not ok:
+            raise ValueError("ticket")
+        ticket = Ticket(k["ticket"], row["pool"], row["submitter"], row["name"], k["request_digest"], k["job"], k["machine"],
+                        k["deployment"], k["destination"], k["executor_identity"], k["executor_registered_at_us"],
+                        k["executor_digest"], k["create_by_us"], k["expires_at_us"], k["granted_at_us"], k["digest"])
+    except (TypeError, ValueError, KeyError):
+        raise CorruptLedger("an execution record's ticket is inconsistent") from None
+    if sha256(canonical(ticket.body())) != ticket.digest:
+        raise CorruptLedger("an execution record's ticket is inconsistent")
+    return ticket
 
 
 def _locked(db: DB, scope: Scope, name: str) -> Execution:
@@ -570,7 +748,10 @@ def close(db: DB, scope: Scope, name: str, request, *, quota: int,
 
     Absent name: insert a closed tombstone bound to these terms (it counts against `quota`, like a
     create; it pins nothing). Pending, never-dispatched name with the same terms: close it (no quota
-    needed). Closed already: return it unchanged. Different terms: Conflict, nothing closes."""
+    needed). Closed already: return it unchanged. Different terms: Conflict, nothing closes.
+    Dispatched name: NOT closed. The first call records a stop request (`new` True) and every call
+    returns the record still `dispatched`, closed_reason None, stop_requested set: a request, not a
+    stop. Callers must read `state`, never treat a successful return as closed."""
     terms = _check_call(scope, name, request, quota)
     with db.transaction():
         record = _close_in(db, scope, name, terms, quota, clock, TRUSTED)
@@ -610,10 +791,16 @@ def _close_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clock: 
         t = _read_clock(db, clock)
         _close_row(db, scope, name, t, actor, tombstone=True)
         return replace(_locked(db, scope, name), new=True)
-    existing = _locked(db, scope, name)  # verifies its job is still the held, never-dispatched job
+    existing = _locked(db, scope, name)  # verifies its job is still the held job, and any ticket against its record
     _same_terms(existing, terms)
     if existing.state == "closed":
         return existing
+    if existing.state == "dispatched":  # never closed, never never_dispatched: only a stop request, once
+        if existing.stop_requested:
+            return existing
+        t = _read_time(db, clock)  # bounded new ticket metadata; clock health is still unmeasured
+        _transition(db, scope, name, "stop_requested", actor, t)
+        return replace(_locked(db, scope, name), new=True)
     t = _read_clock(db, clock)  # recorded as read: an unmeasured clock is not corrected here
     _close_row(db, scope, name, t, actor, tombstone=False)
     return replace(_locked(db, scope, name), new=True)
@@ -635,9 +822,10 @@ def _close_row(db: DB, scope: Scope, name: str, t: int, actor: tuple[str, str | 
 
 # ---- transitions: who accepted and who closed each name ------------------------------------------------
 
-TRANSITIONS = ("accepted", "closed")
+TRANSITIONS = ("accepted", "closed", "dispatched", "stop_requested")
 ACTOR_KINDS = ("owner", "recovery", "pool_admin", "trusted_internal", "pre_audit")  # pre_audit: migration 5's backfill
-CLOSERS = ("recovery", "pool_admin")  # server-admin and pool-admin authority: they only ever close
+CLOSERS = ("recovery", "pool_admin")  # server-admin and pool-admin authority: they only ever close (or ask a stop)
+CLOSING = ("closed", "stop_requested")  # what a close writes: a closure, or (dispatched) a stop request
 TRUSTED = ("trusted_internal", None)  # this module's own helpers: the trusted caller is not identified
 
 
@@ -653,34 +841,50 @@ def _check_actor(actor) -> tuple[str, str | None]:
 
 def _transition(db: DB, scope: Scope, name: str, transition: str, actor, at_us: int) -> None:
     kind, who = _check_actor(actor)
-    if (kind == "owner" and who != scope.submitter) or (kind in CLOSERS and transition != "closed"):
+    if (kind == "owner" and who != scope.submitter) or (kind in CLOSERS and transition not in CLOSING):
         raise InvalidRequest("an owner acts only on its own names, and recovery and pool admins only close")
+    if transition == "dispatched" and actor != TRUSTED:
+        raise InvalidRequest("only the trusted internal dispatcher grants a ticket")
     db.run("insert into execution_transitions (pool, submitter, name, transition, actor_kind, actor, at_us) "
            "values (?, ?, ?, ?, ?, ?, ?)", scope.pool, scope.submitter, name, transition, kind, who, at_us)
 
 
-def _check_transitions(row: dict, rows: list[dict]) -> None:
+def _check_transitions(row: dict, rows: list[dict], ticket: Ticket | None = None) -> dict | None:
     """A record has exactly the transitions its state says: accepted iff it was created (at accepted_at),
-    closed iff it is closed (at closed_at), each with an actor allowed for it. An owner is always the
-    record's own submitter. Acceptance is never by recovery or a pool admin (neither can submit); a
-    closure may be by either, naming any member id (the submitter too: the actor kind records the
+    closed iff it is closed (at closed_at), dispatched iff it has a ticket (at granted_at, by
+    trusted_internal only), and at most one stop_requested, only on a dispatched record (at the time read
+    when asked; never pre_audit). Each with an actor allowed for it. An owner is always the record's own
+    submitter. Acceptance is never by recovery or a pool admin (neither can submit); a closure or stop
+    request may be by either, naming any member id (the submitter too: the actor kind records the
     authority chosen). Checked only against the record itself, never against today's members or
-    roles, so history stays valid after a member or role is removed."""
+    roles, so history stays valid after a member or role is removed. Returns the stop request row or None."""
     expected = {}
     if row["origin"] == "create":
         expected["accepted"] = row["accepted_at"]
     if row["state"] == "closed":
         expected["closed"] = row["closed_at"]
+    if ticket is not None:
+        expected["dispatched"] = ticket.granted_at_us
     found = {r["transition"]: r for r in rows}
-    if len(found) != len(rows) or set(found) != set(expected):
+    optional = {"stop_requested"} if ticket is not None else set()
+    if len(found) != len(rows) or not set(expected) <= set(found) <= set(expected) | optional:
         raise CorruptLedger("an execution record's transitions are missing or do not match its state")
     for transition, r in found.items():
         kind, who = r["actor_kind"], r["actor"]
-        actor_ok = ((kind == "owner" and type(who) is str and who == row["submitter"])
-                    or (kind in CLOSERS and transition == "closed" and _is(ID, who))
-                    or (kind in ("trusted_internal", "pre_audit") and who is None))
-        if not (actor_ok and type(r["at_us"]) is int and r["at_us"] == expected[transition]):
+        if transition == "dispatched":
+            actor_ok = kind == "trusted_internal" and who is None
+        elif transition == "stop_requested":
+            actor_ok = ((kind == "owner" and type(who) is str and who == row["submitter"])
+                        or (kind in CLOSERS and _is(ID, who)) or (kind == "trusted_internal" and who is None))
+        else:
+            actor_ok = ((kind == "owner" and type(who) is str and who == row["submitter"])
+                        or (kind in CLOSERS and transition == "closed" and _is(ID, who))
+                        or (kind in ("trusted_internal", "pre_audit") and who is None))
+        at_ok = type(r["at_us"]) is int and (
+            MIN_US <= r["at_us"] <= MAX_US if transition == "stop_requested" else r["at_us"] == expected[transition])
+        if not (actor_ok and at_ok):
             raise CorruptLedger("an execution record's transitions are missing or do not match its state")
+    return found.get("stop_requested")
 
 
 def get(db: DB, scope: Scope, name: str) -> Execution | None:
@@ -698,7 +902,8 @@ EVIDENCE = "ledger_only_unqualified"  # describes this database's record of one 
 CLOCK = "unmeasured"  # the provider clock was read, but nothing measures its skew
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 MAX_INVENTORY_LOCK_TIMEOUT_MS = 60_000
-INCOMPLETE_REASONS = ("before_create_by", "clock_regressed")
+INCOMPLETE_REASONS = ("before_create_by", "clock_regressed", "dispatched_stop_unknown")
+STOP_FIELDS = ("stop_requested", "stop_requested_at_us", "stop_requested_by")  # shown only for dispatched names
 
 
 class LockTimeout(LedgerError):
@@ -715,13 +920,14 @@ class AmbientTransaction(LedgerError):
 class Inventory:
     """One name's ledger state. `complete` means only: at `as_of_us` on the (unmeasured) provider clock,
     at or after create_by, under the name's key, this ledger held exactly this one record and it can
-    never be dispatched. It says nothing about provider resources, physical termination or billing."""
+    never be dispatched. It says nothing about provider resources, physical termination or billing.
+    A dispatched name is never complete (dispatched_stop_unknown), however late: its stop is unknown."""
 
     pool: str
     submitter: str
     name: str
     complete: bool
-    reason: str | None  # why incomplete: before_create_by | clock_regressed
+    reason: str | None  # why incomplete: before_create_by | clock_regressed | dispatched_stop_unknown
     request_digest: str | None  # None: no record (an absent name before create_by)
     spec_digest: str | None
     state: str | None
@@ -731,9 +937,18 @@ class Inventory:
     as_of_us: int | None  # only when complete
     evidence: str = EVIDENCE
     clock: str = CLOCK
+    stop_requested: bool = False  # dispatched names only: a stop was asked for (never that anything stopped)
+    stop_requested_at_us: int | None = None
+    stop_requested_by: str | None = None  # actor kind
 
     def as_dict(self) -> dict:
-        return {key: getattr(self, key) for key in self.__dataclass_fields__}
+        return _bounded_dict(self)
+
+
+def _bounded_dict(view) -> dict:
+    """A view's fields; the stop request fields only for a dispatched name (other shapes are unchanged)."""
+    return {key: getattr(view, key) for key in view.__dataclass_fields__
+            if key not in STOP_FIELDS or view.state == "dispatched"}
 
 
 class _Incomplete(Exception):
@@ -759,7 +974,9 @@ def _view(scope: Scope, name: str, record: Execution | None, complete: bool, rea
     if record is None:
         return Inventory(scope.pool, scope.submitter, name, complete, reason, None, None, None, None, None, None, as_of)
     return Inventory(scope.pool, scope.submitter, name, complete, reason, record.request_digest, record.terms.spec_digest,
-                     record.state, record.origin, record.accepted_at_us, record.closed_at_us, as_of)
+                     record.state, record.origin, record.accepted_at_us, record.closed_at_us, as_of,
+                     stop_requested=record.stop_requested, stop_requested_at_us=record.stop_requested_at_us,
+                     stop_requested_by=record.stop_requested_by)
 
 
 def _lock_wait_failed(exc: BaseException) -> bool:
@@ -839,8 +1056,10 @@ def _inventory_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clo
             raise _Incomplete(None, "before_create_by")
         _close_row(db, scope, name, decided, actor, tombstone=True)
     else:
-        existing = _locked(db, scope, name)  # its job must still be the held, never-dispatched job
+        existing = _locked(db, scope, name)  # its job must still be the held job, and any ticket consistent
         _same_terms(existing, terms)
+        if existing.state == "dispatched":  # stop unknown, whatever the time: never complete, nothing written
+            raise _Incomplete(existing, "dispatched_stop_unknown")
         decided = _read_clock(db, clock)
         if decided < terms.create_by_us:
             raise _Incomplete(existing, "before_create_by")
@@ -852,6 +1071,217 @@ def _inventory_in(db: DB, scope: Scope, name: str, terms: Terms, quota: int, clo
     if as_of < terms.create_by_us or any(as_of < t for t in held):
         raise _Incomplete(existing, "clock_regressed")
     return _Draft(record, as_of)
+
+
+# ---- single-dispatch tickets (migration 6) ------------------------------------------------------------------
+
+
+def _check_scope(scope) -> Scope:
+    if not isinstance(scope, Scope):
+        raise InvalidRequest("scope must be a Scope")
+    return Scope(scope.pool, scope.submitter)  # a Scope built around __post_init__ is checked again
+
+
+def _check_machine_id(machine) -> str:
+    if not _is(ID, machine):
+        raise InvalidRequest("machine must be a machine id")
+    return machine
+
+
+def _read_time(db: DB, clock: Callable[[DB], int]) -> int:
+    """The provider clock as integer microseconds within the ledger's bounds (2020 to 2100), or CorruptLedger."""
+    value = _read_clock(db, clock)
+    if not MIN_US <= value <= MAX_US:
+        raise CorruptLedger("the clock returned a time outside 2020 to 2100")
+    return value
+
+
+def _share(db: DB) -> str:
+    return " for share" if db.dialect == "postgres" else ""  # SQLite: begin immediate holds the database
+
+
+def _machine(db: DB, machine: str, lock: str = " for share") -> dict | None:
+    return db.one("select id, pool, owner, token_hash, created_at, drain from machines where id=?"
+                  + (lock if db.dialect == "postgres" else ""), machine)
+
+
+def machine_identity(row: dict) -> str:
+    """A digest of a machine row's identity: id, pool, owner, token hash and created_at (a finite number,
+    stored as a float: hashed as the exact hex of its float value, -0 as 0). Raises NotDispatchable for a
+    row with no token or a created_at that is not a finite number. No credential material leaves here."""
+    created = row.get("created_at")
+    finite = (type(created) is float and math.isfinite(created)) or (type(created) is int and abs(created) <= MAX_INT)
+    if not (finite and _is(ID, row.get("id")) and _is(ID, row.get("pool")) and type(row.get("owner")) is str
+            and type(row.get("token_hash")) is str and row["token_hash"]):
+        raise NotDispatchable("the machine has no usable identity")
+    return sha256(canonical({"machine": row["id"], "pool": row["pool"], "owner": row["owner"],
+                             "token_hash": row["token_hash"], "created_at": (float(created) + 0.0).hex()}))
+
+
+def _executor(db: DB, machine: str) -> Executor | None:
+    """The machine's registration (locked for share on Postgres), checked against its digest."""
+    row = db.one("select * from execution_executors where machine=?" + _share(db), machine)
+    if row is None:
+        return None
+    try:
+        ok = (row["machine"] == machine and _is(ID, row["pool"]) and _is(OPAQUE, row["deployment"])
+              and _is(OPAQUE, row["destination"]) and _is(DIGEST, row["identity"]) and _is(DIGEST, row["digest"])
+              and type(row["registered_at_us"]) is int and MIN_US <= row["registered_at_us"] <= MAX_US
+              and row["digest"] == _executor_digest(machine, row["pool"], row["deployment"], row["destination"],
+                                                    row["identity"], row["registered_at_us"]))
+    except (TypeError, KeyError, ValueError):
+        ok = False
+    if not ok:
+        raise CorruptLedger("an executor registration is inconsistent")
+    return Executor(machine, row["pool"], row["deployment"], row["destination"], row["identity"],
+                    row["registered_at_us"], row["digest"])
+
+
+def register_executor(db: DB, *, pool: str, machine: str, deployment: str, destination: str,
+                      clock: Callable[[DB], int] = provider_time,
+                      lock_timeout_ms: int = DEFAULT_LOCK_TIMEOUT_MS) -> Executor:
+    """Record, for the operator's trusted internal code, that `machine` may be granted tickets of this
+    (pool, deployment, destination), bound to the machine's current identity. Unqualified bookkeeping:
+    nothing here measures, attests or authenticates the executor, and there is no route to it.
+
+    One timed top-level transaction: lock the machine row (for update: registrations of one machine
+    serialize, and a grant waits for this one's commit; in `pool`, with a usable identity, else
+    NotDispatchable), read or insert the registration, read the clock only for a new one. The same
+    values again return the existing registration (`new` False); different values, or a machine whose
+    identity has changed since, raise Conflict. There is no deregistration here: machine removal deletes
+    a ticketless machine's registration (pool.server)."""
+    if not _is(ID, pool):
+        raise InvalidRequest("pool must be an id")
+    _check_machine_id(machine)
+    if not (_is(OPAQUE, deployment) and _is(OPAQUE, destination)):
+        raise InvalidRequest("deployment and destination must be opaque identities")
+    _check_lock_timeout(lock_timeout_ms)
+    with _top_level(db, lock_timeout_ms):
+        current = _machine(db, machine, " for update")  # one registration of a machine at a time; grants wait
+        if current is None or current["pool"] != pool:
+            raise NotDispatchable("the machine is not in this pool")
+        identity = machine_identity(current)
+        existing = _executor(db, machine)
+        if existing is None:
+            t = _read_time(db, clock)
+            digest = _executor_digest(machine, pool, deployment, destination, identity, t)
+            if db.run("insert into execution_executors (machine, pool, deployment, destination, identity, registered_at_us, "
+                      "digest) values (?, ?, ?, ?, ?, ?, ?) on conflict (machine) do nothing",
+                      machine, pool, deployment, destination, identity, t, digest):
+                return replace(_executor(db, machine), new=True)
+            existing = _executor(db, machine)  # a concurrent registration committed first
+            if existing is None:
+                raise CorruptLedger("the executor registration conflicted but none is visible")
+        if (existing.pool, existing.deployment, existing.destination, existing.identity) != (pool, deployment, destination,
+                                                                                             identity):
+            raise Conflict("the machine is registered with other terms or another identity")
+        return existing
+
+
+def _answer(record: Execution, new: bool) -> Dispatched:
+    return Dispatched(record.ticket, record, new, record.stop_requested, record.stop_requested_at_us,
+                      record.stop_requested_by)
+
+
+def dispatch(db: DB, scope: Scope, name: str, expected, *, machine: str, clock: Callable[[DB], int] = provider_time,
+             lock_timeout_ms: int = DEFAULT_LOCK_TIMEOUT_MS) -> Dispatched:
+    """Grant the single ticket of an accepted, pending name to `machine`, or read back the one it has.
+
+    One timed top-level transaction (LockTimeout; AmbientTransaction inside another transaction):
+      1. lock the key. No record: NotDispatchable. Other terms: Conflict. Closed: NameClosed.
+      2. dispatched already: the same machine gets the existing ticket back (`new` False, the record's
+         current stop request), at any time and whatever has happened to the machine or registration
+         since; no machine, registration or clock is read. Another machine: Conflict, never reassigned.
+      3. lock the machine row (for share): it must exist in the scope's pool, not be drained, and have a
+         usable identity; then the registration (for share): same pool, the terms' deployment and
+         destination, and the machine's current identity. Otherwise NotDispatchable, nothing written.
+      4. read the provider clock. Before max(accepted_at, registered_at): ClockRegressed, nothing
+         written. At or after create_by: close the name never_dispatched (trusted_internal), commit,
+         then raise DeadlineReached carrying the closed record.
+      5. insert the ticket (random 128-bit id) and its registration snapshot, set the state to
+         dispatched, write one `dispatched` transition (trusted_internal); answer after the commit.
+    Does not re-check the submitter's membership: cancellation (close) is the barrier. A ticket is not
+    authority to run, a receipt, or evidence of anything physical."""
+    scope = _check_scope(scope)
+    _check_name(name)
+    terms = Terms.parse(expected)
+    _check_machine_id(machine)
+    _check_lock_timeout(lock_timeout_ms)
+    with _top_level(db, lock_timeout_ms):
+        answer, late = _dispatch_in(db, scope, name, terms, machine, clock)
+    if late is not None:  # committed
+        raise DeadlineReached("create_by has passed: the name was closed as never dispatched", late)
+    return answer
+
+
+def _dispatch_in(db: DB, scope: Scope, name: str, terms: Terms, machine: str,
+                 clock: Callable[[DB], int]) -> tuple[Dispatched | None, Execution | None]:
+    if db.dialect == "postgres":  # SQLite: begin immediate holds the database
+        db.one("select name from executions where pool=? and submitter=? and name=? for update", scope.pool, scope.submitter, name)
+    record = _fetch(db, scope, name)
+    if record is None:
+        raise NotDispatchable("no execution is accepted under this name")
+    _same_terms(record, terms)
+    if record.state == "closed":
+        raise NameClosed(record)
+    if record.state == "dispatched":
+        if record.ticket.machine != machine:
+            raise Conflict("this execution's ticket is bound to another machine")
+        return _answer(record, False), None
+    current = _machine(db, machine)
+    if current is None or current["pool"] != scope.pool or current["drain"] != 0:
+        raise NotDispatchable("the machine is missing, in another pool or drained")
+    identity = machine_identity(current)
+    executor = _executor(db, machine)
+    if (executor is None or executor.pool != scope.pool or executor.deployment != terms.deployment
+            or executor.destination != terms.destination or executor.identity != identity):
+        raise NotDispatchable("the machine has no registration for these terms and its current identity")
+    t = _read_time(db, clock)
+    if t < max(record.accepted_at_us, executor.registered_at_us):
+        raise ClockRegressed("the provider clock read before the name's acceptance or the executor's registration; "
+                             "nothing was written")
+    if t >= terms.create_by_us:
+        _close_row(db, scope, name, t, TRUSTED, tombstone=False)
+        return None, _locked(db, scope, name)
+    ticket = Ticket("t" + secrets.token_hex(16), scope.pool, scope.submitter, name, record.request_digest, record.job,
+                    machine, terms.deployment, terms.destination, executor.identity, executor.registered_at_us,
+                    executor.digest, terms.create_by_us, terms.expires_at_us, t, "")
+    ticket = replace(ticket, digest=sha256(canonical(ticket.body())))
+    db.run("insert into execution_tickets (pool, submitter, name, ticket, request_digest, job, machine, deployment, "
+           "destination, executor_identity, executor_registered_at_us, executor_digest, create_by_us, expires_at_us, "
+           "granted_at_us, digest) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+           ticket.pool, ticket.submitter, ticket.name, ticket.ticket, ticket.request_digest, ticket.job, ticket.machine,
+           ticket.deployment, ticket.destination, ticket.executor_identity, ticket.executor_registered_at_us,
+           ticket.executor_digest, ticket.create_by_us, ticket.expires_at_us, ticket.granted_at_us, ticket.digest)
+    if db.run("update executions set state='dispatched' where pool=? and submitter=? and name=? and state='pending'",
+              scope.pool, scope.submitter, name) != 1:
+        raise CorruptLedger("the locked execution record changed under its key lock")
+    _transition(db, scope, name, "dispatched", TRUSTED, t)
+    granted = _fetch(db, scope, name)
+    if granted is None or granted.ticket != ticket:
+        raise CorruptLedger("the granted ticket does not read back")
+    return _answer(granted, True), None
+
+
+def ticket(db: DB, scope: Scope, name: str) -> Ticket | None:
+    """The name's ticket, or None (no record, or never dispatched). A plain checked read, like get."""
+    record = get(db, scope, name)
+    return None if record is None else record.ticket
+
+
+def refuse_ticketed_machine(db: DB, machine: str) -> None:
+    """Machine removal's guard, inside the caller's transaction (NoTransaction otherwise): lock the
+    machine row (Postgres: for update; SQLite: begin immediate holds the database), then, in a new
+    statement, refuse (MachineHasTicket) if any ticket names it. Any row counts, even one that would not
+    parse or has no record: conservative. In this slice nothing ever lifts it (no receipt exists)."""
+    if type(machine) is not str:
+        raise InvalidRequest("machine must be a string")
+    if not db._savepoint_ready(db.conn()):
+        raise NoTransaction("refuse_ticketed_machine must run inside the caller's removal transaction")
+    if db.dialect == "postgres":
+        db.one("select id from machines where id=? for update", machine)
+    if db.one("select 1 as x from execution_tickets where machine=? limit 1", machine):
+        raise MachineHasTicket("the machine has an execution ticket whose stop is unconfirmed")
 
 
 def unless_pinned(db: DB, artifact: str, action: Callable[[], int]) -> int:

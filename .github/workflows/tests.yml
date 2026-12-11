@@ -72,7 +72,7 @@ jobs:
       - name: Compute pool tests on Postgres
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
-        run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py tests/test_pool_executions.py tests/test_pool_execution_inventory.py tests/test_pool_execution_access.py tests/test_pool_execution_pool_admin.py
+        run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py tests/test_pool_executions.py tests/test_pool_execution_inventory.py tests/test_pool_execution_access.py tests/test_pool_execution_pool_admin.py tests/test_pool_execution_tickets.py tests/test_pool_execution_machine_guard.py
 
   envtasks-docker:
     # A1: exercise the four opt-in lifecycle tests on a real engine, serially because they share
