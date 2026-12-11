@@ -105,6 +105,15 @@ function noMarks() {
       assert.equal(await row("oc").locator(".badge.bad", { hasText: "stopped" }).count(), 1);
       assert.equal(await focused(), "client/oc");
 
+      // Guide navigation remains keyboard-focused while live status changes around it.
+      const navFocus = ["guide/title", "guide/step/1", "docs/opencode/oc"];
+      for (const [index, key] of navFocus.entries()) {
+        await page.locator(`[data-focus="${key}"]`).focus();
+        await page.evaluate((index) => { board.heard.oc = Date.now() / 1000 - (index % 2 ? 400 : 0); draw(); }, index);
+        assert.equal(await focused(), key);
+        assert.equal(await row("oc").locator(index % 2 ? ".badge.bad" : ".badge.good").count(), 1);
+      }
+
       // The reference agent: Anthropic by default, the exact command a shell reads.
       await page.locator('[data-join="ref"]').click();
       await page.locator('[data-sdk-backend="ref"]').waitFor();

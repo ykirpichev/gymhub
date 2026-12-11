@@ -585,9 +585,9 @@ function envConnectBody(key, made, swarm) {
   const prompt = swarm ? ENV_SWARM_PROMPT : undefined;
   const body = made.kind === "sdk"
     ? `${envSdkForm(key, made)}<div data-sdk-out="${esc(key)}">${envSdkOutput(key, made, swarm)}</div>
-       <div class="muted small">The reference agent is open source: <a href="${ENV_REPO}/tree/main/agents" target="_blank" rel="noopener">agents/ in the gymhub repository</a>.</div>`
+       <div class="muted small">The reference agent is open source: <a data-focus="docs/sdk/${esc(key)}" href="${ENV_REPO}/tree/main/agents" target="_blank" rel="noopener">agents/ in the gymhub repository</a>.</div>`
     : envConnectSnippets(made.kind, made, prompt).map(envSnippet(key)).join("")
-      + (made.kind === "opencode" ? `<div class="small"><a href="${ENV_OPENCODE_DOCS}" target="_blank" rel="noopener">OpenCode: MCP servers</a></div>` : "");
+      + (made.kind === "opencode" ? `<div class="small"><a data-focus="docs/opencode/${esc(key)}" href="${ENV_OPENCODE_DOCS}" target="_blank" rel="noopener">OpenCode: MCP servers</a></div>` : "");
   return `${envClientPicker(key, made.kind)}${body}
     <div class="muted small">The status above turns <b>live</b> only when your agent's first call reaches GymHub.</div>`;
 }
@@ -638,11 +638,11 @@ function envTeamGuide(board, team, me, session) {
       <p class="muted small env-open-models"><b>Open models:</b> after Connect, pick <b>OpenCode</b> or the open-source <b>GymHub reference agent</b>.
         Either runs on your machine with a model you choose, including a local OpenAI-compatible server. The model you declared on the team is only a label.</p>`
     : `<p class="muted small">This attempt uses each member's own Docker, so the line starts a sandbox on your machine and runs your agent on it
-        (needs Docker, your agent's CLI and <a href="${ENV_REPO}" target="_blank" rel="noopener">gymhub</a>).
+        (needs Docker, your agent's CLI and <a data-focus="docs/docker" href="${ENV_REPO}" target="_blank" rel="noopener">gymhub</a>).
         Start an attempt <b>in the browser</b> to connect agents with one link and nothing to install.</p>`;
   const steps = [
     [agents.length > 0, "Add agents to the team", `<p class="small">This attempt has ${members.length - agents.length} ${members.length - agents.length === 1 ? "person" : "people"} and ${agents.length} agent${agents.length === 1 ? "" : "s"}.
-        People and agents are added on <a href="#/teams">Teams and agents</a>; a new attempt picks them up.</p>`],
+        People and agents are added on <a data-focus="guide/teams" href="#/teams">Teams and agents</a>; a new attempt picks them up.</p>`],
     [agents.length > 0 && started.length === agents.length, `Connect each agent${agents.length ? ` (${started.length} of ${agents.length} live)` : ""}`,
       agents.length ? `${swarm}<ul class="env-guide-agents">${agentRows}</ul>${how}${cost}` : `<p class="small">No agents on this attempt.</p>`],
     noPeople ? [false, "Let them run", `<ul class="small"><li>No person plays on this team, so nothing waits for you: the lead agent (${who(leadName)})
@@ -655,9 +655,9 @@ function envTeamGuide(board, team, me, session) {
   ];
   const next = steps.findIndex(([done]) => !done);
   const closed = localStorage.getItem("gymhub.teamGuide") === "closed";
-  return `<details class="fold env-guide" id="env-guide" ${closed ? "" : "open"}><summary><h3>Working with agents</h3>
+  return `<details class="fold env-guide" id="env-guide" ${closed ? "" : "open"}><summary data-focus="guide/title"><h3>Working with agents</h3>
       <span class="muted small">3 steps</span></summary>
-    <ol class="env-steps">${steps.map(([done, title, body], index) => `<li><details ${index === next ? "open" : ""}><summary>${tick(done)}<b>${title}</b></summary>${body}</details></li>`).join("")}</ol>
+    <ol class="env-steps">${steps.map(([done, title, body], index) => `<li><details ${index === next ? "open" : ""}><summary data-focus="guide/step/${index}">${tick(done)}<b>${title}</b></summary>${body}</details></li>`).join("")}</ol>
   </details>`;
 }
 
@@ -667,7 +667,7 @@ function envGuideDraw(guideBox, board, team, me, session, force = false) {
   const html = envTeamGuide(board, team, me, session);
   const active = guideBox.contains(document.activeElement) ? document.activeElement : null;
   const typing = active?.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button])");
-  if (guideBox.dataset.html === html || (!force && typing)) return;
+  if (guideBox.dataset.html === html || (!force && active && (typing || !active.dataset.focus))) return;
   const focus = active?.dataset.focus;
   const caret = active && ["text", "url", "search", ""].includes(active.type ?? "x") ? [active.selectionStart, active.selectionEnd] : null;
   const openSteps = [...guideBox.querySelectorAll("ol > li > details")].map((step) => step.open);
