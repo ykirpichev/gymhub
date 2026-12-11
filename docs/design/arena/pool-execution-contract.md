@@ -263,9 +263,9 @@ connection's actual state (sqlite3 `in_transaction`, psycopg `transaction_status
 counts) and refuses before changing any setting. So inventory never answers after a savepoint release
 that an outer transaction could undo, and a shorter lock timeout never outlives its transaction.
 Inventory reports this refusal as `AmbientTransaction`. Untimed nested transactions behave as before.
-Authentication, recovery principals, operator configuration, audit, rate limits, clock health and
-steps 3 to 5 remain open; `production_gate()`
-still refuses.
+`executions.inventory` itself takes trusted inputs. Authentication, recovery principals, operator
+configuration and audit are provided by the access library described below. Rate limits, clock
+health and steps 3 to 5 remain open, and `production_gate()` still refuses.
 
 The rest of step 2's ledger access is implemented as an internal library only:
 `pool/execution_access.py` (with `tests/test_pool_execution_access.py`), migration 5 and
@@ -283,8 +283,9 @@ submit role, or at least one retained name in that scope. So a former owner keep
 an unrelated scope refuses. Server admins (`members.is_admin`) recover a target's original key
 (read, close, inventory) in an existing pool when the target scope is fenced in the same way, which
 includes deleted or removed targets that retained names. Tombstones count against the target's
-quota. Pool-admin recovery is deferred. Every authority refusal has one fixed message and rolls the
-whole transaction back before any audit row. Revocation is a direct database change for now
+quota. Pool admins can close a target's names (see the pool-admin section below) but cannot read
+or inventory them. Every authority refusal has one fixed message and rolls the whole transaction
+back before any audit row. Revocation is a direct database change for now
 (token, admin flag, member, role or pool rows). A call that locked the rows first finishes and the
 revocation waits for its commit; a call waiting on an uncommitted revocation sees it. Both orders are
 tested on two independent DB instances; the Postgres behaviour is shown only by CI's
@@ -292,15 +293,17 @@ tested on two independent DB instances; the Postgres behaviour is shown only by 
 
 Audit is bounded aggregates, not access history. `execution_transitions` holds at most one
 `accepted` and one `closed` row per retained name, with the actor kind (`owner`, `recovery`,
-`trusted_internal`, or `pre_audit` for records from before migration 5) and the member when known.
+`pool_admin`, `trusted_internal`, or `pre_audit` for records from before migration 5) and the
+member when known.
 Reads refuse a record whose transitions are missing or do not match it. An `owner` actor must be the
 record's own submitter, and acceptance is never by `recovery`; a recovery closure names the admin.
 These checks use only the record itself, never today's members or roles, so history stays valid after
 a member or role is removed. A record and its transitions are read in one joined statement (one
 snapshot, also under Postgres READ COMMITTED), so a read that races a committed closure answers with
 the state it read rather than a false CorruptLedger. The pins and held job, read afterwards, never
-change after the commit that created them. Reads take no key lock and never retry. `execution_access` counts
-authorized server-admin recovery calls per (admin, pool, submitter, name or one `''` bucket for
+change after the commit that created them. Reads take no key lock and never retry.
+`execution_access` counts authorized server-admin recovery calls (and pool-admin closes, below)
+per (admin, pool, submitter, name or one `''` bucket for
 names not retained afterwards, action, outcome). So rows are bounded by the admins who ever made
 such a call, eligible scopes and the retained names (the historical maximum, not today's quota),
 and arbitrary absent names never allocate rows. Authorized recovery calls are counted whether they
@@ -323,6 +326,46 @@ records would read as corrupt. Running old and new ledger writers together is no
 (nothing writes the ledger in production yet). Not in this slice: per-event history, audit
 retention or deletion, rate limits, clock health, restore detection, executors and any enabled
 service.
+
+Pool-admin contract-path cancellation is implemented in the same internal library, close only:
+`close(..., target=..., authority="pool_admin")` (with `tests/test_pool_execution_pool_admin.py`).
+Owner calls (no target) and server-admin recovery (a target with no authority, or
+`authority="server_admin"`) are unchanged. An authority without a target, or any value other than
+those two strings, is refused before the database is touched. In the same timed transaction, the
+caller must hold a valid member token and role `admin` in the existing pool. There is no fallback in
+either direction: `members.is_admin` grants nothing here, and a pool admin gains nothing on the
+server-admin path. The target scope must be fenced as for server recovery: a current submit role,
+or a retained name, so a deleted or removed target that still has retained names stays closable.
+The caller may be the target; the call is still audited as a pool-admin close. The call closes the
+target's original key, absent names included: a tombstone counted against the target's quota.
+`read` and `inventory` are unchanged; their explicit-target path stays server-admin only, so pool
+admins get no read-back or inventory authority.
+
+Locks are taken in this order: the caller's member row, the target's member row, the pool row, then
+the caller's and the target's `pool_members` rows in one statement in member-id order. The ledger's
+key, quota and clock, and every ledger write, then run inside the recovery savepoint; the counter is
+written after it, and the response is built after the outer commit. The server's single-row role
+change route and direct revocations serialize with a call in both orders (tested on two
+independent DB instances; Postgres only in CI). The sorted statement orders a call only against
+transactions that lock those role rows in the same order. A direct revocation that changes several
+authority rows in another order can still deadlock with a call. The database then rolls one side
+back; on the call's side everything rolls back and no aggregate is written.
+
+The audit needs no new table or column. A closure records actor kind `pool_admin` (closed only, any
+member id, the target included), and its counter uses the action key `pool_admin_close`, so the
+authority used at the time is kept even for a member who is both a server admin and a pool admin.
+Validation never re-reads roles, and existing rows are kept unchanged. The counter bound becomes a
+sum, over every member who ever made an authorized call and each of the four action keys it used,
+of eligible scopes × (retained names + 1) × 3 outcomes. Code from before this change reads a
+`pool_admin` transition as corrupt: stop and upgrade every ledger reader and writer before the first
+pool-admin closure.
+
+What exists now: owner submit, read, close and inventory; server-admin read, close and inventory of
+a target's key; pool-admin close of a target's key. What does not: pool-admin read or inventory,
+closing by request digest instead of full terms, the pool-deletion guard (a deleted pool blocks
+both server-admin and pool-admin recovery), per-event history, audit retention or deletion, rate
+limits, clock health, restore detection, executors, receipts, and any route, consumer or enabled
+service. `production_gate()` still refuses, and nothing serves or calls this library.
 
 The first ledger slice can be built and tested locally/CI without creating real resources. It will
 not by itself satisfy any execution guarantee beyond its demonstrated database behavior. If the

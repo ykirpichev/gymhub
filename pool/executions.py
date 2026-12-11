@@ -39,12 +39,15 @@ Trusted caller preconditions (not checked here, and no argument here authenticat
 
 Transitions: every acceptance and every closure writes one execution_transitions row (at most one
 `accepted` and one `closed` per name) with its actor: these helpers write `trusted_internal` with no
-member id; pool/execution_access.py writes `owner` or `recovery` with the member; migration 5 backfilled
-`pre_audit` rows for records that existed before. Reads require them to match the record exactly.
+member id; pool/execution_access.py writes `owner`, `recovery` (server admin) or `pool_admin` with the
+member; migration 5 backfilled `pre_audit` rows for records that existed before. Reads require them to
+match the record exactly. Code older than `pool_admin` reads such a closure as CorruptLedger: upgrade
+every ledger reader and writer before the first pool-admin closure.
 
 Not implemented (gates that stay closed)
   - Authentication here. pool/execution_access.py is the authenticated internal layer (member tokens,
-    pool roles, server-admin recovery), with no route or consumer yet; these helpers trust their caller.
+    pool roles, server-admin recovery, pool-admin close), with no route or consumer yet; these helpers
+    trust their caller.
   - Clock health. `provider_time` reads Postgres `clock_timestamp()` after the key, quota and artifact
     locks, or the single SQLite host's clock. Nothing measures skew, so `production_gate()` always
     refuses: no endpoint may admit contract executions until an authenticated clock-health policy exists.
@@ -633,15 +636,16 @@ def _close_row(db: DB, scope: Scope, name: str, t: int, actor: tuple[str, str | 
 # ---- transitions: who accepted and who closed each name ------------------------------------------------
 
 TRANSITIONS = ("accepted", "closed")
-ACTOR_KINDS = ("owner", "recovery", "trusted_internal", "pre_audit")  # pre_audit: backfilled by migration 5
+ACTOR_KINDS = ("owner", "recovery", "pool_admin", "trusted_internal", "pre_audit")  # pre_audit: migration 5's backfill
+CLOSERS = ("recovery", "pool_admin")  # server-admin and pool-admin authority: they only ever close
 TRUSTED = ("trusted_internal", None)  # this module's own helpers: the trusted caller is not identified
 
 
 def _check_actor(actor) -> tuple[str, str | None]:
-    """owner and recovery name a member id; trusted_internal names nobody. pre_audit is never written
-    by code (only migration 5's backfill of records that existed before transitions were kept)."""
+    """owner, recovery and pool_admin name a member id; trusted_internal names nobody. pre_audit is never
+    written by code (only migration 5's backfill of records that existed before transitions were kept)."""
     ok = (type(actor) is tuple and len(actor) == 2
-          and ((actor[0] in ("owner", "recovery") and _is(ID, actor[1])) or actor == TRUSTED))
+          and ((actor[0] in ("owner", *CLOSERS) and _is(ID, actor[1])) or actor == TRUSTED))
     if not ok:
         raise InvalidRequest("the transition actor is not a known kind")
     return actor
@@ -649,8 +653,8 @@ def _check_actor(actor) -> tuple[str, str | None]:
 
 def _transition(db: DB, scope: Scope, name: str, transition: str, actor, at_us: int) -> None:
     kind, who = _check_actor(actor)
-    if (kind == "owner" and who != scope.submitter) or (kind == "recovery" and transition != "closed"):
-        raise InvalidRequest("an owner acts only on its own names, and recovery only closes")
+    if (kind == "owner" and who != scope.submitter) or (kind in CLOSERS and transition != "closed"):
+        raise InvalidRequest("an owner acts only on its own names, and recovery and pool admins only close")
     db.run("insert into execution_transitions (pool, submitter, name, transition, actor_kind, actor, at_us) "
            "values (?, ?, ?, ?, ?, ?, ?)", scope.pool, scope.submitter, name, transition, kind, who, at_us)
 
@@ -658,9 +662,10 @@ def _transition(db: DB, scope: Scope, name: str, transition: str, actor, at_us: 
 def _check_transitions(row: dict, rows: list[dict]) -> None:
     """A record has exactly the transitions its state says: accepted iff it was created (at accepted_at),
     closed iff it is closed (at closed_at), each with an actor allowed for it. An owner is always the
-    record's own submitter. Acceptance is never by recovery (recovery cannot submit); a closure may be
-    by a recovery actor, who is anyone's member id. Checked only against the record itself, never
-    against today's members or roles, so history stays valid after a member or role is removed."""
+    record's own submitter. Acceptance is never by recovery or a pool admin (neither can submit); a
+    closure may be by either, naming any member id (the submitter too: the actor kind records the
+    authority chosen). Checked only against the record itself, never against today's members or
+    roles, so history stays valid after a member or role is removed."""
     expected = {}
     if row["origin"] == "create":
         expected["accepted"] = row["accepted_at"]
@@ -672,7 +677,7 @@ def _check_transitions(row: dict, rows: list[dict]) -> None:
     for transition, r in found.items():
         kind, who = r["actor_kind"], r["actor"]
         actor_ok = ((kind == "owner" and type(who) is str and who == row["submitter"])
-                    or (kind == "recovery" and transition == "closed" and _is(ID, who))
+                    or (kind in CLOSERS and transition == "closed" and _is(ID, who))
                     or (kind in ("trusted_internal", "pre_audit") and who is None))
         if not (actor_ok and type(r["at_us"]) is int and r["at_us"] == expected[transition]):
             raise CorruptLedger("an execution record's transitions are missing or do not match its state")

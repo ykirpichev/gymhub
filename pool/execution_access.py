@@ -8,7 +8,8 @@ or a credential.
 Who may do what (a member token, checked in the same transaction as the ledger work)
   submit(db, token, pool, name, request, config=...)          owner: create, or read back the same terms
   read(db, token, pool, name, config=..., target=None)        owner, or server-admin recovery of `target`
-  close(db, token, pool, name, request, config=..., target=None)
+  close(db, token, pool, name, request, config=..., target=None, authority=None)
+                                                              owner, server-admin recovery, or pool-admin close
   inventory(db, token, pool, name, expected, config=..., target=None)
 
   Owner (target None): the scope is (pool, the token's member). submit needs an explicit role row of
@@ -20,41 +21,59 @@ Who may do what (a member token, checked in the same transaction as the ledger w
   Recovery (target given): the token's member must be a server admin (members.is_admin), the pool must
   exist and the target scope must be fenced in the same way (a current submit role, or a retained name:
   so a deleted or removed target's retained names stay recoverable). It acts on the target's original
-  key and counts against the target's quota. Pool-admin recovery is not implemented.
+  key and counts against the target's quota. This is the default when a target is given
+  (authority None or "server_admin").
+  Pool-admin close (close only, authority="pool_admin", target required): the token's member must
+  hold role `admin` in this existing pool, read and locked now (members.is_admin is not consulted: no
+  fallback either way). The target scope must be fenced as above; the actor may be the target (audited
+  as pool_admin, the authority chosen). It closes the target's original key, absent names included
+  (a tombstone counting against the target's quota). read and inventory have no pool-admin authority:
+  their explicit-target path stays server-admin only. An authority without a target, or one that is
+  not one of these strings, is refused (InvalidRequest) before the database is touched.
   Every refusal of authority (Unauthenticated, NotPermitted) has one fixed message and rolls the whole
   transaction back: nothing is written, not even an audit row.
 
 Locks and authority (one top-level transaction, timed by config.lock_timeout_ms)
   The authority rows are read and locked inside the ledger's own transaction, never from a snapshot
   taken before it: the actor's members row (by token hash), the target's members row, the pools row,
-  the target's pool_members row (Postgres: `for share`; SQLite: `begin immediate` holds the database),
-  then the ledger's key, quota and artifact locks and the clock. The quota fence is a plain read:
+  the target's pool_members row and, for a pool-admin close, the actor's, both in one statement in
+  member-id order (Postgres: `for share`; SQLite: `begin immediate` holds the database), then (in the
+  recovery savepoint) the ledger's key, quota and artifact locks and the clock. The quota fence is a plain read:
   execution_quota.used never decreases. Revocation is a direct database change for now (clearing or
   changing members.token_hash, members.is_admin, deleting the member, deleting or changing its
   pool_members row, deleting the pool), each in its own transaction. Whichever takes the row first
   decides: a call that locked the authority first finishes with it and the revocation waits for its
   commit; a call that waits on an uncommitted revocation sees its committed result (Postgres re-reads
-  the changed row, so a cleared token, a removed admin flag or a deleted role refuses). A revocation
-  that changes several authority rows should change them in the order above, or a deadlock is
-  possible (the database detects it and rolls one side back). Lock waits over the timeout raise
+  the changed row, so a cleared token, a removed admin flag or a deleted role refuses). The server's
+  own role change (PUT /v1/pools/{pool}/members/{member}) is one single-row update and serializes the
+  same way. The sorted role-row statement orders this call only against transactions that lock those
+  rows in member-id order too; a revocation that changes several authority rows in another order (or
+  mixes members, pools and pool_members rows in a different order than above) can still deadlock with
+  a call. The database detects it and rolls one side back; on this side that is an unexpected database
+  error: everything rolls back and no aggregate is written. Lock waits over the timeout raise
   LockTimeout with everything rolled back; called inside another transaction, AmbientTransaction.
 
 Audit (migration 5): bounded aggregates, not a history
   execution_transitions holds, per retained name, at most one `accepted` and one `closed` row with the
-  actor kind (owner, recovery, trusted_internal, or pre_audit for records from before migration 5) and
-  the member id when known. execution_access holds counters of server-admin recovery calls that passed
-  authorization: one row per (admin, pool, submitter, name_key, action, outcome), where name_key is the
-  name when it is retained after the call and '' (one bucket) when it is not, action is read, close or
-  inventory and outcome ok, incomplete or refused (a defined ledger refusal: Conflict, QuotaExceeded,
-  CorruptLedger, ...). Rows are therefore bounded by (every admin that ever made such a call) x
-  (eligible scopes) x (retained names + 1) x 9; nothing an unauthorized caller sends allocates a row.
+  actor kind (owner, recovery for a server admin, pool_admin, trusted_internal, or pre_audit for records
+  from before migration 5) and the member id when known; recovery and pool_admin appear on `closed`
+  only. The kind records the authority used at the time; validation never re-reads roles.
+  execution_access holds counters of recovery calls that passed authorization: one row per (actor,
+  pool, submitter, name_key, action, outcome), where name_key is the name when it is retained after
+  the call and '' (one bucket) when it is not, action is read, close or inventory (server admin) or
+  pool_admin_close (pool admin), and outcome ok, incomplete or refused (a defined ledger refusal:
+  Conflict, QuotaExceeded, CorruptLedger, ...). Rows are therefore bounded by the sum, over every
+  member that ever made an authorized call and each action key it used, of (scopes it could act on
+  under that key's authority) x (retained names + 1) x 3; the action keys are a fixed set of four, and
+  nothing an unauthorized caller sends allocates a row. No new table or column: pool-admin closures
+  add only the new kind and action values, and every existing row is kept as it was.
   Each row keeps `count` and `saturated`: `count` goes up by one per call until it reaches
   MAX_COUNT = 2**53 - 1 (the call that brings it to MAX_COUNT is counted and leaves `saturated` 0);
   every later call leaves `count` at MAX_COUNT and sets `saturated` to 1, meaning "one or more calls
   after the cap were not counted". A saturated counter never fails a call or blocks a closure. Each
   row also keeps min/max_observed_at_us, the lowest and highest clock values observed; the clock is
   unmeasured and may move backwards, so they are not first/last event times.
-  What is counted: every server-admin recovery call that passed authorization and committed, whether
+  What is counted: every server-admin recovery or pool-admin close that passed authorization and committed, whether
   its outcome was ok, incomplete or a defined ledger refusal (refused). What leaves no aggregate:
   owner calls, authorization refusals (Unauthenticated, NotPermitted), lock timeouts, ambient
   transactions, and unexpected or database failures (including a failed commit). Rows are kept: there
@@ -73,6 +92,8 @@ Migrating: migration 5 backfills one pre_audit transition for each accepted_at /
 recorded (no actor). Stop every process that writes the ledger with older code before migrating:
 older code does not write transitions, and its records would then read as CorruptLedger. Running old
 and new ledger writers together is not supported (nothing writes the ledger in production yet).
+Pool-admin closures need no migration, but code from before them reads a `pool_admin` transition as
+CorruptLedger: stop and upgrade every ledger reader and writer before the first pool-admin closure.
 """
 
 from __future__ import annotations
@@ -88,7 +109,8 @@ from pool.executions import (CLOCK, EVIDENCE, ID, MAX_INVENTORY_LOCK_TIMEOUT_MS,
                              QuotaExceeded, Scope, Terms, provider_time)
 
 SUBMIT_ROLES = ("admin", "member")
-ACTIONS = ("read", "close", "inventory")
+ACTIONS = ("read", "close", "inventory", "pool_admin_close")  # pool_admin_close: close under pool-admin authority
+AUTHORITIES = ("server_admin", "pool_admin")  # close's explicit-target authorities; read/inventory: server_admin only
 OUTCOMES = ("ok", "incomplete", "refused")
 ABSENT = ""  # the one name_key of every recovery call whose name is not retained afterwards
 MAX_COUNT = 2 ** 53 - 1
@@ -198,22 +220,29 @@ class _Authority:
     pool_exists: bool
     submit_role: bool  # the target exists and holds an explicit admin/member row in the existing pool
     retained: bool  # the target has retained at least one name in the pool (execution_quota used >= 1)
+    actor_role: str | None = None  # pool-admin calls only: the actor's own role in this pool, locked
 
     @property
     def fenced(self) -> bool:
         return self.submit_role or self.retained
 
 
-def _authority(db: DB, scope: Scope) -> _Authority:
-    """Lock the target's members row, the pools row and the target's pool_members row (in that order,
-    after the actor's row), then read the quota fence (plain read: `used` only grows)."""
+def _authority(db: DB, scope: Scope, actor: str | None = None) -> _Authority:
+    """Lock the target's members row, the pools row, then the pool_members rows of the target and (for a
+    pool-admin call) the actor, in one statement in member-id order; then read the quota fence (plain
+    read: `used` only grows). All after the actor's members row."""
     share = _share(db)
     member = db.one("select id from members where id=?" + share, scope.submitter)
     pool = db.one("select id from pools where id=?" + share, scope.pool)
-    role = db.one("select role from pool_members where pool=? and member=?" + share, scope.pool, scope.submitter)
+    who = sorted({scope.submitter, actor} - {None})
+    roles = {r["member"]: r["role"] for r in db.all(
+        f"select member, role from pool_members where pool=? and member in ({', '.join('?' * len(who))}) order by member"
+        + share, scope.pool, *who)}
     quota = db.one("select used from execution_quota where pool=? and submitter=?", scope.pool, scope.submitter)
     retained = quota is not None and type(quota["used"]) is int and quota["used"] >= 1
-    return _Authority(pool is not None, bool(member and pool and role and role["role"] in SUBMIT_ROLES), retained)
+    role = roles.get(scope.submitter)
+    return _Authority(pool is not None, bool(member and pool and role in SUBMIT_ROLES), retained,
+                      roles.get(actor) if actor else None)
 
 
 def _owner(db: DB, digest: str | None, pool: str) -> tuple[Scope, tuple[str, str], _Authority]:
@@ -230,7 +259,7 @@ def _count(db: DB, admin: str, scope: Scope, name_key: str, action: str, outcome
     refuses (CorruptLedger, rolling everything back) on a row that breaks these rules."""
     if action not in ACTIONS or outcome not in OUTCOMES or not (name_key == ABSENT or ex._is(ex.NAME, name_key)):
         raise ValueError("not an access counter key")
-    at =ex._read_clock(db, clock)
+    at = ex._read_clock(db, clock)
     if not 0 <= at <= MAX_OBSERVED_US:
         raise CorruptLedger("the clock returned a value the access counters cannot hold")
     key = (admin, scope.pool, scope.submitter, name_key, action, outcome)
@@ -256,22 +285,31 @@ def _counter_ok(row: dict) -> bool:
 
 
 def _recover(db: DB, digest: str | None, scope: Scope, name: str, action: str, config: LedgerConfig,
-             clock: Callable[[DB], int], body: Callable[[tuple[str, str]], object]):
-    """Server-admin recovery: authority locks, then `body` in a savepoint, then the counter, then the
-    commit. Returns ("ok", result) or ("incomplete", _Incomplete), after the commit; raises a defined
-    ledger refusal after committing its counter."""
+             clock: Callable[[DB], int], body: Callable[[tuple[str, str]], object], authority: str = "server_admin"):
+    """Recovery on the target's original key: authority locks, then `body` (every ledger lock, the
+    clock and every ledger write) in a savepoint, then the counter, then the commit. Returns ("ok",
+    result) or ("incomplete", _Incomplete), after the commit; raises a defined ledger refusal after
+    committing its counter. `authority`: server_admin (members.is_admin; actor kind recovery) or
+    pool_admin (the actor's own role in this pool is admin; actor kind pool_admin, close only)."""
     refusal = None
     with ex._top_level(db, config.lock_timeout_ms):
         actor = _authenticate(db, digest)
-        if actor["is_admin"] not in (1, True):
-            raise NotPermitted()
-        authority = _authority(db, scope)
-        if not (authority.pool_exists and authority.fenced):
+        if authority == "server_admin":
+            if actor["is_admin"] not in (1, True):
+                raise NotPermitted()
+            held = _authority(db, scope)
+            kind = "recovery"
+        else:  # pool_admin: no fallback to is_admin, and is_admin grants nothing here
+            held = _authority(db, scope, actor["id"])
+            if held.actor_role != "admin":
+                raise NotPermitted()
+            kind = "pool_admin"
+        if not (held.pool_exists and held.fenced):
             raise NotPermitted()
         outcome, result = "ok", None
         try:
             with db.savepoint():
-                result = body(("recovery", actor["id"]))
+                result = body((kind, actor["id"]))
         except ex._Incomplete as incomplete:  # its provisional writes are rolled back with the savepoint
             outcome, result = "incomplete", incomplete
         except REFUSALS as exc:
@@ -335,9 +373,14 @@ def read(db: DB, token: str, pool: str, name: str, *, config: LedgerConfig, targ
 
 
 def close(db: DB, token: str, pool: str, name: str, request, *, config: LedgerConfig, target: str | None = None,
-          clock: Callable[[DB], int] = provider_time) -> LedgerView:
+          authority: str | None = None, clock: Callable[[DB], int] = provider_time) -> LedgerView:
     """Close a name that was never dispatched (an absent name gets a tombstone that counts against the
-    scope's quota). Owner, or (target) server-admin recovery of the target's original key."""
+    scope's quota). Owner (no target, no authority), or recovery of the target's original key under the
+    explicitly chosen `authority`: server_admin (the default when a target is given) or pool_admin."""
+    if authority is not None and (type(authority) is not str or authority not in AUTHORITIES):
+        raise InvalidRequest(f"authority must be one of {', '.join(AUTHORITIES)}")
+    if authority is not None and target is None:
+        raise InvalidRequest("an authority needs an explicit target")
     config, scope = _prepare(config, pool, name, target)
     terms = Terms.parse(request)
     digest = member_token_hash(token)
@@ -349,8 +392,9 @@ def close(db: DB, token: str, pool: str, name: str, request, *, config: LedgerCo
                 raise NotPermitted()
             record = ex._close_in(db, own, name, terms, quota, clock, actor)
     else:
-        _, record = _recover(db, digest, scope, name, "close", config, clock,
-                             lambda actor: ex._close_in(db, scope, name, terms, quota, clock, actor))
+        chosen = authority or "server_admin"
+        _, record = _recover(db, digest, scope, name, "close" if chosen == "server_admin" else "pool_admin_close", config,
+                             clock, lambda actor: ex._close_in(db, scope, name, terms, quota, clock, actor), chosen)
     return _view(record)
 
 
