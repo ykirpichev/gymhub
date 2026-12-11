@@ -120,7 +120,7 @@ PROXY_COMMANDS = {
     (f"git apply --check --reverse {PATCH_DEST}", UPSTREAM_WORKDIR, UPSTREAM_USER): "reverse_check",
     ("git -c core.fileMode=false diff", UPSTREAM_WORKDIR, None): "diff",
 }
-STAGE_OPS = ("stage_env", "stage_source", "stage_head", "stage_clean")
+STAGE_OPS = ("stage_env", "stage_source", "stage_index", "stage_head", "stage_clean")
 
 ExecResult = namedtuple("ExecResult", ["exit_code", "output"])  # docker-py's field names, as run_instance reads
 
@@ -435,6 +435,7 @@ class Transport(nd._Lifecycle):
         self.limit: str | None = None   # wall_timeout | output_limit | cancelled
         self.started = self.staged = self.eval_mapped = self.oom_killed = False
         self.execs = 0
+        self.eval_output = None
         self.eval_output_bytes = 0
         self._current = nd._Run()
         self._used = False
@@ -532,6 +533,8 @@ class Transport(nd._Lifecycle):
                            "--no-same-owner"], None),
             "stage_source": (["tar", "-xf", f"{INPUTS_DIR}/{SOURCE_ARCHIVE}", "-C", TESTBED, "--no-same-owner"],
                              None),
+            "stage_index": (["/bin/bash", "-c", 'rm -f .git/index && git read-tree "$1"',
+                             "gymhub-stage", self.base], TESTBED),
             "stage_head": (["/bin/bash", "-c", 'test "$(git rev-parse --verify --quiet "HEAD^{commit}")" = "$1"',
                             "gymhub-stage", self.base], TESTBED),
             "stage_clean": (["/bin/bash", "-c", 's="$(git status --porcelain=v1 --untracked-files=all '
@@ -618,6 +621,8 @@ class Transport(nd._Lifecycle):
         except OSError:
             self._fault("engine")
         run.out = nd._Drain(run.proc.stdout, keep, stop.set)
+        if op == "eval":
+            self.eval_output = run.out
         run.err = nd._Drain(run.proc.stderr, ERR_KEEP)
         for thread in (run.out, run.err):
             thread.start()

@@ -116,3 +116,8 @@ def test_observed_candidate_oom_is_not_excluded_as_an_engine_fault():
     assert ci.classify(summary, None, "synthetic__grading-1") == "failed"
     summary["staged"] = False
     assert ci.classify(summary, None, "synthetic__grading-1") == "infra_error"
+
+
+def test_oom_cannot_hide_a_transport_interface_fault():
+    summary = {"container":"removed","fault":"refused","limit":None,"started":True,"staged":True,"oom_killed":True}
+    assert ci.classify(summary, None, "synthetic__grading-1") == "infra_error"

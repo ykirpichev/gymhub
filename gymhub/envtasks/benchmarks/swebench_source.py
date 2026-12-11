@@ -25,7 +25,7 @@ MAX_OBJECTS = 8192
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_BUNDLE_BYTES = 128 * 1024 * 1024
-GIT_CONFIG = b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = true\n\tautocrlf = false\n\tlogallrefupdates = false\n"
+GIT_CONFIG = b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = true\n\tautocrlf = false\n\tlogallrefupdates = false\n[log]\n\tshowRoot = false\n"
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 

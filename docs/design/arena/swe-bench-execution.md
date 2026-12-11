@@ -213,6 +213,11 @@ grading code.
 
 - uid 10001 instead of root;
 - `HOME=/tmp`;
+- `log.showRoot=false`: the official setup calls `git show`, which otherwise dumps the entire
+  tree from a depth-one base (33,355,613 bytes in the public probe). This suppresses that
+  diagnostic root diff, retaining the commit header (255 bytes); eval/test bytes stay pinned;
+- rebuild the source index from the base before checking pristine files, so supplied stat
+  caches or skip-worktree flags cannot hide changed files;
 - no network;
 - no `SYS_ADMIN`;
 - read-only root with sized tmpfs mounts;
@@ -420,6 +425,8 @@ jobs, `source` and then `execute`, and only `source.tar` and its digest pass bet
 Publication rules:
 
 - The only upload is a fixed-schema summary: enums, integers, booleans and public digests.
+  Diagnostic counts are restricted to this CI-controlled candidate matrix; they must never
+  be published for participant-controlled code, which could encode hidden data in counts.
 - The execution workflow publishes no raw logs or JUnit. The separate synthetic grader/transport
   workflow uses only invented test names.
 - Both loop filesystems are wiped `if: always()`.

@@ -81,6 +81,11 @@ def check_source(repository: Path, manifest: dict) -> dict:
         raise prep.PreparationError("source HEAD mismatch")
     if (repository / ".git/shallow").read_bytes() != (base + "\n").encode():
         raise prep.PreparationError("source shallow boundary mismatch")
+    tags = git(repository, "ls-files", "-v", "-z").split(b"\0")
+    if any(record and not record.startswith(b"H ") for record in tags):
+        raise prep.PreparationError("source index has hidden or unsupported entries")
+    (repository / ".git/index").unlink()
+    git(repository, "read-tree", base)
     inventory = set(git(repository, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").decode().splitlines())
     closure = set(git(repository, "rev-list", "--objects", "--no-object-names", base).decode().splitlines())
     if inventory != closure or git(repository, "status", "--porcelain", "--untracked-files=all"):
@@ -194,7 +199,8 @@ def source_job(manifest: dict, repository: Path, output: Path) -> None:
 def classify(summary: dict, report: dict | None, instance: str) -> str:
     if summary["container"] == "uncertain":
         return "held"
-    if summary["oom_killed"] and summary["staged"] and summary["container"] == "removed":
+    if (summary["oom_killed"] and summary["staged"] and summary["container"] == "removed"
+            and summary["fault"] in (None, "engine")):
         return "failed"
     if summary["fault"] or summary["container"] != "removed" or not summary["started"] or not summary["staged"]:
         return "infra_error"
@@ -289,7 +295,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         finally:
             if transport.state != "uncertain":
                 stage.remove()
-        captured = transport._current.out
+        captured = transport.eval_output
         diagnostics = output_diagnostics(bytes(captured.data) if captured is not None else b"")
         report = result[1] if result is not None else None
         summary = transport.summary()
@@ -327,10 +333,10 @@ DIAGNOSTIC_PATTERNS = {
     "no_space": b"No space left", "unbound_variable": b"unbound variable",
     "command_not_found": b"command not found", "traceback": b"Traceback (most recent call last)",
     "recursion": b"RecursionError", "resource_unavailable": b"Resource temporarily unavailable",
-    "pip_error": b"ERROR:", "conda_error": b"CondaError",
+    "pip_error": b"ERROR:", "conda_error": b"CondaError", "git_diff_headers": b"\ndiff --git ",
 }
 SETUP_MARKERS = {"conda_source": b"source /opt/miniconda3/", "conda_activate": b"conda activate",
-                 "git_status": b"git status", "pip_install": b"pip install",
+                 "git_status": b"git status", "git_show": b"+ git show", "pip_install": b"pip install",
                  "test_start": b">>>>> Start Test Output", "test_end": b">>>>> End Test Output"}
 
 

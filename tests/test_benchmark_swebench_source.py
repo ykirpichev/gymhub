@@ -185,3 +185,39 @@ def test_committed_path_policy_matches_its_public_pin():
     policy = (root / pin["file"]).read_bytes()
     assert len(policy.splitlines()) == pin["count"]
     assert hashlib.sha256(policy).hexdigest() == pin["sha256"]
+
+
+def test_shallow_git_show_does_not_dump_all_source_files(source, tmp_path):
+    prepare(source, tmp_path / "export")
+    exported = tmp_path / "export/repo"
+    output = git(exported, "show")
+    assert b"diff --git" not in output and b"value = 1" not in output
+    assert source[1].encode() in output
+
+
+@pytest.mark.parametrize("flag", ["--skip-worktree", "--assume-unchanged"])
+def test_source_check_refuses_index_flags_hiding_modified_files(source, tmp_path, flag):
+    from gymhub.envtasks.benchmarks import swebench_execution_ci as ci
+    from gymhub.envtasks.benchmarks.swebench_preparation import PreparationError
+    prepare(source, tmp_path / "out")
+    repo = tmp_path / "out/repo"
+    git(repo, "update-index", flag, "sympy/core.py")
+    (repo / "sympy/core.py").write_text("modified = True\n")
+    assert git(repo, "status", "--porcelain") == b""
+    with pytest.raises(PreparationError, match="index"):
+        ci.check_source(repo, {"instances": [{"base_commit": source[1]}]})
+
+
+def test_source_check_rebuilds_index_before_checking_modified_files(source, tmp_path):
+    from gymhub.envtasks.benchmarks import swebench_execution_ci as ci
+    from gymhub.envtasks.benchmarks.swebench_preparation import PreparationError
+    import os
+    prepare(source, tmp_path / "out")
+    repo = tmp_path / "out/repo"
+    path = repo / "sympy/core.py"
+    before = path.stat()
+    # Same-size postimage with preserved mtime must still be compared to the base.
+    path.write_text("value = 2\n")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    with pytest.raises(PreparationError, match="pristine"):
+        ci.check_source(repo, {"instances": [{"base_commit": source[1]}]})

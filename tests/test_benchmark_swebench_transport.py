@@ -406,10 +406,12 @@ def test_an_attempt_stages_by_exit_code_then_applies_and_evaluates(engine, tmp_p
                         "--strip-components=1", "--no-same-owner"]
     assert argvs[1] == ["tar", "-xf", "/gymhub-inputs/source.tar", "-C", "/testbed", "--no-same-owner"]
     assert argvs[2][-1] == BASE and fake.execs[2]["workdir"] == "/testbed"
-    assert "--ignored=matching" in argvs[3][2]
-    assert argvs[4][-1] == "/tmp/patch.diff" and fake.execs[4]["stdin"]
-    assert argvs[5] == ["git", "apply", "--verbose", "/tmp/patch.diff"] and fake.execs[5]["workdir"] == "/testbed"
-    assert argvs[7] == EVAL_ARGV and fake.execs[7]["workdir"] is None
+    assert "read-tree" in argvs[2][2]
+    assert argvs[3][-1] == BASE
+    assert "--ignored=matching" in argvs[4][2]
+    assert argvs[5][-1] == "/tmp/patch.diff" and fake.execs[5]["stdin"]
+    assert argvs[6] == ["git", "apply", "--verbose", "/tmp/patch.diff"] and fake.execs[6]["workdir"] == "/testbed"
+    assert argvs[8] == EVAL_ARGV and fake.execs[8]["workdir"] is None
     assert [r["op"] for r in records] == list(tr.STAGE_OPS) + ["copy", "apply0", "diff", "eval_map", "eval", "diff"]
     assert journal == ["planned", "created", "removed"]
     summary = transport.summary()
@@ -417,6 +419,8 @@ def test_an_attempt_stages_by_exit_code_then_applies_and_evaluates(engine, tmp_p
     assert summary["apply_exits"] == [0] and summary["eval_exit"] == 0 and summary["fault"] is None
     assert summary["eval_output_bytes"] == len("out1\nout2\n")
     assert "out1" not in json.dumps(summary)
+    # The later Git diff must not replace the captured evaluation diagnostics.
+    assert bytes(transport.eval_output.data) == b"out1\nout2\n"
 
 
 def test_the_starter_applies_nothing_and_a_failed_apply_never_evaluates(engine, tmp_path):
@@ -430,11 +434,11 @@ def test_the_starter_applies_nothing_and_a_failed_apply_never_evaluates(engine, 
 
 def test_stage_status_comes_from_exit_codes_not_output(engine, tmp_path):
     # a staging step that prints a success-looking line but exits 1 is still a preparation fault
-    fake, transport, journal, records = engine(when(lambda a: a[-1] == BASE,
+    fake, transport, journal, records = engine(when(lambda a: a[-1] == BASE and "rev-parse" in a[2],
                                                     "print('GYMHUB-STAGE ok'); raise SystemExit(1)"))
     assert official(transport, tmp_path) is None
     assert transport.summary()["fault"] == "stage_head" and not transport.summary()["staged"]
-    assert len(fake.execs) == 3 and journal == ["planned", "created", "removed"]
+    assert len(fake.execs) == 4 and journal == ["planned", "created", "removed"]
 
 
 def test_an_eval_timeout_kills_the_whole_container(engine, tmp_path):
@@ -615,5 +619,5 @@ def test_the_actual_pinned_run_instance_runs_through_the_hooks(engine, tmp_path,
     pred = {"instance_id": INSTANCE, "model_name_or_path": "gymhub", "model_patch": PATCH}
     result = transport.run_official(run_evaluation, spec, pred, "gymhub-ctl-1", timeout=60)
     assert result is not None and result[1][INSTANCE]["resolved"] is True
-    assert [r["op"] for r in records][4:] == ["copy", "apply0", "diff", "eval_map", "eval", "diff"]
+    assert [r["op"] for r in records][5:] == ["copy", "apply0", "diff", "eval_map", "eval", "diff"]
     assert journal == ["planned", "created", "removed"] and transport.summary()["fault"] is None
