@@ -296,6 +296,66 @@ Gaps, stated rather than claimed:
   trusted, host-local paths.
 - No route, runner, pool or dispatcher calls this; the trusted result writer stays disabled.
 
+## CI integration: @2 verdicts through the schema-1 Arena chain
+
+`tests/native_completion_support.py` is test code, not a runner, writer or dispatcher. Nothing in
+`gymhub/` imports it. It composes the existing board helpers in a private SQLite store it creates:
+
+- `editions.publish_task`, plus a schema-1 `save_draft`/`freeze` for one edition holding one @2 task
+  (`bounded_profile_manifest`);
+- `admission.reserve`/`bind`/`materialize`;
+- `persistence.receive`, which stores only the artifact digest;
+- a zero `budgets.hold` placeholder;
+- `completion.create`/`start`, with one grant and one lease covering `verify_sec` and no renewal;
+- the real `native_bounded.Attempt`;
+- `completion.accept`/`publish`, which carry the outcome and the evidence digest;
+- `persistence.read`, `results.replay` and `ranking.standings`.
+
+Before `Attempt` is built, the harness refuses (no container) when any of these differ from the
+job's binding:
+
+- the job state and current grant/lease authority, the task or start, or the verifier digest;
+- the configuration (`bounded_profile_config`);
+- the local image content IDs (`Frozen.from_config`);
+- the window;
+- the artifact (size and digest against the receipt);
+- the starter.
+
+An attempt that ends without a verdict (cancellation, `CleanupUncertain`, `CleanupIncomplete` or
+anything unexpected) is never accepted. Its job is cancelled into cleanup, and the start stays
+unfinished in the `all-starts@1` denominator.
+
+Where it is tested:
+
+- `tests/test_native_completion.py` uses the in-process stand-in on the pinned synthetic task. It
+  covers:
+  - every refusal;
+  - cancellation and both cleanup failures;
+  - an `infra_error` verdict, which is published as infra and never as a pass;
+  - duplicate accept/publish, with no second revision;
+  - evidence-file bounds;
+  - a capable generic worker still leasing nothing.
+- `tests/test_native_completion_docker.py` uses real containers in CI job
+  `native-bounded-verifier-docker` (exact count 40 + 3, zero skips). It qualifies the exemplar
+  against the pinned digests and binds it to the job's image IDs and actual CI checkout revision. It then checks:
+  - the reference passes;
+  - the unchanged starter and a wrong answer fail;
+  - an admitted, unsubmitted start stays unfinished;
+  - retries of the passing delivery replay without a container or a revision;
+  - replay and standings come from the persisted journals, with costs unknown;
+  - mismatches start no container, and every container is confirmed removed.
+
+What this is not:
+
+- Board time is the real clock in whole seconds. The attempt's window is `verify_sec` on the host's
+  monotonic clock. Neither is C2: there is no absolute deadline, stop receipt, charged preparation,
+  upstream billing or provider contract.
+- Every gate listed above stays closed: schema-2 freeze, dispatch, the trusted writer, and a
+  qualified executor. No runtime executor design is implied or approved here.
+- Records say `trusted_worker` because the CI test process stands in for one.
+- Evidence is kept as bounded private files (mode 0600, ≤ 4 KiB, named by digest) in the test's
+  temp tree. That is not an evidence or key storage product. Diagnostics are discarded.
+
 ## Not done here (next B3 slices)
 
 - Turn the verifier harness into the [trustworthy evidence producer](native-verifier-isolation.md)
