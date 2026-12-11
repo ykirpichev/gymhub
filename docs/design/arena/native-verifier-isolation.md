@@ -9,6 +9,9 @@ runtime and does not meet every bound those steps require: the trusted parser, c
 reference still have no process, time or resource ceilings on the host, and the runtime gates
 (aggregate budget, deadlines, stop receipts, crash recovery, evidence) remain open. Its scope
 and remaining gaps are listed in [native.md](native.md#native-verifier-harness-cpu-functional-profile-ci-only).
+The [bounded verifier execution amendment](#amendment-bounded-verifier-execution-profile-native-cpu-functional2)
+proposes the next step: profile `native-cpu-functional@2`, which moves the trusted side into
+one-shot verifier containers. It is a proposal; nothing implements it yet.
 
 The B3 acceptance remains one native CPU and one CUDA/Triton exemplar scored through Arena,
 unchanged native regression behavior, hardware metadata and a trusted rerun. This proposal does not
@@ -80,7 +83,8 @@ decodes ordinary data and runs the pinned trusted comparator. Candidate mutation
 reference inputs. A custom comparator may run in the verifier because it is reviewed task code;
 every exception it raises while comparing a well-formed candidate value counts as a failed case,
 regardless of exception class. A reference exception is instead a trusted-component infrastructure
-error and suspends profile qualification; the first profile rejects custom invocation hooks that
+error; it should make the profile unavailable for new admissions, which needs a future profile
+registry that does not exist yet (until then, operator review). The first profile rejects custom invocation hooks that
 require loading the submitted module in that process.
 
 A container per case provides no cross-case state-persistence guarantee. Declare that semantic rule
@@ -184,7 +188,7 @@ case. Include bridge startup/import and conversion in the candidate allowance. K
 fixed for the profile, not shortened by previous verifier variance. Before starting a case, the
 remaining absolute window must fit its full allowance plus the required remaining overhead; if
 trusted overhead has exhausted the reserve, stop with a trusted-component infrastructure error,
-retain cleanup holds and suspend qualification. Never start a last case with a smaller allowance.
+retain cleanup holds and flag the profile for review (suspension needs the future registry). Never start a last case with a smaller allowance.
 Every operation still fits the absolute deadline; no reserve permits running beyond it.
 
 A candidate exceeding its frozen CPU/wall allowance fails, including a wall timeout under ordinary
@@ -218,7 +222,7 @@ Before admission, unavailable qualification produces no attempt or completion ou
 admission, candidate-provided error labels cannot establish infrastructure failure. A well-formed
 wrong-typed response that raises in the comparator is a failed case; it is not a reference failure.
 Malformed response parsing is a failed case; a fault in trusted parser implementation is
-`infra_error` and suspends qualification. Record that distinction privately. Cleanup uncertainty can
+`infra_error` and flags the profile for review. Evidence carries the distinction as a public-safe reason enum. Cleanup uncertainty can
 coexist with any observed verdict and blocks publication rather than being mapped to a new result
 status. No diagnostic label silently removes a start from the denominator.
 
@@ -315,6 +319,378 @@ revision publication. This is distinct from schema-1 `reverification`, which sup
 and cannot use schema-2's currently forbidden replacement/reverification path. Ordinary result
 revision semantics remain unchanged. Registration and ranking must reject a native confirmation
 policy until the executor, evidence writer and ranking gate all support it; dispatch stays closed.
+
+## Amendment: bounded verifier execution (profile native-cpu-functional@2)
+
+Status: proposed, not implemented. In `native-cpu-functional@1` (the CI harness), the generator,
+reference, parser and comparator run in the host process with no ceilings. Profile
+`native-cpu-functional@2` runs all of them, offline qualification included, in one-shot verifier
+containers, using two operations, `qualify` and `compare`. On the @2 path the host imports and
+executes no task code and no response parser. The host only stages files, hashes, validates
+verifier frames, builds requests, and runs the static unchanged-starter check (`same_code` on the
+public starter text; nothing executes). Expected values never leave verifier containers. The @1
+code, its configuration, `native-verifier-profile.json`, `native-exemplars.json` and their tests
+stay unchanged. @2 gets new task identities, a new configuration and a new fixture, and its
+digests cannot be compared with @1 digests.
+
+### Per-attempt verifier session
+
+After admission, the supervisor builds an immutable session. Nothing in the task, the artifact or
+a container can override any part of it:
+
+- **Images.** The candidate image ID and the verifier image ID are content digests, and they
+  must differ. The role configurations are fixed by profile code: user, read-only root, network
+  none, capabilities dropped, no-new-privileges, default seccomp, PID, memory (no swap), CPU and
+  16 MiB tmpfs limits, no log driver, `--pull never`, and the exact read-only mount list for each
+  operation. The verifier never receives the candidate solution, only one case's request file and
+  raw response bytes.
+- **Grader slice.** The supervisor stages a fresh private slice from the pinned store into a
+  directory that it owns and that no container can write. The slice is mounted read-only, and
+  only into verifier containers. Profile code fixes its file list; nothing is read from task data:
+  - `gym.json`;
+  - `problems/<slug>/problem.py`;
+  - the files on a reviewed per-exercise dependency allowlist frozen in the configuration;
+  - `role.json`;
+  - `case_set.key`.
+
+  The pinned Bellman-Ford exemplar imports only `random` and `gymkit.spec`, so its additional
+  per-exercise dependency allowlist is empty. Installed `gymkit` is bound by the verifier image.
+
+  The worker loads `problem.py` from that fixed path. It never follows a path named in `gym.json`
+  or anywhere else, and refuses a `gym.json` that names one. The starter is not in the slice.
+- **Slice ceilings.** At most 32 regular files and 1 MiB in total, with relative paths of at
+  most 255 bytes and 4 components.
+- **Slice digest.** `H("gymhub-native-slice@2" 0x00 || C({"files": [{"path", "sha256",
+  "size"}…]}))`, sorted by path, covering `case_set.key` and `role.json`. `role.json` holds only
+  fixed profile data: schema, profile, `params`, wire ceilings and operation ceilings. It never
+  contains the root or the configuration digest, so the configuration can bind the slice digest
+  without a cycle.
+- **Check before every operation.** The supervisor walks the slice with `lstat`. It refuses
+  symlinks, hard links, non-regular files, escaping paths, missing or extra entries and ceiling
+  violations, and it re-hashes every file against the configuration.
+- **Installed code.** The verifier image carries Python, `gymkit`, the codec, the worker and
+  NumPy, and the configuration binds that image. A qualified image needs a base pinned by digest
+  and dependencies installed with `--require-hashes`. The CI image is built locally from the
+  `python:3.12-slim` tag, with NumPy pinned by version only. CI exercises the protocol; it does
+  not qualify an image.
+
+### Case-set key
+
+The supervisor generates `K` (32 bytes from the OS CSPRNG) once, when it freezes a configuration
+and before that configuration's first offline `qualify`.
+
+- **Reuse.** Every registration recheck, attempt and confirmation for that configuration uses
+  the same `K`, and requalification must reproduce the same root with it. `K` is never
+  regenerated per attempt.
+- **Rotation.** Changing `K` changes the slice digest, so it needs a new frozen configuration
+  and a new task identity. No configuration is changed in place.
+- **Containment.** `K` and the leaves never reach a candidate container, evidence or logs.
+
+Why a key: an unkeyed digest over inputs and expected values, like @1's public
+`case_set_digest`, lets anyone who knows the inputs test guesses for answers with a small domain.
+This is a property of the @1 design, noted so @2 does not repeat it. It is not a report of any
+disclosure. The CI fixture's `K` is a public test key, and the CI exemplar has no
+confidentiality claim.
+
+### Frozen case-set binding
+
+`C(x)` is canonical JSON: UTF-8, keys sorted by code point, no insignificant whitespace. `T(v)` is
+the @1 typed-tree encoding. `H` is SHA-256, and `dec(i)` is a canonical decimal string. Every
+domain tag is ASCII followed by one `0x00` byte.
+
+`params` is the problem's ordered list of parameter names: 1 to 64 distinct, non-empty, exact
+`str` names matching ASCII `[A-Za-z_][A-Za-z0-9_]{0,63}`. It is frozen in the configuration and in
+`role.json`. Each case must be an exact `dict` holding every name.
+
+For the cases in generator order (`i = 0..n−1`, `1 ≤ n ≤ 256`):
+
+```
+args_i  = [case_i[name] for name in params]     # the reference is called as reference(*copy of args_i)
+input_i = H("gymhub-native-input@2" 0x00 || C(T(case_i)))
+leaf_i  = HMAC-SHA-256(K, "gymhub-native-leaf@2" 0x00 ||
+                       C({"expected": T(expected_i), "index": dec(i), "input": input_i}))
+root    = H("gymhub-native-case-set@2" 0x00 ||
+            C({"cases": [{"input": input_i, "leaf": leaf_i}, ...], "count": dec(n),
+               "params": params, "profile": "native-cpu-functional@2", "schema": "2"}))
+```
+
+- `case_i` is the whole case, including fields only the comparator reads.
+- The configuration binds `root` as `case_set_digest`.
+- The request for case `i` is exactly an @1 request: `{"args": [T(a) for a in args_i],
+  "case_id": <32 hex>, "schema": "gymhub-native-request@1"}`. Its exact file bytes come from
+  @1 `wire.encode_request` (including its compact field order and trailing newline); hashes and
+  traffic counts use those bytes. Responses are @1 responses.
+
+### Verifier frames
+
+Every verifier frame is serialized as `C(x)`, one compact UTF-8 JSON object followed by EOF.
+One trailing newline is allowed.
+Keys are exact, and the shapes are fixed by the table below.
+
+- **Refused input:** malformed UTF-8, a BOM, duplicate keys at any level, trailing bytes, any
+  JSON number or JSON `null`; `true` and `false` are allowed only as the `v` of a typed
+  `bool` node. The typed null is `{"t":"null"}` and has no `v`.
+- **Scalars:** strings only. A `dec` field is a canonical decimal in its stated range, and hex
+  fields are fixed-length lowercase.
+- **Depth:** the outer structure is at most 4 container levels deep (result object, `cases` array,
+  case-entry object, `args` array); the next node begins an embedded typed tree. Outer arrays
+  have at most 256 entries; `params` and `args` have at most 64.
+- **Embedded trees:** each typed tree is checked separately against @1 limits (depth 32,
+  100,000 nodes, 10,000 items, 64 KiB strings) and decoded only into exact built-ins.
+- **No base64.** The supervisor enforces the byte cap while reading, before it parses anything.
+
+| Schema string | Cap | Exact shape |
+|---|---:|---|
+| `gymhub-native-qualify-control@2` | 1 KiB | `{schema, profile}` |
+| `gymhub-native-qualify-result@2` | 16 MiB + 128 KiB | `{schema, status: "qualified", count, params, root, cases: [{args: [node…], input, leaf}…]}` or `{schema, status: "refused", reason}` |
+| `gymhub-native-compare-control@2` | 64 KiB | `{schema, index, case_id, count, root, cases: [{input, leaf}…], request_sha256, response_sha256}` |
+| `gymhub-native-compare-result@2` | 1 KiB | `{schema, index, control_sha256, status, reason}` |
+
+Cap arithmetic:
+
+- **Compare control.** At 256 cases the control stays under 40 KiB, at about 150 bytes per
+  entry. A 16 KiB cap could not hold it.
+- **Qualify result.** The argument trees are no larger than the requests, which the traffic rule
+  keeps under 16 MiB. The remaining 128 KiB covers at most 256 fixed entries of under 200 bytes
+  each and ASCII `params` of under 5 KiB.
+
+Enums:
+
+- **qualify `refused` reason:** `call_hook`, `case_shape`, `case_count`, `unsupported_value`,
+  `nondeterministic`, `generator_fault`, `reference_fault`, `self_check_failed` or
+  `traffic_limit`.
+- **compare `status` and `reason`:**
+
+  | Status | Reasons | Meaning |
+  |---|---|---|
+  | `passed` | `none` | |
+  | `failed` | `no_response`, `malformed_response`, `mismatch`, `comparator_exception` | Candidate faults: the response is empty, fails @1 parsing, differs, or makes the comparator raise |
+  | `infra_error` | `verifier_protocol`, `case_set_drift`, `reference_fault`, `parser_fault` | A control or request mismatch, drift, the generator or reference raising, or the trusted parser failing outside its defined errors |
+
+A malformed candidate response is a `failed` case. A malformed or oversized verifier frame is the
+supervisor's own `verifier_protocol`, an `infra_error`. These enums and the supervisor's own are
+public-safe and are carried in evidence. No raw diagnostic text, case values, input hashes
+or leaves are published. The public `case_set_digest` remains part of the execution binding.
+
+### Operations
+
+The worker runs as one container per operation. It writes its frame on a reserved descriptor
+and points descriptors 1 and 2 at a diagnostics stream. Reference and grader output can contain
+expected values, so the supervisor drains that stream with a bound, keeps only a byte count and
+discards the content.
+
+The static unchanged-starter check precedes the recheck: it returns `unchanged_starter`, as
+in @1, without starting a verifier container. The admitted start remains counted.
+
+**`qualify`** runs at offline qualification and again at the start of every other attempt, as a
+recheck. As in @1, the worker:
+
+- runs the generator twice and, for every case, the reference twice, and requires identical
+  results;
+- refuses call hooks and unsupported values;
+- checks that each reference value passes its own comparator after a wire round trip;
+- applies the traffic rule below to the reference path.
+
+The supervisor then checks the result frame. It requires `params` to equal the configuration's,
+recomputes `root` from the frame's plain fields, and requires that root to equal
+`case_set_digest`. It builds every request from the frame's `args`, with a fresh `case_id`. It constructs the
+compare control only from this validated state and its frozen configuration, with no caller
+overrides. The worker receives the frozen root separately as a supervisor-controlled invocation
+argument; the control cannot select that binding. The supervisor accepts a compare frame only
+if both `index` and `control_sha256` match the exact outstanding control bytes.
+
+- **At registration:** `refused` means the task is not registered.
+- **At a recheck:** `refused`, or a different root, is an `infra_error`. The reason is
+  `reference_fault` when the refusal was `generator_fault` or `reference_fault`, and
+  `case_set_drift` otherwise.
+
+**`compare`** runs for case `i` only when the candidate exited within its limits with at most
+1 MiB on its response channel. The supervisor decides `time_limit`, `memory_limit`,
+`response_limit` and `attempt_limit` itself, from the runtime's report and byte counts, without
+parsing anything. The container gets these read-only mounts: the slice, the control, the exact
+request file and the raw response bytes. The worker checks, in this order:
+
+1. It validates the control and requires its root to equal the separately bound frozen root.
+   Before running task code, it recomputes that root from the control's own `cases`, `count`
+   and frozen `params`. A shape or self-hash mismatch is `verifier_protocol`. It then reruns
+   the generator: a changed count or any fresh `input_j` differing from `cases[j].input` is
+   `case_set_drift`. A generator or reference exception is `reference_fault`.
+2. It parses the request file. Its hash, its `case_id` and its argument nodes must equal the
+   control and the nodes derived from the regenerated `case_i`; a mismatch is `verifier_protocol`.
+3. It computes `expected_i`, recomputes `leaf_i`, and rebuilds `root` from the fresh inputs, the
+   fresh `leaf_i` and the frozen `leaf_j` for `j ≠ i`. The result must equal the control's
+   `root`; a fresh leaf/root mismatch is `case_set_drift`.
+4. It checks the response hash, parses the response under @1 bounds, and runs the comparator on
+   independent decoded copies of `expected_i` and `case_i`.
+
+A failure in steps 1–3 is an `infra_error` with the category above. A wrong response hash is
+`verifier_protocol`. A hostile or inconsistent control or request never yields a verdict.
+
+What a `compare` proves: every input, and `expected_i`, matches the frozen set. It does not
+re-execute the reference for the other cases; their leaves are trusted as frozen.
+
+- A changed reference with the same inputs changes `leaf_i`, which gives `case_set_drift`.
+- A changed generator fails step 1.
+- The recheck at the start of each attempt reruns the whole set, so drift in cases after a first
+  failure is still caught there.
+
+### Traffic, memory and storage
+
+- **Candidate traffic:** requests plus responses, at most 16 MiB per attempt, each request and
+  response at most 1 MiB.
+- **Dispatch rule:** case `i` starts only if the traffic used so far, plus `len(request_i)`,
+  plus a full 1 MiB response still fits.
+- **Qualification check:** the same rule is applied to the correct path. For every `i`,
+  `Σ_{j<i}(len(request_j) + len(reference_response_j)) + len(request_i) + 1 MiB ≤ 16 MiB`;
+  otherwise the reason is `traffic_limit`. @1 already bounds the total of requests and reference
+  responses in `_case_set`. This adds the per-case reservation, so the canonical reference response path fits all reservations. Other semantically correct
+  encodings can consume more bytes and hit the declared traffic limit. No response can
+  overshoot the allowance.
+- **Stress tests:** the @1 codec stress tests, including 256-case sets, stay. @2 tests use small
+  cases to reach the 256-case control bound and large ones to reach `traffic_limit`.
+- **Verifier traffic** is counted separately: one qualify control and result, and `n` compare
+  controls and results. Mounting a request or response file into `compare` does not count as
+  candidate traffic again.
+- **Memory:** containers run one at a time. The peak is the larger of the candidate and verifier
+  limits plus a supervisor reserve, and it must fit `memory_mb`.
+- **Storage:** the caps sum to 66.375 MiB:
+
+  | Item | Cap |
+  |---|---:|
+  | Slice | 1 MiB |
+  | Qualify result | 16.125 MiB |
+  | Requests and responses | 16 MiB |
+  | 256 compare controls and results | 16.25 MiB |
+  | Retained candidate diagnostics | 1 MiB |
+  | One tmpfs at a time | 16 MiB |
+
+  That sum plus a stated supervisor reserve must fit `storage_mb`. Verifier diagnostics retain
+  zero bytes.
+
+### Budget and deadlines
+
+| Symbol | Wall allowance |
+|---|---|
+| `Q` | One `qualify`: two generator runs, `2n` reference calls, `2n` self-comparisons and encoding |
+| `G` | One `compare`: one generator run, one reference call, parsing, and the comparator on any in-bounds response |
+| `A` | The candidate's full per-case allowance, bridge startup included |
+| `S` | One container's create, start, stop, remove and inspect |
+| `R` | Per-attempt staging, transport, draining and final cleanup |
+
+Registration refuses the configuration unless `verify_sec ≥ Q + n·(A + G) + (2n + 1)·S + R`.
+
+Before every operation, the remaining absolute window must cover that operation's full allowance
+plus everything still needed to finish all remaining cases and clean up. Before case `i`, that is
+`(n − i)·(A + G + 2S) + R`. Otherwise the attempt ends as `window_exhausted`. No operation starts
+with a reduced allowance.
+
+Accounting alone does not bound time:
+
+- Every management step needs its own hard deadline inside `S` or `R`: each runtime call, staging
+  copy, drain, removal and inspect.
+- If a step overruns its deadline, the attempt is an `infra_error`, and any container whose
+  removal cannot be confirmed is held.
+- A comparator that exceeds `G` on a candidate value is also an `infra_error`, and the start is
+  kept. `G` must therefore be sized for the worst in-bounds value.
+
+These deadlines bound a running supervisor only. They do not give C2's crash survival, a
+qualified clock or stop receipts.
+
+### Classification, signals and cancellation
+
+- **Before admission:** an offline refusal registers nothing and creates no start.
+- **After admission:** every trusted-operation failure is an `infra_error` and keeps its start
+  under `all-starts@1`. The supervisor's own reasons are:
+  - `verifier_unavailable`: an image is missing, create or start failed, a slice check failed,
+    the worker hit a limit, or no frame arrived;
+  - `verifier_protocol`: a frame is oversized or malformed, or has the wrong `index` or
+    `control_sha256`;
+  - `window_exhausted`.
+
+  These come on top of the worker's infra reasons above. A future profile registry should then
+  make the profile unavailable for new admissions; until one exists, an operator reviews it.
+- **Cleanup uncertainty** outranks any verdict. As in @1, the result is held from publication
+  and settlement until the uncertainty is resolved.
+- **Signals.** The worker handles SIGINT and SIGTERM by exiting at once without a frame, and it
+  never raises `KeyboardInterrupt` for them. Consequences:
+  - a `KeyboardInterrupt` raised by the comparator is `comparator_exception`, a failed case;
+  - one raised by the generator or the reference is `reference_fault`;
+  - a worker killed by a signal the supervisor did not send gives `verifier_unavailable`.
+- **Supervisor cancellation.** The supervisor records the cancellation first. It then discards
+  any late frame, and kills, removes and confirms the removal of every container in the session.
+  Cancellation produces no outcome, but the admitted start is not erased: it stays in the
+  `all-starts@1` denominator through the existing unfinished-start path.
+
+### Real-Docker CI acceptance for @2
+
+The CI job keeps @1's rules:
+
+- an exact test count with zero skips;
+- counts-only public output and private JUnit;
+- a leftover-container check that fails the job even after cleanup;
+- no credentials in the checkout.
+
+In addition, a canary placed in expected values and in reference prints must be absent from every
+published log. The cases are:
+
+- **Correct and incorrect submissions:** correct, starter, wrong answer, wrong type, and the @1
+  representation parity set, all through `compare`. Verdicts must match @1 on the same
+  submissions, and the @1 tests and fixtures still pass unchanged.
+- **Qualification:** determinism, a recheck equal to the @2 fixture root, and every `refused`
+  reason, with `traffic_limit` tested at its boundary.
+- **Hostile control:** edited or swapped leaves or inputs, a wrong index, count or root, a
+  request with edited arguments or `case_id`, and wrong hashes. Each gives `infra_error` with
+  `verifier_protocol` exactly, never a verdict.
+- **Drift:**
+  - Production staging refuses a changed slice byte before any container starts
+    (`verifier_unavailable`).
+  - The `case_set_drift` cases use a test-only seam that skips only the slice re-hash. One swaps
+    in a reference that changes one expected value with the same inputs; the other changes the
+    generator.
+  - The tests do not claim that production staging lets changed files reach the worker.
+- **Slice:** a symlink, a hard link, an extra file, an escaping path, a `gym.json` that names a
+  path, and each ceiling overflow are refused before any container starts.
+- **Bounds:**
+  - a 256-case control under 64 KiB is accepted, and one byte over is refused;
+  - the qualify result cap is tested at its boundary;
+  - frames with a JSON number, a stray boolean or null, a duplicate key, trailing bytes, too
+    much outer depth or too much typed-tree depth are refused.
+- **Trusted code misbehaving in the verifier container:**
+  - real looping and real allocating versions of the generator, the reference and the
+    comparator;
+  - a worker child process that outlives the worker;
+  - a reference output flood.
+
+  Each ends as specified: `infra_error`, the frame intact or absent, diagnostics discarded, and
+  every container removed.
+- **Signals:**
+  - a comparator `KeyboardInterrupt` fails the case;
+  - an unrequested SIGTERM gives `infra_error`;
+  - supervisor cancellation in the middle of `compare` gives no outcome, discards the late frame
+    and removes every container.
+- **Budget:**
+  - an impossible configuration is refused before launch;
+  - exhaustion before `compare` gives `window_exhausted`;
+  - a management step past its deadline gives `infra_error` with a hold.
+- **Candidate isolation:** the candidate sees no slice, no `K`, no leaves and no expected values.
+
+### Gates this amendment does not close
+
+None of the following is closed by this amendment, even once it is implemented:
+
+- C2: the aggregate crash-surviving budget, qualified clock and deadlines, stop receipts, crash
+  recovery, and execution-ledger reconciliation of held names;
+- the profile registry that would make a profile unavailable;
+- executor authentication and trust enrollment;
+- the evidence writer and completion delivery;
+- the confirmation purpose and `native.confirmed_standings`;
+- enforcement of `all-starts@1` at edition, admission and ranking;
+- digest-pinned images and hash-pinned dependencies;
+- private storage for `K`;
+- CPU timing, and GPU correctness and timing;
+- owner-approved live scoring of both exemplars.
+
+Dispatch stays closed.
 
 ## Implementation order and required evidence
 
