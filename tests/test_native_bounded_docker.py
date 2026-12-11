@@ -53,7 +53,8 @@ ROLES = dict(candidate={"memory_mb": 256, "pids": 64, "cpus": "1", "nofile": 64}
              verifier={"memory_mb": 512, "pids": 32, "cpus": "1", "nofile": 64})
 JOURNAL: list[tuple[str, str]] = []
 CORRECT_PAIRS = "def solve(a, b):\n    return [a + b, a * b]\n"
-WRONG_PAIRS = "def solve(a, b):\n    return [a + b, 0]\n"
+# Deliberately wrong for every case, including a=0 in the first case.
+WRONG_PAIRS = "def solve(a, b):\n    return [a + b, a * b + 1]\n"
 
 
 def missing() -> list[str]:
