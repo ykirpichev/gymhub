@@ -1,0 +1,129 @@
+{
+  "schema": "gymhub-swebench-source@1",
+  "note": "Arena B2 (gymhub#128). Public pins only; see docs/design/arena/swe-bench-execution.md. No problem text, reference patch, test patch or test names belong in this file or anywhere in Git. Ceilings are proposed, not frozen; offline task compatibility is unproven until the real-Docker CI runs.",
+  "harness": {
+    "repository": "SWE-bench/SWE-bench",
+    "tag": "v5.0.1",
+    "revision": "87ab1f6ced28f75ba73ca899dc759b019310944a",
+    "license": {
+      "spdx": "MIT",
+      "file": "LICENSE",
+      "url": "https://github.com/SWE-bench/SWE-bench/blob/87ab1f6ced28f75ba73ca899dc759b019310944a/LICENSE",
+      "sha256": "2bd2e08df7147f67a69b42c10efae09bd4bf119df397371036187d5dd1b02f57",
+      "bytes": 1159
+    },
+    "readme": {
+      "url": "https://github.com/SWE-bench/SWE-bench/blob/87ab1f6ced28f75ba73ca899dc759b019310944a/README.md",
+      "sha256": "7f6c99470e27965d4220a41f703766fb98ae2bf1b3bc5633deed76d6b30d1088",
+      "statements": [
+        "MIT license badge",
+        "Code and data for the following works: (SWE-bench Multimodal, SWE-bench)",
+        "Citation & license: MIT license. Check `LICENSE.md`.",
+        "Installation smoke test: swebench eval verified --gold -i sympy__sympy-20590"
+      ]
+    },
+    "files": {
+      "swebench/harness/run_evaluation.py": "d58d4313f847c37d8bdf66b94e44d4c5cd250d05ba79aabef26593a2f9f93816",
+      "swebench/harness/docker_utils.py": "2c7bec870d5af8f439c468a019db3a4ec69be7c2f87972f32aed64aa95bf5025",
+      "swebench/harness/utils.py": "77ad775c82fa118ea2f6d91f98e773f3fe9b7d14f94354acd113506f802cf99c",
+      "swebench/harness/grading.py": "a095273010175001a6779e365b3b77abb8657c7ac2e4f80b4bc360faa6f09483",
+      "swebench/types.py": "558b6e7193306c304f9847a8a83dcab6a03ee333f6d51e61152e8821f89e0725",
+      "swebench/harness/constants/__init__.py": "a81685ccf9d7f28d02fe7559d6ad038b6afb564ff8fc681ff12e6f976abf4bbf",
+      "swebench/image_builder/constants/__init__.py": "5c7ef833bc2d6bcf50dde4de17a8c76534934b5addf4b5af308d2aa027a19da3"
+    }
+  },
+  "dataset": {
+    "repository": "SWE-bench/SWE-bench_Lite",
+    "revision": "b0dde1093fe417d83b7184254edf8199c1f0dff5",
+    "split": "test",
+    "path": "data/test-00000-of-00001.parquet",
+    "sha256": "438e281d80587aa7be470896ce410557002fde02d2ceee3e099331d308f62dd3",
+    "bytes": 2702170,
+    "card": {
+      "file": "README.md",
+      "sha256": "ec47dedb6d82aa9556d8fffed8ab6c0aa6feaae6d4bf943466d3fdbfd158ae68",
+      "bytes": 3862,
+      "license_field": null
+    },
+    "access": "verifier-only"
+  },
+  "instances": [
+    {
+      "instance_id": "sympy__sympy-20590",
+      "repository": "sympy/sympy",
+      "base_commit": "cffd4e0f86fefd4802349a9f9b19ed70934ea354",
+      "environment_setup_commit": "cffd4e0f86fefd4802349a9f9b19ed70934ea354",
+      "version": "1.7",
+      "license": {
+        "spdx": "BSD-3-Clause",
+        "file": "LICENSE",
+        "url": "https://raw.githubusercontent.com/sympy/sympy/cffd4e0f86fefd4802349a9f9b19ed70934ea354/LICENSE",
+        "sha256": "a7212a73709d040d7b932440f84c71e2334c045faaae589e9905ec1e9fbfd443",
+        "bytes": 6632,
+        "retain_entire_file": true
+      },
+      "source": {
+        "regular_blobs": 1828,
+        "bytes": 32985401,
+        "symlinks": 0,
+        "submodules": 0
+      },
+      "verifier_test_counts": {
+        "baseline": 21,
+        "target": 1
+      },
+      "allowed_paths": {
+        "rule": "Existing mode-100644 sympy/**/*.py files at base, excluding test directories, conftest.py, and the explicit test-infrastructure denylist in swebench_source.py; derived without reference-patch access.",
+        "file": "examples/swe-bench/sympy__sympy-20590.allowed-paths.txt",
+        "max_entries": 2048,
+        "count": 706,
+        "sha256": "c1b1e971d1cd6a9c35f745925007ca0258dce426d00a7dab2798104fc12afd01"
+      },
+      "image": {
+        "repository": "swebench/sweb.eval.x86_64.sympy_1776_sympy-20590",
+        "dataset_tag": "latest",
+        "index_digest": "sha256:3a282752833ce34730ee0621e22033501c993f45742775ca57f04c9ff27178a0",
+        "platform": "linux/amd64",
+        "platform_digest": "sha256:bcdff110a35d19a6838fde5f678d1b5103610234bd034e5703df46878aad3b63",
+        "config_digest": "sha256:fcfe2aec281d3a1af6a71bedef4637a446bcb076e0acdec6fec03b9b25a346f2",
+        "compressed_layer_bytes": 1088520303,
+        "conda_env": "/opt/miniconda3/envs/testbed"
+      }
+    }
+  ],
+  "rejected": {
+    "psf__requests-2317": "baseline test file calls an external httpbin service and the official eval script starts no local server; incompatible with no-egress without filtering the official test set. Preliminary exploration only, not parity evidence."
+  },
+  "proposed_profile": {
+    "name": "swebench-cpu@1",
+    "status": "proposed",
+    "container": {
+      "uid": 10001,
+      "cpus": "2",
+      "memory_mib": 6144,
+      "swap_mib": 0,
+      "pids": 512,
+      "nofile": 1024,
+      "tmpfs_mib": {
+        "env": 1536,
+        "testbed": 256,
+        "tmp": 512
+      },
+      "eval_wall_sec": 1800,
+      "exec_wall_sec": 120,
+      "stage_wall_sec": 300,
+      "exec_keep_bytes": 1048576,
+      "eval_keep_bytes": 8388608
+    },
+    "host": {
+      "controller_memory_mib": 1024,
+      "controller_tasks": 64,
+      "controller_cpu_percent": 100,
+      "stage_fs_mib": 3072,
+      "work_fs_mib": 1024,
+      "env_tar_max_bytes": 2147483648,
+      "env_tar_max_members": 200000,
+      "concurrency": 1
+    }
+  }
+}

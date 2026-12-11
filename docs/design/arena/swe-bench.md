@@ -108,3 +108,12 @@ execution parity. The logs are synthetic: no patch is executed, no task corpus
 is imported, no image is built and no provider is called. Licensed task selection,
 reference/starter/wrong-patch execution comparisons, isolated resource limits and
 the solver/private-verifier separation remain B2 acceptance work.
+
+The proposed design for that work is
+[swe-bench-execution.md](swe-bench-execution.md), with public pins in
+[`examples/swe-bench/source.json`](../../../examples/swe-bench/source.json).
+It covers one pinned instance, `sympy__sympy-20590`, and a solver bundle prepared
+from source only. The pinned `run_instance` orchestration and the official grading
+code run unchanged; only the container transport is replaced, by reviewed bounded
+hooks (official-harness execution with bounded transport). The design is not
+implemented yet, and the task's offline compatibility still needs real CI.

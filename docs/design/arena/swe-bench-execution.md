@@ -1,0 +1,557 @@
+# SWE-bench official task execution — B2 design
+
+Status: implementation draft, revision 3, for review ([gymhub#128](https://github.com/ykirpichev/gymhub/issues/128),
+coordinated in #123). Source preparation, bounded transport and the official-task CI matrix are
+implemented; real Docker evidence is pending. The capacity/provenance and hostile-patch checks
+below remain acceptance work, not completed evidence. It extends
+[swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
+
+This design runs **official-harness execution with bounded transport**:
+
+- The pinned `run_instance` orchestration runs unchanged. So do the official eval script and the
+  grading code (`make_test_spec`, `get_eval_report`, log parsers).
+- Four transport functions are replaced by reviewed, bounded hooks.
+- This is not a bitwise-unmodified upstream invocation. Every delta is listed below.
+
+Public pins are in [`examples/swe-bench/source.json`](../../../examples/swe-bench/source.json).
+
+The planned GitHub CI evidence checks compatibility and bounds on one instance. It does not qualify a benchmark
+runtime, and it is not trusted live scoring. Offline compatibility of the selected task is
+unproven until that CI runs.
+
+## Instance selection
+
+**Selected: `sympy__sympy-20590`** from the pinned Lite release (the same dataset and harness
+pins as before).
+
+- The pinned harness README names this instance as the installation smoke test:
+  `swebench eval verified --gold -i sympy__sympy-20590`. The README uses the Verified dataset
+  there; we use the copy of the instance in the pinned Lite release.
+- The instance's full official test set is 21 baseline tests plus 1 target test. We keep all of
+  them and never filter them. Test names stay verifier-only.
+- The SymPy suite is not expected to need network access. Only the CI run can establish this.
+
+**Rejected: `psf__requests-2317`.** Its baseline `test_requests.py` calls an external httpbin
+service, and the official eval script starts no local server. Making it run would mean opening
+egress or filtering the official test set, and we do neither. The earlier Requests discovery
+was preliminary exploration, not parity evidence.
+
+## Source and license evidence
+
+These are records of what we found, not legal guarantees.
+
+| Item | Pin | Evidence |
+|---|---|---|
+| Harness | SWE-bench v5.0.1 `87ab1f6c…` | [`LICENSE`](https://github.com/SWE-bench/SWE-bench/blob/87ab1f6ced28f75ba73ca899dc759b019310944a/LICENSE): MIT, sha256 `2bd2e08d…`, 1159 bytes |
+| Dataset | `SWE-bench/SWE-bench_Lite` rev `b0dde109…`, `test`, `data/test-00000-of-00001.parquet` | sha256 `438e281d…`, 2702170 bytes |
+| Instance | `sympy/sympy` base = env-setup commit `cffd4e0f…`, version 1.7 | [`LICENSE`](https://raw.githubusercontent.com/sympy/sympy/cffd4e0f86fefd4802349a9f9b19ed70934ea354/LICENSE) BSD-3-Clause, sha256 `a7212a73…`, 6632 bytes; 1,828 regular blobs, 32,985,401 bytes, no symlinks or submodules |
+| Image | `swebench/sweb.eval.x86_64.sympy_1776_sympy-20590` (the dataset names tag `latest`); index `sha256:3a282752…`, linux/amd64 `sha256:bcdff110…`, config `sha256:fcfe2aec…` | ~1.09 GB compressed layers |
+
+**Harness [README](https://github.com/SWE-bench/SWE-bench/blob/87ab1f6ced28f75ba73ca899dc759b019310944a/README.md).**
+
+- It shows an MIT badge.
+- It says "Code and data for the following works:" and then lists SWE-bench Multimodal and
+  SWE-bench. That is line 29 in our pinned checkout.
+- Under "Citation & license" it says "MIT license. Check `LICENSE.md`". The repository's file
+  is actually named `LICENSE`.
+- We record these statements as the project's own words. The README's sha256 is pinned in the manifest.
+
+**Dataset card.** The card at the pinned revision (sha256 `ec47dedb…`) has no separate license
+field. The manifest records `license_field: null`.
+
+**SymPy.** SymPy's `LICENSE` contains the BSD-3-Clause text and third-party notices. The whole
+file stays in the source bundle unchanged, and its hash is checked. We never take only the
+first paragraph.
+
+**Image.** The image contains third-party software under its own licenses. CI pulls it by
+digest, and GymHub does not redistribute it.
+
+## Two inputs, kept apart
+
+### 1. Source preparation (public, `source` job, no dataset)
+
+1. Create a repository with `git init` and an empty template.
+2. `git fetch --depth 1` the base from GitHub, then check it out detached.
+3. Refuse the result unless:
+   - HEAD is the base;
+   - the exported repository has detached HEAD, empty refs directories, and no tags, remotes or reflog;
+   - the shallow file lists only the base;
+   - the object set equals `rev-list --objects <base>` exactly (closure of the base, so no
+     future objects);
+   - the blob count and size equal the manifest;
+   - there are no symlinks, gitlinks or modes other than 100644/100755;
+   - `LICENSE` matches its hash.
+4. Write `source.tar`: the worktree plus this minimal `.git`, including empty directories, numeric owner 0,
+   fixed mtime and normalized modes. Bytes are deterministic within the recorded Git/zlib toolchain;
+   cross-toolchain equality is not promised. Git object IDs and the base tree are the source identity.
+   The source-job digest binds the exact artifact consumed by the separate verifier job.
+
+`source.tar` is the solver bundle and also the source each attempt extracts into `/testbed`.
+Its `.git` is the trusted object store for `validate_patch`. Existing public tests stay in it;
+only the held-out test additions are verifier-only. The bundle contains no dataset field. When
+a solver exists, problem text is delivered separately and privately; that is out of scope here.
+
+**Primary evidence of no hidden payload:**
+
+- the bundle has exactly the base closure;
+- the `source` job never has dataset access, enforced by job separation.
+
+**Secondary probe** (in `execute`, after the dataset is present):
+
+1. Apply the reference and test patches in a private scratch index.
+2. Take only the post-image blob IDs of paths whose blob changed. A post-image equal to some
+   base blob is excluded and counted separately.
+3. Publish the count of those blobs found in the bundle. It must be **0**.
+
+### 2. Verifier data (private, `execute` job)
+
+1. Download the parquet with a byte cap into the private work filesystem (see "Host bounds")
+   and check its sha256.
+2. Select the instance's row. `repo`, `base_commit`, `environment_setup_commit`, `version`
+   and the image repository must equal the manifest.
+3. `image_assets` must be empty. Otherwise the job refuses, because `_stage_image_assets` would
+   fetch URLs.
+4. Require the counts: `FAIL_TO_PASS` = 1, `PASS_TO_PASS` = 21.
+5. Build `TestSpec` with the pinned `make_test_spec`.
+
+The reference `patch` is a CI control and never solver material.
+
+### Solver path policy
+
+`validate_patch` checks each changed path with
+`path == allowed or path.startswith(allowed + "/")`. So a directory entry is a prefix that also
+allows adding new files under it, for example a new `conftest.py`. For SymPy,
+`allowed_paths` is therefore an **explicit list of existing files**. It is derived from the
+base tree only, never from the gold patch:
+
+- tracked blobs with mode `100644` matching `sympy/**/*.py`;
+- excluding any path with a component named `tests`, `testing` (SymPy's test runner and pytest
+  plugin) or `benchmarks`;
+- excluding every `conftest.py` and an explicit source-derived denylist of legacy test runners,
+  test helpers, generated test tools, Rubi tests and Autolev test examples;
+- excluding everything outside `sympy/` (`setup.py`, `bin/`, `doc/`, `release/`, CI config,
+  metadata).
+
+The reviewed list has 706 entries (limit 2048). The controller also requires every changed path
+to exactly equal a listed file, so the legacy prefix API cannot admit a replacement directory. It is committed as
+`examples/swe-bench/sympy__sympy-20590.allowed-paths.txt`, with its count and sha256 in the
+manifest. CI recomputes it from the bundle and compares.
+
+Consequences:
+
+- New files cannot be added, because no listed path is new.
+- Test files and test infrastructure can be read but not changed.
+- `validate_patch` still enforces the limits of 100 changed files and 1 MiB.
+
+If the reference patch touches a path outside the list, CI fails and the instance is rejected.
+The list is never widened to fit the patch.
+
+## Execution: pinned `run_instance` with bounded transport
+
+The controller calls the pinned `run_instance(test_spec, pred, client, run_id, timeout)`
+unchanged. In the controller process only, a context manager replaces exactly four module
+globals of `swebench.harness.run_evaluation` and restores them afterwards:
+
+- `create_container`
+- `copy_to_container`
+- `exec_run_with_timeout`
+- `cleanup_container`
+
+Supporting rules:
+
+- **Pinned files.** CI pins the sha256 of `run_evaluation.py`, `docker_utils.py`, `utils.py`,
+  `grading.py`, `types.py` and the constants modules. If a name or file differs, the
+  controller refuses.
+- **Client stub.** The `client` passed in is a stub that raises on every attribute. The
+  replaced functions never use it, so any other use (such as `images.pull`) fails loudly.
+- **No re-implementation.** Upstream orchestration runs as written: the 4-command apply chain
+  with resets, the reverse check, `git diff` before and after, eval-script injection,
+  `get_eval_report` and `report.json`.
+
+### Transport deltas
+
+**`create_container`**
+
+| | |
+|---|---|
+| Upstream | Root user, `SYS_ADMIN`, default network, writable root, pull on miss, no limits; command `tail -f /dev/null` |
+| Bounded replacement | Refuses unless the image is local and its ID equals the pinned config digest. Never pulls. Creates the container with the profile flags (below), keeping the same command, and journals the name before creation. Starts the container. Runs the trusted staging execs (below). Returns a container proxy |
+
+**`copy_to_container`**
+
+| | |
+|---|---|
+| Upstream | Builds a tar on the host, runs `mkdir -p`, then `put_archive`. Needs a writable destination; `put_archive` cannot target a tmpfs mount |
+| Bounded replacement | `/tmp/patch.diff`: writes the bytes (at most 1 MiB) through `docker exec -i` with `cat >` as uid 10001 into the `/tmp` tmpfs. `/eval.sh` is **remapped**: the bytes must equal the pre-staged read-only `/gymhub/eval.sh` (sha256 compared), and nothing is written. Any other destination is refused |
+
+**`exec_run_with_timeout`**
+
+| | |
+|---|---|
+| Upstream | `exec_create`/`exec_start(stream=True)` in a thread, unbounded accumulation, `kill -TERM` to one PID on timeout |
+| Bounded replacement | Bounded Docker CLI execs with stdout and stderr merged inside the container. Retains at most `eval_keep_bytes`. The deadline is `min(timeout, eval_wall_sec)`. On the deadline or on overflow it runs `docker kill` on the whole container and journals `wall_timeout` or `output_limit`. The command `/bin/bash /eval.sh` is rewritten to `/bin/bash /gymhub/eval.sh`; any other command is refused |
+
+**`container.exec_run`** (proxy; called directly by `run_instance` for the apply chain, resets,
+reverse check, `git diff`)
+
+| | |
+|---|---|
+| Upstream | Unbounded output; runs as root where requested |
+| Bounded replacement | Retains at most `exec_keep_bytes`; wall limit `exec_wall_sec`, then kill the container. Always runs as uid 10001, recording the requested `root` as a delta. The proxy records exit codes in the journal |
+
+**`cleanup_container`**
+
+| | |
+|---|---|
+| Upstream | Best-effort; logs failures |
+| Bounded replacement | Kill, `rm -f`, then `inspect` must report the container gone. Otherwise it journals `uncertain` and raises `CleanupUncertain`, which propagates out of `run_instance`'s `finally` |
+
+**Unchanged:** the eval-script bytes, the patch bytes, the order of apply commands, the
+grading code.
+
+**Other deltas:**
+
+- uid 10001 instead of root;
+- `HOME=/tmp`;
+- `log.showRoot=false`: the official setup calls `git show`, which otherwise dumps the entire
+  tree from a depth-one base (33,355,613 bytes in the public probe). This suppresses that
+  diagnostic root diff, retaining the commit header (255 bytes); eval/test bytes stay pinned;
+- rebuild the source index from the base before checking pristine files, so supplied stat
+  caches or skip-worktree flags cannot hide changed files;
+- no network;
+- no `SYS_ADMIN`;
+- read-only root with sized tmpfs mounts;
+- `/testbed` and the conda env come from staging, not from the image's writable layer.
+
+### Container profile `swebench-cpu@1` (proposed; frozen only after the capacity probe)
+
+```
+docker create --name gymhub-swe-<32hex> --label gymhub.swebench=<session>
+  --user 10001:10001 --read-only --network none --cap-drop ALL
+  --security-opt no-new-privileges --cpus 2 --memory 6g --memory-swap 6g
+  --pids-limit 512 --ulimit nofile=1024:1024 --log-driver none
+  --tmpfs /opt/miniconda3/envs/testbed:rw,exec,size=1536m,uid=10001,gid=10001,mode=0755
+  --tmpfs /testbed:rw,exec,size=256m,uid=10001,gid=10001,mode=0755
+  --tmpfs /tmp:rw,exec,size=512m,mode=1777
+  --mount type=bind,src=<stage>,dst=/gymhub,readonly
+  --env HOME=/tmp/home --workdir /testbed <image-id> tail -f /dev/null
+```
+
+- There is no Docker socket, no other mount and no volume.
+- The tmpfs total is 2.25 GiB, charged to the memory cgroup.
+- `overlay2 --storage-opt size` is not used, because the runner's filesystem is not verified to
+  support it.
+
+The probe may find that another path must be writable, that `--tmpfs uid=/exec` is not
+honoured, or that the eval script needs root. If so, the profile is revised in review, with a
+newly sized tmpfs, or a recorded staging-only capability. A capacity or compatibility failure
+refuses. The job never falls back to a writable root, unbounded output, the network or
+`SYS_ADMIN`.
+
+### Staging and status channel
+
+Staging runs inside `create_container`, before `run_instance` copies or applies anything, so
+before any candidate bytes are in the container. The execs are:
+
+- `tar -xf /gymhub/env.tar -C /opt/miniconda3/envs/testbed --no-same-owner`;
+- `tar -xf /gymhub/source.tar -C /testbed --no-same-owner`;
+- a check that `git rev-parse HEAD` = base and that the worktree is clean.
+
+Each exec runs as uid 10001 with a 64 KiB output bound and `stage_wall_sec`. Staging output is
+discarded unread and never published.
+
+**Status channel.** Status never comes from the container's output stream. It comes from the
+controller's **journal**: Docker CLI exit codes and container-state inspection and engine events, observed on
+the host and written to an append-only file on the work filesystem. Candidate code cannot write
+to it.
+
+**Apply output.** The apply chain's stderr (for example from `git apply --verbose`) goes only
+into `run_instance`'s private log. The journal records the exit code of each apply command and
+whether the reverse check succeeded. Every staging and apply entry is in the journal before the
+eval exec starts, so later candidate output cannot replace it. Raw apply errors are never
+exposed.
+
+## Host bounds
+
+The controller is a separate process: `python -I` with the pinned harness and GymHub, installed
+in an ephemeral CI venv. CI launches it with:
+
+```
+sudo systemd-run --wait --pipe --collect --uid=<runner> -p MemoryMax=1G -p MemorySwapMax=0 -p TasksMax=64 \
+  -p CPUQuota=100% -p RuntimeMaxSec=3600
+```
+
+Preparation has a separate 900 s service deadline. The execution service has a cumulative
+3600 s ceiling, which may interrupt an attempt and fail the job; its per-attempt ceilings
+are maxima, not reservations. The 120 min job leaves cleanup headroom beyond setup, pull
+and preparation. If the service cannot be created, CI refuses. Running without these limits is not
+an option.
+
+At startup the controller redirects file descriptors 1 and 2 as well as Python stdout and stderr, including upstream's `print(e)`, to
+a file on the work filesystem. Nothing reaches the GitHub log except the controller's final
+fixed-schema summary.
+
+The host never executes repository or candidate code:
+
+- the harness on the host only builds the spec, parses logs and writes the report;
+- no `pip install` of the task, and no import of `sympy`.
+
+Aggregate disk is bounded by **two dedicated loop filesystems**. Each is created with
+`fallocate`, formatted ext4 and mounted `nosuid,nodev,noexec`. With `ProtectSystem=strict` and explicit `ReadWritePaths`, they are the controller's only
+writable locations. The stage filesystem is removed from that allowlist during execution.
+
+**`stage`, 3 GiB.** Written only during preparation, then remounted read-only before the first
+attempt.
+
+- `env.tar` is exported with no code running: `docker create` (never started), then
+  `docker cp <c>:/opt/miniconda3/envs/testbed -`. The stream is capped before each write at 2 GiB. Before any extraction, the archive scan
+  refuses more than 200,000 members, nested symlink ancestors, escapes, or a member that is
+  not a regular file, directory or relative symlink inside the env. Preparation and transport
+  share the same scanner; absolute symlinks and hardlinks are refused.
+- `source.tar` is about 42 MiB.
+
+The immutable `inputs/` directory holds exactly those two archives. Each attempt separately
+bind-mounts its small read-only `eval.sh` directory from the bounded work filesystem.
+
+The large `env.tar` is accounted for here and nowhere else. The stage filesystem is bind-
+mounted read-only into containers.
+
+**`work`, 1 GiB.** Holds the parquet, the journal, `run_instance` logs and reports, and the
+controller output. Per attempt, the writes are bounded before they happen:
+
+| Item | Bound |
+|---|---|
+| `test_output.txt` | ≤ 3 × `eval_keep_bytes` (24 MiB): upstream UTF-8 replacement can triple raw bytes |
+| `run_instance.log` | ≤ the fixed number of proxy execs (at most 12) × `exec_keep_bytes`, plus the report and small fixed text: < 16 MiB |
+| `patch.diff` | ≤ 1 MiB |
+| `eval.sh` copy | the pinned eval-script size |
+| `report.json` | ≤ 1 MiB |
+
+Reserve 48 MiB per attempt (3 × the eval byte cap + 12 × the exec byte cap + 12 MiB
+for the other files and fixed log text). The initial matrix has six actual attempts, under 288 MiB. Hostile bounds checks
+remain a separate planned matrix and must be included in the capacity calculation when added. Before
+each attempt the controller refuses unless the free space on `work` is at least the
+per-attempt bound. `RLIMIT_FSIZE` is set as a per-file guard only; it is not the aggregate
+quota. The filesystem size is.
+
+**Container side.** Containers write nothing to the host disk: the root is read-only, the log
+driver is none, and all writable paths are tmpfs in the memory cgroup. Image layers are written
+only in preparation, bounded by the pinned digest. Only one container exists at a time.
+
+**Cleanup uncertainty** keeps the container name in the journal, blocks every verdict for that
+attempt, keeps the stage filesystem mounted, and fails the job. A final label sweep must then
+report 0 leftovers. The job still fails.
+
+## Lanes, candidates and identity
+
+Both lanes use the same bounded transport and profile. Neither lane has a network, and neither
+uses `SYS_ADMIN` or unbounded output. The **control lane** calls `run_instance` directly with
+upstream-shaped predictions. The **GymHub lane** goes through the following, then classifies:
+
+1. `validate_patch` with the explicit allowed list;
+2. `prepare_evaluation`;
+3. `run_identity`;
+4. `run_instance` with the transport;
+5. `parse_report`.
+
+Because both lanes share the transport, comparing them checks GymHub's wrapping. The transport
+itself is checked by the delta list above, plus a reference that passes all 22 official tests
+and a starter that fails, both under the transport.
+
+The candidates are:
+
+- **Reference.** Both lanes must pass the same admission policy. The control lane executes
+  the raw dataset patch; the GymHub lane executes the canonical regenerated patch. Their
+  fresh identities bind the bytes actually executed, and per-test equality checks that
+  canonicalization preserves the result. The wrong control follows the same raw/canonical split.
+- **Starter.**
+  - Control lane: `run_instance(..., skip_patch=True)` with `model_patch=""`.
+  - GymHub lane: the existing static `failed` for an empty artifact, which does not run the
+    harness.
+- **Wrong.** `examples/swe-bench/wrong/sympy__sympy-20590.diff`. It is a behaviour-preserving
+  edit to one listed file, written from the base only and committed in canonical form. It must
+  be admitted, applied by the first apply command, and come out `unresolved`. It separates
+  "applied but unresolved" from apply failure and from the starter. It is not a test of
+  grading subtle wrong fixes.
+
+Each candidate × lane is a fresh attempt: a new `attempt_id`, a new `run_identity`, and a new
+upstream `run_id`. The log directory must not exist before the run. The GymHub reference runs
+twice with distinct IDs. No report is ever reused. The private task-version digest binds the manifest,
+source and environment archive digests, eval-script digest, full transport profile and the source
+digests of the adapter, source/preparation/controller/transport code and native lifecycle helper.
+A change to staging or transport therefore changes the experiment identity.
+
+## Classification (GymHub lane)
+
+Every admitted attempt is **retained** in the denominator. This applies
+[swe-bench.md](swe-bench.md#official-result-mapping) and does not change it. The classes, in
+order:
+
+1. **Cleanup uncertainty.** Held. There is no verdict until it is resolved.
+2. **Observed engine or preparation fault, recorded in the journal.** Examples: the image ID
+   does not match, create or start failed, a staging exec failed or timed out, a Docker API
+   error, a mismatch in the eval-script remap, or a work-filesystem refusal. This gives
+   `infra_error`. The start is kept and held for executor review, never silently excluded.
+3. **Participant-attributable outcomes.** Each is a failed attempt, reward 0:
+   - `wall_timeout` or `output_limit` from the transport;
+   - `memory_limit` (`OOMKilled`);
+   - the whole apply chain fails, after admission (journal exit codes);
+   - the report is missing or `InvalidReport` with no journaled fault in item 2.
+4. **Otherwise** `parse_report` gives `resolved` (1) or `unresolved` (0). The upstream
+   `infrastructure_hint` stays advisory.
+
+## Install and log-grading limits (provenance probe still pending)
+
+A "Successfully installed" line in the log is not attestation: candidate code can print it. In
+this controlled CI, every candidate is CI-controlled. The evidence is:
+
+1. **Journal exit codes** for staging and apply.
+2. **A trusted post-eval provenance exec** (GymHub lane only, controlled CI only, before
+   cleanup). The env's Python runs `importlib.util.find_spec("sympy")`, which locates the
+   module without importing it. The exec reports whether the origin is `/testbed`, and if it is
+   an installed copy, whether the files the patch changed match `/testbed` byte for byte. Only
+   booleans are published.
+3. **Outcomes:** the reference resolves (all 22 tests pass), and the starter and wrong patch do
+   not.
+
+**Integrity limit.** Candidate code runs inside the same container as the eval script, the logs
+and the provenance exec. It can print fake test results, edit `/testbed` or the env, and
+influence later execs in that container. This is inherent to upstream log-based grading, and
+bounded transport does not change it. So these results are compatibility evidence for
+CI-controlled candidates only. They are not trusted live scoring of untrusted submissions.
+
+## Real-Docker CI (`swebench-execution.yml`)
+
+The workflow runs on `ubuntu-latest` (amd64), triggered by `workflow_dispatch` and PR path
+filters. It has `contents: read`, no secrets and `persist-credentials: false`. There are two
+jobs, `source` and then `execute`, and only `source.tar` and its digest pass between them.
+
+Publication rules:
+
+- The only upload is a fixed-schema summary: enums, integers, booleans and public digests.
+  Diagnostic counts are restricted to this CI-controlled candidate matrix; they must never
+  be published for participant-controlled code, which could encode hidden data in counts.
+- The execution workflow publishes no raw logs or JUnit. The separate synthetic grader/transport
+  workflow uses only invented test names.
+- Both loop filesystems are wiped `if: always()`.
+
+At the end of the job:
+
+- the GymHub checkout must be clean;
+- there must be no `gymhub.swebench` containers, and volumes must be unchanged;
+- the test count must be exact, with 0 skips.
+
+### A. Official-task evidence (required)
+
+| Candidate | Control lane | GymHub lane |
+|---|---|---|
+| Reference | `resolved`; first apply command exit 0 | `resolved` ×2; outcome 1 |
+| Starter | `unresolved`; target-test failure count = 1 | static 0 |
+| Wrong | applied, `unresolved` | applied, `unresolved`; outcome 0 |
+| Report flags and per-test status, control vs GymHub (reference, wrong) | — | mismatch count 0 |
+
+Also required:
+
+- **Source checks:**
+  - the bundle invariants;
+  - the changed-blob probe = 0;
+  - the `source.tar` digest is unchanged after every attempt;
+  - the allowed list recomputed from the bundle equals the committed list.
+- **Image comparison:** the image's own `/testbed`, exported by `docker cp` from a container
+  that is never started, has the same HEAD tree as the bundle. Its tracked worktree is clean.
+  Its untracked count and whether it holds objects beyond the base are published as numbers
+  and booleans.
+- **Provenance:** the booleans from "Install and log-grading limits".
+- **Capacity probe:**
+  - `env.tar` bytes and members;
+  - peak tmpfs use per mount;
+  - container `memory.peak` and PIDs;
+  - controller peak RSS;
+  - the high-water mark on `work`;
+  - reference eval wall time and output bytes.
+
+  The profile freezes only from these numbers, in a reviewed follow-up.
+
+### B. Planned synthetic adversarial bounds checks (not yet CI evidence)
+
+These are hostile patches against the same real image, on one listed file. Each is admitted
+and executes when SymPy is imported during the eval:
+
+- an output flood gives `output_limit`;
+- sleeping forever gives `wall_timeout` (a test-only 30 s wall, recorded);
+- allocation past the limit gives `memory_limit`;
+- a fork bomb is held by the PID cap;
+- a tmpfs fill gives ENOSPC in the container, and host `work` and `stage` usage stay within
+  their bounds;
+- TCP and DNS egress fail;
+- the candidate observes uid 10001, `CapEff=0`, `NoNewPrivs=1`, an `EROFS` root and no
+  `docker.sock`, and reports them as booleans.
+
+None of these may give `resolved`.
+
+Test-only seams cover the rest:
+
+- `docker rm` fails, which must give `cleanup_uncertain`, followed by a sweep with 0 leftovers;
+- a staging exec fails, which must give `infra_error`, with the attempt retained;
+- the work filesystem is pre-filled, which must make the controller refuse before the attempt.
+
+## Unresolved technical risks
+
+- **Offline compatibility of the SymPy eval.** The eval script runs `pip install`. With no
+  network this may fail; for example, pip may want build dependencies. If the reference does
+  not resolve offline, the instance is rejected or the profile is revised in review. The
+  possible fixes include a digest-pinned read-only wheelhouse, which would be a recorded delta.
+  The network is never the fix.
+- **Docker behaviour.** Support for `--tmpfs uid=/gid=/exec`, and whether the image's `tar`
+  and `git` work as uid 10001 with `HOME` on tmpfs. Some apply-chain steps request root, which
+  the proxy does not grant; for admitted patches only the first command should run.
+- **`systemd-run` transient services and loop mounts on the runner.** These need sudo. The probe
+  confirms them; if either is unavailable, the job refuses.
+- **The image's `/testbed`.** It may hold untracked build artifacts that the tests rely on. The
+  reference-resolves check detects this, and any fix is an explicit, recorded staging
+  addition.
+- **Evidence scope.** One instance on one runner type. Job timeout and VM size are not sandbox
+  limits.
+
+## Not closed by this design
+
+- production admission and executor authentication;
+- completion binding;
+- the C2 runtime (aggregate budget, qualified clock, stop receipts, crash recovery, reconciling
+  held names);
+- provider billing;
+- the solver API and problem-text delivery;
+- dispatch;
+- more instances;
+- integrity of log-based grading against untrusted candidates.
+
+#128 is not complete until all of its criteria are verified.
+
+## Implementation steps
+
+1. **Allowed list.** Generate `sympy__sympy-20590.allowed-paths.txt` from the base tree by the
+   rule. Record its count and sha256 in the manifest. Add a test that recomputes the list from
+   a bundle, and a test of `validate_patch` behaviour: a new file and a test file are refused,
+   and a listed file is accepted.
+2. **Wrong patch.** Write `wrong/sympy__sympy-20590.diff` from the base only, plus its
+   admission test.
+3. **Transport.** Write `gymhub/envtasks/benchmarks/swebench_transport.py` containing:
+   - the profile constants;
+   - the four replacements and the container proxy;
+   - the journal;
+   - the staging;
+   - the context manager that swaps the globals and refuses on any pinned-file hash mismatch;
+   - the client stub.
+
+   It reuses `native_docker`'s bounded drain, deadline-kill and confirmed-removal logic.
+   Factoring that logic out must not change native behaviour. Add unit tests without Docker:
+   argv, the remap table, refused destinations and commands, and classification precedence.
+4. **Controller and CI drivers.** Write the controller entry point, plus private CI drivers for:
+   - source preparation and checks;
+   - loop filesystems;
+   - the bounded `systemd-run` service;
+   - both lanes;
+   - the probes;
+   - the closed-schema summary.
+5. **Workflow.** Add `.github/workflows/swebench-execution.yml`. Run it, record the probe
+   numbers here, and freeze or revise `swebench-cpu@1` in a reviewed follow-up.
