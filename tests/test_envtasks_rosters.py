@@ -69,6 +69,21 @@ def test_every_user_has_a_solo_entrant_and_teams_derive_their_view(board, tmp_pa
     assert eve.get(f"/api/env/entrants/{duo['entrant_id']}", headers=H).status_code == 404
 
 
+def test_quick_teams_take_opencode_as_a_declared_harness(board, tmp_path):
+    """"Play with your agents" offers OpenCode beside the others. Its model is a declared label only:
+    nothing about running it reaches the board, and the same picks reuse the same team."""
+    _gym, _owner, ann, _eve = _setup(board, tmp_path)
+    picks = {"agents": [{"kind": "opencode", "model": "qwen3-coder"}, {"kind": "sdk"}], "include_me": False}
+    team = ann.post("/api/env/entrants/quick", json=picks, headers=H).json()["entrant"]
+    assert sorted((m["kind"], m.get("harness", ""), m.get("model", "")) for m in team["members"]) == [
+        ("agent", "GymHub reference agent", ""), ("agent", "OpenCode", "qwen3-coder")]
+    assert team["view"] == "agent-team" and "OpenCode" in team["name"]
+    again = ann.post("/api/env/entrants/quick", json={**picks, "agents": picks["agents"][::-1]}, headers=H).json()["entrant"]
+    assert again["entrant_id"] == team["entrant_id"]
+    assert ann.post("/api/env/entrants/quick", json={"agents": [{"kind": "open-code"}]}, headers=H).status_code == 400
+    assert set(rosters.QUICK_AGENTS) == {"claude", "codex", "cursor", "opencode", "sdk"}
+
+
 def test_invites_are_single_use_owner_only_and_expire(board, tmp_path):
     _gym, owner, ann, eve = _setup(board, tmp_path)
     team = _team(ann, "Pair")
