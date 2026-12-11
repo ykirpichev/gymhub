@@ -5,8 +5,8 @@ coordinated in #123). Source preparation, bounded transport and the official-tas
 implemented. [PR #215](https://github.com/ykirpichev/gymhub/pull/215) merged after the real
 [official-task matrix passed](https://github.com/ykirpichev/gymhub/actions/runs/48707659854): all six
 expected attempts matched, reference executions passed all 22 tests, and all containers were removed.
-Host-side resource measurement is implemented (see "Capacity measurements (host side)") but has
-no run evidence yet. The rest of the capacity probe,
+Host-side resource measurement has passing Linux/Docker evidence (see "Capacity measurements
+(host side)"). The rest of the capacity probe,
 the provenance probe and the hostile-patch checks below remain acceptance work, not completed
 evidence. It extends
 [swe-bench.md](swe-bench.md), which covers patch admission, run identity and report mapping.
@@ -577,6 +577,24 @@ It also refuses contradictory status claims:
 
 A non-matching row is kept as recorded, because per-test maps can differ between lanes even when
 these aggregate counts agree.
+
+**Observed evidence.** [Run 48710490499](https://github.com/ykirpichev/gymhub/actions/runs/48710490499)
+at `4e8c993` passed the six-attempt official matrix and the measurement gate. Every container
+had a final sample before removal, no failed/skipped samples, kernel PID peaks of 7 and no OOM
+kills. There were zero leftover containers and all 12 work-filesystem samples succeeded.
+
+| Measurement | Observed value |
+|---|---:|
+| Container kernel memory peaks, minimum–maximum across attempts | 387,817,472–391,872,512 bytes |
+| Combined shmem, largest sampled value | 269,430,784 bytes |
+| Controller service kernel memory peak | 313,360,384 bytes |
+| Work filesystem, largest sampled used bytes | 55,386,112 bytes |
+| Evaluation wall time, minimum–maximum | 1,865–1,967 ms |
+
+These are controlled compatibility measurements on one runner and one instance. They do not
+freeze the profile or replace hostile-patch checks. The preceding run at `f906bc0` preserved all
+six correct verdicts and cleanup but failed its measurement gate; the parser rejected a valid
+dotted kernel counter. The fix keeps byte, sample, integer and duplicate limits unchanged.
 
 **Known limits.**
 
