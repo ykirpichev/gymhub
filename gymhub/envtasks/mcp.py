@@ -295,10 +295,10 @@ async def _solo(store, session_id: str, who: Principal, rid, method: str, params
     from gymhub.envtasks import routes, solo_mcp
 
     session = routes._own_session(store, session_id, who)  # 404 unless this attempt's roster or owner
-    routes._writable(session, who)
     if swarm:
         return _reply(rid, error={"code": -32600, "message": "This task is for one agent: connect it with its own link (Connect), "
                                                                "not a swarm link"})
+    routes._writable(session, who)
     mid = who.agent.member["id"] if who.agent else who.user.uid
     if method == "initialize":
         wanted = str(params.get("protocolVersion") or "")
@@ -314,6 +314,8 @@ async def _solo(store, session_id: str, who: Principal, rid, method: str, params
                                       for name, text, schema in solo_mcp.TOOLS]})
     if method == "tools/call":
         name = str(params.get("name") or "")
+        if name in ("run", "read_file", "write_file", "submit"):
+            routes._runner(who)  # same execution permission as the page's Submit endpoint
         args = {k: v for k, v in args.items() if k != "as"}
         try:
             text, failed = await run_in_threadpool(solo_mcp.call, store, session, mid, who, name, args), False

@@ -875,9 +875,20 @@ figure.diagram { margin-inline: 0; }
 .env-guide ol > li > details > summary { cursor: pointer; }
 .env-guide-agents { list-style: none; padding-left: 0; }
 .env-guide-agents > li { margin-bottom: 10px; }
+.env-connect-pick { display: block; margin: 4px 0 6px; }
+.env-connect-pick select { max-width: 100%; }
+.env-connect-form { display: grid; gap: 3px; max-width: 640px; margin: 6px 0 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.env-connect-form > label { font-size: 13px; margin-top: 4px; }
+.env-connect-form input:not([type="checkbox"]), .env-connect-form select { width: 100%; min-width: 0; box-sizing: border-box; }
+.env-connect-form input:not([type="checkbox"]) { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.env-connect-form input[aria-invalid="true"] { border-color: var(--bad); }
+.env-connect-form label.check { display: flex; gap: 6px; align-items: flex-start; }
+.env-connect-form .error-text:empty { display: none; }
+.env-open-models { border-left: 3px solid var(--line); padding-left: 8px; }
+.env-guide code { overflow-wrap: anywhere; }
 .env-now td { vertical-align: top; }
 .env-now th { text-align: left; }
-.env-steps pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
+.env-steps pre, .env-guide-agents pre { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0; }
 .env-history td { padding: 4px 10px 4px 0; vertical-align: top; }
 .error-text { color: var(--bad); }
 
@@ -921,9 +932,6 @@ figure.diagram { margin-inline: 0; }
 .env-quick-agent { display: flex; align-items: center; gap: 6px; }
 .env-quick-agent span { white-space: nowrap; }
 .env-quick-agent input[type="text"], .env-quick-agent input:not([type]) { flex: 1; min-width: 0; font-size: 12px; padding: 3px 6px; }
-.env-model-server { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.env-model-server label { display: inline-flex; align-items: center; gap: 4px; margin: 4px 12px 4px 0; }
-.env-model-server input { font-size: 12px; padding: 3px 6px; max-width: 100%; }
 .env-quick-who { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
 select[data-play-as], #env-play-as { max-width: 100%; }
 
