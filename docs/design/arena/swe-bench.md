@@ -119,3 +119,59 @@ hooks (official-harness execution with bounded transport). Real CI passed the si
 rows, source/image policy, host measurements, post-evaluation observations and eleven bounded
 hostile/seam cases. See the execution document for pinned run receipts and the exact evidence
 scope; a passing controlled CI case is not trusted live participant scoring.
+
+## Arena task-version descriptor
+
+`swebench_task.py` connects the pinned public source record to the existing Arena task,
+edition and result contracts. Its manifest is an immutable content identity for the proposed
+`swebench-cpu@1` configuration. It is not an execution grant, a trusted result, or a qualified
+runtime. No shipped producer publishes it into a deployed store, freezes a live edition, or
+submits a verification job.
+
+`grading_config` retains the public dataset/repository/image/harness pins, exact allowlist
+identity, full default transport profile, separate host preparation ceilings and recipe digests.
+`task_manifest` binds that config to `benchmark/git_patch@1`; `task_config` rebuilds and checks
+the complete relationship. The CLI prints the manifest, config and deterministic task ID from
+bounded local public files. It does not read the private dataset row or call Docker or a provider.
+Injected recipe digests in the programmatic builder are trusted version metadata, not attestation;
+the CLI hashes the local recipe files. A future execution host must independently match the
+retained recipe and qualified runtime before doing work.
+
+Manifest-bound `admit` also requires the expected task-version ID. It rechecks the retained
+base tree and recomputes its source-derived allowlist before calling the existing patch validator.
+Every changed path must be an exact allowed file present as mode 100644 at the base. A listed
+file can be deleted; replacing it with a path underneath its former filename is refused. Callers
+cannot override the manifest's paths or limits. The source checkout, refs and object database
+remain unchanged. This binding assumes the retained Git object format's hash integrity; a task
+ID does not authenticate the principal who supplied or published the record.
+
+The descriptor has deliberately narrow semantics:
+
+- Only the recorded Linux amd64 image and default proposed profile are supported. The reduced
+  hostile-fixture profile does not become an Arena runtime configuration.
+- `verify_sec` is 4,860 seconds: the transport attempt allowance plus management reserve, with
+  inputs and image already prepared. It excludes image pulls, host preparation, physical-stop
+  uncertainty and billing; it is not a provider or wall-clock qualification.
+- `wall_sec` is an explicit policy/budget value; no solver runtime enforces it for this task.
+  The schema-required `environment.image` equals `verifier.image` here and names the evaluation
+  image. This deliberately differs from the isolated native profile, which requires distinct
+  candidate and verifier images. The digest-bound config declares the solver environment
+  undeclared and execution disabled, but these declarations are metadata, not an enforcing gate.
+  The enforcing gates today are routing's blanket benchmark refusal and disabled schema-2 freeze.
+  Before either gate opens for any task family, launch authorization must gain a config-aware
+  refusal for this descriptor. Solver delivery needs a reviewed separate environment/config
+  and therefore a new task ID; the evaluation image is not an approved solver image.
+- `storage_mb` records 2,304 MiB of memory-backed container tmpfs capacity. Those pages are also
+  charged within the 6,144 MiB memory limit. Separate host staging/work ceilings are in the config;
+  the generic fields do not establish aggregate host storage or cost bounds.
+- License metadata distinguishes the target repository, harness and unspecified dataset metadata.
+  The dataset remains verifier-only, and this interface does not redistribute problem text.
+
+Integration tests use a temporary SQLite store to publish and freeze schema-1 test records,
+replay synthetic result revisions without duplicate counting, and bind verifier digests. Schema-2
+freeze remains disabled. A schema-1 test freeze or admission grants no execution or result
+authority; their safety still relies on the global gates. Even a worker advertising the manifest's exact capability cannot lease
+it through the existing queue or send it through the ordinary runner or Modal task host.
+
+Solver delivery, service/task-host execution, authenticated completion, hidden-answer isolation,
+trusted scoring and runtime/budget qualification remain separate #123 acceptance work.
