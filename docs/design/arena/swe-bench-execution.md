@@ -946,3 +946,23 @@ tests alone do not establish mechanism coverage.
 GitHub issue #128 was closed separately; the remaining SWE-bench acceptance work continues
 under #123. Service/task-host integration, solver delivery, hidden-answer isolation, trusted
 reruns and qualified runtime/budget enforcement remain open.
+
+### First integrated hostile evidence
+
+[CI run 48723125289](https://github.com/ykirpichev/gymhub/actions/runs/48723125289) at
+`4f3fb64a09e70cac697a1819b27987c89bbc9087` passed all eleven cases on Ubuntu 24.04.
+The downloaded closed summary was independently validated against the trusted pins, source
+bundle digest and recipe `sha256:4d096cdbc426b3004dc0fc3f35ff849342e5b23335bc900258c1b3c6da119b81`.
+The original six-row matrix also passed, including its post-evaluation and measurement gates.
+
+The control retained all 21 baseline passes and zero of one target pass. Output stopped at
+8 MiB; sleep stopped at 30,117 ms. The memory fixture recorded one cgroup OOM kill and a killed
+allocation child. The process fixture recorded kernel peak 64 and `EAGAIN`, with zero OOM
+kills. Tmp writes reached `ENOSPC`, also with zero OOM kills. TCP was unreachable and DNS failed.
+Privilege observations had uid 10001, all four capability sets zero, no-new-privileges set,
+`EROFS`, and no Docker socket. Staging failed at `stage_index` with infrastructure-error status;
+removal uncertainty stayed held after confirmed owned recovery; work-capacity pressure refused
+before create and its fill file was removed. The final labelled-container count was zero.
+
+This is one real-engine run of controlled fixtures at the recorded reduced profile. It does
+not widen any of the six false qualification claims or establish isolation of hidden answers.
