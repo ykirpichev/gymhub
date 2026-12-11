@@ -117,6 +117,10 @@ def _session_view(store, session: dict) -> dict:
     out["terminal_url"] = session.get("terminal_url") if session.get("state") in ("ready", "running") else None
     out["ide_url"] = (session.get("ide_url") or None) if session.get("state") in ("ready", "running") else None
     out["entrant"] = rosters.public_roster(session.get("entrant") or {})
+    if not session.get("team"):  # a single task: its agents connect on the page (solo_mcp.py); when each was last heard from
+        heard = session.get("agents_heard") or {}
+        out["agents"] = [{**{k: m.get(k) for k in ("id", "name", "model", "harness")}, "heard_at": heard.get(m.get("id"), 0)}
+                         for m in (session.get("entrant") or {}).get("members") or [] if m.get("kind") == "agent"]
     out["feedback_given"] = bool(session.get("feedback_at"))
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None

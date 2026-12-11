@@ -117,6 +117,10 @@ class Connection:
         other.hello, other.session_id = self.hello, self.session_id
         return other
 
+    def solo(self) -> bool:
+        """A single-agent attempt (a task without team parts): tools `task`, `run`, `read_file`, `write_file`, `submit`."""
+        return bool(((self.initialize().get("_meta") or {}).get("gymhub") or {}).get("solo"))
+
     def swarm(self) -> dict:
         """For a swarm link: {"seats": [...], "lead": seat} (from the server's hello)."""
         meta = (self.initialize().get("_meta") or {}).get("gymhub") or {}

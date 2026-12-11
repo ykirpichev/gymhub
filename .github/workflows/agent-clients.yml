@@ -1,14 +1,16 @@
 name: Agent clients check
 # Real MCP clients and agent programs on a real team attempt (examples/agent-clients/check.py): the official
 # MCP SDKs (Python, TypeScript), Claude Code, Codex CLI and the reference agent (agents/) each land a card
-# while a scripted person reviews; then a swarm on one link with no person. The models are a local stub that
+# while a scripted person reviews; then a swarm on one link with no person; then a single task (no team parts,
+# like Terminal-Bench) played by OpenCode, Codex and the reference agent each on an "open model" (the stub as an
+# OpenAI-compatible server, as vLLM, Ollama or OpenRouter serve one). The models are a local stub that
 # follows a script, so no model key is used or needed: no secret of that kind is passed to this job.
 #
 # Sandboxes: local Docker containers (free) on pull requests and pushes that touch the agent path; by hand,
 # host=modal runs them as real Modal sandboxes (a few cents; needs MODAL_TOKEN_ID / MODAL_TOKEN_SECRET).
 on:
   pull_request:
-    paths: ["gymhub/envtasks/mcp.py", "gymhub/envtasks/team*.py", "gymhub/envtasks/remote.py", "gymhub/envtasks/modalhost.py",
+    paths: ["gymhub/envtasks/mcp.py", "gymhub/envtasks/solo_mcp.py", "gymhub/envtasks/team*.py", "gymhub/envtasks/remote.py", "gymhub/envtasks/modalhost.py",
             "agents/**", "examples/agent-clients/**", ".github/workflows/agent-clients.yml"]
   workflow_dispatch:
     inputs:
@@ -46,9 +48,9 @@ jobs:
         run: |
           pip install -q -r deploy/requirements-board.txt mcp anthropic openai
           pip install -q -e . --no-deps
-          npm install -g --silent @anthropic-ai/claude-code @openai/codex
+          npm install -g --silent @anthropic-ai/claude-code @openai/codex opencode-ai
           python -m gymhub.gymsfetch
-          { echo '### Versions'; echo '```'; claude --version; codex --version; pip list 2>/dev/null | grep -E '^(mcp|anthropic|openai) '; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo '### Versions'; echo '```'; claude --version; codex --version; echo "opencode $(opencode --version)"; pip list 2>/dev/null | grep -E '^(mcp|anthropic|openai) '; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Modal (host=modal only)
         if: env.HOST == 'modal'
         env:
@@ -84,4 +86,20 @@ jobs:
           print("\n**Failures:** " + ("; ".join(r["failures"]) or "none"))
           EOF
           { echo '<details><summary>Full report</summary>'; echo; echo '```json'; cat clients.json; echo '```'; echo '</details>'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Open harnesses on an open model, single task
+        env:
+          MODAL_TOKEN_ID: ${{ env.HOST == 'modal' && secrets.MODAL_TOKEN_ID || '' }}
+          MODAL_TOKEN_SECRET: ${{ env.HOST == 'modal' && secrets.MODAL_TOKEN_SECRET || '' }}
+        run: |
+          rc=0; python examples/agent-clients/check.py --host "$HOST" --only solo --gym terminal --slug fix_rate_limiter --out solo.json || rc=$?
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("solo.json"))
+          print(f"### Open harnesses on an open model: {r['task']} ({r['host']} sandboxes, {r.get('seconds')} s)")
+          print("| harness | result |\n|---|---|")
+          for seat, a in (r.get("solo") or {}).items():
+              print(f"| {seat} | {a.get('result') or a.get('error') or a.get('skipped')} ({a.get('seconds')} s) |")
+          print("\n**Failures:** " + ("; ".join(r["failures"]) or "none"))
+          EOF
           exit $rc

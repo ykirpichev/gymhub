@@ -142,7 +142,8 @@ def create(store: Store, uid: str, user_name: str, name: str, include_me: bool =
 
 # The agent programs a person can pick with one click (the board's "Play with your agents"); the page's
 # Connect snippets know each (static/envtasks.js ENV_CLIENTS). Any other agent is added on the Teams page.
-QUICK_AGENTS = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "sdk": "GymHub reference agent"}
+QUICK_AGENTS = {"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "opencode": "OpenCode", "sdk": "GymHub reference agent",
+                "other": "Another MCP agent"}
 
 
 def _setup(members: list[dict]) -> tuple:
@@ -154,7 +155,8 @@ def _setup(members: list[dict]) -> tuple:
 def quick(store: Store, uid: str, user_name: str, picks: list, include_me: bool = True) -> dict:
     """The team for "you (or not) + these agents", made once and reused: picking the same agents again
     plays as the same team, so a week's standings and the agent board see one entrant per setup.
-    `picks`: [{"kind": "claude"|"codex"|"cursor"|"sdk", "model": "..."}] (model optional, declared)."""
+    `picks`: [{"kind": one of QUICK_AGENTS, "model": "...", "harness": "..." (kind "other" only)}] (model and harness
+    optional, declared)."""
     if not isinstance(picks, list) or not picks:
         raise RosterError(400, "Pick at least one agent")
     agents, seen = [], set()
@@ -165,7 +167,9 @@ def quick(store: Store, uid: str, user_name: str, picks: list, include_me: bool 
         if kind in seen:
             continue
         seen.add(kind)
-        agents.append({"name": QUICK_AGENTS[kind], "harness": QUICK_AGENTS[kind], "model": _clean(str(pick.get("model") or ""))})
+        # "other": any MCP-speaking harness (OpenHands, Goose, aider via MCP...), named by the person (declared)
+        label = (_clean(str(pick.get("harness") or ""), 40) if kind == "other" else "") or QUICK_AGENTS[kind]
+        agents.append({"name": label, "harness": label, "model": _clean(str(pick.get("model") or ""))})
     want = (tuple([uid] if include_me else []), tuple(sorted((a["harness"], a["model"]) for a in agents)))
     for _id, doc in store.where("entrants", "owner_uid", uid):
         if not doc.get("archived") and _setup(doc.get("members") or []) == want:

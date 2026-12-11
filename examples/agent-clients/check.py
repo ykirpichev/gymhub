@@ -18,12 +18,21 @@ Then, on one team task (default teams/inference_slo, four parts):
              then the person submits main: the hidden tests must pass (reward 1)
   swarm      a second attempt with no person: three agents connect with ONE swarm token and the
              reference swarm orchestrator (gymhub_agent.run_swarm) runs every seat; the lead seat submits
+  solo       a single task (no team parts, like every Terminal-Bench task; --gym terminal --slug fix_rate_limiter):
+             one attempt per open harness on an "open model" (the stub as an OpenAI-compatible server, the way
+             vLLM, Ollama or OpenRouter serve one), each started with the board's "Play with my agents" call and
+             connected with exactly the lines the page shows (gymhub/board/static/envtasks.js envConnectSnippets):
+               opencode     OpenCode (`opencode run`), provider @ai-sdk/openai-compatible -> Chat Completions
+               codex        Codex CLI (`codex exec`), a custom model provider -> Responses API
+               sdk-openai   the reference agent, --model openai:<model>@<base_url> -> Chat Completions
+             each submits through the `submit` tool and the hidden tests must pass (reward 1)
 
 The stub "model" follows a script (gymhub_agent.scripted.Policy) that types each card's own fix
 (parts/<id>.sh): this checks the plumbing every agent goes through, not anyone's skill.
 
     python examples/agent-clients/check.py --host docker --build --out clients.json
     python examples/agent-clients/check.py --only protocol,hybrid --skip codex
+    python examples/agent-clients/check.py --only solo --gym terminal --slug fix_rate_limiter --build
 """
 
 from __future__ import annotations
@@ -345,6 +354,88 @@ wire_api = "responses"
     return {"exit": done.returncode, "out": done.stdout[-800:], "err": done.stderr[-1500:]}
 
 
+# ---- solo: one open harness on an open model, a single task ---------------------------------------------
+
+SOLO_PROMPT = ("Use only the gymhub tools: this GymHub task lives in a workspace behind them, not on this machine. Call task first, "
+               "work with run, read_file and write_file, check your work, then call submit once.")  # envtasks.js ENV_PROMPT_SOLO
+
+
+def solo(board: Board, report: dict, failures: list, skip: set, stub_url: str) -> None:
+    out = report.setdefault("solo", {})
+    base = f"{stub_url}/v1"  # "the model server": what a person types in the page's box
+    for kind, seat in (("opencode", "opencode"), ("codex", "codex"), ("sdk", "sdk-openai")):
+        if seat in skip:
+            continue
+        started = time.monotonic()
+        try:
+            team = board.person.call("POST", "/api/env/entrants/quick", {"agents": [{"kind": kind, "model": "stub (open model)"}],
+                                                                       "include_me": False})["entrant"]
+            agent_id = next(m["id"] for m in team["members"] if m["kind"] == "agent")
+            session = board.person.call("POST", "/api/env/sessions", {"gym": board.gym, "slug": board.slug, "entrant_id": team["entrant_id"],
+                                                                     "where": "remote"})["session"]
+            sid = session["session_id"]
+            att = {"sid": sid, "entrant": team["entrant_id"]}
+            token, url = board.token(att, agent_id), f"{board.base}/api/env/mcp/{sid}"
+            if kind == "opencode":
+                ran = _opencode(url, token, base)
+            elif kind == "codex":
+                ran = _codex_open(url, token, base)
+            else:
+                ran = _sdk_open(url, token, base)
+            session = board.finish(sid, timeout=180)  # the agent has exited: its submit is saved and checked by now
+            result = session.get("result") or {}
+            ran["result"] = {k: result.get(k) for k in ("status", "reward")}
+            ran["submitted_by"] = (board.store.get("submissions", session.get("submission_id") or "-") or {}).get("submitted_by")
+            if result.get("reward") != 1:
+                failures.append(f"solo {seat}: {json.dumps(ran)[:1500]}")
+        except Exception as exc:  # noqa: BLE001
+            ran = {"error": f"{type(exc).__name__}: {exc}", "trace": traceback.format_exc()[-1200:]}
+            failures.append(f"solo {seat}: {ran['error']}")
+        ran["seconds"] = round(time.monotonic() - started, 1)
+        out[seat] = ran
+
+
+def _opencode(url: str, token: str, base: str) -> dict:
+    if not shutil.which("opencode"):
+        return {"skipped": "no opencode on PATH (npm i -g opencode-ai)"}
+    home, work = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    # exactly the opencode.json the page shows with a model server filled in
+    config = {"$schema": "https://opencode.ai/config.json",
+              "provider": {"my-model": {"npm": "@ai-sdk/openai-compatible", "name": "My model server",
+                                        "options": {"baseURL": base, "apiKey": "{env:MODEL_API_KEY}"}, "models": {"stub": {"name": "stub"}}}},
+              "mcp": {"gymhub": {"type": "remote", "url": url, "headers": {"Authorization": "Bearer {env:GYMHUB_TOKEN}"}}}}
+    (work / "opencode.json").write_text(json.dumps(config, indent=2))
+    # PWD too: OpenCode takes its project folder (and so opencode.json) from it, not from the process's cwd
+    env = _clean_env(HOME=str(home), PWD=str(work), GYMHUB_TOKEN=token, MODEL_API_KEY="stub-no-key", OPENCODE_DISABLE_AUTOUPDATE="1",
+                     OPENCODE_DISABLE_SHARE="1")
+    done = subprocess.run(["opencode", "run", "--print-logs", "-m", "my-model/stub", SOLO_PROMPT], stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, env=env, cwd=work, timeout=900)
+    return {"exit": done.returncode, "out": done.stdout[-1200:], "err": done.stderr[-1500:]}
+
+
+def _codex_open(url: str, token: str, base: str) -> dict:
+    if not shutil.which("codex"):
+        return {"skipped": "no codex on PATH"}
+    home = Path(tempfile.mkdtemp())
+    (home / ".codex").mkdir()
+    env = _clean_env(HOME=str(home), CODEX_HOME=str(home / ".codex"), GYMHUB_TOKEN=token, MODEL_API_KEY="stub-no-key")
+    subprocess.run(["codex", "mcp", "add", "gymhub", "--url", url, "--bearer-token-env-var", "GYMHUB_TOKEN"],
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=home, timeout=120, check=True)
+    # the page's line for Codex on your own model server (exec: no terminal here)
+    provider = f'model_providers.my_model={{name="My model server",base_url="{base}",env_key="MODEL_API_KEY",wire_api="responses"}}'
+    done = subprocess.run(["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-c", "model_provider=my_model", "-c", provider,
+                           "-m", "stub", *CODEX_FLAGS, SOLO_PROMPT], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=home,
+                          timeout=1200)
+    return {"exit": done.returncode, "out": done.stdout[-800:], "err": done.stderr[-1500:]}
+
+
+def _sdk_open(url: str, token: str, base: str) -> dict:
+    env = _clean_env(GYMHUB_TOKEN=token, OPENAI_API_KEY="stub-no-key", PYTHONPATH=str(REPO / "agents"))
+    done = subprocess.run([sys.executable, "-m", "gymhub_agent", "--url", url, "--model", f"openai:stub@{base}", "--max-steps", "60"],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=1200)
+    return {"exit": done.returncode, "out": done.stdout[-1200:], "err": done.stderr[-800:]}
+
+
 # ---- swarm: one token, the reference orchestrator, no person ----------------------------------------
 
 
@@ -379,7 +470,7 @@ def main() -> int:
     parser.add_argument("--gym", default="teams")
     parser.add_argument("--slug", default="inference_slo")
     parser.add_argument("--only", default="protocol,hybrid,swarm")
-    parser.add_argument("--skip", default="", help="comma-separated: py-sdk,inspector,claude,codex,sdk-claude,sdk-openai")
+    parser.add_argument("--skip", default="", help="comma-separated: py-sdk,inspector,claude,codex,sdk-claude,sdk-openai,opencode")
     parser.add_argument("--swarm-seats", type=int, default=3)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
@@ -390,7 +481,14 @@ def main() -> int:
     import stub_model
     from gymhub_agent.scripted import Policy
 
-    stub_url, stop_stub = stub_model.serve(Policy(board.fixes(), poll_s=2, wait_s=3))
+    if "solo" in only:  # a single task: read it, run its reference solution, submit
+        from gymhub_agent.scripted import SoloPolicy
+
+        fix = base64.b64encode((board.problem / "task" / "solution" / "solve.sh").read_bytes()).decode()
+        stub_url, stop_stub = stub_model.serve(SoloPolicy(f"echo {fix} | base64 -d > /tmp/solve.sh && bash /tmp/solve.sh && echo solved",
+                                                          wait_s=3))
+    else:
+        stub_url, stop_stub = stub_model.serve(Policy(board.fixes(), poll_s=2, wait_s=3))
     started = time.monotonic()
     try:
         if "protocol" in only:
@@ -399,6 +497,8 @@ def main() -> int:
             hybrid(board, report, failures, skip, stub_url)
         if "swarm" in only:
             swarm(board, report, failures, stub_url, args.swarm_seats)
+        if "solo" in only:
+            solo(board, report, failures, skip, stub_url)
     except Exception as exc:  # noqa: BLE001
         failures.append(f"{type(exc).__name__}: {exc}")
         report["trace"] = traceback.format_exc()[-2000:]

@@ -1,4 +1,5 @@
 """An attempt's MCP server: any agent that speaks MCP joins a team attempt with one link (RFC 003).
+(A task without team parts gets a smaller set of tools on the same link: solo_mcp.py.)
 
     POST /api/env/mcp/{session_id}           Authorization: Bearer ga_...   (MCP "Streamable HTTP", JSON replies)
     POST /api/env/mcp/{session_id}/{seat}    a swarm token: the same server, speaking as that seat
@@ -289,6 +290,43 @@ def call(store, session: dict, mid: str, who: Principal, name: str, args: dict) 
     raise teamboard.BoardError(404, f"No such tool: {name}")
 
 
+async def _solo(store, session_id: str, who: Principal, rid, method: str, params: dict, args: dict, swarm: bool) -> JSONResponse:
+    """A single-agent attempt (solo_mcp.py): same protocol, its own small set of tools."""
+    from gymhub.envtasks import routes, solo_mcp
+
+    session = routes._own_session(store, session_id, who)  # 404 unless this attempt's roster or owner
+    routes._writable(session, who)
+    if swarm:
+        return _reply(rid, error={"code": -32600, "message": "This task is for one agent: connect it with its own link (Connect), "
+                                                               "not a swarm link"})
+    mid = who.agent.member["id"] if who.agent else who.user.uid
+    if method == "initialize":
+        wanted = str(params.get("protocolVersion") or "")
+        return _reply(rid, {"protocolVersion": wanted if wanted in VERSIONS else VERSIONS[0],
+                            "capabilities": {"tools": {"listChanged": False}},
+                            "serverInfo": {"name": "gymhub", "title": "GymHub task attempt", "version": "1"},
+                            "instructions": f"You are {mid}. " + solo_mcp.INSTRUCTIONS,
+                            "_meta": {"gymhub": {"session": session_id, "you": mid, "seats": [mid], "lead": "", "solo": True}}})
+    if method == "ping":
+        return _reply(rid, {})
+    if method == "tools/list":
+        return _reply(rid, {"tools": [{"name": name, "description": text, "inputSchema": schema, "annotations": solo_mcp.hints(name)}
+                                      for name, text, schema in solo_mcp.TOOLS]})
+    if method == "tools/call":
+        name = str(params.get("name") or "")
+        args = {k: v for k, v in args.items() if k != "as"}
+        try:
+            text, failed = await run_in_threadpool(solo_mcp.call, store, session, mid, who, name, args), False
+        except solo_mcp.Wait as exc:
+            text, failed = str(exc), False
+        except solo_mcp.SoloError as exc:
+            text, failed = str(exc), True
+        except (TypeError, ValueError) as exc:
+            text, failed = f"Bad arguments: {exc}", True
+        return _reply(rid, {"content": [{"type": "text", "text": text}], "isError": failed})
+    return _reply(rid, error={"code": -32601, "message": f"Method not found: {method}"})
+
+
 def _reply(rid, result=None, error=None) -> JSONResponse:
     body = {"jsonrpc": "2.0", "id": rid}
     body.update({"error": error} if error else {"result": result})
@@ -333,6 +371,9 @@ async def mcp(session_id: str, request: Request, seat: str = "", who: Principal 
     store = routes._store()
     swarm = bool(who.agent and who.agent.swarm)
     args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    found = store.get("sessions", session_id) or {}
+    if found and not found.get("team"):  # a task without team parts: one agent, the attempt's own workspace
+        return await _solo(store, session_id, who, rid, method, params, args, swarm)
     if swarm and not seat and method != "tools/call":  # the orchestrator's own handshake: no seat yet
         session = routes._own_session(store, session_id, who)
         if not session.get("team"):

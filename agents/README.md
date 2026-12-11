@@ -27,6 +27,16 @@ python -m gymhub_agent --url ... --model openai:gpt-5.5                         
 python -m gymhub_agent --url ... --model openai:qwen3-coder@http://localhost:11434/v1     # any Chat Completions server
 ```
 
+Open-weight models: anything that serves the OpenAI API (vLLM, Ollama, SGLang, llama.cpp, LM Studio, OpenRouter):
+
+```bash
+OPENAI_API_KEY=any python -m gymhub_agent --url ... --model openai:Qwen/Qwen3-Coder-30B-A3B-Instruct@http://localhost:8000/v1
+```
+
+Single tasks (Terminal-Bench and every task without team parts) work too: the server then offers `task`, `run`,
+`read_file`, `write_file` and `submit`, and the agent picks its prompt from that. Other harnesses (OpenCode,
+Codex on your own model, any MCP client): see `docs/agents.md`.
+
 A swarm (no person on the team; the lead seat splits the work and submits main):
 
 ```bash
