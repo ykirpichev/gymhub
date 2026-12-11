@@ -273,13 +273,16 @@ in an ephemeral CI venv. CI launches it with:
 
 ```
 sudo systemd-run --wait --pipe --collect --uid=<runner> -p MemoryMax=1G -p MemorySwapMax=0 -p TasksMax=64 \
-  -p CPUQuota=100% -p RuntimeMaxSec=<attempts × per-attempt deadline + prep>
+  -p CPUQuota=100% -p RuntimeMaxSec=3600
 ```
 
-CI wraps that in `timeout`. If the service cannot be created, CI refuses. Running without these limits is not
+Preparation has a separate 900 s service deadline. The execution service has a cumulative
+3600 s ceiling, which may interrupt an attempt and fail the job; its per-attempt ceilings
+are maxima, not reservations. The 120 min job leaves cleanup headroom beyond setup, pull
+and preparation. If the service cannot be created, CI refuses. Running without these limits is not
 an option.
 
-At startup the controller redirects its stdout and stderr, including upstream's `print(e)`, to
+At startup the controller redirects file descriptors 1 and 2 as well as Python stdout and stderr, including upstream's `print(e)`, to
 a file on the work filesystem. Nothing reaches the GitHub log except the controller's final
 fixed-schema summary.
 
@@ -298,7 +301,8 @@ attempt.
 - `env.tar` is exported with no code running: `docker create` (never started), then
   `docker cp <c>:/opt/miniconda3/envs/testbed -`. The stream is capped before each write at 2 GiB. Before any extraction, the archive scan
   refuses more than 200,000 members, nested symlink ancestors, escapes, or a member that is
-  not a regular file, directory or symlink inside the env.
+  not a regular file, directory or relative symlink inside the env. Preparation and transport
+  share the same scanner; absolute symlinks and hardlinks are refused.
 - `source.tar` is about 42 MiB.
 
 The immutable `inputs/` directory holds exactly those two archives. Each attempt separately
@@ -350,8 +354,10 @@ and a starter that fails, both under the transport.
 
 The candidates are:
 
-- **Reference.** The dataset `patch` after `validate_patch`. Both lanes get the canonical
-  bytes, and `canonical_equals_source` is published as a boolean.
+- **Reference.** Both lanes must pass the same admission policy. The control lane executes
+  the raw dataset patch; the GymHub lane executes the canonical regenerated patch. Their
+  fresh identities bind the bytes actually executed, and per-test equality checks that
+  canonicalization preserves the result. The wrong control follows the same raw/canonical split.
 - **Starter.**
   - Control lane: `run_instance(..., skip_patch=True)` with `model_patch=""`.
   - GymHub lane: the existing static `failed` for an empty artifact, which does not run the
@@ -488,7 +494,7 @@ Test-only seams cover the rest:
 - **Docker behaviour.** Support for `--tmpfs uid=/gid=/exec`, and whether the image's `tar`
   and `git` work as uid 10001 with `HOME` on tmpfs. Some apply-chain steps request root, which
   the proxy does not grant; for admitted patches only the first command should run.
-- **`systemd-run --scope` and loop mounts on the runner.** These need sudo. The probe
+- **`systemd-run` transient services and loop mounts on the runner.** These need sudo. The probe
   confirms them; if either is unavailable, the job refuses.
 - **The image's `/testbed`.** It may hold untracked build artifacts that the tests rely on. The
   reference-resolves check detects this, and any fix is an explicit, recorded staging
@@ -532,7 +538,7 @@ Test-only seams cover the rest:
 4. **Controller and CI drivers.** Write the controller entry point, plus private CI drivers for:
    - source preparation and checks;
    - loop filesystems;
-   - the `systemd-run` scope;
+   - the bounded `systemd-run` service;
    - both lanes;
    - the probes;
    - the closed-schema summary.

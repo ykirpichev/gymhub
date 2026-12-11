@@ -25,6 +25,7 @@ MAX_OBJECTS = 8192
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_BUNDLE_BYTES = 128 * 1024 * 1024
+GIT_CONFIG = b"[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = true\n\tautocrlf = false\n\tlogallrefupdates = false\n"
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 
@@ -39,7 +40,8 @@ def _git(repository: Path, *args: str, limit: int = 1024 * 1024) -> bytes:
     stop = threading.Event()
     gitdir = repository / ".git" if (repository / ".git").is_dir() else repository
     proc = subprocess.Popen(["git", "-C", str(repository), "--git-dir=" + str(gitdir),
-                             "--work-tree=" + str(repository), "-c", "protocol.allow=never", *args], env=env,
+                             "--work-tree=" + str(repository), "-c", "protocol.allow=never",
+                             "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", *args], env=env,
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE)
     readers = [_Drain(proc.stdout, limit, stop.set), _Drain(proc.stderr, 65536, stop.set)]
@@ -168,7 +170,7 @@ def prepare(repository: Path, base: str, destination: Path, *, license_sha256: s
             (metadata / name).mkdir(parents=True, exist_ok=True)
         (metadata / "HEAD").write_text(base + "\n")
         (metadata / "shallow").write_text(base + "\n")
-        (metadata / "config").write_text("[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = true\n\tautocrlf = false\n\tlogallrefupdates = false\n")
+        (metadata / "config").write_bytes(GIT_CONFIG)
         for oid, (kind, size) in sorted(objects.items()):
             data = _git(repository, "cat-file", kind, oid, limit=size)
             raw = f"{kind} {size}\0".encode() + data

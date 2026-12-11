@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import re
 import shutil
 import subprocess
 import tarfile
@@ -42,6 +43,15 @@ def extract_source(bundle: Path, destination: Path, expected: str) -> None:
                         or count > source.MAX_FILES + source.MAX_OBJECTS + 20
                         or not 0 <= member.size <= source.MAX_FILE_BYTES):
                     raise prep.PreparationError("unsupported source archive member")
+                if parts[0] == ".git":
+                    fixed_dirs = {".git", ".git/refs", ".git/refs/heads", ".git/refs/tags", ".git/objects", ".git/objects/info", ".git/objects/pack"}
+                    allowed = ((member.isdir() and (name in fixed_dirs or re.fullmatch(r"\.git/objects/[0-9a-f]{2}", name)))
+                               or (member.isfile() and (name in {".git/HEAD", ".git/shallow", ".git/index", ".git/config"}
+                                   or re.fullmatch(r"\.git/objects/[0-9a-f]{2}/[0-9a-f]{38}", name))))
+                    if not allowed:
+                        raise prep.PreparationError("source Git metadata is not allowlisted")
+                elif any(part.lower() == ".git" for part in parts):
+                    raise prep.PreparationError("nested Git metadata is unsupported")
                 seen.add(name)
                 size += member.size
                 if size > source.MAX_BUNDLE_BYTES:
@@ -56,6 +66,8 @@ def extract_source(bundle: Path, destination: Path, expected: str) -> None:
                 with target.open("xb") as output:
                     shutil.copyfileobj(stream, output, 65536)
                 target.chmod(member.mode)
+                if name == ".git/config" and target.read_bytes() != source.GIT_CONFIG:
+                    raise prep.PreparationError("source Git configuration mismatch")
     except BaseException:
         shutil.rmtree(destination)
         raise
@@ -161,6 +173,7 @@ def prepare_private(manifest: dict, stage: Path, work: Path, public: Path, upstr
     if len(spec.eval_script.encode()) > 1024**2:
         raise prep.PreparationError("official eval script exceeds its bound")
     probe = private_blob_probe(repository, manifest["instances"][0]["base_commit"], row, work)
+    require_no_private_blobs(probe)
     env = prep.export_environment(manifest["instances"][0]["image"]["config_digest"], inputs / "env.tar", journal_at(work))
     for path in inputs.iterdir():
         path.chmod(0o444)
@@ -181,6 +194,8 @@ def source_job(manifest: dict, repository: Path, output: Path) -> None:
 def classify(summary: dict, report: dict | None, instance: str) -> str:
     if summary["container"] == "uncertain":
         return "held"
+    if summary["oom_killed"] and summary["staged"] and summary["container"] == "removed":
+        return "failed"
     if summary["fault"] or summary["container"] != "removed" or not summary["started"] or not summary["staged"]:
         return "infra_error"
     if summary["limit"] or summary["oom_killed"] or report is None:
@@ -222,14 +237,16 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     prepared = json.loads((work / "preparation.json").read_bytes())
     repository = work / "solver-source"
     policy = check_source(repository, manifest)["allowed"]
+    require_no_private_blobs(prepared["blob_probe"])
     profile = tr.Profile()
     inputs = tr.Inputs(stage_root / "inputs", env_sha256=prepared["environment"]["sha256"],
                        source_sha256=prepared["source"]["bundle_sha256"], profile=profile)
+    raw = {"reference": private["patch"].encode(), "starter": b"", "wrong": (checkout / "examples/swe-bench/wrong/sympy__sympy-20590.diff").read_bytes()}
     artifacts = {
-        "reference": admit(repository, pin["base_commit"], private["patch"].encode(), policy),
-        "starter": admit(repository, pin["base_commit"], b"", policy),
+        "reference": admit(repository, pin["base_commit"], raw["reference"], policy),
+        "starter": admit(repository, pin["base_commit"], raw["starter"], policy),
         "wrong": admit(repository, pin["base_commit"],
-            (checkout / "examples/swe-bench/wrong/sympy__sympy-20590.diff").read_bytes(), policy),
+            raw["wrong"], policy),
     }
     if adapter.prepare_evaluation(pin["instance_id"], artifacts["starter"])["outcome"]["reward"]["numerator"] != 0:
         raise prep.PreparationError("empty artifact did not fail statically")
@@ -244,13 +261,15 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
             raise prep.PreparationError("private work capacity exhausted before attempt")
         artifact = artifacts[candidate]
         attempt_id = uuid.uuid4().hex
+        executed = raw[candidate] if lane == "official" else artifact["patch"].encode()
+        executed_digest = "sha256:" + hashlib.sha256(executed).hexdigest()
         identity = adapter.run_identity(pin["instance_id"], task_version_id=task,
-            artifact_digest=artifact["artifact_digest"], attempt_id=attempt_id)
+            artifact_digest=executed_digest, attempt_id=attempt_id)
         attempt = attempts / attempt_id
         attempt.mkdir(mode=0o700)
         (attempt / "identity.json").write_text(json.dumps({"attempt_id": attempt_id, "run_id": identity,
-            "artifact_digest": artifact["artifact_digest"], "task_version_id": task}))
-        prediction = {"instance_id": pin["instance_id"], "model_name_or_path": "gymhub", "model_patch": artifact["patch"]}
+            "artifact_digest": executed_digest, "task_version_id": task}))
+        prediction = {"instance_id": pin["instance_id"], "model_name_or_path": "gymhub", "model_patch": executed.decode()}
         if lane != "official":
             prediction = adapter.prepare_evaluation(pin["instance_id"], artifact)["prediction"]
         stage = tr.AttemptStage(attempt, spec.eval_script.encode())
@@ -270,6 +289,8 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         finally:
             if transport.state != "uncertain":
                 stage.remove()
+        captured = transport._current.out
+        diagnostics = output_diagnostics(bytes(captured.data) if captured is not None else b"")
         report = result[1] if result is not None else None
         summary = transport.summary()
         status = classify(summary, report, pin["instance_id"])
@@ -289,7 +310,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         success = success and ok
         rows.append({"candidate": candidate, "lane": lane, "status": status, "matches": bool(ok),
                      "baseline_passed": p2p, "target_passed": f2p,
-                     "output_bytes": summary["eval_output_bytes"], "removed": summary["container"] == "removed"})
+                     "output_bytes": summary["eval_output_bytes"], "removed": summary["container"] == "removed", "diagnostics": diagnostics})
         if prep.digest(stage_root / "inputs/source.tar") != prepared["source"]["bundle_sha256"]:
             raise prep.PreparationError("source artifact changed during execution")
     leftovers = tr.leftovers()
@@ -299,6 +320,60 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
             "attempts": rows, "leftovers": len(leftovers), "empty_artifact_reward": 0,
             "private_postimages_in_bundle": prepared["blob_probe"]["private_postimages_in_bundle"],
             "environment_bytes": prepared["environment"]["bytes"]}
+
+DIAGNOSTIC_PATTERNS = {
+    "permission_denied": b"Permission denied", "read_only": b"Read-only file system",
+    "missing_module": b"ModuleNotFoundError", "missing_file": b"No such file or directory",
+    "no_space": b"No space left", "unbound_variable": b"unbound variable",
+    "command_not_found": b"command not found", "traceback": b"Traceback (most recent call last)",
+    "recursion": b"RecursionError", "resource_unavailable": b"Resource temporarily unavailable",
+    "pip_error": b"ERROR:", "conda_error": b"CondaError",
+}
+SETUP_MARKERS = {"conda_source": b"source /opt/miniconda3/", "conda_activate": b"conda activate",
+                 "git_status": b"git status", "pip_install": b"pip install",
+                 "test_start": b">>>>> Start Test Output", "test_end": b">>>>> End Test Output"}
+
+
+def output_diagnostics(raw: bytes) -> dict:
+    """Coarse troubleshooting counts only, never evidence of trusted execution."""
+    raw = raw[:8 * 1024**2]
+    phases = [(raw.rfind(marker), phase) for phase, marker in SETUP_MARKERS.items()]
+    offset, phase = max(phases)
+    return {"phase": phase if offset >= 0 else "unknown", "lines": raw.count(b"\n"),
+            "xtrace_lines": raw.count(b"\n+") + int(raw.startswith(b"+")),
+            **{name: raw.count(pattern) for name, pattern in DIAGNOSTIC_PATTERNS.items()}}
+
+
+def validate_diagnostics(value: dict) -> None:
+    if type(value) is not dict or set(value) != {"phase", "lines", "xtrace_lines", *DIAGNOSTIC_PATTERNS}:
+        raise prep.PreparationError("diagnostic fields mismatch")
+    if value["phase"] not in {"unknown", *SETUP_MARKERS}:
+        raise prep.PreparationError("diagnostic phase mismatch")
+    if any(type(count) is not int or not 0 <= count <= 8 * 1024**2 for key, count in value.items() if key != "phase"):
+        raise prep.PreparationError("diagnostic count mismatch")
+
+
+def require_no_private_blobs(probe: dict) -> None:
+    if type(probe.get("private_postimages_in_bundle")) is not int or probe["private_postimages_in_bundle"] != 0:
+        raise prep.PreparationError("private postimages found in solver bundle")
+
+
+@contextlib.contextmanager
+def private_output(path: Path):
+    import sys
+    saved = (os.dup(1), os.dup(2))
+    try:
+        with path.open("w") as output:
+            sys.stdout.flush(); sys.stderr.flush()
+            os.dup2(output.fileno(), 1); os.dup2(output.fileno(), 2)
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                try:
+                    yield
+                finally:
+                    output.flush()
+    finally:
+        os.dup2(saved[0], 1); os.dup2(saved[1], 2)
+        os.close(saved[0]); os.close(saved[1])
 
 
 def validate_public_summary(value: dict, manifest: dict) -> None:
@@ -316,15 +391,18 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
     for key in ("leftovers", "empty_artifact_reward", "private_postimages_in_bundle", "environment_bytes"):
         if type(value[key]) is not int or not 0 <= value[key] <= 2 * 1024**3:
             raise prep.PreparationError("public summary count mismatch")
+    if value["private_postimages_in_bundle"] != 0:
+        raise prep.PreparationError("private postimages found in solver bundle")
     if type(value["attempts"]) is not list or len(value["attempts"]) != 6:
         raise prep.PreparationError("public summary attempt count mismatch")
     for row in value["attempts"]:
-        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed"}:
+        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics"}:
             raise prep.PreparationError("public attempt fields mismatch")
         if row["candidate"] not in {"reference", "starter", "wrong"} or row["lane"] not in {"official", "gymhub", "gymhub_repeat"} or row["status"] not in {"passed", "failed", "infra_error", "held"}:
             raise prep.PreparationError("public attempt enum mismatch")
         if type(row["matches"]) is not bool or type(row["removed"]) is not bool:
             raise prep.PreparationError("public attempt boolean mismatch")
+        validate_diagnostics(row["diagnostics"])
         for key in ("baseline_passed", "target_passed", "output_bytes"):
             if type(row[key]) is not int or not 0 <= row[key] <= 64 * 1024**2:
                 raise prep.PreparationError("public attempt count mismatch")
@@ -396,21 +474,23 @@ def main(argv=None) -> int:
         source_job(manifest, args.repository, args.work / "public-source")
         return 0
     # Keep upstream print(e), source paths and test details out of the public CI log.
-    with (args.work / (args.command + ".private.log")).open("w") as private_log:
-        with contextlib.redirect_stdout(private_log), contextlib.redirect_stderr(private_log):
-            try:
-                if args.command == "prepare":
-                    prepare_private(manifest, args.stage, args.work, args.public, args.upstream)
-                    return 0
-                result = run_matrix(manifest, args.stage, args.work, args.upstream, args.checkout)
-                (args.work / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
-                return 0 if result["passed"] else 1
-            except BaseException as exc:
-                # Diagnostics stay private. The workflow prints only this fixed failure class.
-                import traceback
-                traceback.print_exc()
-                (args.work / "failure.json").write_text(json.dumps(failure_record(exc, args.command)))
-                return 1
+    with private_output(args.work / (args.command + ".private.log")):
+        try:
+            if args.command == "prepare":
+                import importlib.metadata
+                versions = sorted((dist.metadata["Name"], dist.version) for dist in importlib.metadata.distributions())
+                (args.work / "host-packages.private.json").write_text(json.dumps(versions))
+                prepare_private(manifest, args.stage, args.work, args.public, args.upstream)
+                return 0
+            result = run_matrix(manifest, args.stage, args.work, args.upstream, args.checkout)
+            (args.work / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
+            return 0 if result["passed"] else 1
+        except BaseException as exc:
+            # Diagnostics stay private. The workflow prints only this fixed failure class.
+            import traceback
+            traceback.print_exc()
+            (args.work / "failure.json").write_text(json.dumps(failure_record(exc, args.command)))
+            return 1
 
 
 if __name__ == "__main__":

@@ -28,9 +28,9 @@ def archive(tmp_path, extra=()):
 
 
 def test_environment_accepts_bounded_internal_symlinks(tmp_path):
-    path = archive(tmp_path, [("testbed/bin/python3", "link", "python"), ("testbed/bin/absolute", "link", "/opt/miniconda3/envs/testbed/bin/python")])
+    path = archive(tmp_path, [("testbed/bin/python3", "link", "python")])
     result = p.check_environment_archive(path)
-    assert result["members"] == 4 and result["expanded_bytes"] == 11
+    assert result["members"] == 3 and result["expanded_bytes"] == 11
     assert result["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
 
 
@@ -38,6 +38,7 @@ def test_environment_accepts_bounded_internal_symlinks(tmp_path):
     ("../escape", "file", "bad"), ("/testbed/absolute", "file", "bad"),
     ("testbed/../../escape", "file", "bad"), ("testbed/bin/python", "file", "duplicate"),
     ("testbed/link", "link", "../../outside"), ("testbed/link", "link", "/etc/passwd"),
+    ("testbed/link", "link", "/opt/miniconda3/envs/testbed/bin/python"),
     ("testbed/link", "hard", "testbed/bin/python"), ("testbed/a\\b", "file", "bad"),
 ])
 def test_unsafe_environment_archives_refused(tmp_path, entry):
@@ -48,7 +49,7 @@ def test_unsafe_environment_archives_refused(tmp_path, entry):
 def test_expanded_environment_capacity_before_extraction(tmp_path, monkeypatch):
     path = archive(tmp_path)
     monkeypatch.setattr(p, "ENV_EXPANDED_BYTES", 10)
-    with pytest.raises(p.PreparationError, match="bound|fit"):
+    with pytest.raises(p.PreparationError, match="bound|fit|unsupported"):
         p.check_environment_archive(path)
 
 

@@ -155,3 +155,33 @@ def test_test_infrastructure_paths_are_not_patchable():
              "sympy/parsing/autolev/test-examples/example.py", "sympy/integrals/rubi/rubi_tests/__init__.py",
              "sympy/combinatorics/testutil.py"]
     assert s.allowed_paths([(p, "100644", "a" * 40) for p in paths]) == ["sympy/core.py", "sympy/ntheory/primetest.py"]
+
+
+def test_git_fsmonitor_config_cannot_run_a_host_command(source, tmp_path):
+    repo, _, _ = source
+    marker = tmp_path / "fsmonitor-ran"
+    git(repo, "config", "core.fsmonitor", f"touch {marker}")
+    s._git(repo, "status", "--porcelain")
+    assert not marker.exists()
+
+
+def test_private_blob_probe_detects_a_planted_postimage(source, tmp_path):
+    from gymhub.envtasks.benchmarks import swebench_execution_ci as ci
+    repo, base, _ = source
+    subprocess.run(["git", "-C", str(repo), "hash-object", "-w", "--stdin"], input=b"value = 2\n", check=True, capture_output=True)
+    row = {"patch": "--- a/sympy/core.py\n+++ b/sympy/core.py\n@@ -1 +1 @@\n-value = 1\n+value = 2\n",
+           "test_patch": "--- a/sympy/tests/test_core.py\n+++ b/sympy/tests/test_core.py\n@@ -1 +1 @@\n-public test\n+private synthetic test\n"}
+    probe = ci.private_blob_probe(repo, base, row, tmp_path)
+    assert probe["private_postimages_in_bundle"] == 1
+    with pytest.raises(ValueError, match="private postimages"):
+        ci.require_no_private_blobs(probe)
+
+
+def test_committed_path_policy_matches_its_public_pin():
+    import json
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((root / "examples/swe-bench/source.json").read_text())
+    pin = manifest["instances"][0]["allowed_paths"]
+    policy = (root / pin["file"]).read_bytes()
+    assert len(policy.splitlines()) == pin["count"]
+    assert hashlib.sha256(policy).hexdigest() == pin["sha256"]

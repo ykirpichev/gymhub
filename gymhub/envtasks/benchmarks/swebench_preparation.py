@@ -127,52 +127,22 @@ def check_harness(manifest: dict, root: Path) -> None:
 
 
 def check_environment_archive(path: Path) -> dict:
-    """Docker cp's testbed/ archive: reject escapes and unsupported entry types.
-
-    This runs after a byte-bounded export onto a fixed-capacity filesystem, and
-    before extraction in any container. Symlinks may refer only within the env.
-    """
+    """Use the same path/link rules as transport, before any container extraction."""
+    from .swebench_transport import _scan
     if path.stat().st_size > ENV_BYTES:
         raise PreparationError("environment archive exceeds its bound")
-    members = size = 0
-    seen, links, targets = set(), set(), set()
+    try:
+        members = _scan(path, prefix="testbed", links=True, max_members=ENV_MEMBERS, max_bytes=ENV_EXPANDED_BYTES)
+    except ValueError:
+        raise PreparationError("unsupported environment archive entry or symlink ancestor") from None
+    size, interpreter = 0, False
     with tarfile.open(path, "r|") as archive:
         for member in archive:
-            members += 1
-            name = member.name.rstrip("/")
-            parts = name.split("/")
-            if (members > ENV_MEMBERS or name in seen or not parts or parts[0] != "testbed"
-                    or any(p in ("", ".", "..") for p in parts) or "\\" in name
-                    or not name.isprintable() or not (member.isfile() or member.isdir() or member.issym())):
-                raise PreparationError("unsupported environment archive entry")
-            if name == "testbed" and not member.isdir():
-                raise PreparationError("environment root must be a directory")
-            if member.mode & 0o6000:
-                raise PreparationError("environment privileged modes are unsupported")
-            seen.add(name)
-            if member.size < 0 or member.size > ENV_EXPANDED_BYTES:
-                raise PreparationError("environment archive member exceeds its bound")
+            if member.mode & 0o6000 or not member.name.isprintable() or member.size < 0:
+                raise PreparationError("unsupported environment archive mode or name")
             size += member.size
-            if size > ENV_EXPANDED_BYTES:
-                raise PreparationError("environment does not fit its tmpfs")
-            if member.issym():
-                links.add(name)
-                target = member.linkname
-                if target.startswith("/opt/miniconda3/envs/testbed/"):
-                    target = "testbed/" + target.removeprefix("/opt/miniconda3/envs/testbed/")
-                elif target.startswith("/"):
-                    raise PreparationError("environment symlink escapes its root")
-                else:
-                    target = posixpath.join(posixpath.dirname(name), target)
-                target = posixpath.normpath(target)
-                targets.add(target)
-                if not target.startswith("testbed/") or "\\" in target:
-                    raise PreparationError("environment symlink escapes its root")
-    for name in seen | targets:
-        parts = name.split("/")
-        if any("/".join(parts[:i]) in links for i in range(1, len(parts))):
-            raise PreparationError("environment archive traverses a symlink ancestor")
-    if not members or "testbed/bin/python" not in seen:
+            interpreter = interpreter or member.name == "testbed/bin/python"
+    if not interpreter:
         raise PreparationError("environment archive has no interpreter")
     return {"bytes": path.stat().st_size, "members": members, "expanded_bytes": size, "sha256": digest(path)}
 
