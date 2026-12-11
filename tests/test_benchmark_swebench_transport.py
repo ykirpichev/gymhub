@@ -96,9 +96,10 @@ def _inputs(directory, profile=tr.Profile(), **kw):
 class FakeEngine:
     """Management calls answered here; every `docker exec` runs `program(op_argv)` as a local process."""
 
-    def __init__(self, program, *, create="ok", removable=True, dies_after=None, oom=False, volumes=b"null"):
+    def __init__(self, program, *, create="ok", removable=True, dies_after=None, oom=False, volumes=b"null",
+                 pid=4242, on_stop=None):
         self.program, self.create, self.removable, self.dies_after = program, create, removable, dies_after
-        self.oom, self.volumes = oom, volumes
+        self.oom, self.volumes, self.pid, self.on_stop = oom, volumes, pid, on_stop
         self.calls, self.execs, self.procs, self.removed = [], [], [], set()
         self.running = False
 
@@ -122,6 +123,8 @@ class FakeEngine:
             return done()
         if args[0] == "kill":
             self.running = False
+            if self.on_stop is not None:
+                self.on_stop()  # like the engine: the container's cgroup scope goes away
             for proc in self.procs:
                 if proc.poll() is None:
                     proc.kill()
@@ -130,13 +133,15 @@ class FakeEngine:
             if self.removable:
                 self.removed.add(args[-1])
                 self.running = False
+                if self.on_stop is not None:
+                    self.on_stop()
             return done()
         if args[:2] == ("container", "inspect"):
             if args[-1] in self.removed:
                 return done(code=1, err=b"Error: No such container: x")
             if args[3] == "{{json .State}}":
                 return done(json.dumps({"Running": self.running, "StartedAt": "2026-12-10T00:00:00Z",
-                                        "OOMKilled": self.oom}).encode())
+                                        "OOMKilled": self.oom, "Pid": self.pid if self.running else 0}).encode())
             return done(CID.encode())
         raise AssertionError(f"unexpected docker call {args}")
 
@@ -178,15 +183,18 @@ def when(match, code, otherwise=benign):
 def engine(monkeypatch, tmp_path, inputs_dir):
     real = subprocess.Popen
 
-    def make(program=benign, *, profile=tr.Profile(), cancel=None, eval_script=EVAL, **kw):
+    def make(program=benign, *, profile=tr.Profile(), cancel=None, eval_script=EVAL, sampler=None, **kw):
         fake = FakeEngine(program, **kw)
         monkeypatch.setattr(nd, "_docker", fake.docker)
         monkeypatch.setattr(tr.subprocess, "Popen", fake.popen(real))
         journal, records = [], []
         stage = tr.AttemptStage(tmp_path, eval_script)
+        if isinstance(sampler, SpySampler):
+            sampler.fake = fake
         transport = tr.Transport(image_id=IMAGE, image_name=IMAGE_NAME, instance_id=INSTANCE, base_commit=BASE,
                                  inputs=_inputs(inputs_dir(), profile), stage=stage, profile=profile,
-                                 journal=lambda e, n: journal.append(e), record=records.append, cancel=cancel)
+                                 journal=lambda e, n: journal.append(e), record=records.append, cancel=cancel,
+                                 sampler=sampler)
         return fake, transport, journal, records
     yield make
 
@@ -593,6 +601,205 @@ def test_the_transport_runs_nothing_on_the_host_but_docker():
     assert "import swebench" not in source.replace("from . import swebench as sb", "")
     for banned in ("os.system", "shell=True", "importlib", "runpy", "subprocess.run("):
         assert banned not in source
+
+
+# --- host measurement hooks --------------------------------------------------------------------------------
+
+class SpySampler:
+    """Records each sampler call with the number of engine calls made before it, to check ordering."""
+
+    def __init__(self):
+        self.fake, self.events = None, []
+
+    def _note(self, *event):
+        self.events.append((*event, len(self.fake.calls)))
+
+    def attach(self, container_id, pid):
+        self._note("attach", container_id, pid)
+
+    def sample(self, point):
+        self._note("sample", point)
+
+    def release(self):
+        self._note("release")
+
+    def skip(self, point=None):
+        self._note("skip", point)
+
+    def result(self):
+        return {"status": "spy"}
+
+    def points(self):
+        return [e[1] for e in self.events if e[0] == "sample"]
+
+
+class BrokenSampler:
+    def __getattr__(self, name):
+        def fail(*args, **kwargs):
+            raise RuntimeError("probe broke")
+        return fail
+
+
+def _first_call(fake, prefix):
+    return next(i for i, call in enumerate(fake.calls) if call[:len(prefix)] == prefix)
+
+
+def test_samples_follow_start_every_exec_and_precede_removal(engine, tmp_path):
+    spy = SpySampler()
+    fake, transport, journal, records = engine(sampler=spy)
+    assert official(transport, tmp_path) == (INSTANCE, "out1\nout2\n")
+    assert spy.events[0][:3] == ("attach", CID, 4242)  # the host PID from the trusted State document
+    assert spy.points() == ["start", *tr.STAGE_OPS, "copy", "apply0", "diff", "eval", "diff", "before_close"]
+    final = next(e for e in spy.events if e[:2] == ("sample", "before_close"))
+    assert final[-1] <= _first_call(fake, ("rm",)) and spy.events[-1][0] == "release"
+    assert transport.measurements() == {"cgroup": {"status": "spy"}, "eval_wall_ms": transport.eval_wall_ms}
+    assert type(transport.eval_wall_ms) is int and transport.eval_wall_ms >= 0
+    assert "cgroup" not in transport.summary() and "eval_wall_ms" not in transport.summary()
+
+
+LIMITS = {
+    "wall_timeout": ({"program": when(lambda a: a == EVAL_ARGV, "import time\ntime.sleep(60)")}, {"timeout": 1}),
+    "output_limit": ({"program": when(lambda a: a == EVAL_ARGV, "import os\nwhile True:\n    os.write(1, b'x' * 65536)\n"),
+                      "profile": tr.Profile(eval_keep_bytes=4096)}, {}),
+    "cancelled": ({"program": when(lambda a: a == EVAL_ARGV, "import time\ntime.sleep(60)")}, {}),
+}
+
+
+@pytest.mark.parametrize("limit", sorted(LIMITS))
+def test_a_limit_samples_before_the_kill_and_never_after(engine, tmp_path, limit):
+    spy = SpySampler()
+    make, run = LIMITS[limit]
+    cancel = threading.Event() if limit == "cancelled" else None
+    fake, transport, journal, records = engine(make["program"], sampler=spy, cancel=cancel,
+                                               **{k: v for k, v in make.items() if k != "program"})
+    if cancel is not None:
+        threading.Timer(0.5, cancel.set).start()
+    assert official(transport, tmp_path, **run) is None
+    assert transport.summary()["limit"] == limit and journal[-1] == "removed"
+    points = spy.points()
+    assert points[-1] == "before_kill" and "before_close" not in points and "eval" not in points
+    before_kill = next(e for e in spy.events if e[:2] == ("sample", "before_kill"))
+    assert before_kill[-1] <= _first_call(fake, ("kill", CID)) and spy.events[-1][0] == "release"
+    assert type(transport.measurements()["eval_wall_ms"]) is int
+
+
+def _scope(tmp_path):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    proc, root = tmp_path / "host-proc", tmp_path / "host-cgroup"
+    (proc / "4242").mkdir(parents=True)
+    (proc / "4242" / "cgroup").write_bytes(f"0::/system.slice/docker-{CID}.scope\n".encode())
+    scope = root / "system.slice" / f"docker-{CID}.scope"
+    scope.mkdir(parents=True)
+    files = {"memory.peak": b"5000000\n", "pids.current": b"3\n", "pids.peak": b"9\n",
+             "memory.events": b"low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n",
+             "memory.stat": b"anon 100\nfile 200\nshmem 300\n", "cpu.stat": b"usage_usec 42\n"}
+    for name, data in files.items():
+        (scope / name).write_bytes(data)
+
+    def stop():
+        for child in scope.iterdir():
+            child.unlink()
+    return probes.CgroupSampler(proc_root=proc, cgroup_root=root), stop
+
+
+@pytest.mark.parametrize("limit", [None, "wall_timeout"])
+def test_a_real_sampler_captures_the_scope_before_it_disappears(engine, tmp_path, limit):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    sampler, stop = _scope(tmp_path)
+    program = benign if limit is None else when(lambda a: a == EVAL_ARGV, "import time\ntime.sleep(60)")
+    fake, transport, journal, records = engine(program, sampler=sampler, on_stop=stop)
+    official(transport, tmp_path, timeout=30 if limit is None else 1)
+    assert transport.summary()["limit"] == limit
+    result = transport.measurements()["cgroup"]
+    probes.validate_result(result)
+    assert result["status"] == "complete" and result["captured_before_stop"] and result["failed_samples"] == 0
+    assert result["memory_peak_bytes"] == 5000000 and result["pids_peak_source"] == "kernel"
+    assert result["cpu_nr_throttled"] is None  # optional cpu.stat keys stay null, never zero
+    assert sampler._fd is None  # released
+
+
+def test_an_unavailable_measurement_changes_nothing_about_the_attempt(engine, tmp_path):
+    from gymhub.envtasks.benchmarks import swebench_execution_ci as ci
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    outcomes = []
+    for sampler in (None, BrokenSampler(), probes.CgroupSampler(proc_root=tmp_path / "none",
+                                                                cgroup_root=tmp_path / "none")):
+        fake, transport, journal, records = engine(sampler=sampler)
+        result = official(transport, tmp_path)
+        summary = transport.summary()
+        outcomes.append((result, summary, ci.classify(summary, None, INSTANCE), [r["op"] for r in records],
+                         journal, ops(fake)))
+        if isinstance(sampler, probes.CgroupSampler):
+            measured = transport.measurements()["cgroup"]
+            assert (measured["status"], measured["reason"]) == ("unavailable", "proc_unreadable")
+            assert measured["memory_peak_bytes"] is None
+        if isinstance(sampler, BrokenSampler):
+            assert transport.measurements()["cgroup"] is None
+    assert outcomes[0] == outcomes[1] == outcomes[2]
+    assert outcomes[0][1]["fault"] is None and outcomes[0][1]["container"] == "removed"
+
+
+def test_no_pid_from_the_engine_leaves_the_sampler_unattached(engine, tmp_path):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    sampler, stop = _scope(tmp_path)
+    fake, transport, journal, records = engine(sampler=sampler, pid=None, on_stop=stop)
+    assert official(transport, tmp_path) is not None
+    assert transport.measurements()["cgroup"]["reason"] == "no_pid"
+
+
+def test_a_broken_sampler_cannot_mask_cleanup_uncertainty(engine, tmp_path):
+    fake, transport, journal, records = engine(sampler=BrokenSampler(), removable=False)
+    with pytest.raises(nd.CleanupUncertain):
+        official(transport, tmp_path)
+    assert journal[-1] == "uncertain"
+
+
+def test_past_the_deadline_the_final_sample_is_skipped_but_release_and_cleanup_happen(engine, tmp_path,
+                                                                                         monkeypatch):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    sampler, stop = _scope(tmp_path)
+    fake, transport, journal, records = engine(sampler=sampler, on_stop=stop)
+    transport._open()
+    transport._start()
+    reads = []
+    real = probes.read_sample
+    monkeypatch.setattr(probes, "read_sample", lambda fd: reads.append(fd) or real(fd))
+    transport._deadline = time.monotonic() - 1  # the attempt's absolute deadline has passed
+    before = transport.summary()
+    transport._ensure_closed()
+    assert reads == []  # no kernel read was spent on telemetry
+    assert journal[-1] == "removed" and transport.summary()["container"] == "removed"
+    assert sampler._fd is None  # released
+    result = transport.measurements()["cgroup"]
+    probes.validate_result(result)
+    assert (result["status"], result["reason"], result["skipped_samples"]) == ("partial", "deadline", 1)
+    assert result["captured_before_stop"] is False
+    after = transport.summary()
+    assert {k: v for k, v in after.items() if k != "container"} == {k: v for k, v in before.items() if k != "container"}
+
+
+def test_past_the_deadline_the_attach_is_skipped_and_nothing_is_read(engine, tmp_path, monkeypatch):
+    from gymhub.envtasks.benchmarks import swebench_probes as probes
+    spy = SpySampler()
+    fake, transport, journal, records = engine(sampler=spy)
+    transport._open()
+    transport._deadline = time.monotonic() - 1
+    with pytest.raises(tr.TransportFault):
+        transport._start()  # the first staging exec no longer fits: a budget fault, as before
+    transport._ensure_closed()
+    kinds = [e[0] for e in spy.events]
+    assert "attach" not in kinds and "sample" not in kinds and kinds[-1] == "release"
+    assert transport.summary()["fault"] == "budget" and journal[-1] == "removed"
+    sampler, stop = _scope(tmp_path / "real")
+    fake, transport, journal, records = engine(sampler=sampler, on_stop=stop)
+    transport._open()
+    transport._deadline = time.monotonic() - 1
+    with pytest.raises(tr.TransportFault):
+        transport._start()
+    transport._ensure_closed()
+    result = transport.measurements()["cgroup"]
+    probes.validate_result(result)
+    assert (result["status"], result["reason"]) == ("unavailable", "deadline")
 
 
 # --- the actual pinned run_instance under the hooks (dedicated CI job) -----------------------------------------
