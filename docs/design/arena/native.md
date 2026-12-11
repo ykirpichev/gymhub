@@ -183,6 +183,10 @@ What this harness does not establish:
 - Turn the verifier harness into the [trustworthy evidence producer](native-verifier-isolation.md)
   under a qualified runtime before mapping native output into trusted Arena completion. The
   exemplar's separate performance benchmark needs a distinct reviewed measurement policy.
+  The next step is proposed, not implemented, in the
+  [bounded verifier execution amendment](native-verifier-isolation.md#amendment-bounded-verifier-execution-profile-native-cpu-functional2)
+  (profile `native-cpu-functional@2`). It moves the generator, reference, parser and comparator
+  into verifier containers (qualification included) and leaves the @1 harness and its fixtures unchanged.
 - Turning a native grading job's output into a benchmark result record (`results.py`) with this
   hardware record, and the native executor behind `benchmark/native_solution@1`. Both stay behind the
   disabled dispatch gate.
