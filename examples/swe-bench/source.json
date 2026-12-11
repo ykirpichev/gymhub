@@ -87,7 +87,13 @@
         "platform_digest": "sha256:bcdff110a35d19a6838fde5f678d1b5103610234bd034e5703df46878aad3b63",
         "config_digest": "sha256:fcfe2aec281d3a1af6a71bedef4637a446bcb076e0acdec6fec03b9b25a346f2",
         "compressed_layer_bytes": 1088520303,
-        "conda_env": "/opt/miniconda3/envs/testbed"
+        "conda_env": "/opt/miniconda3/envs/testbed",
+        "source_use_policy": {
+          "id": "pristine_bundle@1",
+          "config_digest": "sha256:fcfe2aec281d3a1af6a71bedef4637a446bcb076e0acdec6fec03b9b25a346f2",
+          "head_relation": "single_mode_child",
+          "mode_widenings": 1758
+        }
       }
     }
   ],

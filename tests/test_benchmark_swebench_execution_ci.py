@@ -124,7 +124,7 @@ def test_oom_cannot_hide_a_transport_interface_fault():
 
 
 @pytest.mark.parametrize("change", ["manifest", "source", "environment", "eval", "profile", "recipe",
-                                    "probe_recipe"])
+                                    "probe_recipe", "image_recipe"])
 def test_execution_version_changes_with_every_execution_input(monkeypatch, change):
     from dataclasses import replace
     from gymhub.envtasks.benchmarks.swebench_transport import Profile
@@ -144,7 +144,7 @@ def test_execution_version_changes_with_every_execution_input(monkeypatch, chang
         profile = replace(profile, eval_wall_sec=30)
     else:
         digest = ci.prep.digest
-        name = "swebench_probes.py" if change == "probe_recipe" else "swebench_transport.py"
+        name = {"probe_recipe": "swebench_probes.py", "image_recipe": "swebench_image.py"}.get(change, "swebench_transport.py")
         monkeypatch.setattr(ci.prep, "digest", lambda path: "d" * 64 if path.name == name else digest(path))
     assert ci.execution_version(manifest, prepared, script, profile) != before
 
@@ -167,10 +167,13 @@ def test_capacity_guard_accounts_for_utf8_expansion(tmp_path, monkeypatch):
     ci.require_attempt_capacity(tmp_path, Profile())
 
 
-# --- the @2 public summary: measurements beside, never inside, the verdicts ---------------------------------
+# --- the @4 public summary: measurements beside, never inside, the verdicts ---------------------------------
 
 MANIFEST = {"instances": [{"instance_id": "synthetic__grading-1",
-                           "verifier_test_counts": {"baseline": 21, "target": 1}}]}
+                           "verifier_test_counts": {"baseline": 21, "target": 1},
+                           "image": {"config_digest": "sha256:" + "c" * 64,
+                                     "source_use_policy": {"id": "pristine_bundle@1", "config_digest": "sha256:" + "c" * 64,
+                                                           "head_relation": "base", "mode_widenings": 0}}}]}
 
 
 def _cgroup(status="complete"):
@@ -195,12 +198,23 @@ def _controller(peak=True):
             "rss_self_bytes": 90 * 1024**2, "rss_largest_child_bytes": 60 * 1024**2}
 
 
+def _image_comparison():
+    result = dict.fromkeys(ci.image_source.KEYS, 0)
+    result.update(schema=ci.image_source.SCHEMA, passed=True, head_is_base=True,
+                  head_tree_is_base_tree=True, holds_history_beyond_base=False,
+                  tracked_files=4, head_files=4, head_parent_is_base=False,
+                  base_commit_present=True, base_tree_matches=True,
+                  archive_members=20, archive_bytes=10240,
+                  git_objects=8, git_metadata_bytes=2000, refs=1)
+    return result
+
+
 def summary(*, statuses=("complete",) * 6, peak=True, work_samples=12, matrix_passed=True, leftovers=0):
     rows = []
     for candidate, lane in ci.ATTEMPTS:
         rows.append({"candidate": candidate, "lane": lane, "status": "passed" if candidate == "reference" else "failed",
                      "matches": True, "baseline_passed": 21, "target_passed": 1 if candidate == "reference" else 0,
-                     "output_bytes": 5000, "removed": True, "diagnostics": ci.output_diagnostics(b""),
+                     "output_bytes": 5000, "removed": True, "source_staged": True, "diagnostics": ci.output_diagnostics(b""),
                      "measurements": {"cgroup": _cgroup(statuses[len(rows)]), "eval_wall_ms": 4200}})
     work = {"work_used_max_sampled_bytes": 300 * 1024**2 if work_samples else None, "work_samples": work_samples,
             "work_failed_samples": 0}
@@ -210,7 +224,8 @@ def summary(*, statuses=("complete",) * 6, peak=True, work_samples=12, matrix_pa
             "matrix_passed": matrix_passed,
             "passed": matrix_passed and leftovers == 0 and measurements["gate"] == "complete",
             "attempts": rows, "leftovers": leftovers, "empty_artifact_reward": 0, "private_postimages_in_bundle": 0,
-            "environment_bytes": 10**9, "measurements": measurements}
+            "environment_bytes": 10**9, "measurements": measurements, "image_comparison": _image_comparison(),
+            "image_use": ci.image_source.evaluate_use(_image_comparison(), MANIFEST["instances"][0]["image"])}
 
 
 def test_a_complete_measured_matrix_passes():
@@ -318,7 +333,7 @@ def test_publication_reports_the_gate_and_matrix_separately(tmp_path, capsys):
     ci.publish(work, tmp_path / "public", MANIFEST)
     printed = json.loads(capsys.readouterr().out)
     assert printed == {"passed": False, "matrix_passed": True, "measurement_gate": "partial", "attempts": 6,
-                       "leftovers": 0}
+                       "leftovers": 0, "image_source_passed": True, "image_use_passed": True}
     assert (tmp_path / "public" / "summary.json").stat().st_size < 65536
 
 
@@ -361,3 +376,120 @@ def test_a_non_matching_row_is_kept_as_recorded():
 def test_the_manifest_must_carry_the_verifier_counts():
     with pytest.raises(PreparationError, match="manifest"):
         ci.validate_public_summary(summary(), {"instances": [{"instance_id": "synthetic__grading-1"}]})
+
+
+@pytest.mark.parametrize("field", ["tracked_missing", "content_mismatch", "mode_mismatch"])
+def test_image_difference_fails_run_without_changing_matrix(field):
+    value = summary()
+    value["image_comparison"].update({field: 1, "passed": False})
+    if field == "mode_mismatch":
+        value["image_comparison"]["worktree_mode_widened"] = 1
+    value["image_use"] = ci.image_source.evaluate_use(value["image_comparison"], MANIFEST["instances"][0]["image"])
+    value["passed"] = False
+    ci.validate_public_summary(value, MANIFEST)
+    assert value["matrix_passed"] and all(row["matches"] for row in value["attempts"])
+    value["passed"] = True
+    with pytest.raises(PreparationError, match="verdict"):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda v: v.pop("image_comparison"),
+    lambda v: v["image_comparison"].update(raw="invented hidden content"),
+    lambda v: v["image_comparison"].update(content_mismatch=1),
+    lambda v: v.update(schema="gymhub-swebench-execution@2"),
+])
+def test_publication_refuses_missing_or_inconsistent_image_evidence(mutate):
+    value = summary()
+    mutate(value)
+    with pytest.raises(PreparationError):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+@pytest.mark.parametrize("unsafe", [False, True])
+def test_image_preparation_precedes_environment_export(tmp_path, monkeypatch, unsafe):
+    import json
+    import sys
+    from types import SimpleNamespace, ModuleType
+    stage, work, public, upstream = [tmp_path / name for name in ("stage", "work", "public", "upstream")]
+    for path in (stage, work, public, upstream):
+        path.mkdir()
+    (public / "source.tar").write_bytes(b"invented public source")
+    (public / "source-info.json").write_text(json.dumps({"bundle_sha256": "a" * 64}))
+    monkeypatch.setattr(ci.prep, "check_harness", lambda *args: None)
+    monkeypatch.setattr(ci, "extract_source", lambda *args: None)
+    monkeypatch.setattr(ci, "check_source", lambda *args: None)
+    monkeypatch.setattr(ci.prep, "download_dataset", lambda *args: None)
+    monkeypatch.setattr(ci.prep, "load_private_row", lambda *args: {})
+    monkeypatch.setattr(ci, "private_blob_probe", lambda *args: {"private_postimages_in_bundle": 0})
+    utils = ModuleType("swebench.harness.utils")
+    utils.__file__ = str(upstream / "swebench/harness/utils.py")
+    utils.make_test_spec = lambda row: SimpleNamespace(eval_script="invented eval")
+    harness = ModuleType("swebench.harness")
+    harness.utils = utils
+    monkeypatch.setitem(sys.modules, "swebench.harness", harness)
+    monkeypatch.setitem(sys.modules, "swebench.harness.utils", utils)
+    events = []
+    evidence = _image_comparison()
+    # A safe mismatch is retained for the final gate, not hidden by erasing the matrix.
+    evidence.update(passed=False, content_mismatch=1)
+    def compare(image, repository, base, stage_arg, work_arg, journal):
+        assert stage_arg == stage and work_arg == work
+        assert not (stage / "inputs/env.tar").exists()
+        events.append("image")
+        if unsafe:
+            raise PreparationError("image archive is unsupported")
+        return evidence
+    def export(image, destination, journal):
+        assert events == ["image"]
+        events.append("environment")
+        destination.write_bytes(b"invented env")
+        return {"bytes": 12}
+    monkeypatch.setattr(ci.image_source, "compare_image", compare)
+    monkeypatch.setattr(ci.prep, "export_environment", export)
+    manifest = {"instances": [{"base_commit": "b" * 40, "image": MANIFEST["instances"][0]["image"]}]}
+    try:
+        if unsafe:
+            with pytest.raises(PreparationError, match="image archive"):
+                ci.prepare_private(manifest, stage, work, public, upstream)
+            assert events == ["image"]
+            assert not (work / "preparation.json").exists()
+            return
+        result = ci.prepare_private(manifest, stage, work, public, upstream)
+        assert events == ["image", "environment"]
+        assert result["image_comparison"] == evidence
+        assert json.loads((work / "preparation.json").read_text())["image_comparison"] == evidence
+    finally:
+        stage.chmod(0o700)
+        (stage / "inputs").chmod(0o700)
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda v: v.pop("image_use"),
+    lambda v: v["image_use"].update(passed=1),
+    lambda v: v["image_use"].update(expected_mode_widenings=1),
+    lambda v: v["image_use"].update(raw="private"),
+    lambda v: v["attempts"][0].update(source_staged=False),
+    lambda v: v["attempts"][0].update(source_staged=1),
+])
+def test_image_use_claim_and_source_staging_are_required(mutate):
+    value = summary()
+    mutate(value)
+    with pytest.raises(PreparationError):
+        ci.validate_public_summary(value, MANIFEST)
+
+
+def test_reviewed_mode_child_keeps_raw_mismatch_visible_and_requires_pristine_staging():
+    import copy
+    manifest = copy.deepcopy(MANIFEST)
+    manifest["instances"][0]["image"]["source_use_policy"].update(head_relation="single_mode_child", mode_widenings=1)
+    value = summary()
+    value["image_comparison"].update(passed=False, head_is_base=False, head_tree_is_base_tree=False,
+        head_parent_is_base=True, mode_mismatch=1, head_mode_mismatch=1,
+        head_mode_widened=1, worktree_mode_widened=1)
+    value["image_use"] = ci.image_source.evaluate_use(value["image_comparison"], manifest["instances"][0]["image"])
+    ci.validate_public_summary(value, manifest)
+    assert value["passed"] and value["image_use"]["passed"] and not value["image_comparison"]["passed"]
+    value["attempts"][0]["source_staged"] = False
+    with pytest.raises(PreparationError, match="match claim"):
+        ci.validate_public_summary(value, manifest)

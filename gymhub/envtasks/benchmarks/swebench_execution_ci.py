@@ -24,6 +24,7 @@ import uuid
 from . import swebench as adapter
 from . import swebench_source as source
 from . import swebench_preparation as prep
+from . import swebench_image as image_source
 from . import swebench_probes as probes
 
 
@@ -181,12 +182,18 @@ def prepare_private(manifest: dict, stage: Path, work: Path, public: Path, upstr
         raise prep.PreparationError("official eval script exceeds its bound")
     probe = private_blob_probe(repository, manifest["instances"][0]["base_commit"], row, work)
     require_no_private_blobs(probe)
+    # The image spool and sanitized Git scratch are removed before env.tar is created.
+    image_comparison = image_source.compare_image(
+        manifest["instances"][0]["image"]["config_digest"], repository,
+        manifest["instances"][0]["base_commit"], stage, work, journal_at(work))
+    image_source.evaluate_use(image_comparison, manifest["instances"][0]["image"])
     env = prep.export_environment(manifest["instances"][0]["image"]["config_digest"], inputs / "env.tar", journal_at(work))
     for path in inputs.iterdir():
         path.chmod(0o444)
     inputs.chmod(0o555)
     stage.chmod(0o555)
-    result = {"source": info, "environment": env, "blob_probe": probe}
+    result = {"source": info, "environment": env, "blob_probe": probe,
+              "image_comparison": image_comparison}
     (work / "preparation.json").write_text(json.dumps(result))
     return result
 
@@ -234,7 +241,7 @@ def admit(repository: Path, base: str, patch: bytes, policy: list[str]) -> dict:
 def execution_version(manifest: dict, prepared: dict, eval_script: bytes, profile) -> str:
     """Private experiment identity includes every staged input and the execution recipe."""
     recipes = ("swebench.py", "swebench_source.py", "swebench_preparation.py",
-               "swebench_transport.py", "swebench_probes.py", "swebench_execution_ci.py", "native_docker.py")
+               "swebench_transport.py", "swebench_probes.py", "swebench_image.py", "swebench_execution_ci.py", "native_docker.py")
     value = {"manifest": manifest, "source_sha256": prepared["source"]["bundle_sha256"],
              "environment_sha256": prepared["environment"]["sha256"],
              "eval_sha256": hashlib.sha256(eval_script).hexdigest(),
@@ -252,7 +259,7 @@ def require_attempt_capacity(work: Path, profile) -> None:
         raise prep.PreparationError("private work capacity exhausted before attempt")
 
 
-SCHEMA = "gymhub-swebench-execution@2"
+SCHEMA = "gymhub-swebench-execution@4"
 ATTEMPTS = (("reference", "official"), ("starter", "official"), ("wrong", "official"),
             ("reference", "gymhub"), ("wrong", "gymhub"), ("reference", "gymhub_repeat"))
 MAX_WORK_SAMPLES = 2 * len(ATTEMPTS)  # before and after each attempt
@@ -314,6 +321,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     private = prep.load_private_row(manifest, work / "dataset.parquet")
     spec = make_test_spec(private)
     prepared = json.loads((work / "preparation.json").read_bytes())
+    image_use = image_source.evaluate_use(prepared.get("image_comparison"), pin["image"])
     repository = work / "solver-source"
     policy = check_source(repository, manifest)["allowed"]
     require_no_private_blobs(prepared["blob_probe"])
@@ -392,7 +400,7 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
         rows.append({"candidate": candidate, "lane": lane, "status": status, "matches": bool(ok),
                      "baseline_passed": p2p, "target_passed": f2p,
                      "output_bytes": summary["eval_output_bytes"], "removed": summary["container"] == "removed",
-                     "diagnostics": diagnostics, "measurements": measured})
+                     "diagnostics": diagnostics, "measurements": measured, "source_staged": summary["staged"]})
         usage.sample()
         if prep.digest(stage_root / "inputs/source.tar") != prepared["source"]["bundle_sha256"]:
             raise prep.PreparationError("source artifact changed during execution")
@@ -402,10 +410,11 @@ def run_matrix(manifest: dict, stage_root: Path, work: Path, upstream: Path, che
     return {"schema": SCHEMA, "instance": pin["instance_id"],
             "source_sha256": prepared["source"]["bundle_sha256"], "harness_revision": adapter.HARNESS_REVISION,
             "official_task": True, "trusted_live_scoring": False, "matrix_passed": matrix_passed,
-            "passed": matrix_passed and measurements["gate"] == "complete",
+            "passed": matrix_passed and measurements["gate"] == "complete" and image_use["passed"],
             "attempts": rows, "leftovers": len(leftovers), "empty_artifact_reward": 0,
             "private_postimages_in_bundle": prepared["blob_probe"]["private_postimages_in_bundle"],
-            "environment_bytes": prepared["environment"]["bytes"], "measurements": measurements}
+            "environment_bytes": prepared["environment"]["bytes"], "measurements": measurements,
+            "image_comparison": prepared["image_comparison"], "image_use": image_use}
 
 
 def attempt_measurements(transport) -> dict:
@@ -519,7 +528,7 @@ def validate_measurements(value: dict, attempts: list) -> None:
 def validate_public_summary(value: dict, manifest: dict) -> None:
     keys = {"schema", "instance", "source_sha256", "harness_revision", "official_task", "trusted_live_scoring",
             "matrix_passed", "passed", "attempts", "leftovers", "empty_artifact_reward",
-            "private_postimages_in_bundle", "environment_bytes", "measurements"}
+            "private_postimages_in_bundle", "environment_bytes", "measurements", "image_comparison", "image_use"}
     if type(value) is not dict or set(value) != keys:
         raise prep.PreparationError("public summary fields mismatch")
     if (value["schema"] != SCHEMA or value["instance"] != manifest["instances"][0]["instance_id"]
@@ -538,11 +547,11 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
     if type(value["attempts"]) is not list or len(value["attempts"]) != 6:
         raise prep.PreparationError("public summary attempt count mismatch")
     for row in value["attempts"]:
-        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements"}:
+        if type(row) is not dict or set(row) != {"candidate", "lane", "status", "matches", "baseline_passed", "target_passed", "output_bytes", "removed", "diagnostics", "measurements", "source_staged"}:
             raise prep.PreparationError("public attempt fields mismatch")
         if row["candidate"] not in {"reference", "starter", "wrong"} or row["lane"] not in {"official", "gymhub", "gymhub_repeat"} or row["status"] not in {"passed", "failed", "infra_error", "held"}:
             raise prep.PreparationError("public attempt enum mismatch")
-        if type(row["matches"]) is not bool or type(row["removed"]) is not bool:
+        if any(type(row[k]) is not bool for k in ("matches", "removed", "source_staged")):
             raise prep.PreparationError("public attempt boolean mismatch")
         validate_diagnostics(row["diagnostics"])
         for key in ("baseline_passed", "target_passed", "output_bytes"):
@@ -564,16 +573,18 @@ def validate_public_summary(value: dict, manifest: dict) -> None:
         # as recorded: status maps can differ between lanes even when these aggregate counts agree.
         if row["matches"]:
             reference = row["candidate"] == "reference"
-            if (not row["removed"] or row["status"] != ("passed" if reference else "failed")
+            if (not row["removed"] or not row["source_staged"] or row["status"] != ("passed" if reference else "failed")
                     or row["baseline_passed"] != counts["baseline"]
                     or row["target_passed"] != (counts["target"] if reference else 0)):
                 raise prep.PreparationError("public attempt match claim mismatch")
     if value["matrix_passed"] is not (all(row["matches"] for row in value["attempts"]) and value["leftovers"] == 0):
         raise prep.PreparationError("public summary matrix claim mismatch")
     validate_measurements(value["measurements"], value["attempts"])
-    # Measurements can fail the run; they never change an attempt's status.
+    image_source.validate_use(value["image_use"], value["image_comparison"], manifest["instances"][0].get("image"))
+    # Independent preparation and measurement gates preserve every attempt's status.
     if value["passed"] is not (value["matrix_passed"] and value["leftovers"] == 0
-                               and value["measurements"]["gate"] == "complete"):
+                               and value["measurements"]["gate"] == "complete"
+                               and value["image_use"]["passed"]):
         raise prep.PreparationError("public summary verdict mismatch")
 
 
@@ -585,7 +596,7 @@ def failure_record(exc: BaseException, phase: str) -> dict:
     while frame:
         name = Path(frame.tb_frame.f_code.co_filename).stem
         if name in {"swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport",
-                    "swebench_probes"}:
+                    "swebench_probes", "swebench_image"}:
             origin, line = name, frame.tb_lineno
         frame = frame.tb_next
     return {"status": "failed", "phase": phase, "exception": type(exc).__name__ if type(exc).__name__ in names else "other",
@@ -602,7 +613,9 @@ def publish(work: Path, destination: Path, manifest: dict) -> None:
         validate_public_summary(value, manifest)
         (destination / "summary.json").write_text(json.dumps(value, indent=2) + "\n")
         print(json.dumps({"passed": value["passed"], "matrix_passed": value["matrix_passed"],
-                          "measurement_gate": value["measurements"]["gate"], "attempts": len(value["attempts"]),
+                          "measurement_gate": value["measurements"]["gate"],
+                          "image_source_passed": value["image_comparison"]["passed"],
+                          "image_use_passed": value["image_use"]["passed"], "attempts": len(value["attempts"]),
                           "leftovers": value["leftovers"]}))
     else:
         failure = work / "failure.json"
@@ -615,7 +628,7 @@ def publish(work: Path, destination: Path, manifest: dict) -> None:
         if (type(value) is not dict or set(value) != {"status", "phase", "exception", "origin", "line"}
                 or value["status"] != "failed" or value["phase"] not in {"setup", "prepare", "run"}
                 or value["exception"] not in {"PreparationError", "SourceError", "CleanupUncertain", "TransportFault", "TransportRefused", "LimitExceeded", "ValueError", "OSError", "PermissionError", "FileNotFoundError", "MemoryError", "other", "not_recorded"}
-                or value["origin"] not in {"none", "swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport", "swebench_probes"}
+                or value["origin"] not in {"none", "swebench_source", "swebench_preparation", "swebench_execution_ci", "swebench_transport", "swebench_probes", "swebench_image"}
                 or type(value["line"]) is not int or not 0 <= value["line"] < 10000):
             raise prep.PreparationError("failure summary schema mismatch")
         (destination / "failure.json").write_text(json.dumps(value) + "\n")
