@@ -58,7 +58,9 @@ def _blobs():
 
 
 @router.get("/api/env/sessions/{session_id}/team")
-def team(session_id: str, who: Principal = Depends(principal)):
+def team(session_id: str, who: Principal = Depends(principal), panel: bool = False, hosted: bool = False):
+    if panel and who.agent:
+        raise HTTPException(403, "The team panel is for people")
     store, session, mid = _ctx(session_id, who)
     version = store.get("task_versions", session["task_version_id"])
     mine = ((session.get("team") or {}).get("workspaces") or {}).get(mid) or None
@@ -66,8 +68,16 @@ def team(session_id: str, who: Principal = Depends(principal)):
         mine = {k: mine.get(k) for k in ("state", "rev", "error", "saving", "saves", "syncing", "sync_note")} | (
             {"terminal_url": mine.get("terminal_url"), "ide_url": mine.get("ide_url") or None}
             if mine.get("state") == "ready" else {})
-    return {"team": teamwork.view(store, session, version),
-            "me": {"member": mid, "roles": teamwork.roles_of(session, mid), "workspace": mine}}
+    merges = teamwork.merges_of(store, session_id)
+    result = {"team": teamwork.view(store, session, version, merges=merges),
+              "me": {"member": mid, "roles": teamwork.roles_of(session, mid), "workspace": mine}}
+    if panel:
+        from gymhub.envtasks import hosted_routes, teamboard_routes
+
+        result["panel"] = teamboard_routes.board_view(store, session, mid, who, version or {}, merges)
+        if hosted and session.get("where") == "remote" and result["panel"]["board"]["agents"]:
+            result["hosted"] = hosted_routes.status_view(store, session)
+    return result
 
 
 @router.post("/api/env/sessions/{session_id}/team/workspace")

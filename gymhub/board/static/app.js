@@ -2059,6 +2059,8 @@ function guardPanel(guard) {
   const show = (kind, value) => kind === "egress" ? `${(value / 1e6).toFixed(1)} MB` : Number(value).toLocaleString();
   const rows = Object.keys(names).map((kind) => `<tr><td>${names[kind]}</td><td>${show(kind, guard.used[kind] || 0)}</td>
       <td class="muted">${guard.limits[kind] ? show(kind, guard.limits[kind]) : "no limit"}</td></tr>`).join("");
+  const routes = Object.entries(guard.by_route || {}).map(([route, counts]) =>
+    `<tr><td style="overflow-wrap:anywhere">${esc(route)}</td><td>${show("reads", counts.reads)}</td><td>${show("writes", counts.writes)}</td></tr>`).join("");
   return `<section class="panel"><h3>Daily limits</h3>
     <p class="muted small">So that nobody can run up your bill, the board rests for the rest of the UTC day when it passes a limit:
       only admins and their machines are served. ${guard.closing ? "Far too many requests also close it with the kill switch (deploy/gcp.sh reopen opens it). " : ""}
@@ -2066,6 +2068,10 @@ function guardPanel(guard) {
     ${guard.resting ? `<p class="invite-note">Resting until 00:00 UTC: ${esc(guard.reason)}.
       <button class="small-button" id="guard-resume">Resume: allow another day's worth today</button></p>` : ""}
     <table class="table"><thead><tr><th>today</th><th>used</th><th>limit</th></tr></thead><tbody>${rows}</tbody></table>
+    ${routes ? `<details><summary>Firestore usage by endpoint</summary>
+      <p class="muted small">Estimated document operations today, sorted by reads. Updates about once a minute.</p>
+      <table class="table"><thead><tr><th>Endpoint</th><th>Reads</th><th>Writes</th></tr></thead><tbody>${routes}</tbody></table>
+    </details>` : ""}
   </section>`;
 }
 

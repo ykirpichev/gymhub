@@ -45,6 +45,10 @@ _activity = {"written": 0.0, "read": 0.0, "at": 0.0}
 # IDLE_POLL_MS. An idle poll costs one small request: 20 idle workers stay inside Cloud Run's free tier.
 ACTIVE_POLL_MS = 2000
 IDLE_POLL_MS = 30_000
+# After a burst of work, avoid checking an empty queue every two seconds for
+# the whole active window. This is a delay hint only, never a cached job result.
+_EMPTY_DELAYS = (ACTIVE_POLL_MS, ACTIVE_POLL_MS, 4000, 6000, 8000)
+_empty_polls: dict[str, tuple[float, int]] = {}
 ACTIVE_WINDOW = 10 * 60
 IDLE_LEASE_CHECK_SECONDS = 600  # an idle worker's lease still looks at the queue this often, in case
 # Firestore cost per idle poll is what makes extra machines cost money, so these are read rarely:
@@ -447,6 +451,19 @@ class LeaseRequest(BaseModel):
     gyms: list[str] = Field(max_length=50)
 
 
+def _next_poll(worker_id: str, poll_ms: int, leased: bool) -> int:
+    stamp = time.monotonic()
+    with _lock:
+        if leased or poll_ms != ACTIVE_POLL_MS:
+            _empty_polls.pop(worker_id, None)
+            return poll_ms
+        previous, index = _empty_polls.get(worker_id, (stamp, 0))
+        if stamp - previous > IDLE_POLL_MS / 1000:
+            index = 0
+        _empty_polls[worker_id] = (stamp, min(index + 1, len(_EMPTY_DELAYS) - 1))
+        return _EMPTY_DELAYS[index]
+
+
 @router.post("/v1/worker/lease")
 def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
     store = _store()
@@ -466,7 +483,7 @@ def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
     capabilities = _worker_capabilities(store, worker.id)
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
                          name=worker.name)
-    return {"job": job, "poll_ms": poll_ms}
+    return {"job": job, "poll_ms": _next_poll(worker.id, poll_ms, job is not None)}
 
 
 def _worker_capabilities(store, worker_id: str) -> dict | None:

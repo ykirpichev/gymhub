@@ -586,3 +586,46 @@ def test_cancelled_attempt_keeps_its_cost_and_runtime_stops_at_deadline(live, mo
     row = next(r for r in spend.report(t.store)["session_costs"] if r["roster"] == "mixed")
     assert row["worker"]["subtotal_usd"] == view["usage"]["usd_worker"]
     assert row["total"]["recorded"] == 0
+
+
+def test_team_panel_shares_reads_without_caching_status_or_permissions(live, monkeypatch):
+    from tests.test_poll_cost import CountingStore
+
+    t = live
+    # Both responses include the live cost of the workspace at the instant of the read.
+    instant = runs.now()
+    monkeypatch.setattr(runs, "now", lambda: instant)
+    rid = launched(t)[0]["id"]
+    t.ann.get(t.url + "/board")  # initialize the team board
+    counter = CountingStore(t.store)
+    monkeypatch.setattr(t.board, "store", counter)
+    team = t.ann.get(t.url).json()
+    panel = t.ann.get(t.url + "/board").json()
+    hosted = t.ann.get(t.path).json()
+    separate = counter.reads
+    counter.reads = 0
+    url = t.url + "?panel=true&hosted=true"
+    combined = t.ann.get(url).json()
+    assert combined == {**team, "panel": panel, "hosted": hosted}
+    assert counter.reads <= separate - 3
+    assert counter.reads <= 6
+    runs.stop(t.store, t.sid, rid)
+    current = t.ann.get(url).json()["hosted"]
+    assert next(r for r in current["runs"] if r["id"] == rid)["state"] == "stopped"
+    assert "hosted" not in t.ann.get(t.url + "?panel=true").json()
+    assert t.agent("claude").get(url).status_code == 403
+    outsider = client(t.board)
+    assert sign_in(outsider, "eve").status_code == 200
+    assert outsider.get(url).status_code == 404
+
+
+def test_watchdog_only_writes_when_closing(live):
+    t = live
+    rows = launched(t)
+    writes = t.board.fuse.pending["writes"]
+    assert len(runs.sweep(t.store)) == 2
+    assert t.board.fuse.pending["writes"] == writes
+    for run in rows:
+        runs.stop(t.store, t.sid, run["id"])
+    assert runs.sweep(t.store) == []
+    assert t.store.get(runs.COLLECTION, t.sid)["open"] is False

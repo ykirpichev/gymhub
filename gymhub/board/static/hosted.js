@@ -104,11 +104,11 @@ class HostedPanel {
   el(selector) { return this.root.querySelector(selector); }
   model(id) { return this.catalog.models.find(m => m.id === id); }
 
-  async update(board, team, me) {
+  async update(board, team, me, status) {
     const generation = this.generation = (this.generation || 0) + 1;
     let doc;
     try {
-      doc = await api(this.base + "/runs", {cache: "no-store"});
+      doc = status ?? await api(this.base + "/runs", {cache: "no-store"});
     } catch {
       if (generation !== this.generation) return;
       this.el("[data-update]").textContent = "Status unavailable · retrying";
@@ -327,8 +327,8 @@ class HostedPanel {
   }
 }
 
-async function hostedTeam(box, session, board, team, me, refresh) {
+async function hostedTeam(box, session, board, team, me, refresh, status) {
   if (!state.me?.hosted_agents || session.where !== "remote" || !Object.keys(board.agents || {}).length) return false;
   box.hostedPanel ??= new HostedPanel(box, session, refresh);
-  return box.hostedPanel.update(board, team, me);
+  return box.hostedPanel.update(board, team, me, status);
 }

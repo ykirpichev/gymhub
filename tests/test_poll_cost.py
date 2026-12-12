@@ -138,3 +138,18 @@ def test_a_member_reads_only_their_own_machines(board, monkeypatch):
     _owner, ann, bob, _machine, _worker_id = _setup(board)
     assert [r["name"] for r in ann.get("/api/runners").json()["runners"]] == ["anns"]
     assert bob.get("/api/runners").json()["runners"] == []
+
+
+@pytest.mark.workers_only
+def test_empty_queue_backoff_resets_on_first_lease(board):
+    _owner, ann, _bob, machine, _id = _setup(board)
+    ann.get("/api/me")
+
+    def poll():
+        return machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).json()
+
+    assert [poll()["poll_ms"] for _ in range(6)] == [2000, 2000, 4000, 6000, 8000, 8000]
+    job_id = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    reply = poll()
+    assert reply["job"]["id"] == job_id and reply["poll_ms"] == 2000
+    assert poll()["poll_ms"] == 2000

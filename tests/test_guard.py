@@ -262,3 +262,35 @@ def test_bounded_pages_count_documents_and_empty_queries(tmp_path):
     store.due_page("items", {"kind": "item"}, "due", 2, limit=3)
     store.due_page("items", {"kind": "absent"}, "due", 2, limit=3)
     assert fuse.pending["reads"] == 3 + 1 + 3 + 1 and fuse.pending["writes"] == 3
+
+
+def test_daily_report_groups_reads_by_route_without_ids_or_queries(board):
+    owner = client(board)
+    sign_in(owner, "owner")
+    for name in ["private-job-123", "private-job-456"]:
+        assert owner.get(f"/api/jobs/{name}?token=never-save-this").status_code == 404
+    board.fuse.flush()
+    report = board.fuse.report()
+    routes = report["by_route"]
+    assert routes["GET /api/jobs/{job_id}"]["reads"] >= 2, routes
+    assert routes["POST /api/auth/google"]["writes"] > 0
+    assert "private-job" not in json.dumps(routes) and "never-save" not in json.dumps(routes)
+    for kind in ("reads", "writes"):
+        assert sum(row[kind] for row in routes.values()) == report["used"][kind]
+
+
+def test_route_counts_merge_between_instances_and_reset_at_midnight(board, monkeypatch):
+    first, second = board.fuse, guard.Fuse(lambda: board.store)
+    owner = client(board)
+    sign_in(owner, "owner")
+    owner.get("/api/runners")
+    first.flush()
+    counts = first.report()["by_route"]["GET /api/runners"]
+    second.add("reads", 7)
+    second.flush()
+    assert second.report()["by_route"]["GET /api/runners"] == counts
+    assert second.report()["by_route"]["Background"]["reads"] >= 7
+    second.add("reads", 100)
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    second.flush()
+    assert second.report()["by_route"] == {}

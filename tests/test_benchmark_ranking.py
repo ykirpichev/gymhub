@@ -221,3 +221,17 @@ def test_pending_receipt_changes_source_without_inventing_a_score(arena):
         assert counts["accepted_submissions"] == counts["awaiting_result"] == 0
         counts.update(accepted_submissions=1, awaiting_result=1)
     assert after["rows"] == expected
+
+
+def test_unchanged_recheck_and_evidence_reference_do_not_add_a_start_or_promote_a_claim(arena):
+    store, _, policy, _ = arena(starts=0)
+    proof = {"declared_mode": "mixed", "evidence_level": "controlled", "evidence_digest": "sha256:" + "6" * 64}
+    ticket, first = attempt(store, policy, "team", "first", "passed", trusted=False, participation=proof)
+    second = next_revision(first, recorded_at=130)
+    p.append(store, ticket["ledger_id"], ticket["reservation_id"], second, expected_head=second["previous"], at=130)
+    data = ranking.standings(store, "round", ["team"])
+    row, = data["rows"]
+    assert data["trace_basis"] == "references-only" and proof["evidence_digest"] not in str(data)
+    assert row["participation_claims"]["evidence_levels"]["controlled"] == 1
+    assert row["rechecked_starts"] == row["unverified_results"] == row["started"] == 1
+    assert row["changed_verdict_starts"] == row["corrected_starts"] == row["resolved"] == 0

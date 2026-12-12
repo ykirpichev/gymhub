@@ -873,9 +873,11 @@ def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
             "files": files}
 
 
-def view(store: Store, session: dict, version: dict | None) -> dict:
+def view(store: Store, session: dict, version: dict | None, *, merges: list[dict] | None = None) -> dict:
     team = session.get("team") or {}
-    merges = [m for m in merges_of(store, session["session_id"]) if m.get("state") != "withdrawn"]
+    if merges is None:
+        merges = merges_of(store, session["session_id"])
+    merges = [m for m in merges if m.get("state") != "withdrawn"]
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
             "review", "forced", "regressions", "error", "base_rev", "message", "card", "report", "assumptions")
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
