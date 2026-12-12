@@ -1,0 +1,71 @@
+/* Checkout Ledger uses the board theme, including explicit theme overrides. */
+#view:has(> .cl-guide) { max-width: 1180px; }
+.cl-guide {
+  --cl-green: color-mix(in srgb, var(--good) 10%, var(--panel));
+  --cl-ink: color-mix(in srgb, var(--good) 78%, var(--text));
+  --cl-dim: color-mix(in srgb, var(--muted) 75%, var(--text));
+  padding: clamp(16px, 2.4vw, 30px);
+  background: linear-gradient(120deg, var(--panel) 55%, var(--cl-green));
+  overflow-wrap: anywhere;
+}
+.cl-guide [hidden] { display: none !important; }
+.cl-guide :is(h2,h3,p,ol) { margin: 0; }
+.cl-guide .muted { color: var(--cl-dim); }
+.cl-guide h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.04em; margin: 4px 0; }
+.cl-guide > p { font-size: 15px; max-width: 76ch; }
+.cl-kicker { color: var(--cl-ink); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; }
+.cl-line, .cl-actions, .cl-decision, .cl-continue {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; justify-content: space-between;
+}
+.cl-exercise {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); margin: 20px 0 14px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+}
+.cl-review, .cl-test { padding: clamp(16px, 2vw, 24px); }
+.cl-review h3 { font-size: 20px; letter-spacing: -.03em; line-height: 1.25; margin: 12px 0 8px; }
+.cl-proposal { padding: 14px; border-radius: 9px; background: var(--bg); margin-top: 16px; }
+.cl-proposal .cl-line { font-size: 13px; margin-bottom: 6px; }
+.cl-proposal code { font-size: 12px; color: var(--cl-dim); }
+.cl-proposal b::before { content: ""; display:inline-block; width: 8px; height: 8px; background: var(--run); border-radius: 50%; margin-right: 7px; }
+.cl-test { border-left: 1px solid var(--line); }
+.cl-options, .cl-receipt { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cl-options { margin: 10px 0 16px; }
+.cl-guide button { min-height: 38px; font-size: 14px; }
+.cl-options button { padding: 5px; }
+.cl-options button[aria-pressed="true"] { background: var(--cl-green); border-color: var(--cl-ink); color: var(--cl-ink); font-weight: 600; }
+.cl-guide button.primary { background: var(--cl-ink); border-color: var(--cl-ink); color: var(--panel); }
+.cl-guide button.primary:hover { filter: brightness(1.1); }
+.cl-receipt {
+  border-block: 1px dashed var(--line); padding: 12px 0; color: var(--cl-dim);
+  text-align: center; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.cl-receipt strong { display: block; font-family: var(--mono); font-size: clamp(20px, 2.3vw, 26px); color: var(--text); }
+.cl-pass, .cl-fail { margin-top: 12px; font-weight: 600; font-size: 13px; color: var(--cl-ink); }
+.cl-fail { color: var(--bad); }
+.cl-decision { grid-column: 1 / -1; padding: 14px 20px; border-top: 1px solid var(--line); gap: 14px; }
+.cl-decision > [role="status"], .cl-continue > div:first-child { flex: 1 1 260px; }
+.cl-actions { justify-content: flex-start; }
+.cl-continue { gap: 16px; background: var(--cl-green); padding: 15px; border-radius: 10px; margin-bottom: 12px; }
+.cl-continue [role="alert"]:not(:empty) { display: block; margin-top: 6px; }
+.cl-progress { margin-top: 16px; }
+.cl-progress ol { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; padding: 0; margin: 9px 0 12px; }
+.cl-progress li { display: grid; padding: 8px 12px; border-top: 4px solid var(--line); border-radius: 5px; background: var(--bg); }
+.cl-progress li span { font-size: 12px; color: var(--cl-dim); }
+.cl-progress .cl-ok { border-color: var(--good); background: var(--cl-green); }
+.cl-progress .cl-ok span { color: var(--cl-ink); }
+.cl-progress button { margin-top: 10px; }
+#cl-brief { scroll-margin-top: 80px; }
+#cl-brief > summary { cursor: pointer; font-weight: 600; }
+@media (max-width: 760px) {
+  .cl-exercise { grid-template-columns: minmax(0, 1fr); }
+  .cl-test { border: 0; border-top: 1px solid var(--line); }
+  .cl-decision { padding: 14px; }
+  .cl-guide button { min-height: 44px; }
+  .cl-progress ol { grid-template-columns: 1fr; gap: 4px; }
+  .cl-progress li { display: flex; justify-content: space-between; align-items: center; border-top: 0; border-left: 4px solid var(--line); padding: 4px 10px; }
+}
+@media (max-width: 440px) {
+  .cl-actions, .cl-actions button { width: 100%; }
+  .cl-review, .cl-test { padding: 12px; }
+  .cl-receipt { font-size: 11px; }
+}
