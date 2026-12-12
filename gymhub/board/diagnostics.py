@@ -121,7 +121,8 @@ def form(gym):
 
 def summary(gym):
     version, topics = form(gym)
-    return {"version": version, "count": sum(len(t.questions) for t in topics)}
+    return {"version": version, "count": sum(len(t.questions) for t in topics),
+            "labs": gym == "usaaio-round-1", "sharing": gym == "usaaio-round-1"}
 
 
 def prompts(gym):

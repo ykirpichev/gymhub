@@ -2,7 +2,7 @@
 
 After [setup](../README.md#quickstart), run `.venv/bin/gymhub-board` from the repository root. Open [Round 1 prep](http://localhost:8080/#/gym/usaaio-round-1) and choose **Start Basics**. The first launch validates the course on CPU, which may take a few seconds. If the board is already running from before this course was added, restart it once.
 
-### Find your starting point
+## Find your starting point
 
 Choose **Find my starting point** on the [course page](http://localhost:8080/#/gym/usaaio-round-1) to try 14 optional, untimed questions. There are two per topic. These are separate from the 245 course activities, so you can still take the Advanced mock with fresh questions. Use **Skip** if you are unsure. You can edit your choices on the review screen before finishing.
 
@@ -10,7 +10,7 @@ Pick a 10-, 20- or 30-minute practice session from the results. The recommendati
 
 The board checks your answers without recording a submission. Your latest checkmarks stay in this browser for your account. Leaving before you finish discards your answers. **Clear saved result** removes the checkmarks. Missed questions have separate entries in the [mistake notebook](http://localhost:8080/#/plans/mistakes), where you can retry or remove them. Skipped questions stay unassessed.
 
-### Choose a level
+## Choose a level
 
 Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The board tracks 230 exercises and 15 lesson read marks separately. All three levels cover all seven topics. Choose **Surprise me** for a random unsolved exercise matching your filters.
 
@@ -51,6 +51,20 @@ On the production board, learners with DeepSeek access can use **Ask about this 
 
 For the final project, [download the notebook](http://localhost:8080/static/usaaio-round-1.ipynb) and upload it in [Colab](https://colab.research.google.com/). It generates all images locally and runs on CPU. The [notebook source](../gymhub/board/static/usaaio-round-1.ipynb) is also in this repository. Colab work stays in your notebook. Record completion with the checklist on the board.
 
+## Experiment and ask for help
+
+Open [Interactive experiments](https://gymhub.dev/#/gym/usaaio-round-1/diagnostic/labs). Predict how a larger learning rate changes loss, which values pass through ReLU or what a filter sees at the edge of an image. Check your prediction, change one setting and explain the difference.
+
+During practice, **Guiding question**, **Smaller example** and **One hint** prepare editable messages. **Preview my code** copies the open editor into your message when available. You can also paste just the relevant lines. Read the message and remove personal information or keys before sending. **Stop reply** interrupts the response and restores your draft. It cannot recall text already sent. The timed mock leaves these tools out.
+
+## Share a progress snapshot
+
+Sharing starts off. Both people need their own signed-in accounts and access to Round 1. A parent or other viewer can open [Share progress](https://gymhub.dev/#/gym/usaaio-round-1/diagnostic/share), expand **I’m the viewer** and generate a code. Pass it privately to the learner within 30 minutes.
+
+The learner opens the same page, reviews the summary, enters the code and checks the viewer’s name. **Create private link** shares that fixed snapshot with the selected account. Pass the link privately. GymHub sends no email. Each new link replaces the previous one and expires after seven days. **Revoke link** blocks further reads. Copies already saved by a viewer remain outside the board’s control.
+
+The snapshot contains the number of active days in the past week, counts by topic and up to five recent mock results. It uses this browser’s recent graded attempts, which may include assisted work and incomplete mocks. Messages, source code, notebook entries and individual responses stay out of the summary.
+
 ## Try a timed pass
 
 The original practice set follows the seven topics in the [2027 outline](https://www.usaaio.org/usa-na-aio/2027). Choose **Timed mock** to run the fixed first set. The timer starts after you read the instructions and continues on reload. Use one tab and the same browser profile. Your local attempt includes Python drafts. Use **Clear attempt and start over** after reviewing the report on a shared device. Check the unanswered count before locking each section. The break between sections is untimed.
@@ -75,12 +89,16 @@ Compare your solutions with the demands of the [2026 Round 1 paper](https://www.
 
 ## Add another round
 
+The [official 2027 outline](https://www.usaaio.org/usa-na-aio/2027) lists the [full syllabus](https://www.usaaio.org/usa-na-aio/syllabus) for Round 2 and allows GPU problems. Check the current task instructions and the available grading machines before choosing timings or hardware. The second course in the tests is a small CPU fixture.
+
 Use one [Gym Markdown](../gymhub/GYM_MARKDOWN.md) file per round. The [Round 1 source](../gymhub/curricula/usaaio-round-1.gym.md) includes answer keys, tests and worked solutions. Share the board link with students.
 
 1. Add `gymhub/curricula/usaaio-round-2.gym.md` with a matching `id: usaaio-round-2`, a new title and `prerequisites: usaaio-round-1`. Use `levels: Basics, Advanced, Expert` to label the easy, medium and hard exercises. Choose the hardware requirement for that round. Link forward with `next: usaaio-round-2` in Round 1 when ready.
 2. Start each topic with a single `#` heading and each exercise with `##`. Keep published exercise IDs stable to preserve progress. Put optional student notebooks in `gymhub/board/static/` and link them with `/static/filename.ipynb`.
 3. To offer an optional diagnostic, register a version and ordered topic list in [diagnostics.py](../gymhub/board/diagnostics.py). Link each topic to a lesson, drill and challenge from that round. Keep keys on the server, use stable question IDs and increment the version when the questions change.
-4. Run the checks below with the new filename, then restart the local board. The default course seeder and deployment packer discover the files automatically. A custom `--gyms` directory stays independent. If the same ID later ships in the pinned gyms repository, that copy takes precedence.
+4. For a timed set, add a separate entry to [mocks.FORMS](../gymhub/board/mocks.py). Supply a positive version, two disjoint ordered lists of activity IDs, the two time budgets in minutes, points for correct and blank responses and the course GPU flag. Wrong entries earn zero. Use single-choice or three-digit text answers followed by Python tasks with starters. Verify the worker dependencies and GPU capacity before enabling a GPU set. Increment the mock version for scoring, timing or task changes.
+5. Call [assessments.validate](../gymhub/board/assessments.py) with the compiled package in a course test. See [the independent course fixture](../tests/test_diagnostics.py). Topic order follows the manifest. Each topic needs a question for the weekly check. Exercise progress and review identities include the gym ID. The browser partitions attempts by account and course, and versions diagnostic and mock results separately. Round 1 experiments and sharing require separate support for a new course.
+6. Run the checks below with the new filename, then restart the local board. The default course seeder and deployment packer discover the files automatically. A custom `--gyms` directory stays independent. If the same ID later ships in the pinned gyms repository, that copy takes precedence.
 
 ```sh
 .venv/bin/python -m gymhub.cli gym check gymhub/curricula/usaaio-round-1.gym.md

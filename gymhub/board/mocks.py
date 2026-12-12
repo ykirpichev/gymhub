@@ -16,6 +16,7 @@ class Mock:
     minutes: tuple[int, int]
     correct: float
     blank: float
+    gpu: bool
 
 
 FORMS = {
@@ -27,7 +28,7 @@ FORMS = {
          "dropout_variance", "conv_size", "conv_weights", "receptive_field"),
         ("line_step", "standardize", "center_mask", "nearest_vote", "true_class_probability",
          "batch_autograd", "manual_backprop", "pooled_filter"),
-        (60, 75), 7.5, 1.5,
+        (60, 75), 7.5, 1.5, False,
     ),
 }
 
@@ -36,6 +37,9 @@ def form(store, gym):
     spec = FORMS.get(gym)
     if not spec:
         raise HTTPException(404, "No mock available.")
+    doc = store.get("gyms", gym) or {}
+    if bool((doc.get("requires") or {}).get("gpu")) != spec.gpu:
+        raise HTTPException(409, "This mock requires a different grading machine.")
     items = {p["slug"]: p for _, p in catalog.problems(store, gym)}
     for slug in spec.questions + spec.coding:
         p = items.get(slug, {})
@@ -49,10 +53,15 @@ def form(store, gym):
 def prompts(store, gym):
     spec, items = form(store, gym)
     fields = ("slug", "title", "statement", "track", "kind", "choices", "placeholder")
+    def prompt(slug):
+        item = {k: items[slug].get(k) for k in fields}
+        # Exclude optional walkthroughs embedded in the ordinary practice statement.
+        item["statement"] = re.sub(r"(?is)<details\b[^>]*>.*?</details>", "", item["statement"]).strip()
+        return item
+
     return {"version": spec.version, "minutes": spec.minutes, "correct": spec.correct, "blank": spec.blank,
-            "questions": [{k: items[s].get(k) for k in fields} for s in spec.questions],
-            "coding": [{**{k: items[s].get(k) for k in fields}, "starter": items[s]["starters"]["python"]}
-                       for s in spec.coding]}
+            "gpu": spec.gpu, "questions": [prompt(s) for s in spec.questions],
+            "coding": [{**prompt(s), "starter": items[s]["starters"]["python"]} for s in spec.coding]}
 
 
 def grade(store, gym, attempt):

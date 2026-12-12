@@ -54,7 +54,7 @@ def test_placement_access_and_grading(board, people):
     board.store.set("gyms", GYM, {"visibility": "public"}, merge=True)
     assert member.get("/api/gyms/algo/diagnostic").status_code == 404
     before = member.get(f"/api/gyms/{GYM}").json()
-    assert before["diagnostic"] == {"version": 1, "count": 14, "mock": True}
+    assert before["diagnostic"] == {"version": 1, "count": 14, "mock": True, "labs": True, "sharing": True}
     for topic in member.get(PATH).json()["topics"]:
         for q in topic["questions"]:
             assert set(q) == {"id", "title", "statement", "kind", "choices", "review"}
@@ -97,7 +97,7 @@ def test_mock_scoring_and_privacy(tmp_path, board, people):
     assert len(form["questions"]) == 20 and len(form["coding"]) == 8
     assert all(not {"hints", "editorial", "answer", "current"} & item.keys()
                for item in form["questions"] + form["coding"])
-    assert all(i["starter"] for i in form["coding"])
+    assert all(i["starter"] and "<details" not in i["statement"] for i in form["coding"])
 
     def grade(answers):
         return member.post(path, json={"version": 1, "answers": answers}, headers=H)
@@ -193,3 +193,105 @@ def test_private_snapshots(board, people, monkeypatch):
 def test_family_preview(live_board):
     base, _ = live_board
     subprocess.run(["node", str(Path(__file__).parent / "ui/check_family.cjs"), base], check=True, timeout=100)
+
+
+def test_independent_round(tmp_path, board, people, monkeypatch):
+    from dataclasses import replace
+
+    from gymhub import gymmd
+    from gymhub.board import assessments, mocks
+    from gymhub.store import problem_id
+
+    package = gymmd.build("""---
+id: sample-round
+title: A second course
+langs: python
+gpu: false
+prerequisites: usaaio-round-1
+levels: Basics, Advanced, Expert
+---
+
+Practice reasoning about sequences.
+
+# Sequences
+
+## Read a sequence
+id: start_here
+minutes: 3
+
+A sequence has an order.
+
+## Count positions
+id: f1_score
+difficulty: easy
+match: text
+minutes: 2
+
+How many entries are in the sequence 1, 3, 2? Give three digits.
+
+### Answer
+- 003
+
+## Reverse a sequence
+id: reverse
+difficulty: hard
+minutes: 8
+
+Return the values in reverse order.
+
+### Starter
+```python
+def solve(xs):
+    pass
+```
+
+### Solution
+```python
+def solve(xs):
+    return xs[::-1]
+```
+
+### Tests
+```python
+solve([1, 2]) == [2, 1]
+```
+""", tmp_path / "sample")
+    gym = package.id
+    with pytest.raises(ValueError, match="no diagnostic"):
+        assessments.validate(package)
+    assert not packages.validate(package)
+    _gym(board, GYM, visibility="public")
+    catalog = packages.public_catalog(package)
+    board.store.set("gyms", gym, {**catalog["gym"], "visibility": "public", "source": "bundle"})
+    for item in catalog["problems"]:
+        board.store.set("problems", problem_id(gym, item["slug"]), {**item, "gym": gym, "version": 1})
+    board.store.set("answer_keys", problem_id(gym, "f1_score"), {"version": 1, "key": package.answer_key("f1_score")})
+    member = people["bob"]
+    root = "/api/gyms/" + gym
+    assert member.get(root + "/mock").status_code == 404
+    assert "diagnostic" not in member.get(root).json()
+    q = diagnostics.Question("inline", "Order", "What comes first in 1, 2?", "001", "Read left to right.")
+    t = diagnostics.Topic("Sequences", "start_here", "f1_score", "reverse", (q,))
+    monkeypatch.setitem(diagnostics.FORMS, gym, (3, (t,)))
+    mock = mocks.Mock(2, ("f1_score",), ("reverse",), (4, 8), 10, 0, False)
+    monkeypatch.setitem(mocks.FORMS, gym, mock)
+    assessments.validate(package)
+    assert gym in member.get("/api/me").json()["assessment_gyms"]
+    detail = member.get(root).json()
+    assert detail["diagnostic"] == dict(version=3, count=1, mock=True, sharing=False, labs=False)
+    assert detail["path"]["before"][0]["id"] == GYM
+    form = member.get(root + "/mock").json()
+    assert form["minutes"] == [4, 8] and form["coding"][0]["slug"] == "reverse"
+    grade = member.post(root + "/mock", headers=H, json={"version": 2, "answers": {"f1_score": "003"}})
+    assert grade.json()["points"] == 10
+    payload = {"version": 3, "answers": {"inline": "001"}}
+    assert member.post(root + "/diagnostic", headers=H, json=payload).json()["inline"]["ok"]
+    assert member.post(PATH, headers=H, json=payload).status_code == 409
+    for bad in (replace(mock, coding=("start_here",)), replace(mock, gpu=True)):
+        monkeypatch.setitem(mocks.FORMS, gym, bad)
+        with pytest.raises(ValueError):
+            assessments.validate(package)
+        assert member.get(root + "/mock").status_code == 409
+    monkeypatch.setitem(diagnostics.FORMS, gym, (4, (replace(t, challenge="absent"),)))
+    with pytest.raises(ValueError, match="topic links"):
+        assessments.validate(package)

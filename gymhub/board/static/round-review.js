@@ -2,8 +2,7 @@
 
 // Keep code, answers and chat out of these account-local records.
 const roundReview = (() => {
-  const courses = new Set(["usaaio-round-1"]);
-  const supports = gym => !state.guest && state.me?.user?.uid && courses.has(gym);
+  const supports = gym => !state.guest && state.me?.user?.uid && state.me.assessment_gyms?.includes(gym);
   const key = gym => "gymhub:round:v1:" + state.me.user.uid + ":" + gym;
   function read(gym) {
     if (!supports(gym)) return [];

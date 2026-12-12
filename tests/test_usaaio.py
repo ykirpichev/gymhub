@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from gymhub import courses, kinds, packages
-from gymhub.board import mocks
+from gymhub.board import assessments, mocks
 from gymhub.blobs import FileBlobs
 from gymhub.store import SqliteStore
 
@@ -21,6 +21,7 @@ def test_round_one_format_and_answers(tmp_path):
     assert course in courses.hosted_gyms()
     package = packages.unpack(courses._pack(course), tmp_path / "round")
     assert package.id == ROUND and not package.manifest["requires"]["gpu"]
+    assessments.validate(package)
     tracks = package.manifest["tracks"]
     assert len(tracks) == 7
     assert all(package.meta(track["exercises"][0])["kind"] == "lesson" for track in tracks)
