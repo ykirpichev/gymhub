@@ -160,6 +160,12 @@ def agent_attempts() -> int:
         return 5
 
 
+def attempt_limit(competition: dict) -> int:
+    """The submission limit shared by every member of an entry with agents."""
+    limit = agent_attempts()
+    return min(limit, int(competition["attempt_limit"])) if competition.get("attempt_limit") else limit
+
+
 def check_start(store: Store, uid: str, competition: dict, version: dict, entrant: dict) -> None:
     """Refuse an attempt that would game the agent board (see the module notes). Rosters without an
     agent pass untouched."""
@@ -168,9 +174,7 @@ def check_start(store: Store, uid: str, competition: dict, version: dict, entran
         return
     cid = competition["competition_id"]
     entrant_id = entrant.get("entrant_id") or f"solo_{uid}"
-    limit = agent_attempts()
-    if competition.get("attempt_limit"):
-        limit = min(limit, int(competition["attempt_limit"]))
+    limit = attempt_limit(competition)
     used = [doc for doc in competitions.team_attempts(store, entrant_id, cid)
             if doc.get("task_version_id") == version["id"] and doc.get("submission_id")]
     if len(used) >= limit:

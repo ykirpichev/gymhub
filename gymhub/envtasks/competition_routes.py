@@ -47,7 +47,7 @@ def _remote_available(store) -> bool:
 
 
 def _page(store, competition: dict, who: Principal, view: str) -> dict:
-    from gymhub.envtasks import agentboard, service
+    from gymhub.envtasks import service
 
     try:
         board = competitions.standings(store, competition, view, who.user.uid)
@@ -67,16 +67,14 @@ def _page(store, competition: dict, who: Principal, view: str) -> dict:
             counts["sessions"] += 1
             if doc.get("submission_id"):
                 counts["submitted"] += 1
-    agent_limit = agentboard.agent_attempts()
-    if competition.get("attempt_limit"):
-        agent_limit = min(agent_limit, competition["attempt_limit"])
+    policy = competitions.attempt_policy(competition)
     if not competitions.is_open(competition) and not competition.get("final_check_at"):
         if competitions.close_week(store, competition):  # a closed week someone looks at: its final check starts
             competition = {**competition, "final_check_at": competitions.now()}
     return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
             "final": competitions.final_status(store, competition),
             "now": competitions.now(), "standings": board, "remote": {"available": _remote_available(store)},
-            "coverage": coverage, "agent_attempt_limit": agent_limit,
+            "coverage": coverage, "agent_attempt_limit": policy["agent_attempt_limit"], "attempt_policy": policy,
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
             "past": competitions.recent(store)}
 
@@ -162,6 +160,11 @@ async def start_attempt(competition_id: str, request: Request, who: Principal = 
     body = await request.json()
     store = _store()
     competition = _competition(store, competition_id)
+    if "policy_id" in body:
+        # A previously rendered page may outlive an admin edit or a board instance's cache.
+        competition = store.get("competitions", competition["competition_id"])
+        if not competition or body["policy_id"] != competitions.attempt_policy(competition)["id"]:
+            raise HTTPException(409, "The challenge changed. Refresh and review the new rules before starting.")
     entrant = playing_as(store, who, str(body.get("entrant_id") or ""))
     user = who.user
     try:

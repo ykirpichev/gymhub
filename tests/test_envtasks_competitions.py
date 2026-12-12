@@ -354,3 +354,29 @@ def test_weekly_preview_and_counts_use_the_same_session_scope(board, tmp_path, m
     agent.owner_uid = "other"
     assert competition_routes._page(store, week, who, "all")["coverage"][version]["sessions"] == 0
     assert refreshed == ["ses_0"]
+
+
+def test_selected_limits_are_shared_and_stale_terms_cannot_start(board, tmp_path, monkeypatch):
+    monkeypatch.setenv("GYMHUB_AGENT_ATTEMPTS", "2")
+    _gym, _owner, ann, _eve = _setup(board, tmp_path)
+    store = board.store
+    cid = competitions.week_id()
+    week = competitions.set_week(store, cid, [("systems", "fix_rate_limiter")], attempt_limit=3, budget={"usd": 2.5})
+    task = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
+    page = ann.get("/api/env/competitions/current", headers=H).json()
+    assert task["weekly_task"] == {"id": task["task"]["id"], "team": False}
+    policy = task["attempt_policy"]
+    assert policy == page["attempt_policy"]
+    assert policy["attempt_limit"] == 3 and policy["agent_attempt_limit"] == page["agent_attempt_limit"] == 2
+    assert policy["budget"]["usd"] == 2.5 and task["practice_budget"]["usd"] == 10
+    body = {"gym": "systems", "slug": "fix_rate_limiter", "where": "local"}
+    path = f"/api/env/competitions/{cid}/sessions"
+    # A different instance edited the week while the task page was open.
+    store.set("competitions", cid, {**week, "attempt_limit": 1})
+    assert ann.post(path, headers=H, json={**body, "policy_id": policy["id"]}).status_code == 409
+    assert ann.post("/api/env/sessions", headers=H, json={**body, "practice_version": "old"}).status_code == 409
+    assert not ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()["sessions"]
+    competitions.clear_cache()
+    new = ann.get("/api/env/competitions/current", headers=H).json()["attempt_policy"]
+    assert new["id"] != policy["id"] and new["agent_attempt_limit"] == 1
+    assert ann.post(path, headers=H, json={**body, "policy_id": new["id"]}).is_success
