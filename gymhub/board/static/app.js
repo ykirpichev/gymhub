@@ -114,6 +114,7 @@ function renderEditorial(host, gymId, slug, problem) {
   if (!host) return;
   if (problem.editorial) {
     host.innerHTML = `<div class="markdown editorial">${md(problem.editorial)}</div>`;
+    studyPlans.chat(host, problem, "editorial", () => problem.title + "\n\n" + problem.editorial, gymId);
     return;
   }
   host.innerHTML = `<div class="editorial-locked">
@@ -146,7 +147,7 @@ async function refreshEditorial(host, gymId, slug, problem) {
   renderEditorial(host, gymId, slug, problem);
 }
 
-async function api(path, options = {}) {
+async function api(path, options = {}, raw = false) {
   const response = await fetch(path, {
     ...options,
     headers: { "Content-Type": "application/json", "X-Gymhub": "1", ...(options.headers || {}) },
@@ -177,7 +178,7 @@ async function api(path, options = {}) {
     if (detail.saved) error.saved = true;
     throw error;
   }
-  return response.json();
+  return raw ? response : response.json();
 }
 
 function ago(seconds) {
@@ -249,6 +250,7 @@ function setRunnerPill(runners) {
 }
 
 function clearTimers() {
+  state.selectionScope = null;
   for (const dispose of state.disposers.splice(0)) {
     try {
       dispose();
@@ -716,12 +718,15 @@ function preferredLang(gym, problem) {
   return problem.langs[0];
 }
 
-async function renderProblem(gymId, slug, review = false) {
+async function renderProblem(gymId, slug, review = false, prep = false) {
+  const scope = state.selectionScope;
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`);
+  if (state.selectionScope !== scope) return;
   const { problem, gym } = data;
+  Object.assign(scope, {gym:gymId, reading:problem});
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
-  if (viewMode() === "ide" && !review && !smallScreen()) return renderIde(gymId, slug);
+  if (viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
   setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
@@ -769,7 +774,7 @@ async function renderProblem(gymId, slug, review = false) {
             <button id="btn-save" title="Ctrl/Cmd+S: write the file on your machine without running it">Save <span class="muted small">Ctrl/Cmd+S</span></button>
             <button id="btn-cases" title="Your own test cases for Run">Custom cases <span id="cases-count" class="muted"></span></button>
             <button id="btn-editor-kind" title="Remembered in this browser">${plain ? "Use the full editor" : "Use the plain editor"}</button>
-            ${smallScreen() ? "" : `<button id="btn-ide" title="Switch to the VS Code-style workspace (remembered in this browser)">Open in IDE view</button>`}
+            ${smallScreen() || prep ? "" : `<button id="btn-ide" title="Switch to the VS Code-style workspace (remembered in this browser)">Open in IDE view</button>`}
             <hr>
             <button id="btn-machine">Load the file from my machine</button>
             <button id="btn-starter">Reset to starter</button>
@@ -1133,6 +1138,7 @@ async function renderProblem(gymId, slug, review = false) {
       }
       const savedCode = current[job.lang];
       await refreshProblem();
+      if (prep && job.action === "test" && job.ok) interviewPrep.passed(gymId, slug);
       if (job.lang === lang && current[lang] !== savedCode) {
         // The runner wrote our code (or restored the starter): it is no longer a draft.
         if (job.action === "reset") setCode(current[lang]);
@@ -1605,7 +1611,10 @@ async function route() {
     return;
   }
   clearTimers();
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const scope = state.selectionScope = {};
+  // Plan links can contain agent-written text. Let the importer validate their encoding.
+  const routeParts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const parts = routeParts[0] === "plans" ? routeParts : routeParts.map(decodeURIComponent);
   view.innerHTML = `<p class="muted loading">Loading…</p>`;
   try {
     if (parts[0] === "explore") {
@@ -1623,7 +1632,7 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "skills", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
+    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["prep", "task", "tasks", "skills", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -1633,6 +1642,8 @@ async function route() {
     else if (parts[0] === "edit-gym" && parts.length === 2) await renderEditor(parts[1]);
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
     else if (parts[0] === "gyms") await renderGyms();
+    else if (parts[0] === "prep") await interviewPrep.render(parts);
+    else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "compute") await renderCompute();
     else if (parts[0] === "tasks") await renderEnvTasks();
     else if (parts[0] === "skills") await renderSkills();
@@ -1648,6 +1659,9 @@ async function route() {
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
+    if (state.selectionScope === scope && (scope.reading || ["plans", "prep", "tasks", "task"].includes(parts[0]))) {
+      studyPlans.selectionTools(scope);
+    }
   } catch (error) {
     fail(error);
   }

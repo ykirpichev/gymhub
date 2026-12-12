@@ -2,6 +2,16 @@
 
 The board is a web app that lists every gym, has an in-browser editor, and shows your progress. It never runs code itself: it stores jobs, and machines you add pick them up and grade them (see [Self-hosting](self-hosting.md)). This page covers what learners and gym authors do on it.
 
+## Study plans and selection tutor
+
+Open **Plans** to create or import a private study plan. The scratchpad runs Python in the browser.
+
+**Ask about a selection.** With [DeepSeek configured](agents.md#creating-a-private-study-plan), highlight text or code in a lesson, exercise or practice task and choose **Ask about selection**. For a table, button or diagram, choose **Select area** in the header and tap a label or drag across visible text. Check the preview, then choose **Clarify**, **Elaborate** or **Show example**, or type your own question. Only **Send** starts paid inference. The tutor receives the previewed text, your question and up to four recent exchanges about that selection. It cannot see unlabeled graphics or the contents of an embedded workspace.
+
+Move the panel to the other side with the arrow button or minimize it while you keep working. Reopen it from the header to read the reply or ask a follow-up. Closing it, asking about a new selection or leaving the page clears this thread. **Ask about line**, **Ask about code** and **Explain error** also open a preview.
+
+**Study chat.** For a question about the whole reading, expand **Ask about this step** or **Ask about this editorial**. Sending includes the reading, any open explanation and up to four prior exchanges. The editor and output stay private by default. Opening either chat leaves locked editorials closed.
+
 ## Where to start
 
 Open **Stop the retry storm** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.

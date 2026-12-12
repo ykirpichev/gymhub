@@ -557,9 +557,19 @@ class Answer(BaseModel):
     response: Any = None
 
 
+@router.post("/api/gyms/{gym}/problems/{slug}/check")
+def check_answer(gym: str, slug: str, body: Answer, user: User = Depends(current_user)):
+    """Practice with the course answer key, without recording a submission."""
+    return _grade_answer(gym, slug, body, user, practice=True)
+
+
 @router.post("/api/gyms/{gym}/problems/{slug}/answer")
 def submit_answer(gym: str, slug: str, body: Answer, user: User = Depends(current_user)):
     """Grade a non-code answer on the board, record progress and history. No machine involved."""
+    return _grade_answer(gym, slug, body, user, practice=False)
+
+
+def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bool):
     import time
 
     board = _board()
@@ -571,11 +581,13 @@ def submit_answer(gym: str, slug: str, body: Answer, user: User = Depends(curren
     kind = problem.get("kind", "code")
     if kind == "code":
         raise HTTPException(400, "Code exercises are submitted as jobs")
+    if practice and kind not in kinds.REVEALABLE:
+        raise HTTPException(400, "This exercise has no automatic practice check")
     if not board.uses_workspace(user, gym_doc):
         raise HTTPException(400, "Answer exercises are supported in uploaded gyms")
     if len(json.dumps(body.response)) > kinds.MAX_RESPONSE + 1000:
         raise HTTPException(413, "That answer is too long")
-    ai_grading = not tutor.board_cap_reached(store)
+    ai_grading = not practice and not tutor.board_cap_reached(store)
     essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.enabled()
     if essay_by_llm and not user.is_admin:
         try:
@@ -589,6 +601,8 @@ def submit_answer(gym: str, slug: str, body: Answer, user: User = Depends(curren
         except quotas.QuotaExceeded as exc:
             raise HTTPException(429, str(exc)) from exc
     key = (store.get("answer_keys", problem_id(gym, slug)) or {}).get("key")
+    if practice and not key:
+        raise HTTPException(503, "The answer key is unavailable. Try again later.")
     try:
         result = kinds.grade(kind, problem, key, body.response, problem.get("statement", ""), ai=ai_grading)
     except kinds.BadResponse as exc:
@@ -600,6 +614,8 @@ def submit_answer(gym: str, slug: str, body: Answer, user: User = Depends(curren
         tutor.charge_board(store, result.pop("usd"))
     if attempt_counted:
         quotas.finish_attempt(store, user.uid, problem_id(gym, slug), bool(result["ok"]))
+    if practice:
+        return result
     progress = board.progress_for(user, gym, gym_doc)
     entry = progress["exercises"].setdefault(slug, {"hints_seen": 0, "langs": {}})
     state = entry.setdefault("langs", {}).setdefault(kind, {})

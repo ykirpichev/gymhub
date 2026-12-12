@@ -1,0 +1,6 @@
+# gcp.sh prepends this stage for the owner-only planner. The normal board stays unchanged.
+FROM python:3.12-slim-bookworm AS planner-harness
+RUN python -c "import urllib.request; urllib.request.urlretrieve('https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz','/tmp/opencode.tgz')" \
+ && echo '44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def  /tmp/opencode.tgz' | sha256sum -c - \
+ && tar -xzf /tmp/opencode.tgz -C /usr/local/bin opencode \
+ && test "$(opencode --version)" = 'opencode v2.5.1'

@@ -226,6 +226,35 @@ def test_answering_on_the_board(board, people, monkeypatch):
     assert "answer" in eve.get("/api/gyms/mixed/problems/capital").json()["tests_changed"]
 
 
+def test_private_plan_answer_checks(board, people):
+    _publish_mixed(board, people)
+    eve = people["eve"]
+    base = "/api/gyms/mixed/problems/"
+
+    def check(slug, response):
+        return eve.post(base + slug + "/check", json={"response": response}, headers=H)
+
+    assert check("capital", "").status_code == 400
+    wrong = check("capital", "Lyon").json()
+    assert wrong["ok"] is False and "Paris" not in json.dumps(wrong)
+    assert check("capital", "paris").json()["ok"]
+    assert check("primes", ["n2", "n11", "n17"]).json()["ok"]
+    assert check("request_path", ["dns", "tcp", "tls", "http", "render"]).json()["ok"]
+    assert check("cost_of_operations", {"hash": "o1", "bsearch": "ologn", "scan": "on", "sort": "onlogn"}).json()["ok"]
+    assert check("running_mean", {"mean": "5", "denominator": "n", "state": "Mean"}).json()["wrong"] == ["denominator"]
+    for slug in ("why_caches", "sum_list", "how_this_works", "first_week"):
+        assert check(slug, "x").status_code == 400
+    detail = eve.get(base + "capital").json()
+    assert detail["jobs"] == [] and detail["problem"]["last_answer"] is None
+    assert not eve.get("/api/gyms/mixed").json()["progress"]["exercises"]
+    assert eve.post(base + "capital/reveal", headers=H).status_code == 400
+    for _ in range(4):
+        assert check("capital", "Lyon").status_code == 200
+    assert check("capital", "Paris").status_code == 429
+    board.store.set("gyms", "mixed", {"visibility": "private"}, merge=True)
+    assert check("capital", "Paris").status_code == 404
+
+
 def test_show_the_answer_after_a_wrong_try(board, people):
     _publish_mixed(board, people)
     eve = people["eve"]

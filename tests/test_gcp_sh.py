@@ -175,3 +175,22 @@ def test_hosted_configuration_is_staging_only_and_secrets_stay_on_workers(gcp):
     settings["sponsors"] = "pilot-user|GYMHUB_AUTH=app"
     result, calls = gcp("deploy", "staging", **{**env, "STAGING_HOSTED_CONFIG": json.dumps(settings)})
     assert result.returncode != 0 and not any(call.startswith("run deploy") for call in calls)
+
+
+def test_planner_opt_in_is_production_only(gcp):
+    if not shutil.which("rsync"):
+        pytest.skip("gcp.sh deploy needs rsync")
+    env = dict(OWNER_EMAIL="owner@example.com", DEPLOY_CI="1", AUTH_MODE="app", PYTHON=sys.executable,
+               STAGING_AUTH_MODE="app", GOOGLE_CLIENT_ID="example", PRODUCTION_PLANNER_SECRET="inference:1",
+               PRODUCTION_PLANNER_ENDPOINT="deepseek.us-west.modal.direct")
+    result, calls = gcp("deploy", **env)
+    assert result.returncode == 0, result.stderr
+    deploy = next(c for c in calls if c.startswith("run deploy"))
+    assert "GYMHUB_PLANNER_ENDPOINT=deepseek.us-west.modal.direct" in deploy
+    assert "/var/run/gymhub-planner/inference=inference:1" in deploy
+    assert "--memory 1Gi" in deploy
+    result, calls = gcp("deploy", "staging", **env)
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_PLANNER_ENDPOINT" in c or "/var/run/gymhub-planner" in c for c in calls)
+    result, calls = gcp("deploy", **{**env, "PRODUCTION_PLANNER_ENDPOINT": "wrong|GYMHUB_AUTH=dev"})
+    assert result.returncode != 0 and not any(c.startswith("run deploy") for c in calls)

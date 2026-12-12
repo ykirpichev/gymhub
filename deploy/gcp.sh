@@ -258,6 +258,22 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     env="$env|GYMHUB_PUBLIC_URL=https://$DOMAIN"
   fi
   if [[ "${AUTH_MODE:-app}" == "app" ]]; then
+    # Paid study plans have a separate opt-in from Arena. Only the sole authenticated
+    # production owner can generate. The secret is a mounted file, never a build input.
+    local planner_secret="" web_memory=512Mi
+    if [[ "$target" == production && -n "${PRODUCTION_PLANNER_ENDPOINT:-}" ]]; then
+      if [[ ! "$PRODUCTION_PLANNER_ENDPOINT" =~ ^[a-z0-9-]+\.us-west\.modal\.direct$ ||
+            ! "${PRODUCTION_PLANNER_SECRET:-}" =~ ^[a-zA-Z0-9_-]+:[0-9]+$ ||
+            "${OWNER_EMAIL:-}" == *,* || -z "${OWNER_EMAIL:-}" ]]; then
+        echo "Study planner needs one owner, a Modal endpoint and a versioned inference secret." >&2
+        return 1
+      fi
+      cat "$HERE/Dockerfile.planner" "$HERE/Dockerfile.board" > "$stage/Dockerfile"
+      printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\n' >> "$stage/Dockerfile"
+      env="$env|GYMHUB_PLANNER_ENDPOINT=$PRODUCTION_PLANNER_ENDPOINT"
+      planner_secret=",/var/run/gymhub-planner/inference=$PRODUCTION_PLANNER_SECRET"
+      web_memory=1Gi
+    fi
     if [[ -z "${GOOGLE_CLIENT_ID:-}" ]]; then
       echo "Set GOOGLE_CLIENT_ID in deploy/gcp.env (the OAuth client's ID; see docs/self-hosting.md 'Sign-in')." >&2
       exit 1
@@ -271,9 +287,9 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --allow-unauthenticated \
       --no-iap \
       --min-instances 0 --max-instances "$max" \
-      --cpu 1 --memory 512Mi --concurrency 40 --timeout 3600 \
+      --cpu 1 --memory "$web_memory" --concurrency 40 --timeout 3600 \
       --set-env-vars "^|^GYMHUB_AUTH=app|$env|GYMHUB_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL" \
-      --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}" \
+      --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}$planner_secret" \
       --quiet
   else
     echo "Building and deploying $service behind IAP (Cloud Build, a few minutes)"

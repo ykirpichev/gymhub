@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
-from gymhub.board import auth, authoring, gyms, legal, poolmachines, runtargets, seo, workers
+from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -541,8 +541,20 @@ def _env_tasks_mode() -> str:
     return envtasks.mode()
 
 
+@app.post("/api/plans/generate")
+def generate_plan(request: Request, body: planner.Goal, _admin: User = Depends(require_admin)):
+    return planner.generate(request, body, store, _admin)
+
+
+@app.post("/api/plans/chat")
+def study_chat(request: Request, body: planner.Question, user: User = Depends(require_admin)):
+    if body.gym and not require_gym(user, body.gym).get("tutor", True):
+        raise HTTPException(403, "The owner of this gym turned the tutor off")
+    return planner.chat(request, body, store, user)
+
+
 @app.get("/api/me")
-def me(user: User = Depends(current_user)):
+def me(request: Request, user: User = Depends(current_user)):
     # Every page load starts here: wake this user's own workers now, so they already poll fast by the
     # time the first test is submitted (gymhub/board/workers.py; at most one write a minute).
     workers.record_activity(user)
@@ -550,6 +562,8 @@ def me(user: User = Depends(current_user)):
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "arena_preview": bool(user.is_admin and _env_tasks_mode() and os.environ.get("GYMHUB_ARENA_PREVIEW") == "1"),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
+    if user.is_admin and planner.enabled(request, user):
+        me["plan_agent"] = True
     if not user.is_admin:
         me["usage"] = quotas.usage(store, user.uid)
         me["limits"] = quotas.limits(store)
@@ -1162,6 +1176,8 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         if job.get("action") in {"test", "bench", "answer"} and _visible(user, job)
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
+    if not gym_doc.get("tutor", True):
+        doc["study_chat_disabled"] = True
     # The editorial (worked solution) opens after a first attempt, or when the learner asks for it.
     editorial = doc.pop("editorial", "") or ""
     if editorial:
@@ -1578,7 +1594,7 @@ def _versioned_index() -> str:
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
     for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
-                 "checkout.js", "checkout.css"):
+                 "checkout.js", "checkout.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
