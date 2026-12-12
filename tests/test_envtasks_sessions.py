@@ -224,6 +224,9 @@ def test_courses_pack_puts_env_gyms_beside_the_manifest_and_the_board_publishes_
     assert list(published) == ["systems"]
     version = board.store.get("task_versions", published["systems"][0])
     assert version["digest"] == catalog.task_digest(gym / "problems" / "fix_rate_limiter")
+    # Each board instance publishes at start: unchanged bundles are skipped (one read, no writes).
+    assert catalog.publish_bundles(board.store, out) == {}
+    board.store.set("settings", catalog.PUBLISHED_DOC, {"sha": "older deploy"})
     assert catalog.publish_bundles(board.store, out) == published  # immutable: publishing again changes nothing
 
 

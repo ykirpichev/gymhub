@@ -483,8 +483,35 @@ def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
         jobqueue.sweep(store)
     capabilities = _worker_capabilities(store, worker.id)
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
-                         name=worker.name)
+                         name=worker.name, scopes=_lease_scopes(worker, capabilities))
     return {"job": job, "poll_ms": _next_poll(worker.id, poll_ms, job is not None)}
+
+
+FULL_SCAN_SECONDS = 600  # a scoped worker still reads the whole queue this often (jobs with no submitter)
+_full_scan: dict[str, float] = {}
+
+
+def _lease_scopes(worker: Worker, capabilities: dict | None) -> list[dict] | None:
+    """Which queued jobs a lease needs to read (jobqueue.lease `scopes`), or None for the whole queue.
+
+    Every queued document a lease reads is a billed Firestore read, and machines poll every few
+    seconds while their owner works, so reading the whole queue made each poll cost as many reads as
+    there were queued jobs anywhere on the board (jobs nobody's machine can take included). With
+    workers only, `_lease_rules` lets a machine take its owner's jobs, and an admin's task host also
+    anyone's environment jobs (`env`: verifications and browser workspaces); so only those are read.
+    The cloud GPU fallback takes anyone's GPU runs, and with pools on machines may be shared: both
+    still read the whole queue, as does every machine once every FULL_SCAN_SECONDS (a job with no
+    submitter, from before sign-in, is an admin machine's)."""
+    if pools_enabled() or gpufallback.is_fallback_host(capabilities):
+        return None
+    stamp = time.time()
+    if worker.owner_is_admin and stamp - _full_scan.get(worker.id, 0) > FULL_SCAN_SECONDS:
+        _full_scan[worker.id] = stamp
+        return None
+    scopes = [{"uid": worker.owner_uid}]
+    if worker.owner_is_admin and ((capabilities or {}).get("task_host") or (capabilities or {}).get("remote_sessions")):
+        scopes.append({"env": True})
+    return scopes
 
 
 def _worker_capabilities(store, worker_id: str) -> dict | None:

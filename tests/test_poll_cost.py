@@ -190,3 +190,35 @@ def test_cold_navigation_reads_the_packed_catalog_and_live_user_progress(board, 
     board.store.set("problems", "slo__live", {"slug": "live", "gym": "slo", "title": "Changed", "editorial": "secret"})
     rows = ann.get("/api/home?view=practice").json()["gyms"][0]["problem_list"]
     assert [p["slug"] for p in rows] == ["live"] and "editorial" not in rows[0]
+
+
+@pytest.mark.workers_only
+def test_a_busy_owners_polls_read_only_their_own_queued_jobs(board, monkeypatch):
+    """Polls read the queued jobs this machine may take, not everyone's: a poll used to read every
+    queued job on the board (stuck ones too), a Firestore read each, every few seconds."""
+    _owner, ann, _bob, machine, _id = _setup(board)
+    for n in range(40):  # other people's jobs that no machine of Ann's will take
+        board.store.set("jobs", f"stuck{n}", {"gym": "algo", "slug": "p", "uid": f"g_x{n}", "action": "test",
+                                            "status": "queued", "created_at": n})
+    ann.get("/api/me")  # Ann works: her machine polls fast
+    counter = _counting(board, monkeypatch)
+    for _ in range(10):
+        assert _lease(machine) is None
+    assert counter.reads <= 12, f"{counter.reads} reads for 10 polls"
+    monkeypatch.setattr(board, "store", counter.inner)
+    own = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    assert _lease(machine)["id"] == own
+
+
+def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
+    for n in range(150):
+        board.store.set("jobs", f"j{n}", {"gym": "algo", "uid": "g_1", "action": "test", "status": "done", "created_at": n})
+    owner = client(board)
+    sign_in(owner, "owner")
+    counter = _counting(board, monkeypatch)
+    menu = owner.get("/api/overview?view=gyms").json()
+    assert [g["id"] for g in menu["gyms"]] == ["algo"] and "jobs" not in menu
+    assert counter.reads <= 5  # session, gym list, progress: no jobs
+    before = counter.reads
+    assert len(owner.get("/api/overview").json()["jobs"]) == 15
+    assert counter.reads - before <= 35  # the Compute page's 15 newest jobs, not the board's newest 100
