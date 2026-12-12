@@ -76,7 +76,9 @@ async def worker_surface(request: Request, call_next):
     team's sessions (envtasks/teams.py). Nothing else (no cookie, no IAP header, no gp_ token) gets past."""
     if os.environ.get("GYMHUB_SURFACE") == "workers" and not request.url.path.startswith(WORKER_PATHS):
         agent = request.url.path.startswith(AGENT_PATHS) and request.headers.get("authorization", "").startswith("Bearer ga_")
-        if not agent:
+        hosted = ((request.url.path.startswith("/api/env/hosted/") and request.headers.get("authorization", "").startswith("Bearer hr_"))
+                  or (request.url.path.startswith("/api/env/hosted-worker/") and request.headers.get("authorization", "").startswith("Bearer hd_")))
+        if not (agent or hosted):
             return JSONResponse({"detail": "Not found"}, status_code=404)
     return await call_next(request)
 
@@ -259,7 +261,8 @@ async def same_origin_writes(request: Request, call_next):
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path.startswith("/api/"):
         # An agent's MCP client sends its token, never a cookie: there is no session another site could ride on.
         mcp = request.url.path.startswith("/api/env/mcp/") and request.headers.get("authorization", "").startswith("Bearer ga_")
-        if request.headers.get("x-gymhub") != "1" and not mcp:
+        hosted = request.url.path.startswith("/api/env/hosted/") and request.headers.get("authorization", "").startswith("Bearer hr_")
+        if request.headers.get("x-gymhub") != "1" and not (mcp or hosted):
             return JSONResponse({"detail": "Missing X-Gymhub header"}, status_code=403)
     return await call_next(request)
 
@@ -475,6 +478,10 @@ def me(user: User = Depends(current_user)):
     if not user.is_admin:
         me["usage"] = quotas.usage(store, user.uid)
         me["limits"] = quotas.limits(store)
+    if me["env_tasks"] and me["can_run"] and os.environ.get("GYMHUB_HOSTED_AGENTS") in ("preview", "pilot"):
+        from gymhub.envtasks.hosted_routes import catalog_for
+
+        me["hosted_agents"] = catalog_for(user.uid)
     return me
 
 
@@ -1476,7 +1483,7 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "envtasks.js", "arena.js", "style.css", "ide.css"):
+    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html

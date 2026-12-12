@@ -3,5 +3,6 @@ uvicorn==0.54.0
 google-cloud-firestore==2.34.1
 google-auth==2.63.1
 requests>=2.32
+httpx==0.29.0
 cryptography>=44
 anthropic==2.13.0

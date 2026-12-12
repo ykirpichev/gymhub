@@ -15,8 +15,9 @@ What is observed and what is declared:
   bound, since an agent may idle). Per-member sandboxes will make it exact.
 - sandbox_min / usd_sandbox: a browser workspace's minutes at SANDBOX_USD_PER_HOUR (Modal's CPU floor),
   plus CHECK_USD per merge check. A local workspace is the participant's own machine: 0.
-- usd_declared: model spend, declared by each agent member (or for the attempt at submit). Unknown when
-  a roster with agents declared nothing: cost_usd is then None, never 0, and sorts last.
+- usd_hosted: observed inference from the attempt ledger, across all runs and retries.
+- usd_declared: self-run model spend only. An undeclared self-run portion or unresolved hosted
+  request keeps cost_usd unknown. Reservations are never treated as charges.
 
 An attempt over any cap stays on the leaderboard, marked, but is not ranked (RFC 002: "shown, not
 scored", never silently capped). Merge checks are also enforced as they happen (teamwork.advance).
@@ -79,17 +80,15 @@ def declare(store: Store, session_id: str, member: str, usd: float | None) -> No
     store.transact("sessions", session_id, add)
 
 
-def _agents(session: dict) -> int:
-    return sum(1 for m in (session.get("entrant") or {}).get("members") or [] if m.get("kind") == "agent")
-
-
 def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float | None,
-            submitter: str = "") -> dict:
+            submitter: str = "", *, original_budget: dict | None = None) -> dict:
     """The usage block of a result: what the attempt used, what it cost, and which caps it went over."""
-    budget = of_session(store, session)
+    from gymhub.envtasks import hosted_runs
+
+    budget = original_budget or of_session(store, session)
     # Keep the elapsed clock and decimal rates exact through the cap comparison.
     minutes = Fraction(max(0, int(elapsed_ms or 0)), 60000)
-    agents = _agents(session)
+    agents = [m for m in (session.get("entrant") or {}).get("members") or [] if m.get("kind") == "agent"]
     checks = int((session.get("team") or {}).get("checks") or 0)
     sandbox_min = minutes if (session.get("where") or "local") == "remote" else Fraction(0)
     usd_sandbox = sandbox_min / 60 * Fraction(str(SANDBOX_USD_PER_HOUR)) + checks * Fraction(str(CHECK_USD))
@@ -98,12 +97,31 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
         key = submitter or "submit"
         declared[key] = max(float(declared.get(key) or 0), float(submitted_cost))
     usd_declared = sum(Fraction(str(value)) for value in declared.values()) if declared else None
-    # Unknown model spend keeps the total unknown. The known portion alone can exceed a cap.
-    known = usd_sandbox + (usd_declared or 0)
-    used = {"agent_minutes": minutes * agents, "merge_checks": checks, "usd": known}
+    ledger = None
+    if agents and session.get("session_id") and session.get("where") == "remote" and session.get("team"):
+        ledger = store.get(hosted_runs.COLLECTION, session["session_id"])
+    seats = {run["seat"] for run in (ledger or {}).get("runs", {}).values()}
+    hosted = Fraction(ledger["spent_nano"], hosted_runs.NANO) if ledger else None
+    pending = bool(ledger and ledger["reserved_nano"])
+    missing = any(m.get("id") not in seats for m in agents) and usd_declared is None
+    # Compare the known portion against the cap before rounding, even when the total is unknown.
+    known = usd_sandbox + (usd_declared or 0) + (hosted or 0)
+    used = {"agent_minutes": minutes * len(agents), "merge_checks": checks, "usd": known}
     over = [key for key in FIELDS if used[key] > Fraction(str(budget[key]))]
     return {"agent_minutes": round(float(used["agent_minutes"]), 2), "sandbox_min": round(float(sandbox_min), 2),
             "merge_checks": checks, "usd_sandbox": round(float(usd_sandbox), 6),
             "usd_declared": None if usd_declared is None else round(float(usd_declared), 6),
-            "cost_usd": None if agents and usd_declared is None else round(float(known), 6),
+            "usd_hosted": None if hosted is None else float(hosted), "hosted_pending": pending,
+            "cost_usd": None if pending or missing else round(float(known), 6),
             "budget": budget, "over": over}
+
+
+def result_usage(store: Store, session: dict, result: dict) -> dict:
+    """Refresh unsettled results and pre-metering history without changing an accepted score."""
+    usage = result["usage"]
+    if ("usd_hosted" in usage and not usage.get("hosted_pending")) or not session.get("team") or session.get("where") != "remote":
+        return usage
+    submission = store.get("submissions", session["submission_id"]) or {}
+    current = summary(store, session, result.get("elapsed_ms") or 0, result.get("agent_cost_usd"),
+                      str((submission.get("submitted_by") or {}).get("id") or ""), original_budget=usage.get("budget"))
+    return current if current["usd_hosted"] is not None else usage

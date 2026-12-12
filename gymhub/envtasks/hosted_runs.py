@@ -1,0 +1,407 @@
+"""Pilot hosted-run authority and nano-dollar ledger, shared across board instances.
+
+One bounded document per attempt contains runs, dispatch outbox, and reservations: admission,
+stop, and spending cannot race inside an attempt. Never store prompts, responses or raw tokens.
+Global worker slots are conservative leases, retained until the worker's hard deadline even if
+dispatch is lost. A crashed dispatcher never reissues a claim or starts a replacement worker.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+from decimal import Decimal, ROUND_CEILING
+from urllib.parse import urlsplit
+
+from gymhub.envtasks import hosted
+from gymhub.store import now
+
+COLLECTION = "hosted_attempts"
+ACTIVE = {"queued", "starting", "running"}
+MAX_RUNS = 32
+MAX_REQUESTS = 512
+LEASE_SECONDS = 120
+NANO = 1_000_000_000
+OPENCODE_VERSION = "2.5.1"
+CONTEXT_TOKENS = 1_048_576  # full model context, NOT an estimated prompt token count
+OUTPUT_TOKENS = 8192
+Error = hosted.PlanError
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def canonical(value) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def nano(value) -> int:
+    return int((Decimal(str(value)) * NANO).to_integral_value(rounding=ROUND_CEILING))
+
+
+def settings() -> dict:
+    """Fail closed. Operators supply pins/endpoints; participants cannot change them."""
+    if os.environ.get("GYMHUB_HOSTED_AGENTS") != "pilot":
+        raise Error(503, "Hosted execution is disabled")
+    board = os.environ.get("GYMHUB_HOSTED_BOARD_URL", "").rstrip("/")
+    try:
+        parsed = urlsplit(board)
+        port = parsed.port
+    except ValueError:
+        raise Error(503, "Invalid hosted board URL") from None
+    image = os.environ.get("GYMHUB_OPENCODE_IMAGE", "")
+    dispatch = os.environ.get("GYMHUB_HOSTED_DISPATCH_KEY", "")
+    try:
+        endpoints = json.loads(os.environ.get("GYMHUB_HOSTED_MODEL_ENDPOINTS", "{}"))
+    except ValueError:
+        endpoints = {}
+    ids = {m.id for m in hosted.MODELS}
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.query or parsed.fragment
+            or parsed.username or parsed.password or port not in (None, 443)
+            or not re.fullmatch(r"(?:[a-zA-Z0-9./_-]+@sha256:[0-9a-f]{64}|im-[a-zA-Z0-9]{22})", image)
+            or (not remote_gateway() and (len(dispatch) < 32 or not os.environ.get("GYMHUB_MODAL_PROXY_TOKEN")))
+            or not isinstance(endpoints, dict) or set(endpoints) != ids
+            or any(not isinstance(v, str) or not re.fullmatch(r"[a-z0-9-]+\.us-west\.modal\.direct", v)
+                   for v in endpoints.values())
+            or os.environ.get("GYMHUB_HOSTED_VALIDATED") != "opencode-" + OPENCODE_VERSION):
+        raise Error(503, "Hosted execution needs a validated image, model endpoints, and gateway configuration")
+    return {"board_url": board, "image": image, "harness_version": OPENCODE_VERSION,
+            "endpoints": endpoints}
+
+
+def remote_gateway() -> bool:
+    """An IAP frontend queues runs. Only its separate worker service has provider secrets."""
+    return (os.environ.get("GYMHUB_SURFACE") != "workers" and os.environ.get("GYMHUB_AUTH") == "iap"
+            and bool(os.environ.get("GYMHUB_WORKER_URL"))
+            and os.environ.get("GYMHUB_WORKER_URL") == os.environ.get("GYMHUB_HOSTED_BOARD_URL"))
+
+
+def eligible(store, session_id: str, run: dict) -> tuple[dict, dict]:
+    """Fresh account, roster, role, and deadline checks, also during running requests."""
+    from gymhub.board import auth
+    from gymhub import envtasks
+
+    if os.environ.get("GYMHUB_HOSTED_AGENTS") != "pilot":
+        raise Error(403, "Hosted execution was disabled")
+    uid = run["sponsor"]
+    if uid not in os.environ.get("GYMHUB_HOSTED_SPONSORS", "").split(","):
+        raise Error(403, "Hosted execution is not enabled for this sponsor")
+    account = store.get("users", uid) or {}
+    if account.get("status") != "active":
+        raise Error(403, "The sponsor's account is not active")
+    user = auth._user_from(uid, account)
+    if not auth.can_run(user) or not envtasks.allowed(user, account):
+        raise Error(403, "The sponsor no longer has permission to run agents")
+    session = store.get("sessions", session_id) or {}
+    if session.get("deadline") and session["deadline"] <= now():
+        raise Error(409, "The attempt deadline has passed")
+    entrant = store.get("entrants", session.get("entrant_id", "")) or {}
+    hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]})
+    return session, user
+
+
+def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
+    config = settings()
+    if not isinstance(key, str) or not 1 <= len(key) <= 128:
+        raise Error(400, "Supply an Idempotency-Key of 1–128 characters")
+    session = store.get("sessions", session_id) or {}
+    entrant = store.get("entrants", session.get("entrant_id", "")) or {}
+    plan = hosted.preview(session, entrant, uid, body)
+    for agent in plan["agents"]:
+        eligible(store, session_id, {"sponsor": uid, "seat": agent["seat"], "model": agent["model"]["id"]})
+    identity = digest(uid + ":" + key)
+    fingerprint = digest(canonical({"agents": plan["agents"], "limits": plan["limits"]}))
+    at = now()
+    deadline = min(at + plan["limits"]["runtime_minutes"] * 60, session.get("deadline") or float("inf"))
+
+    def apply(doc):
+        doc = doc or {"session_id": session_id, "open": True, "runs": {}, "launches": {}, "requests": {},
+                      "budget_nano": nano(plan["limits"]["inference_budget_usd"]), "spent_nano": 0,
+                      "reserved_nano": 0, "deadline": deadline, "max_parallel": plan["limits"]["max_parallel"]}
+        previous = doc["launches"].get(identity)
+        if previous:
+            if previous["fingerprint"] != fingerprint:
+                raise Error(409, "Idempotency-Key was already used for a different plan")
+            return doc
+        if doc["deadline"] <= at or doc.get("blocked"):
+            raise Error(409, "This hosted attempt is expired or requires billing reconciliation")
+        if (doc["budget_nano"] != nano(plan["limits"]["inference_budget_usd"])
+                or doc["max_parallel"] != plan["limits"]["max_parallel"]):
+            raise Error(409, "The attempt's original shared budget and concurrency cannot be changed")
+        if len(doc["runs"]) + len(plan["agents"]) > MAX_RUNS:
+            raise Error(429, "This attempt has reached its hosted-run limit")
+        busy = {r["seat"] for r in doc["runs"].values() if r["state"] in ACTIVE}
+        if busy & {a["seat"] for a in plan["agents"]}:
+            raise Error(409, "An agent seat already has an active hosted run")
+        ids = []
+        for index, agent in enumerate(plan["agents"]):
+            rid = "r" + digest(session_id + identity + str(index))[:24]
+            model_id = agent["model"]["id"]
+            doc["runs"][rid] = {"id": rid, "sponsor": uid, "seat": agent["seat"], "model": model_id,
+                                "state": "queued", "created_at": at, "deadline": min(deadline, doc["deadline"]),
+                                "catalog_revision": hosted.CATALOG_REVISION,
+                                "rates": agent["model"]["usd_per_million_tokens"],
+                                "endpoint": config["endpoints"][model_id], "image": config["image"],
+                                "harness_version": config["harness_version"], "board_url": config["board_url"],
+                                "context_tokens": CONTEXT_TOKENS, "output_tokens": OUTPUT_TOKENS,
+                                "spent_nano": 0, "reserved_nano": 0}
+            ids.append(rid)
+        doc["launches"][identity] = {"fingerprint": fingerprint, "runs": ids}
+        doc["open"] = True
+        return doc
+
+    result = store.transact(COLLECTION, session_id, apply)
+    return view(result, result["launches"][identity]["runs"])
+
+
+PUBLIC_RUN = ("id", "seat", "sponsor", "model", "state", "created_at", "deadline", "started_at",
+              "finished_at", "reason", "billing_state", "catalog_revision", "harness_version", "spent_nano", "reserved_nano")
+
+
+def view(doc: dict, ids=None) -> dict:
+    # Only aggregate settled counters. Request fingerprints and scoped credentials stay private.
+    rows = {rid: {**{k: r[k] for k in PUBLIC_RUN if k in r}, "calls": 0, "tokens": 0}
+            for rid, r in doc["runs"].items() if ids is None or rid in ids}
+    for req in doc["requests"].values():
+        if req["run"] in rows and req["state"] == "settled":
+            row = rows[req["run"]]
+            row["calls"] += 1
+            row["tokens"] += req["usage"]["input"] + req["usage"]["output"]
+    return {"session_id": doc["session_id"], "budget_nano": doc["budget_nano"],
+            "spent_nano": doc["spent_nano"], "reserved_nano": doc["reserved_nano"],
+            "currency": "USD", "units_per_usd": NANO, "budget_scope": "inference", "deadline": doc["deadline"],
+            "max_parallel": doc["max_parallel"], "blocked": bool(doc.get("blocked")), "runs": list(rows.values())}
+
+
+def stop(store, sid: str, rid: str, reason: str = "stopped") -> None:
+    def apply(doc):
+        if not doc or rid not in doc["runs"]:
+            raise Error(404, "No such hosted run")
+        run = doc["runs"][rid]
+        if run["state"] in ACTIVE:
+            run.update(state="stopped", reason=reason, finished_at=now())
+        return doc
+    store.transact(COLLECTION, sid, apply)
+
+
+def complete_merge(store, merge: dict) -> None:
+    """Finish only the authenticated authoring run, even after a delayed approval or restart."""
+    def apply(doc):
+        run = doc["runs"].get(merge["hosted_run_id"])
+        if run and run["seat"] == merge["author"] and run["state"] == "running":
+            run["reason"] = "merged"
+            # Let a previously accepted request return final provider usage. Its reservation
+            # prevents concurrent calls. The supervisor stops the sandbox on the next heartbeat.
+            if not run.get("inflight"):
+                run.update(state="completed", finished_at=now())
+        return doc
+    store.transact(COLLECTION, merge["session_id"], apply)
+
+
+def _live(doc: dict, rid: str, *, running=True) -> dict:
+    run = (doc or {}).get("runs", {}).get(rid)
+    if not run:
+        raise Error(401, "Unknown hosted run")
+    if (doc.get("blocked") or run["state"] not in ({"running"} if running else ACTIVE)
+            or run["deadline"] <= now() or (run.get("lease_until", float("inf")) <= now())):
+        raise Error(409, "Hosted run is stopped, expired, or awaiting reconciliation")
+    return run
+
+
+def _capacity(store, run: dict) -> None:
+    at = now()
+    def apply(doc):
+        slots = {key: value for key, value in (doc or {}).get("slots", {}).items() if value["until"] > at}
+        if run["id"] not in slots:
+            if len(slots) >= 16 or sum(s["sponsor"] == run["sponsor"] for s in slots.values()) >= 4:
+                raise Error(429, "Hosted worker capacity is full")
+            slots[run["id"]] = {"sponsor": run["sponsor"], "until": run["deadline"] + 60}
+        return {"slots": slots}
+    store.transact("hosted_capacity", "pilot", apply)
+
+
+def claim(store, sid: str, rid: str) -> dict:
+    """Claim once; no automatic reclaim on lease expiry or ambiguous Sandbox.create."""
+    settings()
+    doc = store.get(COLLECTION, sid) or {}
+    run = _live(doc, rid, running=False)
+    eligible(store, sid, run)
+    _capacity(store, run)
+    tokens = {scope: f"hr_{sid}.{rid}.{scope}.{secrets.token_urlsafe(32)}" for scope in ("mcp", "inference", "control")}
+    at = now()
+    def apply(doc):
+        run = _live(doc, rid, running=False)
+        if run["state"] != "queued":
+            raise Error(409, "This run was already claimed; it must not be dispatched twice")
+        if sum(r["state"] in ("starting", "running") for r in doc["runs"].values()) >= doc["max_parallel"]:
+            raise Error(429, "Attempt concurrency is full")
+        run.update(state="starting", lease_until=at + LEASE_SECONDS,
+                   credentials={scope: digest(token) for scope, token in tokens.items()})
+        return doc
+    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    return {**{k: result[k] for k in ("id", "seat", "model", "deadline", "image", "harness_version", "board_url")},
+            "session_id": sid, "tokens": tokens}
+
+
+def authenticate(store, token: str, scope: str, sid: str, rid: str, *, active=True) -> dict:
+    parts = token.removeprefix("hr_").split(".")
+    if not token.startswith("hr_") or len(parts) != 4 or parts[:3] != [sid, rid, scope]:
+        raise Error(401, "Invalid hosted credential scope")
+    doc = store.get(COLLECTION, sid) or {}
+    run = doc.get("runs", {}).get(rid) or {}
+    expected = run.get("credentials", {}).get(scope, "")
+    if not expected or not hmac.compare_digest(expected, digest(token)):
+        raise Error(401, "Invalid hosted credential")
+    if active:
+        _live(doc, rid)
+        if run.get("reason") == "merged" and scope != "inference":
+            raise Error(409, "This run's change has merged")
+        eligible(store, sid, run)
+    return run
+
+
+def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = False, failed: bool = False) -> dict:
+    """Only control-scoped callers reach this. A stop acknowledgement never revives a run."""
+    doc = store.get(COLLECTION, sid) or {}
+    run = doc.get("runs", {}).get(rid) or {}
+    try:
+        _live(doc, rid, running=False)
+        eligible(store, sid, run)
+    except Error:
+        stop(store, sid, rid, "authority_expired")
+    at = now()
+    def apply(doc):
+        run = doc["runs"][rid]
+        if sandbox_id:
+            if run.get("sandbox_id") and run["sandbox_id"] != sandbox_id:
+                raise Error(409, "A run cannot switch workers")
+            run["sandbox_id"] = sandbox_id
+        if finished:
+            if run["state"] in ACTIVE:
+                run.update(state="failed" if failed else "completed", finished_at=at)
+            run["cleaned"] = True
+        elif run["state"] in ("starting", "running"):
+            if not run.get("sandbox_id"):
+                raise Error(400, "Register the sandbox before using the run")
+            run.update(state="running", lease_until=at + LEASE_SECONDS)
+            run.setdefault("started_at", at)
+        doc["open"] = any(r["state"] in ACTIVE or (r.get("sandbox_id") and not r.get("cleaned"))
+                          for r in doc["runs"].values())
+        return doc
+    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    if finished and result.get("sandbox_id"):
+        # Only a confirmed identified sandbox can release its capacity early. Ambiguous creates
+        # retain the slot until the hard deadline, even when the supervisor reports failure.
+        def release(doc):
+            slots = dict((doc or {}).get("slots", {}))
+            slots.pop(rid, None)
+            return {"slots": slots}
+        store.transact("hosted_capacity", "pilot", release)
+    return {"stop": result["state"] not in ACTIVE, "state": result["state"]}
+
+
+def sweep(store) -> list[dict]:
+    """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
+    pending = []
+    for sid, doc in store.where(COLLECTION, "open", True):
+        for rid, run in doc["runs"].items():
+            if run["state"] in ACTIVE:
+                try:
+                    _live(doc, rid, running=False)
+                    eligible(store, sid, run)
+                except Error:
+                    stop(store, sid, rid, "authority_expired")
+                    run = (store.get(COLLECTION, sid) or {})["runs"][rid]
+            if run["state"] == "queued" or (run.get("sandbox_id") and not run.get("cleaned")):
+                pending.append({"session_id": sid, "id": rid, "state": run["state"],
+                                "sandbox_id": run.get("sandbox_id", ""), "deadline": run["deadline"]})
+        def close(current):
+            current["open"] = any(r["state"] in ACTIVE or (r.get("sandbox_id") and not r.get("cleaned"))
+                                  for r in current["runs"].values())
+            return current
+        store.transact(COLLECTION, sid, close)
+    return pending
+
+
+def cost(run: dict, input_tokens: int, output_tokens: int, cached_tokens: int = 0) -> int:
+    rates = run["rates"]
+    return int(((Decimal(str(rates["input"])) * (input_tokens - cached_tokens)
+                 + Decimal(str(rates["cached_input"])) * cached_tokens
+                 + Decimal(str(rates["output"])) * output_tokens) * 1000).to_integral_value(rounding=ROUND_CEILING))
+
+
+def reserve(store, sid: str, rid: str, fingerprint: str, output_tokens: int) -> str:
+    """One in-flight request per run. Identical retries are refused, never silently rebilled."""
+    request_id = digest(rid + fingerprint)
+    def apply(doc):
+        run = _live(doc, rid)
+        if run.get("reason") == "merged":
+            raise Error(409, "This run's change has merged")
+        if request_id in doc["requests"]:
+            raise Error(409, "This inference request was already accepted; do not retry it")
+        if run.get("inflight"):
+            raise Error(409, "The run already has an inference request in flight")
+        if len(doc["requests"]) >= MAX_REQUESTS:
+            raise Error(429, "This attempt has reached its inference-request limit")
+        if type(output_tokens) is not int or not 1 <= output_tokens <= run["output_tokens"]:
+            raise Error(400, "Output token limit exceeds the run's bound")
+        amount = cost(run, run["context_tokens"], output_tokens)
+        if doc["spent_nano"] + doc["reserved_nano"] + amount > doc["budget_nano"]:
+            raise Error(402, "Insufficient unreserved inference budget")
+        doc["requests"][request_id] = {"run": rid, "state": "reserved", "amount": amount,
+                                       "max_output": output_tokens, "created_at": now()}
+        doc["reserved_nano"] += amount
+        run["reserved_nano"] += amount
+        run["inflight"] = request_id
+        return doc
+    store.transact(COLLECTION, sid, apply)
+    return request_id
+
+
+def usage_counts(usage) -> tuple[int, int, int] | None:
+    if not isinstance(usage, dict):
+        return None
+    counts = [usage.get(k) for k in ("prompt_tokens", "completion_tokens")]
+    detail = usage.get("prompt_tokens_details") or {}
+    cached = detail.get("cached_tokens", 0) if isinstance(detail, dict) else -1
+    if not all(type(n) is int and n >= 0 for n in [*counts, cached]) or cached > counts[0]:
+        return None
+    return counts[0], counts[1], cached
+
+
+def settle(store, sid: str, request_id: str, usage: dict | None) -> None:
+    """Missing/invalid usage locks the run and keeps the full reservation for reconciliation."""
+    def apply(doc):
+        request = doc["requests"][request_id]
+        run = doc["runs"][request["run"]]
+        if request["state"] != "reserved":
+            return doc  # exactly once, including callbacks arriving after cancellation
+        counts = usage_counts(usage)
+        if counts is None:
+            request["state"] = "uncertain"
+            run["billing_state"] = "usage_unknown"
+            if run["state"] in ACTIVE:
+                run.update(state="failed", reason="usage_unknown", finished_at=now())
+            return doc
+        cached = counts[2]
+        charged = cost(run, counts[0], counts[1], cached)
+        # A provider violating configured bounds freezes the attempt. Record all actual cost.
+        if counts[0] > run["context_tokens"] or counts[1] > request["max_output"] or charged > request["amount"]:
+            doc["blocked"] = "provider_exceeded_reservation"
+            run.update(state="failed", reason=doc["blocked"], finished_at=now())
+        request.update(state="settled", charged_nano=charged,
+                       usage={"input": counts[0], "output": counts[1], "cached_input": cached})
+        doc["reserved_nano"] -= request["amount"]
+        run["reserved_nano"] -= request["amount"]
+        doc["spent_nano"] += charged
+        run["spent_nano"] += charged
+        run.pop("inflight", None)
+        if run.get("reason") == "merged" and run["state"] == "running":
+            run.update(state="completed", finished_at=now())
+        return doc
+    store.transact(COLLECTION, sid, apply)

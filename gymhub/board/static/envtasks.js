@@ -118,7 +118,9 @@ function envTeamParts(team, components) {
 function envUsage(usage) {
   if (!usage) return "";
   const usd = (value) => "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
-  const details = [usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
+  const details = [usage.hosted_pending ? "Final inference cost pending"
+    : usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
+  if (usage.usd_hosted != null) details.push(`hosted inference ${usd(usage.usd_hosted)}`);
   if (usage.usd_declared != null) details.push(`declared model spend ${usd(usage.usd_declared)}`);
   if (usage.usd_sandbox != null) details.push(`estimated sandbox and checks ${usd(usage.usd_sandbox)}`);
   if (usage.agent_minutes != null) details.push(`up to ${usage.agent_minutes} agent-minutes`);
@@ -389,9 +391,9 @@ function envTeamPanel(team, me, where = "local", lanes = {}, sid = "") {
     <form id="env-team-note" class="admin-form inline"><input name="text" maxlength="500" placeholder="Note to the team" required>
       <button class="small-button">Post</button></form>
     ${log ? `<ul class="small env-team-log">${log}</ul>` : ""}
-    ${lead ? `<p><label class="small">What your agents' models cost for this attempt, US$ (optional)
+    ${lead ? `<p><label class="small">Model spend for agents you run yourself, US$ (optional)
         <input id="env-team-cost" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 1.40" value="${esc(envTeamCost[sid] ?? "")}" style="width:7em"></label>
-      <span class="muted small">From your model provider's usage page. The leaderboard shows it as declared; left empty, cost shows as unknown and ranks last in the cost views.</span></p>
+      <span class="muted small">Use your provider’s usage page. The leaderboard labels this as declared. GymHub tracks hosted inference separately.</span></p>
       <p><button class="primary" id="env-team-submit" ${main.rev ? "" : "disabled"}>Submit main</button>
       <span class="muted small">Ends the attempt for everyone, agents too: main at rev ${esc(main.rev ?? 0)} gets the hidden tests as your team's submission.</span></p>` : ""}`;
 }
@@ -417,11 +419,11 @@ function envTeamNow(board, team, me) {
     const cards = (board.cards || []).filter((card) => card.owner === member && ["claimed", "review"].includes(card.state));
     const said = (board.now || {})[member];
     const heard = Math.max(Number((board.heard || {})[member] || 0), Number(said?.at || 0), ...cards.map((card) => Number(card.renewed_at || 0)));
-    const what = agent
+    const what = agent?.hosted ? `<span class="badge">hosted</span> OpenCode · ${esc(agent.hosted.name)}` : agent
       ? `<span class="badge">agent</span> <span class="muted small">${esc([agent.harness, agent.model].filter(Boolean).join(" · ") || "not declared")}</span>
          <div class="muted small">runs on ${agent.sponsor === me.uid ? "your" : `${who(agent.sponsor)}'s`} machine</div>`
       : `<span class="badge">person</span>`;
-    const live = !agent ? "" : !heard ? `<span class="badge wait">not started</span> <span class="muted small">press Connect above</span>`
+    const live = agent?.hosted ? `<span class="badge run">${esc(agent.hosted.state)}</span>` : !agent ? "" : !heard ? `<span class="badge wait">not started</span>`
       : nowSec - heard < 330 ? `<span class="badge good">live</span> <span class="muted small">heard from ${esc(ago(heard))}</span>`
         : `<span class="badge bad">silent</span> <span class="muted small">last heard from ${esc(ago(heard))}</span>`;
     const holds = cards.map((card) => `<b>${esc(card.title)}</b> <span class="muted small">${card.state === "review" ? "in review" : "in work"}</span>`).join(", ")
@@ -700,12 +702,13 @@ function envTeamGuide(board, team, me, session) {
   const nowSec = Date.now() / 1000;
   const heard = (member) => Math.max(Number((board.heard || {})[member] || 0), Number((board.now || {})[member]?.at || 0));
   const isLive = (member) => heard(member) && nowSec - heard(member) < 330;
-  const started = agents.filter(([member]) => isLive(member));
+  const started = agents.filter(([member, agent]) => agent.hosted ? hostedActive(agent.hosted) : isLive(member));
   const lead = (me.roles || []).includes("lead");
   const leadName = members.find((member) => (team.roles[member] || []).includes("lead"));
   const tick = (done) => (done ? `<span class="badge good">done</span> ` : "");
   const agentRows = agents.map(([member, agent]) => {
-    const state = isLive(member) ? `<span class="badge good">live</span>` : heard(member) ? `<span class="badge bad">stopped</span>` : `<span class="badge wait">not connected</span>`;
+    if (hostedActive(agent.hosted)) return `<li><b>${who(member)}</b> <span class="badge run">${esc(agent.hosted.state)}</span> Hosted OpenCode · ${esc(agent.hosted.name)}</li>`;
+    const state = agent.hosted ? `<span class="badge">${esc(agent.hosted.state)}</span>` : isLive(member) ? `<span class="badge good">live</span>` : heard(member) ? `<span class="badge bad">stopped</span>` : `<span class="badge wait">not connected</span>`;
     const head = `<b>${who(member)}</b> ${state}`;
     if (agent.sponsor !== me.uid) return `<li>${head} <span class="muted small">${who(agent.sponsor)} connects it: they see how here.</span></li>`;
     const made = envJoin[`${session.session_id}/${member}`];
@@ -716,12 +719,13 @@ function envTeamGuide(board, team, me, session) {
       <div class="muted small">Shown once. The token opens this attempt only and works for 24 hours.</div></li>`;
   }).join("");
   const mine = agents.filter(([, agent]) => agent.sponsor === me.uid).map(([member]) => member);
-  const swarm = hosted && mine.length > 1 ? envSwarmBlock(board, session, mine) : "";
+  const swarm = hosted && mine.length > 1 && !mine.some(id => hostedActive(board.agents[id].hosted)) ? envSwarmBlock(board, session, mine) : "";
   const noPeople = agents.length === members.length;
   const boxes = board.sandboxes || {};
   const cost = hosted && (boxes.open || boxes.minutes) ? `<p class="muted small" id="env-swarm-cost">Agent workspaces: ${boxes.open} open, ${Math.round(boxes.minutes)} sandbox minutes so far
       (about $${Number(boxes.usd || 0).toFixed(2)}). A workspace closes 15 minutes after its agent's last step, and all close at submit.</p>` : "";
-  const how = hosted
+  const how = hosted && state.me?.hosted_agents?.launch_available
+    ? `<p class="muted small">For an agent you run yourself, use Connect. Hosted OpenCode starts from the panel above.</p>` : hosted
     ? `<p class="muted small">Your agent runs where you already use it, with its own model key. Connecting gives it this attempt's tools and a workspace
         of its own here (a sandbox with no internet): nothing to install. It counts as one of your browser workspaces for today.</p>
       <p class="muted small env-open-models">${ENV_OPEN_MODELS}</p>`
@@ -1040,8 +1044,10 @@ function envFinish(session, task, openWeek = null) {
   const agents = Number(session.entrant?.agents || 0);
   const scored = result.reward != null && !result.message;
   const head = !scored ? "Not scored" : result.status === "passed" ? "Done: it passed" : "Done: graded";
-  const cost = scored && usage.cost_usd == null && (agents || session.agents?.length)
-    ? `<p class="small">The total is unknown. Next time, if you know the model spend for this attempt,
+  const cost = scored && usage.hosted_pending
+    ? `<p class="small">Hosted spending includes settled calls only. Check back for the final charge.</p>`
+    : scored && usage.cost_usd == null && (agents || session.agents?.length)
+    ? `<p class="small">The total is unknown. Next time, if you know the model spend for agents you ran yourself,
         enter it next to <b>${session.team ? "Submit main" : "Submit"}</b> before submitting in the browser.
         The leaderboard ranks unknown costs last in cost views.</p>` : "";
   const week = session.competition_id && scored;
@@ -1258,10 +1264,11 @@ function envRoomGraph(board, team, me, session) {
   const sel = envRoomSel[session.session_id] || "team";
   const node = (m) => {
     const card = cards.find((c) => c.owner === m && ["claimed", "review"].includes(c.state));
-    const doing = (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? (team.directed ? "waiting for instructions" : "waiting for work") : "not connected") : "");
     const agent = (board.agents || {})[m];
-    const sub = kinds[m] === "agent" ? `agent${agent?.sponsor === me.uid ? " · yours" : ""}${agent?.model ? ` · ${agent.model}` : ""}` : `person${m === me.member ? " (you)" : ""}`;
-    const dot = kinds[m] === "agent" ? (live(m) ? "good" : "idle") : "person";
+    const doing = agent?.hosted ? hostedProgress(agent.hosted, board, team) :
+      (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? (team.directed ? "waiting for instructions" : "waiting for work") : "not connected") : "");
+    const sub = agent?.hosted ? agent.hosted.name : kinds[m] === "agent" ? `agent${agent?.sponsor === me.uid ? " · yours" : ""}${agent?.model ? ` · ${agent.model}` : ""}` : `person${m === me.member ? " (you)" : ""}`;
+    const dot = kinds[m] === "agent" ? ((agent?.hosted ? hostedActive(agent.hosted) : live(m)) ? "good" : "idle") : "person";
     return `<button class="env-room-node ${sel === m ? "active" : ""}" data-room="${esc(m)}" style="left:${pos[m][0]}%;top:${pos[m][1]}%">
       <span class="env-room-name"><span class="env-room-dot ${dot}"></span>${esc(who(m))}</span>
       <span class="env-room-sub">${esc(sub)} · ${esc((team.roles[m] || []).join(", "))}</span>
@@ -1376,6 +1383,9 @@ async function envTeamWire(session, rerender) {
     bar.dataset.sign = barSign;
     bar.innerHTML = envMyWorkspaceBar(data.team, data.me);
   }
+  const hostedBusy = board && await hostedTeam(box, session, board.board, data.team,
+    { ...data.me, uid: board.me.uid }, () => envTeamPoll(session, rerender, 0));
+  if (!box.isConnected) return false;
   if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
   const boardBox = box.querySelector("#env-board-body");
   const guideBox = box.querySelector("#env-guide-box");
@@ -1486,7 +1496,7 @@ async function envTeamWire(session, rerender) {
     }));
   });
   // While a merge is being checked, look again every 4 s.
-  return data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state))
+  return hostedBusy || data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state))
     || data.me.workspace?.state === "queued" || Boolean(data.me.workspace?.saving) || Boolean(data.me.workspace?.syncing);
 }
 
@@ -1615,7 +1625,7 @@ async function renderEnvTask(gym, slug) {
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
       ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
       ${envAttemptPicker(task, data.week)}
-      ${task.team?.parts?.length ? `<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
+      ${task.team?.parts?.length ? `${hostedQuick(gym, slug, remote)}<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
         <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
           <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>
         <h3>Or let your agent play</h3>${remote ? envQuickBox(gym, slug, "task", true)
@@ -1661,6 +1671,7 @@ async function renderEnvTask(gym, slug) {
     { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where }) });
   // Capture the selection before quick-team creation awaits its response.
   envQuickWire(view, (_gym, _slug, entrant, mode) => startSession(data.remote?.available ? "remote" : "local", entrant, mode), selectedMode);
+  hostedQuickWire(view, (_gym, _slug, entrant, mode) => startSession("remote", entrant, mode), selectedMode);
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
@@ -2049,7 +2060,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     const link = `#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}`;
     let action = "";
     if (active) action = `<a href="${link}">Continue your attempt</a> <span class="muted small">${esc(active.state)}</span>`;
-    else if (data.open && state.me?.can_run && task.team) action = `${envQuickBox(task.gym, task.slug, task.slug)}
+    else if (data.open && state.me?.can_run && task.team) action = `${hostedQuick(task.gym, task.slug, remote)}${envQuickBox(task.gym, task.slug, task.slug)}
       ${teams.length > 1 ? `<p class="small muted">Or with a team you made (people you invited too): ${envPlayAs(teams, task.slug)}
         <button class="small-button" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start as that team</button></p>` : ""}`;
     else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"}</button>
@@ -2105,6 +2116,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
     { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
   envQuickWire(view, startAttempt);
+  hostedQuickWire(view, startAttempt);
   document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {
     const { gym, slug } = button.dataset;
     button.disabled = true;

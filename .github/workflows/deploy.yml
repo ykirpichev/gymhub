@@ -87,5 +87,6 @@ jobs:
         env:
           DEPLOY_CI: "1"
           PYTHON: python
+          STAGING_HOSTED_CONFIG: ${{ env.TARGET == 'staging' && secrets.STAGING_HOSTED_CONFIG || '' }}
         run: |
           if [ "$TARGET" = production ]; then deploy/gcp.sh deploy; else deploy/gcp.sh deploy staging; fi

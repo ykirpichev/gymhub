@@ -195,6 +195,16 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       exit 1
     fi
   fi
+  local hosted_env="" hosted_secrets="" worker_url=""
+  if [[ "$target" == staging && -n "${STAGING_HOSTED_CONFIG:-}" ]]; then
+    if [[ "$AUTH_MODE" != iap ]]; then
+      echo "Hosted staging requires the separate IAP frontend and worker service." >&2
+      return 1
+    fi
+    worker_url="$(gcloud run services describe "$service-workers" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+    hosted_env="$(STAGING_HOSTED_CONFIG="$STAGING_HOSTED_CONFIG" "$PYTHON" "$HERE/hosted_staging.py" "$worker_url")"
+    hosted_secrets="GYMHUB_MODAL_PROXY_TOKEN=gymhub-hosted-staging-inference:1,GYMHUB_HOSTED_DISPATCH_KEY=gymhub-hosted-staging-dispatch:1"
+  fi
   number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   sa="$BOARD_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 
@@ -228,7 +238,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME"
   local settings
   settings="$(board_settings)"
-  env="$env$settings"
+  env="$env$settings$hosted_env"
   # Environment tasks (docs/design/stateful-tasks/): on for every member of staging (STAGING_ENV_TASKS=0 turns
   # it off); production runs them as a pilot by default: admins and members with a pilot invite
   # (docs/design/stateful-tasks/pilot.md). PRODUCTION_ENV_TASKS=1 opens them to every member, 0 turns them off.
@@ -275,12 +285,12 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --iap \
       --min-instances 0 --max-instances "$max" \
       --cpu 1 --memory 512Mi --concurrency 40 --timeout 3600 \
-      --set-env-vars "^|^GYMHUB_AUTH=iap|$env|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
+      --set-env-vars "^|^GYMHUB_AUTH=iap|$env${worker_url:+|GYMHUB_WORKER_URL=$worker_url}|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
       ${claude_secret:+--set-secrets "$claude_secret"} \
       --quiet
     # Machines cannot pass IAP without a Google login, so they get the same image a second time,
     # serving only the worker API (GYMHUB_SURFACE=workers) and authenticated by worker tokens.
-    deploy_workers "$service" "$sa" "$max" "$env" "$number"
+    deploy_workers "$service" "$sa" "$max" "$env" "$number" "$hosted_secrets"
     if [[ -n "$DEPLOY_CI" ]]; then
       cmd_status "$service"
       return
@@ -312,6 +322,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
 
 deploy_workers() {
   local service="$1" sa="$2" max="$3" env="$4" number="$5" workers="$1-workers" image url
+  local hosted_secrets="${6:-}"
   image="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" \
     --format='value(spec.template.spec.containers[0].image)')"
   echo "Deploying $workers: only the worker API, without IAP, so a machine needs just its worker token"
@@ -324,6 +335,7 @@ deploy_workers() {
     --min-instances 0 --max-instances "$max" \
     --cpu 1 --memory 512Mi --concurrency 40 --timeout 3600 \
     --set-env-vars "^|^GYMHUB_AUTH=iap|GYMHUB_SURFACE=workers|$env|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
+    ${hosted_secrets:+--update-secrets "$hosted_secrets"} \
     --quiet
   url="$(gcloud run services describe "$workers" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
   # The board shows machines this URL in the install command (Compute page).

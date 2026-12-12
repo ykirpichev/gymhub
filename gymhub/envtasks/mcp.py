@@ -193,7 +193,7 @@ def _merge_by_number(store, session: dict, number) -> dict:
     return merge
 
 
-def call(store, session: dict, mid: str, who: Principal, name: str, args: dict) -> str:
+def call(store, session: dict, mid: str, who: Principal, name: str, args: dict, *, hosted_run_id: str = "") -> str:
     """One tool call -> the text the agent gets. Raises TeamError / BoardError / Wait."""
     sid = session["session_id"]
     version = store.get("task_versions", session["task_version_id"]) or {}
@@ -241,7 +241,7 @@ def call(store, session: dict, mid: str, who: Principal, name: str, args: dict) 
         if not card or card.get("owner") != mid:
             raise teamboard.BoardError(409, "Take the card first (take_card)")
         _box(store, session, mid, who)
-        teamwork.save_workspace(store, session, mid, part=str(card.get("part") or ""), card=card_id,
+        teamwork.save_workspace(store, session, mid, part=str(card.get("part") or ""), card=card_id, hosted_run_id=hosted_run_id,
                                 report={k: args.get(k) for k in ("changed", "checked", "left")})
         teamboard.say(store, session, mid, "Asked to merge: waiting for the check and a reviewer", card_id)
         return "Your workspace is being saved and sent to the merge queue. Call inbox in about 20 seconds to follow the request."

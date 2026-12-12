@@ -28,8 +28,9 @@ def _env(monkeypatch):
     pings = []
     monkeypatch.setattr(remote, "_ping", lambda urls: pings.extend(urls))
     monkeypatch.setattr(remote, "_background", lambda fn, *args: fn(*args))
-    remote._hosts.clear()
-    remote._nudged[0] = 1e18  # tests that want nudges reset it
+    # A fake Modal host must never make a later board appear online.
+    monkeypatch.setattr(remote, "_hosts", {})
+    monkeypatch.setattr(remote, "_nudged", [1e18])  # tests that want nudges reset it
     return pings
 
 
