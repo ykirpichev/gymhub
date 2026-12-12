@@ -3,7 +3,7 @@
   "exemplar": {
     "about": "The pinned CPU exemplar at gyms.lock under the PUBLIC CI test key sha256(b'gymhub-native-ci-test-key@2'). The key is public: this binding is reproducible by anyone and carries no confidentiality claim. Images are bound per deployment, so no @2 task ID is pinned for it. Provenance: these values were computed at development time by running the trusted worker in a separate local Python process (no Docker, no container); that is not evidence for the @2 execution path. Only the CI job native-bounded-verifier-docker, which recomputes them inside a real verifier container (tests/test_native_bounded_docker.py), qualifies it.",
     "instance_id": "algo/bellman_ford/python",
-    "gyms_revision": "2b80eee8f892e05b852e28912ae4e4329d724ac8",
+    "gyms_revision": "4e9a12c7f1866b66bc723ecfa1b5ecea49358f68",
     "params": [
       "n",
       "edges",
