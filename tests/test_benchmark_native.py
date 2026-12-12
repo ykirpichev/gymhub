@@ -7,12 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from gymhub import packages
+from gymhub import gymsfetch, packages
 from gymhub.envtasks.benchmarks import contracts as c, native as n
 
 ROOT = Path(__file__).parents[1]
 GYMS = ROOT / "gyms"
 FIXTURE = json.loads((Path(__file__).parent / "fixtures/benchmarks/native-exemplars.json").read_text())
+CURRENT = json.loads((Path(__file__).parent / "fixtures/benchmarks/native-current.json").read_text())
 REV, HARNESS = "a" * 40, "b" * 40
 IMAGE = "ghcr.io/ykirpichev/gymhub/worker@sha256:" + "c" * 64
 
@@ -39,17 +40,23 @@ def test_the_exemplars_are_valid_benchmark_tasks():
 
 
 @needs_gyms
-def test_the_exemplars_regenerate_from_the_pinned_gyms():
-    lock = json.loads((ROOT / "gyms.lock").read_text())["ref"]
-    for exemplar in FIXTURE:
-        value = exemplar["manifest"]
-        if value["benchmark"]["source_revision"] != lock:
-            pytest.skip("gyms.lock moved since the exemplars were pinned; regenerate them with the module's CLI")
-        gym, slug, lang = value["benchmark"]["instance_id"].split("/")
-        again = n.manifest(packages.load(GYMS / gym), slug, lang, gyms_revision=lock,
-                           harness_revision=value["verifier"]["revision"], image=value["environment"]["image"],
-                           architecture=value["environment"]["architecture"])
-        assert again == value
+@pytest.mark.parametrize("exemplar", FIXTURE, ids=lambda e: e["manifest"]["benchmark"]["instance_id"])
+def test_the_exemplars_regenerate_from_the_pinned_gyms(exemplar):
+    lock = gymsfetch.pinned()["ref"]
+    assert CURRENT["gyms_revision"] == lock, "regenerate native-current.json for the new gyms.lock"
+    if gymsfetch.state(GYMS) != lock:
+        pytest.skip("local gyms are not the fetched pin")
+    historical = exemplar["manifest"]
+    benchmark = historical["benchmark"]
+    instance = benchmark["instance_id"]
+    gym, slug, lang = instance.split("/")
+    current = n.manifest(packages.load(GYMS / gym), slug, lang, gyms_revision=lock,
+                         harness_revision=historical["verifier"]["revision"], image=historical["environment"]["image"],
+                         architecture=historical["environment"]["architecture"])
+    # Both graders are unchanged at this pin. Source provenance remains part of task identity.
+    expected_url = benchmark["source_url"].replace(benchmark["source_revision"], lock)
+    assert current == {**historical, "benchmark": {**benchmark, "source_revision": lock, "source_url": expected_url}}
+    assert c.task_id(current) == CURRENT["task_ids"][instance] != exemplar["task_id"]
 
 
 @pytest.fixture
