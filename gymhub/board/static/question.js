@@ -160,6 +160,11 @@ async function renderQuestion(gymId, slug, data) {
       ${problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3></summary><div id="q-tab-history"></div></details>`}
     </div>`;
   const $ = (id) => document.getElementById(id);
+  if (problem.kind === "lesson") {
+    const statement = view.querySelector(".q-statement");
+    await studyPlans.lessonTools(statement, problem, gymId);
+    if (!statement.isConnected) return;
+  }
   setupOrdering($("q-order"));
   view.querySelectorAll(".q-blank").forEach((input) => {
     input.addEventListener("input", () => input.classList.remove("invalid"));
@@ -213,9 +218,12 @@ async function renderQuestion(gymId, slug, data) {
       const result = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/answer`, {
         method: "POST", body: JSON.stringify({ response }),
       });
+      if (!button.isConnected) return;
       $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml({ ...result, kind: problem.kind });
+      mistakeBook.answer(problem, response, result, $("q-result"));
       wireReveal();
       if (problem.kind === "lesson" && result.ok) $("q-submit").textContent = "Read ✓";
+      if (result.ok) interviewPrep.passed(gymId, slug);
       const wrong = new Set(result.wrong || []);
       view.querySelectorAll(".q-blank").forEach((input) => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));
       $("q-result").querySelectorAll("[data-self]").forEach((b) =>

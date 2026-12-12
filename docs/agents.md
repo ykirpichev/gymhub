@@ -1,3 +1,42 @@
+# Creating a private study plan
+
+On a configured single-user board, [Create a plan](http://localhost:8080/#/plans/agent) accepts a goal in plain language. Choose **Generate plan with DeepSeek** to start a paid Modal request through OpenCode. Include any time limits or prerequisites in the prompt. The planner sends your goal and selected public catalog metadata to the model. Leave private material out of the goal. GymHub validates the result, saves it in browser storage and opens it automatically. Notes, solutions and progress stay separate.
+
+The local pilot requires dev authentication, a loopback address, OpenCode 2.5.1 at `.tools/opencode` and an operator-provisioned `.cache/gymhub/planner.json`. Its fields are `project` (Google Cloud project ID), `gcloud` (absolute CLI path) and `endpoint` (the staging DeepSeek model identifier). These files are local and ignored by Git. The operator needs approved access to the staging inference secret. The board reads version 1 of `gymhub-hosted-staging-inference` on demand. No key goes into the configuration, browser or OpenCode. The harness runs in a temporary directory with tools, MCP, plugins and title generation disabled. A single-use loopback provider limits each generation to one upstream request and 16,384 output tokens, including reasoning. This uses the staging inference account directly, outside Arena budgets and reservations.
+
+On [gymhub.dev](https://gymhub.dev/#/plans/agent), use the Google account configured as the sole production owner. The production planner requires app authentication, the public domain and the production Cloud Run service. It uses the same paid inference account with a mounted Secret Manager file and a 15-second cooldown. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
+
+Study chat shares the planner’s access checks, paid inference account and production cooldown. A sent question includes up to 16,000 characters of the current reading and up to four recent exchanges. For selection questions, the previewed excerpt is the entire reading context and history is limited to that selection. Study questions go directly to the configured Modal endpoint with a 4,096-token limit including reasoning. The board streams visible text to the browser and filters out provider metadata and reasoning. Only plan generation launches OpenCode. Chat has no tools. The board does not save the conversation or automatically include scratchpad contents, submissions or locked editorials.
+
+For future releases with `deploy/gcp.sh`, include `PRODUCTION_PLANNER_ENDPOINT` (the existing production service’s `GYMHUB_PLANNER_ENDPOINT` value) and `PRODUCTION_PLANNER_SECRET` (the approved Secret Manager name and numeric version, separated by a colon) in the protected deployment settings. These settings enable the pinned Linux OpenCode build, 1 GiB of memory and the secret mount for production. Omitting them disables the integration on a fresh deploy. Keep credential values out of the build and source tree.
+
+For an external chat, [Copy a prompt](http://localhost:8080/#/plans/export) includes topics, schedule, optional instructions and matching public exercise IDs. Paste it into the chat and bring its response back to **Import a plan**. The chat needs no board credentials, repository access or tools.
+
+For existing exercises, return a link like [this two-day example](http://localhost:8080/#/plans/open/Attention-review/ml-coding.scaled_dot_product_attention/gpu-interview.online_softmax,gpu-interview.flash_attention_tiles). Use the board address from the prompt. After `#/plans/open/`, put a hyphenated title followed by one slash per day. Separate steps on the same day with commas. Each step is a `gym.slug` from the prompt.
+
+For new material, return a JSON document that the learner can paste into Plans. In this format the exercise separator is a slash. Every step is an exercise ID or a plain-text card with a question and a revealable explanation. The learner can combine both kinds of step.
+
+```json
+{
+  "title": "Attention review",
+  "days": [{
+    "title": "Stable normalization",
+    "steps": [
+      "gpu-interview/online_softmax",
+      {
+        "title": "A new maximum",
+        "minutes": 5,
+        "lesson": "The first tile has scores 1 and 2. Its weights relative to 2 are exp(-1) and 1. The next tile raises the maximum to 4.",
+        "question": "How do the first two weights change?",
+        "answer": "Multiply both by exp(-2). Their weights relative to 4 are now exp(-3) and exp(-2)."
+      }
+    ]
+  }]
+}
+```
+
+Plans support up to 30 days and 12 steps a day. A day may include a short `goal` and an optional `ask` and `check` pair for spoken practice. Agents with a URL encoder can also put the percent-encoded JSON after `#/plans/open/`. Plan links contain the plan itself, so keep personal details out of URLs. Opening a link previews the plan. Saving it creates a browser-local copy. An identical plan reopens with its existing progress.
+
 # Play a task with your own agent: any model, any harness
 
 Every repository task on the Practice page (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you

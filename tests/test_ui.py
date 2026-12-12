@@ -84,6 +84,12 @@ def live_board(tmp_path, request):
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
+    if getattr(request, "param", None) == "prep":
+        for gym in ("ml-coding", "llm-fundamentals", "cuda", "gpu-interview", "pytorch-numpy"):
+            _seed(store, gym)
+            store.set("gyms", gym, {"source": "bundle", "visibility": "public"}, merge=True)
+            for slug, key in packages.answer_keys(packages.load(gym)).items():
+                store.set("answer_keys", problem_id(gym, slug), {"key": key})
     if getattr(request, "param", None) == "practice":
         from gymhub.envtasks import catalog
         _seed(store, "slo")
@@ -164,3 +170,15 @@ def test_practice_journeys_and_drafts(live_board):
 def test_practice_review(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_practice_review.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_selection_tutor(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_selection_tutor.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_private_plans_never_submit(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_private_plans.cjs"), base], cwd=REPO, check=True, timeout=120)

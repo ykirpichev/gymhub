@@ -1,0 +1,318 @@
+// Pyodide exposes JS to Python. Put its worker in a sandbox without
+// allow-same-origin so pasted code cannot access the board's credentials or
+// storage. The frame contains fixed markup. Source only travels over a port.
+const frameHTML = `<!doctype html>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none';
+    script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net/pyodide/v0.29.3/full/;
+    worker-src blob:; connect-src https://cdn.jsdelivr.net/pyodide/v0.29.3/full/
+    https://celsowm.github.io/torch-pyodide/runtime/0.0.84/runtime.mjs https://files.pythonhosted.org/packages/">
+  <script>
+    // Pinned to the same torch-pyodide release as the worker's wheel.
+    let torch, methods;
+    async function tensorCall({method, args}) {
+      if (method === "init") {
+        if (!await navigator.gpu?.requestAdapter()) throw Error("Enable WebGPU in a supported browser.");
+        const response = await fetch("https://celsowm.github.io/torch-pyodide/runtime/0.0.84/runtime.mjs",
+          {integrity:"sha256-IUKRu4vlhRGJxzVbfm1+JfWCj4Ve4wxOi5KbpExqYQ4=", credentials:"omit"});
+        const url = URL.createObjectURL(new Blob([await response.arrayBuffer()], {type:"text/javascript"}));
+        try {
+          const {TorchPyodideRuntime} = await import(url);
+          torch = new TorchPyodideRuntime();
+          methods = Object.getOwnPropertyNames(TorchPyodideRuntime.prototype).filter(m => m !== "constructor");
+          return methods;
+        } finally { URL.revokeObjectURL(url); }
+      }
+      if (!methods?.includes(method)) throw Error("Unknown torch operation");
+      return torch[method](...args);
+    }
+    onmessage = ({source, data, ports}) => {
+      if (source !== parent) return;
+      const port = ports[0];
+      try {
+        const url = URL.createObjectURL(new Blob([data], {type:"text/javascript"}));
+        const worker = new Worker(url);
+        worker.onerror = event => port.postMessage({error:event.message || "Python could not start."});
+        worker.onmessage = ({data, ports}) => {
+          const reply = ports[0];
+          if (!reply) return port.postMessage(data);
+          tensorCall(data).then(value => reply.postMessage({value})).catch(e => reply.postMessage({error:e.message}));
+        };
+        port.onmessage = event => worker.postMessage(event.data);
+      } catch (e) { port.postMessage({error:e.message}); }
+    };
+  </script>`;
+
+async function readAsset(name) {
+  const response = await fetch("/static/" + name);
+  if (!response.ok) throw new Error("Could not load " + name);
+  return response.text();
+}
+
+function session(host, receive) {
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.sandbox = "allow-scripts";
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = ({data}) => receive(data);
+  const loaded = new Promise(resolve => { frame.onload = resolve; });
+  frame.srcdoc = frameHTML;
+  host.append(frame);
+  return {
+    async start(request) {
+      const [worker, helper] = await Promise.all([readAsset("scratch-worker.js"), readAsset("scratch.py"), loaded]);
+      if (!frame.isConnected) return;
+      frame.contentWindow.postMessage(worker, "*", [port2]);
+      port1.postMessage({...request, helper});
+    },
+    send(request) { port1.postMessage(request); },
+    resume(action) { port1.postMessage({action}); },
+    close() { port1.close(); frame.remove(); },
+  };
+}
+
+import {mountExplorer} from "./study-api.js";
+import {mountGraph} from "./study-graph.js";
+import {mountDebugger} from "./study-debug.js";
+import {mountInspector, mountPrediction, snapshot} from "./study-tools.js";
+import {mountVisuals} from "./study-visuals.js";
+
+export function mountScratchpad(host, value, title) {
+  host.innerHTML = `<div class="scratch-bar"><h2>Python scratchpad</h2>
+      <button type="button" id="scratch-reset" disabled title="Clear variables and output, keep your code">Reset session</button></div>
+    <p class="small muted">NumPy is ready as <code>np</code>. Variables stay until you leave this step or reset.</p>
+    <details class="api-explorer"><summary>API explorer</summary><div></div></details>
+    <div id="scratch"></div>
+    <div class="scratch-bar">
+      <button type="button" class="primary" id="scratch-run">Run</button>
+      <span class="small muted scratch-key">${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"}Enter</span>
+      <button type="button" id="scratch-predict">Predict</button>
+      <button type="button" id="scratch-debug">Debug</button>
+      <button type="button" id="scratch-ask" hidden>Ask about line</button>
+      <button type="button" id="scratch-example">Try NumPy strides</button>
+    </div>
+    <section class="scratch-debugger" hidden></section>
+    <form class="scratch-prediction" hidden></form>
+    <div class="scratch-result">
+      <div class="scratch-bar"><h3>Output</h3>
+        <button type="button" id="scratch-explain" hidden>Explain error</button></div>
+      <details class="ran-example" hidden><summary>Example source</summary><pre></pre>
+        <button type="button">Edit in scratchpad</button></details>
+      <div class="prediction-feedback" role="status" hidden><b></b><span></span></div>
+      <pre id="scratch-output" role="status">Run the code or select a few lines to see their values here.</pre>
+    </div>
+    <details class="scratch-variables"><summary>Variables</summary><div></div></details>
+    <details class="study-graph"><summary>PyTorch computation graph</summary><div></div></details>
+    <details class="study-visuals"><summary>Visualize arrays &amp; gradients</summary><div></div></details>
+    <p class="small">${typeof mistakeBook !== "undefined" ? mistakeBook.links() : ""}</p>
+    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Saved in this browser only. No submissions."}</p>
+    <details class="small muted"><summary>Python packages &amp; torch preview</summary>
+      <p>Python runs here in your browser. The first run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
+      <p>Use <code>import torch</code> to try a subset of PyTorch with torch-pyodide. Requires WebGPU and a compatible browser. Some APIs and results differ from native PyTorch.</p>
+    </details>`;
+  const runButton = host.querySelector("#scratch-run");
+  const reset = host.querySelector("#scratch-reset");
+  const output = host.querySelector("#scratch-output");
+  const editor = createPlainEditor(host.querySelector("#scratch"), {label:"Private scratchpad", value, commands:{run}});
+  const area = editor.textarea;
+  area.placeholder = "a = np.arange(12).reshape(3, 4)\na.shape\na.T";
+  const askLine = host.querySelector("#scratch-ask");
+  const explain = host.querySelector("#scratch-explain");
+  const example = host.querySelector(".ran-example");
+  const visuals = mountVisuals(host.querySelector(".study-visuals"), title, insert, predict);
+  const variables = mountInspector(host.querySelector(".scratch-variables"), visuals.showArray);
+  const prediction = mountPrediction(host, execute, title);
+  const predictButton = host.querySelector("#scratch-predict");
+  const debugButton = host.querySelector("#scratch-debug");
+  const graph = mountGraph(host.querySelector(".study-graph"), insert, debug);
+  const trace = mountDebugger(host.querySelector(".scratch-debugger"), action => {
+    limit(20);
+    active.resume(action);
+  }, graph.update);
+  let active = null, busy = false, timer, lastSource = "", tutor, documentation;
+  mountExplorer(host.querySelector(".api-explorer"), {runExample, insert, predict, lookup});
+
+  function lookup(name) {
+    if (busy) return Promise.reject(new Error("Finish the current run first."));
+    busy = true;
+    reset.disabled = debugButton.disabled = predictButton.disabled = true;
+    label();
+    limit(90);
+    return new Promise(resolve => {
+      documentation = resolve;
+      dispatch({lookup:name});
+    });
+  }
+
+  function reveal() {
+    const tools = host.closest(".lesson-tools");
+    if (tools) tools.open = true;
+  }
+
+  function enableTutor(ask) {
+    tutor = ask;
+    askLine.hidden = false;
+    askLine.onclick = () => {
+      const {value, selectionStart:start, selectionEnd:end} = area;
+      const selected = value.slice(start, end) || value.split("\n")[value.slice(0, start).split("\n").length - 1];
+      if (selected.trim()) ask("What does this code do?", selected);
+      else area.focus();
+    };
+    explain.onclick = () => ask("Why did this fail and how can I fix it?",
+      lastSource.slice(-900) + "\n\n" + output.textContent.slice(-1000));
+  }
+
+  function label() {
+    askLine.textContent = area.selectionStart !== area.selectionEnd ? "Ask about selection" : "Ask about line";
+    runButton.textContent = busy ? "Stop" : area.selectionStart !== area.selectionEnd ? "Run selection" : "Run";
+  }
+  area.addEventListener("selectionchange", label);
+  area.addEventListener("select", label);
+  area.addEventListener("input", label);
+
+  function show(text, failed = false) {
+    output.textContent = text;
+    output.classList.toggle("failed", failed);
+    output.scrollTop = 0;
+    // An expanded chat or a tall draft can push the result below the panel.
+    const clipped = output.getBoundingClientRect().bottom - host.getBoundingClientRect().bottom;
+    if (clipped > 0) host.scrollTop += clipped + 16;
+  }
+
+  function finish() {
+    clearTimeout(timer);
+    busy = false;
+    reset.disabled = !active;
+    predictButton.disabled = debugButton.disabled = false;
+    label();
+  }
+
+  function stop(message, failed = false) {
+    active?.close();
+    active = null;
+    documentation?.(message);
+    documentation = null;
+    explain.hidden = true;
+    example.hidden = true;
+    prediction.start();
+    trace.reset();
+    variables.update(snapshot());
+    visuals.update();
+    graph.update();
+    finish();
+    show(message, failed);
+  }
+
+  function limit(seconds) {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop(`Stopped after ${seconds} seconds. Session reset. Your code is still here.`), seconds * 1000);
+  }
+
+  function receive(data) {
+    if (!busy) return;
+    if (documentation && !data.error) {
+      if (data.stage) return;
+      documentation(data.documentation || data.output || "No documentation available.");
+      documentation = null;
+      finish();
+    } else if (data.trace) {
+      if (!trace.stop(data.trace, data.live)) return;
+      if (data.live) limit(600);
+      output.textContent = data.live ? "Paused. Choose Step or Continue." : "Recording steps…";
+    } else if (data.error) {
+      stop(data.error + "\nSession reset. Check your connection or try again.", true);
+    } else if (data.stage) {
+      show(data.stage);
+      if (data.stage === "Running…") limit(20);
+    } else {
+      finish();
+      graph.update(data.preview);
+      trace.finish(data);
+      explain.hidden = !tutor || !data.failed;
+      const values = snapshot(data.preview);
+      variables.update(values);
+      visuals.update(values);
+      prediction.finish(String(data.output || ""), values, data.failed);
+      show(data.output || "Done. Type a variable or expression to see its value.", data.failed);
+    }
+  }
+
+  function run(snippet) {
+    execute(snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value), snippet);
+  }
+
+  function predict(snippet) {
+    reveal();
+    if (busy) return output.scrollIntoView({block:"nearest"});
+    const source = snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value);
+    if (!source.trim()) return area.focus();
+    prediction.open(source, snippet);
+  }
+
+  function execute(source, snippet, guess, debug = false) {
+    if (busy) {
+      output.scrollIntoView({block:"nearest"});
+      return;
+    }
+    if (!source.trim()) { area.focus(); return; }
+    prediction.start(guess);
+    predictButton.disabled = debugButton.disabled = true;
+    if (debug) trace.start(source);
+    else trace.reset();
+    lastSource = source;
+    explain.hidden = true;
+    example.hidden = !snippet;
+    example.open = false;
+    example.querySelector("pre").textContent = snippet || "";
+    busy = true;
+    label();
+    reset.disabled = true;
+    show(active ? "Preparing imports…" : "Loading Python and NumPy…");
+    limit(90);
+    dispatch({source, debug});
+  }
+
+  function dispatch(request) {
+    if (active) return active.send(request);
+    const current = session(host, receive);
+    active = current;
+    current.start(request).catch(error => {
+      if (active === current) receive({error:error.message});
+    });
+  }
+
+  function runExample(code) {
+    reveal();
+    run(code);
+    output.scrollIntoView({block:"nearest"});
+  }
+
+  function insert(code) {
+    reveal();
+    const before = area.value.trim() ? area.value + "\n\n" : "";
+    editor.setValue(before + code);
+    area.focus();
+    area.setSelectionRange(before.length, area.value.length);
+    area.scrollTop = area.scrollHeight;
+    label();
+  }
+
+  example.querySelector("button").onclick = () => insert(lastSource);
+  predictButton.onclick = () => predict();
+  function debug(snippet) {
+    reveal();
+    execute(snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value), snippet, null, true);
+  }
+  debugButton.onclick = () => debug();
+  runButton.onclick = () => busy ? stop("Stopped. Session reset.") : run();
+  reset.onclick = () => stop("Session reset. Run your code to start again.");
+  host.querySelector("#scratch-example").onclick = () => insert(
+    "a = np.arange(12, dtype=np.float32).reshape(3, 4)\na.strides\na.T.strides\na[:, 1].strides\na[::2].strides");
+  state.disposers.push(() => { clearTimeout(timer); active?.close(); editor.dispose(); });
+  requestAnimationFrame(() => {
+    if (host.isConnected && typeof mistakeBook !== "undefined") mistakeBook.resume((source, kind, target) => {
+      reveal();
+      prediction.open(source, source, {kind, target});
+    });
+  });
+  return {editor, insert, runExample, predict, debug, enableTutor};
+}
