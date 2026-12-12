@@ -245,16 +245,47 @@ def _live(doc: dict, rid: str, *, running=True) -> dict:
     return run
 
 
-def _capacity(store, run: dict) -> None:
+def _safe_to_release(run: dict) -> bool:
+    # Older controllers could mark ambiguous creates cleaned without a sandbox ID.
+    return run["state"] not in ACTIVE and (
+        "claimed_at" not in run or bool(run.get("sandbox_id") and run.get("cleaned")))
+
+
+def _occupied(attempt: dict, at: float) -> set[str]:
+    """Revoking authority alone does not stop a worker. Count even ambiguous claims."""
+    return {rid for rid, run in attempt["runs"].items()
+            if run["state"] != "queued" and not _safe_to_release(run) and run["deadline"] + 60 > at}
+
+
+def _capacity(store, run: dict, attempt: dict) -> None:
     at = now()
+    owner = digest(attempt["session_id"])
+    occupied = _occupied(attempt, at)
+    # Repair a lost release after cleanup. A closed run ID cannot be claimed again.
+    closed = {rid for rid, row in attempt["runs"].items() if _safe_to_release(row)}
+
     def apply(doc):
-        slots = {key: value for key, value in (doc or {}).get("slots", {}).items() if value["until"] > at}
+        slots = {key: value for key, value in (doc or {}).get("slots", {}).items()
+                 if value["until"] > at and key not in closed}
         if run["id"] not in slots:
             if len(slots) >= 16 or sum(s["sponsor"] == run["sponsor"] for s in slots.values()) >= 4:
                 raise Error(429, "Hosted worker capacity is full")
-            slots[run["id"]] = {"sponsor": run["sponsor"], "until": run["deadline"] + 60}
+            # Concurrent claims can both see an empty attempt. Serialize their reservations
+            # here, including runs launched after this caller read the attempt document.
+            reserved = {rid for rid, slot in slots.items() if slot.get("attempt") == owner}
+            if len(occupied | reserved) >= attempt["max_parallel"]:
+                raise Error(429, "Attempt concurrency is full")
+            slots[run["id"]] = {"sponsor": run["sponsor"], "attempt": owner, "until": run["deadline"] + 60}
         return {"slots": slots}
     store.transact("hosted_capacity", "pilot", apply)
+
+
+def _release_capacity(store, rid: str) -> None:
+    def release(doc):
+        slots = dict((doc or {}).get("slots", {}))
+        slots.pop(rid, None)
+        return {"slots": slots}
+    store.transact("hosted_capacity", "pilot", release)
 
 
 def claim(store, sid: str, rid: str) -> dict:
@@ -263,19 +294,29 @@ def claim(store, sid: str, rid: str) -> dict:
     doc = store.get(COLLECTION, sid) or {}
     run = _live(doc, rid, running=False)
     eligible(store, sid, run)
-    _capacity(store, run)
+    if run["state"] != "queued":
+        raise Error(409, "This run was already claimed; it must not be dispatched twice")
+    _capacity(store, run, doc)
     tokens = {scope: f"hr_{sid}.{rid}.{scope}.{secrets.token_urlsafe(32)}" for scope in ("mcp", "inference", "control")}
     at = now()
     def apply(doc):
         run = _live(doc, rid, running=False)
         if run["state"] != "queued":
             raise Error(409, "This run was already claimed; it must not be dispatched twice")
-        if sum(r["state"] in ("starting", "running") for r in doc["runs"].values()) >= doc["max_parallel"]:
+        if len(_occupied(doc, at)) >= doc["max_parallel"]:
             raise Error(429, "Attempt concurrency is full")
         run.update(state="starting", claimed_at=at, compute_version=COMPUTE_VERSION, lease_until=at + LEASE_SECONDS,
                    credentials={scope: digest(token) for scope, token in tokens.items()})
         return doc
-    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    try:
+        result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    except Error:
+        # Cancellation can win after reservation. Release only if the run can never
+        # be claimed and no worker could still exist. A racing winner keeps its slot.
+        current = (store.get(COLLECTION, sid) or {}).get("runs", {}).get(rid)
+        if current and _safe_to_release(current):
+            _release_capacity(store, rid)
+        raise
     return {**{k: result[k] for k in ("id", "seat", "model", "deadline", "image", "harness_version", "board_url")},
             "session_id": sid, "tokens": tokens}
 
@@ -332,11 +373,7 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
     if finished and result.get("sandbox_id"):
         # Only a confirmed identified sandbox can release its capacity early. Ambiguous creates
         # retain the slot until the hard deadline, even when the supervisor reports failure.
-        def release(doc):
-            slots = dict((doc or {}).get("slots", {}))
-            slots.pop(rid, None)
-            return {"slots": slots}
-        store.transact("hosted_capacity", "pilot", release)
+        _release_capacity(store, rid)
     return {"stop": result["state"] not in ACTIVE, "state": result["state"]}
 
 
@@ -349,6 +386,7 @@ def sweep(store) -> list[dict]:
     pending = []
     for sid, doc in store.where(COLLECTION, "open", True):
         still_open = False
+        available = doc["max_parallel"] - len(_occupied(doc, now()))
         for rid, run in doc["runs"].items():
             if run["state"] in ACTIVE:
                 try:
@@ -358,9 +396,14 @@ def sweep(store) -> list[dict]:
                     stop(store, sid, rid, "authority_expired")
                     run = (store.get(COLLECTION, sid) or {})["runs"][rid]
             still_open = still_open or _needs_watch(run)
-            if run["state"] == "queued" or (run.get("sandbox_id") and not run.get("cleaned")):
-                pending.append({"session_id": sid, "id": rid, "state": run["state"],
-                                "sandbox_id": run.get("sandbox_id", ""), "deadline": run["deadline"]})
+            if run["state"] == "queued":
+                if available <= 0:
+                    continue
+                available -= 1
+            elif not run.get("sandbox_id") or run.get("cleaned"):
+                continue
+            pending.append({"session_id": sid, "id": rid, "state": run["state"],
+                            "sandbox_id": run.get("sandbox_id", ""), "deadline": run["deadline"]})
         # No transaction to rewrite open=True on every tick. Recheck under
         # transaction before closing in case another run launched meanwhile.
         if still_open:
