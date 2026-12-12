@@ -76,6 +76,16 @@ def sweep(store: Store) -> None:
         store.delete_expired(collection)
 
 
+def _queued(store: Store, scopes: list[dict] | None) -> list[tuple[str, dict]]:
+    if scopes is None:
+        return store.where("jobs", "status", "queued")
+    found: dict[str, dict] = {}
+    for scope in scopes:
+        for doc_id, doc in store.where_all("jobs", {"status": "queued", **scope}):
+            found[doc_id] = doc
+    return list(found.items())
+
+
 def lease(
     store: Store,
     gyms: list[str],
@@ -84,12 +94,17 @@ def lease(
     capabilities: dict | None = None,
     skip=None,
     name: str | None = None,
+    scopes: list[dict] | None = None,
 ) -> dict | None:
     """Claim the oldest queued job this worker can run: one of `gyms`, requirements met by
     `capabilities`, submitted by `only_uid` if given, not sent elsewhere ("Run on"), and not vetoed
     by `skip(doc)`. `name`, the machine's name, is where the job runs (`host`) until the result says
-    otherwise (a pool machine)."""
-    queued = sorted(store.where("jobs", "status", "queued"), key=lambda item: item[1].get("created_at", 0))
+    otherwise (a pool machine).
+
+    `scopes`: read only the queued jobs matching one of these equality filters (e.g. {"uid": owner}),
+    instead of the whole queue. Firestore bills a read per queued document returned, so a machine that
+    can take only its owner's jobs must not read everyone else's on every poll."""
+    queued = sorted(_queued(store, scopes), key=lambda item: item[1].get("created_at", 0))
     takes_bundles = bool((capabilities or {}).get("bundles"))
     public: dict[str, bool] = {}
     for doc_id, doc in queued:

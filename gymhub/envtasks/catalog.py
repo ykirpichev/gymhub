@@ -15,6 +15,7 @@ a machine validating them on the board. Uploading env gyms through the board is 
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from gymhub.envtasks import contracts
 from gymhub.store import Store, now
 
 ENV_FOLDER = "env"
+PUBLISHED_DOC = "env_tasks_published"  # settings/{this}: the sha of the bundles last published
 
 
 def task_digest(problem_dir: Path) -> str:
@@ -86,7 +88,17 @@ def publish_bundles(store: Store, folder: Path) -> dict[str, list[str]]:
     env_dir = Path(folder) / ENV_FOLDER
     if not env_dir.is_dir():
         return out
-    for bundle in sorted(env_dir.glob("*.tar.gz")):
+    bundles = sorted(env_dir.glob("*.tar.gz"))
+    # Every board instance runs this when it starts (Cloud Run starts them often): an unchanged set of
+    # bundles costs one read, not a read and a write per task. A deploy (K_REVISION) publishes again.
+    digest = hashlib.sha256(os.environ.get("K_REVISION", "").encode())
+    complete = True
+    for bundle in bundles:
+        digest.update(bundle.name.encode() + b"\0" + hashlib.sha256(bundle.read_bytes()).digest())
+    sha = digest.hexdigest()
+    if (store.get("settings", PUBLISHED_DOC) or {}).get("sha") == sha:
+        return out
+    for bundle in bundles:
         with tempfile.TemporaryDirectory() as tmp:
             package = packages.unpack(bundle.read_bytes(), Path(tmp) / "gym")
             if package.runtime not in packages.ENV_RUNTIMES or packages.validate(package):
@@ -99,4 +111,7 @@ def publish_bundles(store: Store, folder: Path) -> dict[str, list[str]]:
                 teamwork.publish_bases(open_blobs(), package)  # team tasks' merge base (RFC 002)
             except (Exception, SystemExit) as exc:  # no blob store: team merges say so, the rest works
                 print(f"team task bases of {package.id} not stored: {exc}", flush=True)
+                complete = False
+    if complete:
+        store.set("settings", PUBLISHED_DOC, {"sha": sha, "at": now()})
     return out

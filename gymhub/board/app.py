@@ -1016,14 +1016,19 @@ def _usable_runners(user: User, docs: list[tuple[str, dict]] | None = None) -> l
 
 
 @app.get("/api/overview")
-def overview(user: User = Depends(current_user)):
+def overview(user: User = Depends(current_user), view: str = ""):
+    """The gym list with solved counts, the usable machines and the newest jobs (Compute page).
+    `view=gyms`: the gym list only (the exercise page's gym menu), which reads no jobs: the board
+    owner's job list is read from the whole board, a Firestore read per job."""
     gyms = []
     mine = _user_progresses(user)
     for doc_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if gymaccess.listed(user.uid, user.is_admin, doc):
             gyms.append({**_public_gym(doc, user), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
-    # Run-mode jobs are scratch work: never listed.
-    jobs = [_job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") != "run"][:15]
+    if view == "gyms":
+        return {"gyms": gyms}
+    # Run-mode jobs are scratch work: never listed. 15 are shown; a few more are read for the run-mode ones.
+    jobs = [_job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user, 30) if doc.get("action") != "run"][:15]
     return {"gyms": gyms, "runners": _usable_runners(user), "jobs": jobs}
 
 

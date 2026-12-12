@@ -43,7 +43,7 @@ async function renderIde(gymId, slug) {
   ide.progress = overview.progress || { exercises: {} };
   let gyms = [];
   try {
-    gyms = (await api("/api/overview")).gyms;
+    gyms = (await api("/api/overview?view=gyms")).gyms;
   } catch {}
   const langMeta = Object.fromEntries((ide.gym.langs || []).map((lang) => [lang.id, lang]));
 
