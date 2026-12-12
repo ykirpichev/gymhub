@@ -99,6 +99,22 @@ size, observation period and extension/stopping rules before examining outcomes;
 not invent a validated business threshold. No confidence interval is specified here. Teams/shared
 participants create dependence, so a future interval needs an independently reviewed method.
 
+### Testing the calculation
+
+`envtasks/pilot_funnel.py` implements the arithmetic on synthetic fixtures only.
+It expects a projection of enrolled humans and bound admissions at one exclusive UTC
+cutoff. Each admission already has a single latest trusted outcome, if any. Missing
+attribution cannot be supplied as an agent. Duplicate identities must agree. If any
+participant lacks continuous source coverage from enrollment to cutoff, the overall
+human funnel is unavailable. Roster counts describe only observed records.
+
+The return calculation tests each observed initiator separately. Exclusions are
+mutually exclusive in this order — immature, incomplete through day 14, then
+curtailed availability. Adjacent capacity intervals cover a window together.
+A single second without admission capacity excludes that window. The tests cover
+both endpoints, repeated deliveries, agent and teammate submissions and gaps in
+source coverage. The module has no connection to live participant data.
+
 ## Cost per admitted attempt
 
 Report costs separately for human, mixed and agent-only entrant configurations. Freeze each cost
