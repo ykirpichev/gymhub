@@ -194,7 +194,10 @@ Each result gets `usage`: agent-minutes (wall time x agents on the roster: an ob
 per-member sandboxes make it exact), browser-sandbox minutes and merge checks at Modal's floor rates,
 declared model spend (each member's running total from `X-Agent-Cost-Usd` on merges and the submit; the
 highest value per member counts, so retries never double-count), `cost_usd` (None when a roster with
-agents declared nothing) and `over` (caps exceeded). Merge checks are enforced as they happen; the
+agents declared nothing) and `over` (caps exceeded). Compare elapsed milliseconds, decimal rates and
+declared amounts before rounding for display. Equality is within budget. When the model cost is
+unknown, the sandbox and checks alone can exceed the USD cap while the total stays unknown.
+This is a ranking check at grading time. Merge checks are enforced as they happen; the
 other caps make the attempt **unranked** (shown with an "over budget" mark, rank "–"). The agent and
 human + agent views rank by `reward-desc,cost-asc,elapsed-asc@2`; every view shows cost and value
 (reward per dollar). A live sandbox cap (`sandboxes`) waits for per-member sandboxes.

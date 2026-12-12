@@ -24,6 +24,8 @@ scored", never silently capped). Merge checks are also enforced as they happen (
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 from gymhub.store import Store
 
 DEFAULT = {"agent_minutes": 120, "usd": 10.0, "merge_checks": 20}
@@ -85,19 +87,23 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
             submitter: str = "") -> dict:
     """The usage block of a result: what the attempt used, what it cost, and which caps it went over."""
     budget = of_session(store, session)
-    minutes = max(0, int(elapsed_ms or 0)) / 60000
+    # Keep the elapsed clock and decimal rates exact through the cap comparison.
+    minutes = Fraction(max(0, int(elapsed_ms or 0)), 60000)
     agents = _agents(session)
     checks = int((session.get("team") or {}).get("checks") or 0)
-    sandbox_min = minutes if (session.get("where") or "local") == "remote" else 0.0
-    usd_sandbox = sandbox_min / 60 * SANDBOX_USD_PER_HOUR + checks * CHECK_USD
+    sandbox_min = minutes if (session.get("where") or "local") == "remote" else Fraction(0)
+    usd_sandbox = sandbox_min / 60 * Fraction(str(SANDBOX_USD_PER_HOUR)) + checks * Fraction(str(CHECK_USD))
     declared = dict(session.get("declared") or {})
     if submitted_cost is not None:
         key = submitter or "submit"
         declared[key] = max(float(declared.get(key) or 0), float(submitted_cost))
-    usd_declared = round(sum(declared.values()), 4) if declared else None
-    cost = None if (agents and usd_declared is None) else round(usd_sandbox + (usd_declared or 0), 4)
-    used = {"agent_minutes": round(minutes * agents, 2), "merge_checks": checks, "usd": cost or 0}
-    over = [key for key in FIELDS if used[key] > budget[key]]
-    return {"agent_minutes": used["agent_minutes"], "sandbox_min": round(sandbox_min, 2), "merge_checks": checks,
-            "usd_sandbox": round(usd_sandbox, 4), "usd_declared": usd_declared, "cost_usd": cost,
+    usd_declared = sum(Fraction(str(value)) for value in declared.values()) if declared else None
+    # Unknown model spend keeps the total unknown. The known portion alone can exceed a cap.
+    known = usd_sandbox + (usd_declared or 0)
+    used = {"agent_minutes": minutes * agents, "merge_checks": checks, "usd": known}
+    over = [key for key in FIELDS if used[key] > Fraction(str(budget[key]))]
+    return {"agent_minutes": round(float(used["agent_minutes"]), 2), "sandbox_min": round(float(sandbox_min), 2),
+            "merge_checks": checks, "usd_sandbox": round(float(usd_sandbox), 6),
+            "usd_declared": None if usd_declared is None else round(float(usd_declared), 6),
+            "cost_usd": None if agents and usd_declared is None else round(float(known), 6),
             "budget": budget, "over": over}
