@@ -17,7 +17,7 @@ TERMS = {"design_digest": c.digest({"study": 1}), "use_policy_digest": c.digest(
 
 
 def permissions(actor, action, spec):
-    if actor != "operator":
+    if actor != "operator" and action != "admit":
         raise PermissionError
     members = [{"entrant_id": item["entrant_id"], "member_label": label,
                 "receipt_digest": c.digest({"protocol": c.digest(spec), "label": label})}
@@ -38,6 +38,13 @@ def case(backend, arena):
     plan = design(backend, policy)
     state = SimpleNamespace(store=backend, at=99, policy=policy, plan=plan)
     state.registry = study.StudyRegistry(backend, signing_key=KEY, authorize=permissions, clock=lambda: state.at)
+
+    def start(entrant, key, status=None):
+        state.at = 110
+        state.registry.admit(entrant, "round", policy["task_versions"][0], key)
+        return attempt(backend, policy, entrant, key, status)
+
+    state.start = start
     state.register = lambda: state.registry.register("operator", plan, **TERMS)
     state.capture = lambda: state.registry.capture("operator", "round")
     state.report = lambda: state.registry.report("operator", "round")
@@ -49,12 +56,12 @@ def test_sealed_replay_preserves_missing_and_latest_results(case):
     digest = case.register()
     case.plan["blocks"].reverse()
     assert case.register() == digest
-    ticket, result = attempt(case.store, case.policy, "ent-h1", "one", "failed")
+    ticket, result = case.start("ent-h1", "one", "failed")
     revision = next_revision(result, recorded_at=130, outcome={"status": "passed", "reward": None})
     p.append(case.store, ticket["ledger_id"], ticket["reservation_id"], revision,
              expected_head=revision["previous"], at=130)
-    attempt(case.store, case.policy, "ent-p1", "one", "failed")
-    attempt(case.store, case.policy, "ent-a1", "one")
+    case.start("ent-p1", "one", "failed")
+    case.start("ent-a1", "one")
     case.at = 200
     ref = case.capture()
     report = case.report()
@@ -163,8 +170,8 @@ def test_withdrawal_during_capture_is_terminal(case):
 
 def test_invalid_sources_fail_closed_and_reports_recheck_access(case):
     case.register()
+    ticket, _ = case.start("ent-h1", "one", "passed")
     case.at = 201
-    ticket, _ = attempt(case.store, case.policy, "ent-h1", "one", "passed")
     journal = case.store.get(p.JOURNALS, ticket["session_id"])
     case.store.set(p.JOURNALS, ticket["session_id"], {"malformed": True})
     before = case.read()
@@ -198,3 +205,62 @@ def test_tampering_wrong_key_or_transplanted_capture(case):
     case.store.set(study.STUDIES, "round", {**doc, "payload": doc["payload"].replace("synthetic", "restricted")})
     with pytest.raises(c.ContractError, match="authentication"):
         case.report()
+
+
+def test_admission_requires_assignment_and_retry_keeps_one_start(case):
+    def admit():
+        return case.registry.admit("ent-h1", "round", case.policy["task_versions"][0], "key")
+
+    with pytest.raises(e.Conflict):
+        admit()
+    case.register()
+    with pytest.raises(e.Conflict):
+        admit()
+    case.at = 110
+    with pytest.raises(PermissionError):
+        case.registry.admit("outsider", "round", case.policy["task_versions"][0], "key")
+    case.registry.authorize = lambda *_: None
+    with pytest.raises(PermissionError):
+        admit()
+    case.registry.authorize = permissions
+    intent = admit()
+    case.at = 114
+    assert admit() == intent
+    case.at = 200
+    with pytest.raises(e.Conflict):
+        admit()
+    case.capture()
+    assert sum(row["started"] for row in case.report()["cells"]) == 1
+
+
+def test_nonstudy_start_cannot_be_relabelled_or_dropped(case):
+    case.register()
+    attempt(case.store, case.policy, "ent-h1", "regular", "passed")
+    case.at = 150
+    with pytest.raises(e.Conflict, match="prior start"):
+        case.registry.admit("ent-h1", "round", case.policy["task_versions"][0], "regular")
+    case.at = 200
+    with pytest.raises(e.Conflict, match="prior study authorization"):
+        case.capture()
+    with pytest.raises(e.Conflict, match="no capture"):
+        case.report()
+
+
+def test_revocation_before_binding_keeps_reservation_unbound(case):
+    case.register()
+    case.at = 110
+    calls = []
+
+    def deny_retry(actor, action, spec):
+        calls.append(action)
+        if len(calls) == 2:
+            raise PermissionError
+        return permissions(actor, action, spec)
+
+    case.registry.authorize = deny_retry
+    with pytest.raises(PermissionError):
+        case.registry.admit("ent-h1", "round", case.policy["task_versions"][0], "key")
+    case.registry.authorize = permissions
+    case.at = 200
+    case.capture()
+    assert sum(cell["started"] for cell in case.report()["cells"]) == 0

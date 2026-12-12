@@ -195,7 +195,15 @@ an authorized integration supplies those controls.
    `receipt_digest`. Submitted declarations cannot supply this evidence. Registration,
    capture and replay require the same member receipts. Retirement requires separate
    operator authority with empty members so withdrawal can always be honored.
-4. After closing, `capture` reads only planned identities through standings. It
+4. During the edition use `admit` with a board-authenticated entrant principal and
+   an idempotent request key. The resolver checks this entrant's authority and
+   study-wide member receipts. The registry records a permit for the reserved
+   session before binding. Retry the same request after contention or interruption.
+   An unused reservation contributes no start. Capture rejects any bound start
+   without prior permission, including direct admissions through the generic API.
+   The ledger and study document have separate transactions. A session intent is
+   bookkeeping only. A launcher must independently enforce access and withdrawal.
+5. After closing, `capture` reads only planned identities through standings. It
    authenticates the exact canonical reads, including absences, grant receipts,
    random capture reference and report digest together with HMAC-SHA256. Reads are
    consistent per document. A retry returns the original reference. `report` replays
@@ -204,7 +212,7 @@ an authorized integration supplies those controls.
    compute and model amounts are separate exact decimal strings in micro-USD, null
    without coverage. Unknown counts include unfinished starts without results.
    Assignment alone never earns a matched label. Sensitivity bounds are descriptive.
-5. On withdrawal, revoke access at the authority first. `retire` replaces the single
+6. On withdrawal, revoke access at the authority first. `retire` replaces the single
    study document with a terminal marker and disables the entire comparison. There
    is no amended release or participant replacement. This does not erase original
    board records, external grants, backups or downloaded copies.
@@ -214,7 +222,7 @@ partial output. A concurrent change fails the conditional write. Keep the collec
 private. Authentication covers what the board captured, and relies on trusted writers,
 storage freshness, key custody and a consistent time source. It provides neither
 encryption nor protection against rollback of the whole store. A production launch
-still needs admission gating, live authorization and revocation, retention operations,
+still needs launch gating, live authorization and revocation, retention operations,
 an independently reviewed study design and disclosure controls.
 
 ## Implementation and acceptance work remaining
@@ -223,7 +231,7 @@ an independently reviewed study design and disclosure controls.
    synthetic fixtures and adversarial cases: cross-policy input, unmatched configurations, missing
    results, zero-start entrants/arms, corrupt histories, repeat attempts, revisions, withdrawals and
    disclosure fields.
-2. Integrate registration with the admission path and a live participant-use authority. Verify
+2. Integrate the study admission path with a launcher and a live participant-use authority. Verify
    revocation and retention across the deployment before collecting real outcomes.
 3. Select and independently validate the predeclared estimator for a concrete study design. Keep
    exploratory, descriptive and preregistered reports distinguishable.

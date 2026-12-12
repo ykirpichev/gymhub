@@ -227,7 +227,7 @@ class StudyRegistry:
         if at >= frozen["policy"]["starts_at"]:
             raise e.Conflict("registration must precede edition opening")
         self._replace(None, {"edition": edition, "spec": spec, "grant": grant, "registered_at": at,
-                             "ends_at": frozen["policy"]["ends_at"], "capture": None})
+                             "ends_at": frozen["policy"]["ends_at"], "permits": {}, "capture": None})
         return c.digest(spec)
 
     def _check(self, actor: str, action: str, record: dict) -> str:
@@ -235,6 +235,45 @@ class StudyRegistry:
         if grant["members"] != record["grant"]["members"]:
             raise PermissionError("participant permissions changed")
         return grant["access"]
+
+    def admit(self, entrant: str, edition: str, task: str, request_key: str) -> dict:
+        """Issue an intent only for an authenticated entrant in this study.
+
+        Save permission before binding. A crash may leave an unused reservation or
+        permit. Retry with the same key. A bound attempt can never gain a permit
+        after the fact. An intent alone does not authorize workspace launch.
+        """
+        record = self._load(edition)
+        access = self._check(entrant, "admit", record)
+        spec = record["spec"]
+        binding = spec["proposal"]["edition"]
+        if (task not in binding["task_versions"]
+                or entrant not in {row["entrant_id"] for row in _assignments(spec)}):
+            raise PermissionError("outside study assignment")
+        at = self._now()
+        if record["capture"] is not None or at >= record["ends_at"]:
+            raise e.Conflict("study closed")
+        context = a._context(self.store, edition, entrant, task)
+        if context["policy_digest"] != binding["policy_digest"]:
+            raise e.Conflict("study policy changed")
+        ticket = a.reserve(self.store, edition, entrant, task, request_key, at=at)
+        session = ticket["session_id"]
+        permits = record["permits"]
+        if ticket["reserved_at"] > at:
+            raise e.Conflict("reservation clock ahead")
+        if session not in permits:
+            if ticket["state"] != "reserved":
+                raise e.Conflict("cannot authorize a prior start")
+            permit = {"access": access, "at": at}
+            updated = {**record, "permits": {**permits, session: permit}}
+            self._replace(record, updated)
+        self._check(entrant, "admit", record)
+        current = self._load(edition)
+        now = self._now()
+        if (now < at or now >= current["ends_at"] or current["capture"] is not None
+                or session not in current["permits"]):
+            raise e.Conflict("invalid study window")
+        return a.bind(self.store, ticket["ledger_id"], ticket["reservation_id"], at=now)
 
     def capture(self, actor: str, edition: str) -> str:
         record = self._load(edition)
@@ -248,6 +287,14 @@ class StudyRegistry:
         report = _report(source, record["spec"], reference)
         at = self._now()
         rows = list(source.reads.values())
+        for row in rows:
+            if row["collection"] != a.LEDGERS or not row["value"]:
+                continue
+            for entry in row["value"]["entries"].values():
+                if entry["state"] == "bound":
+                    permit = record["permits"].get(entry["session_id"])
+                    if not permit or not entry["reserved_at"] <= permit["at"] <= entry["bound_at"]:
+                        raise e.Conflict("start lacks prior study authorization")
         if at < record["ends_at"] or any(
                 rev["recorded_at"] > at for row in rows if row["collection"] == p.JOURNALS and row["value"]
                 for rev in row["value"]["records"]):
