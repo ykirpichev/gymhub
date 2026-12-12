@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
-from gymhub import bundle, gpufallback, gymaccess, health, jobqueue, poolview, routing
+from gymhub import bundle, gpufallback, gymaccess, gymversions, health, jobqueue, poolview, routing
 from gymhub.board import auth
 from gymhub.board.auth import User, current_user, require_admin
 from gymhub.store import expires_in, now, problem_id
@@ -406,9 +406,7 @@ def publish_catalog(body: Catalog, worker: Worker = Depends(current_worker)):
             raise HTTPException(400, f"bad exercise name {slug!r}")
         slugs.add(slug)
         store.set("problems", problem_id(body.gym, slug), {**problem, "gym": body.gym, "updated_at": now()})
-    for doc_id, _doc in store.where("problems", "gym", body.gym):
-        if doc_id.split("__", 1)[1] not in slugs:
-            store.delete("problems", doc_id)
+    gymversions.prune_gym_rows(store, "problems", body.gym, slugs)
     # merge: keep settings made on the board (visibility, tags)
     store.set("gyms", body.gym, {**body.meta, "id": body.gym, "problems": len(slugs), "runner": worker.name, "updated_at": now()}, merge=True)
     return {"ok": True, "problems": len(slugs)}

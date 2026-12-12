@@ -42,6 +42,15 @@ def backend(request, tmp_path):
 
 
 
+def test_count_on_each_backend(backend):
+    scoped = PrefixedStore(backend, "course-")
+    assert scoped.count_where("problems", "gym", "a") == 0
+    backend.set("problems", "other", {"gym": "a"})
+    for slug, gym in (("one", "a"), ("two", "a"), ("three", "b")):
+        scoped.set("problems", slug, {"gym": gym})
+    assert scoped.count_where("problems", "gym", "a") == 2
+
+
 def race_then_retry_aborted(operations):
     """Firestore may exhaust its bounded SDK retries. Retry only an explicit ABORTED
     operation after the concurrent writers settle, keeping its original idempotency key/head.
