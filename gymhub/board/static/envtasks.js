@@ -117,7 +117,7 @@ function envTeamParts(team, components) {
 // What an attempt used and cost against its budget (gymhub/envtasks/budget.py).
 function envUsage(usage) {
   if (!usage) return "";
-  const usd = (value) => "$" + Number(value).toFixed(4);
+  const usd = (value) => "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
   const details = [usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
   if (usage.usd_declared != null) details.push(`declared model spend ${usd(usage.usd_declared)}`);
   if (usage.usd_sandbox != null) details.push(`estimated sandbox and checks ${usd(usage.usd_sandbox)}`);

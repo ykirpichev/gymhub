@@ -271,8 +271,8 @@ function noMarks() {
       assert.match(finish, /graded by a trusted worker.*Cost unknown.*estimated sandbox and checks \$0\.0006.*<b>Submit<\/b>/s);
       assert.doesNotMatch(finish, /Submit main|undefined|0 agent-minutes/);
       const known = await page.evaluate(() => envResultBody({ result: { reward: 0, status: "failed", tier: "self_reported",
-        usage: { cost_usd: 0.0006, usd_declared: 0, usd_sandbox: 0.0006, agent_minutes: 1, over: ["usd"] } } }));
-      assert.match(known, /self-reported.*Estimated cost \$0\.0006.*declared model spend \$0\.0000.*up to 1 agent-minutes.*over budget/s);
+        usage: { cost_usd: 0.000601, usd_declared: 0, usd_sandbox: 0.000601, agent_minutes: 1, over: ["usd"] } } }));
+      assert.match(known, /self-reported.*Estimated cost \$0\.000601.*declared model spend \$0\.0000.*up to 1 agent-minutes.*over budget/s);
       // A local Docker attempt must not offer a hosted MCP connection that cannot work.
       await page.evaluate(() => { data.sessions[0].where = "local"; return reset(); });
       assert.equal(await page.locator("#env-solo-agents [data-solo-join], #env-solo-agents [data-client]").count(), 0);

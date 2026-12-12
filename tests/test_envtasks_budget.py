@@ -90,3 +90,40 @@ def test_agent_views_rank_by_cost_and_over_budget_is_shown_not_ranked(board, tmp
     mine = ann.get(f"/api/env/competitions/{cid}", headers=H).json()["sessions"]
     usage = [ann.get(f"/api/env/sessions/{s['session_id']}", headers=H).json()["session"]["result"].get("usage") for s in mine]
     assert sorted((u["usd_declared"], u["over"]) for u in usage) == [(0.5, []), (9.0, ["usd"])]
+
+
+def test_cap_uses_known_sandbox_and_checks_when_agent_cost_is_unknown(tmp_path, monkeypatch):
+    store = SqliteStore(str(tmp_path / "db.sqlite"))
+    session = {"entrant": _roster(agents=1), "where": "remote", "team": {"checks": 2}}
+    monkeypatch.setattr(budget, "of_session", lambda *_: {**budget.DEFAULT, "usd": 0.005})
+    # One minute plus two checks is exactly the cap. One more millisecond exceeds it.
+    at_limit = budget.summary(store, session, 60000, None)
+    assert at_limit["over"] == [] and at_limit["cost_usd"] is None
+    for declared in (None, 0):
+        over = budget.summary(store, session, 60001, declared)
+        assert over["over"] == ["usd"]
+        assert (over["cost_usd"] is None) == (declared is None)
+        assert over["usd_declared"] == declared
+
+
+def test_caps_compare_before_rounding_and_do_not_double_count_a_retry(tmp_path, monkeypatch):
+    store = SqliteStore(str(tmp_path / "db.sqlite"))
+    session = {"entrant": _roster(agents=2), "declared": {"a0": 0.1, "a1": 0.2}}
+    monkeypatch.setattr(budget, "of_session", lambda *_: {**budget.DEFAULT, "usd": 0.3, "agent_minutes": 1})
+    assert budget.summary(store, session, 30000, 0.1, "a0")["over"] == []
+    assert budget.summary(store, session, 30001, 0.100001, "a0")["over"] == ["agent_minutes", "usd"]
+
+
+def test_weekly_overrun_before_display_rounding_is_unranked(board, tmp_path):
+    from tests.test_envtasks_rosters import _team
+
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    cid = competitions.week_id()
+    response = owner.put(f"/api/env/competitions/{cid}", json={"tasks": [{"gym": "systems", "slug": "fix_rate_limiter"}],
+                                                                 "budget": {"usd": 1}}, headers=H)
+    assert response.status_code == 200
+    team = _team(ann, "Tiny overrun", agents=["a"])
+    _attempt(board, ann, cid, team["entrant_id"], cost=1.000001, host=_host(board, owner))
+    for view in ("hybrid", "all"):
+        rows = ann.get(f"/api/env/competitions/{cid}/standings?view={view}", headers=H).json()["rows"]
+        assert len(rows) == 1 and rows[0]["over_budget"] == ["usd"] and rows[0]["rank"] is None
