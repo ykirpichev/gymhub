@@ -132,7 +132,7 @@ function revealHtml(shown) {
 
 async function renderQuestion(gymId, slug, data) {
   const { problem, gym } = data;
-  setCrumbs([["Gyms", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const progress = data.progress || {};
   const solved = Object.values(progress.langs || {}).some((entry) => entry.first_solved);
   const tried = Object.values(progress.langs || {}).some((entry) => entry.attempts);

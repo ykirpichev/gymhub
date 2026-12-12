@@ -106,7 +106,7 @@ def live_board(tmp_path):
         kinds = {}
         for problem in questions["problems"]:
             kinds.setdefault(problem["kind"], problem["slug"])
-        yield base, ["#/", "#/gyms", "#/gym/algo", "#/gym/ml-fundamentals", f"#/gym/algo/{code_slug}",
+        yield base, ["#/", "#/gyms", "#/tasks", "#/gym/algo", "#/gym/ml-fundamentals", f"#/gym/algo/{code_slug}",
                      *(f"#/gym/ml-fundamentals/{slug}" for kind, slug in sorted(kinds.items()) if kind != "code"),
                      "#/compute", "#/admin", "#/new-gym"]
     finally:

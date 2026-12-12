@@ -198,7 +198,7 @@ function learningPathPanel(gyms) {
     </details>`;
 }
 
-// One line per gym: name, progress, what is next. With `detail` (the Gyms page) also the
+// One line per gym: name, progress, what is next. With `detail` (the Learn page) also the
 // description and what it needs.
 function gymRow(gym, detail = false) {
   const practice = practiceProblems(gym);
@@ -242,6 +242,59 @@ function reviewSection(reviews) {
     <section class="next-grid">${cards}</section>${more ? `<p class="muted small">${more.trim()}.</p>` : ""}${later}`;
 }
 
+// The catalog is the authority for visibility and titles on this board. Don't offer a
+// missing gym or expose workspace links to people without task access.
+const PRACTICE_PATHS = [
+  { title: "Stop a retry storm", goal: "Recover from a slowdown without flooding the service.",
+    steps: ["slo/overload_lesson", "slo/retry_amplification", "slo/stop_retry_storm", "terminal/retry_storm", "teams/gateway_retry_storm"] },
+  { title: "Find the slow requests", goal: "Measure the tail across a fleet and bring latency back under control.",
+    steps: ["slo/tail_lesson", "slo/fanout_tail", "slo/latency_report", "terminal/fleet_latency_p99", "teams/inference_slo"] },
+  { title: "Serve more LLM requests", goal: "Size the cache and keep long prompts from stalling other users.",
+    steps: ["slo/serving_lesson", "slo/kv_cache_size", "slo/batch_scheduler", "terminal/kv_cache_planner", "terminal/batch_scheduler", "teams/prefix_cache_serving"] },
+];
+
+function practicePaths(gyms, tasks) {
+  const slo = gyms.find(gym => gym.id === "slo");
+  const available = new Map();
+  // The retry exercise, repository and team task share a catalog title.
+  const labels = {
+    "slo/stop_retry_storm": "Write a client retry policy",
+    "terminal/retry_storm": "Fix the inference client",
+    "teams/gateway_retry_storm": "Recover the inference gateway",
+  };
+  for (const item of slo?.problem_list || []) {
+    const kind = item.kind === "lesson" ? "Lesson" : item.kind === "code" ? "Code" : "Exercise";
+    available.set("slo/" + item.slug, {title: item.title, kind, solved: isSolved(slo, item.slug)});
+  }
+  for (const item of tasks) {
+    available.set(item.gym + "/" + item.slug, {title: item.title, kind: item.gym === "teams" ? "Team" : "Repository"});
+  }
+  return PRACTICE_PATHS.map(path => ({...path, steps: path.steps.filter(key => available.has(key)).map(key => ({
+    ...available.get(key), title: labels[key] || available.get(key).title, href: (key.startsWith("slo/") ? "#/gym/" : "#/task/") + key,
+  }))})).filter(path => path.steps.length >= 2);
+}
+
+function practicePanel(paths) {
+  if (!paths.length) return "";
+  const cards = paths.map(path => `<article class="panel"><h3>${esc(path.title)}</h3>
+    <p class="muted">${esc(path.goal)}</p>
+    <ol>${path.steps.map(step => `<li><a href="${step.href}"><span class="small">${step.kind}${step.solved ? " · Solved" : ""}</span>
+      ${esc(step.title.replace(/^Lesson: /, ""))}</a></li>`).join("")}</ol></article>`).join("");
+  return `<section aria-label="Guided practice" class="practice-paths">${cards}</section>`;
+}
+
+// Keep the standard course controls. Offer the next cross-gym step only after visiting Practice.
+function practiceNext(hash) {
+  for (const path of state.practicePaths || []) {
+    const index = path.steps.findIndex(step => step.href === hash);
+    if (index < 0) continue;
+    const next = path.steps[index + 1];
+    return `<div class="practice-next small"><a href="#/tasks">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
+      ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/tasks">Choose another path →</a>`}</div>`;
+  }
+  return "";
+}
+
 async function renderHome() {
   setCrumbs([]);
   const [data, me] = await Promise.all([api("/api/home"), api("/api/me").catch(() => null)]);
@@ -253,6 +306,7 @@ async function renderHome() {
   const gyms = data.gyms;
   if (!gyms.length) {
     view.innerHTML = `<section class="panel empty"><h2>Welcome</h2>
+      ${tryChallengeLink()}
       <p>No gyms are published yet. Start the runner on your GPU machine; it publishes every local gym here.</p>
       <pre>source .venv/bin/activate\npython -m gymhub.runner</pre></section>`;
     return;
@@ -335,9 +389,10 @@ async function renderHome() {
   view.innerHTML = `
     ${runnerBanner(data.runners)}
     <section class="home-intro"><h1>${first ? `Welcome back, ${esc(first)}` : "Welcome to GymHub"}</h1>
-      <p>Training for engineers, not models. ${summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
+      <p>${summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
+    ${summary.last ? "" : `<p><a class="button primary try-link" href="/static/try.html">Try the retry storm simulation · 2 min</a></p>`}
     <section class="home-top">${continueCard}${stats}</section>
-    ${state.me?.env_tasks ? `<section class="panel home-challenge"><h3>This week's challenge: people, agents, and both</h3>
+    ${state.me?.env_tasks ? `<section class="panel home-challenge"><h3>This week in the Arena</h3>
       <p class="small">Play a real task alone or with your own agents (Claude Code, Codex, Cursor, any MCP client), and see how people,
         agents and people with agents compare on one leaderboard.</p>
       <p><a class="primary-link" href="#/challenge">Play with your agents and see the leaderboard →</a></p></section>` : ""}

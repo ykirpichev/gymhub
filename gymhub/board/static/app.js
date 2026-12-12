@@ -421,7 +421,7 @@ async function renderGym(gymId) {
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
   const gym = data.gym;
   rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
-  setCrumbs([["Gyms", "#/gyms"], [gym.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gym.title, null]]);
   const problems = data.problems.map((problem) => ({ ...problem, status: exerciseState(data.progress, data.tests_changed, problem) }));
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
   const path = problems.filter((problem) => !problem.warmup);
@@ -720,7 +720,7 @@ async function renderProblem(gymId, slug, review = false) {
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
   if (viewMode() === "ide" && !review && !smallScreen()) return renderIde(gymId, slug);
-  setCrumbs([["Gyms", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
@@ -1605,7 +1605,7 @@ async function route() {
   view.innerHTML = `<p class="muted loading">Loading…</p>`;
   try {
     if (parts[0] === "explore") {
-      // Explore is part of the Gyms page now; old links land there.
+      // Explore is part of the Learn page now; old links land there.
       location.replace("#/gyms");
       return;
     }
@@ -1620,7 +1620,7 @@ async function route() {
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "compute") await renderCompute();
-    else if (parts[0] === "tasks" && state.me.env_tasks) await renderEnvTasks();
+    else if (parts[0] === "tasks") await renderEnvTasks();
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
@@ -1629,6 +1629,7 @@ async function route() {
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
+      if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
@@ -1693,9 +1694,10 @@ async function boot() {
     if (joined.error) alert(joined.error);
   }
   state.me = me;
-  document.getElementById("nav-tasks")?.classList.toggle("hidden", !me.env_tasks);
+  state.practicePaths = [];
+  document.getElementById("nav-needs")?.remove();
   document.getElementById("nav-challenge")?.classList.toggle("hidden", !me.env_tasks);
-  if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds();
+  if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds(true);
   renderUserMenu(me);
   watchMachines();
   if (!booted) {
@@ -1729,8 +1731,9 @@ async function renderSignIn(message = "") {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
-        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
+        <p class="landing-tagline">Practice real engineering.</p>
+        <p class="muted">Fix a failing service, tune a GPU kernel or build an LLM scheduler. See how your changes hold up under load.</p>
+        ${invite ? "" : tryChallengeLink()}
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" id="signin-error">${esc(message)}</p>
@@ -1797,8 +1800,9 @@ async function renderLocalSignIn(config, invite, message = "") {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
-        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
+        <p class="landing-tagline">Practice real engineering.</p>
+        <p class="muted">Fix a failing service, tune a GPU kernel or build an LLM scheduler. See how your changes hold up under load.</p>
+        ${joining ? "" : tryChallengeLink()}
         ${form}
         <p class="signin-error" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
@@ -1828,12 +1832,16 @@ async function renderLocalSignIn(config, invite, message = "") {
 }
 
 // What a signed-out visitor sees below the sign-in card: what is here and how it works.
+function tryChallengeLink() {
+  return `<a class="button primary try-link" href="/static/try.html">Try a challenge · No sign-in</a>`;
+}
+
 function landingSections(config) {
   const source = config.source_url || "";
   return `
     <section class="landing">
       <h2>What GymHub is</h2>
-      <p class="landing-human">A gym for engineers: you practice the skills yourself. Agents can compete, but we don't train models on your work.</p>
+      <p class="landing-human">Learn through short exercises and practice on simulated systems. On pilot boards, enter the weekly Arena alone or with teammates and coding agents.</p>
       <div class="landing-why">
         <div class="landing-gym"><b>Runs in your browser</b>
           <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
@@ -1890,7 +1898,8 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
+        <p class="landing-tagline">Practice real engineering.</p>
+        ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
         <p class="muted small">Ask the board's admin for an invite link and open it while signed in with this account.</p>
@@ -1919,6 +1928,7 @@ function renderUserMenu(me) {
     : `<span class="avatar letter">${esc((user.name || user.email || "?")[0].toUpperCase())}</span>`;
   slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}">${avatar}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
+      <a href="#/compute">Compute</a>
       ${user.is_admin ? `<a href="#/admin">Admin</a>` : ""}
       ${me.auth !== "dev" ? `<a href="#/account">Your data</a>` : ""}
       ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">Sign out</button>` : ""}
@@ -1929,6 +1939,7 @@ function renderUserMenu(me) {
     out.addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.me = null;
+      state.practicePaths = [];
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
       renderSignIn("You are signed out.");
@@ -2113,7 +2124,7 @@ async function renderAdmin() {
     ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
-    <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Gyms</a> page.</p>
+    <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Learn</a> page.</p>
     <section class="panel"><h3>Invite someone</h3>
       <form id="invite-form" class="admin-form">
         ${local

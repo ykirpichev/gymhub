@@ -2,6 +2,19 @@
 
 The board is a web app that lists every gym, has an in-browser editor, and shows your progress. It never runs code itself: it stores jobs, and machines you add pick them up and grade them (see [Self-hosting](self-hosting.md)). This page covers what learners and gym authors do on it.
 
+## Where to start
+
+Open **Try a challenge** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.
+
+- **Learn** opens the catalog of courses and exercises.
+- **Practice** connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.
+- **Arena** opens the weekly challenge for boards and members with task access. If a task appears in both modes, select **Practice** before starting to keep it off the leaderboard.
+- **Compute** is in the account menu and the runner status link.
+
+Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and competition or practice mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
+
+See the [solo and agent-assisted pilot](practice-pilot.md) for a small group trial.
+
 ## Gyms and their command-line tools
 
 | Gym | CLI | Exercises |
@@ -44,7 +57,7 @@ The easiest way to write a gym is one [Gym Markdown](../gymhub/GYM_MARKDOWN.md) 
 
 ### Uploading a gym (no repo access needed)
 
-A gym does not have to live in this repo. Anyone allowed to run code can upload one at the bottom of the board's **Gyms** page, and each upload becomes a new **version**:
+A gym does not have to live in this repo. Anyone allowed to run code can upload one at the bottom of the board's **Learn** page, and each upload becomes a new **version**:
 
 1. Start from `examples/gyms/hello`. Give the gym its own `id` in `gym.json`, and add a reference solution for each exercise in `problems/<slug>/solution/<file>`. Machines use it to prove the exercise can be solved; learners never see it.
 2. Pack the gym with `python -m gymhub.packages pack path/to/gym`, which checks it first, then upload the `.tar.gz` on the Admin page.
@@ -98,7 +111,7 @@ Owners and editors see **Progress** per exercise. It shows aggregate counts only
 
 ### Writing a gym without files
 
-- **In the browser:** on the Gyms page, choose **Write a gym in the browser**. Each exercise is defined by:
+- **In the browser:** on the Learn page, choose **Write a gym in the browser**. Each exercise is defined by:
   - a statement and optional hints;
   - the parameters of `solve(...)`;
   - a starter and an optional reference solution;
@@ -106,7 +119,7 @@ Owners and editors see **Progress** per exercise. It shows aggregate counts only
 
   **Publish a version** turns the draft into a normal package, validated like any upload. For an editor-made gym, **Edit in the browser** in its Manage panel opens the draft again. The editor makes Python gyms; for C++ or custom graders, upload a package instead.
 - **From a terminal:**
-  1. Create an API token under "Publish from a terminal or CI" on the Gyms page.
+  1. Create an API token under "Publish from a terminal or CI" on the Learn page.
   2. Run `GYMHUB_BOARD=https://<board> GYMHUB_TOKEN=gp_… python -m gymhub.cli gym push path/to/gym --wait`.
 
   To run the machine's checks on your own computer first, use `python -m gymhub.cli gym validate path/to/gym`. Tokens can only upload versions and read their status.
@@ -199,7 +212,7 @@ Each setting is stored with your account, and the browser asks for permission on
 These commands keep VS Code, Cursor or any editor in sync with the board:
 
 ```
-python -m gymhub.cli login --board https://<board> --token gp_…   # token: Gyms page, "Publish from a terminal or CI"
+python -m gymhub.cli login --board https://<board> --token gp_…   # token: Learn page, "Publish from a terminal or CI"
 python -m gymhub.cli pull algo                                     # ./algo/<exercise>/solution.py, PROBLEM.md
 python -m gymhub.cli watch algo                                    # every save is pushed to the board
 python -m gymhub.cli run algo/dijkstra/solution.py                 # every case with output, nothing recorded

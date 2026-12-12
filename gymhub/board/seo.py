@@ -22,8 +22,8 @@ from fastapi.responses import PlainTextResponse, Response
 router = APIRouter()
 
 SITEMAP_PATHS = ("/", "/privacy", "/terms")
-DESCRIPTION = ("GymHub: practice GPU kernels, ML, LLM and algorithm exercises in your browser, "
-               "graded on real machines. Free and open source.")
+DESCRIPTION = ("Practice real engineering with GymHub. Fix failing services, tune GPU kernels "
+               "and build LLM systems with tests and benchmarks.")
 
 
 def public_url() -> str:

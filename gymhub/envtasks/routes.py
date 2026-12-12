@@ -87,7 +87,7 @@ router.include_router(_hosted_execution_routes())
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")
-RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
+RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "elapsed_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "modes", "env", "gym_title", "track", "license", "source_url", "digest", "image", "team")
 

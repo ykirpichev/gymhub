@@ -71,8 +71,9 @@ async function renderGyms() {
   let query = state.gymQuery || "";
   let tag = state.gymTag || "";
   view.innerHTML = `${runnerBanner(data.runners)}
-    <div class="page-head"><h2 class="page-title">Gyms</h2>
+    <div class="page-head"><h2 class="page-title">Learn</h2>
       <input id="gym-search" class="gym-search" type="search" placeholder="Search title, description, tag" value="${esc(query)}" aria-label="Search gyms"></div>
+    <p><a href="#/tasks">Practice on a simulated service →</a></p>
     ${learningPathPanel(gyms)}
     ${tags.length ? `<div class="explore-tags" id="gym-tags">${tags.map((t) => `<button class="tag" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
     <div id="gym-lists"></div>

@@ -1,6 +1,6 @@
 "use strict";
-// Environment tasks (RFC 001, docs/design/stateful-tasks/): the Tasks list and a task's page. Shown only when
-// the board runs with GYMHUB_ENV_TASKS=1 (/api/me "env_tasks"). The workspace is either a container on your own
+// Practice is available on all boards. Repository tasks require /api/me "env_tasks".
+// The workspace is either a container on your own
 // machine (python -m gymhub.cli task ...; the page shows the commands and takes the snapshot, work.tar, as an
 // upload) or, where the board has a Modal task host, a terminal in the browser (M2: envTerminal). Then the verdict.
 // Uses helpers from app.js (api, esc, md, ago, view, state, setCrumbs). Loaded before app.js.
@@ -9,9 +9,24 @@ const ENV_ACTIVE = ["queued", "provisioning", "ready", "running"];
 const ENV_WAITING = ["submitted", "verifying"];
 
 async function renderEnvTasks() {
-  setCrumbs([["Tasks", null]]);
-  const data = await api("/api/env/tasks");
+  setCrumbs([["Practice", null]]);
+  const here = location.hash;
+  const pilot = state.me?.env_tasks;
+  const [home, data] = await Promise.all([
+    api("/api/home").catch(() => ({gyms: []})),
+    pilot ? api("/api/env/tasks") : {tasks: []},
+  ]);
+  if (location.hash !== here) return;
   const rows = data.tasks || [];
+  state.practicePaths = practicePaths(home.gyms, rows);
+  const intro = `<section class="panel practice-intro">
+    <div><h2>Practice</h2><p>Start with a two-minute simulation. Tune the retry policy and watch a service recover.</p></div>
+    <a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a></section>
+    ${practicePanel(state.practicePaths)}`;
+  if (!pilot) {
+    view.innerHTML = intro + `<p><a href="#/gyms">Browse all courses →</a></p>`;
+    return;
+  }
   const byGym = new Map();
   for (const task of rows) {
     if (!byGym.has(task.gym)) byGym.set(task.gym, []);
@@ -26,10 +41,10 @@ async function renderEnvTasks() {
           <div class="muted small">${esc(task.summary || "")}</div></li>`).join("")}
       </ul></section>`);
   view.innerHTML = `
-    <section class="panel"><h2>Environment tasks <span class="badge wait">preview</span></h2>
-      <p class="muted">Real work in a real Linux workspace: a container on your own machine, with a terminal. When you
-        submit, a fresh container checks your work against hidden tests.</p>
-      ${rows.length ? `<p><a class="primary-link" href="#/challenge">This week's challenge and leaderboard →</a></p>` : ""}
+    ${intro}
+    <section class="panel"><h2>Repository tasks <span class="badge wait">preview</span></h2>
+      <p class="muted">Fix a repository in a Linux workspace. Submit your changes to run hidden tests in a fresh container.</p>
+      ${rows.length ? `<p><a class="primary-link" href="#/challenge">Arena · This week's challenge and leaderboard →</a></p>` : ""}
       <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
         an agent its own token for the agent API. <a href="#/profile">Your profile</a>: how you do alone, as a lead, a worker
         and a reviewer.</p></section>
@@ -45,7 +60,7 @@ function envFeedbackSummary(f) {
       <td>${t.size.too_short} / ${t.size.right} / ${t.size.too_long}</td><td>${pct(t.verdict_matched)}</td><td>${pct(t.again)}</td>
       <td>${t.would_pay.yes} / ${t.would_pay.maybe} / ${t.would_pay.no}</td></tr>`).join("");
   const comments = f.comments.map((c) => `<li><span class="muted">${esc(c.task)} · ${esc(ago(c.at))}</span>
-      ${c.broke ? `<b>broke:</b> ${esc(c.broke)} ` : ""}${esc(c.comment)}</li>`).join("");
+      ${c.broke ? `<b>broke:</b> ${esc(c.broke)} ` : ""}${esc(c.comment)}${c.learned ? `<div><b>Next time</b> · ${esc(c.learned)}</div>` : ""}</li>`).join("");
   const calls = f.interviews.map((r) => `<tr><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td class="muted small">${esc(r.from_task)} · ${esc(ago(r.at))}</td>
       <td><label class="check"><input type="checkbox" data-contacted="${esc(r.uid)}" ${r.contacted ? "checked" : ""}> contacted</label></td></tr>`).join("");
   return `<h4>Feedback</h4>
@@ -122,12 +137,12 @@ function envMinutesLeft(session) {
 function envTeamParts(team, components) {
   const parts = team?.parts || [];
   if (!parts.length) return "";
-  const mark = (key) => (components ? (components[key] === 1 ? `<span class="badge good">fixed</span>` : `<span class="badge bad">not yet</span>`) : "");
+  const mark = (key) => (components ? (components[key] == null ? `<span class="muted">unreported</span>` : components[key] === 1 ? `<span class="badge good">fixed</span>` : `<span class="badge bad">not yet</span>`) : "");
   const rows = parts.map((part) => `<tr><td>${esc(part.title)}${part.kind === "judgment" ? ` <span class="badge wait" title="A policy or trade-off call: a person approves this part's requests">judgment</span>` : ""}</td><td class="muted small">${(part.paths || []).map((path) => `<code>${esc(path)}</code>`).join(" ")}</td>
       <td class="small">${Math.round(Number(part.weight) * 100)}%</td><td>${mark(`part_${part.id}`)}</td></tr>`).join("");
   const system = team.system ? `<tr><td><b>${esc(team.system.title)}</b></td><td class="muted small">needs every part</td>
       <td class="small">${Math.round(Number(team.system.weight) * 100)}%</td><td>${mark("system")}</td></tr>` : "";
-  return `<table class="env-history env-parts"><tbody>${rows}${system}</tbody></table>`;
+  return `<div class="attempt-scroll"><table class="env-history env-parts"><tbody>${rows}${system}</tbody></table></div>`;
 }
 
 // What an attempt used and cost against its budget (gymhub/envtasks/budget.py).
@@ -164,6 +179,50 @@ function envResult(session, team = null) {
   return out + board;
 }
 
+// Only use the matching task's published check names. Older revisions may score different parts.
+function envCheckSummary(team, components) {
+  const checks = team.parts.map(part => ({...part, key: "part_" + part.id}));
+  if (team.system) checks.push({...team.system, key: "system"});
+  const passed = checks.filter(check => components[check.key] === 1);
+  const missing = checks.filter(check => components[check.key] == null);
+  const next = checks.find(check => components[check.key] === 0);
+  const focus = next?.paths?.[0];
+  const suggestion = next && (next.key !== "system" || passed.length === team.parts.length)
+    ? `<p>Next, ${focus ? `check <code>${esc(focus)}</code> against its contract` : "run the parts together and inspect the system check"}.
+       Look for a case that reproduces “${esc(next.title)}”.</p>` : "";
+  return `<div class="check-summary"><strong>${passed.length} of ${checks.length} checks passed</strong>
+    ${missing.length ? ` · ${missing.length} unreported` : ""}
+    ${passed.length ? `<div>Passed · ${passed.map(item => esc(item.paths?.[0] || item.title)).join(", ")}</div>` : ""}
+    ${suggestion}</div>`;
+}
+
+function envElapsed(result) {
+  if (!Number.isFinite(result.elapsed_ms)) return "Unknown";
+  const seconds = Math.round(result.elapsed_ms / 1000);
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function envComparison(session, earlier) {
+  if (!session.task_version_id || !session.result?.tier || session.result.reward == null || session.result.message) return "";
+  const matches = earlier.filter(other => other.task_version_id === session.task_version_id &&
+    (other.competition_id || "") === (session.competition_id || "") && other.result?.tier === session.result.tier &&
+    other.result.reward != null && !other.result.message);
+  const previous = matches.find(other => other.entrant?.view !== session.entrant?.view) || matches[0];
+  if (!previous) return "";
+  const row = (attempt, label) => {
+    const {result, entrant} = attempt;
+    const usage = result.usage;
+    const cost = usage?.hosted_pending ? "Pending" : usage?.cost_usd == null ? "Unknown" : "$" + Number(usage.cost_usd).toFixed(6);
+    return `<tr><th scope="row">${label}<br><span class="muted small">${esc(entrant?.view || "Unlabeled")}</span></th>
+      <td>${esc(result.reward)}</td><td>${envElapsed(result)}</td><td>${cost}</td></tr>`;
+  };
+  return `<details class="fold"><summary>Compare attempts on this version</summary>
+    <div class="attempt-scroll"><table class="table"><thead><tr><th>Roster</th><th>Reward</th><th>Elapsed</th><th>Est. cost</th></tr></thead>
+    <tbody>${row(session, "Latest")}${row(previous, "Earlier")}</tbody></table></div>
+    <p class="small muted">The comparison favors a different roster type. Both results have the same grading tier and come from practice or the same competition.
+      Elapsed time includes idle time. Costs can include declared spend. A roster shows who could participate.</p></details>`;
+}
+
 function envResultBody(session, team = null) {
   const result = session.result;
   if (!result) {
@@ -175,9 +234,10 @@ function envResultBody(session, team = null) {
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
   const grading = result.tier === "trusted_worker" ? "graded by a trusted worker"
     : result.tier === "self_reported" ? "self-reported" : "grading source unknown";
-  const tier = ` <span class="muted small">(${grading})</span>`;
+  const elapsed = Number.isFinite(result.elapsed_ms) ? " · " + envElapsed(result) + " elapsed" : "";
+  const tier = ` <span class="muted small">(${grading})${elapsed}</span>`;
   if (team?.parts?.length && result.components) {
-    return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envTeamParts(team, result.components)}${envUsage(result.usage)}`;
+    return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envCheckSummary(team, result.components)}${envTeamParts(team, result.components)}${envUsage(result.usage)}`;
   }
   const parts = Object.entries(result.components || {}).filter(([key]) => key !== "reward")
     .map(([key, value]) => `${esc(key.replace(/_/g, " "))} ${esc(value)}`);
@@ -1054,12 +1114,13 @@ function envSummaryPanel(summary, names) {
 }
 
 // After Submit: the verdict, where it ranks this week, what the cost line means, and where to go next.
-function envFinish(session, task, openWeek = null) {
+function envFinish(session, task, openWeek = null, earlier = []) {
   const result = session.result || {};
   const usage = result.usage || {};
   const agents = Number(session.entrant?.agents || 0);
   const scored = result.reward != null && !result.message;
-  const head = !scored ? "Not scored" : result.status === "passed" ? "Done: it passed" : "Done: graded";
+  const head = !scored ? "Not scored" : result.status === "passed" ? "Task passed" : result.reward > 0 ? "Partial progress" : "Task graded";
+  const sameVersion = !task.id || task.id === session.task_version_id;
   const cost = scored && usage.hosted_pending
     ? `<p class="small">Hosted spending includes settled calls only. Check back for the final charge.</p>`
     : scored && usage.cost_usd == null && (agents || session.agents?.length)
@@ -1067,14 +1128,15 @@ function envFinish(session, task, openWeek = null) {
         enter it next to <b>${session.team ? "Submit main" : "Submit"}</b> before submitting in the browser.
         The leaderboard ranks unknown costs last in cost views.</p>` : "";
   const week = session.competition_id && scored;
-  return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, task.team)}
+  return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, sameVersion ? task.team : null)}
+    ${envComparison(session, earlier)}
     ${!session.competition_id ? `<p class="small">Practice result: this does not enter the weekly leaderboard.${openWeek ? " To compete, start a new weekly challenge attempt." : ""}</p>` : ""}
     ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
     ${cost}
     ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
       them new Connect commands (the old link and token stop working).</p>` : ""}
     <p class="env-finish-next">${week ? `<a class="button primary" href="#/challenge/${encodeURIComponent(session.competition_id)}">See the leaderboard</a>` : ""}
-      <a class="button" href="#/challenge">Try another task</a>
+      <a class="button" href="#/tasks">Try another task</a>
       <a class="button" href="#env-again" data-again>Play this again</a></p></div>`;
 }
 
@@ -1205,28 +1267,36 @@ function envNeedsYou(session, board, team) {
   return fresh;
 }
 
-// The Tasks link in the navigation counts what waits on you in any running team attempt, and leads
-// to it. Asked for when a page opens, at most once a minute: nothing polls in the background.
+// Give waiting reviews their own link so Practice always opens the paths.
 const envNav = { at: 0 };
+function envNeedsLink(href, count, blocking) {
+  document.getElementById("nav-needs")?.remove();
+  if (!count) return;
+  const link = document.createElement("a");
+  link.id = "nav-needs";
+  link.href = href;
+  link.className = "badge " + (blocking ? "bad" : "wait");
+  link.textContent = count;
+  link.title = "Asks and reviews waiting on your team";
+  link.setAttribute("aria-label", count + " team items waiting");
+  document.getElementById("nav-tasks")?.after(link);
+}
+
 async function envNavNeeds(force = false) {
-  const link = document.getElementById("nav-tasks");
-  if (!link || (!force && Date.now() - envNav.at < 60000)) return;
+  if (!force && Date.now() - envNav.at < 60000) return;
+  const me = state.me;
   envNav.at = Date.now();
   const data = await api("/api/env/team/needs").catch(() => null);
-  link.querySelector(".nav-count")?.remove();
-  const first = data?.sessions?.[0];
-  link.setAttribute("href", first ? `#/task/${encodeURIComponent(first.gym)}/${encodeURIComponent(first.slug)}` : "#/tasks");
-  if (!first) return;
-  link.insertAdjacentHTML("beforeend", ` <span class="badge ${data.sessions.some((row) => row.blocking) ? "bad" : "wait"} nav-count" title="Asks and reviews waiting on you in your team's attempt">${esc(data.count)}</span>`);
+  if (!data || !state.me?.env_tasks || state.me.user?.uid !== me.user?.uid) return;
+  const first = data.sessions?.[0];
+  envNeedsLink(first ? `#/task/${encodeURIComponent(first.gym)}/${encodeURIComponent(first.slug)}` : "",
+    first ? data.count : 0, data.sessions?.some(row => row.blocking));
 }
 window.addEventListener("hashchange", () => { if (state.me?.env_tasks) envNavNeeds(); });
-// On the team page itself the count follows the board the page already reads.
+
 function envNavCount(items) {
-  const link = document.getElementById("nav-tasks");
-  if (!link) return;
-  link.querySelector(".nav-count")?.remove();
   envNav.at = Date.now();
-  if (items.length) link.insertAdjacentHTML("beforeend", ` <span class="badge ${items.some((item) => item.rank === 1) ? "bad" : "wait"} nav-count">${esc(items.length)}</span>`);
+  envNeedsLink(location.hash, items.length, items.some(item => item.rank === 1));
 }
 
 // Look at the team again (only the team panel: the page's terminals stay connected), every 4 s while a
@@ -1528,6 +1598,7 @@ function envFeedbackForm() {
       <label class="wide">Did anything break (terminal, saving, submit, verdict)? <input name="broke" maxlength="1000" placeholder="optional"></label>
       <p class="small">Would you do another one next week? ${radios("again", [["yes", "yes"], ["no", "no"]])}</p>
       <p class="small">Would you pay for a new set every month? ${radios("would_pay", [["yes", "yes"], ["maybe", "maybe"], ["no", "no"]])}</p>
+      <label class="wide">What would you do differently next time? <input name="learned" maxlength="1000" placeholder="Optional · a technique, mistake or decision"></label>
       <label class="wide">Anything else? <input name="comment" maxlength="1000" placeholder="what felt fake, what you'd want next"></label>
       <label class="check"><input type="checkbox" name="interview"> I'm happy to talk for 20 minutes about it (we'll email you)</label>
       <button class="primary">Send</button> <span id="env-feedback-out" class="small"></span></form></details>`;
@@ -1542,7 +1613,7 @@ function envWireFeedback(session, rerender) {
     const body = {
       realistic: Number(data.get("realistic")) || null, size: data.get("size"), verdict_matched: data.get("verdict_matched"),
       again: data.get("again"), would_pay: data.get("would_pay"), broke: data.get("broke") || "", comment: data.get("comment") || "",
-      interview: data.get("interview") === "on",
+      learned: data.get("learned") || "", interview: data.get("interview") === "on",
     };
     try {
       await api(`/api/env/sessions/${encodeURIComponent(session.session_id)}/feedback`, { method: "POST", body: JSON.stringify(body) });
@@ -1577,7 +1648,7 @@ async function renderEnvTask(gym, slug) {
   ]);
   const task = data.task;
   const sessions = data.sessions || [];
-  setCrumbs([["Tasks", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
+  setCrumbs([["Practice", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
   // Teams you are a person on (solo first): start a session for one of them.
   const teams = (entrants.entrants || []).filter(envCanPlay);
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
@@ -1648,7 +1719,7 @@ async function renderEnvTask(gym, slug) {
           : `<p class="muted small">Agents connect to a workspace in the browser, which this board cannot start right now.</p>`}`}
       <div id="env-start-result"></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
-    work = last?.result ? `${envFinish(last, task, data.week)}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
+    work = last?.result ? `${envFinish(last, task, data.week, sessions.slice(1))}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
       ${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}
       <details class="fold" id="env-again"><summary>Play this task again</summary>${again}</details>` : again;
   }
@@ -1656,6 +1727,7 @@ async function renderEnvTask(gym, slug) {
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : ""}</td></tr>`).join("");
   view.innerHTML = `
+    ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
     <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
@@ -2061,7 +2133,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const data = await api(`/api/env/competitions/${encodeURIComponent(id)}?view=${encodeURIComponent(chosen)}`);
   const competition = data.competition;
   const cid = competition.competition_id;
-  setCrumbs([["Tasks", "#/tasks"], [competition.title, null]]);
+  setCrumbs([["Arena", "#/challenge"], [competition.title, null]]);
   const sessions = data.sessions || [];
   const remote = Boolean(data.remote?.available);
   const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
@@ -2242,7 +2314,7 @@ function envTeamCard(team) {
 }
 
 async function renderEnvTeams() {
-  setCrumbs([["Tasks", "#/tasks"], ["Teams and agents", null]]);
+  setCrumbs([["Practice", "#/tasks"], ["Teams and agents", null]]);
   const teams = (await api("/api/env/entrants")).entrants || [];
   view.innerHTML = `
     <section class="panel"><h2>Teams and agents <span class="badge wait">preview</span></h2>
@@ -2305,7 +2377,7 @@ async function renderEnvTeams() {
 }
 
 async function renderEnvTeamJoin(code) {
-  setCrumbs([["Tasks", "#/tasks"], ["Teams and agents", "#/teams"], ["Join", null]]);
+  setCrumbs([["Practice", "#/tasks"], ["Teams and agents", "#/teams"], ["Join", null]]);
   view.innerHTML = `<section class="panel"><h2>Join a team</h2>
     <p>You were invited to a team. Joining shows your display name to its other members, and the team's name (not yours)
       in standings.</p><p><button class="primary" id="env-join">Join</button></p><div id="env-join-result"></div></section>`;
@@ -2354,14 +2426,14 @@ function envShare(profile, action) {
 
 async function renderEnvProfile(publicId) {
   if (publicId) {
-    setCrumbs([["Tasks", "#/tasks"], ["Profile", null]]);
+    setCrumbs([["Practice", "#/tasks"], ["Profile", null]]);
     const profile = (await api(`/api/env/profiles/${encodeURIComponent(publicId)}`)).profile;
     const who = profile.kind === "agent" ? `${profile.name} (${[profile.model, profile.harness].filter(Boolean).join(", ")})` : profile.name || "A member";
     view.innerHTML = `<section class="panel">${envProfileCard(profile, who)}
       <p class="muted small">A practice signal from verified attempts on this board, not a credential.</p></section>`;
     return;
   }
-  setCrumbs([["Tasks", "#/tasks"], ["Your profile", null]]);
+  setCrumbs([["Practice", "#/tasks"], ["Your profile", null]]);
   const data = await api("/api/env/profile");
   const agents = (data.agents || []).map((agent) => `<section class="panel">
     ${envProfileCard(agent, `${agent.name} · ${[agent.model, agent.harness].filter(Boolean).join(", ")}`)}${envShare(agent, `agents/${agent.key}`)}</section>`).join("");

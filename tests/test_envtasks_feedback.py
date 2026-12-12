@@ -16,7 +16,7 @@ def test_pilot_feedback_once_per_scored_attempt_and_the_call_list(board, tmp_pat
     session = ann.post("/api/env/sessions", json={"gym": "systems", "slug": "fix_rate_limiter"}, headers=H).json()["session"]
     sid = session["session_id"]
     answers = {"realistic": 4, "size": "right", "verdict_matched": "yes", "again": "yes", "would_pay": "maybe",
-               "comment": "felt like on-call", "interview": True}
+               "comment": "felt like on-call", "learned": "Check the clock first", "interview": True}
     early = ann.post(f"/api/env/sessions/{sid}/feedback", json=answers, headers=H)
     assert early.status_code == 409  # submit first
     host = _host(board, owner)
@@ -37,6 +37,7 @@ def test_pilot_feedback_once_per_scored_attempt_and_the_call_list(board, tmp_pat
     assert row["task"] == "systems/fix_rate_limiter" and row["realistic"] == 4 and row["again"] == 1.0
     assert row["size"]["right"] == 1 and row["would_pay"]["maybe"] == 1
     assert pilot["comments"][0]["comment"] == "felt like on-call"
+    assert pilot["comments"][0]["learned"] == "Check the clock first"
     (call,) = pilot["interviews"]
     assert call["email"] == "ann@example.com" and call["contacted"] is False
     assert ann.get("/api/env/admin/pilot", headers=H).status_code == 403

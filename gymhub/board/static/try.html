@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stop the retry storm · GymHub</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="try.css">
+  <script defer src="try.js"></script>
+</head>
+<body>
+  <header><a class="brand" href="../#/"><span class="logo"></span>GymHub</a><span>Practice &nbsp;/&nbsp; Service reliability</span></header>
+  <main>
+    <p class="kicker">Incident simulation &nbsp; · &nbsp; 2 min</p>
+    <h1>Stop the retry storm</h1>
+    <p class="intro">The server slowed down for five seconds. It's back at full speed, but requests are still timing out. Tune the client until all three targets pass.</p>
+    <noscript>This simulation needs JavaScript enabled.</noscript>
+    <div class="lab">
+      <section class="panel trace">
+        <div class="row"><h2>Response time · p99</h2><span class="key">Starter</span><span class="key live">Your policy</span></div>
+        <div class="plot">
+          <div class="axis"><span>1 s</span><span>500 ms</span><span>0</span></div>
+          <div class="graph">
+            <svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true">
+              <rect x="150" width="75" height="200" fill="var(--warn)" opacity=".14"/>
+              <rect x="450" width="150" height="200" fill="var(--good)" opacity=".09"/>
+              <path d="M0 0H600M0 100H600M0 200H600" stroke="var(--line)" stroke-width="2"/>
+              <polyline id="current" stroke="var(--run)" stroke-width="3.5"/>
+              <polyline id="original" stroke="var(--muted)" stroke-dasharray="4 6" stroke-width="2"/>
+            </svg>
+            <div class="row ticks"><span>0 s</span><span>10</span><span>20</span><span>30</span><span>40 s</span></div>
+          </div>
+        </div>
+        <p class="small muted">Slowdown at 10–15 s (amber). Recovery measured at 30–40 s (green).</p>
+        <div class="metrics">
+          <div>On time<b id="goodput"></b>≥ 99.5% <small></small></div>
+          <div>p99 latency<b id="tail"></b>≤ 400 ms <small></small></div>
+          <div>Tries/request<b id="attempts"></b>≤ 1.10 <small></small></div>
+        </div>
+      </section>
+      <form class="panel" id="policy">
+        <div class="row"><h2>Client policy</h2><button id="reset-policy" type="button">Reset</button></div>
+        <label for="budget">Retry budget <output id="limit" for="budget"></output></label>
+        <input type="range" id="budget" min="0" max="30" step="5" value="30">
+        <p class="small muted">At 5%, every 100 new requests earn five retries across all clients.</p>
+        <label for="retries">Max retries <output id="tries" for="retries"></output></label>
+        <input type="range" id="retries" min="0" max="4" value="3">
+        <label for="timeout">Retry after <output id="delay" for="timeout"></output></label>
+        <input type="range" id="timeout" min="50" max="600" step="50" value="100">
+      </form>
+    </div>
+    <section id="verdict" class="panel">
+      <div role="status"><h2 id="status"></h2><p id="advice"></p></div>
+      <a class="button primary" href="../#/tasks">Continue in Practice →</a>
+    </section>
+    <details><summary>How the simulation works</summary>
+      <p>100 requests arrive evenly each second. One worker serves the oldest request first in 8 ms, or 16 ms during the slowdown. Every 50th request loses its first response. Queued attempts keep running after timeout. The first response back within a second wins.</p>
+      <p>The shared budget can save up to five retries. A retry without credit is skipped. The graph shows the 99th percentile of time to a response each second, counting missed deadlines as 1 s. Tries per request covers all 40 seconds.</p>
+      <p>This simplified exercise runs entirely in your browser. Scores stay on this page. The full coding exercise uses a separate simulation. Your board may require sign-in to continue.</p>
+    </details>
+  </main>
+</body>
+</html>

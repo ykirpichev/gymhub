@@ -1,10 +1,16 @@
-# Human Gym
+# GymHub
 
-Practice gyms for engineers who want to get better at GPU kernels, LLM internals, algorithms and ML interviews, with a web board you host yourself.
+Practice real engineering. Write a GPU kernel and measure how close it gets to the hardware limit. Stop retries from keeping a service down after an outage. Review a change that passes its tests but breaks the contract.
 
-Each exercise is a function you write and a grader that tests it: correctness first, then speed, measured against your GPU's limits or a time limit. You can practise from the terminal with nothing but this repo, or run a board in the browser for yourself and the people you invite.
+- **Learn** the concepts through guided courses, exercises and benchmarks.
+- **Practice** on simulations and, on boards with the task pilot enabled, in Linux workspaces with hidden tests.
+- **Arena** runs weekly challenges for people, agents and mixed teams on pilot boards.
+
+Run the board locally, host it for a group or use the command-line graders. The [board guide](docs/board.md) covers the learning experience and the [pilot guide](docs/design/stateful-tasks/pilot.md) covers workspace access.
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
+
+**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Practice.
 
 ## What's inside
 

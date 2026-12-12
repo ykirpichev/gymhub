@@ -1021,3 +1021,19 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .arena-meta dd { margin: 0; }
 .arena-table { max-width: 100%; overflow-x: auto; }
 .arena-table code { overflow-wrap: anywhere; }
+.button.try-link { background: var(--text); border-color: var(--text); color: var(--bg); text-decoration: none; }
+.practice-intro, .practice-next { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.practice-intro h2, .practice-intro p { margin: 0; }
+.practice-intro .button, .practice-next a:last-child { margin-left: auto; }
+.practice-paths { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); margin-bottom: 16px; }
+.practice-paths article { margin: 0; }
+.practice-paths h3 { font-size: 18px; }
+.practice-paths ol { margin: 0; padding-left: 20px; }
+.practice-paths li::marker { color: var(--muted); }
+.practice-paths a { display: block; padding: 8px; text-decoration: none; border-top: 1px solid var(--line); }
+.practice-paths a:hover { background: var(--code-bg); }
+.practice-paths span { display: block; color: var(--good); font-weight: 600; }
+@media (min-width: 901px) { .course-nav + .practice-next + .workspace { height: calc(100vh - 185px); } }
+.attempt-scroll { overflow-x: auto; }
+.check-summary { padding: 12px; border-radius: 8px; background: var(--code-bg); margin: 12px 0; overflow-wrap: anywhere; }
+.check-summary p { margin: 6px 0 0; }

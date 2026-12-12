@@ -127,7 +127,9 @@ def test_a_local_session_from_start_to_a_trusted_verdict(board, tmp_path):
 
     view = ann.get(f"/api/env/sessions/{session['session_id']}", headers=H).json()["session"]
     assert view["state"] == "completed"
-    assert view["result"] == {"status": "passed", "reward": 1, "components": {"reward": 1, "tests_passed": 8},
+    elapsed = board.store.get("results", first.json()["submission_id"])["elapsed_ms"]
+    assert elapsed >= 0
+    assert view["result"] == {"elapsed_ms": elapsed, "status": "passed", "reward": 1, "components": {"reward": 1, "tests_passed": 8},
                               "tier": "trusted_worker", "verify_ms": 0, "finished_at": view["result"]["finished_at"]}
     page = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
     assert page["sessions"][0]["result"]["status"] == "passed"
@@ -229,7 +231,8 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
 
 
-def test_the_tasks_page_is_offered_only_with_the_flag(board):
+def test_practice_is_visible_and_arena_starts_hidden(board):
     index = (Path(board.STATIC) / "index.html").read_text()
-    assert '/static/envtasks.js' in index and 'id="nav-tasks" class="hidden"' in index
+    assert '/static/envtasks.js' in index and 'id="nav-tasks">Practice' in index
+    assert 'id="nav-challenge" class="hidden">Arena' in index
     assert "envtasks.js?v=" in board.INDEX_HTML  # cache-busted like the other assets

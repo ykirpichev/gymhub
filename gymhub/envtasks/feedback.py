@@ -4,7 +4,7 @@ After a scored attempt the task page asks five short questions (pilot.md "Feedba
 per session, and offers a 20-minute call. Admins read the answers and the call list on the Tasks page.
 
     task_feedback/{session_id}    uid, gym, slug, realistic 1-5, size, verdict_matched, broke, again,
-                                  would_pay, comment, at
+                                  would_pay, comment, learned, at
     interview_requests/{uid}      name, email, at, from_task, note, contacted
 """
 
@@ -46,6 +46,7 @@ def submit(store: Store, session: dict, uid: str, body: dict, user: dict | None 
         "session_id": session["session_id"], "uid": uid, "gym": session.get("gym", ""), "slug": session.get("slug", ""),
         "realistic": realistic, "size": _choice(body, "size", SIZES, required=True),
         "verdict_matched": _choice(body, "verdict_matched", YES_NO), "again": _choice(body, "again", YES_NO),
+        "learned": str(body.get("learned") or "").strip()[:MAX_TEXT],
         "would_pay": _choice(body, "would_pay", PAY),
         "broke": str(body.get("broke") or "").strip()[:MAX_TEXT], "comment": str(body.get("comment") or "").strip()[:MAX_TEXT],
         "competition_id": session.get("competition_id") or "", "at": now(),
@@ -100,8 +101,9 @@ def summary(store: Store, limit: int = 500) -> dict:
             again[0 if doc["again"] == "yes" else 1] += 1
         if doc.get("would_pay") in PAY:
             pay[doc["would_pay"]] += 1
-    comments = [{"task": f"{d.get('gym')}/{d.get('slug')}", "at": d.get("at"), "broke": d.get("broke", ""), "comment": d.get("comment", "")}
-                for d in rows if d.get("broke") or d.get("comment")][:30]
+    comments = [{"task": f"{d.get('gym')}/{d.get('slug')}", "at": d.get("at"), "broke": d.get("broke", ""), "comment": d.get("comment", ""),
+                 "learned": d.get("learned", "")}
+                for d in rows if d.get("broke") or d.get("comment") or d.get("learned")][:30]
     calls = sorted((doc for _id, doc in store.recent("interview_requests", "at", 200)), key=lambda d: -(d.get("at") or 0))
     return {"answers": len(rows), "people": len({d.get("uid") for d in rows}), "tasks": out, "again": share(again),
             "would_pay": pay, "comments": comments, "interviews": calls}
