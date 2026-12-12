@@ -218,13 +218,19 @@ def close_week(store: Store, competition: dict, at: float | None = None) -> list
     return reverify(store, {**competition, "final_check_at": at}, FINAL_TOP, by="week close")
 
 
+def scored_recheck(note: dict | None) -> bool:
+    """Older weeks can contain inconclusive notes. Only a trusted score is a final decision."""
+    return (isinstance(note, dict) and note.get("trusted") is True and note.get("status") in ("passed", "failed")
+            and contracts.valid_reward(note.get("reward")))
+
+
 def final_status(store: Store, competition: dict) -> dict:
     """How far the closed week's final check is: the top attempts checked again, of how many."""
     closed = float(competition.get("ends_at") or 0) <= now()
     order = [t["task_version_id"] for t in competition.get("tasks") or []]
     doc = _cached(f"standings:{competition['competition_id']}", lambda: store.get("standings", competition["competition_id"])) or {}
     attempts = [a for _eid, row in _ranked(doc, order)[:FINAL_TOP] for a in row["tasks"].values()]
-    checked = sum(1 for a in attempts if a.get("reverify"))
+    checked = sum(1 for a in attempts if scored_recheck(a.get("reverify")))
     started = bool(competition.get("final_check_at"))
     return {"closed": closed, "started": started, "checked": checked, "of": len(attempts),
             "final": closed and started and checked == len(attempts)}
@@ -432,9 +438,17 @@ def record(store: Store, result: dict, session: dict) -> bool:
         row = dict(entries.get(entrant_id) or {**public_roster(entrant), "owner_uid": entrant.get("owner_uid") or session.get("uid", ""), "tasks": {}})
         tasks = dict(row.get("tasks") or {})
         changed.clear()
-        if _better(attempt, tasks.get(task)):
-            tasks[task] = attempt
-            changed.append(True)
+        previous = tasks.get(task)
+        # A retry carries the original reward, even after a trusted recheck lowered it.
+        # Preserve decisions for displaced winners in this same transaction.
+        history = doc.get("past_rechecks") or {}
+        if (previous and previous["submission_id"] == attempt["submission_id"]
+                or attempt["submission_id"] in history or not _better(attempt, previous)):
+            return doc
+        if previous and scored_recheck(previous.get("reverify")):
+            doc["past_rechecks"] = {**history, previous["submission_id"]: previous["reverify"]}
+        tasks[task] = attempt
+        changed.append(True)
         row["tasks"] = tasks
         entries[entrant_id] = row
         doc["entries"] = entries
@@ -451,12 +465,16 @@ def _ranked(doc: dict, order: list[str]) -> list[tuple[str, dict]]:
     ranked = []
     for entrant_id, row in (doc.get("entries") or {}).items():
         tasks = {tv: a for tv, a in (row.get("tasks") or {}).items() if tv in order}
-        if tasks:
+        if tasks and not any(a.get("over") for a in tasks.values()):
             key = (-sum(a["reward"] for a in tasks.values()), sum(a["elapsed_ms"] for a in tasks.values()),
                    max(a["submitted_at"] for a in tasks.values()))
             ranked.append((key, entrant_id, {**row, "tasks": tasks}))
     ranked.sort(key=lambda item: item[0])
     return [(entrant_id, row) for _key, entrant_id, row in ranked]
+
+
+class _AlreadyQueued(Exception):
+    """Abort the create-only transaction without rewriting an existing job."""
 
 
 def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> list[str]:
@@ -472,7 +490,7 @@ def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> li
     queued = []
     for _entrant_id, row in _ranked(doc, order)[:max(1, min(int(top), 100))]:
         for version_id, attempt in row["tasks"].items():
-            if attempt.get("reverify"):
+            if scored_recheck(attempt.get("reverify")):
                 continue
             submission = store.get("submissions", attempt["submission_id"])
             if not submission:
@@ -481,7 +499,7 @@ def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> li
             if store.get("jobs", job_id) is not None:
                 continue
             version = store.get("task_versions", version_id) or {}
-            store.set("jobs", job_id, {
+            job = {
                 "action": service.ACTION, "gym": version.get("gym_id") or submission.get("gym", ""),
                 "slug": version.get("task_id") or submission.get("slug", ""), "lang": "", "uid": submission.get("uid", ""),
                 "created_by": by, "status": "queued", "created_at": now(), "env": True,
@@ -490,7 +508,17 @@ def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> li
                 "competition_id": competition_id, "session_id": submission.get("session_id", ""),
                 "submission_id": attempt["submission_id"], "snapshot": submission.get("snapshot", ""),
                 "snapshot_key": submission.get("snapshot_ref", ""), "task_digest": version.get("digest", ""),
-            })
+            }
+            # The fast read above can race another enqueue or a worker taking the lease.
+            def enqueue(current):
+                if current is not None:
+                    raise _AlreadyQueued
+                return job
+
+            try:
+                store.transact("jobs", job_id, enqueue)
+            except _AlreadyQueued:
+                continue
             queued.append(job_id)
     if queued:
         from gymhub.envtasks import remote
@@ -501,32 +529,45 @@ def reverify(store: Store, competition: dict, top: int = 10, by: str = "") -> li
 
 def apply_reverify(store: Store, competition_id: str, submission_id: str, check: dict) -> bool:
     """Record a re-verification on the attempt it checked. A trusted, scored check lower than the
-    attempt's reward replaces it (the original stays in `reverify.original`). True when the standings changed."""
-    if not competition_id:
+    attempt's reward replaces it (the original stays in `reverify.original`). True when the score dropped."""
+    if not competition_id or not submission_id or not scored_recheck(check):
         return False
+    # A new winner can land after enqueue but before this callback. Keep the prior decision
+    # without changing the new winner. Never rely on an original reward supplied by a worker.
+    original = store.get("results", submission_id) or {}
     changed = []
+    finished = now()
 
     def fold(doc: dict | None) -> dict:
-        doc = dict(doc or {"competition_id": competition_id, "rule": RULE, "entries": {}})
-        entries = dict(doc.get("entries") or {})
         changed.clear()
+        doc = dict(doc or {"competition_id": competition_id, "rule": RULE, "entries": {}})
+        history = doc.get("past_rechecks") or {}
+        if submission_id in history:
+            return doc
+        note = {k: check.get(k) for k in ("status", "reward", "trusted", "finished_at")}
+        entries = dict(doc.get("entries") or {})
         for entrant_id, row in entries.items():
             tasks = dict(row.get("tasks") or {})
             for version_id, attempt in tasks.items():
                 if attempt.get("submission_id") != submission_id:
                     continue
+                if scored_recheck(attempt.get("reverify")):
+                    return doc
                 attempt = dict(attempt)
-                note = {k: check.get(k) for k in ("status", "reward", "trusted", "finished_at")}
-                scored = check.get("trusted") and check.get("status") in ("passed", "failed") and check.get("reward") is not None
-                if scored and float(check["reward"]) < attempt["reward"]:
+                if check["reward"] < attempt["reward"]:
                     note["original"] = attempt["reward"]
                     attempt["reward"] = float(check["reward"])
                     changed.append(True)
                 attempt["reverify"] = note
                 tasks[version_id] = attempt
                 entries[entrant_id] = {**row, "tasks": tasks}
-        doc["entries"] = entries
-        doc["updated_at"] = now()
+                return {**doc, "entries": entries, "updated_at": finished}
+        if (original.get("competition_id") == competition_id and original.get("submission_id") == submission_id
+                and original.get("tier") == "trusted_worker" and original.get("status") in ("passed", "failed")
+                and contracts.valid_reward(original.get("reward"))):
+            if check["reward"] < original["reward"]:
+                note["original"] = original["reward"]
+            return {**doc, "past_rechecks": {**history, submission_id: note}, "updated_at": finished}
         return doc
 
     store.transact("standings", competition_id, fold)
@@ -573,7 +614,7 @@ def standings(store: Store, competition: dict, view: str = "", uid: str = "", li
             "agent_cost_usd": None if any(c is None for c in costs) else round(sum(costs), 4),
             "cost_usd": cost, "value": round(reward / cost, 2) if cost else None, "over_budget": over,
             "tasks": [{"reward": tasks[tv]["reward"], "elapsed_ms": tasks[tv]["elapsed_ms"],
-                       **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if tasks[tv].get("reverify") else {})}
+                       **({"checked": True, "lowered": "original" in tasks[tv]["reverify"]} if scored_recheck(tasks[tv].get("reverify")) else {})}
                       if tv in tasks else None for tv in order],
             "mine": bool(uid) and row.get("owner_uid") == uid,
             "trust": _trust(tasks.values()) if row.get("agents") else "",
