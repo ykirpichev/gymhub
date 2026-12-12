@@ -180,3 +180,29 @@ authorized release or a sample count.
 4. Run the approved hybrid and baseline study, report observations and uncertainty, and independently
    review the restricted artifact. No participant recruitment, spend or public data release is
    authorized by this document. #132 remains open until its acceptance evidence is available.
+
+## Synthetic outcome comparisons
+
+`benchmarks/cohort_outcomes.preview(store, proposal)` is an internal design check for a
+disposable synthetic store. It checks the proposal against frozen records, then reads
+each assignment through `ranking.standings`. It returns local block and task numbers
+in sorted identifier order. Assigned arms and participation claims stay separate.
+The check includes every planned cell, latest revisions, cost coverage counts and
+all declared baselines. A malformed journal aborts the comparison.
+
+For each baseline, take the mixed resolved rate minus the baseline resolved rate for
+each block and task. Average those differences with equal weight per planned pair.
+If either denominator is zero anywhere, the overall point difference is null.
+The sensitivity range holds each positive denominator and its trusted passes and
+failures fixed. Let every remaining included start range from failed to passed.
+For a cell with no denominator, allow the full range from zero to one. Subtract
+the baseline upper endpoint from the mixed lower endpoint for the smallest
+difference and reverse the endpoints for the largest. Average across all planned
+pairs. The output uses exact rational strings. A perfect mixed result against a
+failed baseline on one task and an empty second task yields a range of 0 to 1.
+
+These bounds describe missing information conditional on fixed denominators.
+They do not quantify sampling uncertainty, future starts, changed exclusions or
+revisions of scored results. The report refuses a matched label and provides no
+confidence interval. It has no endpoint or writer. Registration, authenticated
+capture, participant permissions and disclosure review remain required for real data.
