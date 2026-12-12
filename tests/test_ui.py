@@ -158,3 +158,9 @@ def test_course_navigation_on_exercise_pages(live_board):
 def test_practice_journeys_and_drafts(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_practice_journeys.cjs"), base], cwd=REPO, check=True, timeout=150)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_practice_review(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_practice_review.cjs"), base], cwd=REPO, check=True, timeout=120)

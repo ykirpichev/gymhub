@@ -24,6 +24,7 @@ async function renderEnvTasks() {
       <a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a>`
       : `<div><h2>Practice</h2><p>Start with a two-minute simulation. Tune the retry policy and watch a service recover.</p></div>
       <a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`}</section>
+    <p><a href="#/skills">My engineering skills →</a></p>
     ${practicePanel(state.practicePaths, resume)}
     ${resume ? '<p><a class="try-link" href="/static/try.html">Replay the retry storm simulation →</a></p>' : ""}`;
   if (!pilot) {
@@ -1734,6 +1735,9 @@ async function renderEnvTask(gym, slug) {
     requires.cpus && `<span class="muted small">${esc(requires.cpus)} CPU · ${Math.round((requires.memory_mb || 0) / 1024)} GiB</span>`,
   ].filter(Boolean).join(` <span class="muted small">·</span> `);
   // The statement usually opens with the title as its own heading: the page header already shows it.
+  const reviewing = !current && typeof practiceAttempts === "function" ? practiceAttempts(task, sessions) : [];
+  const oldHints = document.getElementById("practice-hints");
+  const seen = oldHints?.dataset.version === task.id && oldHints ? Number(oldHints.dataset.count) : 0;
   const hints = (Array.isArray(task.hints) ? task.hints : [task.hints]).filter((hint) => String(hint || "").trim());
   const statement = String(task.statement || "").replace(/^\s*#\s+(.+)\n/, (line, heading) => (heading.trim() === task.title ? "" : line));
   let work;
@@ -1771,7 +1775,9 @@ async function renderEnvTask(gym, slug) {
           : `<p class="muted small">Agents connect to a workspace in the browser, which this board cannot start right now.</p>`}`}
       <div id="env-start-result"></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
-    work = last?.result ? `${envFinish(last, task, data.week, sessions.slice(1))}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
+    work = last?.result ? `${envFinish(last, task, data.week, reviewing.includes(last) ? [] : sessions.slice(1))}
+      ${reviewing.includes(last) ? practiceAdvice(task, last) : ""}
+      ${reviewing.length ? '<div id="practice-compare"></div>' : ""}${task.team?.parts?.length ? `<div id="env-summary" data-session="${esc(last.session_id)}"></div>` : ""}
       ${last.feedback_given || last.started_by?.kind === "agent" ? "" : envFeedbackForm()}
       <details class="fold" id="env-again"><summary>Play this task again</summary>${again}</details>` : again;
   }
@@ -1785,11 +1791,14 @@ async function renderEnvTask(gym, slug) {
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
         <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
         ${envTeamParts(task.team, null)}` : ""}
-      ${hints.length ? `<details class="fold"><summary>Hints</summary><div class="markdown">${hints.map((hint) => md(typeof hint === "string" ? hint : hint.text || "")).join("")}</div></details>` : ""}
+      ${hints.length ? `<div id="practice-hints" data-count="${seen}" data-version="${esc(task.id)}">
+        <div aria-live="polite" class="markdown"></div><button>Show hint 1 of ${hints.length}</button></div>` : ""}
     </section>
     <section class="panel" id="env-work">${work}</section>
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
 
+  if (hints.length) practiceHints(hints);
+  if (reviewing.length) practiceCompare(reviewing);
   envSummaryLoad(document.getElementById("env-summary"));
   envFinishRank(document.getElementById("env-finish-rank"));
   view.querySelector("[data-again]")?.addEventListener("click", (event) => {
@@ -2503,7 +2512,7 @@ async function renderEnvProfile(publicId) {
   const data = await api("/api/env/profile");
   const agents = (data.agents || []).map((agent) => `<section class="panel">
     ${envProfileCard(agent, `${agent.name} · ${[agent.model, agent.harness].filter(Boolean).join(", ")}`)}${envShare(agent, `agents/${agent.key}`)}</section>`).join("");
-  view.innerHTML = `<section class="panel"><h2>Your profile</h2>
+  view.innerHTML = `<section class="panel"><h2>Your profile</h2><p><a href="#/skills">My engineering skills →</a></p>
       <p class="muted">Built from your verified attempts, per role: alone, as a team's lead, as a worker on a part, as a reviewer.
         Ranges, not a single score, and nothing until ${esc(data.profile.min_attempts)} attempts in a role. A practice signal, not a credential.</p>
       ${envProfileCard(data.profile, "You")}${envShare(data.profile, "")}</section>

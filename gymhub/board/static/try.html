@@ -54,6 +54,15 @@
       <div role="status"><h2 id="status"></h2><p id="advice"></p></div>
       <a class="button primary" href="../#/tasks">Continue in Practice →</a>
     </section>
+    <details id="policy-review" class="panel" hidden>
+      <summary>Compare with ChatGPT’s policy</summary>
+      <p>A fixed example from ChatGPT runs on the same 4,000 requests in your browser. Adjust your settings to compare the trade-offs.</p>
+      <table class="table practice-table">
+        <thead><tr><th>Policy</th><th>Yours</th><th>ChatGPT</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="policy-tradeoff" role="status"></p>
+    </details>
     <details><summary>How the simulation works</summary>
       <p>100 requests arrive evenly each second. One worker serves the oldest request first in 8 ms, or 16 ms during the slowdown. Every 50th request loses its first response. Queued attempts keep running after timeout. The first response back within a second wins.</p>
       <p>The shared budget can save up to five retries. A retry without credit is skipped. The graph shows the 99th percentile of time to a response each second, counting missed deadlines as 1 s. Tries per request covers all 40 seconds.</p>

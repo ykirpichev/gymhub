@@ -1623,7 +1623,7 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
+    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "skills", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -1635,6 +1635,7 @@ async function route() {
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "compute") await renderCompute();
     else if (parts[0] === "tasks") await renderEnvTasks();
+    else if (parts[0] === "skills") await renderSkills();
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
