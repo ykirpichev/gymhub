@@ -138,7 +138,9 @@ def test_the_host_keys_member_sandboxes_apart_and_reports_each_once(fake_modal, 
     modalhost.watch(backend, live, log=lambda *_: None)
     assert backend.ended == [("ses_1", "eve", "idle", True)] and set(live) == {"ses_1"}
     stop = {**base, "id": "stp_1", "action": "session_stop", "sandbox_id": main["session"]["sandbox_id"]}
-    assert "usage" in modalhost.session_job(stop, backend, gyms, live) and live == {}
+    assert "usage" in modalhost.session_job(stop, backend, gyms, live)
+    modalhost._acknowledge(live, "ses_1", stop["sandbox_id"])
+    assert live == {}
 
 
 def test_a_member_brings_the_teams_new_main_into_a_running_workspace(board, tmp_path):

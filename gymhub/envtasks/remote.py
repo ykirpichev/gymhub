@@ -420,25 +420,35 @@ def ended(store: Store, session_id: str, worker_id: str, reason: str, member_id:
     """The host saw the session's sandbox (or a member's) end by itself (idle, wall clock, crashed)."""
     from gymhub.envtasks import states
 
-    session = store.get("sessions", session_id)
-    if member_id:
-        ws = (((session or {}).get("team") or {}).get("workspaces") or {}).get(member_id) or {}
-        if not session or ws.get("worker_id") != worker_id or (sandbox_id and sandbox_id != ws.get("sandbox_id")):
-            return None  # a late idle report must not close or charge a replacement workspace
-        if ws.get("state") == "ready":
-            set_workspace(store, session_id, member_id, {
-                "state": "ended", "error": {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
-                                            "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")})
-        return store.get("sessions", session_id)
-    if not session or session.get("where") != "remote" or session.get("worker_id") != worker_id:
+    at = now()
+    message = {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
+               "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")
+
+    def apply(session):
+        if not session or session.get("where") != "remote":
+            raise _MissingSession
+        team = session.get("team") or {}
+        spaces = team.get("workspaces") or {}
+        ws = (spaces.get(member_id) or {}) if member_id else session
+        if ws.get("worker_id") != worker_id or (sandbox_id and sandbox_id != ws.get("sandbox_id")):
+            raise _MissingSession
+        if member_id:
+            if ws.get("state") != "ready":
+                return session
+            closed = {**ws, "state": "ended", "error": message, "updated_at": at}
+            return {**session, "team": {**team, "workspaces": {**spaces, member_id: closed}}}
+        if session.get("state") not in ("ready", "running") or session.get("submit_requested_at"):
+            return session  # a concurrent save owns the submission outcome
+        updated = states.transition(session, "expired", "board", at)
+        updated["error"] = message
+        return updated
+
+    # Use the same committed workspace for the transition and the billing receipt,
+    # even if a member starts a replacement while this request is in flight.
+    try:
+        updated = store.transact("sessions", session_id, apply)
+    except _MissingSession:
         return None
-    if session.get("state") not in ("ready", "running"):
-        return session
-    if session.get("submit_requested_at"):  # ended while saving: the snapshot job reports what happened
-        return session
-    updated = states.transition(session, "expired", "board", now())
-    updated["error"] = {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",
-                        "timeout": "The time limit ran out."}.get(reason, "The workspace stopped.")
-    store.set("sessions", session_id, updated)
-    stop_members(store, updated)
+    if not member_id and updated.get("state") == "expired":
+        stop_members(store, updated)
     return updated

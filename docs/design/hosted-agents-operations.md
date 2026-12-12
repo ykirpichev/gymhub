@@ -144,6 +144,15 @@ Live estimates and older attempts without receipts use the original workspace es
 Daily totals round each charge to six decimals. The attempt compares the unrounded sum
 against its frozen budget before rounding for display.
 
+The task host requests a stop on cancellation or after a successful workspace upload.
+It records the first observed sandbox exit and retries delivery with that same duration
+until the board acknowledges it. A provider lookup failure leaves the workspace unresolved.
+The host retries unconfirmed stops on its existing watch loop and refuses new tool calls
+to those workspaces. After the workspace timeout plus grace, an unresolved record stays
+in the host's persistent dictionary for the next wake without keeping the drain running.
+A successful upload remains submitted during cleanup. The observed exit time is an
+estimate for reconciliation, and the provider's invoice can differ.
+
 ## Regular staging deployments
 
 For an existing IAP staging board and separate worker service, set `STAGING_HOSTED_CONFIG`

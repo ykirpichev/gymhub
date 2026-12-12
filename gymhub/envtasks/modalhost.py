@@ -29,14 +29,14 @@ also says `remote_sessions` and runs session_start / session_snapshot / session_
   - hard `timeout` = the task's wall clock + GRACE_S, and `idle_timeout` = remote.IDLE_SEC: Modal ends
     it when no terminal has been connected (no TCP connection over the tunnel) for 5 minutes
   - Submit tars the workdir and uploads it (the board verifies it in a fresh sandbox, as above),
-    then the sandbox is terminated at once; Give up terminates it at once
+    then the host requests a stop, just as it does on Give up. Unconfirmed stops are retried.
   - the host stays up while a workspace it started is open (`live`), and tells the board when one ends
 
 Team tasks (RFC 002): jobs with `member_id` are a team member's own workspace. `live` keys them
 "<session id>::<member id>" (live_key); a member's start writes the team's main into the workdir
 (fetched like a snapshot) before the terminal opens; a member's save uploads the workspace for the
 merge queue and leaves it running; a member's stop ends only that sandbox. Each sandbox's usage goes out
-once: in its stop (or the session's save) job, or in session_ended when it ends by itself.
+with its sandbox ID after confirmed exit. The board deduplicates stop, save and watcher reports.
 """
 
 from __future__ import annotations
@@ -420,29 +420,77 @@ def tool(sandbox_id: str, op: str, args: dict, workdir: str = "/app") -> dict:
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:500]}
 
 
+# The single task-host drain shares live (a persistent Modal Dict) between its
+# watcher and job threads. Keep provider and board calls outside this lock.
+_live_lock = threading.Lock()
+
+
 def owns(live, sandbox_id: str) -> bool:
-    """Is this one of the workspaces this host started and still watches?"""
-    return bool(sandbox_id) and any((live.get(key) or {}).get("sandbox_id") == sandbox_id for key in list(live.keys()))
+    """Only a workspace still open for work can accept tool calls."""
+    if not sandbox_id:
+        return False
+    for key in list(live.keys()):
+        info = live.get(key) or {}
+        if info.get("sandbox_id") == sandbox_id:
+            return not info.get("stop_pending") and "ended_at" not in info
+    return False
 
 
 def stop_session(sandbox_id: str) -> None:
-    if not sandbox_id:
-        return
-    try:
-        import modal
+    """Request termination. Only a later poll can confirm it."""
+    if sandbox_id:
+        try:
+            import modal
 
-        modal.Sandbox.from_id(sandbox_id).terminate()
-    except Exception:  # noqa: BLE001 - already gone; its timeouts end it anyway
-        pass
+            modal.Sandbox.from_id(sandbox_id).terminate()
+        except Exception:  # Even a lost response can mean the stop succeeded.
+            pass
 
 
 def ended(sandbox_id: str) -> bool:
+    """Unknown provider state cannot confirm exit."""
+    if not sandbox_id:
+        return False
     try:
         import modal
 
         return modal.Sandbox.from_id(sandbox_id).poll() is not None
-    except Exception:  # noqa: BLE001 - unknown to Modal: gone
-        return True
+    except Exception:
+        return False
+
+
+def _observe_end(live, key: str, sandbox_id: str, *, stop: bool = False) -> tuple[bool, dict | None]:
+    """Persist stop intent before the RPC and freeze the first observed end until acknowledged."""
+    with _live_lock:
+        info = live.get(key) or {}
+        if info.get("sandbox_id") == sandbox_id:
+            if "ended_at" in info:
+                return True, info
+            if stop and not info.get("stop_pending"):
+                live[key] = {**info, "stop_pending": True}
+            stop = stop or info.get("stop_pending", False)
+        elif not stop:
+            return False, None
+    # A late stop can still terminate its own sandbox. Never bill or remove its replacement.
+    if stop:
+        stop_session(sandbox_id)
+    if not ended(sandbox_id):
+        return False, None
+    with _live_lock:
+        info = live.get(key) or {}
+        if info.get("sandbox_id") != sandbox_id:
+            return True, None
+        if "ended_at" not in info:
+            info = {**info, "ended_at": time.time()}
+            live[key] = info
+        return True, info
+
+
+def _acknowledge(live, key: str, sandbox_id: str) -> None:
+    with _live_lock:
+        current = live.get(key) or {}
+        if current.get("sandbox_id") == sandbox_id and "ended_at" in current:
+            live.pop(key, None)
 
 
 def _task(gyms_dir: Path, job: dict) -> tuple[Path, dict, dict]:
@@ -476,8 +524,9 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id, files)
             env = config.get("environment") or {}
             memory = int(info.pop("memory_mb", 0) or env.get("memory_mb") or 1024)  # with the editor's share
-            live[key] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
-                         "cpu": float(env.get("cpus") or 1), "memory_mb": memory}
+            with _live_lock:
+                live[key] = {"sandbox_id": info["sandbox_id"], "started": time.time(), "wall": wall,
+                             "cpu": float(env.get("cpus") or 1), "memory_mb": memory}
             return {"status": "done", "ok": True, "output": "workspace ready\n", "session": info}
         if action == remote.SNAPSHOT:
             _problem, _meta, config = _task(gyms_dir, job)
@@ -485,54 +534,68 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             backend.upload_workspace(job, data)
             if member_id:  # into the team's merge queue: the member keeps working
                 return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes for the merge queue\n"}
-            stop_session(str(job.get("sandbox_id") or ""))
-            usage = _usage(live.pop(session_id, None))
-            return {"status": "done", "ok": True, "output": f"saved {len(data)} bytes\n", **({"usage": usage} if usage else {})}
+            return _stop_workspace(live, key, job, saved_bytes=len(data))
         if action == remote.SYNC:
             _problem, _meta, config = _task(gyms_dir, job)
             both = sync_workspace(str(job.get("sandbox_id") or ""), config, service.MAX_SNAPSHOT_UPLOAD,
                                   backend.fetch_snapshot(job, "base"), backend.fetch_snapshot(job, "main"))
             return {"status": "done", "ok": True, "output": f"main rev {job.get('to_rev')} brought in\n", "sync": {"conflicts": both[:20]}}
         if action == remote.STOP:
-            stop_session(str(job.get("sandbox_id") or ""))
-            usage = None
-            if (live.get(key) or {}).get("sandbox_id") == job.get("sandbox_id"):
-                usage = _usage(live.pop(key, None))
-            return {"status": "done", "ok": True, "output": "stopped\n", **({"usage": usage} if usage else {})}
+            return _stop_workspace(live, key, job)
     except (ModalError, ValueError) as exc:
         return {"status": "error", "ok": False, "output": f"{exc}\n"}
     return {"status": "error", "ok": False, "output": f"unknown action {action!r}\n"}
 
 
-def _usage(info: dict | None, until: float | None = None) -> dict | None:
-    """A workspace's run so far, as the board's daily Modal estimate wants it (envtasks/spend.py)."""
+def _stop_workspace(live, key: str, job: dict, *, saved_bytes: int | None = None) -> dict:
+    confirmed, info = _observe_end(live, key, str(job.get("sandbox_id") or ""), stop=True)
+    if saved_bytes is None:
+        if not confirmed:
+            return {"status": "error", "ok": False, "output": "Workspace stop unconfirmed.\n"}
+        output = "stopped"
+    else:
+        # The upload has committed. A delayed stop must not invite a second submission.
+        output = f"saved {saved_bytes} bytes" + ("" if confirmed else " (workspace stop pending)")
+    usage = _usage(info)
+    return {"status": "done", "ok": True, "output": output + "\n", **({"usage": usage} if usage else {})}
+
+
+def _usage(info: dict | None) -> dict | None:
+    """Priceable workspace duration through the first confirmed exit observation."""
     if not info or not info.get("started"):
         return None
-    seconds = max(0.0, (until or time.time()) - float(info["started"]))
-    return {"kind": "session", "seconds": round(min(seconds, float(info.get("wall") or seconds) + GRACE_S), 1),
+    seconds = max(0.0, info["ended_at"] - float(info["started"]))
+    return {"kind": "session", "sandbox_id": info["sandbox_id"],
+            "seconds": round(min(seconds, float(info.get("wall") or seconds) + GRACE_S), 1),
             "cpu": float(info.get("cpu") or 1), "memory_mb": int(info.get("memory_mb") or 1024)}
 
 
-def watch(backend, live, log=print) -> None:
-    """Tell the board about workspaces that ended by themselves (idle or the wall clock)."""
+def watch(backend, live, log=print) -> bool:
+    """Retry cleanup. Keep the drain awake only inside the sandbox's maximum lifetime."""
+    awake = False
     for key in list(live.keys()):
-        info = live.get(key) or {}
-        if not ended(str(info.get("sandbox_id") or "")):
+        record = live.get(key) or {}
+        sandbox_id = record.get("sandbox_id", "")
+        # A persistent provider outage must not keep the host billing indefinitely.
+        # Retain unresolved records for the next wake, without inferring a stop.
+        expires = float(record.get("started") or 0) + float(record.get("wall") or 0) + GRACE_S
+        _, info = _observe_end(live, key, sandbox_id)
+        if not info:
+            awake = awake or time.time() < expires
             continue
-        reason = "timeout" if time.time() - float(info.get("started") or 0) >= float(info.get("wall") or 0) else "idle"
+        reason = "timeout" if info["ended_at"] - float(info.get("started") or 0) >= float(info.get("wall") or 0) else "idle"
+        if info.get("stop_pending"):
+            reason = "exited"
         session_id, member_id = _split(key)
         try:
-            if member_id:
-                usage = _usage(info)
-                if usage:
-                    usage["sandbox_id"] = info["sandbox_id"]
-                backend.session_ended(session_id, reason, usage, member_id=member_id)
-            else:
-                backend.session_ended(session_id, reason, _usage(info))
-            live.pop(key, None)
+            kwargs = {"member_id": member_id} if member_id else {}
+            backend.session_ended(session_id, reason, _usage(info), **kwargs)
+            _acknowledge(live, key, sandbox_id)
             log(f"session {key}: ended ({reason})")
-        except Exception as exc:  # noqa: BLE001 - try again on the next pass
-            log(f"session {session_id}: could not report the end: {exc}")
+        except Exception as exc:  # try again on the next pass
+            awake = awake or time.time() < expires
+            log(f"session {session_id}: could not report the end ({type(exc).__name__})")
+    return awake
 
 
 def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
@@ -550,6 +613,18 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
     # never ours: give it back as an error, not a verdict
     return {"status": "error", "ok": False, "output": "This host only verifies environment tasks, runs their workspaces "
                                                        "and grades GPU runs when no worker is online.\n"}
+
+
+def _complete(backend, job: dict, final: dict, live) -> None:
+    """A lost reply or expired lease leaves the frozen receipt available to watch()."""
+    progress = final.pop("user_progress", None)
+    if progress is not None:
+        backend.complete(job["id"], final, progress)
+        return
+    accepted = backend.complete(job["id"], final)
+    if accepted is not False and (final.get("usage") or {}).get("kind") == "session":
+        key = live_key(job["session_id"], job.get("member_id") or "")
+        _acknowledge(live, key, job["sandbox_id"])
 
 
 def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float = 50, log=print,
@@ -592,12 +667,8 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
             final = {"status": "error", "ok": False, "output": f"task host error: {type(exc).__name__}: {exc}\n"}
         finally:
             finished.set()
-        progress = final.pop("user_progress", None)
         try:
-            if progress is not None:
-                backend.complete(job["id"], final, progress)
-            else:
-                backend.complete(job["id"], final)
+            _complete(backend, job, final, live)
         finally:
             log(f"job {job['id']}: {final.get('status')} {(final.get('result') or {}).get('status') or ''}")
             with lock:  # a job given back (not ours) does not count
@@ -606,14 +677,13 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                     str(job.get("action", "")).startswith("session_") and sessions_enabled()) or (
                     job.get("action") in ("run", "test", "bench") and modalgpu.enabled())
 
-    idle_since, watched, open_sessions = time.monotonic(), float("-inf"), 0
+    idle_since, watched, open_sessions = time.monotonic(), float("-inf"), False
     empty_polls = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
             if time.monotonic() - watched > 20:
                 watched = time.monotonic()
-                watch(backend, live, log)
-                open_sessions = len(list(live.keys()))
+                open_sessions = watch(backend, live, log)
             with lock:
                 busy = len(running)
             if busy or open_sessions:  # an open workspace: stay, to report when it ends (idle, time up)

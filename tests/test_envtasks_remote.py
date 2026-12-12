@@ -234,6 +234,9 @@ def test_idle_wall_clock_and_a_start_nobody_took(board, tmp_path):
     # The host saw the sandbox end by itself (nobody connected for 5 minutes).
     other = _modal_host(board, owner, name="other")
     assert other.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] is None  # not its sandbox
+    stale = host.post(f"/v1/worker/sessions/{sid}/ended", json={
+        "reason": "idle", "usage": {"kind": "session", "seconds": 120, "sandbox_id": "sb-old"}})
+    assert stale.json()["state"] is None and store.get("attempt_spend", sid) is None
     assert host.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] == "expired"
     view = _view(ann, sid)
     assert view["state"] == "expired" and "5 minutes" in view["error"]
@@ -419,6 +422,128 @@ def test_a_workspace_sandbox_is_locked_down_and_bounded(fake_modal, tmp_path):
     assert live["ses_1"]["sandbox_id"] == box.object_id
 
 
+@pytest.mark.parametrize("action", [remote.STOP, remote.SNAPSHOT])
+@pytest.mark.parametrize("failure", ["unreachable", "still_running"])
+def test_unconfirmed_stop_keeps_the_workspace_for_retry(fake_modal, tmp_path, monkeypatch, action, failure):
+    gyms, live, backend = _gyms(tmp_path), {}, _Backend()
+    job = {"id": "job", "session_id": "ses_1", "gym": "terminal", "slug": "t"}
+    modalhost.session_job({**job, "action": remote.START}, backend, gyms, live)
+    box, = _Box.made
+
+    def terminate():
+        if failure == "unreachable":
+            raise TimeoutError("provider details")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(box, "terminate", terminate)
+        final = modalhost.session_job({**job, "action": action, "sandbox_id": box.object_id}, backend, gyms, live)
+        assert "usage" not in final and "provider details" not in final["output"]
+        if action == remote.STOP:
+            assert final["status"] == "error" and not final["ok"]
+        else:
+            assert final["ok"] and backend.uploads["job"]  # the submission already succeeded
+        assert "ses_1" in live and not modalhost.owns(live, box.object_id)
+        modalhost.watch(backend, live)
+        assert not backend.ended and not box.terminated
+
+    reports = []
+    backend.session_ended = lambda sid, reason, usage: reports.append((sid, reason, usage))
+    modalhost.watch(backend, live)
+    modalhost.watch(backend, live)
+    assert box.terminated and not live
+    (sid, reason, usage), = reports
+    assert (sid, reason, usage["sandbox_id"]) == ("ses_1", "exited", box.object_id)
+
+
+def test_provider_poll_failure_cannot_expire_a_workspace(fake_modal, monkeypatch):
+    box = _Box.create("sh")
+    live = {"ses_1": {"sandbox_id": box.object_id, "started": 10, "wall": 999}}
+    backend = _Backend()
+
+    def unavailable():
+        raise TimeoutError("provider details")
+
+    monkeypatch.setattr(box, "poll", unavailable)
+    modalhost.watch(backend, live)
+    assert not backend.ended and "ses_1" in live
+
+
+def test_late_stop_cannot_charge_or_remove_another_workspace(fake_modal, tmp_path):
+    old, new = _Box.create("sh"), _Box.create("sh")
+    live = {"ses_1::bot": {"sandbox_id": new.object_id, "started": 1, "wall": 300}}
+    job = {"session_id": "ses_1", "member_id": "bot", "action": remote.STOP, "sandbox_id": old.object_id}
+    final = modalhost.session_job(job, _Backend(), tmp_path, live)
+    assert old.terminated and final["ok"] and "usage" not in final
+    assert modalhost.owns(live, new.object_id) and not new.terminated
+
+
+def test_retry_keeps_first_observed_end_and_preserves_replacement(fake_modal, monkeypatch):
+    old = _Box.create("sh")
+    old.exit = 0
+    new = _Box.create("sh")
+    live = {"ses_1": {"sandbox_id": old.object_id, "started": 10, "wall": 100}}
+    reports = []
+
+    def report(sid, reason, usage):
+        reports.append((reason, usage))
+        if len(reports) == 1:
+            raise TimeoutError
+        live[sid] = {"sandbox_id": new.object_id, "started": 180, "wall": 100}
+
+    backend = types.SimpleNamespace(session_ended=report)
+    monkeypatch.setattr(modalhost.time, "time", lambda: 20)
+    modalhost.watch(backend, live)
+    monkeypatch.setattr(modalhost.time, "time", lambda: 200)
+    modalhost.watch(backend, live)
+    assert reports[0] == reports[1]
+    assert reports[0][1]["seconds"] == 10
+    assert live["ses_1"]["sandbox_id"] == new.object_id
+
+
+@pytest.mark.parametrize("ack", ["accepted", "lost", "lease_expired"])
+def test_stop_cost_survives_an_unacknowledged_completion(fake_modal, tmp_path, ack):
+    from gymhub.runner.backends import ApiBackend
+
+    box = _Box.create("sh")
+    live = {"ses_1": {"sandbox_id": box.object_id, "started": modalhost.time.time(), "wall": 100}}
+    backend = _Backend([{"action": remote.STOP, "session_id": "ses_1", "sandbox_id": box.object_id, "id": "stop"}])
+    api = ApiBackend("https://board.invalid", "test")
+    receipts = []
+
+    def respond(path, body):
+        receipts.append(body["final"]["usage"])
+        if ack == "lost":
+            raise RuntimeError("no reply")
+        if ack == "lease_expired":
+            raise RuntimeError("HTTP 409")
+        return {"ok": True}
+
+    api._call = respond
+    backend.complete = api.complete
+    backend.session_ended = lambda sid, reason, usage: receipts.append(usage)
+    job = backend.jobs[0]
+    final = modalhost.session_job(job, backend, tmp_path, live)
+    if ack == "lost":
+        with pytest.raises(RuntimeError, match="no reply"):
+            modalhost._complete(backend, job, final, live)
+    else:
+        modalhost._complete(backend, job, final, live)
+    modalhost.watch(backend, live)
+    assert not live and box.terminated
+    assert len(receipts) == (1 if ack == "accepted" else 2)
+    assert receipts[0] == receipts[-1]
+
+
+def test_unreachable_overdue_workspace_does_not_keep_drain_alive(fake_modal, monkeypatch, tmp_path):
+    backend = _Backend()
+    live = {"ses_1": {"sandbox_id": "sb-missing", "started": 1, "wall": 60, "stop_pending": True}}
+    ticks = iter(range(50))
+    monkeypatch.setattr(modalhost.time, "monotonic", lambda: next(ticks))
+    monkeypatch.setattr(modalhost.time, "sleep", lambda s: None)
+    modalhost.serve(backend, _gyms(tmp_path), idle_s=5, live=live, log=lambda *_: None)
+    assert "ses_1" in live and "ended_at" not in live["ses_1"] and not backend.ended
+
+
 def test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it(fake_modal, tmp_path):
     gyms, live, backend = _gyms(tmp_path), {}, _Backend()
     start = {"id": "sst_1", "action": "session_start", "gym": "terminal", "slug": "t", "session_id": "ses_1"}
@@ -431,7 +556,10 @@ def test_save_uploads_then_ends_the_sandbox_and_too_big_keeps_it(fake_modal, tmp
     assert not _Box.by_id[sandbox].terminated and "snp_1" not in backend.uploads
     _Box.tar_size = 10
     assert modalhost.session_job(save, backend, gyms, live)["status"] == "done"
-    assert backend.uploads["snp_1"] and _Box.by_id[sandbox].terminated and "ses_1" not in live
+    assert backend.uploads["snp_1"] and _Box.by_id[sandbox].terminated
+    assert not modalhost.owns(live, sandbox)
+    modalhost._acknowledge(live, "ses_1", sandbox)
+    assert "ses_1" not in live
 
 
 def test_a_failed_start_never_leaves_a_sandbox_running(fake_modal, tmp_path, monkeypatch):
@@ -596,7 +724,9 @@ def test_the_host_reports_each_sandbox_once(fake_modal, tmp_path):
     stop = {"id": "stp_1", "action": "session_stop", "gym": "terminal", "slug": "t", "session_id": "ses_1", "sandbox_id": sandbox}
     usage = modalhost.session_job(stop, backend, gyms, live)["usage"]
     assert usage["kind"] == "session" and usage["seconds"] >= 0 and usage["cpu"] > 0
-    assert "usage" not in modalhost.session_job(stop, backend, gyms, live)  # a repeat costs nothing new
+    assert modalhost.session_job(stop, backend, gyms, live)["usage"] == usage  # not acknowledged yet
+    modalhost._acknowledge(live, "ses_1", sandbox)
+    assert "usage" not in modalhost.session_job(stop, backend, gyms, live)
 
 
 def test_only_https_links_to_modal_are_pinged_whatever_their_path():

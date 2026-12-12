@@ -191,10 +191,12 @@ def test_open_workspace_backs_off_and_drain_still_exits(monkeypatch, tmp_path):
     from types import SimpleNamespace
 
     waits = []
-    clock = SimpleNamespace(monotonic=lambda: sum(waits), sleep=waits.append)
+    clock = SimpleNamespace(monotonic=lambda: sum(waits), time=lambda: 100 + sum(waits), sleep=waits.append)
     monkeypatch.setattr(modalhost, "time", clock)
-    live = {"open": {}}
-    monkeypatch.setattr(modalhost, "watch", lambda *_: live.clear() if sum(waits) >= 20 else None)
-    assert modalhost.serve(FakeBackend([]), tmp_path, live=live, idle_s=6) == 0
+    live = {"open": {"sandbox_id": "sb-1", "started": 100, "wall": 300}}
+    monkeypatch.setattr(modalhost, "ended", lambda _: sum(waits) >= 20)
+    backend = FakeBackend([])
+    backend.session_ended = lambda *_: None
+    assert modalhost.serve(backend, tmp_path, live=live, idle_s=6) == 0
     assert waits[:4] == [3, 3, 3, 6]
     assert not live and sum(waits) <= 30
