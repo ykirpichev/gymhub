@@ -32,7 +32,7 @@ const path = require('node:path');
         window.entrants = { entrants: [
           { entrant_id: 'solo_ann', solo: true, members: [{ kind: 'human', id: 'ann' }] },
           { entrant_id: 'team_ann', name: 'Our <img src=x onerror="window.leaked=1">', view: 'hybrid-team',
-            members: [{ kind: 'human', id: 'ann' }, { kind: 'agent', id: 'bot' }] }
+            members: [{ kind: 'human', id: 'ann' }, { kind: 'agent', id: 'bot' }, { kind: 'agent', id: 'bot2' }] }
         ] };
         window.api = async (url, options) => {
           if (!options) return url === '/api/env/entrants' ? entrants : data;
@@ -54,6 +54,7 @@ const path = require('node:path');
       assert.match(await policy.innerText(), /\$2\.5 · 30 agent-minutes · 4 merge checks/);
       await page.getByLabel('Play as').selectOption('team_ann');
       assert.match(await policy.innerText(), /entry is 2/);
+      assert.match(await policy.innerText(), /With 2 agents.*15 min 0 sec/);
       assert.equal(await policy.locator('img').count(), 0);
       await picker.focus();
       await page.keyboard.press('p');
@@ -64,6 +65,7 @@ const path = require('node:path');
       await page.getByLabel('Play as').selectOption('team_ann');
       assert.match(await policy.innerText(), /\$10 · 120 agent-minutes/);
       assert.doesNotMatch(await policy.innerText(), /Submission limit/);
+      assert.match(await policy.innerText(), /With 2 agents.*60 min 0 sec/);
       await page.locator('#env-start').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => calls.length === 1);

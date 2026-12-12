@@ -1644,17 +1644,20 @@ function envAttemptPicker(task, week) {
     <div class="small" id="env-attempt-policy" role="status" aria-atomic="true"></div>`;
 }
 
-function envBudgetNote(budget) {
+function envBudgetNote(budget, agents = 0) {
   if (!budget) return "";
+  const seconds = agents ? Math.floor(60 * Number(budget.agent_minutes) / agents) : 0;
+  const clock = seconds ? `With ${agents} ${agents === 1 ? "agent" : "agents"}, the roster budget allows up to ${Math.floor(seconds / 60)} min ${seconds % 60} sec.` : "";
   return `<p class="muted small">Per attempt · $${Number(budget.usd)} · ${Number(budget.agent_minutes)} agent-minutes · ${Number(budget.merge_checks)} merge checks.
-    These are task limits. External model charges depend on your provider. Undeclared model spend stays unknown.</p>`;
+    Each rostered agent uses one agent-minute per minute. Task and challenge deadlines can shorten the session. ${clock}
+    External model charges depend on your provider. Undeclared model spend stays unknown.</p>`;
 }
 
 function envAttemptSummary(data, mode, team) {
   const practice = mode === "practice";
   const terms = practice ? null : data.attempt_policy;
   const name = team && !team.solo ? team.name : "Just me";
-  const agents = team?.members.some(m => m.kind === "agent");
+  const agents = team?.members.filter(m => m.kind === "agent").length || 0;
   const limit = agents ? terms?.agent_attempt_limit : terms?.attempt_limit;
   const destination = practice ? "Practice · This session does not enter the weekly leaderboard."
     : `Weekly challenge · <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>.
@@ -1664,7 +1667,7 @@ function envAttemptSummary(data, mode, team) {
   return `<p>${destination}${different ? " The challenge uses a different pinned version from the practice task shown here." : ""}</p>
     <p><b>Selected roster · ${esc(name)}</b>${limit ? ` · Submission limit per task for this entry is ${Number(limit)}.` : ""}${teamRule}
       ${terms?.agent_attempt_limit ? `Each team with agents, including a new quick team, shares a limit of ${Number(terms.agent_attempt_limit)} submissions per task.` : ""}</p>
-    ${envBudgetNote(practice ? data.practice_budget : terms?.budget)}
+    ${envBudgetNote(practice ? data.practice_budget : terms?.budget, agents)}
     <p class="muted small">A hosted workspace records where the task ran. The team declares who participated and which model and harness it used.</p>`;
 }
 
@@ -1742,7 +1745,7 @@ async function renderEnvTask(gym, slug) {
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
     const unavailable = !data.week && Array.isArray(task.modes) && !task.modes.includes("practice");
     const again = unavailable ? `<p>No weekly challenge is open for this task. Practice is unavailable.</p>`
-      : `<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+      : `<p>A session gives you up to ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the workspace is ready" : "now"} and does not stop when you close this page.</p>
       ${remote ? `<p class="muted small">In the browser: VS Code (Python, Rust and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
