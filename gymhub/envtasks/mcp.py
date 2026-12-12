@@ -290,7 +290,8 @@ def call(store, session: dict, mid: str, who: Principal, name: str, args: dict) 
     raise teamboard.BoardError(404, f"No such tool: {name}")
 
 
-async def _solo(store, session_id: str, who: Principal, rid, method: str, params: dict, args: dict, swarm: bool) -> JSONResponse:
+async def _solo(store, session_id: str, who: Principal, rid, method: str, params: dict, args: dict,
+                swarm: bool, request: Request) -> JSONResponse:
     """A single-agent attempt (solo_mcp.py): same protocol, its own small set of tools."""
     from gymhub.envtasks import routes, solo_mcp
 
@@ -317,8 +318,11 @@ async def _solo(store, session_id: str, who: Principal, rid, method: str, params
         if name in ("run", "read_file", "write_file", "submit"):
             routes._runner(who)  # same execution permission as the page's Submit endpoint
         args = {k: v for k, v in args.items() if k != "as"}
+        # Only the submitting client can declare spend. Keep this out of model-generated tool arguments.
+        cost = routes._cost(request) if name == "submit" else None
         try:
-            text, failed = await run_in_threadpool(solo_mcp.call, store, session, mid, who, name, args), False
+            text, failed = await run_in_threadpool(solo_mcp.call, store, session, mid, who, name, args,
+                                                   agent_cost_usd=cost), False
         except solo_mcp.Wait as exc:
             text, failed = str(exc), False
         except solo_mcp.SoloError as exc:
@@ -377,7 +381,7 @@ async def mcp(session_id: str, request: Request, seat: str = "", who: Principal 
     args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
     found = store.get("sessions", session_id) or {}
     if found and not found.get("team"):  # a task without team parts: one agent, the attempt's own workspace
-        return await _solo(store, session_id, who, rid, method, params, args, swarm)
+        return await _solo(store, session_id, who, rid, method, params, args, swarm, request)
     if swarm and not seat and method != "tools/call":  # the orchestrator's own handshake: no seat yet
         session = routes._own_session(store, session_id, who)
         if not session.get("team"):

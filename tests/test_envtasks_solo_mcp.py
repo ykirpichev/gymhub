@@ -86,8 +86,27 @@ def test_an_open_harness_works_a_single_task_and_submits_it(board, tmp_path, mon
     save = _lease(t.host)
     assert save["action"] == "session_snapshot" and save["sandbox_id"] == "sb-main"
     assert save["submitted_by"] == {"kind": "agent", "id": t.agent_id}
+    assert save["agent_cost_usd"] is None
     text, failed = t.tool(agent, "run", command="ls")
     assert failed and "attempt is over" in text
+
+
+@pytest.mark.parametrize("amount", ["0", "0.013527"])
+def test_solo_submit_takes_spend_only_from_the_client_header(board, tmp_path, monkeypatch, _env, amount):
+    t = Solo(board, tmp_path, monkeypatch, include_me=False)
+    agent = t.agent()
+    _started(t.host, _lease(t.host), "sb-main")
+    agent.headers["X-Agent-Cost-Usd"] = "invalid"
+    assert not t.tool(agent, "task")[1]  # ignored on other calls
+    for bad in ("invalid", "-1", "nan", "inf", "1000000"):
+        response = agent.post(f"/api/env/mcp/{t.sid}", headers={"X-Agent-Cost-Usd": bad},
+                              json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "submit"}})
+        assert response.status_code == 400
+    agent.headers["X-Agent-Cost-Usd"] = amount
+    assert not t.tool(agent, "submit", agent_cost_usd=97)[1]
+    save = _lease(t.host)
+    assert save["agent_cost_usd"] == float(amount)
+    assert save["submitted_by"] == {"kind": "agent", "id": t.agent_id}
 
 
 def test_only_the_attempts_agent_and_never_a_local_attempt(board, tmp_path, monkeypatch, _env):

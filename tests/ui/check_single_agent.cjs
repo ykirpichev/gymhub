@@ -72,6 +72,10 @@ function noMarks() {
         window.entrants = { entrants: [{ entrant_id: "solo_ann", solo: true, members: [{ kind: "human", id: "ann" }] }] };
         window.api = async (url, options) => {
           if (!options) return url === "/api/env/entrants" ? entrants : data;
+          if (url.endsWith("/submit")) {
+            calls.push({ url, headers: options.headers });
+            return new Promise(() => {});
+          }
           calls.push({ url, body: JSON.parse(options.body) });
           if (url.endsWith("/agent-tokens")) return { token: { token: TOKEN }, board_url: BOARD };
           if (url === "/api/env/entrants/quick") return { entrant: { entrant_id: "quick_ann" } };
@@ -237,10 +241,51 @@ function noMarks() {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `no sideways scroll at ${width}`);
       noMarks();
       assert.deepEqual(errors, []);
+      // Submit from the keyboard. Heartbeat refreshes keep a draft, which only goes to the submit request.
+      const cost = page.getByRole("spinbutton", { name: /Model spend/ });
+      const submit = page.locator("#env-submit-remote");
+      await page.evaluate(() => { calls.length = 0; });
+      for (const invalid of ["-1", "1000000"]) {
+        await cost.fill(invalid);
+        await submit.click();
+        assert.deepEqual(await page.evaluate(() => calls), []);
+        assert.ok(await submit.isEnabled());
+      }
+      for (const amount of ["0.013527", "0", ""]) {
+        await cost.fill(amount);
+        await page.evaluate(() => { data.sessions[0].agents[0].heard_at++; return poll(); });
+        assert.equal(await cost.inputValue(), amount);
+        await page.keyboard.press("Tab");
+        assert.ok(await submit.evaluate((button) => document.activeElement === button));
+        await page.keyboard.press("Enter");
+        const headers = { "Idempotency-Key": "browser-ses_s" };
+        if (amount) headers["X-Agent-Cost-Usd"] = amount;
+        assert.deepEqual(await page.evaluate(() => calls.splice(0)), [{ url: "/api/env/sessions/ses_s/submit", headers }]);
+        await page.evaluate(() => reset());
+      }
+      assert.equal(await page.evaluate(() => envSoloCost({ agents: [] })), "");
+      assert.equal(await page.evaluate(() => envSoloCost({ agents: [{}], team: {} })), "");
+      const finish = await page.evaluate(() => envFinish({ ...data.sessions[0],
+        result: { reward: 1, status: "passed", tier: "trusted_worker", usage: { cost_usd: null, usd_sandbox: 0.0006 } }
+      }, data.task));
+      assert.match(finish, /graded by a trusted worker.*Cost unknown.*estimated sandbox and checks \$0\.0006.*<b>Submit<\/b>/s);
+      assert.doesNotMatch(finish, /Submit main|undefined|0 agent-minutes/);
+      const known = await page.evaluate(() => envResultBody({ result: { reward: 0, status: "failed", tier: "self_reported",
+        usage: { cost_usd: 0.0006, usd_declared: 0, usd_sandbox: 0.0006, agent_minutes: 1, over: ["usd"] } } }));
+      assert.match(known, /self-reported.*Estimated cost \$0\.0006.*declared model spend \$0\.0000.*up to 1 agent-minutes.*over budget/s);
       // A local Docker attempt must not offer a hosted MCP connection that cannot work.
       await page.evaluate(() => { data.sessions[0].where = "local"; return reset(); });
       assert.equal(await page.locator("#env-solo-agents [data-solo-join], #env-solo-agents [data-client]").count(), 0);
       assert.match(await page.locator("#env-solo-agents").innerText(), /MCP connection needs a hosted workspace/);
+      await page.evaluate(() => {
+        window.fetch = async (url, options) => { calls.push({ url, headers: options.headers }); return new Promise(() => {}); };
+      });
+      await cost.fill("0.12");
+      await page.locator("#env-upload input[type=file]").setInputFiles({ name: "work.tar", mimeType: "application/x-tar", buffer: Buffer.from("test") });
+      await page.locator("#env-upload button").click();
+      await page.waitForFunction(() => calls.length);
+      assert.equal(await page.evaluate(() => calls[0].headers["X-Agent-Cost-Usd"]), "0.12");
+      assert.deepEqual(errors, []);
       checked.push(width);
       await context.close();
     }
