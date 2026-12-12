@@ -31,7 +31,7 @@ DELETED = "deleted account"
 # Collections whose documents carry the member's uid in a "uid" field and belong to nobody else.
 # passwords: a local account's password hash (GYMHUB_AUTH=local; "hash" is never exported).
 # gym_reports: reports this member filed about gyms (moderation, PR #178), with their email.
-OWN_BY_UID = ("user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
+OWN_BY_UID = ("round_viewers", "round_shares", "user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
               "gym_reports", "editorial_views", "passwords")
 SECRET_FIELDS = {"token_hash", "hash"}
 
@@ -133,6 +133,9 @@ def delete(store: Store, uid: str, blobs=None) -> dict:
         gone("usage", uid)
     from gymhub.envtasks import accountdata
 
+    from hashlib import sha256
+    for doc_id, _ in store.where("round_shares", "viewer", sha256(uid.encode()).hexdigest()):
+        gone("round_shares", doc_id)
     accountdata.delete(store, uid, gone, blobs)
     gone("users", uid)
     return counts

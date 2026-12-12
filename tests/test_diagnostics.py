@@ -131,3 +131,65 @@ def test_round_review(live_board):
 def test_round_labs(live_board):
     base, _ = live_board
     subprocess.run(["node", str(Path(__file__).parent / "ui/check_round_labs.cjs"), base], check=True, timeout=100)
+
+
+@pytest.mark.parametrize("live_board", ["diagnostic"], indirect=True)
+def test_round_coach(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(Path(__file__).parent / "ui/check_round_coach.cjs"), base], check=True, timeout=100)
+
+
+def test_private_snapshots(board, people, monkeypatch):
+    from gymhub import accounts
+    from gymhub.board import family
+
+    _gym(board, GYM, visibility="public")
+    _gym(board, "second", visibility="public")
+    path = f"/api/gyms/{GYM}/sharing"
+    learner, viewer, other = (people[n] for n in ("ann", "bob", "eve"))
+
+    def post(who, suffix, **data):
+        return who.post(path + suffix, json=data, headers=H)
+
+    assert client(board).get(path).status_code == 401
+    assert learner.get(path).json() == {"until": 0}
+    code = post(viewer, "/code").json()["code"]
+    assert post(viewer, "/check", code=code).status_code == 404
+    assert post(learner, "/check", code=code).json() == {"name": "Bob"}
+    snap = {"days": 1, "topics": [{"attempted": 2, "solved": 1}] * 7, "mocks": [{"questions": 9, "coding": 2}]}
+    for bad in [{"chat": "private"}, {"topics": []}, {"days": True}, {"mocks": [{"coding": 1, "answers": []}]},
+                {"topics": [{"attempted": 0, "solved": 0}] * 7}]:
+        assert post(learner, "", code=code, snapshot={**snap, **bad}).status_code in (400, 422)
+    def create():
+        return post(learner, "", code=code, snapshot=snap).json()["token"]
+
+    token = create()
+    assert post(viewer, "/read", token=token).json() == {"snapshot": snap, **learner.get(path).json()}
+    assert post(other, "/read", token=token).status_code == 404
+    assert post(people["owner"], "/read", token=token).status_code == 404
+    assert viewer.post("/api/gyms/second/sharing/read", headers=H, json={"token": token}).status_code == 404
+    assert post(viewer, "/read", token="").status_code == 422
+    exported = accounts.export(board.store, "g_2")
+    assert token not in str(exported) and code not in str(exported)
+    new = create()
+    assert post(viewer, "/read", token=token).status_code == 404
+    other.delete(path, headers=H)
+    assert post(viewer, "/read", token=new).status_code == 200
+    assert learner.delete(path, headers=H).status_code == 200
+    assert post(viewer, "/read", token=new).status_code == 404
+    new = create()
+    with monkeypatch.context() as m:
+        from types import SimpleNamespace
+        m.setattr(family, "time", SimpleNamespace(time=lambda: 10**11))
+        assert post(learner, "", code=code, snapshot=snap).status_code == 404
+        assert post(viewer, "/read", token=new).status_code == 404
+    board.store.set("gyms", GYM, {"visibility": "private"}, merge=True)
+    assert post(viewer, "/read", token=new).status_code == 404
+    accounts.delete(board.store, "g_3")
+    assert learner.get(path).json() == {"until": 0}
+
+
+@pytest.mark.parametrize("live_board", ["diagnostic"], indirect=True)
+def test_family_preview(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(Path(__file__).parent / "ui/check_family.cjs"), base], check=True, timeout=100)

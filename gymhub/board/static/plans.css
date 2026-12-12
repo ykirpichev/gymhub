@@ -273,7 +273,9 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
   position: absolute; pointer-events: none; border: 2px solid var(--good);
   background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px;
 }
+.excerpt-windows { position: fixed; z-index: 30; inset: 0; pointer-events: none; }
 .excerpt-panel {
+  pointer-events: auto;
   --dx: -1; --dy: -1;
   position: fixed; z-index: 30; bottom: 20px; right: 20px; width: min(440px, 46vw);
   min-width: min(320px, 100vw - 40px); max-width: calc(100vw - 40px);
@@ -283,12 +285,12 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
   box-shadow: 0 12px 48px #0002, 0 2px 8px #0001; overscroll-behavior: contain;
 }
 .excerpt-panel.opposite { --dx: 1; left: 20px; right: auto; }
-.excerpt-panel header { display: flex; align-items: center; padding: 10px 16px 4px 20px; gap: 4px; }
-.excerpt-panel header strong { flex: 1; font-size: 15px; }
-.excerpt-panel header button {
+.excerpt-panel header, .excerpt-history header { display: flex; align-items: center; padding: 10px 16px 4px 20px; gap: 4px; }
+.excerpt-panel header strong, .excerpt-history header strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.excerpt-panel header button, .excerpt-history header button {
   padding: 0; width: 32px; height: 32px; font-size: 20px; line-height: 1; color: var(--muted); border: 0;
 }
-.excerpt-panel header button:hover, .excerpt-nav button:hover { background: var(--code-bg); color: var(--text); }
+.excerpt-history header button:hover, .excerpt-panel header button:hover, .excerpt-nav button:hover { background: var(--code-bg); color: var(--text); }
 .excerpt-resize {
   position: absolute; z-index: 1; top: 0; left: 0; width: 24px; height: 24px; min-height: 0;
   background: transparent; border: 0; padding: 3px; color: var(--muted); cursor: nwse-resize;
@@ -307,12 +309,35 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 .excerpt-branch { margin-top: 4px; padding-inline: 0; font-size: 13px; }
 .excerpt-branch:hover, .excerpt-code button:hover { text-decoration: underline; }
 .excerpt-history {
-  display: flex; flex: 1 1 auto; flex-direction: column; min-height: 110px; padding: 0 14px 12px;
+  width: min(460px, 100vw - 24px); max-height: min(740px, 100dvh - 32px); padding: 0 14px 10px;
+  border: 1px solid var(--line); border-radius: 16px; background: var(--panel); color: var(--text);
+  box-shadow: 0 12px 48px #0003;
 }
-.excerpt-history p { margin: 2px 6px 10px; font-size: 13px; color: var(--muted); }
+.excerpt-history[open] { display: flex; flex-direction: column; gap: 10px; }
+.excerpt-history::backdrop { background: #11182755; }
+.excerpt-history header { padding: 10px 0 0 6px; }
+.excerpt-history header strong { font-size: 17px; }
+.excerpt-history .excerpt-new { color: var(--good); font-weight: 600; }
+.excerpt-history section { overflow: auto; overscroll-behavior: contain; padding: 4px; }
+.excerpt-history label, .excerpt-open::before {
+  display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin: 4px 0;
+}
+.excerpt-history input {
+  width: 100%; padding: 8px 10px; margin: 6px 0; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font-size: 16px;
+}
+.excerpt-open { margin-bottom: 12px; }
+.excerpt-open::before { content: "Open tutors"; }
+.excerpt-open button {
+  display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; padding: 8px 10px;
+}
+.excerpt-open span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.excerpt-open span span { display: block; font-size: 12px; color: var(--muted); }
+.excerpt-open small { color: var(--good); }
+.excerpt-open button:hover, .excerpt-open [aria-current] { background: var(--code-bg); }
 .excerpt-history > div:last-child { color: var(--muted); padding: 8px 0 0 6px; border-top: 1px solid var(--line); }
 .excerpt-history > div:last-child button { color: var(--bad); }
-.excerpt-tree { position: relative; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+.excerpt-tree { padding-bottom: 8px; }
 .excerpt-tree button {
   width: 100%; text-align: left; border: 0; padding: 8px 10px 8px calc(10px + var(--depth) * 15px);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -364,11 +389,24 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
   .excerpt-launch span { display: none; }
 }
 @media (min-width: 760px) {
+  .excerpt-panel header { cursor: grab; touch-action: none; user-select: none; }
+  .excerpt-panel header::before {
+    content: ""; width: 10px; height: 15px; margin-right: 4px; opacity: .7;
+    background: radial-gradient(circle, var(--muted) 1px, transparent 1.4px) 0 0 / 5px 5px;
+  }
+  .excerpt-panel header:active { cursor: grabbing; }
+  .excerpt-panel {
+    max-height: min(var(--limit, min(680px, 78dvh)), 100dvh - 90px);
+    --x: clamp(0px, var(--shift-x, var(--offset, 0px)), 100vw - 100% - 40px);
+    --y: clamp(0px, var(--shift-y, var(--offset, 0px)), 100dvh - 100% - 90px);
+    translate: calc(var(--dx) * var(--x)) calc(var(--dy) * var(--y));
+  }
   .excerpt-panel.above { --dy: 1; top: 70px; bottom: auto; max-height: min(var(--limit, min(680px, 78dvh)), 100dvh - 90px); }
   .excerpt-panel.above .excerpt-resize { top: auto; bottom: 0; cursor: nesw-resize; }
   .excerpt-panel.above.opposite .excerpt-resize { cursor: nwse-resize; }
 }
 @media (max-width: 759px) {
+  .excerpt-panel:not(.front) { display: none; }
   .excerpt-panel {
     --available: calc(var(--viewport, 100dvh) - 16px);
     min-width: min(300px, 100vw - 16px); max-width: calc(100vw - 16px); width: min(420px, 100vw - 16px);

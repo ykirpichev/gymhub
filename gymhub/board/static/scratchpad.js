@@ -48,7 +48,7 @@ async function readAsset(name) {
   return response.text();
 }
 
-function session(host, receive) {
+export function session(host, receive) {
   const frame = document.createElement("iframe");
   frame.hidden = true;
   frame.sandbox = "allow-scripts";
@@ -60,6 +60,16 @@ function session(host, receive) {
   return {
     async start(request) {
       const [worker, helper] = await Promise.all([readAsset("scratch-worker.js"), readAsset("scratch.py"), loaded]);
+      if (request.examples) {
+        // The opaque worker cannot fetch board URLs itself. Send only the two
+        // public comparison modules, never a grader or an authenticated request.
+        const modules = await Promise.all(["compare.py", "examples.py"].map(async name => {
+          const response = await fetch("/browser/" + name, {credentials: "omit"});
+          if (!response.ok) throw new Error("Unable to load Python examples.");
+          return [name, await response.text()];
+        }));
+        request = {...request, modules};
+      }
       if (!frame.isConnected) return;
       frame.contentWindow.postMessage(worker, "*", [port2]);
       port1.postMessage({...request, helper});

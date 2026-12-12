@@ -32,7 +32,10 @@ async function check(browser, base, width) {
   });
 
   await page.goto(base + "/#/tasks/drill/double-charge");
-  const panel = page.locator(".excerpt-panel");
+  const panels = page.locator(".excerpt-panel");
+  const panel = page.locator(".excerpt-panel.front");
+  const library = page.getByRole("dialog", {name:"Tutor history"});
+  const newTopic = library.getByText("New selection");
   const launcher = page.locator(".excerpt-launch");
   const button = page.locator(".selection-tutor");
   const question = panel.locator("textarea");
@@ -54,6 +57,23 @@ async function check(browser, base, width) {
   assert(second.x >= 0 && second.y >= 0 && second.x + second.width <= width);
   await question.press("Enter");
   await panel.getByText("Thinking…").waitFor();
+  // A second live selection gets its own composer. Closing it leaves the first request alone.
+  await panel.getByText("New selection").click();
+  const nextLine = page.locator(".drill-code pre span").first();
+  const nextBounds = await nextLine.boundingBox();
+  await page.mouse.move(nextBounds.x, nextBounds.y);
+  await page.mouse.down();
+  await page.mouse.move(nextBounds.x + nextBounds.width, nextBounds.y + nextBounds.height);
+  await page.mouse.up();
+  await quote.waitFor();
+  assert.equal(await panels.count(), 2);
+  assert.notEqual(await quote.innerText(), selected);
+  assert(await question.isEditable());
+  await question.fill("Another topic");
+  await panel.getByLabel("Close tutor").click();
+  assert.equal(await panels.count(), 1);
+  assert.equal(await quote.innerText(), selected);
+  await panel.getByText("Thinking…").waitFor();
   await panel.getByLabel("Minimize tutor").click();
   await page.locator("[data-choice='1']").click();
   await page.locator("#drill-turn .primary").click();
@@ -64,7 +84,7 @@ async function check(browser, base, width) {
   assert.deepEqual(requests[0], {selection:true, context:selected, question:"Walk me through this in more detail.", history:[]});
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/reply"+width+".png"});
   await question.fill("Why?");
-  await question.press("Enter");
+  await panel.getByRole("button", {name:"Follow up"}).click();
   await panel.getByText("Wait a moment").waitFor();
   assert.equal(await question.inputValue(), "Why?");
   await question.press("Enter");
@@ -76,9 +96,11 @@ async function check(browser, base, width) {
   await line.scrollIntoViewIfNeeded();
   const bounds = await line.boundingBox();
   await launcher.click();
+  await newTopic.click();
   await page.keyboard.press("Escape");
   assert(!await page.locator(".excerpt-picker").isVisible());
   await launcher.click();
+  await newTopic.click();
   await page.mouse.move(bounds.x, bounds.y);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width, bounds.y + bounds.height);
@@ -94,12 +116,36 @@ async function check(browser, base, width) {
 
   // Revisit the first exploration, then make a sibling of "Why?".
   const history = panel.getByRole("button", {name:"History", exact:true});
-  const tree = panel.locator(".excerpt-tree");
+  const tree = library.locator(".excerpt-tree");
+  await question.fill("Keep this draft");
   await history.click();
   assert.equal(await tree.locator(".selection").count(), 2);
+  await library.getByRole("searchbox").fill("Why?");
+  assert.equal(await tree.locator(".selection").count(), 1);
   await tree.getByText("Why?", {exact:true}).click();
   assert.equal(await quote.innerText(), selected);
+  assert.equal(await panels.count(), 2);
+  const other = panels.first();
+  assert.equal(await other.locator("textarea").inputValue(), "Keep this draft");
+  if (width > 760) {
+    const a = await other.boundingBox(), b = await panel.boundingBox();
+    assert(a.x + a.width <= b.x || b.x + b.width <= a.x);
+    const bar = await panel.locator("header strong").boundingBox();
+    await page.mouse.move(bar.x + 12, bar.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(bar.x + 12 + (b.x > a.x ? -50 : 50), bar.y + 10);
+    await page.mouse.up();
+    assert.equal(Math.abs((await panel.boundingBox()).x - b.x), 50);
+    if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/windows.png"});
+  } else assert(!await other.isVisible());
+  await history.click();
+  await library.locator(".excerpt-open").getByText("New question").click();
+  assert.equal(await question.inputValue(), "Keep this draft");
+  await history.click();
+  await tree.getByText("Why?", {exact:true}).click();
+  assert.equal(await panels.count(), 2);
   await panel.getByText("Branch from here").first().click();
+  assert.equal(await panels.count(), 3);
   assert.equal(await panel.locator(".chat-message").count(), 1);
   await question.fill("Show code");
   await question.press("Enter");
@@ -117,6 +163,7 @@ async function check(browser, base, width) {
   assert.equal(await page.evaluate(() => window.copied), code);
 
   // Drag the visible corner, then use the keyboard and check the viewport limits.
+  const otherSize = await other.boundingBox();
   const grip = panel.getByLabel("Resize tutor");
   const corner = await grip.boundingBox(), start = await panel.boundingBox();
   const dx = corner.x < start.x + start.width / 2 ? -1 : 1;
@@ -132,15 +179,16 @@ async function check(browser, base, width) {
   await grip.press(dy > 0 ? "ArrowDown" : "ArrowUp");
   const larger = await panel.boundingBox();
   assert.equal(larger.height, resized.height + 24);
+  assert.deepEqual(await other.boundingBox(), otherSize);
+  assert.equal(await other.locator("textarea").inputValue(), "Keep this draft");
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/code"+width+".png"});
   await history.click();
   assert.equal(await tree.locator("[aria-current]").innerText(), "Show code");
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/tree"+width+".png"});
   await page.reload();
   await launcher.click();
-  await page.locator(".excerpt-picker").getByText("History").click();
-  assert.equal((await panel.boundingBox()).height, larger.height);
   await tree.getByText("Why?", {exact:true}).click();
+  assert.equal((await panel.boundingBox()).height, larger.height);
   assert.equal(await panel.locator(".chat-message pre").count(), 0);
   assert.equal(await panel.locator(".chat-message").count(), 2);
   assert.equal(requests.length, 5);
@@ -166,9 +214,10 @@ async function check(browser, base, width) {
   assert.equal((await panel.boundingBox()).width, first.width);
   await history.click();
   page.once("dialog", dialog => dialog.accept());
-  await panel.getByText("Clear history").click();
+  await library.getByText("Clear history").click();
+  assert.equal(await panels.count(), 0);
   await launcher.click();
-  assert(!await page.locator(".excerpt-picker").getByText("History").isVisible());
+  assert(await page.locator(".excerpt-picker").isVisible());
 
   await page.goto(base + "/#/task/teams/checkout_ledger");
   const title = page.locator(".repo-heading h1");

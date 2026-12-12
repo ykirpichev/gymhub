@@ -850,6 +850,8 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const status = form.querySelector("[role=status]");
     const send = form.querySelector("[type=submit]");
     const clear = form.querySelector("[type=button]");
+    const coach = ["problem", "lesson"].includes(topic) && roundReview.supports(gym)
+      ? roundCoach.mount(form, input) : null;
     const history = [];
     function message(author, text) {
       const item = document.createElement("div");
@@ -877,6 +879,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       event.preventDefault();
       const question = input.value.trim();
       if (!question || send.disabled) return;
+      const signal = coach?.start();
       const pending = message("You", question);
       send.disabled = clear.disabled = input.readOnly = true;
       input.value = "";
@@ -892,7 +895,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
           reply.lastElementChild.textContent = partial;
           if (follow) log.scrollTop = log.scrollHeight;
-        });
+        }, signal);
         reply ||= message("DeepSeek", "");
         reply.lastElementChild.innerHTML = cardText(text);
         if (pad) exampleButtons(reply, pad);
@@ -903,9 +906,10 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       } catch (error) {
         reply?.remove();
         pending.remove();
-        status.textContent = error.message;
+        status.textContent = signal?.aborted ? "Stopped. Your draft is restored." : error.message;
         input.value = question;
       } finally {
+        coach?.finish();
         send.disabled = clear.disabled = input.readOnly = false;
       }
     };

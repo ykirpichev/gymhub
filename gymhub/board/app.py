@@ -26,6 +26,7 @@ from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
 from gymhub.board import bench_runner, diagnostics
 from gymhub.board import mocks
+from gymhub.board import family
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -1134,6 +1135,42 @@ def _public_gym(doc: dict, user: User) -> dict:
     return shown
 
 
+@app.post("/api/gyms/{gym}/sharing/code")
+def viewer_code(gym: str, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.make_code(store, gym, user)
+
+
+@app.post("/api/gyms/{gym}/sharing/check")
+def check_viewer(gym: str, body: family.Viewer, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return {"name": family.viewer(store, gym, body, user)[1]}
+
+
+@app.post("/api/gyms/{gym}/sharing")
+def share_snapshot(gym: str, body: family.Share, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.share(store, gym, body, user)
+
+
+@app.get("/api/gyms/{gym}/sharing")
+def sharing_status(gym: str, user: User = Depends(current_user)):
+    row = store.get("round_shares", family.key(gym, user)) or {}
+    return {"until": row.get("until", 0)}
+
+
+@app.delete("/api/gyms/{gym}/sharing")
+def revoke_snapshot(gym: str, user: User = Depends(current_user)):
+    store.delete("round_shares", family.key(gym, user))
+    return {"until": 0}
+
+
+@app.post("/api/gyms/{gym}/sharing/read")
+def read_snapshot(gym: str, body: family.Link, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.read(store, gym, body, user, require_gym)
+
+
 @app.get("/api/gyms/{gym}/mock")
 def mock_form(gym: str, user: User = Depends(current_user)):
     require_gym(user, gym)
@@ -1647,7 +1684,7 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "round-labs.js", "readiness.js", "round-review.js", "mock.js", "diagnostic.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
+    for name in ("app.js", "family.js", "round-coach.js", "round-labs.js", "readiness.js", "round-review.js", "mock.js", "diagnostic.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
                  "experience.css", "competition.css", "guest.css", "guest.js", "agent-tasks.js", "agent-bench.js", "agent-bench.css", "visual-labs.js", "study-practice.js", "try.js", "checkout.js", "checkout.css", "agent-drills.js", "practice.js", "practice.css", "pair-chat.js", "pair-chat.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
