@@ -127,8 +127,8 @@ class DirectBackend:
     def update(self, job_id: str, output: str | None, host: str | None = None) -> bool:
         return jobqueue.update(self.store, job_id, self.worker, output, self.leases.get(job_id), host=host)
 
-    def complete(self, job_id: str, final: dict, user_progress: dict | None = None) -> None:
-        jobqueue.complete(self.store, job_id, self.worker, final, user_progress, lease_id=self.leases.pop(job_id, None))
+    def complete(self, job_id: str, final: dict, user_progress: dict | None = None) -> bool:
+        return jobqueue.complete(self.store, job_id, self.worker, final, user_progress, lease_id=self.leases.pop(job_id, None))
 
     def wait_for_work(self, timeout: float) -> None:
         self.wake.wait(timeout)
@@ -254,12 +254,14 @@ class ApiBackend:
         reply = self._call(f"jobs/{job_id}/update", body) or {}
         return bool(reply.get("stop"))
 
-    def complete(self, job_id: str, final: dict, user_progress: dict | None = None) -> None:
+    def complete(self, job_id: str, final: dict, user_progress: dict | None = None) -> bool:
         try:
             self._call(f"jobs/{job_id}/complete", {"final": final, "user_progress": user_progress, "lease_id": self.leases.pop(job_id, None)})
         except RuntimeError as exc:
-            if "HTTP 409" not in str(exc):  # 409: the lease expired and the job moved on; nothing to do
+            if "HTTP 409" not in str(exc):  # 409: the lease expired, so the board did not accept this completion
                 raise
+            return False
+        return True
 
     def wait_for_work(self, timeout: float) -> None:
         time.sleep(min(timeout, self.poll_ms / 1000))
