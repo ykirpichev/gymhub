@@ -325,7 +325,8 @@ def start(store: Store, uid: str, name: str, competition: dict, gym: str, slug: 
 
     agentboard.check_start(store, uid, competition, version, session_kwargs.get("entrant") or {"entrant_id": f"solo_{uid}"})
     session = service.create_session(store, uid, name, version, mode="competition",
-                                     competition_id=competition["competition_id"], **session_kwargs)
+                                     competition_id=competition["competition_id"], attempt_budget=competition.get("budget"),
+                                     **session_kwargs)
     if session.get("deadline", 0) > competition["ends_at"] and session.get("state") in states.ACTIVE:
         session["deadline"] = competition["ends_at"]
         store.set("sessions", session["session_id"], {"deadline": competition["ends_at"]}, merge=True)

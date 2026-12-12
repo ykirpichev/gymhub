@@ -170,7 +170,7 @@ def active_sessions(store: Store, uid: str) -> list[dict]:
 
 def create_session(store: Store, uid: str, name: str, version: dict, mode: str = "practice", *,
                    entrant: dict | None = None, started_by: dict | None = None,
-                   competition_id: str = "", where: str = "local") -> dict:
+                   competition_id: str = "", where: str = "local", attempt_budget: dict | None = None) -> dict:
     """A session for the task version `version` (a task_versions doc): `where` "local" (the
     participant's own Docker; ready at once) or "remote" (a Modal sandbox with a browser terminal,
     remote.py; queued until a task host started it, and its clock starts then).
@@ -178,7 +178,7 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
     `uid` is the accountable person (the starter, or the entrant's owner when an agent starts it): the
     open-session quota and the verification job count against them. `entrant` is an entrants/ doc
     (rosters.py; None: the person alone) and `started_by` {"kind": "human"|"agent", "id"}."""
-    from gymhub.envtasks import rosters, states
+    from gymhub.envtasks import budget, rosters, states
 
     entrant = entrant or rosters.solo(uid, name)
     started_by = started_by or {"kind": "human", "id": uid}
@@ -197,13 +197,21 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
 
         if not version.get("image") and not (version.get("env") or {}).get("image"):
             raise SessionError(409, "This task has no published image yet: run it in your own Docker")
+    # Freeze the terms before either the session or the start job becomes visible.
+    # Match usage accounting: elapsed time multiplied by every rostered agent.
+    terms = budget.normalize(attempt_budget)
+    wall = int((version.get("limits") or {}).get("wall_sec") or 2700)
+    agents = sum(member["kind"] == "agent" for member in entrant["members"])
+    if agents:
+        wall = min(wall, terms["agent_minutes"] * 60 // agents)
+        if wall < 1:
+            raise SessionError(409, "No whole second remains in the team budget")
     sid = new_session_id()
     if remote:
         refused = remote_sessions.take_slot(store, uid, attempt=sid)  # the team's workspaces then count as this one
         if refused:
             raise SessionError(429, refused)
     at = now()
-    wall = int((version.get("limits") or {}).get("wall_sec") or 2700)
     frozen = contracts.Entrant(entrant_id=entrant["entrant_id"], owner_uid=entrant["owner_uid"], name=entrant["name"],
                                members=[{k: m.get(k) for k in ("kind", "id", "name", "model", "harness", "declared") if k in m}
                                         for m in entrant["members"]])
@@ -218,7 +226,7 @@ def create_session(store: Store, uid: str, name: str, version: dict, mode: str =
     ).to_dict()
     # Who brought each agent (never shown: uids). Review needs it: an agent never approves its own sponsor's work.
     session["sponsors"] = {m["id"]: rosters.sponsor(m, entrant) for m in entrant["members"] if m.get("kind") == "agent"}
-    session.update(uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
+    session.update(attempt_budget=terms, uid=uid, gym=version["gym_id"], slug=version["task_id"], entrant_id=entrant["entrant_id"],
                    member_uids=list(dict.fromkeys([uid, entrant["owner_uid"]]
                                                   + [m["id"] for m in entrant["members"] if m["kind"] == "human"])),
                    started_by={"kind": started_by["kind"], "id": started_by["id"]}, where=where)
@@ -265,15 +273,34 @@ def refresh(store: Store, session: dict) -> dict:
     if state in ("ready", "running") and session.get("deadline") and now() >= session["deadline"]:
         if session.get("submit_requested_at") and now() < session["deadline"] + 120:
             return session  # Submit was pressed in time: the host is saving the workspace
-        updated = states.transition(session, "expired", "board", now())
-        store.set("sessions", session["session_id"], updated)
-        if session.get("where") == "remote":
-            remote.queue(store, remote.STOP, session)
+        at = now()
+
+        def expire(current):
+            if not current:
+                raise SessionError(404, "No such session")
+            if (current.get("state") not in ("ready", "running") or not current.get("deadline")
+                    or current["deadline"] > at or (current.get("submit_requested_at") and at < current["deadline"] + 120)):
+                return current
+            return states.transition(current, "expired", "board", at)
+
+        updated = store.transact("sessions", session["session_id"], expire)
+        if updated.get("where") == "remote" and updated["state"] == "expired":
+            remote.queue(store, remote.STOP, updated)
         return updated
     if state in ("queued", "provisioning") and now() - float(session.get("created_at") or 0) > remote.START_WAIT_SEC:
-        updated = states.transition(session, "failed", "board", now(), fault="infra",
-                                    error="No machine could start the workspace in time. Try again in a few minutes.")
-        store.set("sessions", session["session_id"], updated)
+        at = now()
+
+        def timeout(current):
+            if not current:
+                raise SessionError(404, "No such session")
+            if current.get("state") not in ("queued", "provisioning"):
+                return current
+            return states.transition(current, "failed", "board", at, fault="infra",
+                                     error="No machine could start the workspace in time. Try again in a few minutes.")
+
+        updated = store.transact("sessions", session["session_id"], timeout)
+        if updated.get("state") != "failed":
+            return updated
         store.claim("jobs", "sst_" + session["session_id"].removeprefix("ses_"), {"status": "queued"},
                     {"status": "cancelled", "finished_at": now()})
         return updated
@@ -368,17 +395,23 @@ def verification_slot(store: Store, uid: str) -> str:
 def cancel(store: Store, session: dict) -> dict:
     from gymhub.envtasks import remote, states
 
-    if session.get("state") not in OPEN:
-        return session
-    updated = states.transition(session, "cancelled", "entrant", now())
-    store.set("sessions", session["session_id"], updated)
-    if session.get("where") == "remote":
+    at = now()
+
+    def stop(current):
+        if not current:
+            raise SessionError(404, "No such session")
+        if current.get("state") not in OPEN:
+            return current
+        return states.transition(current, "cancelled", "entrant", at)
+
+    updated = store.transact("sessions", session["session_id"], stop)
+    if updated["state"] == "cancelled" and updated.get("where") == "remote":
         # Not started yet: the start job is withdrawn (or, if a host already holds it, remote.job_done
         # ends the sandbox it reports). Started: end the sandbox now.
         store.claim("jobs", "sst_" + session["session_id"].removeprefix("ses_"), {"status": "queued"},
                     {"status": "cancelled", "finished_at": now()})
-        if session.get("sandbox_id"):
-            remote.queue(store, remote.STOP, session)
+        if updated.get("sandbox_id"):
+            remote.queue(store, remote.STOP, updated)
     return updated
 
 

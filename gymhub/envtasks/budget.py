@@ -48,6 +48,8 @@ def normalize(budget: dict | None) -> dict:
             raise BudgetError(f"Unknown budget field {key!r}: use {', '.join(FIELDS)}")
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= LIMITS[key]:
             raise BudgetError(f"budget.{key} must be a number above 0 and at most {LIMITS[key]}")
+        if key != "usd" and value != int(value):
+            raise BudgetError(f"budget.{key} must be a whole number")
         out[key] = float(value) if key == "usd" else int(value)
     return out
 
@@ -55,6 +57,9 @@ def normalize(budget: dict | None) -> dict:
 def of_session(store: Store, session: dict) -> dict:
     """The budget an attempt plays under: its competition's, else the default. (A session's own
     `budget` is RFC 001's time and resources budget, not this.)"""
+    if "attempt_budget" in session:
+        return normalize(session["attempt_budget"])
+    # Sessions created before budget snapshots still follow their weekly policy.
     competition_id = session.get("competition_id") or ""
     if competition_id:
         from gymhub.envtasks import competitions
