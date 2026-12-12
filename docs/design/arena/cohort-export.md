@@ -1,8 +1,8 @@
 # Matched-cohort outcome export — C3 contract proposal
 
 Issue: [#132](https://github.com/ykirpichev/gymhub/issues/132), coordination [#123](https://github.com/ykirpichev/gymhub/issues/123).
-This proposes the next implementation contract. It adds no endpoint, export, experiment, statistical
-estimator or permission to use participant data. The [retained team replay](team-replay.md) remains
+This contract includes a [private implementation](#private-registration-and-capture) for synthetic
+validation. No production endpoint or permission to use participant data is provided. The [retained team replay](team-replay.md) remains
 member-specific and incomplete; it is not an outcome dataset or an ability measure.
 
 ## Question and unit
@@ -20,10 +20,9 @@ Matching on task or budget alone does not establish exchangeability or a causal 
 
 ## Freeze the protocol before outcomes
 
-A future stored protocol must be immutable and content-addressed. A digest is a binding, not proof
+A stored protocol must be immutable and content-addressed. A digest is a binding, not proof
 that it was registered before data collection. A trusted writer must retain the registration time
-and reject admission to a study before its protocol is frozen. Existing frozen editions do not yet
-implement that study registration or its authorization.
+and reject admission to a study before its protocol is frozen. The existing admission path has no study-specific permission check.
 
 The protocol must name:
 
@@ -71,7 +70,7 @@ Reuse `results.replay` denominator semantics and `ranking.standings` source vali
 creating competing scoring rules. Do not accept user-supplied aggregate counts as evidence. The
 current readers are consistent per document, not across an edition. A reproducible export therefore
 needs retained immutable input bytes and an authenticated capture manifest; source digests alone
-cannot make a changing read atomic. Mark that capture limitation until the writer is implemented.
+cannot make a changing read atomic. Preserve this limitation in captured reports.
 
 ## Restricted artifact
 
@@ -94,7 +93,7 @@ anonymization. Study-local labels, exact outcomes, task identity and rare config
 identify people. This is a restricted research artifact, not a public or anonymous dataset.
 
 The exporter must check both caller access and permitted study use for every included participant,
-including members of teams. Endpoint authorization, consent lookup and a release review remain
+including members of teams. A production authorization provider, endpoint and release review remain
 unimplemented. Do not expose an export merely because its caller can view a team replay.
 
 Withdrawal requires access revocation and regeneration from the retained private membership map.
@@ -166,15 +165,74 @@ Reuse of labels and configurations is reported as aggregate counts, with
 `independent_unit: undetermined`. These counts and the proposal digest are not anonymization, an
 authorized release or a sample count.
 
+## Private registration and capture
+
+`benchmarks/cohort_study.py` implements a board-internal, descriptive subset of this
+proposal. It has no route, production permission provider, participant recruitment,
+or effect on existing edition admission. Use disposable synthetic records only until
+an authorized integration supplies those controls.
+
+1. Build a parallel-arm proposal with distinct human members. Use `protocol` with
+   `scope="synthetic"` for fixtures. The design digest references retained eligibility,
+   practice, assignment, agent configuration, workspace, network and sample-size decisions.
+   The use-policy digest references purpose, recipients and retention. The authority must
+   resolve both privately. Task order is ascending task ID, stopping is edition end and
+   the comparisons and missingness rules below are fixed. No crossover or independent
+   sampling claim is supported.
+2. Compute `commitment(protocol(...))` with valid placeholders for the proposal's
+   policy and cohort hashes. Only these two derived fields are omitted. Put that
+   commitment in the edition's cohort digest, freeze and fill in both real hashes.
+   `StudyRegistry.register` verifies the complete binding before opening, checks all
+   assigned ledgers for prior history and returns the full protocol digest. An exact
+   retry can retrieve that digest. A changed experiment needs another edition.
+3. Construct the registry inside the trusted board with a private, random key of at
+   least 32 bytes, authenticated actor IDs, a trusted integer Unix clock and an
+   independent `authorize(actor, action, spec)` resolver. It must verify the actor,
+   action, scope, recipients, study policy, actual roster, every human member's current
+   authorization and expiry against retained private records for the full protocol.
+   Deny by raising `PermissionError`. Success supplies an `access` receipt digest and
+   `members`, one distinct receipt per seat with `entrant_id`, `member_label` and
+   `receipt_digest`. Submitted declarations cannot supply this evidence. Registration,
+   capture and replay require the same member receipts. Retirement requires separate
+   operator authority with empty members so withdrawal can always be honored.
+4. During the edition use `admit` with a board-authenticated entrant principal and
+   an idempotent request key. The resolver checks this entrant's authority and
+   study-wide member receipts. The registry records a permit for the reserved
+   session before binding. Retry the same request after contention or interruption.
+   An unused reservation contributes no start. Capture rejects any bound start
+   without prior permission, including direct admissions through the generic API.
+   The ledger and study document have separate transactions. A session intent is
+   bookkeeping only. A launcher must independently enforce access and withdrawal.
+5. After closing, `capture` reads only planned identities through standings. It
+   authenticates the exact canonical reads, including absences, grant receipts,
+   random capture reference and report digest together with HMAC-SHA256. Reads are
+   consistent per document. A retry returns the original reference. `report` replays
+   the retained reads, verifies the report digest and rechecks access before return.
+   Block, role and task numbers map privately to the registration. Measured and declared
+   compute and model amounts are separate exact decimal strings in micro-USD, null
+   without coverage. Unknown counts include unfinished starts without results.
+   Assignment alone never earns a matched label. Sensitivity bounds are descriptive.
+6. On withdrawal, revoke access at the authority first. `retire` replaces the single
+   study document with a terminal marker and disables the entire comparison. There
+   is no amended release or participant replacement. This does not erase original
+   board records, external grants, backups or downloaded copies.
+
+The signed payload is bounded to 256 KiB. Oversize inputs abort capture without
+partial output. A concurrent change fails the conditional write. Keep the collection
+private. Authentication covers what the board captured, and relies on trusted writers,
+storage freshness, key custody and a consistent time source. It provides neither
+encryption nor protection against rollback of the whole store. A production launch
+still needs launch gating, live authorization and revocation, retention operations,
+an independently reviewed study design and disclosure controls.
+
 ## Implementation and acceptance work remaining
 
 1. Extend the partial proposal checker into complete protocol/artifact validation, with golden
    synthetic fixtures and adversarial cases: cross-policy input, unmatched configurations, missing
    results, zero-start entrants/arms, corrupt histories, repeat attempts, revisions, withdrawals and
    disclosure fields.
-2. Implement authenticated protocol registration and authorized snapshot/export writers, retaining
-   source bytes and participant-use records privately, subject to the protocol's withdrawal policy.
-   Test denial before any payload is produced.
+2. Integrate the study admission path with a launcher and a live participant-use authority. Verify
+   revocation and retention across the deployment before collecting real outcomes.
 3. Select and independently validate the predeclared estimator for a concrete study design. Keep
    exploratory, descriptive and preregistered reports distinguishable.
 4. Run the approved hybrid and baseline study, report observations and uncertainty, and independently
@@ -204,5 +262,5 @@ failed baseline on one task and an empty second task yields a range of 0 to 1.
 These bounds describe missing information conditional on fixed denominators.
 They do not quantify sampling uncertainty, future starts, changed exclusions or
 revisions of scored results. The report refuses a matched label and provides no
-confidence interval. It has no endpoint or writer. Registration, authenticated
-capture, participant permissions and disclosure review remain required for real data.
+confidence interval. It has no endpoint or writer. The private registry wraps the same
+comparison. Real data still requires participant authorization and disclosure review.

@@ -1,6 +1,6 @@
-"""Private design check for synthetic cohorts. No endpoint, consent lookup or release.
+"""Shared descriptive comparison and private synthetic design check.
 
-The caller supplies a disposable fixture store. An assignment is a label, never proof
+Preview callers supply a disposable fixture store. An assignment is a label, never proof
 of who participated. No individual activity or replay content enters the comparison.
 """
 
@@ -43,6 +43,17 @@ def _contrast(mixed, baseline):
 
 def preview(store, proposal: dict) -> dict:
     """Compare all planned arms from a synthetic store, with no matched-study claim."""
+    result, check = _compare(store, proposal)
+    result.update(schema=1, kind="benchmark_cohort_preview", scope="synthetic-design-only",
+                  evidence=check["evidence"], matched_label=check["matched_label"],
+                  matched_label_reasons=check["matched_label_reasons"],
+                  sampling_uncertainty="unavailable-no-registered-independent-units")
+    c.canonical_json(result)
+    return result
+
+
+def _compare(store, proposal: dict) -> tuple[dict, dict]:
+    """Internal calculation. Only the registry authenticates and projects restricted reports."""
     plan = cohort.cohort_proposal(proposal)
     edition = plan["edition"]["edition_id"]
     check = cohort.bind_proposal(plan, store.get(e.EDITIONS, edition),
@@ -62,13 +73,10 @@ def preview(store, proposal: dict) -> dict:
             cells[role][block, task] = {**{key: counts[key] for key in ranking.COUNTS},
                                        "resolved_rate": counts["resolved_rate"]}
     result = {
-        "schema": 1, "kind": "benchmark_cohort_preview", "scope": "synthetic-design-only",
         "proposal_digest": check["proposal_digest"], "source_digest": report["source_digest"],
         "policy_digest": check["policy_digest"], "denominator_rule": report["denominator_rule"],
         "consistency": report["consistency"], "verification_basis": report["verification_basis"],
-        "evidence": check["evidence"], "dependence": check["dependence"],
-        "matched_label": check["matched_label"], "matched_label_reasons": check["matched_label_reasons"],
-        "sampling_uncertainty": "unavailable-no-registered-independent-units",
+        "dependence": check["dependence"],
         "sensitivity": "fixed-denominator-unscored-and-empty-cells@1",
         "weighting": "equal-planned-block-task@1",
         "claims": sorted(claims, key=lambda row: (row["block"], row["assigned"])),
@@ -77,5 +85,4 @@ def preview(store, proposal: dict) -> dict:
         "mixed_minus": {role: _contrast(cells["mixed"], cells[role])
                         for role in sorted(cells) if role != "mixed"},
     }
-    c.canonical_json(result)
-    return result
+    return result, check
