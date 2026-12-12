@@ -986,6 +986,8 @@ async function renderProblem(gymId, slug, review = false) {
     theme: dark ? "vs-dark" : "vs",
     automaticLayout: true,
     minimap: { enabled: false },
+    // Monaco 0.52 rejects pending word highlights on rapid navigation between exercises.
+    occurrencesHighlight: "off",
     // Explicit metrics: Monaco sizes suggestion rows from what it measures, and a mismatch with the
     // font actually rendered (browser zoom, fallback fonts) clips the row text.
     fontFamily: 'Menlo, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace',
