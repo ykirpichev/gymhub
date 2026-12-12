@@ -66,6 +66,8 @@ def export(store: Store, uid: str) -> dict:
             rows[competition_id] = mine
     return {
         "task_sessions": sessions,
+        "task_host_costs": {sid: costs for sid, session in sessions.items()
+                            if session.get("where") == "remote" and (costs := store.get("attempt_spend", sid))},
         "task_submissions": dict(store.where("submissions", "uid", uid)),
         "task_results": dict(store.where("results", "uid", uid)),
         "task_feedback": dict(store.where("task_feedback", "uid", uid)),
@@ -111,7 +113,7 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
             gone("merges", mid)
             drop_blob(merge.get("snapshot_key", ""), "merges", "snapshot", merge.get("snapshot", ""))
             drop_blob(merge.get("candidate_key", ""), "merges", "candidate", merge.get("candidate", ""))
-        for collection in ("session_log", "team_boards", "task_feedback"):
+        for collection in ("session_log", "team_boards", "task_feedback", "attempt_spend"):
             if store.get(collection, sid) is not None:
                 gone(collection, sid)
         gone("sessions", sid)

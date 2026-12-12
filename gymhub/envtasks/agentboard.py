@@ -98,7 +98,7 @@ def record(store: Store, result: dict, session: dict) -> bool:
             or result.get("competition_id", competition_id) != competition_id):
         return False
     usage = result.get("usage") or {}
-    if usage.get("over"):
+    if usage.get("over") or usage.get("sandbox_pending"):
         return False
     setups = agent_setups(entrant)
     key = setup_key(group, setups)

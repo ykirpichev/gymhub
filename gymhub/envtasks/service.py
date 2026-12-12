@@ -90,7 +90,7 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
     doc["usage"] = budget.summary(store, session, doc.get("elapsed_ms") or 0, doc["agent_cost_usd"],
                                   submitter=str((submission.get("submitted_by") or {}).get("id") or ""),
-                                  at=doc["finished_at"])
+                                  at=doc["finished_at"], final=True)
     if session.get("team"):  # RFC 002 step 4: coordination and judgment of a team attempt
         from gymhub.envtasks import profiles
 
@@ -108,6 +108,35 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
     stored = store.transact("results", submission_id, keep_first)
     _close_session(store, str(job.get("session_id") or ""), stored)
+    if (stored.get("usage") or {}).get("sandbox_pending"):
+        # A stop can land between reading the meter and persisting the score.
+        return settle_workspace_cost(store, session["session_id"], submission_id) or stored
+    return _publish_result(store, stored, session)
+
+
+def settle_workspace_cost(store: Store, session_id: str, submission_id: str) -> dict | None:
+    """Wait for workspace receipts before folding costs into immutable aggregates."""
+    from gymhub.envtasks import budget
+
+    result = store.get("results", submission_id)
+    if not result or result.get("session_id") != session_id or not (result.get("usage") or {}).get("sandbox_pending"):
+        return None
+    session = store.get("sessions", session_id)
+    if not session or session.get("submission_id") != submission_id:
+        return None
+    submission = store.get("submissions", submission_id) or {}
+    usage = budget.summary(store, session, result.get("elapsed_ms") or 0, result.get("agent_cost_usd"),
+                           str((submission.get("submitted_by") or {}).get("id") or ""),
+                           original_budget=result["usage"]["budget"], at=result["finished_at"], final=True)
+    if usage.get("sandbox_pending"):
+        return None
+    if not store.claim("results", submission_id, {"usage": result["usage"], "finished_at": result["finished_at"]},
+                       {"usage": usage}):
+        return None
+    return _publish_result(store, {**result, "usage": usage}, session)
+
+
+def _publish_result(store: Store, stored: dict, session: dict) -> dict:
     if session.get("competition_id"):  # idempotent: a repeat never beats the same attempt
         from gymhub.envtasks import competitions
 

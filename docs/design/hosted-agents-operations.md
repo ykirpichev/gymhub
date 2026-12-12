@@ -131,8 +131,18 @@ runs. Older runs use the worker start for both intervals, so they omit controlle
 
 These are per-attempt estimates. [Actual resource usage](https://modal.com/docs/guide/resources#billing)
 above the requested CPU or memory can increase charges. Shared watchdog polling, network
-egress, storage and cloud credits are outside the estimate. The task workspace and merge
-checks retain the existing board estimates. Compare aggregate usage against Modal billing.
+egress, storage and cloud credits are outside the estimate. Compare aggregate usage against
+Modal billing.
+
+For a graded remote attempt, `attempt_spend/{session_id}` records the task host's reported
+CPU, memory and duration charges once per workspace and verification job. This includes
+the team workspace, member workspaces, merge checks and final grading. Later organizer
+rechecks count only toward the daily task-host total. A grade can arrive before the last
+stop report. The result then shows pending workspace costs and waits for reconciliation
+before contributing to standings, agent statistics and profiles. The inference cap is unchanged.
+Live estimates and older attempts without receipts use the original workspace estimate.
+Daily totals round each charge to six decimals. The attempt compares the unrounded sum
+against its frozen budget before rounding for display.
 
 ## Regular staging deployments
 

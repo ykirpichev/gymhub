@@ -34,7 +34,10 @@ def test_export_and_delete_cover_task_sessions_teams_standings_and_profiles(boar
     assert set(mine["task_feedback"]) == {sid} and mine["interview_request"]["uid"] == eve_id
     assert list(mine["teams_member_of"]) == [eid] and list(mine["standings_rows"][cid]) == [f"solo_{eve_id}"]
     assert eve_id in mine["profiles"] and mine["task_sessions"] == {}
+    store.set("sessions", sid, {"where": "remote"}, merge=True)
+    store.set("attempt_spend", sid, {"receipts": {"example": 0.07}})
     theirs = accounts.export(store, ann_id)
+    assert theirs["task_host_costs"][sid]["receipts"] == {"example": 0.07}
     assert list(theirs["task_sessions"]) == [sid] and list(theirs["task_submissions"]) == [sub_id]
     assert len(theirs["task_merges"]) == 4 and theirs["task_team_logs"][sid]["events"]
     assert list(theirs["teams_owned"]) == [eid]
@@ -52,6 +55,7 @@ def test_export_and_delete_cover_task_sessions_teams_standings_and_profiles(boar
     # Ann goes: her session and everything under it, her team, her standings row, the snapshot blob.
     accounts.delete(store, ann_id, open_blobs())
     assert store.get("sessions", sid) is None and store.get("submissions", sub_id) is None
+    assert store.get("attempt_spend", sid) is None
     assert store.get("results", sub_id) is None and store.get("session_log", sid) is None
     assert store.where("merges", "session_id", sid) == [] and store.get("entrants", eid) is None
     assert store.get("standings", cid)["entries"] == {} and store.get("profiles", ann_id) is None

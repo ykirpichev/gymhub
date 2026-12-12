@@ -415,15 +415,16 @@ def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) 
                 "syncing": False, "error": str(final.get("output") or "").strip()[-300:] or "Bringing in main failed: try again."})
 
 
-def ended(store: Store, session_id: str, worker_id: str, reason: str, member_id: str = "") -> dict | None:
+def ended(store: Store, session_id: str, worker_id: str, reason: str, member_id: str = "",
+          sandbox_id: str = "") -> dict | None:
     """The host saw the session's sandbox (or a member's) end by itself (idle, wall clock, crashed)."""
     from gymhub.envtasks import states
 
     session = store.get("sessions", session_id)
     if member_id:
         ws = (((session or {}).get("team") or {}).get("workspaces") or {}).get(member_id) or {}
-        if not session or ws.get("worker_id") != worker_id:
-            return None
+        if not session or ws.get("worker_id") != worker_id or (sandbox_id and sandbox_id != ws.get("sandbox_id")):
+            return None  # a late idle report must not close or charge a replacement workspace
         if ws.get("state") == "ready":
             set_workspace(store, session_id, member_id, {
                 "state": "ended", "error": {"idle": f"No terminal was connected for {IDLE_SEC // 60} minutes.",

@@ -736,11 +736,15 @@ def session_ended(session_id: str, body: SessionEnded, worker: Worker = Depends(
     """The task host saw a browser workspace's sandbox end by itself: the session expires."""
     from gymhub.envtasks import remote
 
-    session = remote.ended(_store(), session_id, worker.id, body.reason, body.member_id)
-    if body.usage and session is not None:
+    session = remote.ended(_store(), session_id, worker.id, body.reason, body.member_id,
+                           sandbox_id=(body.usage or {}).get("sandbox_id", ""))
+    if body.usage and session is not None and worker.owner_is_admin:
         from gymhub.envtasks import spend
 
-        spend.charge(_store(), body.usage, str(session.get("gym") or ""), str(session.get("slug") or ""))
+        spaces = (session.get("team") or {}).get("workspaces") or {}
+        workspace = spaces.get(body.member_id, {}) if body.member_id else session
+        spend.charge_attempt(_store(), session_id, body.usage, session["gym"], session["slug"],
+                             sandbox_id=workspace.get("sandbox_id", ""))
     return {"state": (session or {}).get("state")}
 
 

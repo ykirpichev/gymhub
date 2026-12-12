@@ -629,3 +629,52 @@ def test_watchdog_only_writes_when_closing(live):
         runs.stop(t.store, t.sid, run["id"])
     assert runs.sweep(t.store) == []
     assert t.store.get(runs.COLLECTION, t.sid)["open"] is False
+
+
+@pytest.mark.request_limits
+def test_hosted_posts_share_a_bounded_run_limit_without_bypassing_auth(live, monkeypatch):
+    from gymhub import guard
+
+    t = live
+    first, second = launched(t)
+    tokens = running(t, first["id"])["tokens"]
+    other = running(t, second["id"])["tokens"]
+    agent = client(t.board)
+    monkeypatch.setenv("GYMHUB_AUTH", "iap")
+    monkeypatch.setenv("GYMHUB_SURFACE", "workers")
+    monkeypatch.setenv("GYMHUB_ANON_WRITES_PER_MINUTE", "30")
+    monkeypatch.setattr(t.board, "limiter", guard.Limiter())
+    monkeypatch.setattr(t.board, "WRITES_PER_MINUTE", 40)
+
+    def post(token, run=first, path="mcp"):
+        return agent.post(f"/api/env/hosted/{t.sid}/{run['id']}/{path}",
+                          headers={**H, "Authorization": "Bearer " + token},
+                          json={} if path == "control" else {"jsonrpc": "2.0", "method": "ping", "id": 1}).status_code
+
+    mock_provider(monkeypatch, lambda request: httpx.Response(200, json={
+        "choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 100}}))
+
+    def inference(n):
+        return agent.post(f"/api/env/hosted/{t.sid}/{first['id']}/v1/chat/completions",
+                          headers={"Authorization": "Bearer " + tokens["inference"]},
+                          json=request_body(str(n))).status_code
+
+    assert inference(0) == post(tokens["mcp"]) == 200
+    for i in range(1, 21):
+        assert inference(i) == post(tokens["mcp"]) == 200
+    assert inference(21) == 429
+    assert t.store.get(runs.COLLECTION, t.sid)["spent_nano"] == 21 * 350000
+    assert post(tokens["mcp"]) == 429
+    assert post(tokens["control"], path="control") == 200
+    assert post(other["mcp"], second) == 200
+    assert post(tokens["mcp"], second) == 401
+    assert post(tokens["control"]) == 401
+    # Rotating fake tokens cannot buy fresh anonymous buckets.
+    assert post(tokens["mcp"] + "x") == 401
+    for n in range(30):
+        last = post(tokens["mcp"] + str(n))
+    assert last == 429
+    assert post(other["mcp"], second) == 200
+    runs.stop(t.store, t.sid, second["id"])
+    assert post(other["mcp"], second) == 409
+    assert all(token not in repr(t.board.limiter.__dict__) for token in tokens.values())
