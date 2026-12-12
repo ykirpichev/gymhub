@@ -232,6 +232,11 @@ def submission_id(session_id: str, idempotency_key: str) -> str:
     return "sub_" + hashlib.sha256(f"{session_id}\n{idempotency_key}".encode()).hexdigest()[:24]
 
 
+def valid_reward(value) -> bool:
+    """The normalized task reward. Boolean, non-finite and out-of-range values cannot rank."""
+    return type(value) in (int, float) and 0 <= value <= 1
+
+
 @dataclass
 class Result(_Doc):
     submission_id: str
@@ -253,13 +258,13 @@ class Result(_Doc):
         _check(self.status in RESULT_STATUSES, f"Result: status must be one of {RESULT_STATUSES}")
         _check(self.tier in VERIFICATION_TIERS, f"Result: tier must be one of {VERIFICATION_TIERS}")
         if self.status in ("passed", "failed"):
-            _check(isinstance(self.reward, (int, float)), "Result: passed/failed need a reward")
+            _check(valid_reward(self.reward), "Result: passed/failed need a numeric reward in 0..1")
         if self.status in ("verifier_error", "infra_error", "cancelled"):
             _check(self.reward is None, "Result: an error is never scored (reward must be None, not 0)")
 
     def rankable(self) -> bool:
         """Only verified scores of finished verifications rank; errors and self-reported runs do not."""
-        return self.status in ("passed", "failed") and self.tier == "trusted_worker"
+        return self.status in ("passed", "failed") and self.tier == "trusted_worker" and valid_reward(self.reward)
 
 
 @dataclass

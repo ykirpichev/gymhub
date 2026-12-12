@@ -62,7 +62,7 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     if status not in contracts.RESULT_STATUSES:
         status = "infra_error"
     reward = result.get("reward") if status in ("passed", "failed") else None
-    if status in ("passed", "failed") and not isinstance(reward, (int, float)):
+    if status in ("passed", "failed") and not contracts.valid_reward(reward):
         status, reward = "verifier_error", None
     trusted = leaderboard.trusted(store, job.get("runner"), store.get("gyms", job.get("gym", "")))
     doc = contracts.Result(
@@ -129,7 +129,7 @@ def _finish_reverify(store: Store, job: dict, final: dict) -> dict:
     if status not in contracts.RESULT_STATUSES:
         status = "infra_error"
     reward = result.get("reward") if status in ("passed", "failed") else None
-    if status in ("passed", "failed") and not isinstance(reward, (int, float)):
+    if status in ("passed", "failed") and not contracts.valid_reward(reward):
         status, reward = "verifier_error", None
     trusted = leaderboard.trusted(store, job.get("runner"), store.get("gyms", job.get("gym", "")))
     check = {"status": status, "reward": float(reward) if reward is not None else None, "trusted": trusted,

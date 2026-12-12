@@ -811,3 +811,21 @@ def test_v2_expiry_discovery_per_phase_on_each_backend(backend, task):
     assert stopped.value.report["counts"]["attempted"] == 0
     assert stopped.value.report["continuation"]["after"] is None
     assert backend.get(q.JOBS, v1["id"]) == relabelled
+
+
+def test_weekly_recheck_race_keeps_one_decision_and_never_reinstates_the_original(backend):
+    from gymhub.envtasks import competitions
+    from tests.test_envtasks_weekly_rechecks import CHECK, CID, ORIGINAL, SESSION, best
+
+    assert competitions.record(backend, ORIGINAL, SESSION)
+    results = race_then_retry_aborted([
+        lambda: competitions.apply_reverify(backend, CID, "sub_a", CHECK),
+        lambda: competitions.apply_reverify(backend, CID, "sub_a", {**CHECK, "reward": 0.5}),
+        lambda: competitions.record(backend, ORIGINAL, SESSION),
+    ])
+    assert results.count(True) == 1
+    winner = best(backend)
+    assert winner["reward"] in (0.25, 0.5)
+    assert winner["reverify"]["original"] == 1
+    assert not competitions.record(backend, ORIGINAL, SESSION)
+    assert best(backend) == winner

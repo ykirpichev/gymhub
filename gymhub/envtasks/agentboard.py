@@ -209,7 +209,7 @@ def _rechecks(store: Store, competition: dict) -> dict[str, list[int]]:
             continue
         key = setup_key(group, agent_setups(row))
         for tv, attempt in (row.get("tasks") or {}).items():
-            if tv in order and attempt.get("reverify"):
+            if tv in order and competitions.scored_recheck(attempt.get("reverify")):
                 counts = out.setdefault(key, [0, 0])
                 counts[0] += 1
                 counts[1] += int("original" not in attempt["reverify"])
