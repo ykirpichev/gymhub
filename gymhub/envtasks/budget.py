@@ -16,6 +16,7 @@ What is observed and what is declared:
 - sandbox_min / usd_sandbox: a browser workspace's minutes at SANDBOX_USD_PER_HOUR (Modal's CPU floor),
   plus CHECK_USD per merge check. A local workspace is the participant's own machine: 0.
 - usd_hosted: observed inference from the attempt ledger, across all runs and retries.
+- usd_worker / usd_controller: estimated OpenCode sandbox and per-run supervisor compute.
 - usd_declared: self-run model spend only. An undeclared self-run portion or unresolved hosted
   request keeps cost_usd unknown. Reservations are never treated as charges.
 
@@ -86,7 +87,8 @@ def declare(store: Store, session_id: str, member: str, usd: float | None) -> No
 
 
 def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float | None,
-            submitter: str = "", *, original_budget: dict | None = None) -> dict:
+            submitter: str = "", *, original_budget: dict | None = None, ledger: dict | None = None,
+            at: float | None = None) -> dict:
     """The usage block of a result: what the attempt used, what it cost, and which caps it went over."""
     from gymhub.envtasks import hosted_runs
 
@@ -102,21 +104,23 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
         key = submitter or "submit"
         declared[key] = max(float(declared.get(key) or 0), float(submitted_cost))
     usd_declared = sum(Fraction(str(value)) for value in declared.values()) if declared else None
-    ledger = None
-    if agents and session.get("session_id") and session.get("where") == "remote" and session.get("team"):
+    if ledger is None and agents and session.get("session_id") and session.get("where") == "remote" and session.get("team"):
         ledger = store.get(hosted_runs.COLLECTION, session["session_id"])
     seats = {run["seat"] for run in (ledger or {}).get("runs", {}).values()}
     hosted = Fraction(ledger["spent_nano"], hosted_runs.NANO) if ledger else None
+    worker, controller = hosted_runs.compute(ledger, hosted_runs.now() if at is None else at) if ledger else (0, 0)
     pending = bool(ledger and ledger["reserved_nano"])
     missing = any(m.get("id") not in seats for m in agents) and usd_declared is None
     # Compare the known portion against the cap before rounding, even when the total is unknown.
-    known = usd_sandbox + (usd_declared or 0) + (hosted or 0)
+    known = usd_sandbox + (usd_declared or 0) + (hosted or 0) + worker + controller
     used = {"agent_minutes": minutes * len(agents), "merge_checks": checks, "usd": known}
     over = [key for key in FIELDS if used[key] > Fraction(str(budget[key]))]
     return {"agent_minutes": round(float(used["agent_minutes"]), 2), "sandbox_min": round(float(sandbox_min), 2),
             "merge_checks": checks, "usd_sandbox": round(float(usd_sandbox), 6),
             "usd_declared": None if usd_declared is None else round(float(usd_declared), 6),
             "usd_hosted": None if hosted is None else float(hosted), "hosted_pending": pending,
+            **({"usd_worker": round(float(worker), 9), "usd_controller": round(float(controller), 9),
+                "known_usd": round(float(known), 6)} if ledger else {}),
             "cost_usd": None if pending or missing else round(float(known), 6),
             "budget": budget, "over": over}
 
@@ -124,9 +128,42 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
 def result_usage(store: Store, session: dict, result: dict) -> dict:
     """Refresh unsettled results and pre-metering history without changing an accepted score."""
     usage = result["usage"]
-    if ("usd_hosted" in usage and not usage.get("hosted_pending")) or not session.get("team") or session.get("where") != "remote":
+    if not session.get("team") or session.get("where") != "remote":
         return usage
-    submission = store.get("submissions", session["submission_id"]) or {}
-    current = summary(store, session, result.get("elapsed_ms") or 0, result.get("agent_cost_usd"),
-                      str((submission.get("submitted_by") or {}).get("id") or ""), original_budget=usage.get("budget"))
+    if "usd_hosted" in usage and usage["usd_hosted"] is None:
+        return usage
+    if "usd_worker" in usage and "usd_controller" in usage and not usage.get("hosted_pending"):
+        return usage
+    # The pilot corrected declarations that mirrored the inference ledger. Do not
+    # reintroduce them from the original submission when enriching old estimates.
+    declared = result.get("agent_cost_usd")
+    if usage.get("usd_hosted") is not None and usage.get("usd_declared") is None:
+        declared = None
+    submission = (store.get("submissions", session["submission_id"]) or {}) if declared is not None else {}
+    current = summary(store, session, result.get("elapsed_ms") or 0, declared,
+                      str((submission.get("submitted_by") or {}).get("id") or ""), original_budget=usage.get("budget"),
+                      at=result.get("finished_at"))
     return current if current["usd_hosted"] is not None else usage
+
+
+def hosted_usage(store: Store, session: dict, ledger: dict) -> dict:
+    """Live and ungraded attempts use the same cost calculation as graded results."""
+    from gymhub.envtasks import hosted_runs, states
+
+    at = hosted_runs.now()
+    end = session.get("submit_requested_at") or at
+    if session.get("state") in states.TERMINAL and session.get("history"):
+        end = min(end, session["history"][-1]["at"])
+    elapsed_ms = int((end - (session.get("started_at") or end)) * 1000)
+    return summary(store, session, elapsed_ms, None, ledger=ledger, at=at)
+
+
+def ungraded_usage(store: Store, session: dict) -> dict | None:
+    """A cancelled or failed hosted attempt can incur costs without producing a result."""
+    from gymhub.envtasks import hosted_runs, states
+
+    if session.get("team") and session.get("where") == "remote" and session.get("state") in states.TERMINAL:
+        ledger = store.get(hosted_runs.COLLECTION, session["session_id"])
+        if ledger:
+            return hosted_usage(store, session, ledger)
+    return None

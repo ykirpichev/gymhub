@@ -76,7 +76,7 @@ def team(session_id: str, who: Principal = Depends(principal), panel: bool = Fal
 
         result["panel"] = teamboard_routes.board_view(store, session, mid, who, version or {}, merges)
         if hosted and session.get("where") == "remote" and result["panel"]["board"]["agents"]:
-            result["hosted"] = hosted_routes.status_view(store, session_id)
+            result["hosted"] = hosted_routes.status_view(store, session)
     return result
 
 

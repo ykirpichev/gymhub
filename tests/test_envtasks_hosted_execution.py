@@ -461,12 +461,14 @@ def test_merge_completes_only_the_hosted_author_after_approval(live, pending):
     assert not runs.heartbeat(t.store, t.sid, new["id"])["stop"]
 
 
-def test_historical_cost_counts_only_settled_calls_and_preserves_unreported_seats(live):
+def test_historical_cost_counts_only_settled_calls_and_preserves_unreported_seats(live, monkeypatch):
     from gymhub.envtasks import budget, routes
 
     t = live
     session = t.store.get("sessions", t.sid)
     seats = [m["id"] for m in session["entrant"]["members"] if m["kind"] == "agent"]
+    start = runs.now()
+    monkeypatch.setattr(runs, "now", lambda: start)
     t.body["agents"] = [{"seat": seat} for seat in seats]
     agents = launched(t)
     rid = agents[0]["id"]
@@ -488,10 +490,111 @@ def test_historical_cost_counts_only_settled_calls_and_preserves_unreported_seat
     assert mixed["cost_usd"] == 2.00135 and mixed["usd_declared"] == 2 and mixed["over"] == ["usd"]
 
 
+def test_compute_excludes_queue_tracks_cleanup_and_preserves_inference_cap(live, monkeypatch):
+    from gymhub.envtasks import budget
+
+    t = live
+    clock = int(runs.now())
+    monkeypatch.setattr(runs, "now", lambda: clock)
+    session = t.store.get("sessions", t.sid)
+    t.body["agents"] = [{"seat": m["id"]} for m in session["entrant"]["members"] if m["kind"] == "agent"]
+    first, second, queued = launched(t)
+    rid = first["id"]
+
+    def status():
+        return t.ann.get(t.path, headers=H).json()
+
+    clock += 40
+    before = status()
+    assert before["usage"]["usd_worker"] == before["usage"]["usd_controller"] == 0
+    runs.claim(t.store, t.sid, rid)
+    clock += 10
+    assert status()["usage"]["usd_controller"] == 0.000021925
+    runs.heartbeat(t.store, t.sid, rid, sandbox_id="sb-one")
+    clock += 20
+    runs.heartbeat(t.store, t.sid, rid, sandbox_id="sb-one")
+    running(t, second["id"])
+    clock += 30
+    runs.stop(t.store, t.sid, rid)
+    runs.stop(t.store, t.sid, queued["id"])
+    clock += 2
+    runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    clock += 6
+    runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    runs.heartbeat(t.store, t.sid, second["id"], finished=True)
+    later = status()
+    # 52 + 38 worker seconds, 62 + 38 supervisor seconds. No time from the queue.
+    assert later["usage"]["usd_worker"] == 0.0047484
+    assert later["usage"]["usd_controller"] == 0.00021925
+    assert later["spent_nano"] == later["reserved_nano"] == 0
+    assert before["budget_nano"] == later["budget_nano"]
+    t.body["agents"] = [{"seat": first["seat"]}]
+    retry = runs.launch(t.store, t.sid, t.uid, t.body, "retry")["runs"][0]
+    runs.claim(t.store, t.sid, retry["id"])
+    clock += 10
+    runs.heartbeat(t.store, t.sid, retry["id"], finished=True, failed=True)
+    # Failed provisioning uses controller time only. Compare the exact sum before rounding.
+    usage = budget.summary(t.store, session, 60000, None, original_budget={**budget.DEFAULT, "usd": 0.00598955})
+    assert usage["usd_controller"] == 0.000241175
+    assert usage["usd_worker"] == 0.0047484
+    assert usage["cost_usd"] == 0.00599 and usage["over"] == ["usd"]
+    exact = budget.summary(t.store, session, 60000, None, original_budget={**budget.DEFAULT, "usd": 0.005989575})
+    assert not exact["over"]
+
+
+def test_legacy_compute_uses_recorded_worker_interval_without_counting_mirrored_spend(live):
+    from gymhub.envtasks import budget, routes, spend
+
+    t = live
+    session = t.store.get("sessions", t.sid)
+    session["submission_id"] = "legacy"
+    session["state"] = "completed"
+    session["entrant"]["members"] = [m for m in session["entrant"]["members"] if m["id"] in ("claude", t.uid)]
+    t.store.set("sessions", t.sid, session)
+    t.store.set(runs.COLLECTION, t.sid, {"spent_nano": 5_000_000, "reserved_nano": 0, "runs": {
+        "unclaimed": {"seat": "claude", "created_at": 1, "finished_at": 60, "deadline": 100},
+        "old": {"seat": "claude", "created_at": 1, "started_at": 60, "finished_at": 135, "deadline": 200}}})
+    old = {"session_id": t.sid, "submission_id": "legacy", "agent_cost_usd": 0.005, "elapsed_ms": 60000,
+           "finished_at": 120, "usage": {"usd_hosted": 0.005, "usd_declared": None, "cost_usd": 0.006}}
+    t.store.set("results", "legacy", old)
+    usage = routes._session_view(t.store, session)["result"]["usage"]
+    assert usage["usd_worker"] == 0.0031656 and usage["usd_controller"] == 0.00013155
+    assert usage["usd_declared"] is None and usage["cost_usd"] == 0.009297
+    assert t.store.get("results", "legacy") == old
+    row = next(r for r in spend.report(t.store)["session_costs"] if r["roster"] == "mixed")
+    assert row["total"]["mean_usd"] == usage["cost_usd"]
+    assert row["worker"]["subtotal_usd"] == usage["usd_worker"]
+    assert row["controller"]["subtotal_usd"] == usage["usd_controller"]
+    assert budget.result_usage(t.store, session, {"usage": usage}) is usage
+
+
+def test_cancelled_attempt_keeps_its_cost_and_runtime_stops_at_deadline(live, monkeypatch):
+    from gymhub.envtasks import routes, spend
+
+    t = live
+    session = t.store.get("sessions", t.sid)
+    session.update(state="cancelled", started_at=10, history=[{"to": "cancelled", "at": 70}])
+    t.store.set("sessions", t.sid, session)
+    t.store.set(runs.COLLECTION, t.sid, {"spent_nano": 0, "reserved_nano": 0, "runs": {
+        "lost": {"seat": "claude", "claimed_at": 15, "registered_at": 20, "deadline": 60}}})
+    monkeypatch.setattr(runs, "now", lambda: 500)
+    view = routes._session_view(t.store, session)
+    assert view["result"] is None and view["usage"]["usd_worker"] == 0.0021104
+    assert view["usage"]["usd_controller"] == pytest.approx(45 * 0.0000021925, abs=1e-9)
+    assert view["usage"]["sandbox_min"] == 1
+    assert view["usage"]["cost_usd"] is None  # no declaration for the two self-run agents
+    row = next(r for r in spend.report(t.store)["session_costs"] if r["roster"] == "mixed")
+    assert row["worker"]["subtotal_usd"] == view["usage"]["usd_worker"]
+    assert row["total"]["recorded"] == 0
+
+
 def test_team_panel_shares_reads_without_caching_status_or_permissions(live, monkeypatch):
     from tests.test_poll_cost import CountingStore
 
     t = live
+    # Both responses include the live cost of the workspace at the instant of the read.
+    instant = runs.now()
+    monkeypatch.setattr(runs, "now", lambda: instant)
     rid = launched(t)[0]["id"]
     t.ann.get(t.url + "/board")  # initialize the team board
     counter = CountingStore(t.store)

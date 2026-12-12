@@ -81,16 +81,21 @@ def status(session_id: str, who: Principal = Depends(principal)):
     from gymhub.envtasks import routes
 
     store = routes._store()
-    routes._own_session(store, session_id, who)
+    session = routes._own_session(store, session_id, who)
     if who.agent:
         raise HTTPException(403, "Hosted run controls are for people")
-    return status_view(store, session_id)
+    return status_view(store, session)
 
 
-def status_view(store, session_id):
+def status_view(store, session):
     """Public counters for a human already authorized to read the session."""
+    from gymhub.envtasks import budget
+
+    session_id = session["session_id"]
     doc = store.get(hosted_runs.COLLECTION, session_id)
-    return hosted_runs.view(doc) if doc else {"session_id": session_id, "runs": []}
+    if not doc:
+        return {"session_id": session_id, "runs": []}
+    return {**hosted_runs.view(doc), "usage": budget.hosted_usage(store, session, doc)}
 
 
 @router.post("/api/env/sessions/{session_id}/hosted-agents/runs/{run_id}/stop")

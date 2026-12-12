@@ -89,7 +89,8 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
     from gymhub.envtasks import budget  # RFC 002 step 3: what the attempt used and cost, and caps it went over
 
     doc["usage"] = budget.summary(store, session, doc.get("elapsed_ms") or 0, doc["agent_cost_usd"],
-                                  submitter=str((submission.get("submitted_by") or {}).get("id") or ""))
+                                  submitter=str((submission.get("submitted_by") or {}).get("id") or ""),
+                                  at=doc["finished_at"])
     if session.get("team"):  # RFC 002 step 4: coordination and judgment of a team attempt
         from gymhub.envtasks import profiles
 

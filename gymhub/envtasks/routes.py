@@ -129,6 +129,8 @@ def _writable(session: dict, who: Principal) -> None:
 
 
 def _session_view(store, session: dict) -> dict:
+    from gymhub.envtasks import budget
+
     out = {key: session.get(key) for key in SESSION_FIELDS}
     out["where"] = session.get("where") or "local"
     # The terminal link is the key to the live workspace: only while it is open (readers only reach here).
@@ -144,9 +146,9 @@ def _session_view(store, session: dict) -> dict:
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
     if result and result.get("usage") and (session.get("competition_id") or session.get("team")
                                             or any(m.get("kind") == "agent" for m in (session.get("entrant") or {}).get("members") or [])):
-        from gymhub.envtasks import budget
-
         out["result"]["usage"] = budget.result_usage(store, session, result)
+    elif not result and (usage := budget.ungraded_usage(store, session)):
+        out["usage"] = usage
     if result and result.get("status") in ("infra_error", "verifier_error"):
         out["result"]["message"] = "The verification failed on our side: this attempt is not scored. Start a new session to try again."
     return out

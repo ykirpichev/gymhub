@@ -111,6 +111,29 @@ key nor the dispatcher/control credentials. Stored run records contain hashes, n
 Task tool output and model transcripts are discarded from worker stdout/stderr; use GymHub's team
 board and sanitized run state for progress. Do not enable HTTP request-body/header logging.
 
+## Estimating an attempt
+
+The live panel, history and admin pilot report separate hosted inference, OpenCode worker
+compute, controller compute, sandbox and checks, and declared self-run spend. The inference
+cap applies to model calls only. The attempt budget includes all five components. Unsettled
+inference or undeclared self-run spend leaves the total unknown. The known subtotal still
+counts toward the attempt budget.
+
+The board records a pricing version at claim. At the [Modal list rates](https://modal.com/pricing)
+checked on 11 Dec 2026, each second of the 1-core, 2 GiB OpenCode sandbox adds $0.00005276.
+Each second of its 0.125-core, 256 MiB supervisor Function adds $0.0000021925. Add a new
+pricing version if allocations or prices change. Preserve earlier versions for history.
+
+Queue time is free. Count the controller from claim and the worker from registration, up to
+cleanup when recorded, otherwise the recorded finish or current time. The deadline and grading
+time bound the estimate. Add each worker independently, including concurrent and restarted
+runs. Older runs use the worker start for both intervals, so they omit controller setup.
+
+These are per-attempt estimates. [Actual resource usage](https://modal.com/docs/guide/resources#billing)
+above the requested CPU or memory can increase charges. Shared watchdog polling, network
+egress, storage and cloud credits are outside the estimate. The task workspace and merge
+checks retain the existing board estimates. Compare aggregate usage against Modal billing.
+
 ## Regular staging deployments
 
 For an existing IAP staging board and separate worker service, set `STAGING_HOSTED_CONFIG`
