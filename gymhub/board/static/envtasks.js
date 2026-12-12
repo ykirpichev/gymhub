@@ -40,6 +40,7 @@ async function renderEnvTasks() {
     <section class="panel"><h3>${esc(tasks[0].gym_title || gym)}</h3>
       <ul class="env-list">${tasks.map((task) => `
         <li><a href="#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}">${esc(task.title)}</a>
+          ${task.gym === "teams" && task.slug === "checkout_ledger" && task.team ? '<span class="badge good">Guided review · 2 min free</span>' : ""}
           <span class="badge">${esc(task.difficulty || "")}</span>
           ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
           <div class="muted small">${esc(task.summary || "")}</div></li>`).join("")}
@@ -1514,6 +1515,8 @@ async function envTeamWire(session, rerender) {
     { ...data.me, uid: board.me.uid }, () => envTeamPoll(session, rerender, 0), data.hosted);
   if (!box.isConnected) return false;
   if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
+  const recovery = document.getElementById("cl-live");
+  if (recovery) checkoutUpdate(recovery, data.team.main);
   const boardBox = box.querySelector("#env-board-body");
   const guideBox = box.querySelector("#env-guide-box");
   if (board && guideBox) {
@@ -1817,17 +1820,22 @@ async function renderEnvTask(gym, slug) {
       <details class="fold" id="env-again"><summary>Play this task again</summary>${again}</details>` : again;
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
+  const guided = page === "teams/checkout_ledger" && checkoutAvailable(task) &&
+    (!current || (current.team && current.mode === "practice" && !current.competition_id &&
+      current.task_version_id === task.id && ENV_ACTIVE.includes(current.state)));
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
   view.innerHTML = `
     ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
-    <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
+    ${guided ? checkoutGuide(data, current, shown) : ""}
+    <section class="panel">${guided ? '<details id="cl-brief"><summary>Repository brief, files and hints</summary>' : `<h2>${esc(task.title)}</h2>`}<p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
         <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
         ${envTeamParts(task.team, null)}` : ""}
       ${hints.length ? `<div id="practice-hints" data-count="${seen}" data-version="${esc(task.id)}">
         <div aria-live="polite" class="markdown"></div><button>Show hint 1 of ${hints.length}</button></div>` : ""}
+      ${guided ? "</details>" : ""}
     </section>
     <section class="panel" id="env-work">${work}</section>
     ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
@@ -1865,7 +1873,14 @@ async function renderEnvTask(gym, slug) {
       ...(mode === "challenge" ? { policy_id: data.attempt_policy?.id } : { practice_version: task.id }) }) });
   // Capture the selection before quick-team creation awaits its response.
   envQuickWire(view, (_gym, _slug, entrant, mode) => startSession(data.remote?.available ? "remote" : "local", entrant, mode), selectedMode);
-  hostedQuickWire(view, (_gym, _slug, entrant, mode) => startSession("remote", entrant, mode), selectedMode);
+  const startHosted = (_gym, _slug, entrant, mode) => startSession("remote", entrant, mode);
+  hostedQuickWire(document.getElementById("env-work"), startHosted, selectedMode);
+  if (guided) {
+    const guide = view.querySelector(".cl-guide");
+    checkoutWire(guide);
+    // The free exercise always continues into fresh practice, even during an Arena week.
+    hostedQuickWire(guide, startHosted, () => "practice");
+  }
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
     event.target.dataset.pending = "true";
