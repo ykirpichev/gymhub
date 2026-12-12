@@ -179,6 +179,45 @@ async function check(browser, base, width) {
   await grip.press(dy > 0 ? "ArrowDown" : "ArrowUp");
   const larger = await panel.boundingBox();
   assert.equal(larger.height, resized.height + 24);
+  // Move an already resized window and try every edge, including real touch
+  // pointer events in the phone viewport. The opposite edge must stay put.
+  const touch = width < 600 ? await page.context().newCDPSession(page) : null;
+  async function drag(target, dx, dy) {
+    const rect = await target.boundingBox();
+    const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2);
+    if (touch) {
+      const dispatch = (type, touchPoints) => touch.send("Input.dispatchTouchEvent", {type, touchPoints});
+      await dispatch("touchStart", [{x,y}]);
+      await dispatch("touchMove", [{x:x+dx,y:y+dy}]);
+      await dispatch("touchEnd", []);
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy);
+      await page.mouse.up();
+    }
+    return panel.boundingBox();
+  }
+  const titleBar = panel.locator("header strong");
+  const shifted = await drag(titleBar, dx * 20, dy * 30);
+  assert.equal(shifted.x, larger.x + dx * 20);
+  assert.equal(shifted.y, larger.y + dy * 30);
+  for (const edge of ["w","n","e","s","ne","sw","nw","se"]) {
+    const x = edge.includes("w") ? 16 : edge.includes("e") ? -16 : 0;
+    const y = edge.includes("n") ? 16 : edge.includes("s") ? -16 : 0;
+    const hit = panel.locator('[data-edge="' + edge + '"]');
+    const smaller = await drag(hit, x, y);
+    assert.deepEqual(smaller, {x:shifted.x + Math.max(x, 0), y:shifted.y + Math.max(y, 0),
+      width:shifted.width - Math.abs(x), height:shifted.height - Math.abs(y)}, edge);
+    assert.deepEqual(await drag(hit, -x, -y), shifted, edge);
+  }
+  await grip.press(dy > 0 ? "Shift+ArrowDown" : "Shift+ArrowUp");
+  assert.equal((await panel.boundingBox()).y, Math.max(8, Math.min(850 - 8 - shifted.height, shifted.y + dy * 24)));
+  await page.setViewportSize({width:320, height:480});
+  const small = await panel.boundingBox();
+  assert(small.x >= 0 && small.y >= 0 && small.x + small.width <= 320 && small.y + small.height <= 480, JSON.stringify(small));
+  await page.setViewportSize({width, height:850});
+  await page.waitForFunction(() => document.querySelector(".excerpt-windows").clientHeight === 834);
   assert.deepEqual(await other.boundingBox(), otherSize);
   assert.equal(await other.locator("textarea").inputValue(), "Keep this draft");
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/code"+width+".png"});

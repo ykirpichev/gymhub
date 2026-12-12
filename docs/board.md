@@ -60,7 +60,9 @@ The browser keeps up to 100 skill records per account, separately from guest pra
 
 **Compare topics.** Each new selection opens a separate tutor window with its own draft and follow-ups. Choose **New selection** to pick another passage while the other windows are out of the way. **Ask about line**, **Ask about code** and **Explain error** also open new windows. **Copy code** copies a code block with its indentation.
 
-On a desktop, drag a title bar to arrange windows side by side. Click a window to bring it forward. On a phone, use **History** to switch between windows. Drag the striped corner to resize a window, or focus it and use the arrow keys. Double-click the corner or press Enter to reset the size. The arrow button moves the window to the other side.
+Drag a window by its title bar and resize it from any edge or corner, using a mouse or touch. Click a window to bring it forward. On a phone, use **History** to switch between windows. The arrow button moves a window to the other side.
+
+For keyboard control, focus the striped corner. Use the arrow keys to resize and Shift plus the arrow keys to move. Double-click the striped corner or press Enter to reset the size.
 
 **Explore another explanation.** Choose **Branch from here** below an earlier answer to open a separate window and try a different follow-up. Open **History** in any window or use the tutor button in the board header to find open tutors and search saved branches. Choose a question to return to its answer or choose the selection itself to start again with no previous exchanges.
 

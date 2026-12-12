@@ -38,15 +38,19 @@ function renderSelectionAnswer(host, text, complete) {
   }
 }
 
-// Resize from the free corner, keeping the panel's docked edges stationary.
-function resizeSelectionTutor(panel) {
-  const handle = panel.querySelector(".excerpt-resize");
+// Work in the visible workspace's coordinates. CSS also clamps the saved
+// position when the viewport shrinks or the virtual keyboard opens.
+function wireTutorWindow(panel) {
+  const workspace = panel.parentElement;
+  const header = panel.querySelector("header");
+  const grip = panel.querySelector(".excerpt-resize");
   const key = "gymhub:selection-size";
   let drag;
+
   function size(width, height) {
-    panel.style.setProperty("--limit", "100dvh");
-    panel.style.width = Math.max(0, width) + "px";
-    panel.style.height = Math.max(0, height) + "px";
+    panel.classList.add("sized");
+    panel.style.width = width + "px";
+    panel.style.height = height + "px";
   }
   function save() {
     try { sessionStorage.setItem(key, JSON.stringify([panel.offsetWidth, panel.offsetHeight])); } catch {}
@@ -55,57 +59,78 @@ function resizeSelectionTutor(panel) {
     const saved = JSON.parse(sessionStorage.getItem(key));
     if (Array.isArray(saved) && saved.length === 2 && saved.every(Number.isFinite)) size(...saved);
   } catch {}
-  function direction() {
-    const style = getComputedStyle(panel);
-    return {x:Number(style.getPropertyValue("--dx")), y:Number(style.getPropertyValue("--dy"))};
-  }
-  const header = panel.querySelector("header");
-  let moving;
-  header.onpointerdown = event => {
-    if (event.target.closest("button") || !event.isPrimary || event.button !== 0 || innerWidth < 760) return;
+
+  function geometry() {
+    const area = workspace.getBoundingClientRect();
     const rect = panel.getBoundingClientRect();
-    const {x, y} = direction();
-    header.setPointerCapture(event.pointerId);
-    moving = {x, y, startX:event.clientX, startY:event.clientY,
-      insetX:x > 0 ? rect.left - 20 : innerWidth - rect.right - 20,
-      insetY:y > 0 ? rect.top - 70 : innerHeight - rect.bottom - 20};
-  };
-  header.onpointermove = event => {
-    if (!moving || !event.isPrimary) return;
-    const {x, y, startX, startY, insetX, insetY} = moving;
-    panel.style.setProperty("--shift-x", insetX + x * (event.clientX - startX) + "px");
-    panel.style.setProperty("--shift-y", insetY + y * (event.clientY - startY) + "px");
-  };
-  header.onlostpointercapture = () => moving = null;
-  handle.onpointerdown = event => {
-    if (!event.isPrimary || event.button !== 0) return;
-    handle.setPointerCapture(event.pointerId);
-    drag = {...direction(), left:event.clientX, top:event.clientY, width:panel.offsetWidth, height:panel.offsetHeight};
-  };
-  handle.onpointermove = event => {
-    if (!drag || !event.isPrimary) return;
-    drag.moved = true;
-    size(drag.width + drag.x * (event.clientX - drag.left), drag.height + drag.y * (event.clientY - drag.top));
-  };
-  handle.onlostpointercapture = () => {
-    if (drag?.moved) {
-      size(panel.offsetWidth, panel.offsetHeight);
-      save();
+    const style = getComputedStyle(panel);
+    return {
+      left:rect.left - area.left, right:rect.right - area.left,
+      top:rect.top - area.top, bottom:rect.bottom - area.top,
+      width:area.width, height:area.height,
+      minWidth:parseFloat(style.minWidth), minHeight:parseFloat(style.minHeight)
+    };
+  }
+  function adjust(start, edge, dx, dy) {
+    const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
+    const {width, height, minWidth, minHeight} = start;
+    let {left, right, top, bottom} = start;
+    if (edge) {
+      // Keep the opposite edge fixed, even after moving away from the dock.
+      if (edge.includes("w")) left = clamp(left + dx, 0, right - minWidth);
+      if (edge.includes("e")) right = clamp(right + dx, left + minWidth, width);
+      if (edge.includes("n")) top = clamp(top + dy, 0, bottom - minHeight);
+      if (edge.includes("s")) bottom = clamp(bottom + dy, top + minHeight, height);
+      size(right - left, bottom - top);
+    } else {
+      left = clamp(left + dx, 0, width - (right - left));
+      top = clamp(top + dy, 0, height - (bottom - top));
     }
-    drag = null;
-  };
-  handle.onkeydown = event => {
-    const {x, y} = direction();
-    const arrows = {ArrowLeft:[-x,0], ArrowRight:[x,0], ArrowUp:[0,-y], ArrowDown:[0,y]};
+    panel.style.setProperty("--x", left + "px");
+    panel.style.setProperty("--y", top + "px");
+  }
+  function gripEdge() {
+    const rect = panel.getBoundingClientRect(), corner = grip.getBoundingClientRect();
+    return (corner.top < rect.top + rect.height / 2 ? "n" : "s") +
+      (corner.left < rect.left + rect.width / 2 ? "w" : "e");
+  }
+  function bind(target, edge) {
+    target.onpointerdown = event => {
+      if (drag || !event.isPrimary || event.button !== 0 || (target === header && event.target.closest("button"))) return;
+      target.setPointerCapture(event.pointerId);
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, start:geometry(),
+        edge:target === grip ? gripEdge() : edge};
+    };
+    target.onpointermove = event => {
+      if (drag?.id !== event.pointerId) return;
+      drag.moved = true;
+      adjust(drag.start, drag.edge, event.clientX - drag.x, event.clientY - drag.y);
+    };
+    target.onlostpointercapture = event => {
+      if (drag?.id !== event.pointerId) return;
+      if (drag.moved && drag.edge) save();
+      drag = null;
+    };
+  }
+  bind(header, "");
+  bind(grip);
+  for (const edge of ["n","e","s","w","ne","se","sw","nw"]) {
+    const hit = document.createElement("span");
+    hit.className = "excerpt-edge";
+    hit.dataset.edge = edge;
+    panel.append(hit);
+    bind(hit, edge);
+  }
+  grip.onkeydown = event => {
+    const arrows = {ArrowLeft:[-24,0], ArrowRight:[24,0], ArrowUp:[0,-24], ArrowDown:[0,24]};
     if (!arrows[event.key]) return;
     event.preventDefault();
-    const [dx, dy] = arrows[event.key];
-    size(panel.offsetWidth + dx * 24, panel.offsetHeight + dy * 24);
-    save();
+    adjust(geometry(), event.shiftKey ? "" : gripEdge(), ...arrows[event.key]);
+    if (!event.shiftKey) save();
   };
-  handle.onclick = event => {
+  grip.onclick = event => {
     if (event.detail === 1) return;
-    panel.style.removeProperty("--limit");
+    panel.classList.remove("sized");
     panel.style.width = panel.style.height = "";
     try { sessionStorage.removeItem(key); } catch {}
   };
@@ -137,12 +162,12 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     <div class="excerpt-windows"></div>
     <template><aside class="excerpt-panel" aria-label="Selection tutor">
       <header>
-        <strong>Selection tutor</strong>
+        <strong title="Drag to move this tutor">Selection tutor</strong>
         <button title="Move to other side" aria-label="Move to other side">⇄</button>
         <button title="Minimize" aria-label="Minimize tutor">−</button>
         <button title="Close tutor" aria-label="Close tutor">×</button>
       </header>
-      <button class="excerpt-resize" aria-label="Resize tutor" title="Drag or use arrow keys to resize. Double-click or press Enter to reset.">
+      <button class="excerpt-resize" aria-label="Resize tutor" title="Drag any edge or corner to resize. Arrow keys resize, Shift + arrows move. Double-click or Enter resets the size.">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 13 13 3M9 13l4-4"/></svg>
       </button>
       <div class="excerpt-nav">
@@ -349,7 +374,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const send = form.querySelector("[type=submit]");
     const presets = form.querySelector(".excerpt-prompts");
     const [toggle, pick] = panel.querySelectorAll(".excerpt-nav button");
-    resizeSelectionTutor(panel);
+    wireTutorWindow(panel);
     const title = panel.querySelector("header strong");
     const topic = {panel, input, title, context, active:id, request:null, unread:false, close:() => {
       topic.request?.abort();
@@ -374,8 +399,8 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     toggle.onclick = browse;
     pick.onclick = startPick;
     move.onclick = () => {
-      panel.style.removeProperty("--shift-x");
-      panel.style.removeProperty("--shift-y");
+      panel.style.removeProperty("--x");
+      panel.style.removeProperty("--y");
       panel.style.removeProperty("--offset");
       panel.classList.toggle("opposite");
     };
@@ -524,7 +549,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   // Keep the input above the virtual keyboard without scrolling the lesson.
   function fitViewport() {
     const viewport = window.visualViewport;
-    root.style.setProperty("--keyboard", Math.max(0, innerHeight - viewport.height - viewport.offsetTop) + "px");
+    root.style.setProperty("--viewport-top", viewport.offsetTop + "px");
     root.style.setProperty("--viewport", viewport.height + "px");
   }
   if (window.visualViewport) {
