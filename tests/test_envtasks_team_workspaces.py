@@ -225,9 +225,9 @@ def test_final_cost_counts_both_sandboxes_and_verifiers_once(board, tmp_path, ve
     stale = host.post(f"/v1/worker/sessions/{sid}/ended", json={
         "member_id": start["member_id"], "usage": {"kind": "session", "seconds": 60, "sandbox_id": "sb-old"}})
     assert stale.json()["state"] is None
-    assert board.store.get("attempt_spend", sid) is None
+    assert board.store.get("attempt_spend", sid)["receipts"] == {}
     # A merge check is charged separately from final verification.
-    verify = {"kind": "verify", "seconds": 3, "cpu": 1, "memory_mb": 1024}
+    verify = {"kind": "verify", "terminated": True, "seconds": 3, "cpu": 1, "memory_mb": 1024}
     workspace = {"kind": "session", "seconds": 180, "cpu": 2, "memory_mb": 4096}
     assert eve.post(f"{url}/workspace/save", json={"part": "limiter"}, headers=H).status_code == 200
     save = _lease(host)
@@ -242,8 +242,6 @@ def test_final_cost_counts_both_sandboxes_and_verifiers_once(board, tmp_path, ve
                             "result": {"status": "failed", "reward": 0.4, "components": {"part_limiter": 1}}})
     session = board.store.get("sessions", sid)
     assert session["team"]["main"]["rev"] == 1
-    session["attempt_budget"]["usd"] = 0.03
-    board.store.set("sessions", sid, session)
     submitted = ann.post(f"{url}/submit", headers={**H, "Idempotency-Key": "meter"})
     assert submitted.status_code == 200, submitted.text
     sub = board.store.get("sessions", sid)["submission_id"]
@@ -251,6 +249,11 @@ def test_final_cost_counts_both_sandboxes_and_verifiers_once(board, tmp_path, ve
     verifier, = [j for j in jobs if j["action"] == "verify_env"]
     stops = [j for j in jobs if j["action"] == "session_stop"]
     assert len(stops) == 2
+    # Simulate a lower scoring threshold after dispatch. A low admission
+    # threshold would now prevent the verifier from starting in the first place.
+    session = board.store.get("sessions", sid)
+    session["attempt_budget"]["usd"] = 0.03
+    board.store.set("sessions", sid, session)
 
     def grade():
         assert _complete(host, verifier, {"status": "done", "ok": True, "usage": verify,
@@ -272,6 +275,7 @@ def test_final_cost_counts_both_sandboxes_and_verifiers_once(board, tmp_path, ve
     assert result["reward"] == 1
     usage = result["usage"]
     assert usage["sandbox_metered"] and not usage["sandbox_pending"]
+    assert board.store.get("attempt_spend", sid)["holds"] == {}
     assert usage["sandbox_min"] == 6 and usage["over"] == ["usd"]
     expected = round(2 * spend.price(workspace) + 2 * spend.price(verify), 6)
     assert usage["cost_usd"] == usage["usd_sandbox"] == expected

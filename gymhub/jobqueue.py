@@ -127,6 +127,15 @@ def lease(
         job["id"] = doc_id
         job["gym_public"] = public[gym]
         health.log_leased(doc_id, job)
+        if (capabilities or {}).get("task_runtime") == "modal" and job.get("action") in ("session_start", "verify_env"):
+            from gymhub.envtasks import spend
+
+            try:
+                spend.reserve_job(store, job)
+            except spend.LimitReached as exc:
+                complete(store, doc_id, worker, {"status": "error", "ok": False, "output": str(exc) + "\n"},
+                         lease_id=job["lease_id"])
+                continue
         if job.get("isolated") and job.get("action") not in {"run", "validate"}:
             key = f"{job['uid']}__{job['gym']}"
             job["user_progress"] = (store.get("user_progress", key) or {}).get("data") or empty_progress()
@@ -189,6 +198,11 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
                 store.set("gym_versions", doc["version_doc"],
                           {"status": "failed", "errors": [f"publishing failed: {type(exc).__name__}: {exc}"], "finished_at": now()},
                           merge=True)
+    info = final.get("session")
+    if doc.get("action") == "session_start" and lease_id and isinstance(info, dict) and info.get("sandbox_id"):
+        from gymhub.envtasks import spend
+
+        spend.bind_workspace(store, doc["session_id"], lease_id, str(info["sandbox_id"]))
     if final.get("usage") and doc.get("action") in ("verify_env", "session_snapshot", "session_stop"):
         from gymhub.envtasks import spend
 
@@ -199,7 +213,7 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         else:
             spend.charge_attempt(store, doc["session_id"], final["usage"], doc.get("gym", ""), doc.get("slug", ""),
                                  sandbox_id=doc.get("sandbox_id", ""),
-                                 verification=job_id if doc["action"] == "verify_env" else "",
+                                 verification=job_id if doc["action"] == "verify_env" else "", lease_id=lease_id or "",
                                  submission_id=doc.get("submission_id", "") if doc["action"] == "verify_env" else "")
     if doc.get("action") == "verify_env":
         from gymhub.envtasks import service

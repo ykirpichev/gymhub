@@ -73,7 +73,8 @@ class FakeSandbox:
             self.files["/logs/verifier/test-stdout.txt"] = b"PASS case_1\n"
         return FakeProcess()
 
-    def terminate(self):
+    def terminate(self, *, wait=False):
+        assert wait
         self.terminated = True
 
 
@@ -105,7 +106,7 @@ def test_a_check_runs_in_a_locked_down_sandbox_and_is_freed_at_once(fake_modal, 
     assert box.kwargs["timeout"] == 30 + modalhost.GRACE_S
     assert box.kwargs["cpu"] == (1.0, 1.0) and box.kwargs["memory"] == (1024, 1024)
     assert not {"secrets", "volumes", "encrypted_ports"} & set(box.kwargs)
-    assert box.terminated
+    assert box.terminated and outcome["usage"]["terminated"]
     with tarfile.open(fileobj=io.BytesIO(box.files["/in/tests.tar"])) as tar:  # tests are root's (no DAC_OVERRIDE)
         assert {m.uid for m in tar.getmembers()} == {0}
 
@@ -201,3 +202,11 @@ def test_open_workspace_backs_off_and_drain_still_exits(monkeypatch, tmp_path):
     assert modalhost.serve(backend, tmp_path, live=live, idle_s=6) == 0
     assert waits[:4] == [3, 3, 3, 6]
     assert not live and sum(waits) <= 30
+
+
+@pytest.mark.parametrize("smaller", [{"seconds": 59}, {"cpu": 0.5}, {"memory_mb": 512}])
+def test_verifier_checks_the_leased_bounds_before_creation(fake_modal, tmp_path, smaller):
+    bounds = {"seconds": 60, "cpu": 1, "memory_mb": 1024, **smaller}
+    with pytest.raises(modalhost.ModalError, match="reserved attempt budget"):
+        modalhost.verify(IMAGE, _tests(tmp_path), _snap(), CONFIG, bounds=bounds)
+    assert not FakeSandbox.created

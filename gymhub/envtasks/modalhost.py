@@ -105,7 +105,17 @@ def available() -> bool:
     return bool(os.environ.get("MODAL_TOKEN_ID") or Path.home().joinpath(".modal.toml").is_file())
 
 
-def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
+def _check_bounds(bounds: dict | None, env: dict, seconds: int, *, minimum_memory: int = 0) -> None:
+    """A stale host configuration must never launch a larger sandbox than the board priced."""
+    if bounds is None:
+        return
+    if not (0 < float(env.get("cpus") or 1) <= bounds["cpu"]
+            and 0 < max(minimum_memory, int(env.get("memory_mb") or 1024)) <= bounds["memory_mb"]
+            and 0 < seconds + GRACE_S <= bounds["seconds"]):
+        raise ModalError("Sandbox exceeds its reserved attempt budget")
+
+
+def verify(image: str, tests_dir: Path, snap: bytes, config: dict, *, bounds: dict | None = None) -> dict:
     from gymhub.envtasks import docker, harbor, snapshot
 
     snapshot.safe_members(snap)
@@ -116,6 +126,7 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
     venv = verifier.get("environment") or {}
     workdir = env.get("workdir") or "/app"
     timeout = float(verifier.get("timeout_sec") or 120)
+    _check_bounds(bounds, venv, int(timeout))
     tests = docker.tar_folder(Path(tests_dir), "tests")
     script = (f"rm -rf {workdir} && mkdir -p {workdir} /logs/verifier && tar -xf /in/snapshot.tar -C {workdir} "
               f"&& tar -xf /in/tests.tar -C / && rm -rf /in && cd {workdir} "
@@ -155,11 +166,12 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
             files[name] = data[-MAX_FILE:] if name == "test-stdout.txt" else data[:MAX_FILE]
     finally:
         try:
-            sandbox.terminate()
-        except Exception:  # noqa: BLE001 - the hard timeout ends it anyway
-            pass
+            sandbox.terminate(wait=True)
+            terminated = True
+        except Exception:  # noqa: BLE001 - retain the full hold until reconciled
+            terminated = False
     verify_ms = int((time.monotonic() - started) * 1000)
-    usage = {"kind": "verify", "seconds": round(verify_ms / 1000, 3), "cpu": float(venv.get("cpus") or 1),
+    usage = {"kind": "verify", "terminated": terminated, "seconds": round(verify_ms / 1000, 3), "cpu": float(venv.get("cpus") or 1),
              "memory_mb": int(venv.get("memory_mb") or 1024)}
     log = files.get("test-stdout.txt", b"").decode(errors="replace")[-docker.MAX_LOG:]
     if timed_out and "reward.json" not in files and "reward.txt" not in files:
@@ -208,7 +220,7 @@ def _split(key: str) -> tuple[str, str]:
 
 
 def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, session_id: str = "",
-                  files: bytes = b"", with_ide: bool | None = None) -> dict:
+                  files: bytes = b"", with_ide: bool | None = None, *, bounds: dict | None = None) -> dict:
     """A live workspace with a terminal and, with the editor image (gymhub/envtasks/ide.py), VS Code; returns
     {"sandbox_id", "terminal_url", "ide_url"} ("" when the editor did not start: the terminal still works).
     Raises ModalError."""
@@ -227,6 +239,7 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
            f"/opt/gymhub/ttyd -W -p {PORT} -b /{secret} -w {shlex.quote(workdir)} -m 3 "
            "-t titleFixed=GymHub -t disableLeaveAlert=true -t fontSize=14 bash -l &\n"
            "T=$!\nwait $T\n")
+    _check_bounds(bounds, env, int(wall_sec), minimum_memory=ide.MEMORY_MB if with_ide else 0)
     memory = int(env.get("memory_mb") or 1024)
     try:
         import modal
@@ -521,7 +534,8 @@ def session_job(job: dict, backend, gyms_dir: Path, live) -> dict:
             _problem, _meta, config = _task(gyms_dir, job)
             wall = int(job.get("wall_sec") or (config.get("agent") or {}).get("timeout_sec") or 2700)
             files = backend.fetch_snapshot(job) if member_id and job.get("snapshot_key") else b""
-            info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id, files)
+            info = start_session(config["_image"], config, wall, int(job.get("idle_sec") or remote.IDLE_SEC), session_id, files,
+                                 bounds=job.get("modal_bounds"))
             env = config.get("environment") or {}
             memory = int(info.pop("memory_mb", 0) or env.get("memory_mb") or 1024)  # with the editor's share
             with _live_lock:

@@ -108,6 +108,8 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
         from gymhub.envtasks import spend
 
         meter = store.get("attempt_spend", session["session_id"])
+        if meter and not meter["receipts"]:
+            meter = None
         if meter:
             receipts = meter["receipts"]
             sandbox_min = Fraction(str(meter["seconds"])) / 60
