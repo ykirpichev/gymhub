@@ -32,9 +32,15 @@ unpinned images and short revisions are refused.
 | `algo/bellman_ford/python` | CPU (gymkit) | `ghcr.io/ykirpichev/gymhub/worker@sha256:7e8a8e1d...` (the `cpu` tag when pinned) |
 | `triton/add_rms_norm/triton` | GPU (gpu_gym, Triton) | `ghcr.io/ykirpichev/gymhub/worker@sha256:8c4826c3...` (the `cuda` tag when pinned) |
 
-The tests check that both are valid tasks, and that they regenerate exactly from `gyms/` while `gyms.lock`
-still pins the commit they name. After a lock bump the test skips and asks for regeneration
-(`python -m gymhub.envtasks.benchmarks.native gyms/<gym> <slug> <lang> --gyms-revision ... --harness-revision ... --image ... --architecture ...`).
+The historical manifests in `native-exemplars.json` keep their original task IDs. The current
+`gyms.lock` points to a different content revision. Both grader digests are unchanged, but the
+new revision and source URL give each task a different ID. CI rebuilds the CPU and Triton
+manifests from the fetched pin, checks every field against the expected changes and compares
+the IDs to `tests/fixtures/benchmarks/native-current.json`. This requires no GPU execution.
+
+When changing the pin, use `python -m gymhub.envtasks.benchmarks.native` with the new
+`--gyms-revision` and each example's existing harness revision, image and architecture.
+Review any changes beyond provenance before updating the current IDs and expectations.
 
 ## Hardware and trusted reruns
 
