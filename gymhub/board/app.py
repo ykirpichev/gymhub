@@ -305,9 +305,16 @@ async def guard_requests(request: Request, call_next):
     key, uid = await run_in_threadpool(_caller, request)
     path = request.url.path
     writing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
-    if not limiter.allow(key, guard.requests_per_minute()) or (
-            uid is None and writing and not path.startswith("/v1/")
-            and not limiter.allow("writes:" + key, guard.anon_writes_per_minute())):
+    if not limiter.allow(key, guard.requests_per_minute()):
+        return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
+    # First use of each credential and path pays the anonymous limit. Successful
+    # calls share a bounded run bucket. The handler still authenticates every call.
+    auth_header = request.headers.get("authorization", "")
+    hosted = (request.method == "POST" and path.startswith("/api/env/hosted/")
+              and auth_header.startswith("Bearer hr_") and guard.anon_writes_per_minute() > 0)
+    bucket = limiter.hosted_bucket(path, auth_header) if hosted else ""
+    if uid is None and writing and not path.startswith("/v1/") and not limiter.allow(
+            bucket or "writes:" + key, WRITES_PER_MINUTE if bucket else guard.anon_writes_per_minute()):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
     if fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
         if path.startswith("/api/"):
@@ -316,6 +323,8 @@ async def guard_requests(request: Request, call_next):
                             status_code=503, headers={"Retry-After": "3600"})
     with guard.request_usage(request.scope):
         response = await call_next(request)
+    if hosted and not bucket and 200 <= response.status_code < 300 and request.path_params.get("run_id"):
+        limiter.hosted_bucket(path, auth_header, verified_run=request.path_params["run_id"])
     fuse.add("egress", int(response.headers.get("content-length") or 0))
     if fuse.due():
         asyncio.get_running_loop().run_in_executor(None, fuse.flush)  # after the reply; about once a minute

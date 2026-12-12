@@ -20,6 +20,7 @@ free tier (docs/self-hosting.md "What a public board costs").
 """
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -72,6 +73,17 @@ class Limiter:
         self._lock = threading.Lock()
         self._window = 0
         self._counts: dict[str, int] = {}
+        self._hosted: dict[bytes, str] = {}
+
+    def hosted_bucket(self, path: str, authorization: str, *, verified_run: str = "") -> str:
+        """Remember a successful scoped POST for rate accounting only. Never cache authorization."""
+        fingerprint = hashlib.sha256((path + "\0" + authorization).encode()).digest()
+        with self._lock:
+            if verified_run:
+                # Control heartbeats must be able to stop a busy run.
+                channel = "control" if path.endswith("/control") else "work"
+                self._hosted[fingerprint] = f"hosted:{verified_run}:{channel}"
+            return self._hosted.get(fingerprint, "")
 
     def allow(self, key: str, limit: int) -> bool:
         if limit <= 0:
@@ -80,6 +92,7 @@ class Limiter:
         with self._lock:
             if window != self._window:  # a new minute: forget the last one (a flood of addresses cannot grow this)
                 self._window, self._counts = window, {}
+                self._hosted.clear()
             count = self._counts.get(key, 0) + 1
             self._counts[key] = count
         return count <= limit

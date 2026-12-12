@@ -14,6 +14,7 @@ Modal's per-sandbox rounding: compare it with the Modal dashboard now and then.
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import time
@@ -50,7 +51,7 @@ def price(usage: dict) -> float | None:
     """Dollars for one sandbox's usage, or None when the report is not believable."""
     try:
         seconds, cpu, memory = float(usage["seconds"]), float(usage.get("cpu") or 1), float(usage.get("memory_mb") or 1024)
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
     if not all(math.isfinite(x) for x in (seconds, cpu, memory)):
         return None
@@ -60,7 +61,7 @@ def price(usage: dict) -> float | None:
     memory = max(memory, 128)
     gpu = 0.0
     if usage.get("gpu"):
-        if usage["gpu"] not in GPU_USD_S:
+        if not isinstance(usage["gpu"], str) or usage["gpu"] not in GPU_USD_S:
             return None
         gpu = GPU_USD_S[usage["gpu"]]
     return seconds * (gpu + cpu * _rate("GYMHUB_MODAL_CPU_USD_S", CPU_USD_S) + memory / 1024 * _rate("GYMHUB_MODAL_GIB_USD_S", GIB_USD_S))
@@ -96,6 +97,59 @@ def charge(store: Store, usage, gym: str = "", slug: str = "") -> float:
 
     store.transact("modal_spend", today, add)
     return usd
+
+
+def receipt_id(kind: str, identity: str) -> str:
+    return hashlib.sha256(f"{kind}:{identity}".encode()).hexdigest()[:32]
+
+
+class _AlreadyCharged(Exception):
+    pass
+
+
+def charge_attempt(store: Store, session_id: str, usage: dict, gym: str, slug: str, *,
+                   sandbox_id: str = "", verification: str = "", submission_id: str = "") -> None:
+    """One receipt per workspace or verifier job. Stop and idle reports may race.
+    The final verifier can arrive on either side of the last workspace report.
+    """
+    kind = "verify" if verification else "session"
+    identity = verification or sandbox_id
+    if not isinstance(usage, dict) or usage.get("kind") != kind:
+        return
+    usd = price(usage)
+    if usd is None or not session_id or not identity:
+        return
+    session = store.get("sessions", session_id)
+    if not session or session.get("where") != "remote":
+        # Local submissions can still use a Modal verifier. Deleted sessions
+        # can have outstanding stop jobs. Neither should gain a new ledger.
+        charge(store, usage, gym, slug)
+        return
+    key = receipt_id(kind, identity)
+
+    def record(doc):
+        doc = doc or {"receipts": {}, "seconds": 0, "checks": 0}
+        if key in doc["receipts"]:
+            raise _AlreadyCharged
+        doc["receipts"][key] = usd
+        if kind == "session":
+            doc["seconds"] += float(usage["seconds"])
+        elif submission_id:
+            doc["submission_id"] = submission_id
+        else:
+            doc["checks"] += 1
+        return doc
+
+    try:
+        meter = store.transact("attempt_spend", session_id, record)
+    except _AlreadyCharged:
+        return
+    charge(store, usage, gym, slug)
+    graded = meter.get("submission_id") or session.get("submission_id")
+    if graded and not submission_id:
+        from gymhub.envtasks import service
+
+        service.settle_workspace_cost(store, session_id, graded)
 
 
 def spent_today(store: Store) -> float:

@@ -523,7 +523,10 @@ def watch(backend, live, log=print) -> None:
         session_id, member_id = _split(key)
         try:
             if member_id:
-                backend.session_ended(session_id, reason, _usage(info), member_id=member_id)
+                usage = _usage(info)
+                if usage:
+                    usage["sandbox_id"] = info["sandbox_id"]
+                backend.session_ended(session_id, reason, usage, member_id=member_id)
             else:
                 backend.session_ended(session_id, reason, _usage(info))
             live.pop(key, None)
