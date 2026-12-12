@@ -34,3 +34,13 @@ def test_failed_or_malformed_inventory_fails_the_check(docker, monkeypatch, code
     monkeypatch.setattr(docker, "_docker", lambda *args, **kw: subprocess.CompletedProcess(args, code, output))
     with pytest.raises(RuntimeError, match="inventory"):
         docker.inventory()
+
+
+@pytest.mark.parametrize("cpu,memory", [(1.5, 2048), ((0.5, 1.5), (1024, 2048))])
+def test_sandbox_uses_resource_ceilings(docker, monkeypatch, cpu, memory):
+    def run(*args, timeout):
+        assert "--cpus=1.5" in args and "--memory=2048m" in args
+        return subprocess.CompletedProcess(args, 0, b"a" * 64)
+
+    monkeypatch.setattr(docker, "_docker", run)
+    assert docker.Sandbox.create(image="test", cpu=cpu, memory=memory).object_id == "a" * 64
