@@ -25,6 +25,8 @@ import logging
 import os
 import threading
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from gymhub.store import expires_in
 
@@ -98,6 +100,31 @@ def anon_writes_per_minute() -> int:
 # ---- 2. the daily fuse -------------------------------------------------------------------------------------
 
 
+# The router fills in the route after middleware starts. AnyIO copies the context
+# into sync handlers. Only registered route templates may become usage keys.
+_request_scope = ContextVar("usage_scope", default=None)
+
+
+@contextmanager
+def request_usage(scope):
+    token = _request_scope.set(scope)
+    try:
+        yield
+    finally:
+        _request_scope.reset(token)
+
+
+def _endpoint() -> str:
+    scope = _request_scope.get()
+    if scope is None:
+        return "Background"
+    route = scope.get("route")
+    method = scope.get("method")
+    if method not in (getattr(route, "methods", None) or ()):
+        return "Middleware"
+    return f"{method} {route.path}"
+
+
 class Metered:
     """A store that adds what it costs to a Fuse: a read per document fetched (an empty query still
     costs one, as on Firestore), a write per write. Sits under catalog.Watched in the board."""
@@ -160,6 +187,7 @@ class Fuse:
         self._flushing = threading.Lock()
         self.day = today()
         self.pending = dict.fromkeys(self.KINDS, 0)
+        self.by_route: dict[str, dict[str, int]] = {}
         self.totals: dict = {}
         self.flushed_at = time.monotonic()
         self.resting = False
@@ -168,6 +196,9 @@ class Fuse:
     def add(self, kind: str, amount: int) -> None:
         with self._lock:
             self.pending[kind] = self.pending.get(kind, 0) + amount
+            if kind in ("reads", "writes"):
+                counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
+                counts[kind] += amount
 
     def due(self) -> bool:
         return time.monotonic() - self.flushed_at > FLUSH_SECONDS or today() != self.day
@@ -179,18 +210,26 @@ class Fuse:
         try:
             with self._lock:
                 day, pending = self.day, self.pending
+                by_route, self.by_route = self.by_route, {}
                 self.pending = dict.fromkeys(self.KINDS, 0)
                 self.flushed_at = time.monotonic()
                 if today() != day:  # a new UTC day: yesterday's last minute is dropped
                     self.day, day = today(), today()
                     self.resting, self.reason, self.totals = False, "", {}
                     pending = dict.fromkeys(self.KINDS, 0)
+                    by_route = {}
             limits = daily_limits()
 
             def apply(doc):
                 doc = dict(doc or {})
                 for kind, amount in pending.items():
                     doc[kind] = doc.get(kind, 0) + amount
+                # Piggyback on the existing transaction, with no per-request writes.
+                routes = dict(doc.get("by_route") or {})
+                for route, counts in by_route.items():
+                    previous = routes.get(route, {})
+                    routes[route] = {k: previous.get(k, 0) + n for k, n in counts.items()}
+                doc["by_route"] = routes
                 over = over_limits(doc, limits)
                 doc["resting"] = bool(over)
                 doc["reason"] = over
@@ -257,6 +296,8 @@ class Fuse:
             "used": {kind: doc.get(kind, 0) for kind in self.KINDS}, "signups": doc.get("signups", 0),
             "limits": {kind: limit * (1 + extra) for kind, limit in limits.items()}, "extra": extra,
             "closing": os.environ.get("GYMHUB_GUARD_TOPIC", "") != "",
+            "by_route": dict(sorted((doc.get("by_route") or {}).items(),
+                                    key=lambda item: -item[1]["reads"])),
         }
 
 

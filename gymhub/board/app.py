@@ -314,7 +314,8 @@ async def guard_requests(request: Request, call_next):
             return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers={"Retry-After": "3600"})
         return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>GymHub</title><p>{RESTING}</p>",
                             status_code=503, headers={"Retry-After": "3600"})
-    response = await call_next(request)
+    with guard.request_usage(request.scope):
+        response = await call_next(request)
     fuse.add("egress", int(response.headers.get("content-length") or 0))
     if fuse.due():
         asyncio.get_running_loop().run_in_executor(None, fuse.flush)  # after the reply; about once a minute

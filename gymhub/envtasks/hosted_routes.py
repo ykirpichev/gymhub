@@ -84,6 +84,11 @@ def status(session_id: str, who: Principal = Depends(principal)):
     routes._own_session(store, session_id, who)
     if who.agent:
         raise HTTPException(403, "Hosted run controls are for people")
+    return status_view(store, session_id)
+
+
+def status_view(store, session_id):
+    """Public counters for a human already authorized to read the session."""
     doc = store.get(hosted_runs.COLLECTION, session_id)
     return hosted_runs.view(doc) if doc else {"session_id": session_id, "runs": []}
 

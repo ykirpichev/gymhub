@@ -604,6 +604,7 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                     job.get("action") in ("run", "test", "bench") and modalgpu.enabled())
 
     idle_since, watched, open_sessions = time.monotonic(), float("-inf"), 0
+    empty_polls = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
         while True:
             if time.monotonic() - watched > 20:
@@ -618,8 +619,12 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                 break
             job = backend.lease([]) if busy < workers else None
             if not job:
-                time.sleep(1 if busy else 3)
+                # Keep completions responsive and the short post-deploy drain unchanged.
+                # An open workspace alone can otherwise poll for its entire lifetime.
+                empty_polls = empty_polls + 1 if open_sessions and not busy else 0
+                time.sleep(1 if busy else (6 if empty_polls >= 4 else 3))
                 continue
+            empty_polls = 0
             with lock:
                 running.add(job["id"])
             pool.submit(handle, job)

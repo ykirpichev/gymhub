@@ -1234,12 +1234,17 @@ function envNavCount(items) {
 function envTeamPoll(session, rerender, delay = 4000) {
   const here = location.hash;
   clearTimeout(state.teamTimer);
-  state.teamTimer = setTimeout(async () => {
+  const timer = state.teamTimer = setTimeout(async () => {
     if (location.hash !== here || !document.getElementById("env-team")) return;
+    if (document.hidden && delay !== 0) {
+      // Resume on return, unless navigation or a manual refresh superseded this timer.
+      document.addEventListener("visibilitychange", () => {
+        if (state.teamTimer === timer && location.hash === here) envTeamPoll(session, rerender, 0);
+      }, { once: true });
+      return;
+    }
     const again = await envTeamWire(session, rerender).catch(() => false);
-    // Otherwise look every 20 s while the tab is shown: an agent's ask or a review may have arrived.
-    if (again) envTeamPoll(session, rerender);
-    else envTeamPoll(session, rerender, document.visibilityState === "visible" ? 20000 : 60000);
+    if (state.teamTimer === timer && location.hash === here) envTeamPoll(session, rerender, again ? 4000 : 20000);
   }, delay);
 }
 
@@ -1380,8 +1385,12 @@ async function envTeamWire(session, rerender) {
   const box = document.getElementById("env-team");
   if (!box) return;
   const id = encodeURIComponent(session.session_id);
-  // Both at once, then every box in its final place: the page does not grow and jump in steps while it loads.
-  const [data, board] = await Promise.all([api(`/api/env/sessions/${id}/team`), api(`/api/env/sessions/${id}/team/board`).catch(() => null)]);
+  const path = `/api/env/sessions/${id}/team`;
+  const hosted = state.me?.hosted_agents && session.where === "remote";
+  const data = await api(path + "?panel=true" + (hosted ? "&hosted=true" : ""));
+  // An older server may ignore the panel query during a rolling deploy.
+  const board = data.panel ?? await api(path + "/board").catch(() => null);
+  if (!box.isConnected) return false;
   // Your own terminal lives in its own box, redrawn only when it changes (a redraw would reconnect it).
   if (!box.querySelector("#env-team-body")) {
     box.innerHTML = `<div id="env-room-box"></div><div id="env-ws-box"></div><div id="env-guide-box"></div><div id="env-board-body"></div><div id="env-team-body"></div>`;
@@ -1400,7 +1409,7 @@ async function envTeamWire(session, rerender) {
     bar.innerHTML = envMyWorkspaceBar(data.team, data.me);
   }
   const hostedBusy = board && await hostedTeam(box, session, board.board, data.team,
-    { ...data.me, uid: board.me.uid }, () => envTeamPoll(session, rerender, 0));
+    { ...data.me, uid: board.me.uid }, () => envTeamPoll(session, rerender, 0), data.hosted);
   if (!box.isConnected) return false;
   if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
   const boardBox = box.querySelector("#env-board-body");
