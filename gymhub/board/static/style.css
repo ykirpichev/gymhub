@@ -935,6 +935,47 @@ figure.diagram { margin-inline: 0; }
 .env-quick-who { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
 select[data-play-as], #env-play-as { max-width: 100%; }
 
+/* Hosted OpenCode. The launch form stays mounted as usage and team activity refresh. */
+.hosted {
+  margin: 14px 0 20px; padding: 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 5%, var(--panel)), var(--panel) 70%);
+  overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.hosted [hidden], .hosted[hidden], .hosted :is([data-error], [data-warning], [role="alert"]):empty { display: none; }
+.hosted-quick, .hosted-line, .hosted-heading, .hosted-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+}
+.hosted-heading { justify-content: flex-start; gap: 10px; flex-wrap: nowrap; }
+.hosted-heading strong { font-size: 16px; }
+.hosted-icon { width: 32px; height: 32px; color: var(--good); flex-shrink: 0; }
+.hosted-quick button { color: var(--good); font-weight: 600; border-color: currentColor; }
+.hosted-quick [role="alert"] { flex-basis: 100%; }
+.hosted-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.hosted-fields label { display: grid; min-width: 0; flex: 1 1 132px; gap: 4px; font-weight: 500; font-size: 13px; }
+.hosted-fields label:nth-child(2) { flex: 2 1 220px; }
+.hosted-fields :is(select, input) {
+  width: 100%; min-width: 0; font: inherit; font-size: 14px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; height: 38px;
+}
+.hosted button { min-height: 38px; }
+.hosted [data-hosted-stop] { color: var(--bad); }
+.hosted [data-setup]:not(:empty), .hosted-meter { margin-top: 12px; }
+.hosted [data-setup] .small, .hosted [data-error]:not(:empty) { margin-top: 8px; }
+.hosted-meter strong { font-size: 20px; }
+.hosted-track { display: flex; overflow: hidden; background: var(--line); height: 7px; border-radius: 6px; margin: 6px 0; }
+.hosted-track i { background: var(--accent); }
+.hosted-track i + i { background: repeating-linear-gradient(120deg, var(--warn) 0 3px, transparent 3px 5px); }
+.hosted-row { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+.hosted-row > :first-child { flex: 1 1 250px; min-width: 0; }
+.hosted-usage { text-align: right; }
+@media (max-width: 600px) {
+  .hosted { padding: 12px; }
+  .hosted-fields label, .hosted-fields label:nth-child(2), .hosted-row > :first-child { flex-basis: 100%; }
+  .hosted-fields button, .hosted-quick button { width: 100%; }
+  .hosted-usage { text-align: left; }
+  .hosted-fields :is(input, select) { font-size: 16px; }
+}
+
 /* The team room (envtasks.js envRoom): a graph of who does what, and a chat beside it */
 .env-room { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0 16px; }
 .env-room-left { flex: 1 1 520px; min-width: 0; }

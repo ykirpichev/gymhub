@@ -1,0 +1,62 @@
+"""Dedicated hosted-agent supervisor, never the task host or model gateway.
+
+Deployment is opt-in. Secret gymhub-hosted-controller contains GYMHUB_HOSTED_BOARD_URL and
+GYMHUB_HOSTED_DISPATCH_KEY only. No provider credential belongs in this service or its sandboxes.
+The scheduled poll is a watchdog/outbox drain; it does not itself authorize model spending.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import modal
+
+REPO = Path(__file__).resolve().parents[2] if modal.is_local() else Path("/repo")
+app = modal.App(os.environ.get("GYMHUB_HOSTED_MODAL_APP", "gymhub-hosted-agents-staging"))
+image = (modal.Image.debian_slim(python_version="3.12").pip_install("modal==1.7.0", "httpx==0.29.0")
+         .add_local_file(REPO / "gymhub/envtasks/hosted_worker.py", "/repo/hosted_worker.py"))
+secret = modal.Secret.from_name("gymhub-hosted-controller")
+
+
+def post(path, body, token):
+    import httpx
+    with httpx.Client(timeout=20, follow_redirects=False, trust_env=False) as client:
+        result = client.post(os.environ["GYMHUB_HOSTED_BOARD_URL"].rstrip("/") + path,
+                             json=body, headers={"Authorization": "Bearer " + token, "X-Gymhub": "1"})
+    if result.status_code != 200:
+        # Do not log body, request headers, or exceptions carrying credentials.
+        raise RuntimeError(f"Hosted control request failed ({result.status_code})")
+    return result.json()
+
+
+@app.function(image=image, secrets=[secret], timeout=3700, max_containers=16, cpu=0.125, memory=256)
+def supervise(session_id: str, run_id: str):
+    # Claim inside the function, before creating any sandbox. Duplicate invocations cannot launch twice.
+    claim = post(f"/api/env/hosted-worker/{session_id}/{run_id}/claim", {}, "hd_" + os.environ["GYMHUB_HOSTED_DISPATCH_KEY"])
+    if claim["board_url"] != os.environ["GYMHUB_HOSTED_BOARD_URL"].rstrip("/"):
+        raise RuntimeError("Run and controller use different worker origins")
+    sys.path.insert(0, "/repo")
+    from hosted_worker import supervise as run
+    try:
+        run(modal, app, claim, post)
+    except Exception:
+        # SDK errors may include request metadata. Do not forward them to cloud transcripts.
+        raise RuntimeError("Hosted worker failed; inspect its run state") from None
+
+
+@app.function(image=image, secrets=[secret], schedule=modal.Period(seconds=60), timeout=55,
+              max_containers=1, cpu=0.125, memory=256)
+def poll():
+    token = "hd_" + os.environ["GYMHUB_HOSTED_DISPATCH_KEY"]
+    for run in post("/api/env/hosted-worker/poll", {}, token)["runs"]:
+        if run["state"] == "queued":
+            supervise.spawn(run["session_id"], run["id"])
+        elif run["state"] not in ("starting", "running") and run["sandbox_id"]:
+            try:
+                modal.Sandbox.from_id(run["sandbox_id"]).terminate()
+            except modal.exception.NotFoundError:
+                pass
+            post(f"/api/env/hosted-worker/{run['session_id']}/{run['id']}/cleaned", {}, token)
+    # A secret rotation alone may leave an existing container on its previous URL.
+    # Deployment checks can verify the live origin without revealing any credentials.
+    return os.environ["GYMHUB_HOSTED_BOARD_URL"].rstrip("/")

@@ -86,6 +86,7 @@ function noMarks() {
         window.reset = () => { view.dataset.envSign = ""; return renderEnvTask("terminal", "fix_rate_limiter"); };
         window.poll = () => renderEnvTask("terminal", "fix_rate_limiter");
       }, { TOKEN, BOARD });
+      await page.addScriptTag({ path: path.join(dir, "hosted.js") });
       await page.addScriptTag({ path: path.join(dir, "envtasks.js") });
       const focused = () => page.evaluate(() => document.activeElement?.dataset.focus || document.activeElement?.getAttribute("name") || document.activeElement?.tagName);
       const block = async (index) => page.locator(`#env-solo-agents [data-agent-cmd="agent/${index}"]`).textContent();

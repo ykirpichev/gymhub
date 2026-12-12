@@ -360,7 +360,8 @@ def merge_doc_id(session_id: str, key: str) -> str:
 
 
 def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key: str, part: str = "",
-                  from_rev: int = 0, planted: str = "", message: str = "", card: str = "", report: dict | None = None) -> dict:
+                  from_rev: int = 0, planted: str = "", message: str = "", card: str = "", report: dict | None = None,
+                  *, hosted_run_id: str = "") -> dict:
     """A member asks to merge their workspace's snapshot. The same Idempotency-Key returns the same request."""
     from gymhub.envtasks import service, snapshot
 
@@ -404,6 +405,8 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
              "message": str(message or "")[:MAX_NOTE], **({"planted": planted} if planted else {}),
              # RFC 003: the card it is for, the author's report, and the author's defaults nobody confirmed yet
              "card": card, "report": report, "assumptions": [] if planted else teamboard.assumptions_for(board, mid, card)}
+    if hosted_run_id:
+        merge["hosted_run_id"] = hosted_run_id
     store.set("merges", doc_id, merge)
     teamboard.on_merge(store, merge, "asked")
     log(store, session["session_id"], mid, "merge", f"#{seq} asked{f' for part {part}' if part else ''}"
@@ -580,6 +583,10 @@ def _land(store: Store, merge: dict) -> None:
 
     store.transact("sessions", merge["session_id"], apply)
     store.set("merges", merge["merge_id"], {"state": "merged", "merged_at": now()}, merge=True)
+    if merge.get("hosted_run_id"):
+        from gymhub.envtasks import hosted_runs
+
+        hosted_runs.complete_merge(store, merge)
     log(store, merge["session_id"], merge["author"], "merged", f"#{merge['seq']}: main reward {merge.get('reward')}")
     _board(store, merge, "merged")
     _plant(store, merge["session_id"])
@@ -749,7 +756,8 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool
     return (store.get("sessions", session["session_id"])["team"]["workspaces"])[mid]
 
 
-def save_workspace(store: Store, session: dict, mid: str, part: str = "", card: str = "", report: dict | None = None) -> dict:
+def save_workspace(store: Store, session: dict, mid: str, part: str = "", card: str = "", report: dict | None = None,
+                   *, hosted_run_id: str = "") -> dict:
     """Send this member's browser workspace to the merge queue (it keeps running)."""
     from gymhub.envtasks import remote
 
@@ -765,6 +773,7 @@ def save_workspace(store: Store, session: dict, mid: str, part: str = "", card: 
     saves = int(ws.get("saves") or 0) + 1
     remote.set_workspace(store, session["session_id"], mid, {"saving": True, "saves": saves, "error": ""})
     remote.queue(store, remote.SNAPSHOT, {**session, "sandbox_id": ws["sandbox_id"]}, member_id=mid, save=saves,
+                 hosted_run_id=hosted_run_id,
                  part=str(part or "")[:40], from_rev=int(ws.get("rev") or 0), card=str(card or "")[:40],
                  report={k: str(v or "")[:500] for k, v in (report or {}).items() if k in ("changed", "checked", "left")})
     return store.get("sessions", session["session_id"])["team"]["workspaces"][mid]
@@ -814,6 +823,7 @@ def saved(store: Store, blobs, job: dict, data: bytes) -> dict:
     session = store.get("sessions", str(job.get("session_id") or "")) or {}
     mid = str(job["member_id"])
     merge = request_merge(store, blobs, session, mid, data, f"ws-{job['id']}", part=str(job.get("part") or ""),
+                          hosted_run_id=job.get("hosted_run_id", ""),
                           from_rev=int(job.get("from_rev") or 0), card=str(job.get("card") or ""),
                           report=job.get("report") if isinstance(job.get("report"), dict) else None)
     return merge

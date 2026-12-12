@@ -66,6 +66,24 @@ def _profile_routes():
 
 router.include_router(_profile_routes())
 
+
+def _hosted_routes():
+    from gymhub.envtasks import hosted_routes
+
+    return hosted_routes.router
+
+
+router.include_router(_hosted_routes())
+
+
+def _hosted_execution_routes():
+    from gymhub.envtasks import hosted_execution
+
+    return hosted_execution.router
+
+
+router.include_router(_hosted_execution_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")
@@ -126,7 +144,9 @@ def _session_view(store, session: dict) -> dict:
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
     if result and result.get("usage") and (session.get("competition_id") or session.get("team")
                                             or any(m.get("kind") == "agent" for m in (session.get("entrant") or {}).get("members") or [])):
-        out["result"]["usage"] = result["usage"]  # RFC 002 §4: cost and budget where they count
+        from gymhub.envtasks import budget
+
+        out["result"]["usage"] = budget.result_usage(store, session, result)
     if result and result.get("status") in ("infra_error", "verifier_error"):
         out["result"]["message"] = "The verification failed on our side: this attempt is not scored. Start a new session to try again."
     return out

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   "billing projects describe"*) echo "billingAccounts/AAA-BBB" ;;
   "billing budgets list"*) cat "$GCLOUD_BUDGETS" 2> /dev/null || true ;;
+  "run services describe gymhub-board-staging-workers "*"status.url"*) echo https://gymhub-board-staging-workers-test.run.app ;;
   "run services describe"*) cat "$GCLOUD_SERVICE_ENV" 2> /dev/null || true ;;
 esac
 """
@@ -148,3 +150,28 @@ def test_environment_tasks_are_on_for_staging_only(gcp):
     assert deploys and not any("GYMHUB_ENV_TASKS" in call for call in deploys)
     _result, calls = gcp("deploy", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", PRODUCTION_ENV_TASKS="1")
     assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=1" in call for call in calls)
+
+
+def test_hosted_configuration_is_staging_only_and_secrets_stay_on_workers(gcp):
+    if not shutil.which("rsync"):
+        pytest.skip("gcp.sh deploy needs rsync")
+    settings = {"sponsors": "pilot-user", "image": "im-" + "a"*22, "validated": "opencode-2.5.1",
+                "endpoints": {"deepseek-v4-1-flash-1017": "deepseek.us-west.modal.direct",
+                              "kimi-k3-1-pro": "kimi.us-west.modal.direct"}}
+    env = dict(OWNER_EMAIL="owner@example.com", DEPLOY_CI="1", AUTH_MODE="iap", PYTHON=sys.executable,
+               STAGING_HOSTED_CONFIG=json.dumps(settings))
+    result, calls = gcp("deploy", "staging", **env)
+    assert result.returncode == 0, result.stderr
+    web, worker = [call for call in calls if call.startswith("run deploy")]
+    for call in (web, worker):
+        assert "GYMHUB_HOSTED_BOARD_URL=https://gymhub-board-staging-workers-test.run.app" in call
+        assert "GYMHUB_HOSTED_SPONSORS=pilot-user" in call
+    assert "GYMHUB_WORKER_URL=https://gymhub-board-staging-workers-test.run.app" in web
+    for secret in ("GYMHUB_HOSTED_DISPATCH_KEY", "GYMHUB_MODAL_PROXY_TOKEN"):
+        assert secret in worker and secret not in web
+    result, calls = gcp("deploy", **env)
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_HOSTED" in call or "GYMHUB_MODAL_PROXY_TOKEN" in call for call in calls)
+    settings["sponsors"] = "pilot-user|GYMHUB_AUTH=app"
+    result, calls = gcp("deploy", "staging", **{**env, "STAGING_HOSTED_CONFIG": json.dumps(settings)})
+    assert result.returncode != 0 and not any(call.startswith("run deploy") for call in calls)
