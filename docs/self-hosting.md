@@ -189,6 +189,14 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   template. Requests share the daily counter update, roughly once a minute. IDs and query parameters
   stay out of the report. Background includes startup work and Middleware covers operations before
   routing. The breakdown starts when the feature is deployed, so the first day may be partial.
+  During a restart the board checks the shared limit before accepting member traffic. Resting
+  instances recheck on requests once a minute and on the first request after midnight UTC.
+- **Board navigation** uses an exercise index packed alongside hosted courses. The server checks
+  visibility and the published bundle hash first. Changed or custom courses fall back to the
+  database. Progress stays per account. The full Home API still returns recent jobs, while the
+  browser omits that query. In Practice, admins can load pilot costs and feedback on demand.
+  A pending workspace or submission polls its own session until it changes. Hidden tabs pause
+  those polls.
 - **Team refreshes** share the current session, task version, board and merges within one request.
   Hidden tabs pause automatic team panel refreshes. Modal task hosts with an open workspace and no
   work slow down to one queue check every 6 seconds. The separate hosted-agent watchdog still checks

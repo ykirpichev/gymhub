@@ -155,6 +155,13 @@ class Metered:
                 self.fuse.add("reads", max(1, len(result)) if isinstance(result, list) else 1)
                 return result
             return read
+        if name == "count_where":
+            def count(*args, **kwargs):
+                matches = attr(*args, **kwargs)
+                # A single equality index costs one read per 1,000 entries, minimum one.
+                self.fuse.add("reads", max(1, (matches + 999) // 1000))
+                return matches
+            return count
         if name in ("id_page", "due_page"):
             def page(*args, **kwargs):
                 result = attr(*args, **kwargs)

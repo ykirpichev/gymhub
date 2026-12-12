@@ -153,3 +153,40 @@ def test_empty_queue_backoff_resets_on_first_lease(board):
     reply = poll()
     assert reply["job"]["id"] == job_id and reply["poll_ms"] == 2000
     assert poll()["poll_ms"] == 2000
+
+
+def test_cold_navigation_reads_the_packed_catalog_and_live_user_progress(board, tmp_path, monkeypatch):
+    import json
+
+    from gymhub import catalog
+    owner = client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"open_signup": True}, headers=H)
+    ann = client(board)
+    sign_in(ann, "ann")
+    items = [{"slug": f"p{n}", "title": f"Question {n}", "order": n} for n in range(300)]
+    packed = {gym: {"sha": gym, "problems": items} for gym in ("slo", "private", "algo")}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    for gym in packed:
+        board.store.set("gyms", gym, {"title": gym, "updated_at": 10, "source": "bundle", "problems": len(items),
+                                      "visibility": "private" if gym == "private" else "public", "bundle": {"sha": gym}})
+    for n in range(110):
+        board.store.set("jobs", f"test{n}", {"uid": "g_2", "created_at": n, "action": "test", "isolated": True})
+    counter = _counting(board, monkeypatch)
+    for view in ("practice", "home", "skills", "learn"):
+        before = counter.reads
+        response = ann.get("/api/home?view=" + view).json()
+        assert counter.reads - before < 12
+        assert "jobs" not in response
+        assert {g["id"] for g in response["gyms"]} == ({"slo"} if view == "practice" else {"algo", "slo"})
+        assert all(len(g["problem_list"]) == 300 for g in response["gyms"])
+    progress = {"exercises": {"p1": {"langs": {"python": {"first_solved": "now"}}}}}
+    board.store.set("user_progress", "g_2__slo", {"gym": "slo", "uid": "g_2", "data": progress})
+    assert ann.get("/api/home?view=practice").json()["gyms"][0]["progress"]["exercises"] == progress["exercises"]
+    assert not owner.get("/api/home?view=practice").json()["gyms"][0]["progress"]["exercises"]
+    # A live version change invalidates the packed index even with the same number of exercises.
+    board.store.set("gyms", "slo", {"bundle": {"sha": "updated"}}, merge=True)
+    board.store.set("problems", "slo__live", {"slug": "live", "gym": "slo", "title": "Changed", "editorial": "secret"})
+    rows = ann.get("/api/home?view=practice").json()["gyms"][0]["problem_list"]
+    assert [p["slug"] for p in rows] == ["live"] and "editorial" not in rows[0]

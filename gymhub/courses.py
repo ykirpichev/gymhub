@@ -148,11 +148,21 @@ def hosted_gyms(gyms_dir: Path = packages.GYMS) -> list[packages.Package]:
 def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = None) -> list[str]:
     """Write <id>.tar.gz for every gym into `out`, and courses.json (ids, hashes, the gyms commit)."""
     out.mkdir(parents=True, exist_ok=True)
+    from gymhub import catalog
+
     entries = []
+    browse = {}
     for package in hosted_gyms(gyms_dir):
         data = packages.pack(package.root)
         (out / f"{package.id}.tar.gz").write_bytes(data)
-        entries.append({"id": package.id, "sha": packages.bundle_hash(data), "file": f"{package.id}.tar.gz"})
+        sha = packages.bundle_hash(data)
+        entries.append({"id": package.id, "sha": sha, "file": f"{package.id}.tar.gz"})
+        # Build from the exact bytes that will be published. No code or answer keys in the index.
+        with tempfile.TemporaryDirectory() as tmp:
+            packed = packages.unpack(data, Path(tmp) / "course")
+            rows = catalog.browse_rows(packages.public_catalog(packed)["problems"])
+            browse[package.id] = {"sha": sha, "problems": rows}
+    (out / catalog.BROWSE_FILE).write_text(json.dumps(browse, separators=(",", ":")))
     (out / MANIFEST).write_text(json.dumps({"commit": commit, "courses": entries}, indent=2) + "\n")
     # Environment-task gyms (RFC 001) go beside them, never in the manifest: no machine validates them on
     # the board, and only a board with GYMHUB_ENV_TASKS=1 publishes them (gymhub/envtasks/catalog.py).
@@ -173,13 +183,14 @@ def _retry_failed(tried: list[dict], deploy: str) -> bool:
 def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str], deploy: str = "") -> str | None:
     """Why a hosted board should upload the repository's bundle `sha` of this course, or None.
     `deploy`: this board's revision (K_REVISION on Cloud Run); a failed upload is tried again once per deploy."""
+    # Most starts have no changes. The live hash alone can rule out an upload.
+    live = store.get("gyms", gym_id)
+    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
+        return None
     if store.get("gym_tombstones", gym_id) is not None:
         return None  # deleted on this board: stays deleted
     if store.get("gym_sources", gym_id) is not None:
         return None  # publishes from its own GitHub connection
-    live = store.get("gyms", gym_id)
-    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
-        return None
     tried = [doc for doc in gymversions.versions(store, gym_id) if doc.get("sha") == sha]
     if tried and not _retry_failed(tried, deploy):
         return None  # uploaded already (validating, published, or failed under this deploy)

@@ -353,3 +353,33 @@ def test_only_an_admins_machine_validates_and_publishes(board):
     assert own.post("/v1/worker/lease", json={"gyms": []}).json()["job"] is None
     admin_machine = _worker(board, owner)
     assert admin_machine.post("/v1/worker/lease", json={"gyms": []}).json()["job"]["id"] == "v1"
+
+
+def test_publish_counts_then_prunes_stale_rows(tmp_path):
+    from gymhub import guard, gymversions
+    from gymhub.store import SqliteStore
+
+    raw = SqliteStore(tmp_path / "publish.db")
+    fuse = guard.Fuse(lambda: raw)
+    store = guard.Metered(raw, fuse)
+
+    def publish(number, problems):
+        version = {"sha": "a" * 64, "version": number}
+        catalog = {"gym": {"title": "Quiz"}, "problems": problems}
+        gymversions._publish(store, "quiz", version, catalog, {})
+        gymversions._publish_keys(store, "quiz", version, catalog, {})
+
+    questions = [{"slug": str(i), "kind": "choice"} for i in range(100)]
+    for number in (1, 2):
+        before = fuse.pending["reads"]
+        publish(number, questions)
+        assert fuse.pending["reads"] - before == 3  # two counts and gym settings
+    # Equal-sized replacement still leaves an extra row after upserts. A code problem loses its key.
+    publish(3, [{"slug": "new", "kind": "choice"}, {"slug": "1"}, *questions[2:]])
+    assert raw.get("problems", "quiz__0") is None
+    assert raw.get("problems", "quiz__1")["version"] == 3
+    assert raw.get("answer_keys", "quiz__0") is None
+    assert raw.get("answer_keys", "quiz__1") is None
+    assert raw.get("answer_keys", "quiz__new")["version"] == 3
+    publish(4, [{"slug": "new"}])
+    assert raw.where("answer_keys", "gym", "quiz") == []

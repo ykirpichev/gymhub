@@ -56,6 +56,13 @@ def test_pack_all_writes_a_manifest(tmp_path):
     assert courses.pack_all(tmp_path / "out", tmp_path / "gyms") == ["hello"]
     manifest = json.loads((tmp_path / "out" / "courses.json").read_text())
     entry = manifest["courses"][0]
+    from gymhub import catalog
+    packed = json.loads((tmp_path / "out" / catalog.BROWSE_FILE).read_text())["hello"]
+    assert packed["sha"] == entry["sha"]
+    published = packages.public_catalog(packages.load(tmp_path / "gyms" / "hello"))
+    assert packed["problems"] == catalog.browse_rows(published["problems"])
+    assert set(packed["problems"][0]) == set(catalog.BROWSE_FIELDS)
+    assert not {"statement", "editorial", "starters", "hints"}.intersection(packed["problems"][0])
     assert entry["sha"] == packages.bundle_hash((tmp_path / "out" / "hello.tar.gz").read_bytes())
 
 

@@ -201,6 +201,17 @@ def _has_empty_key(value) -> bool:
     return False
 
 
+def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str]) -> None:
+    """Call immediately after upserting every distinct slug with this gym field."""
+    # Each expected ID now matches the query. An equal count means there are no extras.
+    if slugs and store.count_where(collection, "gym", gym_id) == len(slugs):
+        return
+    expected = {problem_id(gym_id, slug) for slug in slugs}
+    for doc_id, _ in store.where(collection, "gym", gym_id):
+        if doc_id not in expected:
+            store.delete(collection, doc_id)
+
+
 def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict) -> None:
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
@@ -216,9 +227,7 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         slugs.add(slug)
         store.set("problems", problem_id(gym_id, slug),
                   {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()})
-    for doc_id, _doc in store.where("problems", "gym", gym_id):
-        if doc_id.split("__", 1)[1] not in slugs:
-            store.delete("problems", doc_id)
+    prune_gym_rows(store, "problems", gym_id, slugs)
     live = store.get("gyms", gym_id)
     fields = {
         **catalog["gym"], "id": gym_id, "problems": len(slugs), "source": "bundle", "version": version["version"],
@@ -244,9 +253,7 @@ def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys:
         if kind != "code":
             store.set("answer_keys", problem_id(gym_id, slug),
                       {"gym": gym_id, "slug": slug, "kind": kind, "key": keys.get(slug) or {}, "version": version["version"]})
-    for doc_id, doc in store.where("answer_keys", "gym", gym_id):
-        if kinds.get(doc.get("slug"), "code") == "code":
-            store.delete("answer_keys", doc_id)
+    prune_gym_rows(store, "answer_keys", gym_id, {slug for slug, kind in kinds.items() if kind != "code"})
 
 
 def is_bundle_gym(gym_doc: dict | None) -> bool:

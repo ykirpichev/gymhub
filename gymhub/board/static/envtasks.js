@@ -13,7 +13,7 @@ async function renderEnvTasks() {
   const here = location.hash;
   const pilot = state.me?.env_tasks;
   const [home, rows] = await Promise.all([
-    api("/api/home").catch(() => ({gyms: []})), practiceTasks(),
+    api("/api/home?view=practice").catch(() => ({gyms: []})), practiceTasks(),
   ]);
   if (location.hash !== here) return;
   state.practicePaths = practicePaths(home.gyms, rows);
@@ -53,8 +53,19 @@ async function renderEnvTasks() {
         an agent its own token for the agent API. <a href="#/profile">Your profile</a>: how you do alone, as a lead, a worker
         and a reviewer.</p></section>
     ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}
-    ${state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3><p class="muted small">Loading…</p></section>` : ""}`;
-  if (state.me?.user?.is_admin) envPilotPanel().catch(() => {});
+    ${state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3>
+      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}`;
+  // This report scans everyone's recent sessions and feedback. Only fetch it on request.
+  document.getElementById("env-pilot-load")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    button.textContent = "Loading…";
+    try { await envPilotPanel(); }
+    catch {
+      button.textContent = "Couldn’t load the pilot report. Try again";
+      button.disabled = false;
+    }
+  });
 }
 
 function envFeedbackSummary(f) {
@@ -103,6 +114,7 @@ async function envPilotPanel() {
   const panel = document.getElementById("env-pilot");
   if (!panel) return;
   const data = await api("/api/env/admin/pilot");
+  if (!panel.isConnected) return;
   const usd = (value) => `$${Number(value || 0).toFixed(2)}`;
   const seconds = (value) => (value == null ? "–" : `${Number(value).toFixed(1)} s`);
   const rows = data.tasks.map((task) => `<tr><td>${esc(task.task)}</td><td>${task.starts}</td><td>${task.remote}</td>
@@ -1696,6 +1708,7 @@ function envAttemptMode(task, week) {
 
 async function renderEnvTask(gym, slug) {
   clearTimeout(state.pollTimer);
+  state.pollTimer = null;
   const [data, entrants] = await Promise.all([
     api(`/api/env/tasks/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`),
     state.me?.can_run ? api("/api/env/entrants").catch(() => ({})) : {},
@@ -1708,11 +1721,30 @@ async function renderEnvTask(gym, slug) {
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
   const page = `${gym}/${slug}`;
   // An agent's "last heard" changes every minute: it is updated in place, not by drawing the page (and its terminal) again.
-  const sign = JSON.stringify([data, teams], (key, value) => (key === "heard_at" ? undefined : value));
+  const signature = value => JSON.stringify(value, (key, item) => (key === "heard_at" ? undefined : item));
+  const sign = signature([data, teams]);
   const here = () => location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const again = (delay) => {
     clearTimeout(state.pollTimer);
-    state.pollTimer = setTimeout(() => { if (here()) renderEnvTask(gym, slug).catch(fail); }, delay);
+    // Avoid re-reading the user's session history, results and teams on every tick.
+    // Once the active attempt changes, reload the full task to get the new actions and review.
+    const timer = state.pollTimer = setTimeout(async () => {
+      const live = () => state.pollTimer === timer && here();
+      if (!live()) return;
+      if (document.hidden) {
+        document.addEventListener("visibilitychange", () => { if (live()) again(0); }, {once: true});
+        return;
+      }
+      try {
+        const {session} = await api(`/api/env/sessions/${encodeURIComponent(current.session_id)}`);
+        if (!live()) return;
+        if (signature(session) !== signature(current)) return renderEnvTask(gym, slug).catch(fail);
+        if (soloAgents) envSoloLive(session);
+        again(waiting ? (starting ? 1500 : 4000) : 20000);
+      } catch (error) {
+        if (live()) fail(error);
+      }
+    }, delay);
   };
   // While the hidden tests run, look again every 4 s (one small read per look); while a browser workspace
   // starts or saves, every 1.5 s. The page is redrawn only when something on it changed.

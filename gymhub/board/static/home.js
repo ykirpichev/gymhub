@@ -325,7 +325,7 @@ async function restorePractice(hash) {
   if (pathFor(state.practicePaths, hash)) return;
   state.practicePaths = [];
   if (practicePosition()?.href !== hash) return;
-  const [home, tasks] = await Promise.all([api("/api/home"), practiceTasks(false)]).catch(() => []);
+  const [home, tasks] = await Promise.all([api("/api/home?view=practice"), practiceTasks(false)]).catch(() => []);
   if (home && location.hash === hash) state.practicePaths = practicePaths(home.gyms, tasks);
 }
 
@@ -354,7 +354,7 @@ async function renderHome() {
   const position = practicePosition();
   const here = location.hash;
   const [data, me, tasks] = await Promise.all([
-    api("/api/home"), api("/api/me").catch(() => null),
+    api("/api/home?view=home"), api("/api/me").catch(() => null),
     position ? practiceTasks().catch(() => []) : [],
   ]);
   if (location.hash !== here) return;

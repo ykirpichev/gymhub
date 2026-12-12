@@ -294,3 +294,29 @@ def test_route_counts_merge_between_instances_and_reset_at_midnight(board, monke
     monkeypatch.setattr(guard, "today", lambda: "29990101")
     second.flush()
     assert second.report()["by_route"] == {}
+
+
+def test_cold_instance_honors_existing_stop_and_recovers_on_first_member_request_at_midnight(board, monkeypatch):
+    _, ann = _member(board)
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "1000")
+    day = guard.today()
+    board.store.set(guard.USAGE, day, {"extra": 1, "reads": 20162, "resting": True})
+    monkeypatch.setattr(board, "fuse", guard.Fuse(lambda: board.store))
+    board._restore_daily_limits()
+    assert ann.get("/api/home?view=practice").status_code == 503
+    assert board.store.get(guard.USAGE, day)["extra"] == 1
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    assert ann.get("/api/home?view=practice").status_code == 200
+    assert not board.fuse.resting and board.fuse.report()["extra"] == 0
+    assert board.store.get(guard.USAGE, day)["resting"]
+
+
+@pytest.mark.parametrize("matches, reads", [(0, 1), (1, 1), (1000, 1), (1001, 2)])
+def test_metered_count_query(matches, reads):
+    from unittest.mock import Mock
+
+    inner = Mock()
+    inner.count_where.return_value = matches
+    fuse = guard.Fuse(lambda: inner)
+    assert guard.Metered(inner, fuse).count_where("problems", "gym", "algo") == matches
+    assert fuse.pending["reads"] == reads

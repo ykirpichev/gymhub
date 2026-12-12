@@ -181,6 +181,10 @@ class Store:
         """Documents whose `field` equals `value`."""
         raise NotImplementedError
 
+    def count_where(self, collection: str, field: str, value) -> int:
+        """Count matches for one equality filter, using a server aggregation where available."""
+        return len(self.where(collection, field, value))
+
     def where_contains(self, collection: str, field: str, value) -> list[tuple[str, Doc]]:
         """Documents whose list `field` holds `value`."""
         raise NotImplementedError
@@ -439,6 +443,12 @@ class FirestoreStore(Store):
         query = self.client.collection(collection).where(filter=FieldFilter(field, "==", value))
         return [(snap.id, snap.to_dict()) for snap in query.stream()]
 
+    def count_where(self, collection, field, value):
+        from google.cloud.firestore_v1.base_query import FieldFilter
+
+        query = self.client.collection(collection).where(filter=FieldFilter(field, "==", value))
+        return query.count().get()[0][0].value
+
     def where_contains(self, collection, field, value):
         from google.cloud.firestore_v1.base_query import FieldFilter
 
@@ -568,6 +578,9 @@ class PrefixedStore(Store):
 
     def where(self, collection, field, value):
         return self.inner.where(self.prefix + collection, field, value)
+
+    def count_where(self, collection, field, value):
+        return self.inner.count_where(self.prefix + collection, field, value)
 
     def where_contains(self, collection, field, value):
         return self.inner.where_contains(self.prefix + collection, field, value)
