@@ -29,13 +29,13 @@ function arenaPolicy(edition) {
 function arenaReport(report, edition, entrants) {
   if (report?.schema !== 1 || report.kind !== "benchmark_standings" || report.edition_id !== edition.id
       || report.policy_digest !== edition.policy_digest || report.scope !== "caller-selected-roster"
-      || report.consistency !== "per-document" || report.verification_basis !== "stored-writer-claims"
+      || report.trace_basis !== "references-only" || report.consistency !== "per-document" || report.verification_basis !== "stored-writer-claims"
       || report.ranking_rule !== edition.policy.ranking_rule || report.denominator_rule !== edition.policy.denominator_rule
       || report.cohort_digest !== edition.policy.cohort_digest || !Array.isArray(report.rows)
       || report.rows.length !== entrants.length || report.rows.length > 64) throw new Error("Invalid preview");
   const counts = ["started", "completed", "scored", "resolved", "failed", "infra_errors", "infra_excluded",
     "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost", "unfinished", "denominator",
-    "accepted_submissions", "awaiting_result", "revised_starts"];
+    "accepted_submissions", "awaiting_result", "revised_starts", "rechecked_starts", "changed_verdict_starts", "corrected_starts"];
   const tasks = [...edition.policy.task_versions].sort();
   const rate = row => {
     if (row.denominator === 0) {
@@ -53,6 +53,10 @@ function arenaReport(report, edition, entrants) {
         || (edition.policy.denominator_rule === "all-starts@1" && row.infra_excluded !== 0)
         || row.denominator !== row.started - row.infra_excluded || row.efficiency_eligible > row.scored
         || row.scored + row.awaiting_result > row.accepted_submissions || row.awaiting_result > row.unfinished
+        || row.changed_verdict_starts > row.rechecked_starts || row.rechecked_starts > row.revised_starts
+        || row.corrected_starts > row.revised_starts || row.revised_starts > row.completed
+        || row.rechecked_starts + row.corrected_starts < row.revised_starts
+        || row.rechecked_starts > row.accepted_submissions - row.awaiting_result
         || row.accepted_submissions > row.completed + row.awaiting_result) throw new Error("Invalid counts");
     return rate(row);
   };
@@ -86,7 +90,8 @@ function arenaReport(report, edition, entrants) {
       const result = checked(t);
       if (t.started > edition.policy.attempt_limit) throw new Error("Attempt limit exceeded");
       return `<tr><th scope="row"><code>${esc(t.task_version_id)}</code></th><td>${t.started}</td><td>${esc(result)}</td>
-        <td>${t.failed}</td><td>${t.unfinished}</td><td>${t.accepted_submissions}</td><td>${t.awaiting_result}</td><td>${t.revised_starts}</td></tr>`;
+        <td>${t.failed}</td><td>${t.unfinished}</td><td>${t.accepted_submissions}</td><td>${t.awaiting_result}</td><td>${t.revised_starts}</td>
+        <td>${t.rechecked_starts}</td><td>${t.changed_verdict_starts}</td><td>${t.corrected_starts}</td></tr>`;
     }).join("");
     const pending = claims.declared_modes.pending;
     if (counts.some(k => row.tasks.reduce((total, t) => total + t[k], 0) !== row[k])
@@ -100,6 +105,10 @@ function arenaReport(report, edition, entrants) {
       <dl class="arena-meta"><dt>Attempt outcomes</dt><dd>${row.started} started; ${row.completed} completed; ${row.scored} scored; ${row.resolved} resolved; ${row.failed} failed; ${row.unfinished} unfinished.</dd>
       <dt>Submission history</dt><dd>Accepted submissions ${row.accepted_submissions} · Awaiting a first result ${row.awaiting_result} · Revised starts ${row.revised_starts}.
         Each start counts once using its latest result.</dd>
+      <dt>Revision history</dt><dd>Rechecked starts ${row.rechecked_starts} · Verdict changed at least once ${row.changed_verdict_starts} · Infrastructure corrections on ${row.corrected_starts} starts.
+        One start can have both a correction and a recheck.</dd>
+      <dt>Trace coverage</dt><dd>${claims.evidence_levels.observed_workspace + claims.evidence_levels.controlled} of ${row.started} starts reference participation evidence.
+        This preview reads only references. It cannot verify the contents or completeness of a trace.</dd>
       <dt>Infrastructure and verification</dt><dd>${row.infra_errors} reported infrastructure errors; ${row.infra_excluded} trusted and excluded by policy; ${row.unverified_results} unverified results.</dd>
       <dt>Cost evidence</dt><dd>Model cost unknown for ${row.unknown_model_cost} / ${row.started} starts; compute cost unknown for ${row.unknown_compute_cost} / ${row.started} starts.
         ${row.efficiency_eligible} scored starts have both costs marked measured. Charge amounts are not provided by this preview.</dd>
@@ -107,7 +116,8 @@ function arenaReport(report, edition, entrants) {
       <dt>Starts by evidence level</dt><dd>${levels.map(k => `${esc(k.replaceAll("_", " "))}: ${claims.evidence_levels[k]}`).join("; ")}</dd></dl>
       <details><summary>Per-task coverage and outcomes</summary><div class="arena-table" role="region" aria-label="Per-task results for ${esc(row.entrant_id)}" tabindex="0">
         <table class="table"><thead><tr><th scope="col">Task version</th><th scope="col">Starts</th><th scope="col">Resolved rate</th><th scope="col">Failed</th><th scope="col">Unfinished</th>
-          <th scope="col">Receipts</th><th scope="col">Awaiting result</th><th scope="col">Revised starts</th></tr></thead><tbody>${taskRows}</tbody></table></div></details></article>`;
+          <th scope="col">Receipts</th><th scope="col">Awaiting result</th><th scope="col">Revised starts</th>
+          <th scope="col">Rechecked</th><th scope="col">Verdict changed</th><th scope="col">Corrected</th></tr></thead><tbody>${taskRows}</tbody></table></div></details></article>`;
   }).join("");
   return `<h2 tabindex="-1" id="arena-result-heading">Standings preview</h2>
     <p>This is the roster you selected, not a certified or complete cohort. Reads are consistent per document, not a sealed snapshot.</p>
