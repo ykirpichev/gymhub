@@ -1,0 +1,100 @@
+"""Keep the Round 1 practice set usable on a fresh board."""
+
+import json
+import re
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from gymhub import courses, kinds, packages
+from gymhub.blobs import FileBlobs
+from gymhub.store import SqliteStore
+
+ROUND = "usaaio-round-1"
+
+
+def test_round_one_format_and_answers(tmp_path):
+    [course] = courses.courses(only=[ROUND])
+    assert course in courses.hosted_gyms()
+    package = packages.unpack(courses._pack(course), tmp_path / "round")
+    assert package.id == ROUND and not package.manifest["requires"]["gpu"]
+    tracks = package.manifest["tracks"]
+    assert len(tracks) == 7
+    assert all(package.meta(track["exercises"][0])["kind"] == "lesson" for track in tracks)
+    levels = ["Basics", "Advanced", "Expert"]
+    assert package.manifest["levels"] == packages.public_catalog(package)["gym"]["levels"] == levels
+    for track in tracks:
+        assert {package.meta(slug)["difficulty"] for slug in track["exercises"]} == {"easy", "medium", "hard"}
+    counts = Counter()
+    minutes = Counter()
+    for slug in package.slugs():
+        meta = package.meta(slug)
+        kind = meta["kind"]
+        group = "question" if kind in {"choice", "answer"} else kind
+        level = meta["difficulty"]
+        counts[level, group] += 1
+        minutes[level, group] += meta["minutes"]
+        if kind == "lesson":
+            lesson = package.statement(slug)
+            assert "<summary>Check your reasoning</summary>" in lesson, slug
+            figures = re.findall(r'<figure class="diagram">.*?</figure>', lesson, re.DOTALL)
+            assert figures, slug
+            for figure in figures:
+                # A blank line ends the Markdown renderer's raw HTML block.
+                assert "\n\n" not in figure, slug
+                root = ET.fromstring(figure)
+                assert root.findtext("figcaption") and root.find("svg").get("aria-label"), slug
+            for source in re.findall(r"```python\n(.*?)```", lesson, re.DOTALL):
+                compile(source, slug, "exec")
+            continue
+        if kind == "code":
+            assert package.hints(slug) and package.editorial(slug)
+            continue
+        if kind not in {"answer", "choice"}:
+            continue
+        key = package.answer_key(slug)
+        assert key["explanation"] and package.hints(slug)
+        if kind == "answer":
+            [answer] = key["answers"]
+            assert len(answer) == 3 and answer.isdigit()
+            wrong_width = str(int(answer)) if answer.startswith("0") else "0" + answer
+            assert not kinds.grade(kind, meta, key, wrong_width)["ok"]
+        else:
+            [answer] = key["correct"]
+            assert len(meta["choices"]) == 5 and not meta["multiple"]
+            assert {answer} < {choice["id"] for choice in meta["choices"]}
+        assert kinds.grade(kind, meta, key, answer)["ok"], slug
+    assert counts == {
+        ("easy", "lesson"): 15, ("easy", "question"): 12, ("easy", "code"): 2, ("easy", "checklist"): 1,
+        ("medium", "question"): 20, ("medium", "code"): 8,
+        ("hard", "question"): 7, ("hard", "code"): 5, ("hard", "checklist"): 2,
+    }
+    assert minutes["medium", "question"] == 60
+    assert minutes["medium", "code"] == 75
+    for names in [["A", "B"], ["A", "b", "B"], ["A", "", "C"], ["A", "B", "C" * 21]]:
+        package.manifest["levels"] = names
+        assert any("levels" in problem for problem in packages.validate(package))
+
+
+def test_round_one_seeds_and_validates_on_cpu(tmp_path):
+    pytest.importorskip("torch")
+    store = SqliteStore(str(tmp_path / "board.db"))
+    blobs = FileBlobs(tmp_path / "blobs")
+    assert courses.seed(store, blobs, only=[ROUND]) == {ROUND: "published"}
+    assert courses.seed(store, blobs, only=[ROUND]) == {ROUND: "skipped"}
+    assert store.get("gyms", ROUND)["visibility"] == "public"
+    assert store.get("gyms", ROUND)["levels"] == ["Basics", "Advanced", "Expert"]
+
+
+def test_colab_notebook_is_a_clean_starter():
+    notebook = Path(__file__).resolve().parents[1] / "gymhub" / "board" / "static" / f"{ROUND}.ipynb"
+    [course] = courses.courses(only=[ROUND])
+    assert f"](/static/{notebook.name})" in course.path.read_text()
+    data = json.loads(notebook.read_text())
+    assert data["nbformat"] == 4
+    for cell in data["cells"]:
+        if cell["cell_type"] == "code":
+            assert cell["outputs"] == [] and cell["execution_count"] is None
+            compile("".join(cell["source"]), notebook.name, "exec")

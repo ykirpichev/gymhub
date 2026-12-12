@@ -208,6 +208,11 @@ def test_generated_answers_match_python(session, tmp_path):
     script = """
 import {generate,check} from "./study-practice.js";
 const items = [];
+for (let i=0; i<10; i++) {
+  const applied = generate("broadcast",1,i*234567,"weights");
+  if (!check(String(applied.answer), applied.answer, false)) throw Error("weighted loss");
+  items.push(applied);
+}
 for (const topic of ["shapes","strides","indexing","broadcast","einsum","attention","autograd","accumulation","batching"]) {
   for (const level of [1,2,3]) for (let i=0; i<10; i++) {
     const drill = generate(topic,level,i*234567);

@@ -14,8 +14,25 @@ const studySkills = (() => {
     accumulation:["Gradient accumulation", ["autograd"], "autograd_internals_lesson"],
     batching:["Effective batch size", ["accumulation"], "ddp_lesson"]
   };
+  // Don't infer a tensor skill from an unrelated course title (e.g. gradient boosting).
+  const catalogTopics = {
+    "ml-coding/unbroadcast_grad":"broadcast",
+    "ml-coding/scalar_autograd":"autograd",
+    "ml-coding/gradcheck_read":"autograd",
+    "ml-coding/scaled_dot_product_attention":"attention",
+    "ml-coding/causal_attention_mask":"attention",
+    "ml-coding/gqa_attention":"attention",
+    "ml-coding/attention_bugs":"attention",
+    "pytorch-numpy/einsum_attention":"einsum",
+    "pytorch-numpy/view_or_copy":"strides",
+    "pytorch-numpy/no_sync_choice":"accumulation"
+  };
   function classify(item) {
     if (Object.hasOwn(topics,item.topic)) return item.topic;
+    if (item.catalogKey) {
+      if (Object.hasOwn(catalogTopics,item.catalogKey)) return catalogTopics[item.catalogKey];
+      if (!item.catalogKey.startsWith("pytorch-numpy/")) return null;
+    }
     if (item.kind === "Strides") return "strides";
     if (item.kind === "Dtype") return "shapes";
     function match(text) {
@@ -32,14 +49,46 @@ const studySkills = (() => {
     }
     return match(item.slug) || match(item.title) || match(item.prompt) || (item.kind === "Shape" ? "shapes" : null);
   }
-  const key = () => "gymhub:skills:v1:" + state.me.user.uid;
-  function read() {
+  const key = () => state.guest ? "gymhub:guest:v1:skills" : state.me?.user?.uid && "gymhub:skills:v1:" + state.me.user.uid;
+  // Keep plan contributions separable so removing one plan leaves other attempts intact.
+  // A v1 mark has no reliable first result, even if the next retry succeeds.
+  function records() {
     try {
-      const data = JSON.parse(localStorage.getItem(key()));
-      if (Array.isArray(data)) return data.filter(x => x && Object.hasOwn(topics,x.topic) &&
-        Number.isInteger(x.id) && typeof x.ok === "boolean").slice(-100);
+      const data = key() && JSON.parse(localStorage.getItem(key()));
+      if (Array.isArray(data)) return data.slice(-100).flatMap(x => {
+        if (!x || !Number.isInteger(x.id) || !Object.hasOwn(topics,x.topic) || typeof x.ok !== "boolean") return [];
+        const mark = {id:x.id,topic:x.topic,ok:x.ok};
+        if (x.v !== 2) return [{...mark,first:null,firstAt:null,lastAt:null,count:null,plan:null}];
+        if (!(x.plan === null || Number.isInteger(x.plan)) || !Number.isSafeInteger(x.lastAt) ||
+            !(x.first === null && x.firstAt === null && x.count === null ||
+              typeof x.first === "boolean" && Number.isSafeInteger(x.firstAt) && Number.isSafeInteger(x.count) && x.count > 0)) return [];
+        return [{...mark,v:2,plan:x.plan,first:x.first,firstAt:x.firstAt,lastAt:x.lastAt,count:x.count}];
+      });
     } catch {}
     return [];
+  }
+  function read() {
+    const merged = new Map();
+    for (const x of records()) {
+      const old = merged.get(x.id);
+      if (old) {
+        if (old.firstAt == null || (x.firstAt != null && old.firstAt <= x.firstAt)) {
+          x.first = old.first;
+          x.firstAt = old.firstAt;
+        }
+        x.count = old.count == null || x.count == null ? null : old.count + x.count;
+        merged.delete(x.id);
+      }
+      merged.set(x.id,x);
+    }
+    return [...merged.values()];
+  }
+  function save(history) {
+    try {
+      if (!key()) return false;
+      localStorage.setItem(key(), JSON.stringify(history.slice(-100)));
+      return true;
+    } catch { return false; }
   }
   function fingerprint(id) {
     let hash = 2166136261;
@@ -48,29 +97,39 @@ const studySkills = (() => {
   }
   function track(item, ok) {
     const topic = classify(item);
-    if (!topic) return;
+    if (!topic || typeof ok !== "boolean") return;
     const id = fingerprint(item.skillId || item.id);
-    const history = read().filter(x => x.id !== id);
-    history.push({id,topic,ok});
-    try { localStorage.setItem(key(), JSON.stringify(history.slice(-100))); } catch {}
+    const owner = /^#\/plans\/p\/([\w-]+)\//.exec(item.route);
+    const plan = owner ? fingerprint(owner[1]) : null;
+    const history = records();
+    const old = history.find(x => x.id === id && x.plan === plan);
+    if (old) history.splice(history.indexOf(old),1);
+    const now = Date.now();
+    history.push({v:2,id,topic,plan,ok,lastAt:now,first:old ? old.first : ok,
+      firstAt:old ? old.firstAt : now,count:old ? (old.count == null ? null : old.count+1) : 1});
+    return save(history);
+  }
+  function removePlan(id) {
+    const plan = fingerprint(id);
+    save(records().filter(x => x.plan !== plan));
   }
   function similar(item) {
     const topic = classify(item);
     return topic ? `<a href="#/plans/practice/${topic}">Practice similar</a>` : "";
   }
-  return {topics, classify, track, similar, fingerprint, read};
+  return {topics, classify, track, similar, fingerprint, read, removePlan};
 })();
 
 // Local study history is separate from the board's graded re-solve queue.
 const mistakeBook = (() => {
   const days = [1, 3, 7, 14];
-  const key = () => state.me?.user?.uid && "gymhub:mistakes:v1:" + state.me.user.uid;
+  const key = () => state.guest ? "gymhub:guest:v1:mistakes" : state.me?.user?.uid && "gymhub:mistakes:v1:" + state.me.user.uid;
   let retry;
   function read() {
     try {
       const data = key() && JSON.parse(localStorage.getItem(key()) || "[]");
       return Array.isArray(data) ? data.filter(x => x && typeof x.route === "string" &&
-        /^#\/(?:gym\/|plans\/(?:p|practice)\/)/.test(x.route) && typeof x.id === "string" &&
+        /^#\/(?:gym\/|plans\/(?:p|practice|scratch)\/)/.test(x.route) && typeof x.id === "string" &&
         Number.isInteger(x.stage) && x.stage >= 0 && x.stage <= days.length && Number.isInteger(x.count)) : [];
     } catch { return []; }
   }
@@ -105,7 +164,11 @@ const mistakeBook = (() => {
   }
   function record(item, ok, host) {
     if (!key() || typeof ok !== "boolean") return;
-    studySkills.track(item, ok);
+    if (studySkills.track(item, ok) === false && host) {
+      const notice = document.createElement("p");
+      notice.textContent = "This result couldn’t be saved to your knowledge map.";
+      host.append(notice);
+    }
     const entries = read();
     const old = entries.find(x => x.id === item.id);
     let message;
@@ -127,8 +190,8 @@ const mistakeBook = (() => {
       host.append(box);
     }
   }
-  function answer(problem, response, result, host) {
-    if (["lesson","checklist"].includes(problem.kind)) return;
+  function answer(problem, response, result, host, catalogKey) {
+    if (["lesson","checklist"].includes(problem.kind) || typeof response?.self_assessed === "boolean") return;
     let attempt = response;
     const text = (options, id) => Array.isArray(options) ? options.find(x => x.id === id)?.text ?? id : id;
     if (problem.kind === "choice" || problem.kind === "order") {
@@ -137,7 +200,9 @@ const mistakeBook = (() => {
       attempt = Object.entries(response).map(([k,v]) => text(problem.prompts,k) + " → " + text(problem.options,v)).join("\n");
     }
     const route = location.hash;
-    record({id:"answer/" + route, route, slug:problem.slug, title:problem.title, kind:"Answer",
+    catalogKey ??= route.match(/^#\/gym\/([\w-]+\/[\w-]+)/)?.[1];
+    record({id:"answer/" + route, route, catalogKey, skillId:catalogKey && "answer/#/gym/"+catalogKey,
+      slug:problem.slug, title:problem.title, kind:"Answer",
       prompt:(problem.statement || problem.text || "").slice(0,1400), attempt:String(attempt ?? "").slice(0,1200),
       note:String(result.feedback || "").slice(0,1200)}, result.ok, host);
   }
@@ -165,8 +230,8 @@ const mistakeBook = (() => {
     view.innerHTML = `<section class="plans review-book"><a href="#/plans">← My study plans</a>
       <h1>Mistake notebook</h1>
       <p>Review after 1, 3, 7 and 14 days. A correct answer on or after the due date moves the review forward. A miss brings it back tomorrow.</p>
-      <p class="small muted">This notebook saves a local copy of missed answers and prediction code for your account in this browser.</p>
-      <div class="viz-controls">${["Due","Upcoming","Mastered"].map((name,i) =>
+      <p class="small muted">This notebook saves a local copy of missed answers and prediction code in this browser${state.guest ? " for anyone using this profile" : " for your account"}.</p>
+      <div class="viz-controls">${["Due","Upcoming","Review cycle complete"].map((name,i) =>
         `<button type="button" aria-pressed="${filter === i}">${name} · ${groups[i].length}</button>`).join("")}</div>
       <p role="status"></p><div class="book-entries"></div></section>`;
     view.querySelectorAll(".review-book .viz-controls button").forEach((b,i) => b.onclick = () => render(i));
@@ -177,7 +242,7 @@ const mistakeBook = (() => {
       const card = document.createElement("article");
       card.className = "panel";
       const isCode = !["Answer","Practice"].includes(item.kind);
-      const date = item.due == null ? "Mastered" : due(item) ? "Due now" : "Due " + new Date(item.due).toLocaleDateString();
+      const date = item.due == null ? "Review cycle complete" : due(item) ? "Due now" : "Due " + new Date(item.due).toLocaleDateString();
       card.innerHTML = `<div class="small muted">${esc(date)} · ${item.stage}/4 reviews · ${item.count} missed</div>
         <h2>${esc(item.title)}</h2>
         ${isCode ? `<b>Predict ${esc(item.kind.toLowerCase())}${item.target ? " for " + esc(item.target) : ""}</b>` : ""}
@@ -186,7 +251,7 @@ const mistakeBook = (() => {
         ${studySkills.similar(item)}
         <button type="button" class="ghost" data-remove>Remove</button></div>
         <details><summary>My attempt &amp; feedback</summary><pre>${esc(item.attempt)}</pre><p>${esc(item.note)}</p>
-        ${due(item) ? '<div class="viz-controls"><button type="button" data-pass>Remembered</button><button type="button" data-again>Review tomorrow</button></div>' : ""}</details>`;
+        ${due(item) && !item.checkedOnly ? '<div class="viz-controls"><button type="button" data-pass>Remembered</button><button type="button" data-again>Review tomorrow</button></div>' : ""}</details>`;
       list.append(card);
       card.querySelector("a").onclick = () => { retry = isCode && !item.clipped ? {...item,owner:key()} : null; };
       function change(action) {
@@ -196,10 +261,7 @@ const mistakeBook = (() => {
         if (action === "remove") entries.splice(entries.indexOf(current),1);
         else if (due(current) && action === "pass") advance(current);
         else if (due(current)) { current.stage = 0; current.due = dateAfter(1); }
-        if (save(entries)) {
-          if (action !== "remove") studySkills.track(current,action === "pass");
-          render(filter);
-        }
+        if (save(entries)) render(filter);
         else view.querySelector(".review-book [role=status]").textContent = "Couldn’t save changes.";
       }
       card.querySelector("[data-remove]").onclick = () => change("remove");
@@ -209,6 +271,7 @@ const mistakeBook = (() => {
     }
   }
   function removePlan(id) {
+    studySkills.removePlan(id);
     save(read().filter(x => !x.route.startsWith("#/plans/p/"+id+"/")));
   }
   return {answer, prediction, render, link, links, resume, removePlan, entries:read, practice:record};
@@ -219,8 +282,12 @@ const mistakeBook = (() => {
 // Plans are browser documents. A generator can supply catalog IDs and plain text,
 // never URLs to fetch, markup, executable widgets, grader calls or credentials.
 const studyPlans = (() => {
-  const libraryKey = () => "gymhub:plans:v1:" + state.me.user.uid;
+  const libraryKey = () => state.guest ? "gymhub:guest:v1:plans" : "gymhub:plans:v1:" + state.me.user.uid;
   const read = () => JSON.parse(localStorage.getItem(libraryKey()) || "[]");
+  const focusKey = () => libraryKey() + ":focus";
+  function rememberPlan(id, index) {
+    try { localStorage.setItem(focusKey(), JSON.stringify({id, index})); } catch {}
+  }
   const root = id => "#/plans/p/" + id;
   const scratchKey = (id, index) => libraryKey() + ":" + id + ":" + index;
   const topicDefaults = "ML coding, LLMs, CUDA, FlashAttention";
@@ -325,6 +392,39 @@ const studyPlans = (() => {
     });
     return {title: record.doc.title, root: root(record.id), sessions, steps,
       next: sessions.find(day => day.next), done: steps.filter(s => s.done).length};
+  }
+
+  // Select from this browser's plans without changing their progress or order.
+  // Keep the choice separate from the UI so a future recommender can rank them.
+  function homePlan(gyms) {
+    if (!state.guest && !state.me?.user?.uid) return null;
+    let records, focus;
+    try { records = read(); } catch { return null; }
+    if (!Array.isArray(records)) return null;
+    try { focus = JSON.parse(localStorage.getItem(focusKey())); } catch {}
+    const items = records.length ? catalog(gyms) : null;
+    const options = [];
+    for (const record of records) {
+      if (!record || typeof record.id !== "string" || !/^[\w-]+$/.test(record.id) || !Array.isArray(record.done)) continue;
+      try {
+        const plan = resolve(record, items);
+        if (plan.steps.length) options.push(plan);
+      } catch { /* One damaged record shouldn't block other plans or Home. */ }
+    }
+    if (!state.guest) {
+      const prep = interviewPrep.currentPlan(gyms);
+      if (prep) options.push(prep);
+    }
+    options.sort((a,b) => Number(b.root === focus?.id) - Number(a.root === focus?.id));
+    for (const plan of options) {
+      const previous = plan.root === focus?.id && Number.isInteger(focus.index) && plan.steps[focus.index];
+      const ready = step => step && !step.done && !step.missing;
+      const step = ready(previous) ? previous : plan.steps.find(ready);
+      if (!step) continue;
+      const day = plan.sessions.findIndex(session => session.steps.includes(step));
+      return {plan, step, day, resume: step === previous};
+    }
+    return options.length ? {plan: options[0]} : null;
   }
 
   function topics(form) {
@@ -436,8 +536,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         <p>${day.steps.map(step => esc(step.title)).join(" → ")}</p></div>`).join("")}`;
   }
 
+  const canGeneratePlans = () => state.me?.plan_agent || state.me?.can_generate_plans;
   let pending = null, lastGoal = "", lastError = "";
-  function agentBuilder(items) {
+  function agentBuilder(items, goal) {
+    if (goal !== undefined && !pending) {
+      lastGoal = goal;
+      lastError = "";
+    }
     setCrumbs([]);
     view.innerHTML = `<div class="plans agent-planner">
       <div class="page-head"><h1>Create a plan</h1><a href="#/plans">My plans</a></div>
@@ -457,7 +562,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const button = form.querySelector("button");
     const status = form.querySelector("#plan-status");
     const error = form.querySelector("#plan-error");
-    input.value = lastGoal || "I have an ML coding interview next week. Give me 7 days of practice, 50 minutes a day. Include NumPy, LLMs, CUDA and FlashAttention. Finish with a mock interview. I have no GPU.";
+    input.value = lastGoal;
     input.oninput = () => { lastGoal = input.value; lastError = ""; error.hidden = true; };
     function busy(active) {
       input.readOnly = button.disabled = active;
@@ -511,7 +616,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }
   }
 
-  function builder(items, agent) {
+  function builder(items, agent, goal) {
     setCrumbs([]);
     view.innerHTML = `<div class="plans">
       <div class="page-head"><h1>Create a plan</h1><a href="#/plans">My plans</a></div>
@@ -519,7 +624,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       <div class="plans-grid">
         <form id="plan-form" class="panel">
           <label>Plan name <span class="muted">(optional)</span><input name="planName" maxlength="120" placeholder="My ML interview prep"></label>
-          <label>Topics <span class="muted">(separate with commas)</span><input name="topics" required maxlength="110" value="${topicDefaults}"></label>
+          <label>Topics <span class="muted">(separate with commas)</span><input name="topics" required maxlength="110" value="${state.guest ? esc(items.values().next().value?.key.split("/")[0] || "") : topicDefaults}"></label>
           <div class="plan-time"><label>Days<input type="number" name="days" value="7" min="1" max="30" required></label>
             <label>Minutes per day<input type="number" name="minutes" value="50" min="5" max="240" required></label></div>
           <p role="alert" id="plan-error" hidden></p>
@@ -540,6 +645,14 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       </div>
     </div>`;
     const form = view.querySelector("#plan-form");
+    if (goal !== undefined) {
+      form.elements.goal.value = goal.slice(0, 1500);
+      const terms = goalTerms(goal).slice(0, 8);
+      const phrase = terms.join(" ");
+      const topics = candidates(phrase, items, 240).length ? phrase
+        : terms.filter(term => candidates(term, items, 240).length).join(", ");
+      form.elements.topics.value = (topics || phrase).slice(0, 110);
+    }
     const error = view.querySelector("#plan-error");
     const preview = view.querySelector("#plan-preview");
     const count = view.querySelector("#plan-count");
@@ -594,12 +707,21 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }).join("");
     view.innerHTML = `<div class="plans">
       <div class="page-head"><h1>My study plans</h1><a class="button primary" href="#/plans/new">+ Create plan</a></div>
-      <p class="muted">${state.me.plan_agent ? '<a href="#/plans/agent">Generate with DeepSeek</a> from a goal, or <a href="#/plans/manual">choose topics manually</a>.' : "Create a plan from your topics and daily study time, or import a plan from an agent."}</p>
+      <p class="muted">${canGeneratePlans() ? '<a href="#/plans/agent">Generate with DeepSeek</a> from a goal, or <a href="#/plans/manual">choose topics manually</a>.' : "Choose a skill and the time you have each day."} Start with a short drill or revisit a mistake from memory.</p>
       <p>${mistakeBook.links()}</p>
+      ${state.guest ? '<p class="small muted">Guest plans are visible to anyone using this browser profile.</p>' : ""}
       ${pending ? '<p><a id="plan-pending" href="#/plans/agent">Generating your plan…</a></p>' : ""}
       <p role="alert" id="plan-error" hidden></p>
       <section id="plan-preview" tabindex="-1" class="panel" hidden></section>
       ${saved ? `<section class="panel" aria-label="Saved plans">${saved}</section>` : ""}
+      <details class="plan-update">
+        <summary>Stay current · How would you test FlashAttention-4?</summary>
+        <p>PyTorch added a FlashAttention-4 backend for FlexAttention. A teammate says it will make your model faster. What would you check before switching?</p>
+        <details><summary>Compare your reasoning</summary>
+          <p>First check that both versions give equivalent results with the same mask. Then compare timings on the same GPU with the same inputs and precision. Try short and long sequences. Does the advantage hold for the requests your model actually serves?</p>
+        </details>
+        <p class="small"><a href="https://pytorch.org/blog/flexattention-flashattention-4-fast-and-flexible/" target="_blank" rel="noopener noreferrer">Read the PyTorch announcement</a> · March 5, 2026</p>
+      </details>
       <div class="plans-grid">
         <section class="panel">
           <h2>Import a plan</h2>
@@ -608,7 +730,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <button type="button" id="plan-import">Preview plan →</button>
           <p class="small">Need a prompt for an external agent? <a href="#/plans/export">Copy a prompt</a></p>
         </section>
-        ${items.has("ml-coding/standardize_features") ? `<section class="panel"><h2>ML interview prep</h2>
+        ${!state.guest && items.has("ml-coding/standardize_features") ? `<section class="panel"><h2>ML interview prep</h2>
           <p>Start with a private copy of the guided plan for ML coding, LLMs, CUDA and FlashAttention.</p>
           <a class="button" href="#/plans/copy/week">7 days</a> <a class="button" href="#/plans/copy/short">3 days</a></section>` : ""}
       </div>
@@ -685,10 +807,24 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     } finally { reader.releaseLock(); }
   }
 
+  function canAsk(gym) {
+    return state.me?.plan_agent || (gym && state.me?.study_chat_gyms?.includes(gym));
+  }
+
+  // Separate the problem conversation from the unlocked editorial on the same page.
+  const problemChats = new WeakMap();
+  function problemChat(host, problem, gym, pad) {
+    if (!canAsk(gym) || problem.study_chat_disabled) return;
+    if (!problemChats.has(problem)) problemChats.set(problem, {});
+    const topic = problem.kind === "lesson" ? "lesson" : "problem";
+    const context = () => [problem.statement, ...(problem.choices || []).map(c => c.text)].join("\n");
+    chat(host, problemChats.get(problem), topic, context, gym, pad);
+  }
+
   // Keep the conversation with the reading when switching editorial tabs.
   const chats = new WeakMap();
   function chat(host, reading, topic, context, gym, pad) {
-    if (!state.me?.plan_agent || reading.study_chat_disabled) return;
+    if (!canAsk(gym) || reading.study_chat_disabled) return;
     if (!pad && chats.has(reading)) {
       host.prepend(chats.get(reading));
       return;
@@ -808,7 +944,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }
   }
 
-  async function lessonTools(lesson, problem, gym) {
+  async function lessonTools(lesson, problem, gym, separateChat = false) {
     if (!lesson.querySelector("pre > code:is(.language-python, .language-py, .language-python3)") &&
         gym !== "pytorch-numpy") return;
     const {mountScratchpad} = await import("./scratchpad.js");
@@ -819,7 +955,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     lesson.after(tools);
     const host = tools.lastElementChild;
     const pad = mountScratchpad(host, "", problem.title);
-    chat(host, problem, "lesson", () => problem.statement, gym, pad);
+    if (!separateChat) chat(host, problem, "lesson", () => problem.statement, gym, pad);
     Object.assign(state.selectionScope, {pad, lesson});
     tools.ontoggle = () => { if (tools.open) pad.editor.layout(); };
   }
@@ -875,7 +1011,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         if (!current()) return;
         feedback.classList.add(result.ok ? "correct" : "incorrect");
         feedback.innerHTML = md(result.feedback);
-        mistakeBook.answer({...problem,slug:key.split("/")[1]}, response, result, feedback);
+        mistakeBook.answer({...problem,slug:key.split("/")[1]}, response, result, feedback, key);
         const wrong = new Set(result.wrong || []);
         blanks.forEach(input => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));
       } catch (error) {
@@ -903,11 +1039,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     } else if (step.missing) {
       body = "<p>This exercise is no longer available on this board. You can skip it or review your notes.</p>";
     } else {
-      const {problem} = await api("/api/gyms/" + step.key.replace("/", "/problems/"));
+      const problem = state.guest ? await guestPractice.problem(step.key)
+        : (await api("/api/gyms/" + step.key.replace("/", "/problems/"))).problem;
       if (location.hash !== hash) return;
       reading = problem;
       const kind = problem.kind || "code";
-      if (kind === "code") starter = problem.starters?.python || Object.values(problem.starters || {})[0] || "";
+      if (kind === "code") starter = problem.starter || problem.starters?.python || Object.values(problem.starters || {})[0] || "";
       body = `<div class="markdown">${md(problem.statement)}</div>${practiceQuestion(problem, step.key.split("/")[1])}
         ${problem.editorial ? `<details class="plan-answer plan-editorial"><summary>Editorial</summary><div class="markdown">${md(problem.editorial)}</div></details>` : ""}
         ${step.key === "gpu-interview/flash_attention_tiles" ? interviewPrep.flashLab() : ""}
@@ -925,13 +1062,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></div>
       </section>
       <section class="panel study-scratch" aria-label="Python scratchpad"></section></div></div>`;
-    wirePractice(view.querySelector(".plan-check"), step.key, reading);
+    if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();
     const key = scratchKey(record.id, step.index);
     const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter, step.title);
     const {editor} = pad;
     const lesson = view.querySelector(".study-lesson");
-    if (!step.missing) {
+    if (!state.guest && !step.missing) {
       const context = () => {
         const text = [step.title, step.lesson || reading.statement, step.question];
         if (step.card && lesson.querySelector(".plan-answer[open]")) text.push(step.answer);
@@ -965,10 +1102,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     window.scrollTo(0,0);
   }
 
-  async function render(parts) {
+  async function render(parts, guestGyms = []) {
     const hash = location.hash;
+    const goal = parts[1] === "new" ? state.planGoal : undefined;
+    delete state.planGoal;
     if (parts[1] === "mistakes") return mistakeBook.render();
-    const {gyms} = await api("/api/home?view=learn");
+    const gyms = state.guest ? guestGyms : (await api("/api/home?view=learn")).gyms;
     if (location.hash !== hash) return;
     if (["map","practice"].includes(parts[1])) {
       const {renderPractice} = await import("./study-practice.js");
@@ -976,13 +1115,14 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       return;
     }
     const items = catalog(gyms);
-    if (state.me.plan_agent && ["new", "agent"].includes(parts[1])) return agentBuilder(items);
-    if (["new", "manual", "agent", "export"].includes(parts[1])) return builder(items, ["agent", "export"].includes(parts[1]));
+    if (canGeneratePlans() && ["new", "agent"].includes(parts[1])) return agentBuilder(items, goal);
+    if (["new", "manual", "agent", "export"].includes(parts[1])) return builder(items, ["agent", "export"].includes(parts[1]), goal);
     if (parts[1] === "p") {
       const record = read().find(r => r.id === parts[2]);
       if (!record) return library(items).message(new Error("Plan not found in this browser. Open the original agent link or import the plan again."));
       const data = resolve(record, items);
       const step = parts[3] === "step" && data.steps[Number(parts[4])];
+      rememberPlan(data.root, step?.index);
       if (step) return study(record, data, step);
       interviewPrep.overview(data, null, parts[3] === "day" ? Number(parts[4])-1 : -1);
       return;
@@ -994,15 +1134,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
 
   function selectionTools({gym, reading, pad, lesson}) {
     let ask;
-    if (state.me?.plan_agent && !reading?.study_chat_disabled) {
-      ask = mountSelectionTutor(gym, tutorReply, (host, text) => {
-        host.innerHTML = cardText(text);
-        if (pad) exampleButtons(host, pad);
-      });
+    if (canAsk(gym) && !reading?.study_chat_disabled) {
+      ask = mountSelectionTutor(gym, tutorReply, pad && (host => exampleButtons(host, pad)));
       pad?.enableTutor(ask);
     }
     if (lesson) exampleButtons(lesson, pad, ask);
   }
 
-  return {render, chat, lessonTools, selectionTools};
+  return {render, chat, problemChat, lessonTools, selectionTools, tutorReply, homePlan, rememberPlan};
 })();

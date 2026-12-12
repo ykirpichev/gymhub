@@ -60,7 +60,7 @@ LANGS = {
 }
 LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "cu": "cuda", "torch": "pytorch"}
 
-GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals"}
+GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals", "levels"}
 TRACK_KEYS = {"boss"}
 EXERCISE_KEYS = {
     "id", "kind", "difficulty", "summary", "minutes", "concepts", "warmup",
@@ -648,6 +648,8 @@ def compile_text(text: str) -> Gym:
             errors.append({"line": values["order"][1], "exercise": None, "message": f"order: {get('order')!r} is not a number"})
     if "publish" in values:
         manifest["publish"] = get("publish")
+    if "levels" in values:
+        manifest["levels"] = _list(get("levels"))
     if sources:
         manifest["sources"] = sources
     if "medals" in values:
@@ -1177,7 +1179,7 @@ def export(package: packages.Package) -> str:
     for key in ("order", "publish"):
         if key in manifest:
             out.append(f"{key}: {manifest[key]}")
-    for key in ("prerequisites", "next"):
+    for key in ("prerequisites", "next", "levels"):
         if manifest.get(key):
             out.append(f"{key}: {', '.join(manifest[key])}")
     if manifest.get("medals"):

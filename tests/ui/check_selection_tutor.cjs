@@ -85,7 +85,7 @@ async function check(browser, base, width) {
   assert(await page.locator("[data-cl-approve]").isVisible());
 
   await page.goto(base + "/#/tasks");
-  const title = page.locator(".practice-intro h2");
+  const title = page.locator(".pair-feature h2");
   await title.waitFor();
   assert(!await panel.isVisible());
   assert.equal(await launcher.count(), 1);

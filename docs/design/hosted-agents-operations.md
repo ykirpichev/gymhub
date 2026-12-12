@@ -176,6 +176,31 @@ in the host's persistent dictionary for the next wake without keeping the drain 
 A successful upload remains submitted during cleanup. The observed exit time is an
 estimate for reconciliation, and the provider's invoice can differ.
 
+
+## Production pilot
+
+The production board uses in-app Google sign-in. A launch requires an active account,
+permission to run code, team task access, an exact account ID in `GYMHUB_HOSTED_SPONSORS`
+and sponsorship of the selected seat. Grant the task pilot separately to members who
+need it. Keep the sponsor list private and never match on display names at runtime.
+
+Open a team task and select a model under **OpenCode on Modal**. **Set up hosted agent**
+opens a timed browser workspace. Select **Require my review** before starting the agent
+if every merge needs your approval. Check the inference budget, then choose **Review
+launch** and **Start agent**. Model selection alone does not start inference.
+
+The controller runs in the separate Modal environment `gymhub-hosted-prod` as
+`gymhub-hosted-agents-prod`. Its `gymhub-hosted-controller` secret carries the untagged
+production Cloud Run origin and the production dispatcher credential. The board uses
+versioned Secret Manager references for dispatch and inference. Only the board calls
+the model API. A successful authenticated poll returns HTTP 200 once a minute.
+
+For a full production rebuild, `deploy/gcp.sh` preserves an existing pilot from the
+revision serving 100% of traffic. It does not enable a pilot for a new installation.
+Set `PRODUCTION_HOSTED_AGENTS=off` to drop hosted settings on the next production
+deploy. Stop active runs and verify cleanup before retiring the controller. The
+staging configuration below remains independent.
+
 ## Regular staging deployments
 
 For an existing IAP staging board and separate worker service, set `STAGING_HOSTED_CONFIG`

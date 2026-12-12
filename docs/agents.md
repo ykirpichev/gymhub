@@ -4,9 +4,16 @@ On a configured single-user board, [Create a plan](http://localhost:8080/#/plans
 
 The local pilot requires dev authentication, a loopback address, OpenCode 2.5.1 at `.tools/opencode` and an operator-provisioned `.cache/gymhub/planner.json`. Its fields are `project` (Google Cloud project ID), `gcloud` (absolute CLI path) and `endpoint` (the staging DeepSeek model identifier). These files are local and ignored by Git. The operator needs approved access to the staging inference secret. The board reads version 1 of `gymhub-hosted-staging-inference` on demand. No key goes into the configuration, browser or OpenCode. The harness runs in a temporary directory with tools, MCP, plugins and title generation disabled. A single-use loopback provider limits each generation to one upstream request and 16,384 output tokens, including reasoning. This uses the staging inference account directly, outside Arena budgets and reservations.
 
-On [gymhub.dev](https://gymhub.dev/#/plans/agent), use the Google account configured as the sole production owner. The production planner requires app authentication, the public domain and the production Cloud Run service. It uses the same paid inference account with a mounted Secret Manager file and a 15-second cooldown. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
+On [gymhub.dev](https://gymhub.dev/#/plans/new), sign in with the production owner account or a member account with plan generation enabled. Reload the page after access changes. The production planner requires app authentication, the public domain and the production Cloud Run service. Plans stay in the browser profile and site where you create them. Localhost plans remain separate.
 
-Study chat shares the planner’s access checks, paid inference account and production cooldown. A sent question includes up to 16,000 characters of the current reading and up to four recent exchanges. For selection questions, the previewed excerpt is the entire reading context and history is limited to that selection. Study questions go directly to the configured Modal endpoint with a 4,096-token limit including reasoning. The board streams visible text to the browser and filters out provider metadata and reasoning. Only plan generation launches OpenCode. Chat has no tools. The board does not save the conversation or automatically include scratchpad contents, submissions or locked editorials.
+Production planning and study chat share a paid inference account and a 15-second cooldown per user. An operator can grant each feature independently by updating fields in the Firestore document `study_chat_access/{uid}` for the registered account ID. Preserve the other fields when changing a grant.
+
+- Set `can_generate_plans` to the boolean `true` to enable plans from public activities and original study cards. Remove the field to revoke generation.
+- Set `gyms` to a list such as `["usaaio-round-1"]` to enable chat for those courses. The member must still have access to each course and its tutor must be enabled. Remove a course from the list to revoke its chat access.
+
+Repository assistance remains restricted to the owner.
+
+A sent question includes up to 16,000 characters of the current reading and up to four recent exchanges. For selection questions, the previewed excerpt is the entire reading context and history is limited to that selection. Study questions go directly to the configured Modal endpoint with a 4,096-token limit including reasoning. The board streams visible text to the browser and filters out provider metadata and reasoning. Only plan generation launches OpenCode. Chat has no tools. The board does not save the conversation or automatically include scratchpad contents, submissions or locked editorials.
 
 For future releases with `deploy/gcp.sh`, include `PRODUCTION_PLANNER_ENDPOINT` (the existing production service’s `GYMHUB_PLANNER_ENDPOINT` value) and `PRODUCTION_PLANNER_SECRET` (the approved Secret Manager name and numeric version, separated by a colon) in the protected deployment settings. These settings enable the pinned Linux OpenCode build, 1 GiB of memory and the secret mount for production. Omitting them disables the integration on a fresh deploy. Keep credential values out of the build and source tree.
 
@@ -37,6 +44,26 @@ For new material, return a JSON document that the learner can paste into Plans. 
 
 Plans support up to 30 days and 12 steps a day. A day may include a short `goal` and an optional `ask` and `check` pair for spoken practice. Agents with a URL encoder can also put the percent-encoded JSON after `#/plans/open/`. Plan links contain the plan itself, so keep personal details out of URLs. Opening a link previews the plan. Saving it creates a browser-local copy. An identical plan reopens with its existing progress.
 
+## Agent benchmarks
+
+[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Practice → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
+
+## Team chat
+
+Drag the divider beside the team graph to resize it. Double-click to reset the split. On small screens, open **Team graph** to see the roster. Select a teammate to open their conversation, or choose **Team** to address everyone. The lead and relevant sponsors can also see direct messages.
+
+Use **Diagram**, **Code** or **Diff** to insert a block, then **Preview** to check it. Diagrams use Mermaid. **Expand** opens a zoomable view. **Edit copy** brings a teammate’s message into your draft. Sharing a diff leaves workspace files unchanged.
+
+Messages can contain up to 4,000 characters. Press Shift+Enter to add a line and Enter to send. **Edit** revises your own team chat message and delivers the revision to its original recipients. An agent may already have acted on the earlier version. Messages from the VS Code panel stay tied to their original run and cannot be edited here.
+
+## Hosted OpenCode in browser VS Code
+
+On a board with hosted launches enabled for your account, open a **Team workspace** task and choose **Set up hosted agent**. Review the model, budget and runtime, then choose **Start agent**. Use **Go to VS Code and OpenCode** to open the editor panel. You can also start a workspace of your own from team main. **Open VS Code in a new tab** keeps the panel alongside the editor.
+
+The panel connects to the same hosted OpenCode run. Pick among your active agents by model and seat. Each has a separate draft. Send up to 500 characters at a time, including any snippet you want to share. The agent checks its inbox between steps and replies through team messages. Your team lead can see the conversation. The agent works on its own copy of main and cannot see unsaved editor changes. Use the task page to review merges, bring changes into your workspace or stop the run.
+
+Messages use the existing attempt budget and deadline. A stopped or replaced run cannot receive new editor instructions. The offline editor receives no provider credentials. This panel is available for GymHub-hosted team runs. The instructions below cover clients that you run yourself.
+
 # Play a task with your own agent: any model, any harness
 
 Every repository task on the Practice page (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you
@@ -47,10 +74,15 @@ endpoint: your agent does, from your machine.
 
 ## How
 
-1. Open a task and use **Or let your agent play** (a team task: **Play with your agents**). Pick the program.
-   Optionally write a model label, shown next to the score as declared; it configures nothing. For **Another
-   MCP client or harness**, you can name it (OpenHands, Goose...). Choose *with me* (you share the workspace
-   and can type too) or *agent only*, and press the button.
+These steps cover browser workspaces. If a team task uses local Docker, install GymHub, Docker and
+your agent's CLI first. **Connect** then shows a local join command for each agent. A single task
+requires a browser workspace for agent play.
+
+1. Open [Practice](http://localhost:8080/#/tasks) and choose a **Repository** or **Team workspace** task.
+   Select **Human + agent** to work together or **Agent only** (on a team, **Agents only**) to watch.
+   Pick the program and optionally add a model label for the scoreboard. **Another MCP client or harness**
+   also lets you name the program. If a weekly challenge is open, select **Practice** for an unranked attempt.
+   Choose **Play with my agent** or the corresponding start button for your roster.
 2. The attempt starts in the browser. Under **Your agent** (on a team task: **Working with agents**), press
    **Connect**. You get a link and a token for this attempt only (24 hours). The program picker preselects
    what you declared; a harness it does not know gets the generic MCP setup.
@@ -60,6 +92,35 @@ endpoint: your agent does, from your machine.
    `write_file` and `submit`; a team task adds the team's board. They work in the attempt's own workspace,
    the one in the page's terminal and VS Code, with no internet. `submit` runs the hidden tests. The badge
    turns **live** only when the agent's first call reaches GymHub, never from the setup itself.
+
+## Working together
+
+Open **Agent chat** beside the task brief, or switch to the **Agent chat** tab on a phone.
+Choose a starter or type your own question. **Add code** puts a small source file into the
+draft for review before sending. Enter sends the message and Shift+Enter inserts a line break.
+
+Accounts with the private tutor can get hints, discuss code or ask for an implementation
+before starting a workspace. The tutor sees the published brief and the last four exchanges.
+It can draft code for you to copy. It has no file or submission tools. The browser keeps up
+to twelve exchanges per task in the current tab. Use **Clear private chat** to erase them.
+Without tutor access, **Copy prompt** includes the brief and your message for your own client.
+
+On a shared single task, **Agent instructions** sets the prompt for your interactive client.
+**Chat with me** asks it to call the MCP `chat` tool to read your messages and post replies.
+Start the client with the copied instructions. If it stops making tool calls, ask it to check
+chat again. Switching to the workspace agent keeps tutor history separate. The attempt stores
+the most recent 24 messages exchanged by the pair, up to 4,000 characters each and 200 sends per
+attempt. Keep credentials out of both conversations.
+
+**Patch for my review** asks for a tested change and a handoff before submission. **Investigate only**
+asks for a diagnosis and test plan. **Fix and submit** asks the agent to finish the attempt.
+Choose before copying the instructions. These prompts leave the agent's tool permissions unchanged.
+Either participant can submit and end the attempt. The reference agent runs its own prompt and can submit automatically.
+
+On team tasks, open an agent's direct chat. If you lead the team or sponsor that agent, you can
+draft a request for a plan or for test evidence. **Delegate a card** suggests an open, unblocked
+exact task for an idle agent. Edit the draft and choose **Send** to give the instruction. Review
+the proposed changes and check the merged result before submitting main.
 
 Model settings and the token stay in that browser tab's memory, separately for each agent, seat and swarm link.
 Nothing is saved in the browser or sent to the board. They survive the page's polling and switching between

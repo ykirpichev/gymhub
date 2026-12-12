@@ -144,7 +144,7 @@ async function renderQuestion(gymId, slug, data) {
     <div class="question-page">
       <section class="panel q-panel">
         <div class="q-head"><span class="badge">${esc(KIND_LABEL[problem.kind] || problem.kind)}</span>
-          ${problem.difficulty ? `<span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty)}</span>` : ""}
+          ${problem.difficulty ? `<span class="level ${esc(problem.difficulty)}">${esc(levelLabel(gym, problem.difficulty))}</span>` : ""}
           ${solved ? `<span class="mark good">✓</span> <span class="muted small">solved</span>` : ""}
           ${changed && solved ? `<span class="tests-changed small">· the answer key changed since you solved it</span>` : ""}
           ${exerciseMeta(problem)}</div>
@@ -162,9 +162,10 @@ async function renderQuestion(gymId, slug, data) {
   const $ = (id) => document.getElementById(id);
   if (problem.kind === "lesson") {
     const statement = view.querySelector(".q-statement");
-    await studyPlans.lessonTools(statement, problem, gymId);
+    await studyPlans.lessonTools(statement, problem, gymId, Boolean(gym.levels));
     if (!statement.isConnected) return;
   }
+  if (gym.levels) studyPlans.problemChat(view.querySelector(".q-panel"), problem, gymId, state.selectionScope?.pad);
   setupOrdering($("q-order"));
   view.querySelectorAll(".q-blank").forEach((input) => {
     input.addEventListener("input", () => input.classList.remove("invalid"));
@@ -220,7 +221,9 @@ async function renderQuestion(gymId, slug, data) {
       });
       if (!button.isConnected) return;
       $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml({ ...result, kind: problem.kind });
-      mistakeBook.answer(problem, response, result, $("q-result"));
+      if (roundReview.supports(gymId) && ["choice", "answer"].includes(problem.kind)) {
+        roundReview.record(gymId, {...problem, slug}, result.ok, result.job, "question", $("q-result"));
+      } else mistakeBook.answer(problem, response, result, $("q-result"));
       wireReveal();
       if (problem.kind === "lesson" && result.ok) $("q-submit").textContent = "Read ✓";
       if (result.ok) interviewPrep.passed(gymId, slug);

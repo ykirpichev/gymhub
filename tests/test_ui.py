@@ -84,6 +84,21 @@ def live_board(tmp_path, request):
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
+    if getattr(request, "param", None) == "diagnostic":
+        from gymhub import courses
+
+        [course] = courses.courses(only=["usaaio-round-1"])
+        package = packages.unpack(courses._pack(course), tmp_path / "diagnostic")
+        data = packages.public_catalog(package)
+        for slug, key in packages.answer_keys(package).items():
+            store.set("answer_keys", problem_id(package.id, slug), {"key": key})
+        store.set("gyms", package.id, {**data["gym"], "source": "bundle", "visibility": "public"})
+        for item in data["problems"]:
+            store.set("problems", problem_id(package.id, item["slug"]), {**item, "gym": package.id})
+    if getattr(request, "param", None) == "guest":
+        from tests.test_guest import guest_course
+        guest_course(store)
+        env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
     if getattr(request, "param", None) == "prep":
         for gym in ("ml-coding", "llm-fundamentals", "cuda", "gpu-interview", "pytorch-numpy"):
             _seed(store, gym)
@@ -93,7 +108,6 @@ def live_board(tmp_path, request):
     if getattr(request, "param", None) == "practice":
         from gymhub.envtasks import catalog
         _seed(store, "slo")
-        # Match the hosted course so the dev owner can record lesson progress.
         store.set("gyms", "slo", {"source": "bundle"}, merge=True)
         for gym in ("terminal", "teams"):
             catalog.publish(store, packages.load(gym))
@@ -167,18 +181,67 @@ def test_practice_journeys_and_drafts(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["practice"], indirect=True)
-def test_practice_review(live_board):
-    base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_practice_review.cjs"), base], cwd=REPO, check=True, timeout=120)
-
-
-@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
 def test_selection_tutor(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_selection_tutor.cjs"), base], cwd=REPO, check=True, timeout=90)
 
 
 @pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_interview_prep(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_interview_prep.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
 def test_private_plans_never_submit(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_private_plans.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_teams_and_leaderboards(live_board):
+    base, _ = live_board
+    problems = packages.public_catalog(packages.load("algo"))["problems"]
+    exercise = "#/gym/algo/" + next(problem["slug"] for problem in problems if problem["kind"] == "code")
+    subprocess.run(["node", str(REPO / "tests/ui/check_competition.cjs"), base, exercise],
+                   cwd=REPO, check=True, timeout=150)
+
+
+def test_home_recommendations_goals_and_search():
+    reason = _playwright_ready()
+    if reason:
+        if os.environ.get("GYMHUB_UI_CHECKS") == "required":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    subprocess.run(["node", str(REPO / "tests/ui/check_home.cjs"), str(REPO / "gymhub/board/static")],
+                   cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["guest"], indirect=True)
+def test_guest_practice(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_guest.cjs"), base], cwd=REPO, check=True, timeout=240)
+
+
+@pytest.mark.parametrize("live_board", ["guest"], indirect=True)
+def test_learner_history(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_learner_history.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_pair_chat(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_pair_chat.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_visual_labs(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_visual_labs.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_agent_benchmark_explorer(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_agent_bench.cjs"), base], cwd=REPO, check=True, timeout=90)

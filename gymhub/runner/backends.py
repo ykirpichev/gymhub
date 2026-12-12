@@ -19,17 +19,12 @@ import urllib.error
 import urllib.request
 
 from gymhub import jobqueue, routing
+from gymhub.routing import trusts_jobs
 from gymhub.store import Store, now, problem_id
 
 
 class TokenRevoked(SystemExit):
     pass
-
-
-def trusts_jobs() -> bool:
-    """GYMHUB_TRUST_JOBS=1: run isolated jobs on this machine, as this user, with no isolation.
-    For local development and tests only: another user's code could read anything this user can."""
-    return os.environ.get("GYMHUB_TRUST_JOBS", "").strip().lower() in ("1", "true", "yes")
 
 
 class DirectBackend:

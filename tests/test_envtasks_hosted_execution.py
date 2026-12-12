@@ -870,3 +870,41 @@ def test_stop_racing_first_poll_cannot_leave_a_new_hold(live, monkeypatch):
     monkeypatch.setattr(spend, "reserve", stop_before_hold)
     assert all(row["id"] != rid for row in runs.sweep(t.store))
     assert "run_" + rid not in t.store.get("attempt_spend", t.sid)["holds"]
+
+
+def test_editor_messages_follow_the_selected_worker_only(live):
+    t = live
+    rid = launched(t)[0]["id"]
+    path = f"{t.path}/{rid}/messages"
+
+    def send(text):
+        return t.ann.post(path, headers=H, json={"text": text})
+
+    assert send("too early").status_code == 409
+    claim = running(t, rid)
+    assert send(" " * 3).status_code == 400
+    assert send("x" * 501).status_code == 400
+    assert t.ann.post(path, headers=H, json={"text": "help", "to": "codex"}).status_code == 400
+    assert send("Review lines 8–12").json()["message"]["to"] == "claude"
+
+    def inbox(claim):
+        reply = client(t.board).post(f"/api/env/hosted/{t.sid}/{claim['id']}/mcp",
+                                     headers={"Authorization": "Bearer " + claim["tokens"]["mcp"]},
+                                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": "inbox", "arguments": {}}})
+        return json.loads(reply.json()["result"]["content"][0]["text"].split("\n", 1)[1])["todo"]
+
+    todo = inbox(claim)
+    assert todo[0]["text"] == "Review lines 8–12" and todo[0]["instruction"]
+    assert send("Old draft").status_code == 200
+    runs.stop(t.store, t.sid, rid)
+    assert send("too late").status_code == 409
+    t.body["agents"] = [{"seat": "claude", "model": "kimi-k3-1-pro"}]
+    new = runs.launch(t.store, t.sid, t.uid, t.body, "another")["runs"][0]
+    replacement = running(t, new["id"])
+    assert not any(item["kind"] == "message" for item in inbox(replacement))
+    assert t.ann.post(t.url + "/directed", headers=H, json={"on": True}).status_code == 200
+    from gymhub.envtasks import teamboard
+    session = t.store.get("sessions", t.sid)
+    with pytest.raises(teamboard.BoardError, match="Wait for instructions"):
+        teamboard.claim(t.store, session, "claude", "unassigned", hosted_run_id=new["id"])

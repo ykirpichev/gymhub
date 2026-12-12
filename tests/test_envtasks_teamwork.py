@@ -291,6 +291,17 @@ def test_a_reviewer_sees_what_a_merge_request_changes(board, tmp_path):
     assert ann.get(f"/api/env/sessions/{sid}/team/merges/mrg_nope/diff", headers=H).status_code == 404
 
 
+def test_patch_review_marks_missing_newlines_and_partial_files(board, tmp_path, monkeypatch):
+    sid, ann, eve, _, _, base, *_ = _setup(board, tmp_path, reviewer=True)
+    merge = _merge(eve, sid, {**base, "note.txt": b"one line"}, "e1").json()["merge"]
+    url = f"/api/env/sessions/{sid}/team/merges/{merge['merge_id']}/diff"
+    entry = ann.get(url, headers=H).json()["files"][0]
+    assert "+one line\n\\ No newline at end of file" in entry["diff"]
+    monkeypatch.setattr(teamwork, "MAX_DIFF", 32)
+    partial = ann.get(url, headers=H).json()["files"][0]
+    assert len(partial["diff"]) == 32 and "Partial diff" in partial["note"]
+
+
 def test_a_planted_request_tests_the_reviewer_and_is_revealed_when_the_session_ends(board, tmp_path, monkeypatch):
     import json as _json
 

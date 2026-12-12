@@ -1,6 +1,10 @@
 .plans { margin: 20px auto; max-width: 960px; overflow-wrap: anywhere; }
 .plans h1 { margin: 0 0 4px; font-size: 30px; letter-spacing: -.03em; }
 .plans > p { margin: 4px 0 24px; }
+.plan-update { margin: 16px 0; padding: 14px 18px; border-left: 3px solid var(--good); background: var(--panel); }
+.plan-update summary { cursor: pointer; font-weight: 600; }
+.plan-update p { max-width: 72ch; line-height: 1.55; margin: 12px 0; }
+.plan-update p:last-child { margin-bottom: 0; }
 .plans h2 { font-size: 18px; margin: 0 0 12px; }
 .plans .panel { padding: 22px 24px; }
 .plans-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 18px; align-items: start; }

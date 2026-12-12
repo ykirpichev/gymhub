@@ -28,6 +28,11 @@ def test_hosted_controls(live):
     session = t.store.get("sessions", t.sid)
     teamwork.set_roles(t.store, session, t.uid, {
         mid: ["lead"] if mid == t.uid else ["worker"] for mid in session["team"]["roles"]})
+    session = t.store.get("sessions", t.sid)
+    session["ide_url"] = "https://main.modal.host/attempt-secret/"
+    session["team"]["workspaces"] = {t.uid: {"state": "ready", "rev": 0,
+        "ide_url": "https://ide.modal.host/editor-secret/", "terminal_url": "https://term.modal.host/terminal-secret/"}}
+    t.store.set("sessions", t.sid, session)
     port = _free_port()
     server = uvicorn.Server(uvicorn.Config(t.board.app, host="127.0.0.1", port=port, lifespan="off", log_level="error"))
     thread = threading.Thread(target=server.run, daemon=True)

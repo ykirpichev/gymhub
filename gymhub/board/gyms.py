@@ -107,6 +107,96 @@ def showcase():
     return reply
 
 
+_GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
+
+
+def _guest_course(store, gym: str, doc: dict | None) -> bool:
+    # "Public" community uploads are public to members. Only the board's own
+    # repository bundles may opt in through the course seeder (source=repo).
+    if not doc or doc.get("visibility") != "public" or doc.get("hidden") or not gymversions.is_bundle_gym(doc):
+        return False
+    version = doc.get("version")
+    sha = (doc.get("bundle") or {}).get("sha")
+    if not isinstance(version, int) or not sha:
+        return False
+    # Cache immutable provenance, never an access decision. A replacement
+    # bundle at the same course URL needs its own provenance check.
+    cache = getattr(store, "catalog_cache", {}).setdefault("guest_versions", {})
+    if cache.get(gym, ())[:2] == (version, sha):
+        return cache[gym][2]
+    record = store.get("gym_versions", gymversions.version_id(gym, version)) or {}
+    if record.get("status") != "published" or record.get("sha") != sha:
+        return False
+    trusted = record.get("source") == "repo"
+    cache[gym] = (version, sha, trusted)
+    return trusted
+
+
+def _guest_activity(problem: dict, version: int) -> bool:
+    if problem.get("version") != version or not problem.get("slug"):
+        return False
+    kind = problem.get("kind")
+    if kind in ("lesson", "checklist"):
+        return True
+    if kind != "code" or not (problem.get("starters") or {}).get("python"):
+        return False
+    try:
+        cases = json.loads(problem.get("examples") or "{}").get("cases")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return isinstance(cases, list) and bool(cases)
+
+
+@router.get("/api/guest/courses")
+def guest_courses():
+    store = _board().store
+    courses = []
+    for gym, doc in catalog.gyms(store):
+        if not _guest_course(store, gym, doc):
+            continue
+        packed = _GUEST_INDEX.get(gym)
+        if packed and packed["sha"] == doc["bundle"]["sha"]:
+            steps = packed["steps"]
+        else:
+            steps = [{k: p[k] for k in ("slug", "title", "kind", "minutes", "difficulty", "track", "order") if k in p}
+                 for _, p in catalog.problems(store, gym) if _guest_activity(p, doc["version"])]
+        if steps:
+            steps = sorted(steps, key=lambda p: p.get("order", 0))
+            courses.append({"id": gym, "title": doc.get("title", gym), "steps": steps})
+    return {"courses": sorted(courses, key=lambda c: c["title"])}
+
+
+@router.get("/api/guest/courses/{gym}/{slug}")
+def guest_step(gym: str, slug: str):
+    store = _board().store
+    missing = HTTPException(404, "This activity is unavailable for guest practice.")
+    # Look up candidates in the bounded public index, not arbitrary document IDs.
+    doc = next((d for key, d in catalog.gyms(store) if key == gym), None)
+    if not _guest_course(store, gym, doc):
+        raise missing
+    packed = _GUEST_INDEX.get(gym)
+    if packed and packed["sha"] == doc["bundle"]["sha"]:
+        if not any(s["slug"] == slug for s in packed["steps"]):
+            raise missing
+        problem = store.get("problems", problem_id(gym, slug))
+        if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
+            raise missing
+    else:
+        problem = next((p for _, p in catalog.problems(store, gym) if p.get("slug") == slug), None)
+    if not problem or not _guest_activity(problem, doc["version"]):
+        raise missing
+    # Another board instance may have changed visibility since the index was built.
+    live = store.get("gyms", gym)
+    if not _guest_course(store, gym, live) or live["bundle"]["sha"] != doc["bundle"]["sha"]:
+        raise missing
+    result = {k: problem[k] for k in ("slug", "title", "kind", "statement", "hints") if k in problem}
+    if problem["kind"] == "code":
+        result.update(starter=problem["starters"]["python"], examples=problem["examples"])
+    elif problem["kind"] == "checklist":
+        result["items"] = problem["items"]
+    return result
+
+
 @router.get("/api/explore")
 def explore(q: str = "", tag: str = "", user: User = Depends(current_user)):
     store = _board().store

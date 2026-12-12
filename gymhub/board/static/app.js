@@ -327,6 +327,16 @@ function writePhoneFilter(on) {
   } catch {}
 }
 
+function levelLabel(gym, difficulty) {
+  return gym?.levels?.[LEVEL_ORDER[difficulty]] || difficulty;
+}
+
+function matchesActivity(problem, activity) {
+  if (activity === "questions") return ["answer", "choice"].includes(problem.kind);
+  if (activity === "coding") return !problem.kind || problem.kind === "code";
+  return true;
+}
+
 function readGymFilters(gymId) {
   try {
     return JSON.parse(localStorage.getItem(`gymhub:filters:${gymId}`) || "{}");
@@ -439,8 +449,10 @@ async function renderGym(gymId) {
   const medalOf = (problem) => (gym.medals && (!problem.kind || problem.kind === "code") ? (data.medals?.[problem.slug]?.medal || (problem.status.solved ? "bronze" : "")) : "");
   const tracks = [...new Set(problems.map((problem) => problem.track || ""))];
   const levels = ["easy", "medium", "hard"].filter((level) => problems.some((problem) => problem.difficulty === level));
-  const filters = { track: "", level: "", unsolved: false, ...readGymFilters(gym.id) };
+  const filters = { track: "", level: gym.levels ? levels[0] : "", unsolved: false, ...readGymFilters(gym.id) };
+  if (!gym.levels || !["questions", "coding"].includes(filters.activity)) filters.activity = "";
   if (!tracks.includes(filters.track)) filters.track = "";
+  if (!levels.includes(filters.level)) filters.level = "";
   // Offered on small screens, when it would leave some exercises out but not all of them.
   const phoneCount = problems.filter(goodOnPhone).length;
   const offerPhone = smallScreen() && phoneCount > 0 && phoneCount < problems.length;
@@ -457,6 +469,7 @@ async function renderGym(gymId) {
   view.innerHTML = `
     <section class="panel gym-intro">
       <div class="gym-intro-text"><h2>${esc(gym.title)} ${visibilityBadge(gym)}</h2><p>${esc(gym.description)}</p>
+        ${data.diagnostic ? courseDiagnostic.entry(gymId, data.diagnostic) : ""}
         ${gymPathLine(data.path)}
         ${sourcesList(gym.sources)}
         ${gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : ""}
@@ -466,16 +479,20 @@ async function renderGym(gymId) {
         ${Object.keys(bosses).length ? `<div class="small gym-badges" title="Beat a track's boss to earn its badge">🏆 <b>${badges.length}</b> of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
         ${data.calibration ? `<div class="small gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">🎯 your bets land within <b>${data.calibration.within}%</b> <span class="muted">(${data.calibration.bets} bets)</span></div>` : ""}
         ${gymTime(path) ? `<div class="muted small gym-time" title="The sum of every exercise's and lesson's rough time">${gymTime(path)} in all</div>` : ""}
-        <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}${next ? `<a class="button primary" href="${href(next)}" title="${esc(next.title)}">${solved ? "Continue" : "Start"} →</a>` : `<span class="badge good">all solved</span>`}</div>
+        <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}<span id="gym-next"></span></div>
       </div>
     </section>
     <div class="gym-filters" role="group" aria-label="Filter exercises">
       ${tracks.length > 1 ? `<select id="f-track" aria-label="Track"><option value="">All tracks</option>${tracks.map((track) => `<option value="${esc(track)}">${esc(track)}</option>`).join("")}</select>` : ""}
-      <div class="chips">${["", ...levels].map((level) => `<button class="tag" data-level="${level}">${level || "any level"}</button>`).join("")}</div>
+      <div class="chips">${["", ...levels].map((level) => `<button class="tag" data-level="${level}">${esc(levelLabel(gym, level) || (gym.levels ? "All levels" : "any level"))}</button>`).join("")}</div>
+      ${gym.levels ? `<select id="f-activity" aria-label="Activity type">
+        <option value="">All activities</option><option value="questions">Questions</option><option value="coding">Coding</option>
+      </select><button class="small-button" id="random-challenge" title="Try a random unsolved exercise in this selection">Surprise me</button>` : ""}
       <label class="check"><input type="checkbox" id="f-unsolved"> Unsolved only</label>
       ${offerPhone ? `<label class="check" title="Questions to answer, choose, order, match or fill in, and short code exercises: little typing"><input type="checkbox" id="f-phone"> Good on a phone</label>` : ""}
       <span class="spacer"></span><span id="f-count" class="muted small"></span>
     </div>
+    ${gym.levels ? '<p id="level-progress" class="muted small" aria-live="polite"></p>' : ""}
     <section class="panel ex-list" id="ex-list"></section>
     <div id="manage-host"></div>`;
 
@@ -487,23 +504,47 @@ async function renderGym(gymId) {
     } catch {}
     if ($("f-phone")) $("f-phone").checked = filters.phone;
     if ($("f-track")) $("f-track").value = filters.track;
+    if ($("f-activity")) $("f-activity").value = filters.activity;
     $("f-unsolved").checked = filters.unsolved;
-    view.querySelectorAll("[data-level]").forEach((chip) => chip.classList.toggle("on", chip.dataset.level === filters.level));
+    view.querySelectorAll("[data-level]").forEach((chip) => {
+      const selected = chip.dataset.level === filters.level;
+      chip.classList.toggle("on", selected);
+      chip.setAttribute("aria-pressed", String(selected));
+    });
     const shown = problems.filter(
       (problem) =>
         (!filters.track || (problem.track || "") === filters.track) &&
         (!filters.level || problem.difficulty === filters.level) &&
+        matchesActivity(problem, filters.activity) &&
         (!filters.unsolved || !problem.status.solved) &&
         (!filters.phone || goodOnPhone(problem))
     );
-    const row = (problem) => `<a class="ex-row${problem === next ? " next" : ""}" href="${href(problem)}">
+    const levelPractice = gym.levels && filters.level ? practice.filter(p => p.difficulty === filters.level) : practice;
+    const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
+    const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
+    const started = gym.levels ? shown.some(p => p.status.solved) : solved;
+    $("gym-next").innerHTML = target
+      ? `<a class="button primary" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} →</a>`
+      : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
+    if (gym.levels) {
+      const pool = shown.filter(p => !p.warmup && p.kind !== "lesson" && !p.status.solved);
+      $("random-challenge").disabled = !pool.length;
+      $("random-challenge").onclick = () => {
+        if (pool.length) location.hash = href(pool[Math.floor(Math.random() * pool.length)]);
+      };
+      $("level-progress").hidden = !label;
+      $("level-progress").textContent = label
+        ? `${label} · ${levelPractice.filter(p => p.status.solved).length} of ${levelPractice.length} solved across all topics`
+        : "";
+    }
+    const row = (problem) => `<a class="ex-row${problem === target ? " next" : ""}" href="${href(problem)}">
         <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}">${problem.status.mark}${problem.status.changed ? "*" : ""}</span>
-        <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === next ? ` <span class="badge run">next</span>` : ""}</span>
+        <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === target ? ` <span class="badge run">next</span>` : ""}</span>
         <span class="ex-kind muted small">${[problem.kind && problem.kind !== "code" ? esc(KIND_LABEL[problem.kind] || problem.kind) : "", problem.minutes ? `~${Number(problem.minutes)} min` : ""].filter(Boolean).join(" · ")}</span>
-        <span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty)}</span></a>`;
+        <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(gym, problem.difficulty))}</span></a>`;
     const groups = filters.track ? [[filters.track, shown]] : tracks.map((track) => [track, shown.filter((problem) => (problem.track || "") === track)]);
     const trackHead = (track) => {
-      const counted = practice.filter((problem) => (problem.track || "") === track);
+      const counted = levelPractice.filter((problem) => (problem.track || "") === track);
       const beaten = badges.includes(track);
       const done = beaten ? counted.length : counted.filter((problem) => problem.status.solved).length;
       const boss = bosses[track];
@@ -518,11 +559,17 @@ async function renderGym(gymId) {
         .filter(([, items]) => items.length)
         .map(([track, items]) => `${track && (tracks.length > 1 || summaries[track]) ? trackHead(track) : ""}${items.map(row).join("")}`)
         .join("") || `<p class="muted">${problems.length ? "No exercise matches these filters." : "No exercises."}</p>`;
-    $("f-count").textContent = shown.length === problems.length ? `${problems.length} exercises` : `${shown.length} of ${problems.length} exercises`;
+    const minutes = shown.reduce((sum, p) => sum + (Number(p.minutes) || 0), 0);
+    $("f-count").textContent = gym.levels ? `${shown.length} of ${problems.length} activities${minutes ? " · ~" + minutes + " min" : ""}` :
+      shown.length === problems.length ? `${problems.length} exercises` : `${shown.length} of ${problems.length} exercises`;
   }
   showList();
   $("f-track")?.addEventListener("change", (event) => {
     filters.track = event.target.value;
+    showList();
+  });
+  $("f-activity")?.addEventListener("change", (event) => {
+    filters.activity = event.target.value;
     showList();
   });
   $("f-unsolved").addEventListener("change", (event) => {
@@ -537,6 +584,7 @@ async function renderGym(gymId) {
   view.querySelectorAll("[data-level]").forEach((chip) =>
     chip.addEventListener("click", () => {
       filters.level = chip.dataset.level;
+      filters.activity = "";
       showList();
     })
   );
@@ -808,6 +856,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   // Tabs
+  if (gym.levels) studyPlans.problemChat($("tab-statement"), problem, gymId);
   $("tabs").addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
@@ -850,23 +899,28 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const host = $("tab-leaderboard");
     if (!host) return;
     const params = new URLSearchParams({ lang: choice.lang ?? lang, ...(choice.hardware ? { hardware: choice.hardware } : {}) });
+    host.dataset.query = params.toString();
     try {
       const board = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/leaderboard?${params}`);
-      const select = (name, values, current) =>
-        `<select data-board="${name}">${values.map((v) => `<option ${v === current ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
-      host.innerHTML = board.total
-        ? `<div class="board-filters">${select("lang", board.langs, board.lang)} ${select("hardware", board.hardwares, board.hardware)}
-            <span class="muted small">${board.total} ${board.total === 1 ? "person" : "people"}${board.me ? ` · you are #${board.me.rank}` : ""}</span></div>
-          <table class="table leaderboard"><thead><tr><th>#</th><th>who</th><th>median</th><th>when</th></tr></thead><tbody>${board.entries
-            .map((e) => `<tr class="${e.me ? "me" : ""}"><td>${e.rank}</td><td>${esc(e.name)}${e.me ? " (you)" : ""}</td><td class="mono">${formatMs(e.ms, 4)}</td><td class="muted small">${ago(e.at)}</td></tr>`)
-            .join("")}</tbody></table>
-          <p class="muted small">Only benchmarks run on trusted machines count, and times are compared on the same GPU only.</p>`
-        : `<p class="muted">No results yet. Bench a passing solution on one of the board's machines to get on the board.</p>`;
-      host.querySelectorAll("[data-board]").forEach((s) =>
-        s.addEventListener("change", () => renderLeaderboard({ lang: host.querySelector('[data-board="lang"]').value, hardware: host.querySelector('[data-board="hardware"]').value }))
+      if (host.dataset.query !== params.toString()) return;
+      const select = (name, values, current, label) =>
+        `<label>${label}<select data-board="${name}">${values.map(v => `<option ${v === current ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>`;
+      const filters = board.langs.length && board.hardwares.length
+        ? `<div class="board-filters">${select("lang", board.langs, board.lang, "Language")}${select("hardware", board.hardwares, board.hardware, "Hardware")}</div>` : "";
+      const rows = board.entries.map(e => `<tr class="${e.me ? "me" : ""}"><td>${envRank(e.rank)}</td>
+        <td><strong>${esc(e.name)}</strong>${e.me ? ' <span class="contest-you">You</span>' : ""}<small>${ago(e.at)}</small></td>
+        <td class="mono">${formatMs(e.ms, 4)}</td></tr>`).join("");
+      host.innerHTML = filters + (board.total
+        ? `<div class="contest-stats">${board.total} ${board.total === 1 ? "person" : "people"}${board.me ? `<b class="contest-you">Your rank #${board.me.rank}</b>` : ""}</div>
+          <table class="table leaderboard"><thead><tr><th>Rank</th><th>Entrant</th><th>Median time</th></tr></thead><tbody>${rows}</tbody></table>
+          <p class="muted small">Fastest median per person on the same GPU. Only trusted machines count.</p>`
+        : envEmpty("No benchmark results yet", filters ? "Try another language or hardware combination." : "Benchmark a passing solution on a trusted machine to enter the leaderboard."));
+      host.querySelectorAll("[data-board]").forEach(s =>
+        s.addEventListener("change", () => renderLeaderboard({ focus: s.dataset.board, lang: host.querySelector('[data-board="lang"]').value, hardware: host.querySelector('[data-board="hardware"]').value }))
       );
+      if (choice.focus) host.querySelector(`[data-board="${choice.focus}"]`)?.focus();
     } catch (error) {
-      host.innerHTML = `<p class="error">${esc(error.message)}</p>`;
+      if (host.dataset.query === params.toString()) host.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
     }
   }
   // Tutor (gymhub/tutor.py): explain the last failure, review the code, one more hint.
@@ -1341,6 +1395,7 @@ function followJob(jobId, onUpdate) {
       done = true;
       source?.close();
       if (sawActive && terminal(final)) notifyJobFinished(final);
+      roundReview.code(final);
       resolve(final);
     };
     const poll = async () => {
@@ -1632,8 +1687,16 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["prep", "task", "tasks", "skills", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
-    document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
+    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : ["challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "skills", "profile"].includes(parts[0]) ? "tasks" : "home";
+    document.querySelectorAll("[data-nav]").forEach(link => {
+      const active = link.dataset.nav === section;
+      link.classList.toggle("active", active);
+      if (active) {
+        link.setAttribute("aria-current", "page");
+        const nav = link.parentElement;
+        if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
+      } else link.removeAttribute("aria-current");
+    });
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account") await renderAccount();
@@ -1645,14 +1708,22 @@ async function route() {
     else if (parts[0] === "prep") await interviewPrep.render(parts);
     else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "compute") await renderCompute();
+    else if (parts[0] === "tasks" && parts[1] === "benchmarks") await agentBench.render(parts[2]);
+    else if (parts[0] === "tasks" && parts[1] === "lab") visualLabs.render(parts[2]);
+    else if (parts[0] === "tasks" && parts[1] === "drill") renderDrill(parts[2]);
     else if (parts[0] === "tasks") await renderEnvTasks();
     else if (parts[0] === "skills") await renderSkills();
+    else if (parts[0] === "workspace" && (parts.length === 2 || parts[2] === "attempt") && state.me.env_tasks && state.me.hosted_agents)
+      await renderHostedWorkspace(parts[1], parts[2] === "attempt");
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
     else if (parts[0] === "profile" && state.me.env_tasks) await renderEnvProfile(parts[1] || "");
     else if (parts[0] === "team-join" && parts.length === 2 && state.me.env_tasks) await renderEnvTeamJoin(parts[1]);
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
+    else if (parts[0] === "gym" && parts[2] === "diagnostic" && parts.length === 4) {
+      await courseDiagnostic.render(parts[1], parts[3]);
+    }
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
@@ -1723,6 +1794,7 @@ async function boot() {
     if (joined.error) alert(joined.error);
   }
   state.me = me;
+  state.taskFilters = null;
   state.practicePaths = [];
   document.getElementById("nav-needs")?.remove();
   document.getElementById("nav-challenge")?.classList.toggle("hidden", !me.env_tasks);
@@ -1756,18 +1828,19 @@ async function renderSignIn(message = "") {
   const invite = pendingInvite();
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
   view.innerHTML = `
-    <section class="signin landing-hero">
-      ${invite ? "" : landingIntro()}
+    <section class="signin landing-hero ${invite ? "joining" : ""}">
+      ${goalIntro(true, invite)}
       <div class="signin-card">
-        ${invite ? '<h1>GymHub</h1>' : signInHeading()}
+        <h2>${location.hash === "#/tasks" ? "Continue in Practice" : "Sign in to GymHub"}</h2>
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
-        <p class="signin-error" id="signin-error">${esc(message)}</p>
+        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
     ${landingSections(config)}`;
+  bindGoal();
   renderShowcase();
   if (!config.google_client_id) {
     document.getElementById("signin-error").textContent = "Sign-in is not configured on this board.";
@@ -1822,16 +1895,17 @@ async function renderLocalSignIn(config, invite, message = "") {
            <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
            <button class="primary">Create account</button></form>`;
   view.innerHTML = `
-    <section class="signin landing-hero">
-      ${joining ? "" : landingIntro()}
+    <section class="signin landing-hero ${joining ? "joining" : ""}">
+      ${goalIntro(true, joining)}
       <div class="signin-card">
-        ${joining ? '<h1>GymHub</h1>' : signInHeading()}
+        <h2>${joining ? info.reset ? "Reset your password" : "Create your account" : location.hash === "#/tasks" ? "Continue in Practice" : "Sign in to GymHub"}</h2>
         ${form}
-        <p class="signin-error" id="signin-error">${esc(message)}</p>
+        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
     ${landingSections(config)}`;
+  bindGoal();
   renderShowcase();
   document.getElementById("local-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1854,47 +1928,20 @@ async function renderLocalSignIn(config, invite, message = "") {
   });
 }
 
+// What a signed-out visitor sees below the sign-in card: what is here and how it works.
 function tryChallengeLink() {
-  return `<a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`;
-}
-
-function signInHeading() {
-  return location.hash === "#/tasks"
-    ? "<h1>Continue in Practice</h1><p>Sign in to open the guided paths and save your progress.</p><a href='/static/try.html'>Try the simulation again</a>"
-    : "<h2>Sign in to GymHub</h2>";
-}
-
-function landingIntro() {
-  if (location.hash === "#/tasks") return "";
-  const trace = retryTrace(3, 100, 100);
-  return `<div class="landing-intro">
-    <h1>Practice real engineering.</h1>
-    <p>Debug a service, tune a GPU kernel or build an LLM scheduler. Test your changes and see what improved.</p>
-    <section class="landing-lab">
-      <div class="eyebrow">Incident simulation · 2 min</div>
-      <h2>The slowdown is over. Why are requests still timing out?</h2>
-      <svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Simulated p99 latency reaches one second during the slowdown and stays high.">
-        <rect x="150" width="75" height="120" fill="var(--warn)" opacity=".14"/>
-        <path d="M0 1H600M0 60H600M0 119H600" stroke="var(--line)"/>
-        <polyline points="${retryPoints(trace.series)}" transform="scale(1 .6)" fill="none" stroke="var(--bad)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-      </svg>
-      <div class="lab-key small muted"><span>p99 latency · 40 seconds</span><span>Slowdown at 10–15 s</span></div>
-      <div class="lab-start">${tryChallengeLink()}<span class="small">No sign-in needed</span></div>
-    </section>
-  </div>`;
+  return `<a class="button primary guest-start" href="/guest">Practice as a guest →</a>`;
 }
 
 function landingSections(config) {
   const source = config.source_url || "";
-  return `
-    <section class="landing">
-      <h2>What you can practice</h2>
-      <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
-    </section>
-    <section class="landing landing-foot">
-      <p class="muted small">GymHub is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
-        ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}</p>
-    </section>`;
+  return `<section class="landing">
+    <details class="fold"><summary>Explore the course catalog</summary>
+      <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
+    </details>
+    <a class="try-link" href="/static/try.html?guest=1">Try a 2-minute simulation</a>
+    ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
+  </section>`;
 }
 
 async function renderShowcase() {
@@ -1906,10 +1953,10 @@ async function renderShowcase() {
     slot.innerHTML = `<p class="muted">GPU kernels in CUDA, Triton and PyTorch; LLM internals in PyTorch; algorithms in Python and C++; ML and LLM fundamentals.</p>`;
     return;
   }
-  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} gyms.</p>` : "";
+  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
-      <div class="landing-gym-head"><b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
+      <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
       ${gym.description ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
       <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
@@ -1923,7 +1970,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Practice real engineering.</p>
+        <p class="landing-tagline">Learn faster. Remember longer. Work in sync with AI agents.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
@@ -2608,4 +2655,9 @@ function setupGymUploads() {
   });
 }
 
-boot();
+// A separate URL keeps guest navigation away from account bootstrap, polling,
+// invite redemption and the member router, even when this browser has a cookie.
+if (location.pathname.replace(/\/$/, "") === "/guest") {
+  state.guest = true;
+  guestPractice.start();
+} else boot();

@@ -20,7 +20,7 @@ async function courseOutline(gymId, fresh = false) {
 function rememberOutline(gymId, data) {
   state.outlines = state.outlines || {};
   const problems = (data.problems || []).map((problem) => ({
-    slug: problem.slug, title: problem.title, track: problem.track || "", kind: problem.kind || "code",
+    slug: problem.slug, title: problem.title, difficulty: problem.difficulty, track: problem.track || "", kind: problem.kind || "code",
     warmup: Boolean(problem.warmup), status: exerciseState(data.progress, data.tests_changed, problem),
   }));
   const summaries = Object.fromEntries((data.gym?.tracks || []).map((track) => [track.name, track.summary]));
@@ -73,6 +73,14 @@ async function mountCourseNav(gymId, slug) {
     return; // the page itself works without it
   }
   if (location.hash !== hash || document.body.classList.contains("ide-mode")) return;
+  // Keep the cached outline complete. A link outside the selected level
+  // still opens with its neighbors and the full contents.
+  if (outline.gym.levels) {
+    const { level, activity } = readGymFilters(gymId);
+    const filtered = outline.problems.filter(item =>
+      (!level || item.difficulty === level) && matchesActivity(item, activity));
+    if (filtered.some(item => item.slug === slug)) outline = { ...outline, problems: filtered };
+  }
   const items = outline.problems;
   const index = items.findIndex((item) => item.slug === slug);
   if (index < 0 || items.length < 2) return;
@@ -84,7 +92,8 @@ async function mountCourseNav(gymId, slug) {
       ? `<a class="cn-link cn-${dir}" href="${courseHref(gymId, item.slug)}" rel="${dir}" aria-label="${dir === "prev" ? "Previous" : "Next"}: ${esc(item.title)}" title="${dir === "prev" ? "Previous" : "Next"}: ${esc(item.title)} ( ${dir === "prev" ? "[" : "]"} )">
           ${dir === "prev" ? `<span aria-hidden="true">←</span>` : ""}<span class="cn-label"><span class="muted small">${dir === "prev" ? "Previous" : "Next"}</span><span class="cn-title">${esc(item.title)}</span></span>${dir === "next" ? `<span aria-hidden="true">→</span>` : ""}</a>`
       : `<span class="cn-link cn-${dir} cn-none"></span>`;
-  const position = `<span class="cn-where muted small">${here.track ? `${esc(here.track)} · ` : ""}${index + 1} of ${items.length}</span>`;
+  const label = outline.gym.levels ? levelLabel(outline.gym, here.difficulty) : "";
+  const position = `<span class="cn-where muted small">${label ? esc(label) + " · " : ""}${here.track ? `${esc(here.track)} · ` : ""}${index + 1} of ${items.length}</span>`;
   const bar = (where) => `<nav class="course-nav cn-${where}" aria-label="Course navigation">
       ${where === "top" ? `<button type="button" class="small-button cn-toc-button" aria-controls="course-toc" aria-expanded="false" title="Contents (t)"><span aria-hidden="true">☰</span> Contents</button>` : ""}
       ${link(prev, "prev")}${where === "top" ? position : ""}${link(next, "next")}</nav>`;

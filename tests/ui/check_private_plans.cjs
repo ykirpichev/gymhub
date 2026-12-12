@@ -46,6 +46,14 @@ async function check(browser, base, width) {
   assert((await notes.inputValue()).includes("def solve"));
   await notes.fill("private note");
   await notes.press("Control+Shift+Enter");
+  const stepURL = page.url();
+  await page.locator('[data-nav="home"]').click();
+  const resumeStep = page.locator(".plan-focus .button");
+  assert.match(await resumeStep.innerText(), /Resume step/);
+  assert.equal(await resumeStep.getAttribute("href"), new URL(stepURL).hash);
+  await fits();
+  await resumeStep.click();
+  assert.equal(await notes.inputValue(), "private note");
   await page.locator("#plan-done").click();
   await page.reload();
   assert.equal(await notes.inputValue(), "private note");
@@ -257,7 +265,7 @@ async function check(browser, base, width) {
     await review.getByText("Remembered").click();
     assert.equal((await progress())[0],stage+1);
   }
-  await notebook.getByText(/Mastered · 1/).click();
+  await notebook.getByText(/Review cycle complete · 1/).click();
   await review.getByText(/4\/4 reviews/).waitFor();
   await review.getByText("Remove").click();
   assert.equal(await review.count(),0);
@@ -286,6 +294,11 @@ async function check(browser, base, width) {
   await feedback.getByText(/Correct/).waitFor();
   await drillField.press("Enter");
   await page.locator("[data-another]").filter({hasText:"Level 1"}).waitFor();
+  await page.goto(base + "/#/plans/map/indexing");
+  await page.locator(".skill-evidence").filter({hasText:"0 of 1 correct on the first try · 1 corrected on retry"}).waitFor();
+  await page.reload();
+  await page.locator(".skill-reason").filter({hasText:"Try a new example"}).waitFor();
+  await fits();
   await page.goto(base + "/#/plans/practice/indexing/1/12345");
   await page.locator(".drill pre").filter({hasText:"arange(6)"}).waitFor();
   await drillField.fill("1");
@@ -490,6 +503,7 @@ async function check(browser, base, width) {
   await page.locator('[data-tab="statement"]').click();
   await page.locator('[data-tab="editorial"]').click();
   await chat.getByText("Why subtract?").waitFor();
+  await page.locator(".markdown.editorial").scrollIntoViewIfNeeded();
   await page.locator(".markdown.editorial").evaluate(element => window.getSelection().selectAllChildren(element));
   await page.locator(".selection-tutor").click();
   assert.equal(await quote.innerText(), "Subtract the mean before dividing.");

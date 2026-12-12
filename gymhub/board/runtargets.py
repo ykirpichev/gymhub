@@ -58,6 +58,10 @@ def _direct_may_take(job: dict) -> bool:
     uid = job.get("uid")
     if pools_enabled() or not uid:
         return True
+    # gymhub-board's localhost admin is created per request, with no users document.
+    # Match DirectBackend.lease for workspace submissions on this single-user board.
+    if auth.mode() == "dev" and uid == "local-dev":
+        return not job.get("isolated") or routing.trusts_jobs()
     doc = auth.load_user(uid) or {}
     return doc.get("role") == "admin" or doc.get("email") in auth.admin_emails()
 

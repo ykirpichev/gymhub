@@ -53,6 +53,15 @@ def test_incident_lab_is_public_without_opening_member_routes(tmp_path, monkeypa
     assert c.get("/api/home").status_code == 401
 
 
+@pytest.mark.parametrize("auth", ["app", "iap", "dev"])
+def test_only_google_sign_in_sends_the_board_origin(tmp_path, monkeypatch, auth):
+    c = TestClient(_board(tmp_path, monkeypatch, auth=auth), base_url="https://gymhub.dev")
+    expected = "strict-origin-when-cross-origin" if auth == "app" else "same-origin"
+    assert c.get("/").headers["referrer-policy"] == expected
+    for path in ("/guest", "/api/auth/config", "/privacy", "/static/app.js"):
+        assert c.get(path).headers["referrer-policy"] == "same-origin"
+
+
 def test_run_app_address_of_the_same_board_is_not_indexed(tmp_path, monkeypatch):
     c = TestClient(_board(tmp_path, monkeypatch), base_url="https://gymhub-board-abc-uc.a.run.app")
     assert c.get("/robots.txt").text == "User-agent: *\nDisallow: /\n"

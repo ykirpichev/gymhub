@@ -218,3 +218,119 @@ def test_chat_endpoint_requires_admin_and_respects_gym_switch(monkeypatch, board
     board.store.set("gyms", "g1", {"tutor":False}, merge=True)
     assert owner.post("/api/plans/chat", json=body, headers=H).status_code == 403
     assert calls == ["Why?"]
+
+
+def test_repository_partner_uses_only_public_brief_and_preserves_gates(monkeypatch, board, people):
+    from tests.test_board_auth import H
+
+    monkeypatch.setenv("GYMHUB_ENV_TASKS", "pilot")
+    received = []
+    monkeypatch.setattr(planner, "chat", lambda req, body, store, user: received.append(body.context) or {"text":"ok"})
+    path = "/api/plans/chat"
+    body = {"practice_task":"terminal__rate__01", "context":"Repository practice", "question":"Explain"}
+    task = {"gym_id":"terminal", "title":"Fix it", "statement":"Observe the limit.", "modes":["practice"],
+            "editorial":"SECRET", "hints":["Hidden until requested"]}
+    board.store.set("task_versions", body["practice_task"], task)
+    owner = people["owner"]
+    assert people["eve"].post(path, json=body, headers=H).status_code == 403
+    assert owner.post(path, json=body, headers=H).status_code == 200
+    assert received == ["Fix it\nObserve the limit.\nRepository practice"]
+    assert owner.post(path, json={**body, "practice_task":"unknown"}, headers=H).status_code == 404
+    assert owner.post(path, json={**body, "selection":True}, headers=H).status_code == 403
+    board.store.set("gyms", "terminal", {"tutor":False})
+    assert owner.post(path, json=body, headers=H).status_code == 403
+    assert len(received) == 1
+
+
+@pytest.fixture
+def production_planner(monkeypatch, tmp_path, board):
+    monkeypatch.setenv("GYMHUB_PUBLIC_URL", "https://testserver")
+    monkeypatch.setenv("K_SERVICE", "gymhub-board")
+    monkeypatch.setenv("GYMHUB_PLANNER_ENDPOINT", "test.us-west.modal.direct")
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.setattr(planner, "BINARY", tmp_path)
+    monkeypatch.setattr(planner, "PROVIDER_KEY", tmp_path / "key")
+    planner.PROVIDER_KEY.write_text("test")
+
+
+def test_member_plan_grant(monkeypatch, production_planner, board, people):
+    from tests.test_board_auth import H, client
+    from tests.test_gym_access import UIDS
+
+    path = "/api/plans/generate"
+    headers = {**H, "Origin": "https://testserver"}
+    goal = {"goal": "Study algorithms"}
+    member = people["bob"]
+    calls = []
+
+    def run(config, prompt):
+        calls.append(prompt)
+        doc = {"title": "Algorithms", "days": [{"title": "Practice", "steps": [1]}]}
+        return json.dumps({"type": "text", "part": {"text": json.dumps(doc)}})
+
+    monkeypatch.setattr(planner, "run", run)
+    for value in (False, "true", 1):
+        board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": value})
+        assert "can_generate_plans" not in member.get("/api/me").json()
+        assert member.post(path, json=goal, headers=headers).status_code == 403
+    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": True, "gyms": ["algo"]})
+    me = member.get("/api/me").json()
+    assert me["can_generate_plans"] is True and me["study_chat_gyms"] == ["algo"]
+    assert not me.get("plan_agent") and not me["user"]["is_admin"]
+    assert client(board).post(path, json=goal, headers=headers).status_code == 401
+    assert people["eve"].post(path, json=goal, headers=headers).status_code == 403
+    assert member.post(path, json=goal, headers=H).status_code == 403
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    assert "can_generate_plans" not in member.get("/api/me").json()
+    assert member.post(path, json=goal, headers=headers).status_code == 403
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX")
+    chat = {"context": "Example", "question": "Why?"}
+    for extra in ({}, {"gym": "other"}, {"practice_task": "repo"}):
+        assert member.post("/api/plans/chat", json={**chat, **extra}, headers=headers).status_code == 403
+    assert not calls
+    response = member.post(path, json=goal, headers=headers)
+    assert response.status_code == 200 and response.json()["days"][0]["steps"] == ["algo/p"]
+    assert member.post(path, json=goal, headers=headers).status_code == 429
+    assert member.post("/api/plans/chat", json={**chat, "gym": "algo"}, headers=headers).status_code == 429
+    board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["algo"]})
+    assert member.post(path, json=goal, headers=headers).status_code == 403
+    assert len(calls) == 1
+
+
+def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, people):
+    from tests.test_board_auth import H
+    from tests.test_gym_access import UIDS, _gym
+
+    _gym(board, visibility="public")
+    _gym(board, "g2", visibility="public")
+    member = people["bob"]
+    headers = {**H, "Origin": "https://testserver"}
+    body = {"gym": "g1", "context": "A worked example", "question": "Why?", "selection": True}
+    calls = []
+
+    @contextlib.contextmanager
+    def stream(method, url, **options):
+        calls.append(options["json"]["model"])
+        yield planner.httpx.Response(200, text='data: {"choices":[{"delta":{"content":"A hint."}}]}\ndata: [DONE]\n')
+
+    monkeypatch.setattr(planner.httpx, "stream", stream)
+    path = "/api/plans/chat"
+    board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["g1"]})
+    me = member.get("/api/me").json()
+    assert me["study_chat_gyms"] == ["g1"] and not me.get("plan_agent")
+    assert people["owner"].get("/api/me").json()["plan_agent"]
+    assert "study_chat_gyms" not in people["eve"].get("/api/me").json()
+    assert people["eve"].post(path, json=body, headers=headers).status_code == 403
+    assert member.post("/api/plans/generate", json={"goal": "AI"}, headers=headers).status_code == 403
+    for changes in ({"gym": "g2"}, {"gym": None}, {"practice_task": "repo"}):
+        assert member.post(path, json={**body, **changes}, headers=headers).status_code == 403
+    assert member.post(path, json=body, headers=H).status_code == 403
+    board.store.set("gyms", "g1", {"tutor": False}, merge=True)
+    assert member.post(path, json=body, headers=headers).status_code == 403
+    board.store.set("gyms", "g1", {"tutor": True}, merge=True)
+    assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
+    assert member.post(path, json=body, headers=headers).status_code == 429
+    assert people["owner"].post(path, json=body, headers=headers).status_code == 200
+    assert calls == ["test.us-west.modal.direct"] * 2
+    board.store.set("study_chat_access", UIDS["bob"], {"gyms": []})
+    assert member.post(path, json=body, headers=headers).status_code == 403

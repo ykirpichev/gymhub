@@ -24,6 +24,8 @@ from pydantic import BaseModel, Field
 from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
+from gymhub.board import bench_runner, diagnostics
+from gymhub.board import mocks
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -185,7 +187,9 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "same-origin"
+    # Google's sign-in iframe checks the board origin. Keep paths and queries private.
+    google_sign_in = request.url.path == "/" and mode() == "app"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin" if google_sign_in else "same-origin"
     if not seo.indexable(request):  # staging, local boards, and production's run.app address (gymhub/board/seo.py)
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
     if request.url.path.startswith("/api/"):
@@ -541,13 +545,29 @@ def _env_tasks_mode() -> str:
     return envtasks.mode()
 
 
+@app.post("/api/agent-benchmarks/run")
+def run_agent_benchmark(request: Request, body: bench_runner.Run, user: User = Depends(require_admin)):
+    return bench_runner.run(request, body, store, user)
+
+
 @app.post("/api/plans/generate")
-def generate_plan(request: Request, body: planner.Goal, _admin: User = Depends(require_admin)):
-    return planner.generate(request, body, store, _admin)
+def generate_plan(request: Request, body: planner.Goal, user: User = Depends(current_user)):
+    return planner.generate(request, body, store, user)
 
 
 @app.post("/api/plans/chat")
-def study_chat(request: Request, body: planner.Question, user: User = Depends(require_admin)):
+def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
+    if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):
+        raise HTTPException(403, "Study chat is unavailable for this account or gym.")
+    if body.practice_task:
+        if not _env_tasks_allowed(user) or body.selection or body.gym:
+            raise HTTPException(403, "Task assistance is unavailable here.")
+        task = store.get("task_versions", body.practice_task)
+        if not task or "practice" not in (task.get("modes") or []):
+            raise HTTPException(404, "No such practice task")
+        if not (store.get("gyms", task["gym_id"]) or {}).get("tutor", True):
+            raise HTTPException(403, "The owner of this gym turned the tutor off")
+        body.context = (task["title"] + "\n" + task["statement"])[:13000] + "\n" + body.context[:3000]
     if body.gym and not require_gym(user, body.gym).get("tutor", True):
         raise HTTPException(403, "The owner of this gym turned the tutor off")
     return planner.chat(request, body, store, user)
@@ -565,6 +585,7 @@ def me(request: Request, user: User = Depends(current_user)):
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:
+        me.update(planner.member_access(request, store, user))
         me["usage"] = quotas.usage(store, user.uid)
         me["limits"] = quotas.limits(store)
     if me["env_tasks"] and me["can_run"] and os.environ.get("GYMHUB_HOSTED_AGENTS") in ("preview", "pilot"):
@@ -1113,6 +1134,30 @@ def _public_gym(doc: dict, user: User) -> dict:
     return shown
 
 
+@app.get("/api/gyms/{gym}/mock")
+def mock_form(gym: str, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return mocks.prompts(store, gym)
+
+
+@app.post("/api/gyms/{gym}/mock")
+def mock_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return mocks.grade(store, gym, body)
+
+
+@app.get("/api/gyms/{gym}/diagnostic")
+def diagnostic_prompts(gym: str, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return diagnostics.prompts(gym)
+
+
+@app.post("/api/gyms/{gym}/diagnostic")
+def diagnostic_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return diagnostics.grade(gym, body)
+
+
 @app.get("/api/gyms/{gym}")
 def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     doc = require_gym(user, gym)  # unlisted gyms open only after joining with the link's code (POST .../join)
@@ -1121,6 +1166,7 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc),
+            **({"diagnostic": {**diagnostics.summary(gym), "mock": gym in mocks.FORMS}} if gym in diagnostics.FORMS else {}),
             **_medal_fields(user, gym, doc)}
 
 
@@ -1583,6 +1629,9 @@ def healthz():
 BROWSER_PY = {name: Path(__file__).resolve().parents[2] / "gymkit" / name for name in ("compare.py", "examples.py")}
 
 
+BROWSER_PY["agent_bench.py"] = Path(__file__).resolve().parents[1] / "agent_bench.py"
+
+
 @app.get("/browser/{name}")
 def browser_python(name: str):
     if name not in BROWSER_PY:
@@ -1598,8 +1647,8 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
-                 "checkout.js", "checkout.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
+    for name in ("app.js", "readiness.js", "round-review.js", "mock.js", "diagnostic.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
+                 "experience.css", "competition.css", "guest.css", "guest.js", "agent-tasks.js", "agent-bench.js", "agent-bench.css", "visual-labs.js", "study-practice.js", "try.js", "checkout.js", "checkout.css", "agent-drills.js", "practice.js", "practice.css", "pair-chat.js", "pair-chat.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html

@@ -170,7 +170,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         const open = ide.expanded.has(problem.slug);
         html += `<div class="ide-node exercise ${problem.slug === ide.slug ? "current" : ""}" tabindex="0" role="button" data-slug="${esc(problem.slug)}">
           <span class="twisty">${open ? "▾" : "▸"}</span>${mark}<span class="name">${esc(problem.slug)}</span>
-          <span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty[0].toUpperCase())}</span></div>`;
+          <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(ide.gym, problem.difficulty)[0].toUpperCase())}</span></div>`;
         if (open) {
           const files = [
             { kind: "problem", name: "PROBLEM.md", icon: FILE_ICONS.md },
@@ -254,6 +254,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (ide.preview === "problem") {
       // A ladder (app.js ladderHtml) sits above the statement here too: its rungs open as the benches climb.
       $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`) + md(problem.statement);
+      if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
         ladderPeek.add(`${gymId}/${ide.slug}`);
         renderPreview();

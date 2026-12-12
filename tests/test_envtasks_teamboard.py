@@ -477,6 +477,44 @@ def test_the_result_says_how_much_of_peoples_attention_the_agents_used(board, tm
     assert worker["defaults_confirmed"] == 0.5 and profiles._samples("lead", {}, metrics, t.ann_id)["asks_to_people"] == 2
 
 
+def test_room_edit_is_scoped_versioned_and_reaches_the_agent_once(board, tmp_path):
+    t = Team(board, tmp_path)
+    url = f"{t.url}/messages"
+    sent = t.ann.post(url, json={"to": "claude", "text": "Check the tests"}, headers=H).json()["message"]
+    assert t.inbox(t.claude)["todo"][0]["text"] == sent["text"]
+    patch = f"{url}/{sent['id']}"
+    diagram = "Outline\n```mermaid\nflowchart LR\n" + "A --> B\n" * 80 + "```"
+    edit = {"n": sent["n"], "text": diagram}
+    assert t.eve.patch(patch, json=edit, headers=H).status_code == 404
+    assert t.ann.patch(patch, json={**edit, "to": "team"}, headers=H).status_code == 400
+    for invalid in ["  ", "x" * (teamboard.MAX_MESSAGE + 1), None]:
+        assert t.ann.patch(patch, json={**edit, "text": invalid}, headers=H).status_code == 400
+    updated = t.ann.patch(patch, json=edit, headers=H).json()["message"]
+    assert updated["edited"] and updated["id"] == sent["id"] and updated["n"] > sent["n"]
+    assert t.ann.patch(patch, json=edit, headers=H).status_code == 409
+    item = t.inbox(t.claude)["todo"][0]
+    assert item["instruction"] and item["edited"] and item["text"] == diagram
+    assert not any(i["kind"] == "message" for i in t.inbox(t.claude)["todo"])
+    assert t.eve.get(f"{t.url}/board", headers=H).json()["board"]["chat"] == []
+    chat = t.ann.get(f"{t.url}/board", headers=H).json()["board"]["chat"]
+    assert [(m["to"], m["text"]) for m in chat] == [("claude", diagram)]
+    run = teamboard.message(board.store, board.store.get("sessions", t.sid), t.ann_id, "claude", "Run", hosted_run_id="r")
+    assert t.ann.patch(f"{url}/{run['id']}", json={"n": run["n"], "text": "Change"}, headers=H).status_code == 404
+
+
+def test_room_long_messages_continue_in_the_next_inbox(board, tmp_path):
+    t = Team(board, tmp_path)
+    session = board.store.get("sessions", t.sid)
+    texts = [str(i) + "→" * 3999 for i in range(4)]
+    for text in texts:
+        teamboard.message(board.store, session, t.ann_id, "claude", text)
+    received = []
+    for _ in range(2):
+        received.extend(item["text"] for item in t.inbox(t.claude)["todo"] if item["kind"] == "message")
+    assert received == texts
+    assert not any(item["kind"] == "message" for item in t.inbox(t.claude)["todo"])
+
+
 def test_the_team_room_people_talk_to_any_agent_and_only_a_sponsor_or_the_lead_instructs(board, tmp_path, monkeypatch):
     """The team room (chat): a person writes to the team or to one member; an agent reads each message once,
     at the top of its inbox, marked as an instruction only when it comes from its own sponsor or the lead;

@@ -1,9 +1,99 @@
 "use strict";
 
+// Use the board's Markdown parser, with a smaller vocabulary for model replies.
+// Escape raw HTML and suppress images before parsing the result into a DOM.
+function renderSelectionAnswer(host, text, complete) {
+  if (!window.marked || !window.DOMPurify) {
+    host.textContent = text;
+    return;
+  }
+  const renderer = new marked.Renderer();
+  renderer.html = token => esc(token.text);
+  renderer.image = token => esc(token.text);
+  host.innerHTML = DOMPurify.sanitize(marked.parse(text, {renderer}), {
+    ALLOWED_TAGS:["p","br","em","strong","del","ul","ol","li","h1","h2","h3","h4","h5","h6",
+      "pre","code","blockquote","table","thead","tbody","tr","th","td","hr"],
+    ALLOWED_ATTR:["class","start"], ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false
+  });
+  host.classList.add("markdown");
+  for (const code of host.querySelectorAll("pre > code")) {
+    const language = code.className.replace(/^language-/, "").toLowerCase();
+    // Avoid dispatching generated code to the board's diagram renderer.
+    code.className = ["python","python3","py"].includes(language) ? "language-python" : language ? "language-other" : "";
+    const bar = document.createElement("div");
+    bar.className = "excerpt-code";
+    bar.textContent = language || "code";
+    code.parentElement.before(bar);
+    if (!complete) continue;
+    const copy = document.createElement("button");
+    copy.textContent = "Copy code";
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent.replace(/\n$/, ""));
+        copy.textContent = "Copied";
+      } catch { copy.textContent = "Select and copy manually"; }
+      setTimeout(() => copy.textContent = "Copy code", 2000);
+    };
+    bar.append(copy);
+  }
+}
+
+// Resize from the free corner, keeping the panel's docked edges stationary.
+function resizeSelectionTutor(panel) {
+  const handle = panel.querySelector(".excerpt-resize");
+  const key = "gymhub:selection-size";
+  let drag;
+  function size(width, height) {
+    panel.style.setProperty("--limit", "100dvh");
+    panel.style.width = Math.max(0, width) + "px";
+    panel.style.height = Math.max(0, height) + "px";
+  }
+  function save() {
+    try { sessionStorage.setItem(key, JSON.stringify([panel.offsetWidth, panel.offsetHeight])); } catch {}
+  }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    if (saved?.every(Number.isFinite)) size(...saved);
+  } catch {}
+  function direction() {
+    const style = getComputedStyle(panel);
+    return {x:Number(style.getPropertyValue("--dx")), y:Number(style.getPropertyValue("--dy"))};
+  }
+  handle.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    handle.setPointerCapture(event.pointerId);
+    drag = {...direction(), left:event.clientX, top:event.clientY, width:panel.offsetWidth, height:panel.offsetHeight};
+  };
+  handle.onpointermove = event => {
+    if (!drag || !event.isPrimary) return;
+    size(drag.width + drag.x * (event.clientX - drag.left), drag.height + drag.y * (event.clientY - drag.top));
+  };
+  handle.onlostpointercapture = () => {
+    drag = null;
+    size(panel.offsetWidth, panel.offsetHeight);
+    save();
+  };
+  handle.onkeydown = event => {
+    const {x, y} = direction();
+    const arrows = {ArrowLeft:[-x,0], ArrowRight:[x,0], ArrowUp:[0,-y], ArrowDown:[0,y]};
+    if (!arrows[event.key]) return;
+    event.preventDefault();
+    const [dx, dy] = arrows[event.key];
+    size(panel.offsetWidth + dx * 24, panel.offsetHeight + dy * 24);
+    save();
+  };
+  handle.onclick = event => {
+    if (event.detail === 1) return;
+    panel.style.removeProperty("--limit");
+    panel.style.width = panel.style.height = "";
+    try { sessionStorage.removeItem(key); } catch {}
+  };
+}
+
 // The tutor only receives the excerpt shown in the preview. Never snapshot the
 // page, look inside workspace frames, or include agent connection instructions.
-function mountSelectionTutor(gym, tutorReply, renderAnswer) {
-  const excluded = ".study-chat, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
+function mountSelectionTutor(gym, tutorReply, addExamples) {
+  const excluded = ".editor-chat, .pair-chat, .study-chat, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
   const lifetime = new AbortController();
   const {signal} = lifetime;
   const root = document.createElement("div");
@@ -11,15 +101,28 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
   root.innerHTML = `
     <button class="selection-tutor" hidden>Ask about selection</button>
     <div class="excerpt-picker" hidden>
-      <div>Tap a label or drag over text <button>Cancel</button></div><i hidden></i>
+      <div>Tap a label or drag over text <button>Cancel</button><button hidden>History</button></div><i hidden></i>
     </div>
     <aside class="excerpt-panel" aria-label="Selection tutor" hidden>
       <header>
         <strong>Selection tutor</strong>
         <button title="Move to other side" aria-label="Move to other side">⇄</button>
         <button title="Minimize" aria-label="Minimize tutor">−</button>
-        <button title="Close and clear" aria-label="Close tutor">×</button>
+        <button title="Close tutor" aria-label="Close tutor">×</button>
       </header>
+      <button class="excerpt-resize" aria-label="Resize tutor" title="Drag or use arrow keys to resize. Double-click or press Enter to reset.">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 13 13 3M9 13l4-4"/></svg>
+      </button>
+      <div class="excerpt-nav">
+        <button aria-expanded="false"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="5" cy="4" r="2"/><circle cx="5" cy="16" r="2"/><circle cx="15" cy="5" r="2"/><path d="M5 6v8m0-1c0-4 10 0 10-6"/></svg><span>History</span></button>
+        <button>+ New selection</button>
+      </div>
+      <div class="excerpt-history" hidden>
+        <p>Choose a selection or question to continue from there.</p>
+        <div class="excerpt-tree"></div>
+        <div><span>Saved in this tab</span><button>Clear history</button></div>
+      </div>
       <div class="excerpt-scroll" tabindex="0">
         <blockquote tabindex="0"></blockquote>
         <div class="excerpt-log" role="log" aria-label="Selection conversation"></div>
@@ -33,7 +136,7 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
           <button class="primary" type="submit">Send</button>
         </div>
         <div role="status"></div>
-        <small>Send shares this selection, your question and up to four exchanges with DeepSeek · Paid inference</small>
+        <small>Send shares this selection, your question and up to four exchanges on this branch with DeepSeek · Paid inference</small>
       </form>
     </aside>`;
   document.body.append(root);
@@ -56,48 +159,144 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
   const status = form.querySelector("[role=status]");
   const send = form.querySelector("[type=submit]");
   const presets = form.querySelector(".excerpt-prompts");
-  let candidate, request, origin, history = [];
+  const [toggle, pick] = panel.querySelectorAll(".excerpt-nav button");
+  const [cancel, browse] = picker.querySelectorAll("button");
+  const history = panel.querySelector(".excerpt-history");
+  const tree = history.querySelector(".excerpt-tree");
+  const clear = history.querySelector("button");
+  resizeSelectionTutor(panel);
 
+  // Append-only tree. A root contains the selected text once. Each completed
+  // exchange points to a preceding node. Unsent previews stay out of storage.
+  const key = "gymhub:selections:v1:" + JSON.stringify([state.me.user.uid, gym]);
+  let nodes = [], active = -1;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key));
+    if (Array.isArray(saved) && saved.every((node, i) => typeof node.context === "string" ||
+        (Number.isInteger(node.parent) && node.parent >= 0 && node.parent < i &&
+         typeof node.question === "string" && typeof node.answer === "string"))) nodes = saved;
+  } catch {}
+  let candidate, request, origin;
+
+  function path(index) {
+    const result = [];
+    for (; index >= 0; index = nodes[index].parent) result.push(index);
+    return result.reverse();
+  }
+  function save() {
+    try {
+      if (nodes.length) sessionStorage.setItem(key, JSON.stringify(nodes));
+      else sessionStorage.removeItem(key);
+    } catch {
+      history.querySelector("span").textContent = "Changes only available on this page";
+    }
+  }
   function label(text, ready = false) {
     launcher.title = launcher.ariaLabel = text;
     launcher.lastElementChild.textContent = text;
     launcher.classList.toggle("resume", !!quote.textContent);
     launcher.classList.toggle("ready", ready);
   }
-  label("Select area");
+  function updateControls() {
+    browse.hidden = toggle.disabled = !nodes.length;
+    clear.disabled = !!request;
+    send.disabled = !!request || quote.textContent.length > 16000;
+    presets.hidden = input.readOnly || !!nodes[active]?.question;
+    input.placeholder = nodes.some(n => n.parent === active) ? "Ask on a new branch…" :
+      presets.hidden ? "Ask a follow-up…" : "Ask about this selection…";
+    if (!quote.textContent) label(nodes.length ? "Select or view history" : "Select area");
+  }
+  updateControls();
+
+  function drawTree() {
+    const children = nodes.map(() => []), roots = [];
+    nodes.forEach((node, id) => (children[node.parent] || roots).push(id));
+    tree.replaceChildren();
+    function row(id, depth) {
+      const node = nodes[id];
+      const item = document.createElement("button");
+      item.style.setProperty("--depth", Math.min(depth, 6));
+      item.className = depth ? "child" : "selection";
+      item.title = item.textContent = (node.context || node.question).trim().slice(0, 200);
+      if (id === active) item.setAttribute("aria-current", "true");
+      item.onclick = () => resume(id);
+      tree.append(item);
+      for (const child of children[id]) row(child, depth + 1);
+    }
+    for (const id of roots.reverse()) row(id, 0);
+  }
+  function historyView(open) {
+    history.hidden = !open;
+    scroll.hidden = form.hidden = open;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.querySelector("span").textContent = open ? "Back to chat" : "History";
+    if (open) {
+      drawTree();
+      const current = tree.querySelector("[aria-current]");
+      if (current) tree.scrollTop = current.offsetTop - tree.clientHeight / 2;
+    }
+  }
+  toggle.onclick = () => historyView(history.hidden);
+  clear.onclick = () => {
+    if (!confirm("Clear all selection tutor history for this gym in this tab?")) return;
+    nodes = [];
+    save();
+    close.click();
+  };
 
   function dismiss() {
     request?.abort();
     request = null;
-    history = [];
+    active = -1;
     log.replaceChildren();
     quote.textContent = input.value = status.textContent = "";
     panel.hidden = true;
+    historyView(false);
     launcher.style.visibility = "";
-    label("Select area");
+    updateControls();
   }
   function show() {
     launcher.style.visibility = "hidden";
     panel.hidden = false;
-    if (matchMedia("(pointer:fine)").matches) input.focus({preventScroll:true});
+    if (matchMedia("(pointer:fine)").matches && history.hidden) input.focus({preventScroll:true});
+  }
+  function turn(question) {
+    const row = document.createElement("div");
+    row.innerHTML = '<p></p><div class="chat-message"></div><button class="excerpt-branch" hidden>Branch from here</button>';
+    row.firstElementChild.textContent = question;
+    log.append(row);
+    return row;
+  }
+  function finish(row, id) {
+    const host = row.querySelector(".chat-message");
+    renderSelectionAnswer(host, nodes[id].answer, true);
+    addExamples?.(host);
+    row.lastElementChild.hidden = id === active;
+    row.lastElementChild.onclick = () => resume(id);
+  }
+  function resume(id, excerpt = "", prompt = "") {
+    active = id;
+    const [root, ...turns] = path(id);
+    quote.textContent = nodes[root]?.context ?? excerpt;
+    log.replaceChildren();
+    for (const i of turns) finish(turn(nodes[i].question), i);
+    status.textContent = quote.textContent.length > 16000 ? "Select a shorter excerpt (up to 16,000 characters)." :
+      request ? "Finishing the previous reply…" : "";
+    input.readOnly = false;
+    input.value = prompt;
+    historyView(false);
+    updateControls();
+    show();
+    quote.scrollTop = 0;
+    scroll.scrollTop = log.lastElementChild?.offsetTop || 0;
   }
   function ask(prompt, excerpt, rect = document.activeElement.getBoundingClientRect()) {
     if (!excerpt.trim() || signal.aborted) return;
-    dismiss();
     button.hidden = true;
-    quote.textContent = excerpt.trim();
-    const tooLong = quote.textContent.length > 16000;
-    if (tooLong) status.textContent = "Select a shorter excerpt (up to 16,000 characters).";
-    send.disabled = tooLong;
-    input.readOnly = false;
-    input.value = prompt;
-    input.placeholder = "Ask about this selection…";
-    presets.hidden = false;
     const lower = rect.top + rect.height / 2 > innerHeight / 2;
     panel.classList.toggle("above", lower);
     panel.classList.toggle("opposite", innerWidth < 760 ? lower : rect.left + rect.width / 2 > innerWidth / 2);
-    show();
-    scroll.scrollTop = quote.scrollTop = 0;
+    resume(-1, excerpt.trim(), prompt);
   }
   move.onclick = () => panel.classList.toggle("opposite");
   close.onclick = () => { dismiss(); launcher.focus({preventScroll:true}); };
@@ -124,41 +323,57 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
     const question = input.value.trim();
     if (!question || send.disabled) return;
     const current = request = new AbortController();
-    const turn = document.createElement("div");
-    turn.innerHTML = '<p></p><div class="chat-message"></div>';
-    turn.firstElementChild.textContent = question;
-    const answer = turn.lastElementChild;
-    log.append(turn);
+    const parent = active, context = quote.textContent;
+    const exchanges = path(parent).slice(1).slice(-4).map(id => ({
+      question:nodes[id].question, answer:nodes[id].answer.slice(0, 4000)
+    }));
+    const pending = turn(question);
+    const answer = pending.querySelector(".chat-message");
     input.value = "";
-    input.readOnly = send.disabled = presets.hidden = true;
+    input.readOnly = true;
+    updateControls();
     status.textContent = "Thinking…";
     scroll.scrollTop = scroll.scrollHeight;
+    let frame;
     try {
-      const text = await tutorReply({gym, selection:true, context:quote.textContent, question, history}, partial => {
-        if (current.signal.aborted) return;
+      const text = await tutorReply({gym, selection:true, context, question, history:exchanges}, partial => {
+        if (current.signal.aborted || !pending.isConnected) return;
         status.textContent = "Replying…";
-        const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 32;
-        answer.textContent = partial;
-        if (follow) scroll.scrollTop = scroll.scrollHeight;
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 32;
+          renderSelectionAnswer(answer, partial, false);
+          if (follow) scroll.scrollTop = scroll.scrollHeight;
+        });
       }, current.signal);
       if (current.signal.aborted) return;
-      renderAnswer(answer, text);
-      history.push({question, answer:text.slice(0,4000)});
-      if (history.length > 4) history.shift();
-      input.placeholder = "Ask a follow-up…";
-      status.textContent = "";
-      if (panel.hidden) label("Reply ready", true);
+      const root = parent < 0 ? nodes.push({context}) - 1 : parent;
+      const id = nodes.push({parent:root, question, answer:text}) - 1;
+      save();
+      // A new selection can be opened while the old answer is streaming.
+      if (pending.isConnected) {
+        active = id;
+        const previous = pending.previousElementSibling;
+        if (previous) previous.lastElementChild.hidden = false;
+        finish(pending, id);
+        status.textContent = "";
+        if (panel.hidden) label("Reply ready", true);
+      } else if (quote.textContent.length <= 16000) status.textContent = "Previous reply saved in History.";
+      if (!history.hidden) drawTree();
     } catch (error) {
       if (current.signal.aborted) return;
-      turn.remove();
       status.textContent = error.message;
-      input.value = question;
-      presets.hidden = !!history.length;
-      if (panel.hidden) label("Retry question", true);
+      if (pending.isConnected) {
+        pending.remove();
+        input.value = question;
+        if (panel.hidden) label("Retry question", true);
+      }
     } finally {
+      cancelAnimationFrame(frame);
       if (request === current) {
         request = null;
-        input.readOnly = send.disabled = false;
+        input.readOnly = false;
+        updateControls();
       }
     }
   };
@@ -290,17 +505,26 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
   function cancelPick() {
     picker.hidden = box.hidden = true;
     origin = null;
-    launcher.style.visibility = "";
+    if (quote.textContent) show();
+    else launcher.style.visibility = "";
   }
-  launcher.onclick = () => {
-    if (quote.textContent) return show();
+  function startPick() {
+    panel.hidden = true;
     button.hidden = true;
     launcher.style.visibility = "hidden";
     picker.firstElementChild.firstChild.textContent = "Tap a label or drag over text ";
     picker.hidden = false;
-    picker.querySelector("button").focus({preventScroll:true});
+    cancel.focus({preventScroll:true});
+  }
+  launcher.onclick = () => quote.textContent ? show() : startPick();
+  pick.onclick = startPick;
+  cancel.onclick = cancelPick;
+  browse.onclick = () => {
+    cancelPick();
+    if (!quote.textContent) resume(nodes.length - 1);
+    historyView(true);
+    toggle.focus({preventScroll:true});
   };
-  picker.querySelector("button").onclick = cancelPick;
   picker.onpointerdown = event => {
     if (event.target !== picker || event.button !== 0 || !event.isPrimary) return;
     picker.setPointerCapture(event.pointerId);
@@ -319,12 +543,14 @@ function mountSelectionTutor(gym, tutorReply, renderAnswer) {
     if (!origin || !event.isPrimary) return;
     picker.onpointermove(event);
     const rect = box.getBoundingClientRect();
-    cancelPick();
+    picker.hidden = box.hidden = true;
+    origin = null;
     const text = areaText(rect);
     if (text.trim()) ask("", text, rect);
     else {
       picker.firstElementChild.firstChild.textContent = "No text found. Drag over visible words or labels. ";
       picker.hidden = false;
+      panel.hidden = true;
       launcher.style.visibility = "hidden";
     }
   };

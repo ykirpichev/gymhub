@@ -8,13 +8,30 @@ const hostedClock = (seconds) => new Date(seconds * 1000).toLocaleTimeString([],
 const hostedIcon = `<svg class="hosted-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
   <path d="M7 18a5 5 0 0 1-1-9.9 6.5 6.5 0 0 1 12.4 1A4.5 4.5 0 0 1 18 18H7Z"/><path d="m9 11 2 2-2 2m4 0h2"/></svg>`;
 
+function hostedModels(catalog, selected) {
+  const chosen = catalog.models.find(m => m.id === selected) || catalog.models.find(m => m.default);
+  return catalog.models.map(m => `<option value="${esc(m.id)}" ${m === chosen ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+}
+
+// Carry a preference into the new attempt only. The launch form still requires explicit approval.
+function hostedPreference(sessionId, model) {
+  const key = "gymhub:hosted-model:" + sessionId;
+  try {
+    if (model) sessionStorage.setItem(key, model);
+    else return sessionStorage.getItem(key);
+  } catch { /* Storage can be disabled. Model selection remains available before launch. */ }
+}
+
 function hostedQuick(gym, slug, remote) {
   if (!remote || !state.me?.hosted_agents?.launch_available) return "";
+  const catalog = state.me.hosted_agents;
   return `<div class="hosted hosted-quick"><div class="hosted-heading">${hostedIcon}
-    <div><strong>Run OpenCode on GymHub</strong>
-    <div class="small muted">You lead. Open a browser workspace, then choose a model, budget and review settings. No API key needed.</div></div></div>
+    <div><strong>OpenCode on Modal</strong>
+    <div class="small muted">Work together in team chat. Set your budget and review changes in the workspace.</div></div></div>
+    <label class="hosted-choice">Modal model<select data-hosted-model>${hostedModels(catalog)}</select></label>
     <button type="button" data-hosted-quick data-gym="${esc(gym)}" data-slug-hosted="${esc(slug)}">Set up hosted agent</button>
-    <span role="alert" class="error-text small"></span></div>`;
+    <span role="alert" class="error-text small"></span>
+    <span class="small muted">Opens a timed workspace. Inference starts only after you confirm. Compute costs are separate.</span></div>`;
 }
 
 function hostedQuickWire(root, start, prepare = () => undefined) {
@@ -26,10 +43,12 @@ function hostedQuickWire(root, start, prepare = () => undefined) {
       output.textContent = "";
       try {
         const mode = prepare();
+        const model = button.closest(".hosted-quick")?.querySelector("[data-hosted-model]")?.value;
         const {entrant} = await api("/api/env/entrants/quick", {method: "POST",
           body: JSON.stringify({agents: [{kind: "opencode"}], include_me: true})});
         if (!button.isConnected) return;
-        await start(gym, slug, entrant.entrant_id, mode);
+        const result = await start(gym, slug, entrant.entrant_id, mode);
+        if (model && result?.session?.session_id) hostedPreference(result.session.session_id, model);
         if (!button.isConnected) return;
         const target = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
         if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -92,7 +111,7 @@ class HostedPanel {
     this.root.innerHTML = `<div class="hosted-line"><div class="hosted-heading">${hostedIcon}<strong>Hosted OpenCode</strong></div>
       <span class="muted small" data-update></span></div>
       <div data-meter></div><div aria-live="polite" class="visually-hidden" data-summary></div>
-      <div data-runs></div><div data-review-policy class="small"></div><div data-setup></div>
+      <div data-runs></div><button type="button" data-jump hidden>Go to VS Code and OpenCode ↓</button><div data-review-policy class="small"></div><div data-setup></div>
       <div class="small error-text" role="alert" data-error></div>`;
     box.prepend(this.root);
     this.root.addEventListener("click", e => {
@@ -111,6 +130,7 @@ class HostedPanel {
       doc = status ?? await api(this.base + "/runs", {cache: "no-store"});
     } catch {
       if (generation !== this.generation) return;
+      this.root.closest("#env-work")?.querySelectorAll(".env-terminal").forEach(frame => frame.chat?.([], null));
       this.el("[data-update]").textContent = "Status unavailable · retrying";
       this.el("[data-setup]").inert = true;
       this.root.hidden = false;
@@ -118,6 +138,27 @@ class HostedPanel {
     }
     if (!this.root.isConnected || generation !== this.generation) return true;
     this.doc = doc;
+    const jump = this.el("[data-jump]");
+    jump.hidden = true;
+    for (const selector of ["#env-attempt-files", "#env-ws-box"]) {
+      const root = this.root.closest("#env-work")?.querySelector(selector);
+      const tabs = root?.querySelector(".env-ws-tabs");
+      if (!tabs) continue;
+      if (this.catalog.launch_available) {
+        const suffix = selector === "#env-attempt-files" ? "/attempt" : "";
+        tabs.querySelector("a").href = "#/workspace/" + encodeURIComponent(this.session.session_id) + suffix;
+      }
+      hostedEditor(root, this.session.session_id, doc, board, team, me, this.refresh);
+      if (!root.querySelector(".editor-chat") || !doc.runs.some(r => r.sponsor === me.uid && hostedActive(r))) continue;
+      jump.hidden = false;
+      jump.onclick = () => {
+        if (root.matches("details")) root.open = true;
+        tabs.querySelector('[data-pane="ide"]').click();
+        tabs.querySelector('[aria-expanded="false"]')?.click();
+        tabs.scrollIntoView({block:"center"});
+        root.querySelector(".editor-chat textarea").focus({preventScroll:true});
+      };
+    }
     this.board = board;
     this.team = team;
     this.me = me;
@@ -220,7 +261,7 @@ class HostedPanel {
     const form = document.createElement("form");
     const names = seats.map(id => `<option value="${esc(id)}">${esc(team.names?.[id] || id)}</option>`).join("");
     const slots = Math.min(seats.length, catalog.max_agents);
-    const models = catalog.models.map(m => `<option value="${esc(m.id)}" ${m.default ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+    const models = hostedModels(catalog, hostedPreference(this.session.session_id));
     form.innerHTML = `<div class="hosted-fields">
       <label>Agent seat<select name="seat">${names}</select></label>
       <label>Model<select name="model">${models}</select></label>
@@ -272,7 +313,7 @@ class HostedPanel {
           <div class="small muted">OpenCode runs ${esc(until)} and stops when its change merges or the attempt ends. The shared $${plan.limits.inference_budget_usd.toFixed(2)} inference cap and deadline stay fixed across restarts.
           ${plan.limits.max_parallel > 1 ? `Start one agent now, with up to ${plan.limits.max_parallel} active at once.` : ""}
           Compute is separate. Closing this tab keeps the agent running.</div>
-          ${team.directed ? '<div class="small">Give the agent instructions in the team chat.</div>' : ""}`;
+          ${team.directed ? '<div class="small">Direct this model from team chat or the OpenCode panel beside your VS Code workspace.</div>' : ""}`;
         form.hidden = true;
         review.hidden = false;
         review.querySelector("button").onclick = () => {
@@ -331,4 +372,155 @@ async function hostedTeam(box, session, board, team, me, refresh, status) {
   if (!state.me?.hosted_agents || session.where !== "remote" || !Object.keys(board.agents || {}).length) return false;
   box.hostedPanel ??= new HostedPanel(box, session, refresh);
   return box.hostedPanel.update(board, team, me, status);
+}
+
+// Keep the editor frame mounted across model changes. Only the board can send
+// instructions. The offline sandbox never gets board cookies or run credentials.
+function hostedEditor(root, sid, doc, board, team, me, refresh) {
+  const frame = root?.querySelector(".env-terminal");
+  if (!frame) return;
+  const runs = doc?.runs.filter(r => r.sponsor === me.uid && hostedActive(r) && r.reason !== "merged") || [];
+  if (!runs.length && !frame.chat) return;
+  if (!frame.chat) {
+    const panel = document.createElement("aside");
+    panel.className = "editor-chat";
+    panel.setAttribute("aria-label", "OpenCode in VS Code");
+    panel.innerHTML = `<div class="hosted-heading">${hostedIcon}<strong>OpenCode</strong></div>
+      <select aria-label="Hosted agent and model"></select>
+      <div class="small muted" data-status></div>
+      <div role="log" aria-label="Direct messages"></div>
+      <form><textarea rows="4" required aria-label="Message OpenCode"
+        placeholder="Ask a question or paste a snippet…"></textarea>
+        <div class="hosted-line"><span class="small muted" data-count></span><button class="primary">Send</button></div>
+      </form><div role="alert" class="small error-text"></div>
+      <div class="small muted">Direct message · Your lead can see this. OpenCode reads it on its next inbox check and works on its own copy of main. Uses the shared budget.</div>`;
+    frame.append(panel);
+    const tabs = root.querySelector(".env-ws-tabs");
+    const toggle = document.createElement("button");
+    toggle.className = "small-button";
+    toggle.textContent = "OpenCode";
+    toggle.setAttribute("aria-expanded", "true");
+    toggle.onclick = () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      frame.classList.toggle("with-editor-chat", !panel.hidden);
+    };
+    if (tabs) tabs.querySelector('[data-pane="term"]').after(toggle);
+    frame.classList.add("with-editor-chat");
+    const el = selector => panel.querySelector(selector);
+    const form = el("form"), select = el("select"), input = el("textarea"), log = el("[role=log]");
+    const error = el("[role=alert]"), status = el("[data-status]");
+    const drafts = new Map();
+    let current, pending = false;
+    const controls = () => {
+      const ready = current?.state === "running" && current.deadline > Date.now()/1000;
+      input.disabled = !current;
+      input.readOnly = pending;
+      select.disabled = pending || !current;
+      el("button").disabled = pending || !ready || !input.value.trim() || input.value.length > 500;
+      el("[data-count]").textContent = input.value.length + " / 500";
+      el("[data-count]").classList.toggle("error-text", input.value.length > 500);
+    };
+    input.oninput = () => { drafts.set(current.id, input.value); controls(); };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (el("button").disabled) return;
+      const id = current.id;
+      pending = true;
+      controls();
+      error.textContent = "";
+      try {
+        await api(`/api/env/sessions/${encodeURIComponent(sid)}/hosted-agents/runs/${encodeURIComponent(id)}/messages`,
+          {method:"POST", body:JSON.stringify({text:input.value})});
+        drafts.delete(id);
+        if (current?.id === id) input.value = "";
+      } catch (e) {
+        if (current?.id === id) error.textContent = e.message;
+      } finally {
+        pending = false;
+        controls();
+        if (frame.isConnected) refresh();
+      }
+    };
+    frame.chat = (runs, doc, board, team) => {
+      const options = runs.map(r => {
+        const model = state.me.hosted_agents.models.find(m => m.id === r.model);
+        return `<option value="${esc(r.id)}">${esc(model?.name || r.model)} · ${esc(team.names?.[r.seat] || r.seat)}</option>`;
+      }).join("");
+      if (select.dataset.options !== options) {
+        select.dataset.options = options;
+        select.innerHTML = options || "<option>No active model</option>";
+        if (runs.some(r => r.id === current?.id)) select.value = current.id;
+      }
+      select.onchange = () => {
+        const next = runs.find(r => r.id === select.value);
+        if (next?.id !== current?.id) {
+          input.value = drafts.get(next?.id) || "";
+          error.textContent = "";
+        }
+        current = next;
+        controls();
+        if (!current) {
+          status.textContent = doc ? "Run ended. Launch another agent from the task page." : "Checking connection…";
+          return;
+        }
+        status.textContent = current.state + " · " + hostedProgress(current, board, team) +
+          " · " + hostedUSD(doc.spent_nano) + " of " + hostedUSD(doc.budget_nano);
+        const chat = (board.chat || []).filter(m => m.at >= current.created_at &&
+          ((m.by === me.member && m.to === current.seat) || (m.by === current.seat && m.to === me.member)));
+        const html = chat.map(m => `<p><b>${m.by === me.member ? "You" : "OpenCode"}</b>${esc(m.text)}</p>`).join("");
+        if (html !== log.dataset.html) {
+          log.dataset.html = html;
+          log.innerHTML = html || '<span class="small muted">Ask for a plan, a patch or the test that proves it works.</span>';
+          log.scrollTop = log.scrollHeight;
+        }
+      };
+      select.onchange();
+    };
+  }
+  frame.chat(runs, doc, board, team);
+}
+
+// Re-fetch the authenticated user's workspace. Never put a tunnel secret in the board URL.
+async function renderHostedWorkspace(sid, attempt) {
+  const here = location.hash;
+  const base = "/api/env/sessions/" + encodeURIComponent(sid);
+  const {session} = await api(base);
+  if (location.hash !== here) return;
+  const task = "#/task/" + encodeURIComponent(session.gym) + "/" + encodeURIComponent(session.slug);
+  setCrumbs([["Practice", "#/tasks"], [session.slug, task], ["Workspace", null]]);
+  view.innerHTML = `<section class="hosted-workspace"><a href="${esc(task)}">← Return to task and run controls</a>
+    <div data-workspace></div><div role="status"></div></section>`;
+  const root = view.querySelector("[data-workspace]");
+  let timer, generation = 0;
+  state.disposers.push(() => clearTimeout(timer));
+  async function poll() {
+    clearTimeout(timer);
+    const id = ++generation;
+    let delay = 4000;
+    try {
+      const [{team, me}, {board}, doc] = await Promise.all([api(base + "/team"), api(base + "/team/board"),
+        api(base + "/hosted-agents/runs", {cache:"no-store"})]);
+      if (!root.isConnected || generation !== id) return;
+      const ws = attempt ? session : me.workspace;
+      if (!["ready", "running"].includes(ws?.state) || !ws.ide_url) {
+        root.textContent = "Your editor is closed. Return to the task to start a workspace.";
+        return;
+      }
+      if (root.ide !== ws.ide_url) {
+        root.ide = ws.ide_url;
+        root.innerHTML = envWorkspaceFrames(ws.terminal_url, ws.ide_url, 680, "env-ws-tabs-full");
+        root.querySelector("a").remove();
+      }
+      hostedEditor(root, sid, doc, board, team, {...me, uid:state.me.user.uid}, poll);
+      root.nextElementSibling.textContent = "";
+      if (!doc.runs.some(hostedActive)) delay = 20000;
+    } catch {
+      if (!root.isConnected || generation !== id) return;
+      root.querySelector(".env-terminal")?.chat?.([], null);
+      root.nextElementSibling.textContent = "Workspace status unavailable. Retrying…";
+    }
+    timer = setTimeout(poll, delay);
+  }
+  await poll();
 }

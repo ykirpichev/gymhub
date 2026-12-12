@@ -102,12 +102,21 @@ const interviewPrep = (() => {
     return gyms.some(gym => gym.id === "ml-coding" && gym.problem_list?.some(p => p.slug === "standardize_features"));
   }
 
-  function entry(gyms) {
+  function currentPlan(gyms) {
+    let mode;
+    try { mode = localStorage.getItem(preference()); } catch { return null; }
+    if (!["week", "short"].includes(mode)) return null;
+    const data = plan(gyms, mode);
+    return data.steps.length ? {...data, title: "ML interview prep"} : null;
+  }
+
+  function entry(gyms, compact = false) {
     if (!available(gyms)) return "";
     const {sessions, steps, next, done, root} = plan(gyms, pace());
     const subtitle = done ? (next ? `Up next · ${esc(next.next.title)}` : "Plan complete · Revisit any session")
       : `Python & NumPy${sessions.some(day => day.keys.includes("gpu-interview/flash_attention_tiles")) ? " · LLMs · CUDA · FlashAttention" : ""}${sessions.some(day => day.isMock) ? " · 45-minute mock" : ""}`;
     return `<section class="panel prep-entry">
+      ${compact ? `<span class="studio-mark blue">${studioIcon("layers")}</span>` : ""}
       <div><h2>ML interview prep</h2><p>${subtitle}</p></div>
       <a class="button" href="${root}">${done === steps.length ? "Review" : done ? "Resume" : "Open"} ${sessions.length}-day plan →</a>
     </section>`;
@@ -190,6 +199,7 @@ const interviewPrep = (() => {
       return;
     }
     const step = data.steps.find(s => s.href === hash);
+    studyPlans.rememberPlan(data.root, step ? data.steps.indexOf(step) : undefined);
     if (!step) {
       overview(data, mode, parts[2] === "day" ? Number(parts[3]) - 1 : -1);
       return;
@@ -329,5 +339,5 @@ const interviewPrep = (() => {
     }
   }
 
-  return {available, entry, render, passed, template, focus, overview, flashLab, wireFlashLab};
+  return {available, entry, render, passed, template, focus, overview, flashLab, wireFlashLab, currentPlan};
 })();

@@ -17,8 +17,8 @@ async function check(browser, width) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
     const key = url.pathname;
-    if (key === "/" || key.startsWith("/static/"))
-      return route.fulfill({path: path.join(dir, key === "/" ? "index.html" : path.basename(key))});
+    if (key === "/" || key === "/guest" || key.startsWith("/static/"))
+      return route.fulfill({path: path.join(dir, key === "/" || key === "/guest" ? "index.html" : path.basename(key))});
     if (key === "/api/me" && !signedIn) return route.fulfill({status: 401, json: {detail: "Sign in"}});
     if (key.startsWith("/api/env/") && !pilot) errors.push(key);
     const fixtures = {
@@ -50,6 +50,8 @@ async function check(browser, width) {
   assert.equal(await status.innerText(), "Retry storm");
   if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/try-" + width + ".png", fullPage: true});
   await page.locator("#verdict a").click();
+  await page.waitForURL(origin + "/guest#/tasks");
+  await page.goto(origin + "/#/tasks");
   await page.getByRole("heading", {name: "Continue in Practice"}).waitFor();
   await fits();
   signedIn = true;
@@ -59,6 +61,33 @@ async function check(browser, width) {
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
   assert(await page.locator("#nav-challenge").isHidden());
   await fits();
+  await page.locator('[data-topic="Code review"]').click();
+  assert.equal(await page.locator(".task-card").count(), 1);
+  await page.locator("#task-search").fill("missing");
+  await page.getByRole("button", {name: "Clear filters"}).click();
+  await page.locator("#task-format").selectOption("Agent simulation");
+  assert.equal(await page.locator(".task-card").count(), 6);
+  const drills = await page.locator(".task-card").evaluateAll(cards => cards.map(a => a.hash));
+  for (const href of drills) {
+    await page.locator(`.task-card[href="${href}"]`).click();
+    const answers = await page.evaluate(() => agentDrills.find(d => location.hash.endsWith("/" + d.id)).steps.map(s => s.answer));
+    for (const [index, answer] of answers.entries()) {
+      if (!index) {
+        await page.locator(`[data-choice="${1-answer}"]`).click();
+        assert(await page.locator("#drill-turn .primary").isHidden());
+        assert.match(await page.locator("#drill-feedback").innerText(), /Try the other approach/);
+      }
+      await page.locator(`[data-choice="${answer}"]`).press("Enter");
+      await fits();
+      await page.locator("#drill-turn .primary").click();
+    }
+    assert.match(await page.locator(".drill-result h2").innerText(), /2 of 3/);
+    await page.locator(".agent-drill header a").click();
+    await page.locator(".task-card").first().waitFor();
+    assert.equal(await page.locator("#task-format").inputValue(), "Agent simulation");
+    assert.match(await page.locator(`.task-card[href="${href}"]`).innerText(), /Best 2\/3/);
+  }
+  assert.equal(await page.locator("#pair-repos").count(), 0);
   pilot = true;
   await page.reload();
   await page.locator(".practice-paths").waitFor();

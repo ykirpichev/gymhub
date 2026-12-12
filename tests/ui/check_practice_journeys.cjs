@@ -52,7 +52,7 @@ async function check(browser, base, width) {
   await page.locator(".practice-next").filter({hasText: "Step 2 of 5"}).waitFor();
 
   await page.getByRole("link", {name: "Home", exact: true}).click();
-  await page.locator(".home-top .practice-resume").waitFor();
+  await page.locator(".goal-home .practice-resume").waitFor();
   assert(homeViews.includes("home") && !homeViews.includes(null));
   assert.equal(reports, 1);
   assert.equal(await resume.getAttribute("href"), links[0][1]);

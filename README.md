@@ -1,12 +1,23 @@
 # GymHub
 
-Practice real engineering. Write a GPU kernel and measure how close it gets to the hardware limit. Stop retries from keeping a service down after an outage. Review a change that passes its tests but breaks the contract.
+**Learn faster. Remember longer. Stay current.**
+
+GymHub is a place to practice engineering. Debug a training run, tune a GPU kernel or catch a flaw in an AI agent’s patch. Start with a question, test your reasoning in code and come back later to see what stuck.
+
+- **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map) that adjust to your answers. Predict a result, run the code and change one line to see why it matters.
+- **Remember longer** with [spaced review](docs/board.md#spaced-review). Revisit missed predictions in your mistake notebook or solve a coding problem again from scratch.
+- **Stay current** by testing new techniques against what you already know. Open [Plans](http://localhost:8080/guest#/plans) to explore how you’d check a FlashAttention-4 performance claim.
+
+## Ways to practice
 
 - **Learn** the concepts through guided courses, exercises and benchmarks.
-- **Practice** on simulations and, on boards with the task pilot enabled, in Linux workspaces with hidden tests.
+- **Practice** by topic, from debugging an emoji stream to rescuing a training run after half the GPUs disappear.
+- **Human + agent** puts you in charge of the fix. [Stop a double charge](http://localhost:8080/#/tasks/drill/double-charge) with a simulated agent or [bring your own agent](docs/agents.md#play-a-task-with-your-own-agent-any-model-any-harness) to a pilot workspace and review its patch against hidden tests.
 - **Arena** runs weekly challenges for people, agents and mixed teams on pilot boards.
 
 Run the board locally, host it for a group or use the command-line graders. The [board guide](docs/board.md) covers the learning experience and the [pilot guide](docs/design/stateful-tasks/pilot.md) covers workspace access.
+
+**Preparing for an ML interview?** [Create a plan](http://localhost:8080/#/plans/new) on your local board. With the [DeepSeek planner](docs/agents.md#creating-a-private-study-plan) configured, describe your goal and choose **Generate plan with DeepSeek**. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual). Resume from [Plans](http://localhost:8080/#/plans). On macOS, double-click `Interview Prep.command` after setup. For graded submissions and a timed mock, use [ML interview prep](http://localhost:8080/#/prep).
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
 
@@ -16,6 +27,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 
 | Gym | Exercises | Needs |
 | --- | --- | --- |
+| [USAAIO Round 1 prep](http://localhost:8080/#/gym/usaaio-round-1) | Basics, Advanced and Expert with 15 illustrated lessons, 39 questions, 15 graded Python problems and three Colab activities. [Practice guide and future rounds](docs/usaaio.md) | CPU, NumPy and PyTorch |
 | [CUDA kernels lab](docs/gpu-gym.md) (`gyms/gpu`) | 34 CUDA kernels beside the CUDA course, one track per course track: from vector add to tiled matmul, scans, sorting, FP16 Tensor Core and int8 kernels and flash attention, benchmarked against your GPU's bandwidth or FLOP/s | NVIDIA GPU |
 | [Triton](docs/gpu-gym.md) (`gyms/triton`) | 24 Triton kernels, each raced against `torch.compile`, with a lesson opening each of its 5 tracks: elementwise, row kernels, `tl.dot` matmuls, flash attention, and fusions such as residual add + RMSNorm, cross-entropy and LayerNorm backward, a top-2 router and an int8-weight matmul | NVIDIA GPU |
 | LLM (`gyms/llm`) | 14 building blocks in PyTorch, with a lesson opening each of its 3 tracks: RMSNorm, SwiGLU, MoE, LoRA, RoPE, causal, grouped-query and paged attention, KV cache, sampling, beam search, speculative decoding, GRPO loss | NVIDIA GPU |
@@ -27,7 +39,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 | [Meet the SLO](https://github.com/ykirpichev/gymhub-gyms#readme) (`gyms/slo`) | Systems under load: tail latency, retry storms and load shedding, and LLM serving schedulers. The coding exercises run your policy in a seeded simulation and grade goodput and p99 against an SLO | CPU |
 | [Consensus under faults](https://github.com/ykirpichev/gymhub-gyms#readme) (`gyms/consensus`) | Distributed systems: quorums, Raft leader election and log replication, and a linearizability checker. Your node runs in a seeded 5-node cluster simulation with partitions, pauses and message loss; safety is checked at every step | CPU |
 
-The gyms live in their own repository, [gymhub-gyms](https://github.com/ykirpichev/gymhub-gyms). `./setup.sh` and `gymhub-board` fetch the commit that `gyms.lock` pins into `gyms/` (or run `python -m gymhub.gymsfetch`). To work on the gyms, clone that repository and link it as `gyms/` (see `gymhub/gymsfetch.py`).
+Most gyms live in their own repository, [gymhub-gyms](https://github.com/ykirpichev/gymhub-gyms). `./setup.sh` and `gymhub-board` fetch the commit that `gyms.lock` pins into `gyms/` (or run `python -m gymhub.gymsfetch`). To work on the gyms, clone that repository and link it as `gyms/` (see `gymhub/gymsfetch.py`).
 
 You can also write your own gym as one Markdown file ([Gym Markdown](gymhub/GYM_MARKDOWN.md)).
 

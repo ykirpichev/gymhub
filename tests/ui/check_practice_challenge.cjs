@@ -15,6 +15,7 @@ const path = require('node:path');
       await page.route('http://gymhub.test/**', route => route.fulfill({ contentType: 'text/html', body: '<main id="view"></main>' }));
       await page.goto('http://gymhub.test/#/task/systems/pair');
       await page.addStyleTag({ path: path.join(dir, 'style.css') });
+      await page.addStyleTag({ path: path.join(dir, 'practice.css') });
       await page.evaluate(() => {
         window.view = document.querySelector('#view');
         window.state = { me: { can_run: true, user: { uid: 'ann' } } };
@@ -98,13 +99,16 @@ const path = require('node:path');
       assert.equal(await page.locator('#env-start').isEnabled(), true);
       await picker.selectOption('challenge');
       assert.equal(await page.locator('#env-start').isEnabled(), false);
-      await page.locator('summary').filter({ hasText: 'Or start alone' }).focus();
-      await page.keyboard.press('Enter');
+      assert(await page.getByLabel('Play as').isVisible());
+      await page.getByLabel('Play as').focus();
       await page.getByLabel('Play as').selectOption('team_ann');
       assert.equal(await page.locator('#env-start').isEnabled(), true);
       await picker.selectOption('practice');
       await page.getByRole('button', { name: 'Play with my agent', exact: true }).click();
       await page.waitForFunction(() => typeof finishQuick === 'function');
+      await page.locator('form[data-quick] input[value="agents"]').check();
+      assert(await page.locator('form[data-quick] button.primary').isDisabled());
+      await page.locator('form[data-quick] input[value="me"]').check();
       await picker.selectOption('challenge');
       await page.evaluate(() => finishQuick({ entrant: { entrant_id: 'quick_team' } }));
       await page.waitForFunction(() => calls.length === 2);
@@ -186,6 +190,129 @@ const path = require('node:path');
       assert.match(await panel.innerText(), /best recent grade 0.00/);
       assert.equal(await panel.locator('form[data-quick]').count(), 0);
       assert.equal(await page.evaluate(() => window.leaked), undefined);
+      // Clicking an agent suggestion is a local draft, scoped to that chat.
+      await page.evaluate(() => {
+        calls.length = 0;
+        view.innerHTML = '<div id="room"></div>';
+        const board = window.roomBoard = {kinds: {ann: 'human', bot: 'agent'}, cards: [
+          {id: 'money', kind: 'judgment', state: 'open', title: 'Policy'},
+          {id: 'blocked', kind: 'exact', state: 'open', title: 'Blocked', depends_on: ['money']},
+          {id: 'log', kind: 'exact', state: 'open', title: 'Fix log <parser>'},
+        ]};
+        const team = {roles: {ann: ['lead'], bot: ['worker']}, directed: true};
+        window.drawRoom = () => envRoom(document.querySelector('#room'), board, team,
+          {uid: 'ann', member: 'ann'}, {session_id: 'room'}, () => {});
+        drawRoom();
+      });
+      const draft = page.locator('#env-room-text');
+      const agent = page.locator('#env-room-tabs [data-room="bot"]');
+      assert.equal(await page.locator('#agent-drafts button').count(), 0);
+      await agent.click();
+      await page.getByText('Delegate a card', {exact: true}).click();
+      assert.match(await draft.inputValue(), /Take card log \(Fix log <parser>\)/);
+      await draft.fill('Check this first');
+      await page.evaluate(() => drawRoom());
+      assert.equal(await draft.inputValue(), 'Check this first');
+      await page.locator('#env-room-tabs [data-room="team"]').click();
+      assert.equal(await draft.inputValue(), '');
+      await agent.click();
+      assert.equal(await draft.inputValue(), 'Check this first');
+      assert.deepEqual(await page.evaluate(() => calls), []);
+      await draft.press('Enter');
+      assert.deepEqual(await page.evaluate(() => calls), [{url: '/api/env/sessions/room/team/messages',
+        body: {to: 'bot', text: 'Check this first'}}]);
+      const splitter = page.getByRole('separator', { name: 'Resize team graph' });
+      const graph = page.locator('.env-room-left');
+      if (width > 640) {
+        const initial = (await graph.boundingBox()).width;
+        assert((await page.locator('.env-room-right').boundingBox()).width > initial * 1.8);
+        const handle = await splitter.boundingBox();
+        const x = handle.x + handle.width / 2, y = handle.y + 30;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 90, y, { steps: 6 });
+        await page.mouse.up();
+        assert((await graph.boundingBox()).width > initial + 70);
+        await page.evaluate(() => { document.querySelector('#room').replaceChildren(); drawRoom(); });
+        assert((await graph.boundingBox()).width > initial + 70);
+        await splitter.press('Enter');
+        assert.equal((await graph.boundingBox()).width, initial);
+        await splitter.press('ArrowRight');
+        assert((await graph.boundingBox()).width > initial);
+      } else {
+        assert(await splitter.isHidden());
+        assert(await page.locator('#env-room-graph').isHidden());
+        await page.locator('.env-room-toggle').click();
+        assert(await page.locator('#env-room-graph').isVisible());
+      }
+      await page.locator('.env-room-node', {hasText: 'person (you)'}).click();
+      assert.equal(await draft.getAttribute('data-recipient'), 'team');
+
+      // Exercise the sandbox and diagram controls without a CDN or real agent.
+      await page.route('https://fixtures.test/mermaid.js', route => route.fulfill({
+        contentType: 'application/javascript',
+        body: 'window.mermaid = {initialize(){}, async render(id, text){ if (!text.startsWith("flowchart")) throw Error(); return {svg:"<svg><text>Rendered</text></svg>"}; }}'
+      }));
+      await page.evaluate(() => {
+        window.MERMAID_URL = 'https://fixtures.test/mermaid.js';
+        window.darkTheme = () => false;
+        window.api = async (url, options) => {
+          calls.push({ url, method: options.method, body: JSON.parse(options.body) });
+          if (window.rejectEdit) throw new Error('Message changed');
+          return {};
+        };
+      });
+      await page.locator('[data-insert=diagram]').click();
+      assert.match(await draft.inputValue(), /```mermaid\nflowchart/);
+      await page.locator('[data-preview]').click();
+      const frame = page.locator('.room-preview iframe');
+      assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
+      await frame.contentFrame().getByText('Rendered').waitFor({state:'attached'});
+      await page.locator('[data-source]').click();
+      assert.match(await page.locator('.room-preview pre').innerText(), /Input --> Process/);
+      await page.locator('[data-source]').click();
+      await page.locator('[data-expand]').click();
+      await page.getByLabel('Zoom in').click();
+      assert.equal(await page.locator('dialog output').innerText(), '125%');
+      await page.keyboard.press('Escape');
+      await page.locator('[data-preview]').click();
+      await draft.fill('Keep my draft');
+      await draft.press('Shift+Enter');
+      assert.equal(await draft.inputValue(), 'Keep my draft\n');
+      await page.evaluate(() => {
+        roomBoard.chat = [
+          {by:'ann',to:'team',id:'m_1',n:1,text:'Fix this'},
+          {by:'bot',to:'team',by_kind:'agent',id:'m_2',n:2,
+            text:'<img src=x onerror="window.leaked=1">\n```diff\n-old\n+new\n```'}
+        ];
+        drawRoom();
+      });
+      assert.equal(await page.locator('.env-room-chat img').count(), 0);
+      assert.equal(await page.locator('.room-block .added').innerText(), '+new');
+      assert.equal(await page.locator('[data-edit]').count(), 1);
+      await page.locator('[data-edit]').click();
+      assert.equal(await draft.inputValue(), 'Fix this');
+      await draft.fill('Revised');
+      await page.evaluate(() => drawRoom());
+      await agent.click();
+      await page.locator('#env-room-tabs [data-room=team]').click();
+      assert.equal(await draft.inputValue(), 'Revised');
+      await page.locator('[data-cancel]').click();
+      assert.equal(await draft.inputValue(), 'Keep my draft\n');
+      await page.locator('[data-edit]').click();
+      await draft.fill('Revised');
+      await page.evaluate(() => { window.rejectEdit = true; });
+      await draft.press('Enter');
+      assert.equal(await page.locator('#env-room-out').innerText(), 'Message changed');
+      assert.equal(await draft.inputValue(), 'Revised');
+      await page.evaluate(() => { window.rejectEdit = false; });
+      await page.getByRole('button', {name: 'Save edit'}).click();
+      assert.deepEqual(await page.evaluate(() => calls.at(-1)), {url:'/api/env/sessions/room/team/messages/m_1',
+        method:'PATCH', body:{n:1,text:'Revised'}});
+      assert.equal(await draft.inputValue(), 'Keep my draft\n');
+      await page.locator('[data-reuse]').click();
+      assert.match(await draft.inputValue(), /Keep my draft[\s\S]*\+new/);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.deepEqual(errors, []);
       checked.push(width);
       await page.close();
