@@ -253,3 +253,54 @@ def test_preview_capability_is_admin_only_and_obeys_both_gates(board, owner, mon
     monkeypatch.setenv("GYMHUB_ARENA_PREVIEW", "1")
     monkeypatch.setenv("GYMHUB_ENV_TASKS", "0")
     assert owner.get("/api/me").json()["arena_preview"] is False
+
+
+def test_admin_rank_replays_completion_corrections_and_changed_verdicts_once(board, owner):
+    from gymhub.envtasks.benchmarks import budgets as b, completion as q
+    from tests.test_benchmark_completion import report
+
+    store = board.store
+    policy = seed(store)
+    ticket = a.reserve(store, "round", "eve", policy["task_versions"][0], "first", at=110)
+    ledger, key = ticket["ledger_id"], ticket["reservation_id"]
+    sid = a.bind(store, ledger, key, at=111)["session_id"]
+    p.receive(store, ledger, key, result()["artifact_digest"], entrant_id="eve", at=115)
+
+    def preview():
+        response = owner.post(URL, json={"entrant_ids": ["ann", "eve"]}, headers=H)
+        assert response.status_code == 200
+        assert sid not in response.text and "evidence_digest" not in response.text
+        data = response.json()["preview"]
+        assert data["trace_basis"] == "references-only" and data["policy_digest"] == c.digest(policy)
+        return data
+
+    assert preview()["rows"][1]["awaiting_result"] == 1
+    previous = []
+    for index, (reason, status) in enumerate([("initial", "infra_error"), ("infrastructure_correction", "passed"),
+                                              ("reverification", "failed"), ("reverification", "passed")]):
+        now = 116 + 5 * index
+        head = p.read(store, ledger, key)["head"]
+        identity = q.job_id(sid, head)
+        hold = b.hold(store, sid, q.hold_key(identity), identity, 0, at=now, lease_sec=50)
+        auth = {"worker_id": "worker", "destination_id": "approved_host", "deployment_digest": "sha256:" + "a" * 64,
+                "artifact_ref": "scoped_blob", "hold_id": hold["hold_id"], "expires_at": 155}
+        job = q.create(store, ledger, key, expected_head=head, reason=reason, authorization=auth, at=now)
+        lease = f"lease-{index}"
+        q.start(store, identity, worker_id="worker", grant_id=job["grant"]["id"], lease_id=lease, at=now, lease_sec=15)
+        delivery = report(job, status)
+        for _ in range(2):
+            q.accept(store, identity, delivery, worker_id="worker", lease_id=lease, at=now + 1)
+            q.publish(store, identity, at=now + 2)
+        journal = p.read(store, ledger, key)
+        assert journal["records"][:-1] == previous and len(journal["records"]) == index + 1
+        previous = journal["records"]
+        data = preview()
+        eve = next(row for row in data["rows"] if row["entrant_id"] == "eve")
+        assert eve["rank"] == (1 if status == "passed" else 2)
+        for counts in (eve, eve["tasks"][0]):
+            assert counts["started"] == counts["denominator"] == counts["accepted_submissions"] == 1
+            assert counts["infra_errors"] == int(status == "infra_error")
+            assert counts["failed"] == int(status == "failed")
+            assert counts["revised_starts"] == counts["corrected_starts"] == int(index > 0)
+            assert counts["rechecked_starts"] == counts["changed_verdict_starts"] == int(index > 1)
+    assert preview() == data

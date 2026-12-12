@@ -85,6 +85,9 @@ const path = require('node:path');
       assert.match(text, /Charge amounts are not provided/);
       assert.match(text, /not establish human-only work, autonomy, or ability/);
       assert.match(text, /Accepted submissions 1 · Awaiting a first result 0 · Revised starts 0/);
+      assert.match(text, /0 of 1 starts reference participation evidence/);
+      assert.match(text, /Rechecked starts 0 · Verdict changed at least once 0/);
+      assert.match(text, /cannot verify the contents or completeness of a trace/);
       const summary = page.locator('#arena-results summary').first();
       await summary.focus();
       await page.keyboard.press('Enter');
@@ -102,6 +105,10 @@ const path = require('node:path');
         };
         const corruptions = [
           rows => { rows[0].rank = 2; },
+          rows => { rows[0].rechecked_starts = rows[0].tasks[0].rechecked_starts = 1; },
+          rows => { rows[0].corrected_starts = rows[0].tasks[0].corrected_starts = 1; },
+          rows => { rows[0].changed_verdict_starts = rows[0].tasks[0].changed_verdict_starts = 1; },
+          rows => { rows[0].revised_starts = rows[0].tasks[0].revised_starts = 1; },
           rows => { rows[0].coverage.started_tasks = 0; },
           rows => { rows[0].tasks[0].revised_starts = 1; },
           rows => { rows[0].participation_claims.declared_modes.pending++; },
@@ -116,7 +123,8 @@ const path = require('node:path');
         const splitTie = valid(tie);
         tie.rows[1].rank = 1;
         [tie.rows[0], tie.rows[1]] = [tie.rows[1], tie.rows[0]];
-        return [valid(fixture.preview), validTie, splitTie, valid(tie), ...corruptions.map(change => {
+        return [valid(fixture.preview), validTie, splitTie, valid(tie),
+          valid({ ...fixture.preview, trace_basis: 'verified' }), ...corruptions.map(change => {
           const report = structuredClone(fixture.preview);
           change(report.rows);
           return valid(report);
