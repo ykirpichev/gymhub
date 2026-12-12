@@ -34,7 +34,8 @@ function arenaReport(report, edition, entrants) {
       || report.cohort_digest !== edition.policy.cohort_digest || !Array.isArray(report.rows)
       || report.rows.length !== entrants.length || report.rows.length > 64) throw new Error("Invalid preview");
   const counts = ["started", "completed", "scored", "resolved", "failed", "infra_errors", "infra_excluded",
-    "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost", "unfinished", "denominator"];
+    "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost", "unfinished", "denominator",
+    "accepted_submissions", "awaiting_result", "revised_starts"];
   const tasks = [...edition.policy.task_versions].sort();
   const rate = row => {
     if (row.denominator === 0) {
@@ -45,14 +46,34 @@ function arenaReport(report, edition, entrants) {
     return `${row.resolved} / ${row.denominator} (${(100 * row.resolved / row.denominator).toFixed(1)}%)`;
   };
   const checked = row => {
-    if (counts.some(key => !arenaInteger(row[key], 512)) || row.resolved > row.denominator) throw new Error("Invalid counts");
+    if (!arenaInteger(row.started, 512) || counts.some(key => !arenaInteger(row[key], row.started))
+        || row.completed + row.unfinished !== row.started || row.resolved + row.failed !== row.scored
+        || row.scored + row.infra_errors > row.completed || row.infra_excluded > row.infra_errors
+        || row.scored + row.infra_excluded + row.unverified_results > row.started
+        || (edition.policy.denominator_rule === "all-starts@1" && row.infra_excluded !== 0)
+        || row.denominator !== row.started - row.infra_excluded || row.efficiency_eligible > row.scored
+        || row.scored + row.awaiting_result > row.accepted_submissions || row.awaiting_result > row.unfinished
+        || row.accepted_submissions > row.completed + row.awaiting_result) throw new Error("Invalid counts");
     return rate(row);
   };
   if (JSON.stringify(report.rows.map(row => row.entrant_id).sort()) !== JSON.stringify([...entrants].sort())) throw new Error("Wrong roster");
-  const rows = report.rows.map(row => {
+  let starts = 0, previous = null, rank = null;
+  const rows = report.rows.map((row, index) => {
     const resolved = checked(row);
-    if ((row.denominator === 0) !== (row.rank === null)) throw new Error("Invalid rank");
-    if (row.rank !== null && (!arenaInteger(row.rank, 64) || row.rank < 1)) throw new Error("Invalid rank");
+    starts += row.started;
+    if (starts > 512) throw new Error("Too many starts");
+    // Compare exact fractions, before rounding for display. Unranked rows always come last.
+    if (row.denominator) {
+      const delta = previous ? row.resolved * previous.denominator - previous.resolved * row.denominator : 0;
+      if (previous && (!previous.denominator || delta > 0)) throw new Error("Invalid ranking order");
+      if (!previous || delta < 0) rank = index + 1;
+    } else {
+      rank = null;
+    }
+    if (row.rank !== rank || (previous && rank === previous.rank && row.entrant_id <= previous.entrant_id)) {
+      throw new Error("Invalid rank or tie order");
+    }
+    previous = row;
     if (!Array.isArray(row.tasks) || row.tasks.length !== tasks.length
         || JSON.stringify(row.tasks.map(t => t.task_version_id).sort()) !== JSON.stringify(tasks)
         || row.coverage?.total_tasks !== tasks.length || !arenaInteger(row.coverage.started_tasks, tasks.length)) throw new Error("Invalid coverage");
@@ -61,17 +82,32 @@ function arenaReport(report, edition, entrants) {
     const levels = ["pending", "declared", "observed_workspace", "controlled"];
     if (!claims || modes.some(k => !arenaInteger(claims.declared_modes?.[k], 512))
         || levels.some(k => !arenaInteger(claims.evidence_levels?.[k], 512))) throw new Error("Invalid claims");
-    const taskRows = row.tasks.map(t => `<tr><th scope="row"><code>${esc(t.task_version_id)}</code></th><td>${t.started}</td><td>${esc(checked(t))}</td><td>${t.unfinished}</td></tr>`).join("");
+    const taskRows = row.tasks.map(t => {
+      const result = checked(t);
+      if (t.started > edition.policy.attempt_limit) throw new Error("Attempt limit exceeded");
+      return `<tr><th scope="row"><code>${esc(t.task_version_id)}</code></th><td>${t.started}</td><td>${esc(result)}</td>
+        <td>${t.failed}</td><td>${t.unfinished}</td><td>${t.accepted_submissions}</td><td>${t.awaiting_result}</td><td>${t.revised_starts}</td></tr>`;
+    }).join("");
+    const pending = claims.declared_modes.pending;
+    if (counts.some(k => row.tasks.reduce((total, t) => total + t[k], 0) !== row[k])
+        || row.coverage.started_tasks !== row.tasks.filter(t => t.started > 0).length
+        || modes.reduce((total, k) => total + claims.declared_modes[k], 0) !== row.started
+        || levels.reduce((total, k) => total + claims.evidence_levels[k], 0) !== row.started
+        || pending !== claims.evidence_levels.pending || pending > row.unfinished || row.awaiting_result > pending
+        || pending + row.revised_starts > row.started) throw new Error("Inconsistent attempt totals");
     return `<article class="panel"><h3>${esc(row.entrant_id)}</h3>
       <p>Rank: ${row.rank ?? "not ranked"} · Resolved rate: <b>${esc(resolved)}</b> · Task coverage: ${row.coverage.started_tasks} / ${row.coverage.total_tasks}</p>
       <dl class="arena-meta"><dt>Attempt outcomes</dt><dd>${row.started} started; ${row.completed} completed; ${row.scored} scored; ${row.resolved} resolved; ${row.failed} failed; ${row.unfinished} unfinished.</dd>
+      <dt>Submission history</dt><dd>Accepted submissions ${row.accepted_submissions} · Awaiting a first result ${row.awaiting_result} · Revised starts ${row.revised_starts}.
+        Each start counts once using its latest result.</dd>
       <dt>Infrastructure and verification</dt><dd>${row.infra_errors} reported infrastructure errors; ${row.infra_excluded} trusted and excluded by policy; ${row.unverified_results} unverified results.</dd>
       <dt>Cost evidence</dt><dd>Model cost unknown for ${row.unknown_model_cost} / ${row.started} starts; compute cost unknown for ${row.unknown_compute_cost} / ${row.started} starts.
         ${row.efficiency_eligible} scored starts have both costs marked measured. Charge amounts are not provided by this preview.</dd>
       <dt>Starts by declared mode</dt><dd>${modes.map(k => `${esc(k)}: ${claims.declared_modes[k]}`).join("; ")}</dd>
       <dt>Starts by evidence level</dt><dd>${levels.map(k => `${esc(k.replaceAll("_", " "))}: ${claims.evidence_levels[k]}`).join("; ")}</dd></dl>
       <details><summary>Per-task coverage and outcomes</summary><div class="arena-table" role="region" aria-label="Per-task results for ${esc(row.entrant_id)}" tabindex="0">
-        <table class="table"><thead><tr><th scope="col">Task version</th><th scope="col">Starts</th><th scope="col">Resolved rate</th><th scope="col">Unfinished</th></tr></thead><tbody>${taskRows}</tbody></table></div></details></article>`;
+        <table class="table"><thead><tr><th scope="col">Task version</th><th scope="col">Starts</th><th scope="col">Resolved rate</th><th scope="col">Failed</th><th scope="col">Unfinished</th>
+          <th scope="col">Receipts</th><th scope="col">Awaiting result</th><th scope="col">Revised starts</th></tr></thead><tbody>${taskRows}</tbody></table></div></details></article>`;
   }).join("");
   return `<h2 tabindex="-1" id="arena-result-heading">Standings preview</h2>
     <p>This is the roster you selected, not a certified or complete cohort. Reads are consistent per document, not a sealed snapshot.</p>

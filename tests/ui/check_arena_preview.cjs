@@ -84,12 +84,46 @@ const path = require('node:path');
       assert.match(text, /not a certified or complete cohort/);
       assert.match(text, /Charge amounts are not provided/);
       assert.match(text, /not establish human-only work, autonomy, or ability/);
+      assert.match(text, /Accepted submissions 1 · Awaiting a first result 0 · Revised starts 0/);
       const summary = page.locator('#arena-results summary').first();
       await summary.focus();
       await page.keyboard.press('Enter');
       await page.getByRole('region', { name: 'Per-task results for ann' }).waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.equal(await page.evaluate(() => localStorage.length), 0);
+
+      await page.getByRole('columnheader', { name: 'Revised starts' }).waitFor();
+      // A plausible number can still contradict its policy, task totals or ranking.
+      const accepted = await page.evaluate(() => {
+        const edition = fixture.page.editions[0];
+        const roster = fixture.preview.rows.map(r => r.entrant_id);
+        const valid = report => {
+          try { arenaReport(report, edition, roster); return true; } catch { return false; }
+        };
+        const corruptions = [
+          rows => { rows[0].rank = 2; },
+          rows => { rows[0].coverage.started_tasks = 0; },
+          rows => { rows[0].tasks[0].revised_starts = 1; },
+          rows => { rows[0].participation_claims.declared_modes.pending++; },
+          rows => { rows[0].awaiting_result = rows[0].tasks[0].awaiting_result = 1; },
+          rows => { rows[1].rank = 1; },
+          rows => { rows.reverse(); },
+        ];
+        const tie = structuredClone(fixture.preview);
+        tie.rows[1] = { ...structuredClone(tie.rows[0]), entrant_id: tie.rows[1].entrant_id };
+        const validTie = valid(tie);
+        tie.rows[1].rank = 2;
+        const splitTie = valid(tie);
+        tie.rows[1].rank = 1;
+        [tie.rows[0], tie.rows[1]] = [tie.rows[1], tie.rows[0]];
+        return [valid(fixture.preview), validTie, splitTie, valid(tie), ...corruptions.map(change => {
+          const report = structuredClone(fixture.preview);
+          change(report.rows);
+          return valid(report);
+        })];
+      });
+      assert.deepEqual(accepted.slice(0, 4), [true, true, false, false]);
+      assert.ok(accepted.slice(4).every(value => value === false));
 
       // Invalid roster is refused in the UI; old results are cleared before any new request.
       await roster.fill('ann\nann');

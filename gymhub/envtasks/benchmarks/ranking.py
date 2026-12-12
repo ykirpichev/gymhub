@@ -16,7 +16,7 @@ MAX_CELLS = 128
 MAX_STARTS = 512
 COUNTS = ("started", "completed", "scored", "resolved", "failed", "infra_errors", "infra_excluded",
           "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost",
-          "unfinished", "denominator")
+          "unfinished", "denominator", "accepted_submissions", "awaiting_result", "revised_starts")
 
 
 def _rate(counts):
@@ -69,6 +69,7 @@ def standings(store, edition_id: str, entrant_ids: list[str]) -> dict:
                 raise c.ContractError("admission context differs from frozen edition")
             manifest = store.get(e.TASKS, task_id)["manifest"]
             records, journal_sources = [], []
+            accepted = awaiting = revised = 0
             bound = [(key, entry) for key, entry in sorted(ledger["entries"].items()) if entry["state"] == "bound"]
             starts += len(bound)
             if starts > MAX_STARTS:
@@ -77,11 +78,16 @@ def standings(store, edition_id: str, entrant_ids: list[str]) -> dict:
                 journal = p._journal(store.get(p.JOURNALS, entry["session_id"]), ledger, entry, key, policy, manifest)
                 journal_sources.append({"session_id": entry["session_id"], "digest": c.digest(journal)})
                 records.extend(journal["records"])
+                if journal["receipt"] is not None:
+                    accepted += 1
+                    awaiting += not journal["records"]
+                revised += len(journal["records"]) > 1
                 latest = journal["records"][-1] if journal["records"] else None
                 evidence[latest["participation"]["evidence_level"] if latest else "pending"] += 1
                 modes[latest["participation"]["declared_mode"] if latest else "pending"] += 1
             counts = r.replay(ledger, policy, records, manifest=manifest)
-            counts["failed"] = counts["scored"] - counts["resolved"]
+            counts.update(failed=counts["scored"] - counts["resolved"], accepted_submissions=accepted,
+                          awaiting_result=awaiting, revised_starts=revised)
             for name in COUNTS:
                 totals[name] += counts[name]
             task_rows.append({"task_version_id": task_id, **{name: counts[name] for name in COUNTS},

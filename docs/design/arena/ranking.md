@@ -46,6 +46,20 @@ a truncated leaderboard. The function writes nothing and leaves legacy weekly
 standings unchanged. Authentication, trusted result writers, frozen cohort
 membership, archival/export/deletion and final publication remain C1 runtime work.
 
+### Submission and revision counts
+
+The preview reports three counts per entrant and per task from the validated journals already
+read for ranking. `accepted_submissions` counts bound starts with an accepted receipt.
+`awaiting_result` counts the subset with no recorded result yet. This describes the evidence
+at read time and makes no claim that a verifier is running. `revised_starts` counts starts with
+at least one superseding revision, including infrastructure corrections. Repeated delivery adds
+nothing. Multiple revisions of one result contribute one revised start. Only the latest result
+contributes to the outcome counts. The preview omits session identifiers and receipt contents.
+
+The browser checks the task totals against each entrant, verifies coverage and participation
+counts, and recomputes competition ranks by comparing exact fractions before showing the report.
+Inconsistent data invalidates the entire preview. These checks do not authenticate the writer.
+
 ## Admin preview endpoint
 
 With both `GYMHUB_ENV_TASKS=1` (or `pilot`) and `GYMHUB_ARENA_PREVIEW=1`, the board
