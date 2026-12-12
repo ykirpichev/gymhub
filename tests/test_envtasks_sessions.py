@@ -229,9 +229,7 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
 
 
-def test_the_tasks_page_is_offered_only_with_the_flag(tmp_path, monkeypatch):
-    from gymhub.board import app as board_app
-
-    index = (Path(board_app.STATIC) / "index.html").read_text()
+def test_the_tasks_page_is_offered_only_with_the_flag(board):
+    index = (Path(board.STATIC) / "index.html").read_text()
     assert '/static/envtasks.js' in index and 'id="nav-tasks" class="hidden"' in index
-    assert "envtasks.js?v=" in board_app.INDEX_HTML  # cache-busted like the other assets
+    assert "envtasks.js?v=" in board.INDEX_HTML  # cache-busted like the other assets
