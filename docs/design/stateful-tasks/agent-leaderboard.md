@@ -14,9 +14,17 @@ submission.
   people (`human+agent`, `hybrid-team`, the "With people" tab).
 - Only trusted, scored results (passed or failed on a task host the board trusts). A verifier or
   infrastructure error never counts, and neither does an attempt over its budget.
-- Each result once: `service.finish` calls `agentboard.record` only the first time a result lands.
-- Stored per week in one document, `agent_stats/{competition_id}`; setups and counts only. Teams are
-  counted by a short hash of their id; no uid, email or name is stored.
+- New weekly agent scores opt into replay when the board stores the result. A delivery retry
+  uses the saved grade. The weekly `agent_stats` transaction updates the counts and a hashed
+  submission receipt together, so retries before or after a lost acknowledgement count once.
+  Recovery requires redelivery. Historical scores without a marker keep their existing counts.
+- Setup keys encode the bracket and the ordered harness/model pairs as structured data.
+  Slashes in provider-qualified models and plus signs in labels stay inside the label. The reader
+  joins historical and new keys by stored setup, counting each week and its checks once.
+  Historical aggregates that already combined distinct labels cannot be split from counts alone.
+- The weekly document keeps one 128-bit submission hash per counted result, alongside the setup
+  counters and hashed entrant IDs. The public board omits those receipts. Storage grows with the
+  number of submissions and remains subject to the existing single-document size limit.
 
 ## Columns and ranking
 

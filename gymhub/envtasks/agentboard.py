@@ -6,23 +6,17 @@ pass rate over many runs on fresh hidden tests, not one lucky submission.
 
     agent_stats/{competition_id}   one document per week: {configs: {key: {bracket, agents: [{harness, model}],
                                    tasks: {task_version_id: {attempts, solved, reward_sum, cost_sum, cost_n,
-                                   hosted, solve_ms: [...]}}, entrants: [...]}}}. Folded in by transaction when
-                                   a result lands for the first time (service.finish), so a repeat never counts
-                                   twice. Only rosters with an agent, only trusted scored results (passed or
+                                   hosted, solve_ms: [...]}}, entrants: [...]}}, counted: [submission hashes]}.
+                                   A transaction records the receipt and updates counts together.
+                                   Only rosters with an agent, only trusted scored results (passed or
                                    failed; errors on our side never count), and never an over-budget attempt.
 
 How a row ranks: by the lower bound of the 95% Wilson interval of its pass rate (solved / attempts), so
 three solves in three runs does not beat 45 in 50; then cheaper per solve (unknown cost last); then the
 faster median solve.
 
-Trust (what the label on each row says):
-- "observed": every attempt ran in a hosted workspace on the board's task host (where=remote). For an agent
-  that means each step went through the attempt's MCP link into a sandbox with no network, so GymHub saw
-  the work, not only the result.
-- "declared": the work ran on the entrant's own machine. The score is still the board's (hidden tests in a
-  fresh container on a trusted host), but which harness and model did the work, and whether a person
-  helped, is what the entrant declares (threat model T16).
-- "mixed": some of each.
+Trust reports workspace location only: observed for hosted workspaces, declared for local
+or unrecorded locations, mixed for both. The team declares harness, model and participation.
 Rechecks (competitions.reverify, fresh hidden cases on the top results when a week closes) are read from
 the weekly standings: how many of a setup's checked results held.
 
@@ -39,6 +33,7 @@ Nothing here carries a uid, an email or a person's name: setups, counts and team
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 import statistics
@@ -76,15 +71,16 @@ def bracket(view: str) -> str:
 
 
 def setup_key(bracket_name: str, setups: list[dict]) -> str:
-    text = bracket_name + "|" + "+".join(f"{s['harness']}/{s['model']}" for s in setups)
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    # Harness and model names can themselves contain "/" or "+".
+    pairs = [(s["harness"], s["model"]) for s in setups]
+    encoded = json.dumps([bracket_name, pairs], separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 # ---- recording ---------------------------------------------------------------------------------------------
 
 def record(store: Store, result: dict, session: dict) -> bool:
-    """Fold one result into its week's agent stats. Call it once per result (service.finish does, only
-    when the result is new). True when it counted."""
+    """Fold the stored result once, including after lost responses or interrupted delivery."""
     competition_id = session.get("competition_id") or ""
     entrant = session.get("entrant") or {}
     roster = competitions.public_roster(entrant)
@@ -95,6 +91,11 @@ def record(store: Store, result: dict, session: dict) -> bool:
         if not contracts.Result.from_dict(result).rankable():
             return False
     except contracts.BadDocument:
+        return False
+    submission = result.get("submission_id")
+    if (not isinstance(submission, str) or not submission or session.get("submission_id", submission) != submission
+            or result.get("session_id", session.get("session_id")) != session.get("session_id")
+            or result.get("competition_id", competition_id) != competition_id):
         return False
     usage = result.get("usage") or {}
     if usage.get("over"):
@@ -109,8 +110,17 @@ def record(store: Store, result: dict, session: dict) -> bool:
     # Counted as a short hash: this document never holds an id that leads back to a person.
     entrant_id = hashlib.sha256((entrant.get("entrant_id") or f"solo_{session.get('uid')}").encode()).hexdigest()[:12]
 
+    receipt = hashlib.sha256(submission.encode()).hexdigest()[:32]
+    changed = []
+
     def fold(doc: dict | None) -> dict:
+        changed.clear()
         doc = dict(doc or {"competition_id": competition_id, "configs": {}})
+        counted = doc.get("counted") or []
+        if receipt in counted:
+            return doc
+        doc["counted"] = [*counted, receipt]
+        changed.append(True)
         configs = dict(doc.get("configs") or {})
         config = dict(configs.get(key) or {"bracket": group, "agents": setups, "tasks": {}, "entrants": []})
         tasks = dict(config.get("tasks") or {})
@@ -138,7 +148,7 @@ def record(store: Store, result: dict, session: dict) -> bool:
 
     store.transact("agent_stats", competition_id, fold)
     competitions._forget(f"agent_stats:{competition_id}")
-    return True
+    return bool(changed)
 
 
 # ---- anti-gaming at the start ----------------------------------------------------------------------------
@@ -252,9 +262,12 @@ def board(store: Store, scope: str = "week", competition_id: str = "", task: str
         doc = _stats(competition["competition_id"], store)
         order = {t["task_version_id"] for t in competition.get("tasks") or []}
         checks = _rechecks(store, competition)
-        for key, config in (doc.get("configs") or {}).items():
+        counted_keys = set()
+        for config in (doc.get("configs") or {}).values():
             if bracket_name != "all" and config.get("bracket") != bracket_name:
                 continue
+            # A week may have both legacy and structured keys for one setup.
+            key = setup_key(config["bracket"], config["agents"])
             row = merged.setdefault(key, {"bracket": config.get("bracket"), "agents": config.get("agents") or [],
                                           "attempts": 0, "solved": 0, "reward_sum": 0.0, "cost_sum": 0.0, "cost_n": 0,
                                           "hosted": 0, "solve_ms": [], "entrants": set(), "weeks": 0, "checked": 0, "held": 0,
@@ -269,8 +282,11 @@ def board(store: Store, scope: str = "week", competition_id: str = "", task: str
                     row[field] += numbers.get(field) or 0
                 row["solve_ms"] += list(numbers.get("solve_ms") or [])
             if counted:
-                row["weeks"] += 1
                 row["entrants"].update(config.get("entrants") or [])
+                if key in counted_keys:
+                    continue
+                counted_keys.add(key)
+                row["weeks"] += 1
                 if not wanted:
                     checked, held = checks.get(key, [0, 0])
                     row["checked"] += checked
