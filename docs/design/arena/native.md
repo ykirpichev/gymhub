@@ -336,12 +336,18 @@ Where it is tested:
   - evidence-file bounds;
   - a capable generic worker still leasing nothing.
 - `tests/test_native_completion_docker.py` uses real containers in CI job
-  `native-bounded-verifier-docker` (exact count 40 + 3, zero skips). It qualifies the exemplar
+  `native-bounded-verifier-docker` (exact count 40 + 4, zero skips). It qualifies the exemplar
   against the pinned digests and binds it to the job's image IDs and actual CI checkout revision. It then checks:
   - the reference passes;
   - the unchanged starter and a wrong answer fail;
   - an admitted, unsubmitted start stays unfinished;
   - retries of the passing delivery replay without a container or a revision;
+  - an explicit reverification runs the identical submission in fresh containers under another
+    hold, grant and lease, then appends revision two to the same journal. Both deliveries can
+    replay while the denominator remains one. The private CI evidence links the parent revision,
+    its original evidence digest, the new verdict and the CI host CPU architecture. The comparison
+    uses the untimed functional rule in `native.rerun_agrees`. In-process tests also simulate
+    disagreement, cancelling the check before acceptance and preserving the original journal;
   - replay and standings come from the persisted journals, with costs unknown;
   - mismatches start no container, and every container is confirmed removed.
 
@@ -352,7 +358,9 @@ What this is not:
   upstream billing or provider contract.
 - Every gate listed above stays closed: schema-2 freeze, dispatch, the trusted writer, and a
   qualified executor. No runtime executor design is implied or approved here.
-- Records say `trusted_worker` because the CI test process stands in for one.
+- Records say `trusted_worker` because the CI test process stands in for one. Both runs use
+  the same CI runner. This checks repeatability only. Independent worker qualification, GPU
+  timing and a live policy for disputes remain open.
 - Evidence is kept as bounded private files (mode 0600, ≤ 4 KiB, named by digest) in the test's
   temp tree. That is not an evidence or key storage product. Diagnostics are discarded.
 

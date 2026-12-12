@@ -317,3 +317,63 @@ def test_valid_schema_two_policy_reaches_the_closed_freeze_gate(arena):
     from pool import executions
     with pytest.raises(executions.GateUnavailable):
         executions.production_gate()
+
+
+@pytest.mark.parametrize("source", [CORRECT, WRONG])
+def test_fresh_recheck_revises_one_start_and_preserves_both_grants(arena, source):
+    arena, engine = arena
+    start = scored(arena, "ann", "a1", source)
+    initial = arena.journal_of(start)
+    check = arena.recheck(start)
+    assert check.session_id == start.session_id and check.job_id != start.job_id
+    assert arena.lease(check) != arena.lease(start)
+    assert arena.job(check)["grant"]["hold_id"] != arena.job(start)["grant"]["hold_id"]
+    with pytest.raises(BindingRefused):
+        arena.verify(check, source.encode() + b" ")
+    assert len(engine.runners) == 1
+    arena.verify(check, source.encode())
+    done = arena.publish(check)
+    assert len(engine.runners) == 2
+    assert arena.publish(check) == done
+    arena.publish(start)
+    proof = arena.evidence(arena.report_of(check)["evidence_digest"])
+    assert proof["initial_evidence_digest"] == arena.report_of(start)["evidence_digest"]
+    assert proof["verdict"] == arena.evidence(proof["initial_evidence_digest"])
+    first, second = arena.journal_of(start)["records"]
+    assert [first] == initial["records"]
+    assert second["previous"] == initial["head"] and second["reason"] == "reverification"
+    assert first["outcome"] == second["outcome"]
+    assert arena.replay(start)["denominator"] == 1
+    with pytest.raises(BindingRefused):
+        arena.recheck(start)
+    with pytest.raises(BindingRefused):
+        arena.verify(check, source.encode())
+    assert len(engine.runners) == 2
+
+
+def test_unpublished_or_disagreeing_recheck_cannot_change_the_original(arena):
+    arena, engine = arena
+    start = submitted(arena, "ann", "a1", CORRECT)
+    with pytest.raises(BindingRefused):
+        arena.recheck(start)
+    arena.verify(start, CORRECT.encode())
+    arena.publish(start)
+    journal = arena.journal_of(start)
+    check = arena.recheck(start)
+    engine.next_hooks = {"solve": lambda runner: lambda a, b: [a + b, 0]}
+    with pytest.raises(NoOutcome, match="verdicts differ"):
+        arena.verify(check, CORRECT.encode())
+    assert len(engine.runners) == 2
+    assert arena.job(check)["accepted"] is None and arena.job(check)["cancel"]
+    assert arena.publish(check)["status"] == "benchmark_cleanup"
+    assert arena.journal_of(start) == journal
+
+
+def test_recheck_needs_the_retained_original_evidence(arena):
+    arena, engine = arena
+    start = scored(arena, "ann", "a1", CORRECT)
+    path, = arena.evidence_dir.iterdir()
+    path.write_bytes(b"{}")
+    with pytest.raises(BindingRefused, match="initial evidence"):
+        arena.recheck(start)
+    assert len(engine.runners) == 1 and len(arena.journal_of(start)["records"]) == 1
