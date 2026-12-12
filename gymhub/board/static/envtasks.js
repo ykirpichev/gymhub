@@ -59,6 +59,19 @@ function envFeedbackSummary(f) {
     ${calls ? `<table class="table"><tbody>${calls}</tbody></table>` : `<p class="muted small">Nobody yet.</p>`}`;
 }
 
+function envPilotCosts(rows) {
+  if (!rows?.length) return "";
+  const usd = (value) => value == null ? "–" : (value > 0 && value < 0.000001 ? "&lt;$0.000001"
+    : "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
+  const component = (cost, starts) => `<td>${Number(cost.recorded)} of ${Number(starts)} recorded
+    <div class="small muted">Subtotal ${usd(cost.subtotal_usd)} · mean ${usd(cost.mean_usd)}</div></td>`;
+  return `<h3>Costs in recent sessions</h3>
+    <table class="table"><thead><tr><th>Roster</th><th>Sandbox and checks (estimate)</th><th>Model spend (declared)</th></tr></thead>
+    <tbody>${rows.map((row) => `<tr><td>${esc(row.roster)}</td>${component(row.sandbox, row.starts)}${component(row.declared, row.starts)}</tr>`).join("")}</tbody></table>
+    <p class="small muted">Each mean requires a recorded value for every start in that row, including failed and unfinished sessions.
+      A dash means unavailable. Declarations may be partial. These components exclude provider settlement and overhead.</p>`;
+}
+
 // Admins: pilot analytics and the board's Modal estimate (gymhub/envtasks/spend.py, /api/env/admin/pilot).
 async function envPilotPanel() {
   const panel = document.getElementById("env-pilot");
@@ -74,12 +87,15 @@ async function envPilotPanel() {
   panel.innerHTML = `<h3>Pilot (admins)</h3>
     <p class="small">Modal today: <b>${usd(data.spent_today_usd)}</b> of ${data.limit_usd ? usd(data.limit_usd) : "no limit"}
       (new browser workspaces pause at the limit until 00:00 UTC). Last 7 days: ${week}</p>
-    <p class="muted small">${data.people} people in the last ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions. An estimate at Modal's sandbox rates; check the Modal dashboard for the bill.</p>
+    <p class="muted small">The latest ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions span ${data.people} accounts, including owners of agent runs.
+      Submissions include pending results. Passes and best grades require trusted workers.
+      Modal estimates cover separate UTC calendar days. Check the provider dashboard for the bill.</p>
     <p class="small"><button class="small-button" id="env-wake">Wake the task host</button>
       <span class="muted small" id="env-wake-result">It runs only when woken (no schedule): sessions and submissions wake it; use this if one seems stuck.</span></p>
-    <table class="table"><thead><tr><th>task</th><th>starts</th><th>browser</th><th>people</th><th>submitted</th><th>passed</th>
+    <table class="table"><thead><tr><th>task</th><th>starts</th><th>browser</th><th>accounts</th><th>submitted</th><th>passed</th>
       <th>best</th><th>infra fails</th><th>start wait (median / max)</th><th>verify</th><th>Modal 14 d</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="11" class="muted">No sessions yet.</td></tr>`}</tbody></table>
+    ${envPilotCosts(data.session_costs)}
     ${envFeedbackSummary(data.feedback)}`;
   document.getElementById("env-wake")?.addEventListener("click", async (event) => {
     event.target.disabled = true;

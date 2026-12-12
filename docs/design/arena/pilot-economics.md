@@ -20,6 +20,19 @@ and windows need not match. Dividing that spend by the displayed starts would no
 cost per attempt. The estimate also omits some provider charges; a spending fuse is not a provider
 hard cap. Preserve these existing views and label their scope.
 
+The admin Tasks panel now also reports **recent environment sessions** by frozen roster kind.
+Each start stays in its row, including cancelled and unfinished sessions. A missing roster is
+unknown. A session counts as submitted once it has a submission ID. A session and its grading
+result can report the same infrastructure failure, counted once. Passes and best grades use
+trusted results bound to the session and submission. Account counts include accountable owners
+of agent-only sessions and cannot establish human participation.
+
+The panel shows recorded values and subtotals separately for estimated sandbox and check costs
+and declared model spend. A component mean requires a value on every sampled start in that
+row. A recorded zero counts. Declarations may cover only some seats. There is no combined cost
+or allocation from the separate 14-day Modal series. The panel cannot establish Arena enrollment,
+returns, settled costs, or coverage of every charge.
+
 The [matched-cohort contract](cohort-export.md) defines comparison studies. This D2 plan asks a narrower
 product question: who tried the pilot, who returned, what the admitted work cost, and what opt-in
 participants said about a specific future offer. It does not measure ability or causal improvement.
