@@ -1,7 +1,7 @@
 {
-  "gyms_revision": "2b80eee8f892e05b852e28912ae4e4329d724ac8",
+  "gyms_revision": "4e9a12c7f1866b66bc723ecfa1b5ecea49358f68",
   "task_ids": {
-    "algo/bellman_ford/python": "bt_6fd41d5af810c3f941bc31812637a4dcc5b111e7d70e718d61c790dc28611e12",
-    "triton/add_rms_norm/triton": "bt_b593ab65695405271da4a93578983c558bdbada661a7e7ffce99aef050df0b8a"
+    "algo/bellman_ford/python": "bt_e7ccfe0445128dd0ae6a027ba19e8909c6d6bab5514d2d0534c70326dbea637a",
+    "triton/add_rms_norm/triton": "bt_576ba946da7bd346f9f0a42714bf81489c402f7bcd033dc106bb4c4d95e95cb9"
   }
 }
