@@ -14,22 +14,30 @@ async function check(browser, base, width) {
   });
   let release;
   const hold = new Promise(resolve => release = resolve);
-  const answer = "The total can balance even when a cent goes to the wrong customer.";
+  const answer = "The client stopped waiting. The server may still have processed the payment.";
+  const code = 'if (attempt < 3) {\n    retry("order");\n}';
+  const formatted = ["### Retry safely", "**Reuse** the `key`.", "1. Save it.\n2. Retry.",
+    "```javascript\n" + code + "\n```", "```text\n" + "result ".repeat(30) + "\n```",
+    '<img src=x onerror="alert(1)"> ![image](/tracking) [link](https://example.org)'].join("\n\n");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {value:{writeText:async text => window.copied = text}});
+  });
   await page.route("**/api/plans/chat", async route => {
     requests.push(route.request().postDataJSON());
     if (requests.length === 1) await hold;
     if (requests.length === 2) return route.fulfill({status:429, json:{detail:"Wait a moment"}});
     await route.fulfill({contentType:"application/x-ndjson",
-      body:[{text:answer}, {done:true}].map(x => JSON.stringify(x)+"\n").join("")});
+      body:[{text:requests.at(-1).question === "Show code" ? formatted : answer},
+        {done:true}].map(x => JSON.stringify(x)+"\n").join("")});
   });
 
-  await page.goto(base + "/#/task/teams/checkout_ledger");
+  await page.goto(base + "/#/tasks/drill/double-charge");
   const panel = page.locator(".excerpt-panel");
   const launcher = page.locator(".excerpt-launch");
   const button = page.locator(".selection-tutor");
   const question = panel.locator("textarea");
   const quote = panel.locator("blockquote");
-  const line = page.locator("[data-cl-patch]");
+  const line = page.locator(".drill-code pre span").nth(2);
   const selected = await line.innerText();
   await line.evaluate(el => getSelection().selectAllChildren(el));
   const before = await page.evaluate(() => scrollY);
@@ -47,9 +55,9 @@ async function check(browser, base, width) {
   await question.press("Enter");
   await panel.getByText("Thinking…").waitFor();
   await panel.getByLabel("Minimize tutor").click();
-  await page.locator('[data-split="2"]').click();
-  await page.locator("[data-cl-fix]").click();
-  await page.getByText("OpenCode revised").waitFor();
+  await page.locator("[data-choice='1']").click();
+  await page.locator("#drill-turn .primary").click();
+  await page.getByText("Decision 2 of 3").waitFor();
   release();
   await page.getByLabel("Reply ready").click();
   await panel.getByText(answer).waitFor();
@@ -64,8 +72,8 @@ async function check(browser, base, width) {
   assert.deepEqual(requests[2], {...requests[0], question:"Why?", history:[{question:requests[0].question,answer}]});
   await panel.getByLabel("Close tutor").click();
 
-  // Select just the revised patch, without approving it.
-  await line.evaluate(el => el.scrollIntoView({block:"center"}));
+  // A screen rectangle isolates one row of a patch and doesn't click the task.
+  await line.scrollIntoViewIfNeeded();
   const bounds = await line.boundingBox();
   await launcher.click();
   await page.keyboard.press("Escape");
@@ -82,11 +90,91 @@ async function check(browser, base, width) {
   await panel.getByText(answer).waitFor();
   assert.deepEqual(requests[3].history, []);
   assert.equal(requests[3].context, await quote.innerText());
-  assert(await page.locator("[data-cl-approve]").isVisible());
+  assert.equal(await page.locator(".drill-choice:disabled").count(), 0);
 
-  await page.goto(base + "/#/tasks");
-  const title = page.locator(".pair-feature h2");
+  // Revisit the first exploration, then make a sibling of "Why?".
+  const history = panel.getByRole("button", {name:"History", exact:true});
+  const tree = panel.locator(".excerpt-tree");
+  await history.click();
+  assert.equal(await tree.locator(".selection").count(), 2);
+  await tree.getByText("Why?", {exact:true}).click();
+  assert.equal(await quote.innerText(), selected);
+  await panel.getByText("Branch from here").first().click();
+  assert.equal(await panel.locator(".chat-message").count(), 1);
+  await question.fill("Show code");
+  await question.press("Enter");
+  const reply = panel.locator(".chat-message").last();
+  await reply.getByText("Copy code").first().waitFor();
+  assert.deepEqual(requests[4], {...requests[2], question:"Show code"});
+  assert.equal(await reply.locator("h3").innerText(), "Retry safely");
+  assert.equal(await reply.locator("p > code").innerText(), "key");
+  assert.equal(await reply.locator("ol li").count(), 2);
+  assert.equal(await reply.locator("img, a, script").count(), 0);
+  assert.equal(await reply.locator("pre code").first().textContent(), code + "\n");
+  assert(await reply.locator("pre").last().evaluate(el => el.scrollWidth > el.clientWidth));
+  assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await reply.getByText("Copy code").first().click();
+  assert.equal(await page.evaluate(() => window.copied), code);
+
+  // Drag the visible corner, then use the keyboard and check the viewport limits.
+  const grip = panel.getByLabel("Resize tutor");
+  const corner = await grip.boundingBox(), start = await panel.boundingBox();
+  const dx = corner.x < start.x + start.width / 2 ? -1 : 1;
+  const dy = corner.y < start.y + start.height / 2 ? -1 : 1;
+  const dw = width < 600 ? -40 : 120;
+  await page.mouse.move(corner.x + 12, corner.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 12 + dx * dw, corner.y + 12 + dy * 60);
+  await page.mouse.up();
+  const resized = await panel.boundingBox();
+  assert.equal(resized.width, start.width + dw);
+  assert.equal(resized.height, start.height + 60);
+  await grip.press(dy > 0 ? "ArrowDown" : "ArrowUp");
+  const larger = await panel.boundingBox();
+  assert.equal(larger.height, resized.height + 24);
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/code"+width+".png"});
+  await history.click();
+  assert.equal(await tree.locator("[aria-current]").innerText(), "Show code");
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/tree"+width+".png"});
+  await page.reload();
+  await launcher.click();
+  await page.locator(".excerpt-picker").getByText("History").click();
+  assert.equal((await panel.boundingBox()).height, larger.height);
+  await tree.getByText("Why?", {exact:true}).click();
+  assert.equal(await panel.locator(".chat-message pre").count(), 0);
+  assert.equal(await panel.locator(".chat-message").count(), 2);
+  assert.equal(requests.length, 5);
+  await panel.getByText("New selection").click();
+  await page.keyboard.press("Escape");
+  assert.equal(await panel.locator(".chat-message").count(), 2);
+  // The local path stays complete as the four-turn inference window moves.
+  for (let i = 1; i <= 4; ++i) {
+    await question.fill("Step " + i);
+    await question.press("Enter");
+    await panel.getByText(answer).nth(i + 1).waitFor();
+  }
+  assert.deepEqual(requests.at(-1).history.map(t => t.question), ["Why?", "Step 1", "Step 2", "Step 3"]);
+  assert.equal(await panel.locator(".chat-message").count(), 6);
+  await history.click();
+  await tree.locator(".selection").last().click();
+  assert.equal(await panel.locator(".chat-message").count(), 0);
+  await question.fill("Fresh start");
+  await question.press("Enter");
+  await panel.getByText(answer).waitFor();
+  assert.deepEqual(requests.at(-1), {...requests[0], question:"Fresh start"});
+  await grip.press("Enter");
+  assert.equal((await panel.boundingBox()).width, first.width);
+  await history.click();
+  page.once("dialog", dialog => dialog.accept());
+  await panel.getByText("Clear history").click();
+  await launcher.click();
+  assert(!await page.locator(".excerpt-picker").getByText("History").isVisible());
+
+  await page.goto(base + "/#/task/teams/checkout_ledger");
+  const title = page.locator(".repo-heading h1");
   await title.waitFor();
+  // The guided checkout demo can push the repository heading below the fold.
+  await title.evaluate(el => el.scrollIntoView({block:'center'}));
   assert(!await panel.isVisible());
   assert.equal(await launcher.count(), 1);
   await launcher.click();

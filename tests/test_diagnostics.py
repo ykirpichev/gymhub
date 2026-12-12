@@ -125,3 +125,9 @@ def test_mock_browser(live_board):
 def test_round_review(live_board):
     base, _ = live_board
     subprocess.run(["node", str(Path(__file__).parent / "ui/check_round_review.cjs"), base], check=True, timeout=100)
+
+
+@pytest.mark.parametrize("live_board", ["diagnostic"], indirect=True)
+def test_round_labs(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(Path(__file__).parent / "ui/check_round_labs.cjs"), base], check=True, timeout=100)

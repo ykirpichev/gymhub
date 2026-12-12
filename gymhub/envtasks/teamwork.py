@@ -867,7 +867,13 @@ def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
         elif size < MAX_DIFF:
             lines = difflib.unified_diff(texts[0].splitlines(keepends=True), texts[1].splitlines(keepends=True),
                                          f"a/{path}", f"b/{path}", n=3)
-            entry["diff"] = "".join(lines)[: MAX_DIFF - size]
+            # difflib leaves unterminated source lines adjacent. Keep the removal
+            # and addition distinct when either file lacks a final newline.
+            patch = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                            for line in lines)
+            entry["diff"] = patch[: MAX_DIFF - size]
+            if len(entry["diff"]) < len(patch):
+                entry["note"] = "Partial diff. The rest of this file exceeds the preview limit."
             size += len(entry["diff"])
         else:
             entry["note"] = "diff too long: not shown"

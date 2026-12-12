@@ -4,7 +4,7 @@ After [setup](../README.md#quickstart), run `.venv/bin/gymhub-board` from the re
 
 ### Find your starting point
 
-Choose **Find my starting point** on the [course page](http://localhost:8080/#/gym/usaaio-round-1) to try 14 optional, untimed questions. There are two per topic. These are separate from the 72 course activities, so you can still take the Advanced mock with fresh questions. Use **Skip** if you are unsure. You can edit your choices on the review screen before finishing.
+Choose **Find my starting point** on the [course page](http://localhost:8080/#/gym/usaaio-round-1) to try 14 optional, untimed questions. There are two per topic. These are separate from the 245 course activities, so you can still take the Advanced mock with fresh questions. Use **Skip** if you are unsure. You can edit your choices on the review screen before finishing.
 
 Pick a 10-, 20- or 30-minute practice session from the results. The recommendations prioritize missed topics and update when you reopen your results after completing a suggested activity. You can always choose a different topic. Two questions give a starting point, so treat a perfect score as an invitation to try something harder.
 
@@ -12,13 +12,26 @@ The board checks your answers without recording a submission. Your latest checkm
 
 ### Choose a level
 
-Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The board tracks 57 exercises and 15 lesson read marks separately. All three levels cover all seven topics. Choose **Surprise me** for a random unsolved exercise matching your filters.
+Each track opens with a worked example. Use **Contents** to move between topics. Submit answers to record progress and use **Unsolved only** to find the next exercise. The board tracks 230 exercises and 15 lesson read marks separately. All three levels cover all seven topics. Choose **Surprise me** for a random unsolved exercise matching your filters.
 
 | Level | What to try |
 | --- | --- |
-| Basics | Work through 15 illustrated lessons, 12 short questions, two coding drills and one Colab checklist. |
-| Advanced | Attempt a timed mock with 20 questions and eight coding problems. |
-| Expert | Tackle seven multi-step questions, five implementation challenges and two Colab investigations. Try to break your solution with a counterexample. |
+| Basics | Work through 15 illustrated lessons, 47 short questions, two coding drills and six Colab tasks. |
+| Advanced | Choose from 86 questions, eight coding problems and 11 Colab tasks. The mock uses a fixed subset. |
+| Expert | Tackle 55 multi-step questions, five implementation challenges and ten Colab investigations. Try to break your solution with a counterexample. |
+
+| Topic | Basics | Advanced | Expert |
+| --- | ---: | ---: | ---: |
+| Colab Markdown | 9 | 12 | 9 |
+| Math | 11 | 17 | 10 |
+| Basic coding | 11 | 14 | 10 |
+| Machine learning | 11 | 17 | 10 |
+| PyTorch | 9 | 15 | 10 |
+| Deep learning | 9 | 15 | 10 |
+| CNNs | 10 | 15 | 11 |
+| **Total** | **70** | **105** | **70** |
+
+The final two Expert activities in each topic are a transfer exercise and a cross-topic finale. **Surprise me** saves the transfer exercise for later. **Readiness & daily drill** tracks up to 500 recent exercise outcomes in this browser, highlights a fresh challenge after a correction and offers a weekly check. Badges require two different successful exercises without recorded help. Daily streaks are optional. Weeks begin Monday at 00:00 UTC.
 
 On the production board, learners with DeepSeek access can use **Ask about this lesson**, **Ask about this problem** or **Ask about selection**. Try asking for a small hint or an example with different numbers. The model can make mistakes. Check its reasoning against the worked examples.
 
@@ -44,8 +57,8 @@ The original practice set follows the seven topics in the [2027 outline](https:/
 
 After both sections close, select **Grade frozen answers and submit code**. Use **Refresh or retry grading** to check pending CPU jobs. Coding is scored by tasks passed. The board uses its standard job limits and saves runs separately from your current code. If you prefer untimed practice, select **Advanced**. The board grades individual exercises and lets you retry them.
 
-1. **60 minutes.** Choose **Questions** to attempt the 20 Choice and Answer questions. Record your answers before checking them. Use three digits for numeric entries, including leading zeros. Score the first pass out of 150 with 7.5 points per correct answer, 1.5 per blank and zero per error.
-2. **75 minutes.** Switch to **Coding** and try the eight exercises below on CPU. The time budgets are practice suggestions. Work in the board editor or paste each starter into a fresh Colab cell and return your function to GymHub for grading.
+1. **60 minutes.** Use the first section to attempt the 20 Choice and Answer questions. Record your answers before checking them. Use three digits for numeric entries, including leading zeros. Score the first pass out of 150 with 7.5 points per correct answer, 1.5 per blank and zero per error.
+2. **75 minutes.** Start the coding section and try the eight exercises below on CPU. The time budgets are practice suggestions. Work in the board editor or paste each starter into a fresh Colab cell and return your function to GymHub for grading.
 
 | Minutes | Coding exercise |
 | ---: | --- |

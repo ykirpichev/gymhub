@@ -19,7 +19,7 @@ function renderSelectionAnswer(host, text, complete) {
   for (const code of host.querySelectorAll("pre > code")) {
     const language = code.className.replace(/^language-/, "").toLowerCase();
     // Avoid dispatching generated code to the board's diagram renderer.
-    code.className = ["python","python3","py"].includes(language) ? "language-python" : language ? "language-other" : "";
+    code.className = /^[a-z0-9_+#.-]+$/.test(language) && language !== "mermaid" ? "language-" + language : "";
     const bar = document.createElement("div");
     bar.className = "excerpt-code";
     bar.textContent = language || "code";
@@ -53,7 +53,7 @@ function resizeSelectionTutor(panel) {
   }
   try {
     const saved = JSON.parse(sessionStorage.getItem(key));
-    if (saved?.every(Number.isFinite)) size(...saved);
+    if (Array.isArray(saved) && saved.length === 2 && saved.every(Number.isFinite)) size(...saved);
   } catch {}
   function direction() {
     const style = getComputedStyle(panel);
@@ -66,12 +66,15 @@ function resizeSelectionTutor(panel) {
   };
   handle.onpointermove = event => {
     if (!drag || !event.isPrimary) return;
+    drag.moved = true;
     size(drag.width + drag.x * (event.clientX - drag.left), drag.height + drag.y * (event.clientY - drag.top));
   };
   handle.onlostpointercapture = () => {
+    if (drag?.moved) {
+      size(panel.offsetWidth, panel.offsetHeight);
+      save();
+    }
     drag = null;
-    size(panel.offsetWidth, panel.offsetHeight);
-    save();
   };
   handle.onkeydown = event => {
     const {x, y} = direction();
@@ -136,7 +139,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           <button class="primary" type="submit">Send</button>
         </div>
         <div role="status"></div>
-        <small>Send shares this selection, your question and up to four exchanges on this branch with DeepSeek · Paid inference</small>
+        <small>Send shares this selection, your question and up to four exchanges on this branch with DeepSeek · Paid inference · History stays in this tab</small>
       </form>
     </aside>`;
   document.body.append(root);
@@ -172,7 +175,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   let nodes = [], active = -1;
   try {
     const saved = JSON.parse(sessionStorage.getItem(key));
-    if (Array.isArray(saved) && saved.every((node, i) => typeof node.context === "string" ||
+    if (Array.isArray(saved) && saved.every((node, i) => (node.parent === undefined && typeof node.context === "string") ||
         (Number.isInteger(node.parent) && node.parent >= 0 && node.parent < i &&
          typeof node.question === "string" && typeof node.answer === "string"))) nodes = saved;
   } catch {}
@@ -234,11 +237,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
       drawTree();
       const current = tree.querySelector("[aria-current]");
       if (current) tree.scrollTop = current.offsetTop - tree.clientHeight / 2;
-    }
+    } else tree.replaceChildren();
   }
   toggle.onclick = () => historyView(history.hidden);
   clear.onclick = () => {
-    if (!confirm("Clear all selection tutor history for this gym in this tab?")) return;
+    if (!confirm("Clear all selections and branches in this history?")) return;
     nodes = [];
     save();
     close.click();
@@ -271,8 +274,9 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const host = row.querySelector(".chat-message");
     renderSelectionAnswer(host, nodes[id].answer, true);
     addExamples?.(host);
-    row.lastElementChild.hidden = id === active;
-    row.lastElementChild.onclick = () => resume(id);
+    const branch = row.querySelector(".excerpt-branch");
+    branch.hidden = id === active;
+    branch.onclick = () => resume(id);
   }
   function resume(id, excerpt = "", prompt = "") {
     active = id;
@@ -333,29 +337,34 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     input.readOnly = true;
     updateControls();
     status.textContent = "Thinking…";
-    scroll.scrollTop = scroll.scrollHeight;
+    scroll.scrollTop = pending.offsetTop;
+    // Reveal the start of this answer, but don't scroll past it as code streams in.
+    function renderFollowing(render) {
+      const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 32;
+      render();
+      if (follow) scroll.scrollTop = pending.offsetTop;
+    }
     let frame;
     try {
       const text = await tutorReply({gym, selection:true, context, question, history:exchanges}, partial => {
         if (current.signal.aborted || !pending.isConnected) return;
         status.textContent = "Replying…";
         cancelAnimationFrame(frame);
-        frame = requestAnimationFrame(() => {
-          const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 32;
-          renderSelectionAnswer(answer, partial, false);
-          if (follow) scroll.scrollTop = scroll.scrollHeight;
-        });
+        frame = requestAnimationFrame(() => renderFollowing(() => renderSelectionAnswer(answer, partial, false)));
       }, current.signal);
       if (current.signal.aborted) return;
-      const root = parent < 0 ? nodes.push({context}) - 1 : parent;
-      const id = nodes.push({parent:root, question, answer:text}) - 1;
+      if (parent < 0) nodes.push({context});
+      const id = nodes.length;
+      nodes.push({parent:parent < 0 ? id - 1 : parent, question, answer:text});
       save();
       // A new selection can be opened while the old answer is streaming.
       if (pending.isConnected) {
         active = id;
-        const previous = pending.previousElementSibling;
-        if (previous) previous.lastElementChild.hidden = false;
-        finish(pending, id);
+        renderFollowing(() => {
+          const previous = pending.previousElementSibling;
+          if (previous) previous.querySelector(".excerpt-branch").hidden = false;
+          finish(pending, id);
+        });
         status.textContent = "";
         if (panel.hidden) label("Reply ready", true);
       } else if (quote.textContent.length <= 16000) status.textContent = "Previous reply saved in History.";

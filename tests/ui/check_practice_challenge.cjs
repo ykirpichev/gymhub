@@ -16,6 +16,7 @@ const path = require('node:path');
       await page.goto('http://gymhub.test/#/task/systems/pair');
       await page.addStyleTag({ path: path.join(dir, 'style.css') });
       await page.addStyleTag({ path: path.join(dir, 'practice.css') });
+      await page.addStyleTag({ path: path.join(dir, 'competition.css') });
       await page.evaluate(() => {
         window.view = document.querySelector('#view');
         window.state = { me: { can_run: true, user: { uid: 'ann' } } };
@@ -153,11 +154,15 @@ const path = require('node:path');
         return renderEnvChallenge();
       });
       const panel = page.locator('.panel').first();
+      const showTasks = async () => {
+        if (await panel.evaluate(el => !el.open)) await panel.locator(":scope > summary").click();
+      };
+      await showTasks();
       const text = await panel.innerText();
       assert.match(text, /Submitted on 1 of 2 tasks/);
       assert.match(text, /27 sessions · 24 submitted/);
       assert.match(text, /Entries with agents have a limit of 3/);
-      assert.doesNotMatch(text, /attempts used|best recent grade/);
+      assert.doesNotMatch(text, /attempts used|best recent grade/i);
       assert.match(await page.evaluate(() => envTrust('observed')), />hosted</);
       const second = panel.locator('li').nth(1);
       assert.equal(await second.locator('option[value="other"]').count(), 0);
@@ -179,6 +184,7 @@ const path = require('node:path');
       assert.deepEqual(await page.evaluate(() => calls[2]), { url: '/api/env/competitions/week%2Ftest/sessions',
         body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_week', policy_id: 'policy1', where: 'remote' } });
       await page.evaluate(() => { data.remote.available = false; delete data.coverage; return renderEnvChallenge(); });
+      await showTasks();
       assert.equal(await panel.locator('form[data-quick]').count(), 0);
       assert.doesNotMatch(await panel.innerText(), /Submitted on|attempts used/);
       await page.evaluate(() => {
@@ -187,7 +193,8 @@ const path = require('node:path');
         data.sessions[0].result.status = 'failed';
         return renderEnvChallenge();
       });
-      assert.match(await panel.innerText(), /best recent grade 0.00/);
+      await showTasks();
+      assert.match(await panel.innerText(), /best recent grade 0\.00/i);
       assert.equal(await panel.locator('form[data-quick]').count(), 0);
       assert.equal(await page.evaluate(() => window.leaked), undefined);
       // Clicking an agent suggestion is a local draft, scoped to that chat.

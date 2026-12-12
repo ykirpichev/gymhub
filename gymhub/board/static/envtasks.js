@@ -3037,7 +3037,8 @@ async function renderEnvChallenge(id = "current") {
     }
   });
   const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, policy_id: data.attempt_policy?.id,
+      where: remote ? "remote" : "local" }) });
   envQuickWire(view, startAttempt);
   hostedQuickWire(view, startAttempt);
   document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {

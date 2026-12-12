@@ -28,7 +28,7 @@ summary: Write a formula, run a calculation and compare the two.
 #### Pick a challenge
 
 - **Basics** · Read a diagram, cover the explanation and predict the result. Can you explain it to a friend in one sentence?
-- **Advanced** · Set a 60-minute timer for the 20 questions. Then give yourself 75 minutes for the eight coding tasks. Use the activity filter to practice each part separately.
+- **Advanced** · Set a 60-minute timer for the 20 questions. Then give yourself 75 minutes for the eight coding tasks. Choose **Timed mock** for these two sections. The other Advanced activities are extra practice.
 - **Expert** · Try a problem without hints. Before submitting code, invent a tiny input that could break it. Finish by testing an image classifier in Colab.
 
 Choose a level on the [course page](#/gym/usaaio-round-1). Each level covers all seven topics. You can switch at any time.
@@ -84,9 +84,9 @@ The code prints 9. Change the worked calculation in the text cell to `$\hat{y}(4
 
 <details><summary>Returning for timed practice?</summary>
 
-Use the [2027 format](https://www.usaaio.org/usa-na-aio/2027) as a guide. Select **Advanced** and **Questions** on the course page. Set a 60-minute timer for the 20 Choice and Answer questions. Enter numeric answers as three digits, including leading zeros. Record first attempts before checking them. Score 7.5 points per correct answer, 1.5 per blank and zero per mistake.
+Use the [2027 format](https://www.usaaio.org/usa-na-aio/2027) as a guide. Choose **Timed mock** on the course page for the fixed competition set. Set a 60-minute timer for the 20 Choice and Answer questions. Enter numeric answers as three digits, including leading zeros. Record first attempts before checking them. Score 7.5 points per correct answer, 1.5 per blank and zero per mistake.
 
-Switch to **Coding** and set 75 minutes for the eight coding problems on CPU. These are original practice problems. GymHub tracks completion separately from your timed score.
+Start the coding section and allow 75 minutes for the eight coding problems on CPU. These are original practice problems. GymHub tracks completion separately from your timed score.
 
 </details>
 
@@ -153,6 +153,86 @@ In a fresh Colab notebook, explain how to compute the mean of 2, 5 and 8. Write 
 ### Hints
 - Put `\frac{2+5+8}{3}` inside double dollar signs. Compare with `sum([2, 5, 8]) / 3`.
 
+## Heading hierarchy
+id: extra_1_heading_hierarchy
+difficulty: easy
+minutes: 3
+concepts: Colab, Heading hierarchy
+
+In Colab, complete this notebook task. Create a notebook title and two sections named Data and Results. Use Markdown headings.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The title is larger than both section headings.
+- I can explain the key step in my own words.
+
+### Hints
+- Use one hash for the title and two for each section, with a space before the words.
+
+## Highlight a variable
+id: extra_1_highlight_a_variable
+difficulty: easy
+minutes: 3
+concepts: Colab, Highlight a variable
+
+In Colab, complete this notebook task. Show `loss_rate` as literal code and emphasize its meaning in bold inside one paragraph.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The underscore is visible and the explanation looks heavier.
+- I can explain the key step in my own words.
+
+### Hints
+- Use backticks around the name and double asterisks around the meaning.
+
+## Reproducible steps
+id: extra_1_reproducible_steps
+difficulty: easy
+minutes: 3
+concepts: Colab, Reproducible steps
+
+In Colab, complete this notebook task. Write a numbered list for loading data, fitting a model and checking accuracy. Add a bullet naming the metric under the last step.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Three numbered steps appear and the metric is nested under step three.
+- I can explain the key step in my own words.
+
+### Hints
+- Indent the bullet beneath the text of the third step.
+
+## Link to a source
+id: extra_1_link_to_a_source
+difficulty: easy
+minutes: 3
+concepts: Colab, Link to a source
+
+In Colab, complete this notebook task. Link the words Official practice to `https://contest.usaaio.org/practice` without displaying the address.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The words open the correct page.
+- I can explain the key step in my own words.
+
+### Hints
+- Use square brackets for the words and parentheses for the address.
+
+## Greek symbols
+id: extra_1_greek_symbols
+difficulty: easy
+minutes: 3
+concepts: Colab, Greek symbols
+
+In Colab, complete this notebook task. Write a sentence containing the Greek letters alpha and beta as inline math and give each a numeric value.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Both symbols render on the same line as the sentence.
+- I can explain the key step in my own words.
+
+### Hints
+- Place `\alpha=2` and `\beta=3` inside separate pairs of dollar signs.
+
 ## Typeset a loss without changing it
 id: colab_loss
 difficulty: medium
@@ -175,6 +255,182 @@ $$L=\frac{1}{n}\sum_{i=1}^{n}(y_i-\hat y_i)^2$$
 
 ### Explanation
 Double dollar signs select display math. Squaring each residual prevents positive and negative errors from canceling. Divide the resulting sum by the number of samples.
+
+## Show raw math
+id: extra_1_show_raw_math
+difficulty: medium
+minutes: 6
+concepts: Colab, Show raw math
+
+In Colab, complete this notebook task. Teach a classmate how to write a fraction. Show the source for three quarters literally, then render the equation below it.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The source shows both brace groups. The rendered fraction has a horizontal bar.
+- I can explain the key step in my own words.
+
+### Hints
+- Use a code span for the source and double dollar signs for the rendered expression.
+
+## Trace a loop
+id: extra_1_trace_a_loop
+difficulty: medium
+minutes: 6
+concepts: Colab, Trace a loop
+
+In Colab, complete this notebook task. Show a fenced Python loop that adds the integers 1 through 4. Run it separately and explain the endpoint of `range`.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The source preserves indentation and the executable version prints 10.
+- I can explain the key step in my own words.
+
+### Hints
+- The stop value is excluded. Use `range(1, 5)`.
+
+## A table of errors
+id: extra_1_a_table_of_errors
+difficulty: medium
+minutes: 6
+concepts: Colab, A table of errors
+
+In Colab, complete this notebook task. Make a Markdown table with columns Target, Prediction and Absolute error. Use pairs (2, 5) and (8, 6). Report the mean below.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The two errors are 3 and 2 and the mean is 2.5.
+- I can explain the key step in my own words.
+
+### Hints
+- Separate the header from the data with a row of dashes and use vertical bars between cells.
+
+## Format a vector
+id: extra_1_format_a_vector
+difficulty: medium
+minutes: 6
+concepts: Colab, Format a vector
+
+In Colab, complete this notebook task. Typeset (3, 4) as a column vector. Show how to compute its length and verify it in Python.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The vector has two rows. The length is 5.
+- I can explain the key step in my own words.
+
+### Hints
+- Use `\begin{pmatrix}3\\4\end{pmatrix}` and the square root of a sum of squares.
+
+## Index a sum
+id: extra_1_index_a_sum
+difficulty: medium
+minutes: 6
+concepts: Colab, Index a sum
+
+In Colab, complete this notebook task. Write the sum of the squares of the first four positive integers with both bounds on a sigma. Check it with a Python expression.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Your display equation and code both evaluate to 30.
+- I can explain the key step in my own words.
+
+### Hints
+- Use `\sum_{i=1}^{4} i^2` and include 4 in the Python range.
+
+## Debug precedence
+id: extra_1_debug_precedence
+difficulty: medium
+minutes: 6
+concepts: Colab, Debug precedence
+
+In Colab, complete this notebook task. A text cell shows (a+b) divided by two. A code cell uses `a + b / 2`. Show the discrepancy for 6 and 10, then fix it.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- You report the original 11, the intended 8 and the corrected source.
+- I can explain the key step in my own words.
+
+### Hints
+- Use parentheses to match the numerator group in your typeset fraction.
+
+## Make a counterexample
+id: extra_1_make_a_counterexample
+difficulty: medium
+minutes: 6
+concepts: Colab, Make a counterexample
+
+In Colab, complete this notebook task. Explain why squaring a mean can give a different result from averaging the squares. Use two opposite values.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Your text cell renders both expressions. The code verifies unequal values.
+- I can explain the key step in my own words.
+
+### Hints
+- Try −2 and 2. Their mean is zero but their mean square is 4.
+
+## Transpose a matrix
+id: extra_1_transpose_a_matrix
+difficulty: medium
+minutes: 6
+concepts: Colab, Transpose a matrix
+
+In Colab, complete this notebook task. Typeset a 2 × 3 matrix and its transpose. Verify both shapes using NumPy.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Rows of the original appear as columns of the second matrix.
+- I can explain the key step in my own words.
+
+### Hints
+- Use ampersands for columns inside a matrix. Compare with `A.T`.
+
+## Write a piecewise rule
+id: extra_1_write_a_piecewise_rule
+difficulty: medium
+minutes: 6
+concepts: Colab, Write a piecewise rule
+
+In Colab, complete this notebook task. Typeset a rule returning 1 for a score of at least 0.6 and 0 otherwise. Test 0.59, 0.6 and 0.61.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Your display has two cases and the output list is [0, 1, 1].
+- I can explain the key step in my own words.
+
+### Hints
+- A cases environment can align conditions. Use `\ge` to include equality.
+
+## Reset stale state
+id: extra_1_reset_stale_state
+difficulty: medium
+minutes: 6
+concepts: Colab, Reset stale state
+
+In Colab, complete this notebook task. Create two cells defining a price and calculating a total. Change the price and rerun just the definition. Explain why the old total is visible.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Running all cells in order displays the new total and your note explains the stale output.
+- I can explain the key step in my own words.
+
+### Hints
+- Printed output is a snapshot. Rerun every cell that consumes a changed value.
+
+## Escape Markdown
+id: extra_1_escape_markdown
+difficulty: medium
+minutes: 6
+concepts: Colab, Escape Markdown
+
+In Colab, complete this notebook task. Explain what `**x**` and `x_1` mean in prose, code spans and math. Show the literal source next to its rendering.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Bold text and a subscript appear only where intended. The literal examples keep their punctuation.
+- I can explain the key step in my own words.
+
+### Hints
+- Use inline code to quote markup. Enter math mode before using a subscript.
 
 ## Audit a derivation in Colab
 id: audit_derivation
@@ -199,6 +455,134 @@ Use $h=0.001$. Explain any disagreement between the claim and the two calculatio
 ### Hints
 - Write each residual as prediction minus target. What multiplies each residual when you differentiate?
 - Check after solving. The residuals are 1 and −1. Their mean is zero, but the slope of the mean squared loss is −2.
+
+## Audit an accuracy claim
+id: extra_1_audit_an_accuracy_claim
+difficulty: hard
+minutes: 10
+concepts: Colab, Audit an accuracy claim
+
+In Colab, complete this notebook task. A classifier predicts negative on all 50 items. Only two are positive. Use a confusion table and equations to critique the claim that it detects positives well.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Your notebook distinguishes 96% accuracy from zero recall and explains the undefined precision denominator.
+- I can explain the key step in my own words.
+
+### Hints
+- There are no predicted positives. Show the numerator and denominator of every metric before simplifying.
+
+## Typeset a gradient check
+id: extra_1_typeset_a_gradient_check
+difficulty: hard
+minutes: 10
+concepts: Colab, Typeset a gradient check
+
+In Colab, complete this notebook task. For loss (w²−1)², derive the slope and check it at w=2 with a centered difference. Compare three step sizes.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- You report the analytic slope 24, three numerical estimates and the error of each.
+- I can explain the key step in my own words.
+
+### Hints
+- Compare h of 0.1, 0.01 and 0.001. Differentiate the outer square first.
+
+## Explain stable softmax
+id: extra_1_explain_stable_softmax
+difficulty: hard
+minutes: 10
+concepts: Colab, Explain stable softmax
+
+In Colab, complete this notebook task. Compare a direct and a shifted softmax for logits 1000 and 1001 using NumPy float64. Prove in a text cell why the shift preserves the ratio.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- The proof cancels a common factor. The stable probabilities are about 0.269 and 0.731.
+- I can explain the key step in my own words.
+
+### Hints
+- Subtract the maximum before exponentiating. Use a local NumPy error context to inspect overflow.
+
+## Document an ablation
+id: extra_1_document_an_ablation
+difficulty: hard
+minutes: 10
+concepts: Colab, Document an ablation
+
+In Colab, complete this notebook task. Fit a line to targets 3, 5 and 7 at inputs 1, 2 and 3. Compare slope 2 with bias 1 against slope 2 with bias 0.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- A results table shows mean squared losses 0 and 1 and identifies the one changed setting.
+- I can explain the key step in my own words.
+
+### Hints
+- Fix the dataset and slope. Show the signed residuals before squaring.
+
+## Report uncertainty
+id: extra_1_report_uncertainty
+difficulty: hard
+minutes: 10
+concepts: Colab, Report uncertainty
+
+In Colab, complete this notebook task. Two evaluations score 8 of 10 and 81 of 90. Derive pooled accuracy and mean run accuracy in separate display equations.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Your values are 89% and 85%. You explain which weighting answers each question.
+- I can explain the key step in my own words.
+
+### Hints
+- Weighting each trial equally differs from weighting each run equally.
+
+## Catch an indexing bug
+id: extra_1_catch_an_indexing_bug
+difficulty: hard
+minutes: 10
+concepts: Colab, Catch an indexing bug
+
+In Colab, complete this notebook task. Typeset the first three terms of a one-based weighted sum with weights 1, 2 and 3. Compare to a zero-based loop on values 2, 4 and 6.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- A table traces both loops. The corrected sum is 28 and the mistaken sum is 16.
+- I can explain the key step in my own words.
+
+### Hints
+- Use `enumerate(values, start=1)` for the weights.
+
+## Compare two norms
+id: transfer_1_compare_two_norms
+difficulty: hard
+minutes: 10
+concepts: Colab, Compare two norms
+
+In Colab, complete this notebook task. Derive the L1 and L2 distances between (2, −3) and (−1, 1). Show what happens if both points are translated by (10, 5).
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- Both calculations return 7 and 5 before and after translation. Your equations explain the invariance.
+- I can explain the key step in my own words.
+
+### Hints
+- The common translation cancels inside the difference.
+
+## Finale · A tiny model report
+id: finale_1_a_tiny_model_report
+difficulty: hard
+minutes: 10
+concepts: Colab, Finale · A tiny model report
+
+In Colab, complete this notebook task. Build a reproducible notebook for a threshold classifier on scores 0.2, 0.5, 0.8 and 0.9 with labels 0, 1, 0 and 1. Compare thresholds 0.5 and 0.85 using an inclusive cutoff.
+
+### Checklist
+- I rendered the text cell and checked the result against the instructions.
+- A formatted table, a displayed F1 formula and a rerunnable code cell justify choosing 0.5 for F1 and 0.85 for precision.
+- I can explain the key step in my own words.
+
+### Hints
+- The two F1 scores are 4/5 and 2/3. The stricter threshold removes one true positive along with the false positive.
 
 # Mathematical foundations for AI
 Connect linear algebra, probability, statistics and optimization to computations you can check by hand.
@@ -431,6 +815,120 @@ A model flags 40 samples. Of those flags, 30 are correct. What percentage of the
 ### Explanation
 Ten of the 40 flags are false. That is one quarter, or 25%. The entry is `025`.
 
+## Count feature pairs
+id: extra_2_count_feature_pairs
+difficulty: easy
+minutes: 2
+concepts: Math, Count feature pairs
+match: text
+placeholder: Three digits, e.g. 007
+
+How many scalar entries are in a matrix with 12 rows and five columns? Enter three digits.
+
+### Answer
+- 060
+
+### Hints
+- Count five entries per row.
+
+### Explanation
+Count five entries per row. There are 12 × 5 = 60 in total.
+
+## Measure displacement
+id: extra_2_measure_displacement
+difficulty: easy
+minutes: 2
+concepts: Math, Measure displacement
+match: text
+placeholder: Three digits, e.g. 007
+
+What is the Euclidean distance from (1, 2) to (7, 10)? Enter three digits.
+
+### Answer
+- 010
+
+### Hints
+- Find the horizontal and vertical differences.
+
+### Explanation
+Find the horizontal and vertical differences. Their squares sum to 36 + 64 = 100, whose square root is 10.
+
+## Use a sample mean
+id: extra_2_use_a_sample_mean
+difficulty: easy
+minutes: 2
+concepts: Math, Use a sample mean
+match: text
+placeholder: Three digits, e.g. 007
+
+The average of four scores is 13. Three scores are 9, 14 and 10. What is the fourth? Enter three digits.
+
+### Answer
+- 019
+
+### Hints
+- Recover the total first.
+
+### Explanation
+Recover the total first. Subtract 33 from 52.
+
+## Chance of red
+id: extra_2_chance_of_red
+difficulty: easy
+minutes: 2
+concepts: Math, Chance of red
+match: text
+placeholder: Three digits, e.g. 007
+
+A bag holds six red and nine blue tokens. What percentage of single uniform draws are red? Enter three digits.
+
+### Answer
+- 040
+
+### Hints
+- Use all tokens as the denominator.
+
+### Explanation
+Use all tokens as the denominator. Six of fifteen is 40%.
+
+## Dot two arrows
+id: extra_2_dot_two_arrows
+difficulty: easy
+minutes: 2
+concepts: Math, Dot two arrows
+match: text
+placeholder: Three digits, e.g. 007
+
+Compute the dot product of (2, −1, 3) and (4, 5, 2). Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- Multiply entries at matching positions.
+
+### Explanation
+Multiply entries at matching positions. The sum is 8 − 5 + 6 = 9.
+
+## Read a slope
+id: extra_2_read_a_slope
+difficulty: easy
+minutes: 2
+concepts: Math, Read a slope
+match: text
+placeholder: Three digits, e.g. 007
+
+A straight line goes through (2, 9) and (6, 29). What is its slope? Enter three digits.
+
+### Answer
+- 005
+
+### Hints
+- Divide the rise by the run.
+
+### Explanation
+Divide the rise by the run. The ratio is 20/4.
+
 ## A direction that survives a transform
 id: eigen_direction
 difficulty: medium
@@ -605,6 +1103,215 @@ return [w - lr*dw/len(xs), b - lr*db/len(xs)]
 
 One pass takes linear time and constant extra space. If every input is zero, only the intercept should move.
 
+## Chain matrix shapes
+id: extra_2_chain_matrix_shapes
+difficulty: medium
+minutes: 3
+concepts: Math, Chain matrix shapes
+match: text
+placeholder: Three digits, e.g. 007
+
+A, B and C have shapes (3, 4), (4, 8) and (8, 7). How many scalar entries are in ABC? Enter three digits.
+
+### Answer
+- 021
+
+### Hints
+- Check the matching inner dimensions.
+
+### Explanation
+Check the matching inner dimensions. The outer dimensions give 3 × 7.
+
+## Weighted spread
+id: extra_2_weighted_spread
+difficulty: medium
+minutes: 3
+concepts: Math, Weighted spread
+match: text
+placeholder: Three digits, e.g. 007
+
+A variable takes 2 with probability 0.75 and 10 otherwise. What is its variance? Enter three digits.
+
+### Answer
+- 012
+
+### Hints
+- Find its expected value before calculating deviations.
+
+### Explanation
+Find its expected value before calculating deviations. The mean is 4, so the weighted squares give 3 + 9 = 12.
+
+## Without replacement
+id: extra_2_without_replacement
+difficulty: medium
+minutes: 3
+concepts: Math, Without replacement
+match: text
+placeholder: Three digits, e.g. 007
+
+Three green and two gray cards are shuffled. What is the probability in percent that the first two are both green? Enter three digits.
+
+### Answer
+- 030
+
+### Hints
+- Update both counts after the first card.
+
+### Explanation
+Update both counts after the first card. Multiply 3/5 by 2/4 to get 30%.
+
+## Invert a test
+id: extra_2_invert_a_test
+difficulty: medium
+minutes: 3
+concepts: Math, Invert a test
+match: text
+placeholder: Three digits, e.g. 007
+
+Of 200 devices, 40 are faulty. A detector flags 30 faulty and 20 working devices. What percent of flagged devices are faulty? Enter three digits.
+
+### Answer
+- 060
+
+### Hints
+- Restrict the population to flagged devices.
+
+### Explanation
+Restrict the population to flagged devices. Thirty of the fifty flags are correct.
+
+## Two independent retries
+id: extra_2_two_independent_retries
+difficulty: medium
+minutes: 3
+concepts: Math, Two independent retries
+match: text
+placeholder: Three digits, e.g. 007
+
+A run succeeds with probability 0.7. What is the chance in percent of at least one success in two independent runs? Enter three digits.
+
+### Answer
+- 091
+
+### Hints
+- Count the complement.
+
+### Explanation
+Count the complement. Both attempts fail with probability 0.09.
+
+## Project a vector
+id: extra_2_project_a_vector
+difficulty: medium
+minutes: 3
+concepts: Math, Project a vector
+match: text
+placeholder: Three digits, e.g. 007
+
+Find the squared length of the projection of (7, 1) onto the line spanned by (1, 1). Enter three digits.
+
+### Answer
+- 032
+
+### Hints
+- Divide the squared dot product by the direction’s squared length.
+
+### Explanation
+Divide the squared dot product by the direction’s squared length. The result is 64/2.
+
+## Scale a determinant
+id: extra_2_scale_a_determinant
+difficulty: medium
+minutes: 3
+concepts: Math, Scale a determinant
+match: text
+placeholder: Three digits, e.g. 007
+
+A 3 × 3 matrix has determinant 4. What is the determinant after multiplying every entry by 3? Enter three digits.
+
+### Answer
+- 108
+
+### Hints
+- Each row contributes a scale factor.
+
+### Explanation
+Each row contributes a scale factor. Multiply 4 by 3³.
+
+## Trace a quadratic
+id: extra_2_trace_a_quadratic
+difficulty: medium
+minutes: 3
+concepts: Math, Trace a quadratic
+match: text
+placeholder: Three digits, e.g. 007
+
+For f(x,y) = 2x² + 3xy + y², find its partial derivative with respect to x at (2, 5). Enter three digits.
+
+### Answer
+- 023
+
+### Hints
+- Treat y as fixed.
+
+### Explanation
+Treat y as fixed. The derivative 4x + 3y is 8 + 15.
+
+## Solve two constraints
+id: extra_2_solve_two_constraints
+difficulty: medium
+minutes: 3
+concepts: Math, Solve two constraints
+match: text
+placeholder: Three digits, e.g. 007
+
+A line predicts 11 at x = 2 and 23 at x = 5. What does it predict at x = 9? Enter three digits.
+
+### Answer
+- 039
+
+### Hints
+- Find the slope from the two observations.
+
+### Explanation
+Find the slope from the two observations. The slope is 4 and the intercept is 3.
+
+## Mean squared error
+id: extra_2_mean_squared_error
+difficulty: medium
+minutes: 3
+concepts: Math, Mean squared error
+match: text
+placeholder: Three digits, e.g. 007
+
+Predictions are 2, 8 and 11. Targets are 5, 5 and 8. What is the mean squared error? Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- Square before averaging.
+
+### Explanation
+Square before averaging. Every absolute residual is 3.
+
+## Count possible subsets
+id: extra_2_count_possible_subsets
+difficulty: medium
+minutes: 3
+concepts: Math, Count possible subsets
+match: text
+placeholder: Three digits, e.g. 007
+
+From seven labeled features, choose three distinct features without regard to order. How many choices are there? Enter three digits.
+
+### Answer
+- 035
+
+### Hints
+- Count ordered choices then remove permutations.
+
+### Explanation
+Count ordered choices then remove permutations. The count is 7 × 6 × 5 divided by 6.
+
 ## Reconstruct a point from one direction
 id: projection_error
 difficulty: hard
@@ -648,6 +1355,158 @@ What is the largest $m$ that guarantees convergence to zero from **every** start
 
 ### Explanation
 The directions $(1,1)$ and $(1,-1)$ have eigenvalues 8 and 4. Both step multipliers must have magnitude strictly below 1. The tighter bound is ${0}<\eta<2/8=0.25$. At 0.25 the first direction flips sign forever. The largest allowed hundredth is 0.24, so enter `024`.
+
+## Reverse a covariance
+id: extra_2_reverse_a_covariance
+difficulty: hard
+minutes: 6
+concepts: Math, Reverse a covariance
+match: text
+placeholder: Three digits, e.g. 007
+
+X and Y have variances 4 and 9. The variance of X + Y is 19. What is the variance of 2X − Y? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- Recover the covariance from the variance of the sum.
+
+### Explanation
+Recover the covariance from the variance of the sum. Twice the covariance is 6, so the result is 16 + 9 − 12.
+
+## Find a null space
+id: extra_2_find_a_null_space
+difficulty: hard
+minutes: 6
+concepts: Math, Find a null space
+match: text
+placeholder: Three digits, e.g. 007
+
+A linear map sends 11 input features to seven outputs. Exactly two output rows are redundant and the other five are independent. What is the dimension of the kernel? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- Use rank plus nullity.
+
+### Explanation
+Use rank plus nullity. Rank 5 leaves 11 − 5 = 6 free directions.
+
+## Rotate a quadratic
+id: extra_2_rotate_a_quadratic
+difficulty: hard
+minutes: 6
+concepts: Math, Rotate a quadratic
+match: text
+placeholder: Three digits, e.g. 007
+
+A symmetric matrix has eigenvalues 2 and 5. A vector has coordinates 3 and 4 along the corresponding orthonormal eigenvectors. Compute the quadratic form vᵀAv. Enter three digits.
+
+### Answer
+- 098
+
+### Hints
+- Work in the eigenbasis.
+
+### Explanation
+Work in the eigenbasis. The weighted squared coordinates give 2 × 9 + 5 × 16.
+
+## Follow two steps
+id: extra_2_follow_two_steps
+difficulty: hard
+minutes: 6
+concepts: Math, Follow two steps
+match: text
+placeholder: Three digits, e.g. 007
+
+Start at (4, 8) on L = x² + 2y². Take two gradient steps with learning rate 0.25. Find the final squared distance to the origin. Enter three digits.
+
+### Answer
+- 001
+
+### Hints
+- Compute a separate multiplier for each coordinate.
+
+### Explanation
+Compute a separate multiplier for each coordinate. Each step halves x and zeros y, leaving (1, 0).
+
+## Combine two sensors
+id: extra_2_combine_two_sensors
+difficulty: hard
+minutes: 6
+concepts: Math, Combine two sensors
+match: text
+placeholder: Three digits, e.g. 007
+
+A hidden bit is equally likely to be zero or one. Two sensors independently report it correctly 75% of the time given the bit. Both report one. What is the posterior probability of one in percent? Enter three digits.
+
+### Answer
+- 090
+
+### Hints
+- Compare both sensors being right with both being wrong.
+
+### Explanation
+Compare both sensors being right with both being wrong. The likelihood ratio is 9 to 1.
+
+## Bound a deviation
+id: extra_2_bound_a_deviation
+difficulty: hard
+minutes: 6
+concepts: Math, Bound a deviation
+match: text
+placeholder: Three digits, e.g. 007
+
+A sample mean uses 25 independent observations, each with variance 9. What percentage upper bound does Chebyshev’s inequality give for a deviation of at least 3 from the mean’s expectation? Enter three digits.
+
+### Answer
+- 004
+
+### Hints
+- The variance of a mean shrinks with sample size.
+
+### Explanation
+The variance of a mean shrinks with sample size. Divide 9/25 by 3² to obtain 0.04.
+
+## Optimize multiplication order
+id: transfer_2_optimize_multiplication_order
+difficulty: hard
+minutes: 6
+concepts: Math, Optimize multiplication order
+match: text
+placeholder: Three digits, e.g. 007
+
+Multiply matrices with shapes (4, 10), (10, 2) and (2, 6). Using ordinary dense multiplication, how many scalar multiplications does the cheaper parenthesization require? Enter three digits.
+
+### Answer
+- 128
+
+### Hints
+- Compute the two intermediate shapes.
+
+### Explanation
+Compute the two intermediate shapes. Left first costs 80 + 48, right first costs 120 + 240.
+
+## Finale · A regularized fit
+id: finale_2_a_regularized_fit
+difficulty: hard
+minutes: 6
+concepts: Math, Finale · A regularized fit
+match: text
+placeholder: Three digits, e.g. 007
+
+Fit y = wx to pairs (1, 4) and (2, 7) by minimizing the sum of squared errors plus w². What is the squared prediction error on the held-out pair (5, 11)? Enter three digits.
+
+### Answer
+- 016
+
+### Hints
+- Differentiate using only training pairs.
+
+### Explanation
+Differentiate using only training pairs. The minimizer is 18/(5+1) = 3. The test prediction is 15 and the squared error is 16.
 
 # Basic coding
 Move from Python lists to table operations and vectorized NumPy code.
@@ -890,6 +1749,120 @@ solve([3, 2, 3, 1, 0, 2], [1, 0, 3, 1, 3, 2], 4)
 ### Editorial
 Build rows with `[[0]*k for _ in range(k)]`. For each pair `(i, j)`, increment `table[i][j]`. The sum of row `i` should equal `truth.count(i)` and the diagonal counts correct predictions. Initialization takes $O(k^2)$ time and storage. Counting takes $O(n)$ time.
 
+## Index from the end
+id: extra_3_index_from_the_end
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Index from the end
+match: text
+placeholder: Three digits, e.g. 007
+
+For `x = [2, 5, 8, 13]`, what is `x[-2]`? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- Count backward starting at −1.
+
+### Explanation
+Count backward starting at −1. The second entry from the end is 8.
+
+## Stop before the bound
+id: extra_3_stop_before_the_bound
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Stop before the bound
+match: text
+placeholder: Three digits, e.g. 007
+
+Find `sum(range(2, 10, 2))`. Enter three digits.
+
+### Answer
+- 020
+
+### Hints
+- The stop is exclusive.
+
+### Explanation
+The stop is exclusive. Add 2, 4, 6 and 8.
+
+## Select odd labels
+id: extra_3_select_odd_labels
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Select odd labels
+match: text
+placeholder: Three digits, e.g. 007
+
+How many elements does `[x for x in range(12) if x % 2]` contain? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- A nonzero remainder passes.
+
+### Explanation
+A nonzero remainder passes. Six odd numbers occur from 0 through 11.
+
+## Group repeated tags
+id: extra_3_group_repeated_tags
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Group repeated tags
+match: text
+placeholder: Three digits, e.g. 007
+
+What is `len(set([3, 1, 3, 4, 1, 3]))`? Enter three digits.
+
+### Answer
+- 003
+
+### Hints
+- A set keeps distinct values.
+
+### Explanation
+A set keeps distinct values. Only 1, 3 and 4 remain.
+
+## Check a shape
+id: extra_3_check_a_shape
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Check a shape
+match: text
+placeholder: Three digits, e.g. 007
+
+What is `np.arange(24).reshape(3, -1).shape[1]`? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- Keep the number of elements fixed.
+
+### Explanation
+Keep the number of elements fixed. Divide 24 by 3 rows.
+
+## Trace a dictionary
+id: extra_3_trace_a_dictionary
+difficulty: easy
+minutes: 2
+concepts: NumPy and Python, Trace a dictionary
+match: text
+placeholder: Three digits, e.g. 007
+
+Let `d = {"a": 5, "b": 2}`. What is `d.get("c", 4) + d["b"]`? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- The missing key uses the fallback.
+
+### Explanation
+The missing key uses the fallback. Add 4 and 2.
+
 ## Keep rows or flatten?
 id: boolean_axes
 difficulty: medium
@@ -1006,6 +1979,215 @@ solve([[-2, 3, 8], [4, 1, 0]], [[True, True, True], [True, False, True]]) == [[-
 ### Editorial
 Multiply by the mask before the row sum. Keep `counts` and `means` shaped `(rows, 1)` to broadcast them across the columns. For an empty row the sum is zero. Dividing by one and applying `np.where(mask, x - means, 0)` keeps that row zero.
 
+## Share a list
+id: extra_3_share_a_list
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Share a list
+match: text
+placeholder: Three digits, e.g. 007
+
+Run `a = [[0]*3]*4` and then `a[2][1] = 7`. What is `sum(map(sum, a))`? Enter three digits.
+
+### Answer
+- 028
+
+### Hints
+- Check whether the rows are independent.
+
+### Explanation
+Check whether the rows are independent. All four reference the same list containing one 7.
+
+## Find a reversed stride
+id: extra_3_find_a_reversed_stride
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Find a reversed stride
+match: text
+placeholder: Three digits, e.g. 007
+
+For `x = list(range(12))`, find `sum(x[10:1:-3])`. Enter three digits.
+
+### Answer
+- 021
+
+### Hints
+- Start at index 10 and stop before 1.
+
+### Explanation
+Start at index 10 and stop before 1. The entries are 10, 7 and 4.
+
+## Wrap around
+id: extra_3_wrap_around
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Wrap around
+match: text
+placeholder: Three digits, e.g. 007
+
+A circular buffer has 17 slots numbered from zero. Starting at slot 13, advance 51 times by four slots. Where do you finish? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- Reduce the displacement modulo 17.
+
+### Explanation
+Reduce the displacement modulo 17. The 204 slots make exactly 12 laps.
+
+## Broadcast a batch
+id: extra_3_broadcast_a_batch
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Broadcast a batch
+match: text
+placeholder: Three digits, e.g. 007
+
+Arrays of shapes (3, 1, 5) and (4, 1) are added. How many elements are in the output? Enter three digits.
+
+### Answer
+- 060
+
+### Hints
+- Right-align the axes.
+
+### Explanation
+Right-align the axes. The result has shape (3, 4, 5).
+
+## Unravel an index
+id: extra_3_unravel_an_index
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Unravel an index
+match: text
+placeholder: Three digits, e.g. 007
+
+A row-major array of shape (4, 3, 5) uses zero-based indexing. What is the flat index of entry (2, 1, 4)? Enter three digits.
+
+### Answer
+- 039
+
+### Hints
+- Count complete blocks and rows.
+
+### Explanation
+Count complete blocks and rows. The offset is 2 × 15 + 5 + 4.
+
+## Reduce two axes
+id: extra_3_reduce_two_axes
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Reduce two axes
+match: text
+placeholder: Three digits, e.g. 007
+
+X has shape (5, 3, 2, 7). Find the number of elements in `X.mean(axis=(1, 3), keepdims=True)`. Enter three digits.
+
+### Answer
+- 010
+
+### Hints
+- Replace reduced dimensions with 1.
+
+### Explanation
+Replace reduced dimensions with 1. The result is shaped (5, 1, 2, 1).
+
+## Sort by two keys
+id: extra_3_sort_by_two_keys
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Sort by two keys
+match: text
+placeholder: Three digits, e.g. 007
+
+Records (id, score) are (4, 8), (7, 9), (2, 9), (1, 8). Sort by descending score then ascending id. Which id comes second? Enter three digits.
+
+### Answer
+- 007
+
+### Hints
+- Break ties only after comparing scores.
+
+### Explanation
+Break ties only after comparing scores. The first two records have IDs 2 and 7, in that order.
+
+## Count a join
+id: extra_3_count_a_join
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Count a join
+match: text
+placeholder: Three digits, e.g. 007
+
+Table A has keys [a, a, b, c]. Table B has keys [a, a, a, b, b]. How many rows result from an inner join on key? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- Count matching pairs per key.
+
+### Explanation
+Count matching pairs per key. The a rows contribute six and the b rows contribute two.
+
+## Read an accumulator
+id: extra_3_read_an_accumulator
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Read an accumulator
+match: text
+placeholder: Three digits, e.g. 007
+
+Find `sum(i*j for i in range(4) for j in range(i))`. Enter three digits.
+
+### Answer
+- 011
+
+### Hints
+- Group terms by i.
+
+### Explanation
+Group terms by i. The contributions are 0, 0, 2 and 9.
+
+## Compare paired arrays
+id: extra_3_compare_paired_arrays
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Compare paired arrays
+match: text
+placeholder: Three digits, e.g. 007
+
+Let `x = np.arange(12).reshape(3,4)`. Compute `x[[0, 2], [3, 1]].sum()`. Enter three digits.
+
+### Answer
+- 012
+
+### Hints
+- Pair the indices element by element.
+
+### Explanation
+Pair the indices element by element. The selected entries are 3 and 9.
+
+## Compute a running total
+id: extra_3_compute_a_running_total
+difficulty: medium
+minutes: 3
+concepts: NumPy and Python, Compute a running total
+match: text
+placeholder: Three digits, e.g. 007
+
+Let `x = np.array([[2,1],[4,3],[1,5]])`. What is `x.cumsum(axis=0)[1].sum()`? Enter three digits.
+
+### Answer
+- 010
+
+### Hints
+- Accumulate down the rows.
+
+### Explanation
+Accumulate down the rows. The second cumulative row is [6, 4].
+
 ## Accumulate repeated indices
 id: repeat_indices
 difficulty: hard
@@ -1096,6 +2278,158 @@ solve([[2, 1], [-3, 2], [0, -1], [4, -2]]) == [3, 0, 3, 0]
 Normalize each nonzero row, then use `u @ u.T` to compute the full score matrix. Zero is a legitimate score, so use negative infinity to exclude candidates. Form a boolean mask of entries within tolerance of each maximum. The first true entry wins. Override invalid queries and empty candidate sets with −1.
 
 This takes $O(n^2d)$ time and $O(n^2+nd)$ space for $n$ rows of width $d$.
+
+## Map a view
+id: extra_3_map_a_view
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Map a view
+match: text
+placeholder: Three digits, e.g. 007
+
+Run `x = np.arange(20).reshape(4,5)`, then `y = x.T[1::2]` and `y[:] = 0`. What is `x.sum()` now? Enter three digits.
+
+### Answer
+- 114
+
+### Hints
+- A transpose and basic slice share memory.
+
+### Explanation
+A transpose and basic slice share memory. Columns 1 and 3 originally sum to 34 and 42. Subtract both from 190.
+
+## Separate copies
+id: extra_3_separate_copies
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Separate copies
+match: text
+placeholder: Three digits, e.g. 007
+
+Run `x = np.arange(10)`, `a = x[::2]`, `b = x[[0,2,4,6,8]]`, `a += 1` and `b *= 2` in order. What is `x.sum() + b.sum()`? Enter three digits.
+
+### Answer
+- 090
+
+### Hints
+- One selection is a view and the other is a copy.
+
+### Explanation
+One selection is a view and the other is a copy. The updated x sums to 50 and the independent b sums to 40.
+
+## Count loop work
+id: extra_3_count_loop_work
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Count loop work
+match: text
+placeholder: Three digits, e.g. 007
+
+Start n at 100. While n is positive, do n units of work and replace n with `n // 2`. How many units are performed? Enter three digits.
+
+### Answer
+- 197
+
+### Hints
+- List the successive sizes.
+
+### Explanation
+List the successive sizes. Add 100, 50, 25, 12, 6, 3 and 1.
+
+## Inspect byte strides
+id: extra_3_inspect_byte_strides
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Inspect byte strides
+match: text
+placeholder: Three digits, e.g. 007
+
+A C-contiguous NumPy array of float64 values has shape (3, 4, 5). For `x.transpose(2,0,1)[:,::2,:]` what is the byte stride on axis 1? Enter three digits.
+
+### Answer
+- 320
+
+### Hints
+- That axis was the original first axis.
+
+### Explanation
+That axis was the original first axis. Each block spans 20 eight-byte values and the slice skips every other block.
+
+## Track a rolling sum
+id: extra_3_track_a_rolling_sum
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Track a rolling sum
+match: text
+placeholder: Three digits, e.g. 007
+
+Sum every consecutive length-four window in [1, 3, 2, 8, 5, 4, 7]. What is the sum of those window sums? Enter three digits.
+
+### Answer
+- 075
+
+### Hints
+- Count how often each position appears.
+
+### Explanation
+Count how often each position appears. The four sums are 14, 18, 19 and 24.
+
+## Count triangular pairs
+id: extra_3_count_triangular_pairs
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Count triangular pairs
+match: text
+placeholder: Three digits, e.g. 007
+
+For integers 0 ≤ i < j < 16, how many pairs have an even sum? Enter three digits.
+
+### Answer
+- 056
+
+### Hints
+- Both indices must have the same parity.
+
+### Explanation
+Both indices must have the same parity. Each of two groups of eight supplies 28 pairs.
+
+## Find collisions
+id: transfer_3_find_collisions
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Find collisions
+match: text
+placeholder: Three digits, e.g. 007
+
+For keys 0 through 19, set the bucket to `(3*k+1) % 5`. Count unordered pairs of distinct keys assigned to the same bucket. Enter three digits.
+
+### Answer
+- 030
+
+### Hints
+- The five buckets receive four keys each.
+
+### Explanation
+The five buckets receive four keys each. Each bucket contributes six pairs.
+
+## Finale · Mask a classifier
+id: finale_3_mask_a_classifier
+difficulty: hard
+minutes: 6
+concepts: NumPy and Python, Finale · Mask a classifier
+match: text
+placeholder: Three digits, e.g. 007
+
+Rows of a confusion matrix are actual labels, columns are predictions. For `C = np.array([[6,1,1],[0,4,2],[1,0,5]])`, what is accuracy as a whole percentage? Enter three digits.
+
+### Answer
+- 075
+
+### Hints
+- Use a diagonal reduction for the correct count.
+
+### Explanation
+Use a diagonal reduction for the correct count. The trace is 15 out of 20 samples.
 
 # Machine learning
 Choose a validation strategy, compare classifiers and find structure in unlabeled data.
@@ -1353,6 +2687,120 @@ A bird detector finds 18 of the 24 robin calls in a recording. It also raises si
 ### Explanation
 The detector found 18 out of 24 calls, or 75%. False alarms affect precision. They do not change the number of real robin calls.
 
+## A constant baseline
+id: extra_4_a_constant_baseline
+difficulty: easy
+minutes: 2
+concepts: Machine learning, A constant baseline
+match: text
+placeholder: Three digits, e.g. 007
+
+A set contains 84 blue and 36 green images. What percentage accuracy does an always-blue classifier achieve? Enter three digits.
+
+### Answer
+- 070
+
+### Hints
+- Divide correct predictions by total images.
+
+### Explanation
+Divide correct predictions by total images. The ratio is 84/120.
+
+## Training budget
+id: extra_4_training_budget
+difficulty: easy
+minutes: 2
+concepts: Machine learning, Training budget
+match: text
+placeholder: Three digits, e.g. 007
+
+Set aside 15% of 240 samples for validation and 10% for testing. How many remain for training? Enter three digits.
+
+### Answer
+- 180
+
+### Hints
+- The three splits do not overlap.
+
+### Explanation
+The three splits do not overlap. The remaining 75% of 240 is 180.
+
+## Correct rejections
+id: extra_4_correct_rejections
+difficulty: easy
+minutes: 2
+concepts: Machine learning, Correct rejections
+match: text
+placeholder: Three digits, e.g. 007
+
+A spam filter rejects 18 of 20 spam messages and accepts 72 of 80 legitimate messages. Treat spam as positive. How many true negatives are there? Enter three digits.
+
+### Answer
+- 072
+
+### Hints
+- Look only at legitimate messages.
+
+### Explanation
+Look only at legitimate messages. The 72 accepted legitimate messages are true negatives.
+
+## Find a centroid
+id: extra_4_find_a_centroid
+difficulty: easy
+minutes: 2
+concepts: Machine learning, Find a centroid
+match: text
+placeholder: Three digits, e.g. 007
+
+One cluster contains the one-dimensional values 3, 6, 9 and 18. Where should k-means put its center? Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- Minimize squared distance using the arithmetic mean.
+
+### Explanation
+Minimize squared distance using the arithmetic mean. Divide 36 by four.
+
+## Measure a residual
+id: extra_4_measure_a_residual
+difficulty: easy
+minutes: 2
+concepts: Machine learning, Measure a residual
+match: text
+placeholder: Three digits, e.g. 007
+
+A regressor predicts 27 when the target is 19. What is the squared error? Enter three digits.
+
+### Answer
+- 064
+
+### Hints
+- Subtract before squaring.
+
+### Explanation
+Subtract before squaring. The residual is 8 and its square is 64.
+
+## Smallest neighbor
+id: extra_4_smallest_neighbor
+difficulty: easy
+minutes: 2
+concepts: Machine learning, Smallest neighbor
+match: text
+placeholder: Three digits, e.g. 007
+
+A query at x = 5 has training points at 1, 4 and 9 with labels 7, 2 and 6 respectively. Which label wins for one nearest neighbor? Enter three digits.
+
+### Answer
+- 002
+
+### Hints
+- Compare absolute distances.
+
+### Explanation
+Compare absolute distances. Point 4 is one unit away and has label 2.
+
 ## Same subject, different day
 id: grouped_split
 difficulty: medium
@@ -1515,6 +2963,215 @@ winner = min(votes, key=lambda y: (-votes[y], y))
 
 Sorting by label during distance selection would fail the first example. With $n$ rows and $d$ features, each query takes $O(nd+n\log n)$ time and $O(n)$ extra space.
 
+## Calculate specificity
+id: extra_4_calculate_specificity
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Calculate specificity
+match: text
+placeholder: Three digits, e.g. 007
+
+A model produces 42 true negatives, 8 false positives, 21 true positives and 9 false negatives. What is specificity as a whole percentage? Enter three digits.
+
+### Answer
+- 084
+
+### Hints
+- Use the actual negatives as the denominator.
+
+### Explanation
+Use the actual negatives as the denominator. The ratio is 42/50.
+
+## Balance two classes
+id: extra_4_balance_two_classes
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Balance two classes
+match: text
+placeholder: Three digits, e.g. 007
+
+Recall is 90% for one class and 50% for the other. What is balanced accuracy in percent? Enter three digits.
+
+### Answer
+- 070
+
+### Hints
+- Give both recalls equal weight.
+
+### Explanation
+Give both recalls equal weight. Their average is 70%.
+
+## Reverse an F1 score
+id: extra_4_reverse_an_f1_score
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Reverse an F1 score
+match: text
+placeholder: Three digits, e.g. 007
+
+A detector has 24 true positives and 8 false positives. Its F1 score is 0.6. How many false negatives are there? Enter three digits.
+
+### Answer
+- 024
+
+### Hints
+- Solve for the F1 denominator.
+
+### Explanation
+Solve for the F1 denominator. It must be 48/0.6 = 80. Subtract 48 and 8.
+
+## Split by group
+id: extra_4_split_by_group
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Split by group
+match: text
+placeholder: Three digits, e.g. 007
+
+There are 18 patients with five records each. Hold out four whole patients. How many records remain? Enter three digits.
+
+### Answer
+- 070
+
+### Hints
+- Remove patients before counting rows.
+
+### Explanation
+Remove patients before counting rows. Fourteen groups of five remain.
+
+## Update two centers
+id: extra_4_update_two_centers
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Update two centers
+match: text
+placeholder: Three digits, e.g. 007
+
+Centers start at 0 and 10. Assign [1, 3, 6, 8, 10] to the nearest center and update once. What is the distance between the new centers? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- The boundary is at 5.
+
+### Explanation
+The boundary is at 5. The new centers are the means 2 and 8.
+
+## Score a tree leaf
+id: extra_4_score_a_tree_leaf
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Score a tree leaf
+match: text
+placeholder: Three digits, e.g. 007
+
+A leaf contains nine positive and three negative examples. What is its positive fraction in percent after adding one synthetic example of each class? Give the nearest integer. Enter three digits.
+
+### Answer
+- 071
+
+### Hints
+- Increase both the positive count and total.
+
+### Explanation
+Increase both the positive count and total. The estimate becomes 10/14, about 71.43%.
+
+## Scale an outlier
+id: extra_4_scale_an_outlier
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Scale an outlier
+match: text
+placeholder: Three digits, e.g. 007
+
+Training values have mean 12 and standard deviation 4. A test value is 30. What is ten times its standardized value? Enter three digits.
+
+### Answer
+- 045
+
+### Hints
+- Use training statistics only.
+
+### Explanation
+Use training statistics only. The standardized value is 18/4 = 4.5.
+
+## Choose a component count
+id: extra_4_choose_a_component_count
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Choose a component count
+match: text
+placeholder: Three digits, e.g. 007
+
+PCA eigenvalues are 12, 5, 2 and 1. What is the smallest number of leading components retaining at least 90% of variance? Enter three digits.
+
+### Answer
+- 003
+
+### Hints
+- Sum eigenvalues in descending order.
+
+### Explanation
+Sum eigenvalues in descending order. Two retain 17/20 and three retain 19/20.
+
+## Avoid a learning leak
+id: extra_4_avoid_a_learning_leak
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Avoid a learning leak
+match: text
+placeholder: Three digits, e.g. 007
+
+A five-fold validation experiment compares four settings. Each setting fits one full pipeline per fold, and the winner is refit once. How many pipeline fits occur? Enter three digits.
+
+### Answer
+- 021
+
+### Hints
+- Count validation fits and final training separately.
+
+### Explanation
+Count validation fits and final training separately. Four times five plus one equals 21.
+
+## Vote with weights
+id: extra_4_vote_with_weights
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Vote with weights
+match: text
+placeholder: Three digits, e.g. 007
+
+Three nearest neighbors have labels 1, 0, 0 at distances 1, 2 and 4. Weight each vote by inverse distance. What is 100 times the winning margin in total vote weight? Enter three digits.
+
+### Answer
+- 025
+
+### Hints
+- Compare sums rather than counts.
+
+### Explanation
+Compare sums rather than counts. Class 1 has weight 1 versus 0.75, so the difference is 0.25.
+
+## Score a ranking
+id: extra_4_score_a_ranking
+difficulty: medium
+minutes: 3
+concepts: Machine learning, Score a ranking
+match: text
+placeholder: Three digits, e.g. 007
+
+Two positive samples have scores 0.9 and 0.4. Two negative samples have scores 0.7 and 0.2. What percentage of positive-negative pairs rank the positive higher? Enter three digits.
+
+### Answer
+- 075
+
+### Hints
+- Compare every positive with every negative.
+
+### Explanation
+Compare every positive with every negative. The first wins twice and the second wins once out of four pairs.
+
 ## Compare two decision thresholds
 id: split_scores
 difficulty: hard
@@ -1598,6 +3255,158 @@ solve([[2, 1, 5], [4, -1, 3], [6, -3, 1]], [[4, 2, 3], [4, 0, 5]]) == [6, 2]
 Let `X` and `Z` be the centered arrays. Get the final column of the eigenvectors from `np.linalg.eigh(X.T @ X)`. Each score in `Z @ u` is a scalar. Multiply it by the direction to recover the component parallel to `u`. Subtract the result from `Z` and sum squared residuals across columns.
 
 Flipping the sign of `u` flips each score too. Their product stays unchanged. A single test row is a useful check because subtracting the test mean would always reconstruct it perfectly.
+
+## Trade off costs
+id: extra_4_trade_off_costs
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Trade off costs
+match: text
+placeholder: Three digits, e.g. 007
+
+Positive predictions cost 3 per false alarm. Misses cost 8 each. Scores 0.9, 0.6 and 0.2 have (positive, negative) counts (5,1), (3,4), (1,12). What is the lowest cost among inclusive thresholds at these scores? Enter three digits.
+
+### Answer
+- 023
+
+### Hints
+- Accumulate predictions from highest score down.
+
+### Explanation
+Accumulate predictions from highest score down. The costs are 35, 23 and 51.
+
+## Recover an error rate
+id: extra_4_recover_an_error_rate
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Recover an error rate
+match: text
+placeholder: Three digits, e.g. 007
+
+A model has 80% precision and 60% recall on 100 actual positives among 200 examples. How many predictions are wrong? Enter three digits.
+
+### Answer
+- 055
+
+### Hints
+- Use recall to get true positives and precision to recover predicted positives.
+
+### Explanation
+Use recall to get true positives and precision to recover predicted positives. There are 40 misses and 15 false alarms.
+
+## Combine tied ranks
+id: extra_4_combine_tied_ranks
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Combine tied ranks
+match: text
+placeholder: Three digits, e.g. 007
+
+Positive scores are [4, 2] and negative scores are [4, 3, 2, 1]. Award a point per win and half per tie across all positive-negative pairs. What percentage of possible points is earned? Round halves up. Enter three digits.
+
+### Answer
+- 063
+
+### Hints
+- Each positive plays four times.
+
+### Explanation
+Each positive plays four times. The scores 3.5 and 1.5 total 5 of 8, or 62.5%.
+
+## Decompose squared loss
+id: extra_4_decompose_squared_loss
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Decompose squared loss
+match: text
+placeholder: Three digits, e.g. 007
+
+Predictions of three equally likely models are 2, 5 and 8. The true target is 7. What is the mean squared prediction error across models? Enter three digits.
+
+### Answer
+- 010
+
+### Hints
+- Separate squared bias from spread.
+
+### Explanation
+Separate squared bias from spread. The mean prediction is 5, giving bias squared 4 and variance 6.
+
+## Estimate the rare class
+id: extra_4_estimate_the_rare_class
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Estimate the rare class
+match: text
+placeholder: Three digits, e.g. 007
+
+One percent of a population is positive. Recall is 90% and the false positive rate is 1%. In 10000 examples with those exact rates, what is precision as a percentage rounded to the nearest integer? Enter three digits.
+
+### Answer
+- 048
+
+### Hints
+- Work with counts.
+
+### Explanation
+Work with counts. There are 90 true positives and 99 false positives, giving 90/189.
+
+## Find the best constant
+id: extra_4_find_the_best_constant
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Find the best constant
+match: text
+placeholder: Three digits, e.g. 007
+
+Loss for prediction c is the sum of squared errors on targets 1, 5 and 9 with weights 1, 2 and 5 respectively. What is ten times the minimizing c? Enter three digits.
+
+### Answer
+- 070
+
+### Hints
+- Differentiate the weighted loss.
+
+### Explanation
+Differentiate the weighted loss. The optimum is the weighted mean, 56/8 = 7.
+
+## Scale and project
+id: transfer_4_scale_and_project
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Scale and project
+match: text
+placeholder: Three digits, e.g. 007
+
+The training mean is (2, 5) and feature scales are (2, 1). Standardize (10, 7), then project onto the line in direction (1, 1). What is squared reconstruction error in standardized coordinates? Enter three digits.
+
+### Answer
+- 002
+
+### Hints
+- Standardize each coordinate before projecting.
+
+### Explanation
+Standardize each coordinate before projecting. The point (4, 2) projects to (3, 3) with residual (1, −1).
+
+## Finale · Select a deployment rule
+id: finale_4_select_a_deployment_rule
+difficulty: hard
+minutes: 6
+concepts: Machine learning, Finale · Select a deployment rule
+match: text
+placeholder: Three digits, e.g. 007
+
+Model A has precision 0.8 and recall 0.8. Model B has precision 0.6 and recall 0.9. There are 120 actual positives and 380 negatives. Misses cost 5 and false alarms cost 1. What is the lower total cost? Enter three digits.
+
+### Answer
+- 132
+
+### Hints
+- Recover true positives, then predicted positives for each model.
+
+### Explanation
+Recover true positives, then predicted positives for each model. A costs 24 × 5 + 24 = 144. B costs 12 × 5 + 72 = 132.
 
 # Advanced coding for deep learning in PyTorch
 Select values by batch, track gradients and update parameters on the CPU.
@@ -1784,6 +3593,101 @@ solve([[1.5, 2.1, 2.1], [-1, -1, -2]]) == [1, 0]
 ### Editorial
 Use `x.argmax(dim=1).tolist()`. A row with tied maxima returns the first position. Omitting the dimension would return one position for the entire batch.
 
+## A tensor’s size
+id: extra_5_a_tensor_s_size
+difficulty: easy
+minutes: 2
+concepts: PyTorch, A tensor’s size
+match: text
+placeholder: Three digits, e.g. 007
+
+A minibatch tensor has shape (8, 3, 4, 4). What does `x.numel()` return? Enter three digits.
+
+### Answer
+- 384
+
+### Hints
+- Multiply the four dimensions.
+
+### Explanation
+Multiply the four dimensions. Eight images each contain 48 values.
+
+## Choose a dimension
+id: extra_5_choose_a_dimension
+difficulty: easy
+minutes: 2
+concepts: PyTorch, Choose a dimension
+match: text
+placeholder: Three digits, e.g. 007
+
+Scores have shape (16, 10). How many entries are in `scores.argmax(dim=1)`? Enter three digits.
+
+### Answer
+- 016
+
+### Hints
+- The class axis disappears.
+
+### Explanation
+The class axis disappears. Each image produces one index.
+
+## Flatten features
+id: extra_5_flatten_features
+difficulty: easy
+minutes: 2
+concepts: PyTorch, Flatten features
+match: text
+placeholder: Three digits, e.g. 007
+
+A tensor has shape (5, 2, 3, 4). What is the feature width after `x.flatten(1)`? Enter three digits.
+
+### Answer
+- 024
+
+### Hints
+- Keep the batch dimension.
+
+### Explanation
+Keep the batch dimension. Multiply 2 by 3 by 4.
+
+## Fill a tensor
+id: extra_5_fill_a_tensor
+difficulty: easy
+minutes: 2
+concepts: PyTorch, Fill a tensor
+match: text
+placeholder: Three digits, e.g. 007
+
+What is the sum of `torch.ones(3, 5) * 4`? Enter three digits.
+
+### Answer
+- 060
+
+### Hints
+- Count entries before scaling.
+
+### Explanation
+Count entries before scaling. Fifteen entries each become 4.
+
+## Pick a class
+id: extra_5_pick_a_class
+difficulty: easy
+minutes: 2
+concepts: PyTorch, Pick a class
+match: text
+placeholder: Three digits, e.g. 007
+
+A tensor row is [−2, 5, 8, 4]. Which zero-based class index does argmax return? Enter three digits.
+
+### Answer
+- 002
+
+### Hints
+- Return the position of the maximum.
+
+### Explanation
+Return the position of the maximum. The largest value 8 is at index 2.
+
 ## Two backward calls
 id: accumulated_grad
 difficulty: medium
@@ -1938,6 +3842,215 @@ solve([[1.2, 2], [3, -0.4], [1, 5]], [2, -1, 4], [0.3, 1.5], 0.2)
 ### Editorial
 Form `r = features @ weights - target`. Run `(r.square().mean() + lam * weights.square().sum()).backward()` and return `weights.grad.tolist()`. As a check, the gradient equals $\frac{2}{n}X^\top r+2\lambda w$. When all features vanish, only the penalty survives. The matrix operations take $O(nd)$ time.
 
+## Softmax symmetry
+id: extra_5_softmax_symmetry
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Softmax symmetry
+match: text
+placeholder: Three digits, e.g. 007
+
+A classifier gives five classes equal logits of −200. What is each class probability as a percentage? Enter three digits.
+
+### Answer
+- 020
+
+### Hints
+- Equal scores imply equal probabilities.
+
+### Explanation
+Equal scores imply equal probabilities. Divide 100 by five.
+
+## Mean gradient
+id: extra_5_mean_gradient
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Mean gradient
+match: text
+placeholder: Three digits, e.g. 007
+
+For `x = torch.tensor([2., 4., 6.], requires_grad=True)`, call `(x*x).mean().backward()`. What is the sum of the gradients? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- A mean divides each contribution by three.
+
+### Explanation
+A mean divides each contribution by three. Add 4, 8 and 12, then divide by three.
+
+## Gather one per row
+id: extra_5_gather_one_per_row
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Gather one per row
+match: text
+placeholder: Three digits, e.g. 007
+
+Gather columns [2, 0, 1] from successive rows of `torch.arange(12).reshape(3,4)`. What is their sum? Enter three digits.
+
+### Answer
+- 015
+
+### Hints
+- Offset each row by four.
+
+### Explanation
+Offset each row by four. The values are 2, 4 and 9.
+
+## Expand a singleton
+id: extra_5_expand_a_singleton
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Expand a singleton
+match: text
+placeholder: Three digits, e.g. 007
+
+A contiguous tensor of shape (1, 6) is expanded to (9, 6) without copying. How many distinct original storage elements are referenced? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- Expansion reuses a row.
+
+### Explanation
+Expansion reuses a row. There are 54 positions but only six original entries.
+
+## Detach a factor
+id: extra_5_detach_a_factor
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Detach a factor
+match: text
+placeholder: Three digits, e.g. 007
+
+Scalar x equals 5 and requires gradients. For `y = x * x.detach() + 3*x`, what gradient does `y.backward()` produce for x? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- One copy of x acts as a constant.
+
+### Explanation
+One copy of x acts as a constant. The gradient is 5 + 3.
+
+## Transpose before multiplication
+id: extra_5_transpose_before_multiplication
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Transpose before multiplication
+match: text
+placeholder: Three digits, e.g. 007
+
+X is shaped (12, 5) and W is shaped (7, 5). How many scalar outputs does `X @ W.T` produce? Enter three digits.
+
+### Answer
+- 084
+
+### Hints
+- Match the feature dimension.
+
+### Explanation
+Match the feature dimension. The output shape is (12, 7).
+
+## A short last batch
+id: extra_5_a_short_last_batch
+difficulty: medium
+minutes: 3
+concepts: PyTorch, A short last batch
+match: text
+placeholder: Three digits, e.g. 007
+
+A loader has 103 samples, batch size 16 and `drop_last=False`. How many samples are in the final batch? Enter three digits.
+
+### Answer
+- 007
+
+### Hints
+- Count complete batches first.
+
+### Explanation
+Count complete batches first. Six batches use 96 samples, leaving seven.
+
+## Normalize over time
+id: extra_5_normalize_over_time
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Normalize over time
+match: text
+placeholder: Three digits, e.g. 007
+
+A tensor of shape (2, 4, 7) is passed through `softmax(dim=1)`. What is the sum of all output values in exact arithmetic? Enter three digits.
+
+### Answer
+- 014
+
+### Hints
+- Each slice along dimension 1 sums to one.
+
+### Explanation
+Each slice along dimension 1 sums to one. The two remaining dimensions define 14 slices.
+
+## Broadcast a bias
+id: extra_5_broadcast_a_bias
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Broadcast a bias
+match: text
+placeholder: Three digits, e.g. 007
+
+A learned three-entry bias is added to each row of a (9, 3) tensor. The loss sums every output. What is the sum of all entries in the bias gradient? Enter three digits.
+
+### Answer
+- 027
+
+### Hints
+- Each bias value is reused nine times.
+
+### Explanation
+Each bias value is reused nine times. Three gradients of nine sum to 27.
+
+## Trace a mask
+id: extra_5_trace_a_mask
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Trace a mask
+match: text
+placeholder: Three digits, e.g. 007
+
+X equals `torch.arange(12).reshape(3,4)`. What is `X[X % 3 == 1].sum().item()`? Enter three digits.
+
+### Answer
+- 022
+
+### Hints
+- Look for remainder one.
+
+### Explanation
+Look for remainder one. The selected numbers are 1, 4, 7 and 10.
+
+## Accumulate minibatches
+id: extra_5_accumulate_minibatches
+difficulty: medium
+minutes: 3
+concepts: PyTorch, Accumulate minibatches
+match: text
+placeholder: Three digits, e.g. 007
+
+Two calls to backward contribute scalar gradients 12 and −4. An optimizer then takes one plain SGD step with learning rate 0.25 from weight 10. What is the new weight? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- Add gradients before stepping.
+
+### Explanation
+Add gradients before stepping. The net gradient is 8, so subtract 2.
+
 ## Trace a reused tensor
 id: shared_index_grad
 difficulty: hard
@@ -2025,6 +4138,158 @@ solve([[0, 1, 4], [1, 3, 5]], [[True, True, False], [True, True, True]], [1, -1]
 Let `keep = y != -1`. Handle the all-ignored case before taking a mean. For the other batches, use `masked_fill` on the active rows and feed those logits directly to cross-entropy. Autograd scatters gradients back to their original rows.
 
 To verify by hand, subtract 1 from each target probability, leave other eligible probabilities unchanged and divide by the number of active rows. Each row of the gradient sums to zero.
+
+## Reverse a reduction
+id: extra_5_reverse_a_reduction
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Reverse a reduction
+match: text
+placeholder: Three digits, e.g. 007
+
+X is a 3 × 2 tensor of ones requiring gradients. Let `loss = X.sum(0).square().mean()`. Find the sum of squares of all six input gradients. Enter three digits.
+
+### Answer
+- 054
+
+### Hints
+- Track the derivative of the mean of two squares.
+
+### Explanation
+Track the derivative of the mean of two squares. Both column sums are 3, so all six derivatives are 3 and their squares total 54.
+
+## A repeated embedding
+id: extra_5_a_repeated_embedding
+difficulty: hard
+minutes: 6
+concepts: PyTorch, A repeated embedding
+match: text
+placeholder: Three digits, e.g. 007
+
+One scalar parameter w = 2 supplies four identical embedding lookups. Loss is the square of the sum of the four lookups. What is the gradient with respect to w? Enter three digits.
+
+### Answer
+- 064
+
+### Hints
+- Differentiate the sum before expanding indices.
+
+### Explanation
+Differentiate the sum before expanding indices. The loss is (4w)², with derivative 32w.
+
+## Inspect a permuted stride
+id: extra_5_inspect_a_permuted_stride
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Inspect a permuted stride
+match: text
+placeholder: Three digits, e.g. 007
+
+X is contiguous with shape (2, 3, 5, 7). Let `Y = X.permute(2,0,3,1)`. What is `Y.stride(1)` in elements? Enter three digits.
+
+### Answer
+- 105
+
+### Hints
+- Identify the original axis at position 1.
+
+### Explanation
+Identify the original axis at position 1. It was axis 0, which advances 3 × 5 × 7 elements.
+
+## Route a maximum
+id: extra_5_route_a_maximum
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Route a maximum
+match: text
+placeholder: Three digits, e.g. 007
+
+Let `x = torch.tensor([2., 5., 1.], requires_grad=True)`. With `loss = x.max() * x.sum()`, what is the gradient on the middle entry? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- The middle value participates in both factors.
+
+### Explanation
+The middle value participates in both factors. The product rule gives 8 + 5.
+
+## Weight uneven batches
+id: extra_5_weight_uneven_batches
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Weight uneven batches
+match: text
+placeholder: Three digits, e.g. 007
+
+A loss averages four per-example losses. The gradient of the first three examples’ mean is 6 and that of the last example is 2. What is ten times the correct combined gradient? Enter three digits.
+
+### Answer
+- 050
+
+### Hints
+- Weight the means by their batch sizes.
+
+### Explanation
+Weight the means by their batch sizes. Divide 18 + 2 by four and scale by ten.
+
+## Cross-entropy with ignored rows
+id: extra_5_cross_entropy_with_ignored_rows
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Cross-entropy with ignored rows
+match: text
+placeholder: Three digits, e.g. 007
+
+A two-class model gives equal logits in every row. Of four rows, two are ignored. Mean cross-entropy uses only valid rows. What is 100 times the squared norm of the gradient over all logits? Enter three digits.
+
+### Answer
+- 025
+
+### Hints
+- Only four logits have nonzero gradient.
+
+### Explanation
+Only four logits have nonzero gradient. Their magnitudes are 0.5 divided by two, so their squares sum to 0.25.
+
+## Unfold a sequence
+id: transfer_5_unfold_a_sequence
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Unfold a sequence
+match: text
+placeholder: Three digits, e.g. 007
+
+A length-10 tensor is unfolded into size-four windows with step two. The loss sums all window entries. What is the squared norm of the gradient on the original sequence? Enter three digits.
+
+### Answer
+- 028
+
+### Hints
+- Count window memberships by position.
+
+### Explanation
+Count window memberships by position. Four positions occur once and six occur twice, giving 4 + 24.
+
+## Finale · Train a shared bias
+id: finale_5_train_a_shared_bias
+difficulty: hard
+minutes: 6
+concepts: PyTorch, Finale · Train a shared bias
+match: text
+placeholder: Three digits, e.g. 007
+
+A scalar b = 1 is added to predictions [1, 3, 5]. Targets are [1, 1, 3]. Compute the sum of squared residuals, then one SGD step on b at learning rate 0.05. What is 100 times the new b? Enter three digits.
+
+### Answer
+- 030
+
+### Hints
+- Every adjusted prediction depends on b.
+
+### Explanation
+Every adjusted prediction depends on b. Residuals 1, 3 and 3 yield derivative 14. Subtract 0.7 from 1.
 
 # Deep learning foundations
 Trace a multilayer perceptron by hand and implement its backward pass.
@@ -2167,6 +4432,120 @@ Only the first row contributes. Multiply its weights by 4 to get `[8, 4]`. You c
 
 </details>
 
+## Pass a ReLU
+id: extra_6_pass_a_relu
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Pass a ReLU
+match: text
+placeholder: Three digits, e.g. 007
+
+What is the sum after applying ReLU to [−4, 1, 0, 9, −2]? Enter three digits.
+
+### Answer
+- 010
+
+### Hints
+- Keep positive values and replace negatives with zero.
+
+### Explanation
+Keep positive values and replace negatives with zero. Only 1 and 9 contribute.
+
+## Count biases
+id: extra_6_count_biases
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Count biases
+match: text
+placeholder: Three digits, e.g. 007
+
+A fully connected layer sends 20 inputs to seven outputs with one bias per output. How many biases does it have? Enter three digits.
+
+### Answer
+- 007
+
+### Hints
+- Each output needs its own constant term.
+
+### Explanation
+Each output needs its own constant term. There are seven outputs.
+
+## Apply a neuron
+id: extra_6_apply_a_neuron
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Apply a neuron
+match: text
+placeholder: Three digits, e.g. 007
+
+A single neuron computes max(0, 3x + 2y − 4). What is its output for x = 5 and y = 2? Enter three digits.
+
+### Answer
+- 015
+
+### Hints
+- Evaluate the affine expression first.
+
+### Explanation
+Evaluate the affine expression first. The value 15 is positive and passes through.
+
+## Find a midpoint
+id: extra_6_find_a_midpoint
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Find a midpoint
+match: text
+placeholder: Three digits, e.g. 007
+
+What is the sigmoid of zero as a percentage? Enter three digits.
+
+### Answer
+- 050
+
+### Hints
+- Use 1 divided by 1 plus exp(−x).
+
+### Explanation
+Use 1 divided by 1 plus exp(−x). At zero the denominator is 2.
+
+## Read a learning curve
+id: extra_6_read_a_learning_curve
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Read a learning curve
+match: text
+placeholder: Three digits, e.g. 007
+
+Training loss falls from 80 to 20. What is the percentage decrease? Enter three digits.
+
+### Answer
+- 075
+
+### Hints
+- Measure the change relative to the start.
+
+### Explanation
+Measure the change relative to the start. The drop is 60/80.
+
+## Count updates
+id: extra_6_count_updates
+difficulty: easy
+minutes: 2
+concepts: Deep learning, Count updates
+match: text
+placeholder: Three digits, e.g. 007
+
+A dataset has 128 samples. Training uses batches of 16 and one update per batch for five epochs. How many updates occur? Enter three digits.
+
+### Answer
+- 040
+
+### Hints
+- Count batches per epoch.
+
+### Explanation
+Count batches per epoch. Eight batches times five epochs gives 40 updates.
+
 ## Why predictions change
 id: eval_mode
 difficulty: medium
@@ -2288,6 +4667,215 @@ return (W.T @ dz).tolist()
 
 Both passes take $O(hd)$ time. The saved pre-activations require $O(h)$ space. Using `>=` at zero violates the chosen derivative convention.
 
+## Collapse two linear layers
+id: extra_6_collapse_two_linear_layers
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Collapse two linear layers
+match: text
+placeholder: Three digits, e.g. 007
+
+The first layer computes h = 4x + 3. The next computes y = 5h − 2. What is the effective bias of the combined line? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- Evaluate at input zero.
+
+### Explanation
+Evaluate at input zero. The first bias is scaled by five before subtracting 2.
+
+## Count a small MLP
+id: extra_6_count_a_small_mlp
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Count a small MLP
+match: text
+placeholder: Three digits, e.g. 007
+
+A network has widths 6, 8 and 3. Each dense layer includes a bias. How many trainable numbers are there? Enter three digits.
+
+### Answer
+- 083
+
+### Hints
+- Include the constant for every output unit.
+
+### Explanation
+Include the constant for every output unit. Add 7 × 8 and 9 × 3.
+
+## Train with dropout
+id: extra_6_train_with_dropout
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Train with dropout
+match: text
+placeholder: Three digits, e.g. 007
+
+An activation of 9 survives inverted dropout with drop probability 0.25. What value goes forward during training? Enter three digits.
+
+### Answer
+- 012
+
+### Hints
+- Divide by the survival probability.
+
+### Explanation
+Divide by the survival probability. The output is 9/0.75.
+
+## An inactive path
+id: extra_6_an_inactive_path
+difficulty: medium
+minutes: 3
+concepts: Deep learning, An inactive path
+match: text
+placeholder: Three digits, e.g. 007
+
+The network computes 7 × ReLU(2x − 9) + 3x. What is its slope at x = 4? Enter three digits.
+
+### Answer
+- 003
+
+### Hints
+- Check the sign at the ReLU input.
+
+### Explanation
+Check the sign at the ReLU input. The hidden path is flat, leaving only the direct slope 3.
+
+## A softmax ratio
+id: extra_6_a_softmax_ratio
+difficulty: medium
+minutes: 3
+concepts: Deep learning, A softmax ratio
+match: text
+placeholder: Three digits, e.g. 007
+
+Two logits differ by the natural logarithm of 4. What is the larger class probability in percent when there are only these two classes? Enter three digits.
+
+### Answer
+- 080
+
+### Hints
+- Exponentiating gives odds of four to one.
+
+### Explanation
+Exponentiating gives odds of four to one. Four of five equal parts make 80%.
+
+## Propagate a residual
+id: extra_6_propagate_a_residual
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Propagate a residual
+match: text
+placeholder: Three digits, e.g. 007
+
+For prediction p = 3w + 1 and loss (p − 5)², what is the derivative with respect to w at w = 2? Enter three digits.
+
+### Answer
+- 012
+
+### Hints
+- Multiply the output derivative by the prediction slope.
+
+### Explanation
+Multiply the output derivative by the prediction slope. The residual is 2, giving 2 × 2 × 3.
+
+## Binary loss slope
+id: extra_6_binary_loss_slope
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Binary loss slope
+match: text
+placeholder: Three digits, e.g. 007
+
+For sigmoid output p and target y, the derivative of binary cross-entropy with respect to the logit is p − y. At p = 0.72 and y = 1, what is 100 times the magnitude of the derivative? Enter three digits.
+
+### Answer
+- 028
+
+### Hints
+- Take the absolute difference.
+
+### Explanation
+Take the absolute difference. The size of the error is 0.28.
+
+## Normalize a feature
+id: extra_6_normalize_a_feature
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Normalize a feature
+match: text
+placeholder: Three digits, e.g. 007
+
+A batch contains 2, 2, 6 and 6. Use population variance and no epsilon. After normalization, multiply by 3 and add 5. What is the transformed value of 6? Enter three digits.
+
+### Answer
+- 008
+
+### Hints
+- Center and divide by the standard deviation.
+
+### Explanation
+Center and divide by the standard deviation. Six becomes 1 before scaling and shifting.
+
+## An optimizer with memory
+id: extra_6_an_optimizer_with_memory
+difficulty: medium
+minutes: 3
+concepts: Deep learning, An optimizer with memory
+match: text
+placeholder: Three digits, e.g. 007
+
+Velocity follows v = 0.5 × previous velocity + gradient. Start from zero and observe gradients 8, 2 and 3. What is the final velocity? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- Update sequentially.
+
+### Explanation
+Update sequentially. The velocities are 8, then 6, then 6 again.
+
+## Schedule a learning rate
+id: extra_6_schedule_a_learning_rate
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Schedule a learning rate
+match: text
+placeholder: Three digits, e.g. 007
+
+An initial learning rate of 0.16 halves after every three completed epochs. What is 1000 times the learning rate used during epoch 8, numbering from one? Enter three digits.
+
+### Answer
+- 040
+
+### Hints
+- Count reductions before the epoch starts.
+
+### Explanation
+Count reductions before the epoch starts. Two halvings leave 0.04.
+
+## Clip a gradient
+id: extra_6_clip_a_gradient
+difficulty: medium
+minutes: 3
+concepts: Deep learning, Clip a gradient
+match: text
+placeholder: Three digits, e.g. 007
+
+A gradient (6, 8) is rescaled to have Euclidean length 5. What is the sum of its new coordinates? Enter three digits.
+
+### Answer
+- 007
+
+### Hints
+- Compute the original length.
+
+### Explanation
+Compute the original length. Scaling by one half produces (3, 4).
+
 ## One weight in two layers
 id: shared_weight
 difficulty: hard
@@ -2371,6 +4959,158 @@ Now pass both terms through centering. Subtract their mean. Since the mean of $z
 $$\frac{g_i-\mathrm{mean}(g)-z_i\,\mathrm{mean}(gz)}{s}.$$
 
 The entries sum to zero. Adding the same offset to every input leaves all centered values unchanged.
+
+## Sum over a residual block
+id: extra_6_sum_over_a_residual_block
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Sum over a residual block
+match: text
+placeholder: Three digits, e.g. 007
+
+Define h = x + 2 × ReLU(3x − 1). Let L = h²/2. At x = 2 find dL/dx. Enter three digits.
+
+### Answer
+- 084
+
+### Hints
+- Include both paths to h.
+
+### Explanation
+Include both paths to h. Its value is 12 and its slope is 7, giving 84.
+
+## Shared versus separate weights
+id: extra_6_shared_versus_separate_weights
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Shared versus separate weights
+match: text
+placeholder: Three digits, e.g. 007
+
+An encoder maps width 12 to 5. A decoder uses the transpose of the encoder matrix. Both layers have independent biases. How many unique trainable scalars exist? Enter three digits.
+
+### Answer
+- 077
+
+### Hints
+- Count the shared matrix only once.
+
+### Explanation
+Count the shared matrix only once. Add 60 weights, five encoder biases and twelve decoder biases.
+
+## A dead second layer
+id: extra_6_a_dead_second_layer
+difficulty: hard
+minutes: 6
+concepts: Deep learning, A dead second layer
+match: text
+placeholder: Three digits, e.g. 007
+
+Let h = ReLU(2x+1), z = ReLU(3−h), and p = h + 4z. At x = 3, what is dp/dx? Enter three digits.
+
+### Answer
+- 002
+
+### Hints
+- Check each gate after the forward pass.
+
+### Explanation
+Check each gate after the forward pass. The hidden value is 7, so z is locally constant and only h contributes.
+
+## Compare dropout masks
+id: extra_6_compare_dropout_masks
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Compare dropout masks
+match: text
+placeholder: Three digits, e.g. 007
+
+Two activations each equal 2. A single shared mask drops both together half the time. Inverted scaling doubles each survivor. What is the variance of their sum? Enter three digits.
+
+### Answer
+- 016
+
+### Hints
+- Enumerate the possible sums.
+
+### Explanation
+Enumerate the possible sums. Zero and 8 are equally likely, each four units from the mean.
+
+## Use smoothed labels
+id: extra_6_use_smoothed_labels
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Use smoothed labels
+match: text
+placeholder: Three digits, e.g. 007
+
+For four classes, mix a one-hot label with a uniform distribution using weights 0.8 and 0.2. At equal logits, what is 100 times the absolute cross-entropy gradient on the target logit? Enter three digits.
+
+### Answer
+- 060
+
+### Hints
+- Compute the target probability before subtracting.
+
+### Explanation
+Compute the target probability before subtracting. Its smoothed value is 0.85 while the model gives 0.25.
+
+## Unroll a recurrence
+id: extra_6_unroll_a_recurrence
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Unroll a recurrence
+match: text
+placeholder: Three digits, e.g. 007
+
+Starting at h₀ = 1, use hₜ = w × hₜ₋₁ + 1 three times. At w = 2, find the derivative of h₃ with respect to w. Enter three digits.
+
+### Answer
+- 017
+
+### Hints
+- Expand the recurrence.
+
+### Explanation
+Expand the recurrence. The cubic w³ + w² + w + 1 has derivative 3w² + 2w + 1.
+
+## Pass through a bottleneck
+id: transfer_6_pass_through_a_bottleneck
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Pass through a bottleneck
+match: text
+placeholder: Three digits, e.g. 007
+
+Compress a 30-by-20 weight matrix into a 30-by-r matrix times an r-by-20 matrix. Ignoring biases, what is the largest integer r giving a strict reduction in parameter count? Enter three digits.
+
+### Answer
+- 011
+
+### Hints
+- Compare the sum of the factor sizes with the original.
+
+### Explanation
+Compare the sum of the factor sizes with the original. The inequality 50r < 600 excludes r = 12.
+
+## Finale · Distill a model
+id: finale_6_distill_a_model
+difficulty: hard
+minutes: 6
+concepts: Deep learning, Finale · Distill a model
+match: text
+placeholder: Three digits, e.g. 007
+
+A teacher predicts probabilities (0.7, 0.2, 0.1). A student predicts (0.3, 0.4, 0.3). The loss is cross-entropy against the teacher. Its logit gradient is student minus teacher. What is 100 times the squared gradient norm? Enter three digits.
+
+### Answer
+- 024
+
+### Hints
+- Subtract corresponding entries before squaring.
+
+### Explanation
+Subtract corresponding entries before squaring. The differences −0.4, 0.2 and 0.2 have squared sum 0.24.
 
 # Convolutional neural networks
 Trace one filter across an image, count shared parameters and build a small classifier.
@@ -2568,6 +5308,120 @@ A standard convolution applies five filters to each RGB image in a batch of eigh
 ### Explanation
 Each filter produces one map per image. Five filters give five maps regardless of the batch size.
 
+## Count an RGB patch
+id: extra_7_count_an_rgb_patch
+difficulty: easy
+minutes: 2
+concepts: CNNs, Count an RGB patch
+match: text
+placeholder: Three digits, e.g. 007
+
+How many scalar channel values are in a 4 × 4 RGB patch? Enter three digits.
+
+### Answer
+- 048
+
+### Hints
+- Allow three values per location.
+
+### Explanation
+Allow three values per location. Multiply 16 by three.
+
+## Choose a maximum
+id: extra_7_choose_a_maximum
+difficulty: easy
+minutes: 2
+concepts: CNNs, Choose a maximum
+match: text
+placeholder: Three digits, e.g. 007
+
+Max pooling covers the four values [−8, −1, −3, −5] without a preceding activation. What is the absolute value of its output? Enter three digits.
+
+### Answer
+- 001
+
+### Hints
+- Choose the largest signed value first.
+
+### Explanation
+Choose the largest signed value first. It is −1, with magnitude 1.
+
+## Average a patch
+id: extra_7_average_a_patch
+difficulty: easy
+minutes: 2
+concepts: CNNs, Average a patch
+match: text
+placeholder: Three digits, e.g. 007
+
+Average pooling covers [3, 5, 7, 9]. What is the output? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- Sum the four entries and divide by four.
+
+### Explanation
+Sum the four entries and divide by four. The total is 24.
+
+## Pad a square
+id: extra_7_pad_a_square
+difficulty: easy
+minutes: 2
+concepts: CNNs, Pad a square
+match: text
+placeholder: Three digits, e.g. 007
+
+A 10 × 10 image gets two rows or columns of zeros on each side. What is its new width? Enter three digits.
+
+### Answer
+- 014
+
+### Hints
+- Padding is added on both ends.
+
+### Explanation
+Padding is added on both ends. Add four columns to ten.
+
+## Compute a valid width
+id: extra_7_compute_a_valid_width
+difficulty: easy
+minutes: 2
+concepts: CNNs, Compute a valid width
+match: text
+placeholder: Three digits, e.g. 007
+
+A width-five kernel slides with stride one over a width-13 signal without padding. How many starts fit? Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- The final start is index 8.
+
+### Explanation
+The final start is index 8. Count positions from zero through eight.
+
+## Apply a tiny filter
+id: extra_7_apply_a_tiny_filter
+difficulty: easy
+minutes: 2
+concepts: CNNs, Apply a tiny filter
+match: text
+placeholder: Three digits, e.g. 007
+
+An image patch is [[1, 2], [3, 4]]. Multiply matching entries by [[1, 0], [0, 2]] and sum. What is the result? Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- Only diagonal positions contribute.
+
+### Explanation
+Only diagonal positions contribute. The sum is 1 + 8.
+
 ## Fit the last window
 id: conv_size
 difficulty: medium
@@ -2689,6 +5543,215 @@ return pooled[0, 0].tolist()
 
 A plain `squeeze()` can also erase a height or width of one. Direct convolution takes work proportional to the number of output pixels times the kernel area, and pooling makes a single pass.
 
+## Count padded values
+id: extra_7_count_padded_values
+difficulty: medium
+minutes: 3
+concepts: CNNs, Count padded values
+match: text
+placeholder: Three digits, e.g. 007
+
+A 6 × 8 single-channel image is padded by one on every side. How many new scalar positions are added? Enter three digits.
+
+### Answer
+- 032
+
+### Hints
+- Subtract the original area from the padded area.
+
+### Explanation
+Subtract the original area from the padded area. Compute 8 × 10 − 6 × 8.
+
+## Set the stride
+id: extra_7_set_the_stride
+difficulty: medium
+minutes: 3
+concepts: CNNs, Set the stride
+match: text
+placeholder: Three digits, e.g. 007
+
+A length-17 signal passes through a size-five filter without padding. Which positive integer stride yields exactly seven outputs? Enter three digits.
+
+### Answer
+- 002
+
+### Hints
+- Match the last complete window to the boundary.
+
+### Explanation
+Match the last complete window to the boundary. Starts 0 through 12 in steps of two give seven positions.
+
+## Preserve spatial size
+id: extra_7_preserve_spatial_size
+difficulty: medium
+minutes: 3
+concepts: CNNs, Preserve spatial size
+match: text
+placeholder: Three digits, e.g. 007
+
+A 7 × 7 kernel uses unit stride and dilation one. What symmetric padding per side keeps a 21 × 21 image the same size? Enter three digits.
+
+### Answer
+- 003
+
+### Hints
+- Split the lost width evenly.
+
+### Explanation
+Split the lost width evenly. Six lost positions need three on each side.
+
+## Count a pointwise layer
+id: extra_7_count_a_pointwise_layer
+difficulty: medium
+minutes: 3
+concepts: CNNs, Count a pointwise layer
+match: text
+placeholder: Three digits, e.g. 007
+
+A 1 × 1 convolution maps 12 input channels to seven output channels with bias. How many parameters does it have? Enter three digits.
+
+### Answer
+- 091
+
+### Hints
+- Each output mixes all input channels.
+
+### Explanation
+Each output mixes all input channels. There are 12 weights and one bias per output.
+
+## Track two filters
+id: extra_7_track_two_filters
+difficulty: medium
+minutes: 3
+concepts: CNNs, Track two filters
+match: text
+placeholder: Three digits, e.g. 007
+
+A length-20 input goes through a size-three convolution at stride two followed by a size-three convolution at stride one. Both are valid with dilation one. How many outputs remain? Enter three digits.
+
+### Answer
+- 007
+
+### Hints
+- Apply the size formula twice.
+
+### Explanation
+Apply the size formula twice. The first layer gives 9 positions and the second gives 7.
+
+## Dilate a filter
+id: extra_7_dilate_a_filter
+difficulty: medium
+minutes: 3
+concepts: CNNs, Dilate a filter
+match: text
+placeholder: Three digits, e.g. 007
+
+A one-dimensional kernel has five taps with dilation three. What is the distance from the first tapped index to the last, plus one? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- Count gaps between taps.
+
+### Explanation
+Count gaps between taps. Four gaps of length three span 12 steps, or 13 positions.
+
+## Pool an odd edge
+id: extra_7_pool_an_odd_edge
+difficulty: medium
+minutes: 3
+concepts: CNNs, Pool an odd edge
+match: text
+placeholder: Three digits, e.g. 007
+
+A 7 × 9 map uses a 2 × 2 pooling window and stride two. Ignore partial windows. How many original positions go unused? Enter three digits.
+
+### Answer
+- 015
+
+### Hints
+- Find the fully covered rectangle.
+
+### Explanation
+Find the fully covered rectangle. Only 6 × 8 of the original 63 positions are covered.
+
+## Global average pooling
+id: extra_7_global_average_pooling
+difficulty: medium
+minutes: 3
+concepts: CNNs, Global average pooling
+match: text
+placeholder: Three digits, e.g. 007
+
+A batch of five examples with eight 6 × 6 maps each is globally averaged over space. How many scalar outputs remain across the batch? Enter three digits.
+
+### Answer
+- 040
+
+### Hints
+- Collapse only the spatial dimensions.
+
+### Explanation
+Collapse only the spatial dimensions. Five groups of eight values remain.
+
+## Reverse a kernel
+id: extra_7_reverse_a_kernel
+difficulty: medium
+minutes: 3
+concepts: CNNs, Reverse a kernel
+match: text
+placeholder: Three digits, e.g. 007
+
+A 1D layer uses cross-correlation on [2, 1, 5] with weights [1, 2, 3]. What is the absolute difference between that result and the result with reversed weights? Enter three digits.
+
+### Answer
+- 006
+
+### Hints
+- Compute both dot products.
+
+### Explanation
+Compute both dot products. The forward order gives 19 and the reversed order gives 13.
+
+## Count pooling overlaps
+id: extra_7_count_pooling_overlaps
+difficulty: medium
+minutes: 3
+concepts: CNNs, Count pooling overlaps
+match: text
+placeholder: Three digits, e.g. 007
+
+On a 5 × 5 map, use all complete 3 × 3 windows with stride one. How many windows contain the center pixel? Enter three digits.
+
+### Answer
+- 009
+
+### Hints
+- Along either axis all three starts include the center.
+
+### Explanation
+Along either axis all three starts include the center. Multiply three by three.
+
+## Build a classifier head
+id: extra_7_build_a_classifier_head
+difficulty: medium
+minutes: 3
+concepts: CNNs, Build a classifier head
+match: text
+placeholder: Three digits, e.g. 007
+
+After pooling, an image has six maps of size 3 × 3. Flatten them and connect to four logits with biases. Count trainable parameters in this head. Enter three digits.
+
+### Answer
+- 220
+
+### Hints
+- Count inputs per logit.
+
+### Explanation
+Count inputs per logit. Each of the four outputs needs 54 weights and a bias.
+
 ## Count real pixels at the border
 id: border_field
 difficulty: hard
@@ -2769,7 +5832,7 @@ A single output has the kernel itself as its gradient with respect to the patch.
 
 Add contributions into an initially zero array. Shared pixels collect several terms. Pixels skipped between windows or outside the last complete window keep a zero gradient. Check your orientation with an asymmetric kernel such as `[[1, -2]]`.
 
-## Finish in Colab · Read a noisy signal
+## Colab project · Read a noisy signal
 id: colab_project
 difficulty: hard
 minutes: 30
@@ -2789,3 +5852,155 @@ Complete the functions, run the checks and write your conclusions in a text cell
 ### Hints
 - A padded 3 by 3 filter preserves the image size. Adaptive average pooling can reduce each channel to a single feature.
 - If loss stays flat, inspect gradients before the optimizer step and confirm that you pass logits directly to cross-entropy.
+
+## Track effective spacing
+id: extra_7_track_effective_spacing
+difficulty: hard
+minutes: 6
+concepts: CNNs, Track effective spacing
+match: text
+placeholder: Three digits, e.g. 007
+
+Three successive layers have kernel sizes 3, 2 and 3, strides 2, 2 and 1, and unit dilation. What is the nominal receptive field width of a final output? Enter three digits.
+
+### Answer
+- 013
+
+### Hints
+- Scale each new gap by the preceding strides.
+
+### Explanation
+Scale each new gap by the preceding strides. The width grows from 1 to 3, then 5, then 13.
+
+## Find a missing pixel
+id: extra_7_find_a_missing_pixel
+difficulty: hard
+minutes: 6
+concepts: CNNs, Find a missing pixel
+match: text
+placeholder: Three digits, e.g. 007
+
+A valid size-three filter with dilation two is followed by a valid size-two filter with dilation four. Both strides are one. How many distinct input positions can influence the first final output? Enter three digits.
+
+### Answer
+- 005
+
+### Hints
+- List actual taps instead of the span.
+
+### Explanation
+List actual taps instead of the span. The sets {0, 2, 4} and {4, 6, 8} overlap at 4.
+
+## Count grouped weights
+id: extra_7_count_grouped_weights
+difficulty: hard
+minutes: 6
+concepts: CNNs, Count grouped weights
+match: text
+placeholder: Three digits, e.g. 007
+
+A 3 × 3 convolution has 12 inputs, 16 outputs, four equal groups and biases. How many parameters does it learn? Enter three digits.
+
+### Answer
+- 448
+
+### Hints
+- Each output sees only three inputs.
+
+### Explanation
+Each output sees only three inputs. Sixteen filters with 27 weights and one bias each give 448.
+
+## Separate spatial mixing
+id: extra_7_separate_spatial_mixing
+difficulty: hard
+minutes: 6
+concepts: CNNs, Separate spatial mixing
+match: text
+placeholder: Three digits, e.g. 007
+
+Use one 3 × 3 filter per input channel on an eight-channel image, then mix channels with 12 pointwise filters. Without biases, how many weights are saved compared with a standard 3 × 3 layer mapping eight channels to twelve? Enter three digits.
+
+### Answer
+- 696
+
+### Hints
+- Subtract both factor costs.
+
+### Explanation
+Subtract both factor costs. A full layer needs 864 parameters versus 72 + 96 = 168.
+
+## Backpropagate a pool
+id: extra_7_backpropagate_a_pool
+difficulty: hard
+minutes: 6
+concepts: CNNs, Backpropagate a pool
+match: text
+placeholder: Three digits, e.g. 007
+
+A length-five signal [1, 4, 2, 3, 0] uses max pooling of width three and stride one. The loss weights the outputs by [2, 5, 3]. What is the squared norm of the input gradient? Enter three digits.
+
+### Answer
+- 058
+
+### Hints
+- Accumulate contributions where the same maximum wins.
+
+### Explanation
+Accumulate contributions where the same maximum wins. The gradients at indices 1 and 3 are 7 and 3.
+
+## Audit stride ambiguity
+id: extra_7_audit_stride_ambiguity
+difficulty: hard
+minutes: 6
+concepts: CNNs, Audit stride ambiguity
+match: text
+placeholder: Three digits, e.g. 007
+
+A valid size-four convolution with stride three produces five positions. What is the sum of all possible positive integer input lengths? Enter three digits.
+
+### Answer
+- 051
+
+### Hints
+- Use both floor bounds.
+
+### Explanation
+Use both floor bounds. The possible lengths are 16, 17 and 18.
+
+## Count border contributions
+id: transfer_7_count_border_contributions
+difficulty: hard
+minutes: 6
+concepts: CNNs, Count border contributions
+match: text
+placeholder: Three digits, e.g. 007
+
+A 4 × 4 image is convolved with a 3 × 3 filter at unit stride with padding one. Count all multiplications involving real pixels, ignoring padded zeros. Enter three digits.
+
+### Answer
+- 100
+
+### Hints
+- Count valid taps along one axis first.
+
+### Explanation
+Count valid taps along one axis first. The counts 2, 3, 3 and 2 sum to 10, so the two-dimensional total is 100.
+
+## Finale · Budget a CNN
+id: finale_7_budget_a_cnn
+difficulty: hard
+minutes: 6
+concepts: CNNs, Finale · Budget a CNN
+match: text
+placeholder: Three digits, e.g. 007
+
+An RGB image passes through six 3 × 3 filters with biases. After global averaging, a dense layer maps six numbers to four classes with biases. What is the largest number of extra hidden units a separate 1-input, 1-output dense branch can afford within 250 total parameters? The branch has one hidden layer and every layer uses biases. Enter three digits.
+
+### Answer
+- 017
+
+### Hints
+- The convolution and classifier use 168 + 28 parameters.
+
+### Explanation
+The convolution and classifier use 168 + 28 parameters. A branch of width h needs 3h + 1 more. Solve 197 + 3h ≤ 250.

@@ -19,6 +19,7 @@ const courseDiagnostic = (() => {
     return `<div class="diagnostic-entry">
       <a class="button" href="${url}${report ? "results" : "start"}">${report ? "My diagnostic results" : "Find my starting point"} →</a>
       ${report ? `<a href="${url}start">Retake</a>` : `<span class="muted small">${count} questions · Untimed · Optional</span>`}
+      <a href="${url}labs">Interactive experiments</a>
       <a href="${url}readiness">Readiness &amp; daily drill</a>
       ${mock ? `<a class="button" href="${url}mock">Timed mock →</a>` : ""}
     </div>`;
@@ -50,6 +51,7 @@ const courseDiagnostic = (() => {
     const [course, form] = await Promise.all([api(endpoint), api(endpoint + "/diagnostic")]);
     if (scope !== state.selectionScope) return;
     const {version, topics} = form;
+    if (mode === "labs") return roundLabs.render(gym);
     if (mode === "readiness") return readiness.render(gym, course, form);
     const weekly = mode === "weekly";
     const base = root(gym), url = base + "/diagnostic/";

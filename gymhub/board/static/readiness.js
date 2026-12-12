@@ -79,10 +79,12 @@ const readiness = (() => {
         const attempts = rows.filter(r => ids.has(r.slug));
         const s = stats(attempts);
         const last = attempts.at(-1);
+        const transfer = course.problems.find(p => p.track === t.name && p.slug.startsWith("transfer_")
+          && !exerciseState(course.progress, course.tests_changed, p).solved);
         const still = new Set(attempts.filter(r=>!r.ok).map(r=>r.slug));
         for (const r of attempts) if (r.ok && !r.assisted) still.delete(r.slug);
         const done = new Set(attempts.filter(r=>r.ok && !r.assisted).map(r=>r.slug));
-        const next = pool.find(p=>still.has(p.slug)) || pool.find(p=>!done.has(p.slug)) || pool[0];
+        const next = pool.find(p=>still.has(p.slug)) || pool.find(p=>!done.has(p.slug) && p !== transfer) || pool[0];
         return `<section class="panel readiness-topic">
           <h2>${esc(t.name)} ${s.wins>=2?'<span class="badge good">Two solves ✓</span>':""}</h2>
           ${last ? `<p>First tries · ${s.first} / ${s.checked} correct · ${s.corrected} corrected</p>
@@ -90,6 +92,7 @@ const readiness = (() => {
             <p class="small muted">Last attempt · ${new Date(last.at).toISOString().slice(0,10)} · ${last.ok?"Correct":"Missed"}${last.assisted?" with help":""}</p>`
             : "<p>No checked attempts in this browser yet.</p>"}
           ${next ? link(next) : ""}
+          ${s.corrected && transfer ? `<p>Try a fresh challenge · ${link(transfer)}</p>` : ""}
         </section>`;
       }).join("")}</div>`;
     view.querySelector("#show-streak").onchange = event => {

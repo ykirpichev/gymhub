@@ -527,7 +527,7 @@ async function renderGym(gymId) {
       ? `<a class="button primary" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} →</a>`
       : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
     if (gym.levels) {
-      const pool = shown.filter(p => !p.warmup && p.kind !== "lesson" && !p.status.solved);
+      const pool = shown.filter(p => !p.warmup && p.kind !== "lesson" && !p.status.solved && !p.slug.startsWith("transfer_"));
       $("random-challenge").disabled = !pool.length;
       $("random-challenge").onclick = () => {
         if (pool.length) location.hash = href(pool[Math.floor(Math.random() * pool.length)]);

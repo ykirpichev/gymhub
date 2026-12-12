@@ -1647,7 +1647,7 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "readiness.js", "round-review.js", "mock.js", "diagnostic.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
+    for name in ("app.js", "round-labs.js", "readiness.js", "round-review.js", "mock.js", "diagnostic.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
                  "experience.css", "competition.css", "guest.css", "guest.js", "agent-tasks.js", "agent-bench.js", "agent-bench.css", "visual-labs.js", "study-practice.js", "try.js", "checkout.js", "checkout.css", "agent-drills.js", "practice.js", "practice.css", "pair-chat.js", "pair-chat.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from gymhub import courses, kinds, packages
+from gymhub.board import mocks
 from gymhub.blobs import FileBlobs
 from gymhub.store import SqliteStore
 
@@ -28,14 +29,12 @@ def test_round_one_format_and_answers(tmp_path):
     for track in tracks:
         assert {package.meta(slug)["difficulty"] for slug in track["exercises"]} == {"easy", "medium", "hard"}
     counts = Counter()
-    minutes = Counter()
     for slug in package.slugs():
         meta = package.meta(slug)
         kind = meta["kind"]
         group = "question" if kind in {"choice", "answer"} else kind
         level = meta["difficulty"]
         counts[level, group] += 1
-        minutes[level, group] += meta["minutes"]
         if kind == "lesson":
             lesson = package.statement(slug)
             assert "<summary>Check your reasoning</summary>" in lesson, slug
@@ -67,12 +66,16 @@ def test_round_one_format_and_answers(tmp_path):
             assert {answer} < {choice["id"] for choice in meta["choices"]}
         assert kinds.grade(kind, meta, key, answer)["ok"], slug
     assert counts == {
-        ("easy", "lesson"): 15, ("easy", "question"): 12, ("easy", "code"): 2, ("easy", "checklist"): 1,
-        ("medium", "question"): 20, ("medium", "code"): 8,
-        ("hard", "question"): 7, ("hard", "code"): 5, ("hard", "checklist"): 2,
+        ("easy", "lesson"): 15, ("easy", "question"): 47, ("easy", "code"): 2, ("easy", "checklist"): 6,
+        ("medium", "question"): 86, ("medium", "code"): 8, ("medium", "checklist"): 11,
+        ("hard", "question"): 55, ("hard", "code"): 5, ("hard", "checklist"): 10,
     }
-    assert minutes["medium", "question"] == 60
-    assert minutes["medium", "code"] == 75
+    for track in tracks:
+        assert track["exercises"][-1].startswith("finale_")
+        assert len([s for s in track["exercises"] if s.startswith("transfer_")]) == 1
+    form = mocks.FORMS[ROUND]
+    assert sum(package.meta(s)["minutes"] for s in form.questions) == 60
+    assert sum(package.meta(s)["minutes"] for s in form.coding) == 75
     for names in [["A", "B"], ["A", "b", "B"], ["A", "", "C"], ["A", "B", "C" * 21]]:
         package.manifest["levels"] = names
         assert any("levels" in problem for problem in packages.validate(package))

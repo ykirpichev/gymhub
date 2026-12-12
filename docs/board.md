@@ -20,7 +20,7 @@ The guest course list includes lessons, checklists and Python exercises with bro
 
 Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Anyone using the same profile can see them. **Clear guest data** removes just the guest records on this device.
 
-## Where to start
+## Study plans and selection tutor
 
 Choose **Create a study plan** on Home to carry your goal into the planner. You can also choose [**+ Create plan**](http://localhost:8080/#/plans/new) on Learn or Plans. If the local board has the [DeepSeek planner](agents.md#creating-a-private-study-plan) configured, describe your goal, schedule and background. Choose **Generate plan with DeepSeek**. Keep the tab open while OpenCode works. GymHub opens the first session and saves the plan in this browser. Reopen it from [Plans](http://localhost:8080/#/plans) in the same browser profile.
 
@@ -56,9 +56,13 @@ The browser keeps up to 100 skill records per account, separately from guest pra
 
 **Visualize arrays & gradients.** Open this panel below Output. Choose **Playground** to change the dimensions, dtype, slice and transpose axes of a sample array. Try `::2, ::-1` with shape `(5, 7)` and dtype `float64`. Copy the generated code to the scratchpad or predict its result. Choose **Layout** or **Show layout** in Variables for your own numeric NumPy arrays. Layout shows a sample of up to 8 × 8 cells from the first plane. Point to a value, tap it or focus it with the keyboard to follow its byte offset through a transpose or slice. Broadcast combines a column and a row. Gradients lets you adjust two weights and accumulate derivatives for a sum of squares. Both demos include editable examples.
 
-**Ask about a selection.** With [DeepSeek configured](agents.md#creating-a-private-study-plan), highlight text or code in a lesson, exercise or practice task and choose **Ask about selection**. For a table, button or diagram, choose **Select area** in the header and tap a label or drag across visible text. Check the preview, then choose **Clarify**, **Elaborate** or **Show example**, or type your own question. Only **Send** starts paid inference. The tutor receives the previewed text, your question and up to four recent exchanges about that selection. It cannot see unlabeled graphics or the contents of an embedded workspace.
+**Ask about a selection.** With [DeepSeek configured](agents.md#creating-a-private-study-plan), highlight text or code in a lesson, exercise or practice task and choose **Ask about selection**. For a table, button or diagram, choose **Select area** in the header and tap a label or drag across visible text. Check the preview, then choose **Clarify**, **Elaborate** or **Show example**, or type your own question. Only **Send** starts paid inference. The tutor receives the previewed text, your question and up to four recent exchanges on the current branch. It cannot see unlabeled graphics or the contents of an embedded workspace.
 
-Move the panel to the other side with the arrow button or minimize it while you keep working. Reopen it from the header to read the reply or ask a follow-up. Closing it, asking about a new selection or leaving the page clears this thread. **Ask about line**, **Ask about code** and **Explain error** also open a preview.
+**Explore another explanation.** Choose **Branch from here** below an earlier answer and ask a different follow-up. **History** shows each selection and its branches. Choose a question to return to its answer, or choose the selection itself to start again with no previous exchanges. **New selection**, **Ask about line**, **Ask about code** and **Explain error** open fresh previews. **Copy code** copies a code block with its indentation.
+
+Drag the striped corner to resize the panel, or focus it and use the arrow keys. Double-click the corner or press Enter to reset the size. The arrow button moves the panel to the other side. Minimize it to keep a reply running while you work.
+
+Closing the panel cancels a pending reply. Completed exchanges stay in this browser tab for this account and gym, including after a reload. Use **Select or view history** in the header and choose **History** to reopen them. **Clear history** removes all the selections and branches shown there.
 
 **Study chat.** For a question about the whole reading, expand **Ask about this step** or **Ask about this editorial**. Sending includes the reading, any open explanation and up to four prior exchanges. The editor and output stay private by default. Opening either chat leaves locked editorials closed.
 
@@ -67,6 +71,8 @@ Move the panel to the other side with the arrow button or minimize it while you 
 For an ML coding interview, search for “ML interview” on Home or choose **ML interview prep** on Learn or Practice. The [seven-day plan](http://localhost:8080/#/prep/week) starts with regression and covers classification, backpropagation, transformers, CUDA memory access and FlashAttention. The [three-day plan](http://localhost:8080/#/prep/short) focuses on coding essentials, attention and a mock. Both finish with a 45-minute training-loop problem. Start the optional clock inside the editor. It never submits your code for you.
 
 Choose a day to jump ahead. **Mark as read** finishes a lesson and **Submit** records a graded attempt. Both plans use the same exercise progress. Reopen `/#/prep` to resume at the first unfinished session in your chosen plan. On the FlashAttention day, expand **Trace FlashAttention one tile at a time** to compare the running result to dense attention. Try masking future keys. The CUDA exercises use kernel fill-ins and CPU simulations. For hardware runs, open the CUDA kernels lab with an NVIDIA runner.
+
+## Where to start
 
 Open **Try a 2-minute simulation** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.
 
@@ -91,27 +97,6 @@ On a pilot board, a completed simulation links to the related repository when it
 Team results distinguish the whole task verdict from the checks that passed. **Compare attempts** appears when an earlier scored attempt matches the version, grading tier and competition or practice mode. The comparison prefers a different roster type. Elapsed time includes idle time, and unknown costs stay unknown.
 
 See the [solo and agent-assisted pilot](practice-pilot.md) for a small group trial.
-
-## Study plans and selection tutor
-
-Open **Plans** to create or import a private study plan. The scratchpad runs Python in the browser.
-
-**Ask about a selection.** With [DeepSeek configured](agents.md#creating-a-private-study-plan), highlight text or code in a lesson, exercise or practice task and choose **Ask about selection**. For a table, button or diagram, choose **Select area** in the header and tap a label or drag across visible text. Check the preview, then choose **Clarify**, **Elaborate** or **Show example**, or type your own question. Only **Send** starts paid inference. The tutor receives the previewed text, your question and up to four recent exchanges about that selection. It cannot see unlabeled graphics or the contents of an embedded workspace.
-
-Move the panel to the other side with the arrow button or minimize it while you keep working. Reopen it from the header to read the reply or ask a follow-up. Closing it, asking about a new selection or leaving the page clears this thread. **Ask about line**, **Ask about code** and **Explain error** also open a preview.
-
-**Study chat.** For a question about the whole reading, expand **Ask about this step** or **Ask about this editorial**. Sending includes the reading, any open explanation and up to four prior exchanges. The editor and output stay private by default. Opening either chat leaves locked editorials closed.
-
-## Where to start
-
-Open **Stop the retry storm** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.
-
-- **Learn** opens the catalog of courses and exercises.
-- **Practice** connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.
-
-  **Continue where you left off** on Home or Practice opens the last unfinished step on this browser. After completing it, the link moves to the next unfinished step, including any you skipped. The browser remembers the location separately for each signed-in account. The board counts lessons marked read, solved exercises and trusted passes on the current repository or team task version in Practice. Only human participants on the roster receive credit. Opening a step or completing the anonymous simulation does not earn credit.
-- **Arena** opens the weekly challenge for boards and members with task access. If a task appears in both modes, select **Practice** before starting to keep it off the leaderboard.
-- **Compute** is in the account menu and the runner status link.
 
 ### Review your practice
 

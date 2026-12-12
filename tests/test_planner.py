@@ -168,8 +168,11 @@ def test_study_chat(monkeypatch, tmp_path):
     assert err.value.status_code == 403 and not prompts
     assert planner.chat(request(), body, None, None) == {"text": "Four bytes."}
     assert json.loads(prompts[0].splitlines()[-1]) == data
+    assert "Use plain text" in prompts[0]
     planner.chat(request(), planner.Question(**data, selection=True), None, None)
     assert "only the learner’s selection" in prompts[-1]
+    assert "Markdown" in prompts[-1] and "Use plain text" not in prompts[-1]
+    assert "language tag" in prompts[-1] and "expected output" in prompts[-1]
     assert json.loads(prompts[-1].splitlines()[-1]) == data
     req = request()
     req.scope["headers"].append((b"accept", b"application/x-ndjson"))

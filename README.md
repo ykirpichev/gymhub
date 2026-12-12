@@ -27,7 +27,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 
 | Gym | Exercises | Needs |
 | --- | --- | --- |
-| [USAAIO Round 1 prep](http://localhost:8080/#/gym/usaaio-round-1) | Basics, Advanced and Expert with 15 illustrated lessons, 39 questions, 15 graded Python problems and three Colab activities. [Practice guide and future rounds](docs/usaaio.md) | CPU, NumPy and PyTorch |
+| [USAAIO Round 1 prep](http://localhost:8080/#/gym/usaaio-round-1) | Basics, Advanced and Expert with 15 illustrated lessons, 188 questions, 15 graded Python problems and 27 Colab activities. [Practice guide and future rounds](docs/usaaio.md) | CPU, NumPy and PyTorch |
 | [CUDA kernels lab](docs/gpu-gym.md) (`gyms/gpu`) | 34 CUDA kernels beside the CUDA course, one track per course track: from vector add to tiled matmul, scans, sorting, FP16 Tensor Core and int8 kernels and flash attention, benchmarked against your GPU's bandwidth or FLOP/s | NVIDIA GPU |
 | [Triton](docs/gpu-gym.md) (`gyms/triton`) | 24 Triton kernels, each raced against `torch.compile`, with a lesson opening each of its 5 tracks: elementwise, row kernels, `tl.dot` matmuls, flash attention, and fusions such as residual add + RMSNorm, cross-entropy and LayerNorm backward, a top-2 router and an int8-weight matmul | NVIDIA GPU |
 | LLM (`gyms/llm`) | 14 building blocks in PyTorch, with a lesson opening each of its 3 tracks: RMSNorm, SwiGLU, MoE, LoRA, RoPE, causal, grouped-query and paged attention, KV cache, sampling, beam search, speculative decoding, GRPO loss | NVIDIA GPU |
