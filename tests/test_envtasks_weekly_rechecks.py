@@ -123,3 +123,60 @@ def test_over_budget_entries_do_not_take_a_final_check_slot(store):
     store.set("standings", CID, doc)
     assert weeks.final_status(store, WEEK)["of"] == 0
     assert weeks.standings(store, WEEK)["rows"][0]["rank"] is None
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_agent_stats_recover_when_the_first_result_delivery_is_interrupted(store, monkeypatch, committed):
+    from gymhub import leaderboard
+
+    monkeypatch.setattr(leaderboard, "trusted", lambda *args: True)
+    store.set("sessions", "ses_a", {**SESSION, "session_id": "ses_a", "state": "completed"})
+    job = {"session_id": "ses_a", "submission_id": "sub_a", "gym": "demo"}
+    final = {"status": "done", "result": {"status": "passed", "reward": 1}}
+    record = agentboard.record
+
+    def interrupt(*args):
+        if committed:
+            record(*args)
+        raise RuntimeError("lost response")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(agentboard, "record", interrupt)
+        with pytest.raises(RuntimeError, match="lost response"):
+            service.finish(store, job, final)
+    assert store.get("results", "sub_a")["reward"] == 1
+    for _ in range(2):
+        service.finish(store, job, {"status": "done", "result": {"status": "failed", "reward": 0}})
+    config, = store.get("agent_stats", CID)["configs"].values()
+    assert config["tasks"]["v"]["attempts"] == config["tasks"]["v"]["solved"] == 1
+
+
+def test_old_result_replay_cannot_count_again_without_a_receipt(store):
+    store.set("results", "sub_a", {**ORIGINAL, "session_id": "ses_a"})
+    store.set("sessions", "ses_a", {**SESSION, "session_id": "ses_a", "state": "completed"})
+    service.finish(store, {"session_id": "ses_a", "submission_id": "sub_a", "gym": "demo"}, {"status": "error"})
+    assert store.get("agent_stats", CID) is None
+
+
+def test_provider_qualified_setups_stay_distinct_and_legacy_stats_still_join(store, monkeypatch):
+    import hashlib
+
+    def session(harness, model):
+        member = {"kind": "agent", "id": "a", "harness": harness, "model": model}
+        return {**SESSION, "entrant": {**SESSION["entrant"], "members": [member]}}
+
+    one, two = session("runner", "provider/model"), session("runner/provider", "model")
+    old_key = hashlib.sha256(b"agent|runner/provider/model").hexdigest()[:16]
+    numbers = {"attempts": 1, "solved": 0, "reward_sum": 0, "cost_sum": 0, "cost_n": 0, "hosted": 0, "solve_ms": []}
+    legacy = {"bracket": "agent", "agents": agentboard.agent_setups(one["entrant"]), "tasks": {"v": numbers}}
+    store.set("agent_stats", CID, {"configs": {old_key: legacy}})
+    assert agentboard.record(store, ORIGINAL, one)
+    assert agentboard.record(store, {**ORIGINAL, "submission_id": "sub_b"}, two)
+    monkeypatch.setattr(agentboard, "weeks_for", lambda *args: [WEEK])
+    monkeypatch.setattr(agentboard, "_rechecks", lambda *args: {
+        agentboard.setup_key("agent", agentboard.agent_setups(one["entrant"])): [1, 1]})
+    rows = agentboard.board(store)["rows"]
+    assert {r["agents"][0]["harness"]: (r["attempts"], r["weeks"], r["rechecked"]) for r in rows} == {
+        "runner": (2, 1, 1), "runner/provider": (1, 1, 0)}
+    assert agentboard.setup_key("agent", [{"harness": "a", "model": "b+c/d"}]) != agentboard.setup_key(
+        "agent", [{"harness": "a", "model": "b"}, {"harness": "c", "model": "d"}])

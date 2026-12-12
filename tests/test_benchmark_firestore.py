@@ -829,3 +829,18 @@ def test_weekly_recheck_race_keeps_one_decision_and_never_reinstates_the_origina
     assert winner["reverify"]["original"] == 1
     assert not competitions.record(backend, ORIGINAL, SESSION)
     assert best(backend) == winner
+
+
+def test_weekly_agent_stats_concurrent_delivery_counts_each_submission_once(backend):
+    from gymhub.envtasks import agentboard
+    from tests.test_envtasks_weekly_rechecks import CID, ORIGINAL, SESSION
+
+    results = race_then_retry_aborted([
+        lambda: agentboard.record(backend, ORIGINAL, SESSION),
+        lambda: agentboard.record(backend, ORIGINAL, SESSION),
+        lambda: agentboard.record(backend, {**ORIGINAL, "submission_id": "sub_b"}, SESSION),
+    ])
+    assert results.count(True) == 2
+    config, = backend.get("agent_stats", CID)["configs"].values()
+    assert config["tasks"]["v"]["attempts"] == config["tasks"]["v"]["solved"] == 2
+    assert not agentboard.record(backend, ORIGINAL, SESSION)

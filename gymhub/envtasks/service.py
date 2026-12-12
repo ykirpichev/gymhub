@@ -95,13 +95,14 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
 
         doc["team_metrics"] = profiles.team_metrics(store, session, store.get("task_versions", session.get("task_version_id", "")))
 
-    fresh = []
+    # Old scores may have contributed to aggregate counters without a receipt. Only new
+    # weekly agent results opt into replay, atomically with the score itself.
+    if session.get("competition_id") and any(m.get("kind") == "agent" for m in entrant.get("members") or []):
+        doc["agent_stats_version"] = 1
 
     def keep_first(current: dict | None) -> dict:
-        fresh.clear()
         if current and current.get("status") in ("passed", "failed"):
             return current
-        fresh.append(True)
         return doc
 
     stored = store.transact("results", submission_id, keep_first)
@@ -110,7 +111,8 @@ def finish(store: Store, job: dict, final: dict) -> dict | None:
         from gymhub.envtasks import competitions
 
         competitions.record(store, stored, session)
-        if fresh:  # the agent board counts every scored attempt, so only the first landing of a result
+        if (stored.get("agent_stats_version") == 1 and stored.get("session_id") == session.get("session_id")
+                and stored.get("competition_id") == session["competition_id"]):
             from gymhub.envtasks import agentboard
 
             agentboard.record(store, stored, session)
