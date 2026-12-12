@@ -180,8 +180,8 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   caller limit. Only a digest of the token and path stays in memory for rate accounting.
 - **A daily fuse.** The board counts its Firestore reads and writes, the bytes it sends and the requests it
   answers, in one document a day shared by every instance (`board_usage/<day>`). Past a limit it *rests*
-  until 00:00 UTC: admins and their machines are served, everyone else gets a short "come back later"
-  (503). Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day
+  until 00:00 UTC. On production, admins and their machines can continue working. Other members
+  get a short "come back later" response (503). Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day
   (`GYMHUB_DAILY_READS`, `_WRITES`, `_EGRESS_MB`, `_REQUESTS`; 0 turns one off); staging's are lower, so
   the two stay inside Firestore's free tier together. **Admin → Daily limits** shows today's usage and,
   while resting, *Resume* gives the board another day's allowance for today.
@@ -189,8 +189,16 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   template. Requests share the daily counter update, roughly once a minute. IDs and query parameters
   stay out of the report. Background includes startup work and Middleware covers operations before
   routing. The breakdown starts when the feature is deployed, so the first day may be partial.
-  During a restart the board checks the shared limit before accepting member traffic. Resting
-  instances recheck on requests once a minute and on the first request after midnight UTC.
+  During a restart the board checks the shared limit before accepting member traffic.
+  On staging (`GYMHUB_STORE_PREFIX=staging-`), a pause also blocks ordinary admin browsing,
+  signups and new jobs. Worker polls return an idle response without touching Firestore.
+  Authenticated completion and cleanup requests can still run. Course imports and runner pruning
+  wait for the first web request after recovery. A paused instance checks the shared counter
+  on traffic about every 15 minutes, sooner during bursts, and immediately on UTC rollover.
+  An authorized admin can still use the existing authenticated `POST /api/admin/guard/resume`
+  endpoint. Other instances may take up to 15 minutes to see a manual resume.
+  While active, staging also checks the counter after 100 reads, 100 writes or 500 requests.
+  These limits allow some overshoot from concurrent requests, cleanup and the counter itself.
 - **Board navigation** uses an exercise index packed alongside hosted courses. The server checks
   visibility and the published bundle hash first. Changed or custom courses fall back to the
   database. Progress stays per account. The full Home API still returns recent jobs, while the

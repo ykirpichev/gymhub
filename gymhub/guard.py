@@ -8,7 +8,8 @@ Three layers, cheapest first:
 2. `Fuse`, shared by every instance through one document a day (board_usage/{UTC day}, written about
    once a minute while there is traffic): the board counts its Firestore reads and writes, the bytes
    it sends and the requests it answers. Past a daily limit it rests until 00:00 UTC: admins and
-   their machines are served, everyone else gets a short 503. An admin can give it another day's
+   their machines are served on production. Staging pauses admin work and idle workers as well.
+   An admin can give it another day's
    allowance (Admin, Daily limits). Past GYMHUB_DAILY_REQUESTS it also asks the kill switch to close the
    door (`close`), because Cloud Run bills even the requests it turns away.
 3. The kill switch (deploy/killswitch, set up by `deploy/gcp.sh guard`): a function that stops
@@ -32,6 +33,7 @@ from contextvars import ContextVar
 from gymhub.store import expires_in
 
 FLUSH_SECONDS = 60
+STAGING_REST_SECONDS = 15 * 60
 USAGE = "board_usage"  # board_usage/{YYYYMMDD}: reads, writes, egress, requests, signups, extra, resting, close_sent
 
 log = logging.getLogger("gymhub.guard")
@@ -195,8 +197,8 @@ class Fuse:
     """The board's usage today, from every instance, and whether it is resting.
 
     Each instance counts what it did since its last flush and adds that to board_usage/{day} in one
-    transaction about once a minute, learning the board's total in the same step. So the board
-    overshoots a limit by at most a minute of traffic per instance (Cloud Run runs at most a few).
+    transaction about once a minute, learning the board's total in the same step. Staging
+    also flushes on bursts and backs off while paused. In-flight work can still overshoot.
     """
 
     KINDS = ("reads", "writes", "egress", "requests")
@@ -220,14 +222,34 @@ class Fuse:
                 counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
                 counts[kind] += amount
 
-    def due(self) -> bool:
-        return time.monotonic() - self.flushed_at > FLUSH_SECONDS or today() != self.day
+    @staticmethod
+    def staging() -> bool:
+        return os.environ.get("GYMHUB_STORE_PREFIX") == "staging-"
 
-    def flush(self) -> None:
+    def staging_paused(self) -> bool:
+        return self.resting and self.staging()
+
+    def due(self) -> bool:
+        if today() != self.day:
+            return True
+        interval = FLUSH_SECONDS
+        if self.staging():
+            # Limit overshoot on expensive bursts and keep enforcing the request kill switch.
+            if self.pending["requests"] >= 500 or max(self.pending["reads"], self.pending["writes"]) >= 100:
+                return True
+            if self.resting and max(self.pending["reads"], self.pending["writes"]) < 10:
+                # Idle polls should not trigger a transaction every minute per instance.
+                interval = STAGING_REST_SECONDS
+        return time.monotonic() - self.flushed_at > interval
+
+    def flush(self, *, if_due: bool = False) -> None:
         """Add this instance's counts to today's document and decide whether the board rests."""
         if not self._flushing.acquire(blocking=False):
             return  # another request is flushing
         try:
+            # Several requests may have scheduled the same check before the first one finished.
+            if if_due and not self.due():
+                return
             with self._lock:
                 day, pending = self.day, self.pending
                 by_route, self.by_route = self.by_route, {}

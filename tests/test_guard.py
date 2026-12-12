@@ -320,3 +320,84 @@ def test_metered_count_query(matches, reads):
     fuse = guard.Fuse(lambda: inner)
     assert guard.Metered(inner, fuse).count_where("problems", "gym", "algo") == matches
     assert fuse.pending["reads"] == reads
+
+
+def _pause_staging(board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    board.store.set(guard.USAGE, guard.today(), {"reads": 25332, "extra": 1, "resting": True})
+    board._restore_daily_limits()
+    assert board.fuse.staging_paused()
+
+
+def test_staging_paused_polls_and_navigation_do_no_store_work(board, monkeypatch):
+    owner, ann = _member(board)
+    token = owner.post("/api/workers", json={"name": "box"}, headers=H).json()["token"]
+    machine = client(board)
+    machine.headers.update({"Authorization": f"Bearer {token}"})
+    _pause_staging(board, monkeypatch)
+    board.fuse.flushed_at -= 600
+    before = board.fuse.pending.copy()
+    for _ in range(20):
+        lease = machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).json()
+        assert lease["resting"] and lease["job"] is None and lease["poll_ms"] >= 30000
+        beat = machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()
+        assert beat["resting"] and not beat["can_publish"] and "worker" not in beat
+    for who in (owner, ann):
+        assert who.get("/api/home").status_code == 503
+        assert who.get("/healthz").status_code == 200
+        assert who.post("/api/jobs", json={}, headers=H).status_code == 503
+    for path in ("/v1/register", "/v1/worker/catalog", "/api/auth/google",
+                 "/api/env/hosted-worker/poll", "/api/env/hosted/s/r/v1/chat/completions"):
+        assert machine.post(path, json={}).status_code == 503
+    for kind in ("reads", "writes"):
+        assert board.fuse.pending[kind] == before[kind]
+    assert board.fuse.pending["requests"] >= before["requests"] + 40
+    assert board.fuse.totals["extra"] == 1
+    assert not board.fuse.due()
+    board.fuse.flushed_at -= 301
+    assert board.fuse.due()
+    assert machine.post("/v1/worker/lease", json={}).json()["resting"]
+    assert board.fuse.totals["extra"] == 1 and not board.fuse.due()
+
+
+def test_staging_defers_catalog_until_first_request_on_new_day(board, monkeypatch):
+    _pause_staging(board, monkeypatch)
+    calls = []
+    for name in ("_seed_courses_at_start", "publish_env_tasks", "_prune_runners_at_start"):
+        monkeypatch.setattr(board, name, lambda name=name: calls.append(name))
+    board._start_catalog()
+    assert client(board).get("/").status_code == 503 and not calls
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    for _ in range(2):
+        assert client(board).get("/healthz").status_code == 200
+    assert calls == ["_seed_courses_at_start", "publish_env_tasks", "_prune_runners_at_start"]
+    assert not board.fuse.resting and board.fuse.report()["extra"] == 0
+
+
+def test_staging_paused_lease_can_finish_but_cannot_be_stolen(board, monkeypatch):
+    from tests.test_sharing import JOB, _lease, _setup
+
+    owner, ann, _, machine, _ = _setup(board)
+    ann.post("/api/jobs", json=JOB, headers=H)
+    job = _lease(machine)
+    _pause_staging(board, monkeypatch)
+    path = f"/v1/worker/jobs/{job['id']}/complete"
+    body = {"lease_id": job["lease_id"], "final": {"status": "done", "ok": True}}
+    assert client(board).post(path, json=body).status_code == 401
+    assert machine.post(path, json={**body, "lease_id": "wrong"}).status_code == 409
+    assert machine.post(path, json=body).status_code == 200
+    assert ann.post("/api/admin/guard/resume", headers=H).status_code == 403
+    assert board.fuse.totals["extra"] == 1
+    assert owner.post("/api/admin/guard/resume", headers=H).json()["resting"] is False
+    assert owner.get("/api/me").status_code == 200
+
+
+def test_staging_flushes_read_bursts_and_keeps_request_protection(monkeypatch):
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    fuse = guard.Fuse(lambda: None)
+    fuse.add("reads", 100)
+    assert fuse.due()
+    fuse = guard.Fuse(lambda: None)
+    fuse.resting = True
+    fuse.add("requests", 500)
+    assert fuse.due()
