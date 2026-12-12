@@ -121,6 +121,95 @@ def test_global_and_attempt_capacity_fail_closed(live):
         runs.claim(t.store, t.sid, rs[1]["id"])
 
 
+def test_full_attempt_never_takes_an_extra_global_slot_and_waits_for_cleanup(live):
+    t = live
+    t.body["limits"]["max_parallel"] = 1
+    first, second = launched(t)
+    rid, waiting = first["id"], second["id"]
+    assert len([r for r in runs.sweep(t.store) if r["state"] == "queued"]) == 1
+    running(t, rid)
+    for _ in range(2):
+        with pytest.raises(runs.Error, match="concurrency"):
+            runs.claim(t.store, t.sid, waiting)
+        assert set(t.store.get("hosted_capacity", "pilot")["slots"]) == {rid}
+    runs.stop(t.store, t.sid, rid)
+    assert [r["id"] for r in runs.sweep(t.store)] == [rid]
+    with pytest.raises(runs.Error, match="concurrency"):
+        runs.claim(t.store, t.sid, waiting)
+    runs.heartbeat(t.store, t.sid, rid, finished=True)
+    assert [r["id"] for r in runs.sweep(t.store)] == [waiting]
+    running(t, waiting)
+    assert set(t.store.get("hosted_capacity", "pilot")["slots"]) == {waiting}
+
+
+def test_cancel_between_reservation_and_claim_returns_unused_slot(live, monkeypatch):
+    t = live
+    rid = launched(t)[0]["id"]
+    allocate = runs._capacity
+
+    def reserve_then_cancel(*args):
+        allocate(*args)
+        runs.stop(t.store, t.sid, rid)
+
+    monkeypatch.setattr(runs, "_capacity", reserve_then_cancel)
+    with pytest.raises(runs.Error):
+        runs.claim(t.store, t.sid, rid)
+    assert not t.store.get("hosted_capacity", "pilot")["slots"]
+
+
+def test_next_claim_recovers_a_lost_capacity_release(live, monkeypatch):
+    t = live
+    t.body["limits"]["max_parallel"] = 1
+    first, second = launched(t)
+    running(t, first["id"])
+    monkeypatch.setattr(runs, "_release_capacity", lambda *_: None)
+    runs.heartbeat(t.store, t.sid, first["id"], finished=True)
+    assert first["id"] in t.store.get("hosted_capacity", "pilot")["slots"]
+    running(t, second["id"])
+    assert set(t.store.get("hosted_capacity", "pilot")["slots"]) == {second["id"]}
+
+
+def test_racing_claims_only_reserve_one_slot_for_one_allowed_worker(live, monkeypatch):
+    import threading
+
+    t = live
+    t.body["limits"]["max_parallel"] = 1
+    seats = launched(t)
+    barrier = threading.Barrier(2)
+    allocate = runs._capacity
+
+    def simultaneous(*args):
+        barrier.wait(timeout=5)
+        return allocate(*args)
+
+    monkeypatch.setattr(runs, "_capacity", simultaneous)
+
+    def claim(row):
+        try:
+            return runs.claim(t.store, t.sid, row["id"])["id"]
+        except runs.Error as exc:
+            assert exc.status == 429
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(claim, seats))
+    assert results.count(None) == 1
+    assert set(t.store.get("hosted_capacity", "pilot")["slots"]) == set(results) - {None}
+
+
+def test_disappearing_claim_cannot_free_a_possibly_running_worker(live, monkeypatch):
+    t = live
+    t.body["limits"]["max_parallel"] = 1
+    first, second = launched(t)
+    runs.claim(t.store, t.sid, first["id"])
+    at = runs.now()
+    monkeypatch.setattr(runs, "now", lambda: at + runs.LEASE_SECONDS + 1)
+    assert not runs.sweep(t.store)
+    with pytest.raises(runs.Error, match="concurrency"):
+        runs.claim(t.store, t.sid, second["id"])
+    assert set(t.store.get("hosted_capacity", "pilot")["slots"]) == {first["id"]}
+
+
 def test_concurrent_reservations_cannot_each_spend_the_shared_budget(live):
     t = live
     t.body["limits"]["inference_budget_usd"] = 0.3

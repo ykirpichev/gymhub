@@ -33,6 +33,11 @@ original deadline and inference cap.
    **Stop** revokes one run. The shared budget, parallel limit and deadline persist across
    restarts. Closing the tab leaves the worker running.
 
+A stopped worker still occupies a parallel slot until the host confirms cleanup or the
+capacity lease expires. If a launch loses its response and the sandbox identity is unknown,
+that slot remains reserved through the run deadline plus 60 seconds. Queued seats wait
+for capacity. A cancellation before the worker claim commits can release the unused slot.
+
 ### Signed-in browser checks
 
 On 11 Dec 2026 Pacific time, the pilot account used **Set up hosted agent** twice on
