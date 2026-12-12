@@ -25,6 +25,8 @@ const MATH = /(```[\s\S]*?```|`[^`\n]*`)|\$\$([\s\S]+?)\$\$|\$(?![\s\d])([^$\n]+
 const CALLOUT = /<blockquote>\s*<p>\[!(NOTE|TIP|WARNING)\]\s*(?:<br>)?/g;
 
 function md(text) {
+  // Keep task instructions readable if either CDN library is unavailable.
+  if (!window.marked?.parse || !window.DOMPurify?.sanitize) return esc(String(text || "")).replace(/\n/g, "<br>");
   const formulas = [];
   // Math is cut out before Markdown sees it (so _ and * stay math) and put back after sanitizing,
   // as KaTeX's own escaped output. Code spans and blocks keep their dollars.

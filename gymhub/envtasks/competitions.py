@@ -26,6 +26,8 @@ seconds (CACHE_SEC), so a busy leaderboard costs about one Firestore read per in
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import threading
 import time
@@ -285,6 +287,17 @@ def set_week(store: Store, competition_id: str, tasks: list[tuple[str, str]], ti
 def is_open(competition: dict, at: float | None = None) -> bool:
     at = now() if at is None else at
     return competition["starts_at"] <= at < competition["ends_at"]
+
+
+def attempt_policy(competition: dict) -> dict:
+    """Public weekly terms for the picker. Only changes affecting play invalidate the selection."""
+    from gymhub.envtasks import agentboard, budget
+
+    policy = {key: competition.get(key) for key in ("competition_id", "starts_at", "ends_at", "ranking_rule", "attempt_limit")}
+    policy.update(agent_attempt_limit=agentboard.attempt_limit(competition), budget=budget.normalize(competition.get("budget")))
+    tasks = sorted((t["gym"], t["slug"], t["task_version_id"]) for t in competition["tasks"])
+    encoded = json.dumps([policy, tasks], sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {**policy, "id": hashlib.sha256(encoded.encode()).hexdigest()}
 
 
 def attempts(store: Store, uid: str, competition_id: str) -> list[dict]:

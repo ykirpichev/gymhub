@@ -24,11 +24,15 @@ const path = require('node:path');
         window.ago = () => 'just now';
         window.fail = e => { throw e; };
         window.calls = [];
-        window.data = { task: { title: 'Example task', modes: ['practice'], statement: 'Practice safely.', env: {}, hints: [] },
+        window.data = { task: { id: 'v1', title: 'Example task', modes: ['practice'], statement: 'Practice safely.', env: {}, hints: [] },
+          attempt_policy: { id: 'policy1', attempt_limit: 5, agent_attempt_limit: 2,
+            budget: { usd: 2.5, agent_minutes: 30, merge_checks: 4 } },
+          practice_budget: { usd: 10, agent_minutes: 120, merge_checks: 20 },
           week: { competition_id: 'week/example', title: '<img src=x onerror="window.leaked=1">' }, sessions: [], remote: { available: false } };
         window.entrants = { entrants: [
           { entrant_id: 'solo_ann', solo: true, members: [{ kind: 'human', id: 'ann' }] },
-          { entrant_id: 'team_ann', name: 'Our team', view: 'hybrid-team', members: [{ kind: 'human', id: 'ann' }] }
+          { entrant_id: 'team_ann', name: 'Our <img src=x onerror="window.leaked=1">', view: 'hybrid-team',
+            members: [{ kind: 'human', id: 'ann' }, { kind: 'agent', id: 'bot' }] }
         ] };
         window.api = async (url, options) => {
           if (!options) return url === '/api/env/entrants' ? entrants : data;
@@ -45,6 +49,12 @@ const path = require('node:path');
       const picker = page.getByLabel('Attempt type');
       assert.equal(await picker.inputValue(), 'challenge'); // Preserve the existing weekly default.
       assert.equal(await page.locator('#env-work img').count(), 0);
+      const policy = page.locator('#env-attempt-policy');
+      assert.match(await policy.innerText(), /entry is 5/);
+      assert.match(await policy.innerText(), /\$2\.5 · 30 agent-minutes · 4 merge checks/);
+      await page.getByLabel('Play as').selectOption('team_ann');
+      assert.match(await policy.innerText(), /entry is 2/);
+      assert.equal(await policy.locator('img').count(), 0);
       await picker.focus();
       await page.keyboard.press('p');
       await page.keyboard.press('Enter');
@@ -52,15 +62,19 @@ const path = require('node:path');
       assert.equal(await picker.inputValue(), 'practice');
       assert.match(await page.getByRole('status').innerText(), /does not enter the weekly leaderboard/);
       await page.getByLabel('Play as').selectOption('team_ann');
+      assert.match(await policy.innerText(), /\$10 · 120 agent-minutes/);
+      assert.doesNotMatch(await policy.innerText(), /Submission limit/);
       await page.locator('#env-start').focus();
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => calls.length === 1);
-      assert.deepEqual(await page.evaluate(() => calls[0]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'team_ann', where: 'local' } });
+      assert.deepEqual(await page.evaluate(() => calls[0]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'team_ann', practice_version: 'v1', where: 'local' } });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
       await page.evaluate(() => reset());
       await page.locator('#env-start').click();
       assert.equal(await page.evaluate(() => calls[0].url), '/api/env/competitions/week%2Fexample/sessions');
+
+      assert.equal(await page.evaluate(() => calls[0].body.policy_id), 'policy1');
 
       // Errors preserve the user's choice; no automatic fallback to the other mode.
       await page.evaluate(() => { rejectStart = true; return reset(); });
@@ -79,19 +93,31 @@ const path = require('node:path');
         return reset();
       });
       await picker.selectOption('practice');
+      assert.equal(await page.locator('#env-start').isEnabled(), true);
+      await picker.selectOption('challenge');
+      assert.equal(await page.locator('#env-start').isEnabled(), false);
+      await page.locator('summary').filter({ hasText: 'Or start alone' }).focus();
+      await page.keyboard.press('Enter');
+      await page.getByLabel('Play as').selectOption('team_ann');
+      assert.equal(await page.locator('#env-start').isEnabled(), true);
+      await picker.selectOption('practice');
       await page.getByRole('button', { name: 'Play with my agent', exact: true }).click();
       await page.waitForFunction(() => typeof finishQuick === 'function');
       await picker.selectOption('challenge');
       await page.evaluate(() => finishQuick({ entrant: { entrant_id: 'quick_team' } }));
       await page.waitForFunction(() => calls.length === 2);
-      assert.deepEqual(await page.evaluate(() => calls[1]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_team', where: 'remote' } });
+      assert.deepEqual(await page.evaluate(() => calls[1]), { url: '/api/env/sessions', body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_team', practice_version: 'v1', where: 'remote' } });
 
       // Only advertise practice when the task permits it, and drop the weekly route when it closes.
-      await page.evaluate(() => { data.task.team = null; data.task.modes = ['competition']; return reset(); });
+      await page.evaluate(() => { data.task.team = null; data.weekly_task = { id: 'v0', team: false }; data.task.modes = ['competition']; return reset(); });
       assert.equal(await picker.count(), 0);
+      assert.match(await policy.innerText(), /different pinned version/);
       await page.locator('#env-start').click();
       assert.equal(await page.evaluate(() => calls[0].url), '/api/env/competitions/week%2Fexample/sessions');
-      await page.evaluate(() => { data.week = null; data.task.modes = ['practice']; return reset(); });
+      await page.evaluate(() => { data.week = null; return reset(); });
+      assert.equal(await page.locator('#env-start').count(), 0);
+      assert.match(await page.locator('#env-work').innerText(), /Practice is unavailable/);
+      await page.evaluate(() => { data.task.modes = ['practice']; return reset(); });
       assert.equal(await picker.count(), 0);
       await page.locator('#env-start').click();
       assert.equal(await page.evaluate(() => calls[0].url), '/api/env/sessions');
@@ -132,7 +158,7 @@ const path = require('node:path');
       await second.getByLabel('Play as').selectOption('swarm');
       await second.getByRole('button', { name: 'Start in the browser' }).click();
       assert.deepEqual(await page.evaluate(() => calls[0]), { url: '/api/env/competitions/week%2Ftest/sessions',
-        body: { gym: 'other', slug: 'pair', entrant_id: 'swarm', where: 'remote' } });
+        body: { gym: 'other', slug: 'pair', entrant_id: 'swarm', policy_id: 'policy1', where: 'remote' } });
       const first = panel.locator('li').first();
       await first.locator('summary').focus();
       await page.keyboard.press('Enter');
@@ -145,7 +171,7 @@ const path = require('node:path');
       await page.evaluate(() => finishQuick({ entrant: { entrant_id: 'quick_week' } }));
       await page.waitForFunction(() => calls.length === 3);
       assert.deepEqual(await page.evaluate(() => calls[2]), { url: '/api/env/competitions/week%2Ftest/sessions',
-        body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_week', where: 'remote' } });
+        body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_week', policy_id: 'policy1', where: 'remote' } });
       await page.evaluate(() => { data.remote.available = false; delete data.coverage; return renderEnvChallenge(); });
       assert.equal(await panel.locator('form[data-quick]').count(), 0);
       assert.doesNotMatch(await panel.innerText(), /Submitted on|attempts used/);

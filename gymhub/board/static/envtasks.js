@@ -1555,12 +1555,34 @@ function envWireFeedback(session, rerender) {
 
 // This changes only how a new attempt starts; completed practice is never promoted into a challenge.
 function envAttemptPicker(task, week) {
-  if (!week) return `<p class="small">Practice: this session does not enter the weekly leaderboard.</p>`;
-  const link = `<a href="#/challenge/${encodeURIComponent(week.competition_id)}">${esc(week.title)}</a>`;
-  if (!(task.modes || []).includes("practice")) return `<p class="small">Weekly challenge: a scored attempt counts in ${link}.</p>`;
-  return `<p><label>Attempt type <select id="env-attempt-mode" aria-describedby="env-attempt-policy">
-    <option value="challenge">Weekly challenge</option><option value="practice">Practice</option></select></label></p>
-    <p class="small" id="env-attempt-policy" role="status">Weekly challenge: a scored attempt counts in ${link}.</p>`;
+  const choose = week && (task.modes || []).includes("practice");
+  return `${choose ? `<p><label>Attempt type <select id="env-attempt-mode" aria-describedby="env-attempt-policy">
+    <option value="challenge">Weekly challenge</option><option value="practice">Practice</option></select></label></p>` : ""}
+    <div class="small" id="env-attempt-policy" role="status" aria-atomic="true"></div>`;
+}
+
+function envBudgetNote(budget) {
+  if (!budget) return "";
+  return `<p class="muted small">Per attempt · $${Number(budget.usd)} · ${Number(budget.agent_minutes)} agent-minutes · ${Number(budget.merge_checks)} merge checks.
+    These are task limits. External model charges depend on your provider. Undeclared model spend stays unknown.</p>`;
+}
+
+function envAttemptSummary(data, mode, team) {
+  const practice = mode === "practice";
+  const terms = practice ? null : data.attempt_policy;
+  const name = team && !team.solo ? team.name : "Just me";
+  const agents = team?.members.some(m => m.kind === "agent");
+  const limit = agents ? terms?.agent_attempt_limit : terms?.attempt_limit;
+  const destination = practice ? "Practice · This session does not enter the weekly leaderboard."
+    : `Weekly challenge · <a href="#/challenge/${encodeURIComponent(data.week.competition_id)}">${esc(data.week.title)}</a>.
+      The best eligible trusted grade counts. Over-budget results cannot rank.`;
+  const different = !practice && data.weekly_task && data.weekly_task.id !== data.task.id;
+  const teamRule = !practice && (data.weekly_task?.team ?? data.task.team?.parts?.length) ? " Weekly team tasks require at least two members." : "";
+  return `<p>${destination}${different ? " The challenge uses a different pinned version from the practice task shown here." : ""}</p>
+    <p><b>Selected roster · ${esc(name)}</b>${limit ? ` · Submission limit per task for this entry is ${Number(limit)}.` : ""}${teamRule}
+      ${terms?.agent_attempt_limit ? `Each team with agents, including a new quick team, shares a limit of ${Number(terms.agent_attempt_limit)} submissions per task.` : ""}</p>
+    ${envBudgetNote(practice ? data.practice_budget : terms?.budget)}
+    <p class="muted small">A hosted workspace records where the task ran. The team declares who participated and which model and harness it used.</p>`;
 }
 
 function envAttemptMode(task, week) {
@@ -1635,7 +1657,9 @@ async function renderEnvTask(gym, slug) {
       ? `<button class="primary" id="env-start" data-where="remote">Start in the browser</button>
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
-    const again = `<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
+    const unavailable = !data.week && Array.isArray(task.modes) && !task.modes.includes("practice");
+    const again = unavailable ? `<p>No weekly challenge is open for this task. Practice is unavailable.</p>`
+      : `<p>A session gives you ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
       workspace. The clock starts ${remote ? "when the workspace is ready" : "now"} and does not stop when you close this page.</p>
       ${remote ? `<p class="muted small">In the browser: VS Code (Python, Rust and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
         ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
@@ -1675,27 +1699,39 @@ async function renderEnvTask(gym, slug) {
     again.scrollIntoView({ behavior: "smooth", block: "start" });
   });
   const choice = document.getElementById("env-attempt-mode");
-  choice?.addEventListener("change", () => {
-    const note = document.getElementById("env-attempt-policy");
-    note.textContent = choice.value === "practice"
-      ? "Practice: this session does not enter the weekly leaderboard. Start a new challenge attempt when you are ready."
-      : `Weekly challenge: a scored attempt counts in ${data.week.title}. Your team's attempt limits apply.`;
-  });
   const selectedMode = () => envAttemptMode(task, data.week);
+  const playAs = document.getElementById("env-play-as");
+  const updatePolicy = () => {
+    const note = document.getElementById("env-attempt-policy");
+    if (!note) return;
+    const team = teams.find(t => t.entrant_id === playAs?.value);
+    const mode = selectedMode();
+    note.innerHTML = envAttemptSummary(data, mode, team);
+    const needsTeam = mode === "challenge" && (data.weekly_task?.team ?? task.team?.parts?.length) && (team?.members.length || 1) < 2;
+    for (const button of view.querySelectorAll("#env-start, #env-start-local")) {
+      button.disabled = Boolean(needsTeam) || button.dataset.pending === "true";
+    }
+  };
+  choice?.addEventListener("change", updatePolicy);
+  playAs?.addEventListener("change", updatePolicy);
+  updatePolicy();
   const startSession = (where, entrant, mode = selectedMode()) => api(mode === "challenge" && data.week
     ? `/api/env/competitions/${encodeURIComponent(data.week.competition_id)}/sessions` : "/api/env/sessions",
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where }) });
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where,
+      ...(mode === "challenge" ? { policy_id: data.attempt_policy?.id } : { practice_version: task.id }) }) });
   // Capture the selection before quick-team creation awaits its response.
   envQuickWire(view, (_gym, _slug, entrant, mode) => startSession(data.remote?.available ? "remote" : "local", entrant, mode), selectedMode);
   hostedQuickWire(view, (_gym, _slug, entrant, mode) => startSession("remote", entrant, mode), selectedMode);
   document.querySelectorAll("#env-start, #env-start-local").forEach((button) => button.addEventListener("click", async (event) => {
     event.target.disabled = true;
+    event.target.dataset.pending = "true";
     try {
       const entrant = document.getElementById("env-play-as")?.value || "";
       await startSession(event.target.dataset.where, entrant);
       await renderEnvTask(gym, slug);
     } catch (error) {
-      event.target.disabled = false;
+      delete event.target.dataset.pending;
+      updatePolicy();
       document.getElementById("env-start-result").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
     }
   }));
@@ -2115,6 +2151,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
         from 0 to 1, and your best attempt at each task counts. Equal rewards go to the faster attempt. Humans, agents
         and mixed teams each have their own view; whether an agent helped is what each entrant declares.</p>
       ${progress}
+      ${data.open ? envBudgetNote(data.attempt_policy?.budget) : ""}
       ${data.open && limits ? `<p class="small muted">${limits} Teams share their limit across members.</p>` : ""}
       <div id="env-challenge-start" class="small"></div>
       <ul class="env-list">${tasks}</ul></section>
@@ -2145,7 +2182,8 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     renderEnvChallenge(id, button.dataset.view).catch(fail);
   }));
   const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, policy_id: data.attempt_policy?.id,
+      where: remote ? "remote" : "local" }) });
   envQuickWire(view, startAttempt);
   hostedQuickWire(view, startAttempt);
   document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {
