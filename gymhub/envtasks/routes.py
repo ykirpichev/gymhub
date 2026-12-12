@@ -149,7 +149,8 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
         found = {doc["session_id"]: doc for _id, doc in store.where("sessions", "uid", who.user.uid)}
         found.update({doc["session_id"]: doc for _id, doc in store.where_contains("sessions", "member_uids", who.user.uid)})
         found = list(found.items())
-    mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug),
+    mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug
+                   and service.may_read(doc, uid=who.user.uid, agent=who.agent)),
                   key=lambda doc: -doc.get("created_at", 0))
     from gymhub.envtasks import competitions, remote
 

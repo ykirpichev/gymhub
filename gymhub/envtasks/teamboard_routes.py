@@ -113,10 +113,10 @@ def needs(who: Principal = Depends(principal)):
     for _id, session in store.where_contains("sessions", "member_uids", who.user.uid):
         if session.get("state") not in ("ready", "running") or not (session.get("team") or {}).get("roles"):
             continue
-        mid = teamwork.member_id(session, who)
         try:
+            mid = teamwork.member_id(session, who)
             todo = teamboard.inbox(store, session, mid, 1 << 60)["todo"]
-        except teamboard.BoardError:
+        except (teamboard.BoardError, teamwork.TeamError):
             continue
         waiting = [item for item in todo if item["kind"] not in ("card", "open_card")]
         if waiting:

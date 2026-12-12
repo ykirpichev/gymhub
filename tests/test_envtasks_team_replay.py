@@ -340,7 +340,7 @@ def test_an_agent_re_added_under_another_sponsor_does_not_inherit_the_frozen_sea
     eves = _agent_client(board, _token(t.eve, tid, "claude")["token"])
     assert eves.get("/api/env/whoami").json()["agent"]["id"] == "claude"  # a current, valid token for "claude"
     refused = eves.get(f"{t.url}/replay")
-    assert refused.status_code == 403 and t.ann_id not in refused.text and t.eve_id not in refused.text
+    assert refused.status_code == 404 and t.ann_id not in refused.text and t.eve_id not in refused.text
     assert t.codex.get(f"{t.url}/replay").status_code == 200  # Ann's other agent: its sponsor still matches
     assert t.eve.delete(f"/api/env/entrants/{tid}/members/agent/claude", headers=H).status_code == 200
     assert t.ann.post(f"/api/env/entrants/{tid}/agents", json={"name": "claude"}, headers=H).status_code == 200
@@ -389,7 +389,7 @@ def test_the_route_never_refreshes_the_session_and_serves_odd_stored_events_safe
     doubled = members + [{"id": "claude", "kind": "human", "name": "NAME"}, {"id": t.eve_id, "kind": "agent", "name": "NAME"}]
     for roster in (flipped, doubled):
         board.store.set("sessions", t.sid, {**stored, "entrant": {**stored["entrant"], "members": roster}})
-        assert t.claude.get(f"{t.url}/replay").status_code == 403
+        assert t.claude.get(f"{t.url}/replay").status_code == 404
         assert t.eve.get(f"{t.url}/replay", headers=H).status_code == 403
         assert t.codex.get(f"{t.url}/replay").status_code == 200 and t.ann.get(f"{t.url}/replay", headers=H).status_code == 200
     doubled_view = t.ann.get(f"{t.url}/replay", headers=H).json()["replay"]

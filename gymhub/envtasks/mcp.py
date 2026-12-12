@@ -348,8 +348,10 @@ def _seat(store, session_id: str, who: Principal, seat: str) -> Principal:
     if not (who.agent and who.agent.swarm):
         return who
     session = store.get("sessions", session_id) or {}
-    members = {m.get("id"): m for m in (session.get("entrant") or {}).get("members") or [] if m.get("kind") == "agent"}
-    mine = sorted(m for m in members if teamboard.sponsor_of(session, m) == who.agent.owner_uid)
+    from gymhub.envtasks.session_identity import agent_seats
+
+    members = agent_seats(session, who.agent)
+    mine = sorted(members)
     if seat not in mine:
         raise teamboard.BoardError(400, "This link speaks for several seats: say which one you are with the `as` argument. "
                                         f"Your seats: {', '.join(mine) or 'none on this attempt'}")
@@ -390,8 +392,9 @@ async def mcp(session_id: str, request: Request, seat: str = "", who: Principal 
     if method == "initialize":
         wanted = str(params.get("protocolVersion") or "")
         lead = next((m for m, r in ((session.get("team") or {}).get("roles") or {}).items() if "lead" in r), "")
-        seats = [mid] if mid else sorted(m["id"] for m in (session.get("entrant") or {}).get("members") or []
-                                         if m.get("kind") == "agent" and teamboard.sponsor_of(session, m["id"]) == who.agent.owner_uid)
+        from gymhub.envtasks.session_identity import agent_seats
+
+        seats = [mid] if mid else sorted(agent_seats(session, who.agent))
         if mid:
             intro = f"You are {mid}. "
         else:
