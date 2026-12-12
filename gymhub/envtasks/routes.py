@@ -190,9 +190,10 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
     store = _store()
     version = _current_version(store, gym, slug)
     if who.agent:
-        found = store.where("sessions", "entrant_id", who.agent.entrant_id)
+        found = store.where_all("sessions", {"entrant_id": who.agent.entrant_id, "gym": gym, "slug": slug})
     else:  # your own and your teams' sessions (member_uids holds the starter, the owner and the members)
-        found = {doc["session_id"]: doc for _id, doc in store.where("sessions", "uid", who.user.uid)}
+        # Legacy sessions may lack member_uids. Limit that compatibility query to this task.
+        found = dict(store.where_all("sessions", {"uid": who.user.uid, "gym": gym, "slug": slug}))
         found.update({doc["session_id"]: doc for _id, doc in store.where_contains("sessions", "member_uids", who.user.uid)})
         found = list(found.items())
     mine = sorted((doc for _id, doc in found if doc.get("gym") == gym and doc.get("slug") == slug

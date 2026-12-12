@@ -64,7 +64,7 @@ async function renderDrafts(host) {
 // Every gym this person can open, with Explore's search and tags; creating and uploading below.
 async function renderGyms() {
   setCrumbs([]);
-  const data = await api("/api/home");
+  const data = await api("/api/home?view=learn");
   setRunnerPill(data.runners);
   const gyms = data.gyms;
   const tags = [...new Set(gyms.flatMap((gym) => gym.tags || []))].sort();

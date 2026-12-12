@@ -7,6 +7,13 @@ async function check(browser, base, width) {
   const page = await browser.newPage({viewport: {width, height: 850}, isMobile: width < 500, hasTouch: width < 500});
   page.setDefaultTimeout(15000);
   const errors = [];
+  const homeViews = [];
+  let reports = 0;
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/home") homeViews.push(url.searchParams.get("view"));
+    if (url.pathname === "/api/env/admin/pilot") reports++;
+  });
   page.on("pageerror", error => errors.push(error.stack));
   page.on("response", response => {
     if (response.url().startsWith(base) && response.status() >= 400) errors.push(response.url());
@@ -15,6 +22,11 @@ async function check(browser, base, width) {
   await page.locator("#verdict a").click();
   const paths = page.locator(".practice-paths article");
   await paths.first().waitFor();
+  assert.deepEqual(homeViews, ["practice"]);
+  assert.equal(reports, 0);
+  await page.locator("#env-pilot-load").click();
+  await page.locator("#env-wake").waitFor();
+  assert.equal(reports, 1);
   const links = await paths.evaluateAll(cards => cards.map(card =>
     Array.from(card.querySelectorAll("ol a"), link => link.hash)));
   assert.deepEqual(links.map(steps => steps.length), [5, 5, 6]);
@@ -41,6 +53,8 @@ async function check(browser, base, width) {
 
   await page.getByRole("link", {name: "Home", exact: true}).click();
   await page.locator(".home-top .practice-resume").waitFor();
+  assert(homeViews.includes("home") && !homeViews.includes(null));
+  assert.equal(reports, 1);
   assert.equal(await resume.getAttribute("href"), links[0][1]);
   await fit();
   await resume.click();

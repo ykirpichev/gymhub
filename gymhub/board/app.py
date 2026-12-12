@@ -29,7 +29,7 @@ from gymhub.store import expires_in, new_id, now, open_store, problem_id
 STATIC = Path(__file__).parent / "static"
 RUNNER_ONLINE_SECONDS = health.RUNNER_ONLINE_SECONDS  # gymhub/health.py: heartbeats are written every few minutes
 ACTIONS = {"run", "test", "bench", "save", "reset", "hint"}
-LIST_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs", "benchable", "tests_hash", "kind", "minutes")
+LIST_FIELDS = (*catalog.BROWSE_FIELDS, "benchable")
 
 app = FastAPI(title="GymHub", docs_url=None, redoc_url=None, openapi_url=None)
 fuse = guard.Fuse(lambda: store)  # the board's daily usage and limits (gymhub/guard.py)
@@ -104,9 +104,18 @@ def seed_courses() -> dict[str, str]:
     return outcomes
 
 
+def _restore_daily_limits():
+    # A fresh revision must respect an existing stop before the first member request.
+    if mode() in ("app", "iap"):
+        fuse.flush()
+
+
+app.router.on_startup.append(_restore_daily_limits)
+
+
 def _seed_courses_at_start():
     # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
-    # running after start may be throttled between requests. Usually it only reads seven documents.
+    # running after start may be throttled between requests. An unchanged course takes one read.
     import threading
 
     seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
@@ -309,6 +318,10 @@ async def guard_requests(request: Request, call_next):
             uid is None and writing and not path.startswith("/v1/")
             and not limiter.allow("writes:" + key, guard.anon_writes_per_minute())):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
+    # Rejected traffic returns before the usual end-of-request flush. Recheck a resting
+    # instance at most once per minute so midnight and another instance's resume take effect.
+    if fuse.resting and fuse.due():
+        await run_in_threadpool(fuse.flush)
     if fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
         if path.startswith("/api/"):
             return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers={"Retry-After": "3600"})
@@ -968,25 +981,44 @@ def _user_progresses(user: User) -> dict[str, dict]:
 
 
 @app.get("/api/home")
-def home(user: User = Depends(current_user)):
-    """Everything the Home page needs in one request. Dates are left raw: the browser computes
-    streaks and "this week" in the user's own time zone."""
+def home(user: User = Depends(current_user), view: str = ""):
+    """The unqualified API includes job history. Board views only fetch what they display."""
+    compact = view in ("home", "learn", "practice", "skills")
+    progress_only = view in ("practice", "skills")
     gyms = []
-    runner_docs = _runner_docs(user)
-    mine = _user_progresses(user)
-    for gym_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
+    runner_docs = [] if progress_only else _runner_docs(user)
+    if view == "practice":
+        # Guided paths use a single course. Apply the same listing rules as Home.
+        slo = catalog.gym(store, "slo")
+        listed = [("slo", slo)] if slo else []
+        mine = None
+    else:
+        listed = sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1]))
+        mine = _user_progresses(user)
+    for gym_id, doc in listed:
         if not gymaccess.listed(user.uid, user.is_admin, doc):
             continue
-        problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym_id)]
+        if compact:
+            problems = catalog.browse(store, gym_id, doc)
+        else:
+            problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym_id)]
         problems.sort(key=lambda problem: problem.get("order", 0))
-        gyms.append({**_public_gym(doc, user), "id": gym_id, "problem_list": problems, "progress": progress_for(user, gym_id, doc, mine),
-                     "gradable": _gradable(user, gym_id, doc, runner_docs)})
-    jobs = [
-        _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
-    ][:10]
-    return {"gyms": gyms, "runners": _usable_runners(user, runner_docs), "jobs": jobs,
-            "reviews": reviews.queue(store, user.uid, gyms),
-            "medals": medals.by_gym(store, user.uid) if any(gym.get("medals") for gym in gyms) else {}}
+        row = {"id": gym_id, "title": doc.get("title"), "problem_list": problems,
+               "progress": progress_for(user, gym_id, doc, mine)}
+        if not progress_only:
+            row = {**_public_gym(doc, user), **row, "gradable": _gradable(user, gym_id, doc, runner_docs)}
+        gyms.append(row)
+    if progress_only:
+        return {"gyms": gyms}
+    data = {"gyms": gyms, "runners": _usable_runners(user, runner_docs)}
+    if view != "learn":
+        data["reviews"] = reviews.queue(store, user.uid, gyms)
+        data["medals"] = medals.by_gym(store, user.uid) if any(gym.get("medals") for gym in gyms) else {}
+    if not compact:
+        data["jobs"] = [
+            _job_summary(doc_id, doc) for doc_id, doc in _recent_jobs(user) if doc.get("action") in {"test", "bench", "answer"}
+        ][:10]
+    return data
 
 
 def _public_gym(doc: dict, user: User) -> dict:

@@ -13,8 +13,12 @@ rarely (a new version, a setting), so each instance keeps a copy:
 Callers get shallow copies: they may set keys on what they receive, not change nested values.
 """
 
+import json
+import os
 import threading
 import time
+from functools import lru_cache
+from pathlib import Path
 
 WATCHED = ("gyms", "problems")
 GYMS_SECONDS = 300
@@ -22,6 +26,40 @@ PROBLEMS_SECONDS = 24 * 3600  # an exercise list changes only with its gym's upd
 MAX_GYMS = 200
 
 _lock = threading.Lock()
+
+# Only fields used in the navigation UI. The worker adds "benchable" during
+# validation, so the full API and exercise detail still use the live catalog.
+BROWSE_FIELDS = ("slug", "title", "difficulty", "summary", "track", "order", "warmup", "langs",
+                 "tests_hash", "kind", "minutes")
+BROWSE_FILE = "browse.json"
+
+
+def browse_rows(problems):
+    return [{k: p.get(k) for k in BROWSE_FIELDS} for p in problems]
+
+
+@lru_cache(maxsize=1)
+def _packed(folder):
+    # One immutable file per deployment, never a path supplied by a user.
+    try:
+        data = json.loads((Path(folder) / BROWSE_FILE).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def browse(store, gym_id, doc):
+    """Call after checking visibility on the current board. Never infer availability from the image."""
+    folder = os.environ.get("GYMHUB_COURSES_DIR")
+    if folder and doc.get("source") == "bundle":
+        entry = _packed(folder).get(gym_id)
+        sha = (doc.get("bundle") or {}).get("sha")
+        if isinstance(entry, dict) and sha and entry.get("sha") == sha:
+            rows = entry.get("problems")
+            if (isinstance(rows, list) and len(rows) == doc.get("problems")
+                    and all(isinstance(row, dict) and row.get("slug") for row in rows)):
+                return browse_rows(rows)
+    return browse_rows(p for _, p in problems(store, gym_id))
 
 
 class Watched:

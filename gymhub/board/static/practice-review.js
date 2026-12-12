@@ -150,7 +150,7 @@ function practiceCompare(attempts) {
 async function renderSkills() {
   setCrumbs([["Practice", "#/tasks"], ["My skills", null]]);
   const here = location.hash;
-  const [home, tasks] = await Promise.all([api("/api/home"), practiceTasks()]);
+  const [home, tasks] = await Promise.all([api("/api/home?view=skills"), practiceTasks()]);
   if (location.hash !== here) return;
   const paths = practicePaths(home.gyms, tasks);
   state.practicePaths = paths;
