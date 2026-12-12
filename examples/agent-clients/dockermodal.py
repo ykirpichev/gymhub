@@ -14,10 +14,13 @@ cannot be reached); without an entry the pinned image itself is used (docker pul
 
 from __future__ import annotations
 
+import re
+import secrets
 import subprocess
 import sys
 import types
 
+RUN_LABEL = "gymhub.check=" + secrets.token_hex(16)
 IMAGES: dict[str, str] = {}
 MADE: list[str] = []  # every container started, so a run can remove them at the end
 KEEP = ("sh", "-c", "trap 'exit 0' TERM; while :; do sleep 1; done")
@@ -73,7 +76,7 @@ class Sandbox:
     def create(cls, *command, image=None, cpu=1.0, memory=1024, timeout=600, **_):
         ref = IMAGES.get(str(image), str(image))
         done = _docker("run", "-d", "--network", "none", f"--cpus={min(float(cpu), 2.0)}", f"--memory={int(memory)}m",
-                       "--label", "gymhub=dockermodal", ref, *KEEP, timeout=600)
+                       "--label", "gymhub=dockermodal", "--label", RUN_LABEL, ref, *KEEP, timeout=600)
         if done.returncode:
             raise RuntimeError(f"docker run {ref}: {done.stderr.decode(errors='replace')[-400:]}")
         cid = done.stdout.decode().strip()
@@ -122,6 +125,15 @@ def install(images: dict[str, str] | None = None) -> types.ModuleType:
 
     modalhost._wait_http = lambda url, seconds=20: None
     return module
+
+
+def inventory() -> set[str]:
+    """All containers for this process, including stopped ones. A failed query is never an empty inventory."""
+    result = _docker("ps", "--all", "--no-trunc", "--quiet", "--filter", f"label={RUN_LABEL}", timeout=10)
+    ids = result.stdout.decode("ascii").splitlines()
+    if result.returncode or any(not re.fullmatch("[0-9a-f]{64}", cid) for cid in ids):
+        raise RuntimeError("cannot verify Docker container inventory")
+    return set(ids)
 
 
 def cleanup() -> None:

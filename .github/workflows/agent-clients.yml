@@ -75,6 +75,10 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/ttyd" "$TTYD_URL"
           echo "$TTYD_SHA256  $RUNNER_TEMP/ttyd" | sha256sum -c -
           echo "GYMHUB_TTYD=$RUNNER_TEMP/ttyd" >> "$GITHUB_ENV"
+      - name: Check workspace revocation, cancellation, deadline and save retry
+        if: env.HOST == 'docker'
+        timeout-minutes: 10
+        run: python examples/agent-clients/lifecycle.py
       - name: Agents on a team attempt
         env:
           MODAL_TOKEN_ID: ${{ env.HOST == 'modal' && secrets.MODAL_TOKEN_ID || '' }}
