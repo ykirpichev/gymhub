@@ -71,7 +71,7 @@ def _left(session: dict) -> str:
     return f"{max(0, int(deadline - time.time())) // 60} minutes" if deadline else "the clock starts when the workspace is ready"
 
 
-def call(store, session: dict, mid: str, who, name: str, args: dict) -> str:
+def call(store, session: dict, mid: str, who, name: str, args: dict, *, agent_cost_usd: float | None = None) -> str:
     """One tool call -> the text the agent gets. Raises SoloError / Wait."""
     state = session.get("state")
     if state not in ("queued", "provisioning", "ready", "running") or session.get("submit_requested_at"):
@@ -109,7 +109,8 @@ def call(store, session: dict, mid: str, who, name: str, args: dict) -> str:
         if state in ("queued", "provisioning"):
             raise Wait("The workspace is still starting: there is nothing to submit yet.")
         try:
-            service.request_snapshot(store, session, f"mcp-{session['session_id']}", submitted_by=who.started_by)
+            service.request_snapshot(store, session, f"mcp-{session['session_id']}", submitted_by=who.started_by,
+                                     agent_cost_usd=agent_cost_usd)
         except service.SessionError as exc:
             raise SoloError(str(exc)) from None
         return "Submitted: the workspace is being saved and the hidden tests run now. The attempt is over; stop here."

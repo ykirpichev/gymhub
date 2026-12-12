@@ -117,9 +117,14 @@ function envTeamParts(team, components) {
 // What an attempt used and cost against its budget (gymhub/envtasks/budget.py).
 function envUsage(usage) {
   if (!usage) return "";
-  const cost = usage.cost_usd == null ? "unknown (no model spend declared)" : `$${Number(usage.cost_usd).toFixed(2)}`;
+  const usd = (value) => "$" + Number(value).toFixed(4);
+  const details = [usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
+  if (usage.usd_declared != null) details.push(`declared model spend ${usd(usage.usd_declared)}`);
+  if (usage.usd_sandbox != null) details.push(`estimated sandbox and checks ${usd(usage.usd_sandbox)}`);
+  if (usage.agent_minutes != null) details.push(`up to ${usage.agent_minutes} agent-minutes`);
+  if (usage.merge_checks != null) details.push(`${usage.merge_checks} merge checks`);
   const over = usage.over?.length ? ` <span class="badge bad">over budget: ${esc(usage.over.join(", "))}</span>` : "";
-  return `<p class="muted small">Cost ${esc(cost)} · ${esc(usage.agent_minutes)} agent-minutes · ${esc(usage.merge_checks)} merge checks${over}</p>`;
+  return `<p class="muted small">${esc(details.join(" · "))}${over}</p>`;
 }
 
 // Wire an element once: the team panel's wiring runs on every poll, also over parts it did not redraw
@@ -149,15 +154,15 @@ function envResultBody(session, team = null) {
     return "";
   }
   if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>`;
+  const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
+  const grading = result.tier === "trusted_worker" ? "graded by a trusted worker"
+    : result.tier === "self_reported" ? "self-reported" : "grading source unknown";
+  const tier = ` <span class="muted small">(${grading})</span>`;
   if (team?.parts?.length && result.components) {
-    const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
-    const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
     return `<p>${badge} reward ${esc(result.reward)}${tier}</p>${envTeamParts(team, result.components)}${envUsage(result.usage)}`;
   }
   const parts = Object.entries(result.components || {}).filter(([key]) => key !== "reward")
     .map(([key, value]) => `${esc(key.replace(/_/g, " "))} ${esc(value)}`);
-  const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
-  const tier = result.tier === "trusted_worker" ? "" : ` <span class="muted small">(self-reported)</span>`;
   return `<p>${badge} reward ${esc(result.reward)}${parts.length ? ` · ${parts.join(" · ")}` : ""}${tier}</p>${envUsage(result.usage)}`;
 }
 
@@ -168,6 +173,20 @@ function envWho(session) {
   }
   const by = session.started_by?.kind === "agent" ? `, started by agent ${esc(session.started_by.id)}` : "";
   return ` <span class="muted small">as <b>${esc(team.name || "a team")}</b> (${esc(team.view || "")}${by})</span>`;
+}
+
+function envSoloCost(session) {
+  if (session.team || !session.agents?.length) return "";
+  return `<div class="small"><label>Model spend for this attempt (USD, optional)
+    <input id="env-solo-cost" type="number" min="0" max="999999.999999" step="any" inputmode="decimal"
+      aria-describedby="env-cost-help" style="width:9em"></label>
+    <div class="muted" id="env-cost-help">Leave blank if unknown. Enter 0 only for free use.
+      ${session.where === "remote" ? "This amount applies only when you press Submit here." : ""}</div></div>`;
+}
+
+function envSoloCostHeaders() {
+  const amount = document.getElementById("env-solo-cost")?.value;
+  return amount ? { "X-Agent-Cost-Usd": amount } : {};
 }
 
 function envCommands(task, session) {
@@ -184,6 +203,7 @@ function envCommands(task, session) {
         <pre>python -m gymhub.cli task snapshot ${esc(id)} -o work.tar</pre></li>
       <li>Upload <code>work.tar</code> here:
         <form id="env-upload" class="admin-form"><input name="work" type="file" accept=".tar,application/x-tar" required>
+          ${envSoloCost(session)}
           <button class="primary">Submit</button></form>
         <div id="env-upload-result" class="small"></div></li>
     </ol>
@@ -257,6 +277,7 @@ function envTerminal(session, remote) {
     <p class="small muted">Keep these links to yourself: they open your workspace. No internet access inside.
       The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last editor or terminal closes.</p>
     ${session.submit_error ? `<p class="error-text small">${esc(session.submit_error)}</p>` : ""}
+    ${envSoloCost(session)}
     <p><button class="primary" id="env-submit-remote">Submit</button>
       <span class="muted small">Freezes the workspace and runs the hidden tests in a fresh copy of it.</span></p>
     <div id="env-submit-result" class="small"></div>`;
@@ -267,11 +288,11 @@ async function envSha256(buffer) {
   return "sha256:" + [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function envUpload(sessionId, file) {
+async function envUpload(sessionId, file, costHeaders) {
   const buffer = await file.arrayBuffer();
   const response = await fetch(`/api/env/sessions/${encodeURIComponent(sessionId)}/submit`, {
     method: "POST", body: buffer, credentials: "same-origin",
-    headers: { "Content-Type": "application/x-tar", "X-Gymhub": "1", "Idempotency-Key": await envSha256(buffer) },
+    headers: { "Content-Type": "application/x-tar", "X-Gymhub": "1", "Idempotency-Key": await envSha256(buffer), ...costHeaders },
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error((body.detail && (body.detail.message || body.detail)) || `${response.status} ${response.statusText}`);
@@ -1019,10 +1040,10 @@ function envFinish(session, task, openWeek = null) {
   const agents = Number(session.entrant?.agents || 0);
   const scored = result.reward != null && !result.message;
   const head = !scored ? "Not scored" : result.status === "passed" ? "Done: it passed" : "Done: graded";
-  const cost = usage.cost_usd == null && (agents || session.team)
-    ? `<p class="small"><b>Cost unknown</b> means nobody declared what the agents' models cost. GymHub never sees your model keys, so
-        it can only count sandbox time (${esc(usage.agent_minutes ?? 0)} agent-minutes here). Next time, type your spend from your model
-        provider's usage page next to <b>Submit main</b>: the leaderboard's cost views rank unknown cost last.</p>` : "";
+  const cost = scored && usage.cost_usd == null && (agents || session.agents?.length)
+    ? `<p class="small">The total is unknown. Next time, if you know the model spend for this attempt,
+        enter it next to <b>${session.team ? "Submit main" : "Submit"}</b> before submitting in the browser.
+        The leaderboard ranks unknown costs last in cost views.</p>` : "";
   const week = session.competition_id && scored;
   return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, task.team)}
     ${!session.competition_id ? `<p class="small">Practice result: this does not enter the weekly leaderboard.${openWeek ? " To compete, start a new weekly challenge attempt." : ""}</p>` : ""}
@@ -1652,10 +1673,11 @@ async function renderEnvTask(gym, slug) {
     }
   }));
   document.getElementById("env-submit-remote")?.addEventListener("click", async (event) => {
+    if (document.getElementById("env-solo-cost")?.reportValidity() === false) return;
     event.target.disabled = true;
     try {
       await api(`/api/env/sessions/${encodeURIComponent(current.session_id)}/submit`,
-        { method: "POST", body: "", headers: { "Idempotency-Key": `browser-${current.session_id}` } });
+        { method: "POST", body: "", headers: { "Idempotency-Key": `browser-${current.session_id}`, ...envSoloCostHeaders() } });
       await renderEnvTask(gym, slug);
     } catch (error) {
       event.target.disabled = false;
@@ -1675,7 +1697,7 @@ async function renderEnvTask(gym, slug) {
     event.target.querySelector("button").disabled = true;
     out.textContent = "Uploading…";
     try {
-      await envUpload(current.session_id, file);
+      await envUpload(current.session_id, file, envSoloCostHeaders());
       await renderEnvTask(gym, slug);
     } catch (error) {
       event.target.querySelector("button").disabled = false;
