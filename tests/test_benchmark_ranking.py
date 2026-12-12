@@ -43,6 +43,22 @@ def test_starts_without_results_stay_in_denominator_and_coverage(arena):
     assert empty["rank"] is None and empty["resolved_rate"] is None and empty["started"] == 0
 
 
+def test_receipt_without_result_is_distinct_from_an_unsubmitted_start(arena):
+    store, _, policy, _ = arena(starts=0)
+    ticket, _ = attempt(store, policy, "ann", "received")
+    attempt(store, policy, "ann", "no-receipt")
+    attempt(store, policy, "ann", "infra", "infra_error")
+    for _ in range(2):
+        p.receive(store, ticket["ledger_id"], ticket["reservation_id"], result()["artifact_digest"], entrant_id="ann", at=115)
+    row = ranking.standings(store, "round", ["ann"])["rows"][0]
+    for counts in (row, row["tasks"][0]):
+        assert counts["started"] == counts["denominator"] == 3
+        assert counts["unfinished"] == 2
+        assert counts["accepted_submissions"] == counts["awaiting_result"] == 1
+        assert counts["revised_starts"] == 0
+    assert ticket["session_id"] not in str(row)
+
+
 def test_retries_do_not_duplicate_ranking_and_reverification_replaces_latest(arena):
     store, _, policy, _ = arena(starts=0)
     ticket, first = attempt(store, policy, "ann", "same", "failed")
@@ -54,6 +70,10 @@ def test_retries_do_not_duplicate_ranking_and_reverification_replaces_latest(are
     after = ranking.standings(store, "round", ["ann"])
     assert after["rows"][0]["resolved_rate"] == {"numerator": 1, "denominator": 1}
     assert after["source_digest"] != before["source_digest"]
+    assert before["rows"][0]["revised_starts"] == 0
+    for counts in (after["rows"][0], after["rows"][0]["tasks"][0]):
+        assert counts["accepted_submissions"] == counts["revised_starts"] == counts["started"] == 1
+        assert counts["awaiting_result"] == 0
     p.append(store, ticket["ledger_id"], ticket["reservation_id"], first, expected_head=None, at=130)
     assert ranking.standings(store, "round", ["ann"]) == after
 
@@ -196,4 +216,8 @@ def test_pending_receipt_changes_source_without_inventing_a_score(arena):
     p.receive(store, ticket["ledger_id"], ticket["reservation_id"], "sha256:" + "d" * 64, entrant_id="ann", at=115)
     after = ranking.standings(store, "round", ["ann"])
     assert after["source_digest"] != before["source_digest"]
-    assert after["rows"] == before["rows"]
+    expected = copy.deepcopy(before["rows"])
+    for counts in (expected[0], expected[0]["tasks"][0]):
+        assert counts["accepted_submissions"] == counts["awaiting_result"] == 0
+        counts.update(accepted_submissions=1, awaiting_result=1)
+    assert after["rows"] == expected
