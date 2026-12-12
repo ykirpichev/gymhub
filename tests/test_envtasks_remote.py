@@ -696,3 +696,103 @@ def test_an_amd64_only_task_runs_and_verifies_only_on_an_amd64_host(board, tmp_p
     assert _lease(arm) is None
     verify = _lease(host)
     assert verify["action"] == "verify_env" and verify["requires"]["arch"] == "amd64"
+
+
+def test_weekly_limits_are_frozen_before_the_first_host_lease(board, tmp_path):
+    from gymhub.envtasks import budget, competitions
+    from tests.test_envtasks_rosters import _team
+
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    entrant = _team(ann, agents=["a", "b", "c", "d", "e", "f", "g"])
+    cid = competitions.week_id()
+    terms = {"agent_minutes": 1, "usd": 0.01, "merge_checks": 2}
+    week = competitions.set_week(board.store, cid, [("systems", "fix_rate_limiter")], budget=terms)
+    response = ann.post(f"/api/env/competitions/{cid}/sessions", headers=H,
+                        json={**TASK, "where": "remote", "entrant_id": entrant["entrant_id"]})
+    assert response.is_success, response.text
+    sid = response.json()["session"]["session_id"]
+    queued = board.store.get("sessions", sid)
+    assert queued["attempt_budget"] == terms
+    job = _lease(host)
+    assert job["wall_sec"] == queued["budget"]["wall_sec"] == 8  # floor(60 / 7)
+    board.store.set("competitions", cid, {**week, "budget": budget.DEFAULT})
+    competitions.clear_cache()
+    _started(host, job)
+    session = board.store.get("sessions", sid)
+    assert session["deadline"] - session["started_at"] == 8
+    assert budget.of_session(board.store, session) == terms
+    usage = budget.summary(board.store, session, 8000, None)
+    assert usage["cost_usd"] is None and usage["over"] == []
+    assert budget.summary(board.store, session, 9000, None)["over"] == ["agent_minutes"]
+    assert budget.of_session(board.store, {"competition_id": cid}) == budget.DEFAULT
+
+
+def test_old_cancel_and_timeout_snapshots_cannot_lose_a_worker_start(board, tmp_path):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    queued = board.store.get("sessions", sid)
+    job = _lease(host)
+    _started(host, job, "sb-live")
+    remote.job_done(board.store, job, {"status": "done", "session": {"sandbox_id": "sb-live", "terminal_url": "https://test"}})
+    assert _lease(host) is None
+    assert service.refresh(board.store, {**queued, "created_at": 1})["state"] == "ready"
+    for _ in range(2):
+        assert service.cancel(board.store, queued)["state"] == "cancelled"
+    stop = _lease(host)
+    assert stop["action"] == remote.STOP and stop["sandbox_id"] == "sb-live"
+    _complete(host, stop, {"status": "done", "ok": True})
+    assert _lease(host) is None
+
+
+def test_cancel_between_start_read_and_commit_wins(board, tmp_path, monkeypatch):
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    store = board.store
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    job = _lease(host)
+    transact = store.transact
+
+    def racing(collection, key, update):
+        if collection == "sessions" and key == sid:
+            monkeypatch.setattr(store, "transact", transact)
+            service.cancel(store, store.get(collection, key))
+        return transact(collection, key, update)
+
+    monkeypatch.setattr(store, "transact", racing)
+    remote.job_done(store, job, {"status": "done", "session": {"sandbox_id": "sb-late", "terminal_url": "https://test"}})
+    assert store.get("sessions", sid)["state"] == "cancelled"
+    stop = _lease(host)
+    assert stop["action"] == remote.STOP and stop["sandbox_id"] == "sb-late"
+
+
+def test_late_member_retries_are_fenced_and_cancel_with_their_attempt(board, tmp_path, monkeypatch):
+    from gymhub.envtasks import teamwork
+
+    _gym, owner, ann, _eve = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    store = board.store
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    _started(host, _lease(host), "sb-main")
+    store.set("sessions", sid, {"team": {"roles": {"bot": ["worker"]}, "workspaces": {
+        "bot": {"state": "ended", "starts": 1}}}}, merge=True)
+    session = store.get("sessions", sid)
+    monkeypatch.setattr(teamwork, "now", lambda: session["deadline"] - 0.8)
+    with pytest.raises(teamwork.TeamError, match="No time"):
+        teamwork.start_workspace(store, session, "bot", session["uid"], agent=True)
+    monkeypatch.setattr(teamwork, "now", lambda: session["deadline"] - 9.5)
+    teamwork.start_workspace(store, session, "bot", session["uid"], agent=True)
+    job_id = remote._job_id("sst", sid, "bot") + "_2"
+    job = store.get("jobs", job_id)
+    assert job["wall_sec"] == 9
+    remote.job_done(store, {**job, "start": 1}, {"status": "done", "session": {
+        "sandbox_id": "sb-obsolete", "terminal_url": "https://test"}})
+    assert store.get("sessions", sid)["team"]["workspaces"]["bot"]["state"] == "queued"
+    service.cancel(store, session)
+    assert store.get("jobs", job_id)["status"] == "cancelled"
+    assert {_lease(host)["sandbox_id"], _lease(host)["sandbox_id"]} == {"sb-main", "sb-obsolete"}

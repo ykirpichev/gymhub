@@ -423,7 +423,7 @@ async function renderGym(gymId) {
   const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
   const gym = data.gym;
   rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
-  setCrumbs([["Gyms", "#/gyms"], [gym.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gym.title, null]]);
   const problems = data.problems.map((problem) => ({ ...problem, status: exerciseState(data.progress, data.tests_changed, problem) }));
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
   const path = problems.filter((problem) => !problem.warmup);
@@ -722,7 +722,7 @@ async function renderProblem(gymId, slug, review = false) {
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
   if (viewMode() === "ide" && !review && !smallScreen()) return renderIde(gymId, slug);
-  setCrumbs([["Gyms", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
@@ -988,6 +988,8 @@ async function renderProblem(gymId, slug, review = false) {
     theme: dark ? "vs-dark" : "vs",
     automaticLayout: true,
     minimap: { enabled: false },
+    // Monaco 0.52 rejects pending word highlights on rapid navigation between exercises.
+    occurrencesHighlight: "off",
     // Explicit metrics: Monaco sizes suggestion rows from what it measures, and a mismatch with the
     // font actually rendered (browser zoom, fallback fonts) clips the row text.
     fontFamily: 'Menlo, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace',
@@ -1607,11 +1609,21 @@ async function route() {
   view.innerHTML = `<p class="muted loading">Loading…</p>`;
   try {
     if (parts[0] === "explore") {
-      // Explore is part of the Gyms page now; old links land there.
+      // Explore is part of the Learn page now; old links land there.
       location.replace("#/gyms");
       return;
     }
-    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
+    if ((parts[0] === "gym" || parts[0] === "task") && parts.length === 3) {
+      const here = location.hash;
+      await restorePractice(here);
+      if (location.hash !== here) return;
+    } else {
+      state.practicePaths = [];
+    }
+    const guided = pathFor(state.practicePaths, location.hash);
+    // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
+    if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
+    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -1622,7 +1634,7 @@ async function route() {
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "compute") await renderCompute();
-    else if (parts[0] === "tasks" && state.me.env_tasks) await renderEnvTasks();
+    else if (parts[0] === "tasks") await renderEnvTasks();
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
@@ -1631,6 +1643,7 @@ async function route() {
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
     else if (parts[0] === "gym" && parts.length >= 3) {
       await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
+      if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
@@ -1695,9 +1708,10 @@ async function boot() {
     if (joined.error) alert(joined.error);
   }
   state.me = me;
-  document.getElementById("nav-tasks")?.classList.toggle("hidden", !me.env_tasks);
+  state.practicePaths = [];
+  document.getElementById("nav-needs")?.remove();
   document.getElementById("nav-challenge")?.classList.toggle("hidden", !me.env_tasks);
-  if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds();
+  if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds(true);
   renderUserMenu(me);
   watchMachines();
   if (!booted) {
@@ -1728,11 +1742,9 @@ async function renderSignIn(message = "") {
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
   view.innerHTML = `
     <section class="signin landing-hero">
+      ${invite ? "" : landingIntro()}
       <div class="signin-card">
-        <span class="logo big"></span>
-        <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
-        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
+        ${invite ? '<h1>GymHub</h1>' : signInHeading()}
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" id="signin-error">${esc(message)}</p>
@@ -1796,11 +1808,9 @@ async function renderLocalSignIn(config, invite, message = "") {
            <button class="primary">Create account</button></form>`;
   view.innerHTML = `
     <section class="signin landing-hero">
+      ${joining ? "" : landingIntro()}
       <div class="signin-card">
-        <span class="logo big"></span>
-        <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
-        <p class="muted">Practice GPU kernels, ML, LLMs and algorithms, with tests and benchmarks on real hardware.</p>
+        ${joining ? '<h1>GymHub</h1>' : signInHeading()}
         ${form}
         <p class="signin-error" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
@@ -1829,36 +1839,42 @@ async function renderLocalSignIn(config, invite, message = "") {
   });
 }
 
-// What a signed-out visitor sees below the sign-in card: what is here and how it works.
+function tryChallengeLink() {
+  return `<a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`;
+}
+
+function signInHeading() {
+  return location.hash === "#/tasks"
+    ? "<h1>Continue in Practice</h1><p>Sign in to open the guided paths and save your progress.</p><a href='/static/try.html'>Try the simulation again</a>"
+    : "<h2>Sign in to GymHub</h2>";
+}
+
+function landingIntro() {
+  if (location.hash === "#/tasks") return "";
+  const trace = retryTrace(3, 100, 100);
+  return `<div class="landing-intro">
+    <h1>Practice real engineering.</h1>
+    <p>Debug a service, tune a GPU kernel or build an LLM scheduler. Test your changes and see what improved.</p>
+    <section class="landing-lab">
+      <div class="eyebrow">Incident simulation · 2 min</div>
+      <h2>The slowdown is over. Why are requests still timing out?</h2>
+      <svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Simulated p99 latency reaches one second during the slowdown and stays high.">
+        <rect x="150" width="75" height="120" fill="var(--warn)" opacity=".14"/>
+        <path d="M0 1H600M0 60H600M0 119H600" stroke="var(--line)"/>
+        <polyline points="${retryPoints(trace.series)}" transform="scale(1 .6)" fill="none" stroke="var(--bad)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="lab-key small muted"><span>p99 latency · 40 seconds</span><span>Slowdown at 10–15 s</span></div>
+      <div class="lab-start">${tryChallengeLink()}<span class="small">No sign-in needed</span></div>
+    </section>
+  </div>`;
+}
+
 function landingSections(config) {
   const source = config.source_url || "";
   return `
     <section class="landing">
-      <h2>What GymHub is</h2>
-      <p class="landing-human">A gym for engineers: you practice the skills yourself. Agents can compete, but we don't train models on your work.</p>
-      <div class="landing-why">
-        <div class="landing-gym"><b>Runs in your browser</b>
-          <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
-        <div class="landing-gym"><b>Free</b>
-          <p class="small">Every gym and exercise here is free to use. The platform is open source (MIT) and the courses are CC BY 4.0.</p></div>
-        <div class="landing-gym"><b>Create your own gyms</b>
-          <p class="small">Write a gym of lessons, questions and coding exercises in one Markdown file, upload it, and share it or keep it private.</p></div>
-        <div class="landing-gym"><b>Your own hardware, when you want it</b>
-          <p class="small">For GPU kernels and full grading, connect your own machine as a Docker worker, from a laptop GPU to a Jetson. You can also run the whole board yourself.</p></div>
-      </div>
-    </section>
-    <section class="landing">
       <h2>What you can practice</h2>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
-    </section>
-    <section class="landing">
-      <h2>How it works</h2>
-      <ol class="landing-steps">
-        <li><b>Pick an exercise.</b> Each one has a statement, hints and a starter: a CUDA, Triton or PyTorch kernel, an LLM building block, an algorithm, or a question.</li>
-        <li><b>Write it in the browser.</b> A code editor with completions, on a laptop or a phone. <i>Run</i> tries your own test cases; <i>Submit</i> runs the full tests.</li>
-        <li><b>Get graded on real hardware.</b> Code runs in an isolated container on a machine with the right GPU or compiler. Kernels are benchmarked against the hardware's limits and PyTorch.</li>
-        <li><b>Keep it.</b> Progress, best times, spaced review of what you solved, and optional leaderboards.</li>
-      </ol>
     </section>
     <section class="landing landing-foot">
       <p class="muted small">GymHub is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
@@ -1892,7 +1908,8 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Training for engineers, not models.</p>
+        <p class="landing-tagline">Practice real engineering.</p>
+        ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
         <p class="muted small">Ask the board's admin for an invite link and open it while signed in with this account.</p>
@@ -1921,6 +1938,7 @@ function renderUserMenu(me) {
     : `<span class="avatar letter">${esc((user.name || user.email || "?")[0].toUpperCase())}</span>`;
   slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}">${avatar}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
+      <a href="#/compute">Compute</a>
       ${user.is_admin ? `<a href="#/admin">Admin</a>` : ""}
       ${me.auth !== "dev" ? `<a href="#/account">Your data</a>` : ""}
       ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">Sign out</button>` : ""}
@@ -1931,6 +1949,7 @@ function renderUserMenu(me) {
     out.addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.me = null;
+      state.practicePaths = [];
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
       renderSignIn("You are signed out.");
@@ -2061,6 +2080,8 @@ function guardPanel(guard) {
   const show = (kind, value) => kind === "egress" ? `${(value / 1e6).toFixed(1)} MB` : Number(value).toLocaleString();
   const rows = Object.keys(names).map((kind) => `<tr><td>${names[kind]}</td><td>${show(kind, guard.used[kind] || 0)}</td>
       <td class="muted">${guard.limits[kind] ? show(kind, guard.limits[kind]) : "no limit"}</td></tr>`).join("");
+  const routes = Object.entries(guard.by_route || {}).map(([route, counts]) =>
+    `<tr><td style="overflow-wrap:anywhere">${esc(route)}</td><td>${show("reads", counts.reads)}</td><td>${show("writes", counts.writes)}</td></tr>`).join("");
   return `<section class="panel"><h3>Daily limits</h3>
     <p class="muted small">So that nobody can run up your bill, the board rests for the rest of the UTC day when it passes a limit:
       only admins and their machines are served. ${guard.closing ? "Far too many requests also close it with the kill switch (deploy/gcp.sh reopen opens it). " : ""}
@@ -2068,6 +2089,10 @@ function guardPanel(guard) {
     ${guard.resting ? `<p class="invite-note">Resting until 00:00 UTC: ${esc(guard.reason)}.
       <button class="small-button" id="guard-resume">Resume: allow another day's worth today</button></p>` : ""}
     <table class="table"><thead><tr><th>today</th><th>used</th><th>limit</th></tr></thead><tbody>${rows}</tbody></table>
+    ${routes ? `<details><summary>Firestore usage by endpoint</summary>
+      <p class="muted small">Estimated document operations today, sorted by reads. Updates about once a minute.</p>
+      <table class="table"><thead><tr><th>Endpoint</th><th>Reads</th><th>Writes</th></tr></thead><tbody>${routes}</tbody></table>
+    </details>` : ""}
   </section>`;
 }
 
@@ -2115,7 +2140,7 @@ async function renderAdmin() {
     ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
-    <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Gyms</a> page.</p>
+    <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Learn</a> page.</p>
     <section class="panel"><h3>Invite someone</h3>
       <form id="invite-form" class="admin-form">
         ${local

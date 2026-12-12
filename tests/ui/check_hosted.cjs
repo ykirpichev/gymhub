@@ -7,6 +7,13 @@ async function check() {
   const base = process.argv[2];
   const page = await browser.newPage({viewport: {width: 1240, height: 900}});
   const errors = [];
+  const refreshes = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && /\/(team|team\/board|hosted-agents\/runs)$/.test(url.pathname)) {
+      refreshes.push(url);
+    }
+  });
   page.on("pageerror", e => errors.push(e.message));
   page.setDefaultTimeout(12000);
   const panel = page.getByRole("region", {name: "Hosted agents"});
@@ -64,6 +71,9 @@ async function check() {
     assert.equal(created.status(), 200);
     assert.equal(created.request().postDataJSON().where, "remote");
     await panel.getByText(/Waiting for the team workspace/).waitFor();
+    assert(refreshes.length > 0);
+    assert(refreshes.every(url => url.pathname.endsWith("/team") &&
+      url.searchParams.get("panel") === "true" && url.searchParams.get("hosted") === "true"));
     assert.deepEqual(errors, []);
   } catch (error) {
     console.error(errors, await panel.count() ? await panel.ariaSnapshot() : (await page.locator("#view").innerText()).slice(0, 500));

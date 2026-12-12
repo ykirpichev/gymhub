@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from gymhub.envtasks import team_replay, teamboard, teams
+from gymhub.envtasks import team_replay, teamboard, teams, teamwork
 from gymhub.envtasks.team_routes import _ctx
 from gymhub.envtasks.teams import Principal, principal
 
@@ -60,15 +60,19 @@ async def _body(request: Request) -> dict:
 def board(session_id: str, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who)
     version = store.get("task_versions", session["task_version_id"]) or {}
-    out = _do(teamboard.view, store, session, mid, version)
-    doc = teamboard.load(store, session, version)
+    return board_view(store, session, mid, who, version, teamwork.merges_of(store, session_id))
+
+
+def board_view(store, session, mid, who, version, merges):
+    """One board and merge list per refresh, including the review lanes and inbox."""
+    doc = _do(teamboard.load, store, session, version)
+    out = _do(teamboard.view, store, session, mid, version, doc=doc)
     lanes = {}
-    for merge in [m for _id, m in store.where("merges", "session_id", session_id)]:
+    for merge in merges:
         if merge.get("state") in ("awaiting_review", "regressed"):
             lanes[merge["merge_id"]] = {**teamboard.lane(session, doc, merge, version),
                                         "why_not": teamboard.approval_error(session, doc, merge, version, mid)}
-    merges = [m for _id, m in store.where("merges", "session_id", session_id)]
-    todo = teamboard.inbox(store, session, mid, 0, merges=merges, version=version)["todo"]
+    todo = teamboard.inbox(store, session, mid, 0, merges=merges, version=version, doc=doc)["todo"]
     # What an agent's owner needs to start it on their own machine (the page builds the commands from this).
     setup = {"board_url": teams.agent_board_url(), "task": f"{version.get('gym_id', '')}/{version.get('task_id', '')}",
              "image": version.get("image") or "", "workdir": (version.get("env") or {}).get("workdir") or "",

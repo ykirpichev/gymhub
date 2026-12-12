@@ -66,7 +66,7 @@ def _job_id(prefix: str, session_id: str, member_id: str = "") -> str:
     return f"{prefix}_{session_id.removeprefix('ses_')}" + (f"__{member}" if member else "")
 
 
-def queue(store: Store, action: str, session: dict, member_id: str = "", **fields) -> str:
+def queue(store: Store, action: str, session: dict, member_id: str = "", *, cascade: bool = True, **fields) -> str:
     """One job per action, session and member: asking again returns the same job. Ending the session's
     own workspace (stop or save for Submit) also stops every member's (team tasks)."""
     prefix = {START: "sst", SNAPSHOT: "snp", STOP: "stp", SYNC: "syn"}[action]
@@ -84,7 +84,7 @@ def queue(store: Store, action: str, session: dict, member_id: str = "", **field
     if member_id:
         fields["member_id"] = member_id
     else:
-        if action in (STOP, SNAPSHOT):
+        if cascade and action in (STOP, SNAPSHOT):
             stop_members(store, session)
     if store.get("jobs", job_id) is None:
         store.set("jobs", job_id, {
@@ -114,7 +114,9 @@ def stop_members(store: Store, session: dict) -> None:
             if ws.get("sandbox_id"):
                 queue(store, STOP, {**fresh, "sandbox_id": ws["sandbox_id"]}, member_id=member_id)
             else:  # not started yet: withdraw the start (a host that already holds it stops what it starts)
-                store.claim("jobs", _job_id("sst", session["session_id"], member_id), {"status": "queued"},
+                start = int(ws.get("starts") or 1)
+                job_id = _job_id("sst", session["session_id"], member_id)
+                store.claim("jobs", job_id + (f"_{start}" if start > 1 else ""), {"status": "queued"},
                             {"status": "cancelled", "finished_at": now()})
 
 
@@ -291,12 +293,21 @@ def count_day(store: Store, collection: str, uid: str, per_person: int, per_boar
 # ---- what the host reports -----------------------------------------------------------------------
 
 
+class _MissingSession(Exception):
+    """Abort a transaction without recreating a deleted session."""
+
+
 def job_done(store: Store, job: dict, final: dict) -> None:
     """jobqueue.complete for a session job (the lease check already passed)."""
     from gymhub.envtasks import states
 
     session = store.get("sessions", str(job.get("session_id") or ""))
     if not session:
+        info = final.get("session")
+        if (job.get("action") == START and isinstance(info, dict) and info.get("sandbox_id")
+                and all(job.get(key) for key in ("session_id", "gym", "slug", "task_version_id", "uid"))):
+            queue(store, STOP, {**job, "sandbox_id": str(info["sandbox_id"])},
+                  member_id=job.get("member_id") or "", cascade=False)
         return
     action = job.get("action")
     ok = final.get("status") == "done" and final.get("ok", True) is not False
@@ -306,29 +317,37 @@ def job_done(store: Store, job: dict, final: dict) -> None:
     if action == START:
         info = final.get("session") if isinstance(final.get("session"), dict) else {}
         sandbox_id, url = str(info.get("sandbox_id") or ""), str(info.get("terminal_url") or "")
-        if session.get("state") not in ("queued", "provisioning"):  # cancelled or expired meanwhile
-            if sandbox_id:
-                queue(store, STOP, {**session, "sandbox_id": sandbox_id})
-            return
-        if not ok or not sandbox_id or not url.startswith("https://"):
-            error = str(final.get("output") or "the workspace did not start").strip()[-300:]
-            store.set("sessions", session["session_id"],
-                      states.transition(session, "failed", "board", now(), fault="infra", error=error))
-            if sandbox_id:
-                queue(store, STOP, {**session, "sandbox_id": sandbox_id})
-            return
-        at = now()
-        updated = states.transition(session, "provisioning", "board", at)
-        updated = states.transition(updated, "ready", "board", at)
-        wall = int((session.get("budget") or {}).get("wall_sec") or 2700)
-        deadline = at + wall
-        if session.get("competition_id"):  # never past the week's end
+        ends = 0
+        if session.get("competition_id"):
             ends = float((store.get("competitions", session["competition_id"]) or {}).get("ends_at") or 0)
-            deadline = min(deadline, ends) if ends else deadline
-        updated.update(started_at=at, deadline=deadline, last_activity_at=at, sandbox_id=sandbox_id,
-                       terminal_url=url, ide_url=_ide_url(info), worker_id=str(job.get("runner") or ""),
-                       workspace_ref=sandbox_id)
-        store.set("sessions", session["session_id"], updated)
+        at = now()
+
+        def finish_start(current):
+            if not current:
+                raise _MissingSession
+            if current.get("state") not in ("queued", "provisioning"):
+                return current
+            if not ok or not sandbox_id or not url.startswith("https://"):
+                error = str(final.get("output") or "the workspace did not start").strip()[-300:]
+                return states.transition(current, "failed", "board", at, fault="infra", error=error)
+            if ends and ends <= at:
+                return states.transition(current, "expired", "board", at)
+            updated = states.transition(current, "provisioning", "board", at)
+            updated = states.transition(updated, "ready", "board", at)
+            deadline = at + int((current.get("budget") or {}).get("wall_sec") or 2700)
+            updated.update(started_at=at, deadline=min(deadline, ends) if ends else deadline, last_activity_at=at,
+                           sandbox_id=sandbox_id, terminal_url=url, ide_url=_ide_url(info),
+                           worker_id=str(job.get("runner") or ""), workspace_ref=sandbox_id)
+            return updated
+
+        try:
+            updated = store.transact("sessions", session["session_id"], finish_start)
+        except _MissingSession:
+            updated = session
+        # A cancelled attempt owns no late workspace. Replaying the original
+        # successful start, however, must leave its active sandbox alone.
+        if sandbox_id and updated.get("sandbox_id") != sandbox_id:
+            queue(store, STOP, {**updated, "sandbox_id": sandbox_id}, cascade=False)
     elif action == SNAPSHOT and not ok:
         if session.get("state") in ("ready", "running"):  # the workspace lives on: let them try again
             error = str(final.get("output") or "").strip()[-300:]
@@ -350,19 +369,34 @@ def _member_done(store: Store, session: dict, job: dict, final: dict, ok: bool) 
     if action == START:
         info = final.get("session") if isinstance(final.get("session"), dict) else {}
         sandbox_id, url = str(info.get("sandbox_id") or ""), str(info.get("terminal_url") or "")
-        if session.get("state") not in ("ready", "running") or ws.get("state") != "queued":
-            if sandbox_id:  # the session or this workspace ended meanwhile
-                queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
-            return
-        if not ok or not sandbox_id or not url.startswith("https://"):
-            error = str(final.get("output") or "the workspace did not start").strip()[-300:]
-            set_workspace(store, session["session_id"], member_id, {"state": "failed", "error": error})
-            if sandbox_id:
-                queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
-            return
-        set_workspace(store, session["session_id"], member_id, {
-            "state": "ready", "sandbox_id": sandbox_id, "terminal_url": url, "ide_url": _ide_url(info), "started_at": now(),
-            "worker_id": str(job.get("runner") or ""), "error": ""})
+        at = now()
+
+        def finish_member(current):
+            if not current:
+                raise _MissingSession
+            team = current.get("team") or {}
+            spaces = dict(team.get("workspaces") or {})
+            space = spaces.get(member_id) or {}
+            if (current.get("state") not in ("ready", "running") or space.get("state") != "queued"
+                    or int(space.get("starts") or 1) != int(job.get("start") or 1)):
+                return current
+            if current.get("deadline") and current["deadline"] <= at:
+                fields = {"state": "ended", "error": "The session ended."}
+            elif not ok or not sandbox_id or not url.startswith("https://"):
+                fields = {"state": "failed", "error": str(final.get("output") or "the workspace did not start").strip()[-300:]}
+            else:
+                fields = {"state": "ready", "sandbox_id": sandbox_id, "terminal_url": url, "ide_url": _ide_url(info),
+                          "started_at": at, "worker_id": str(job.get("runner") or ""), "error": ""}
+            spaces[member_id] = {**space, **fields, "updated_at": at}
+            return {**current, "team": {**team, "workspaces": spaces}}
+
+        try:
+            updated = store.transact("sessions", session["session_id"], finish_member)
+        except _MissingSession:
+            updated = session
+        active = ((updated.get("team") or {}).get("workspaces") or {}).get(member_id) or {}
+        if sandbox_id and active.get("sandbox_id") != sandbox_id:
+            queue(store, STOP, {**session, "sandbox_id": sandbox_id}, member_id=member_id)
     elif action == SNAPSHOT:
         set_workspace(store, session["session_id"], member_id, {
             "saving": False, "error": "" if ok else (str(final.get("output") or "").strip()[-300:] or "Saving failed: try again.")})

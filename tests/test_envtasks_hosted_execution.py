@@ -486,3 +486,43 @@ def test_historical_cost_counts_only_settled_calls_and_preserves_unreported_seat
     assert budget.summary(t.store, session, 60000, None)["cost_usd"] is None
     mixed = budget.summary(t.store, session, 60000, 2, original_budget={**budget.DEFAULT, "usd": 2.001349999})
     assert mixed["cost_usd"] == 2.00135 and mixed["usd_declared"] == 2 and mixed["over"] == ["usd"]
+
+
+def test_team_panel_shares_reads_without_caching_status_or_permissions(live, monkeypatch):
+    from tests.test_poll_cost import CountingStore
+
+    t = live
+    rid = launched(t)[0]["id"]
+    t.ann.get(t.url + "/board")  # initialize the team board
+    counter = CountingStore(t.store)
+    monkeypatch.setattr(t.board, "store", counter)
+    team = t.ann.get(t.url).json()
+    panel = t.ann.get(t.url + "/board").json()
+    hosted = t.ann.get(t.path).json()
+    separate = counter.reads
+    counter.reads = 0
+    url = t.url + "?panel=true&hosted=true"
+    combined = t.ann.get(url).json()
+    assert combined == {**team, "panel": panel, "hosted": hosted}
+    assert counter.reads <= separate - 3
+    assert counter.reads <= 6
+    runs.stop(t.store, t.sid, rid)
+    current = t.ann.get(url).json()["hosted"]
+    assert next(r for r in current["runs"] if r["id"] == rid)["state"] == "stopped"
+    assert "hosted" not in t.ann.get(t.url + "?panel=true").json()
+    assert t.agent("claude").get(url).status_code == 403
+    outsider = client(t.board)
+    assert sign_in(outsider, "eve").status_code == 200
+    assert outsider.get(url).status_code == 404
+
+
+def test_watchdog_only_writes_when_closing(live):
+    t = live
+    rows = launched(t)
+    writes = t.board.fuse.pending["writes"]
+    assert len(runs.sweep(t.store)) == 2
+    assert t.board.fuse.pending["writes"] == writes
+    for run in rows:
+        runs.stop(t.store, t.sid, run["id"])
+    assert runs.sweep(t.store) == []
+    assert t.store.get(runs.COLLECTION, t.sid)["open"] is False

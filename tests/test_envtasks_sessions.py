@@ -127,10 +127,40 @@ def test_a_local_session_from_start_to_a_trusted_verdict(board, tmp_path):
 
     view = ann.get(f"/api/env/sessions/{session['session_id']}", headers=H).json()["session"]
     assert view["state"] == "completed"
-    assert view["result"] == {"status": "passed", "reward": 1, "components": {"reward": 1, "tests_passed": 8},
+    elapsed = board.store.get("results", first.json()["submission_id"])["elapsed_ms"]
+    assert elapsed >= 0
+    assert view["result"] == {"elapsed_ms": elapsed, "status": "passed", "reward": 1, "components": {"reward": 1, "tests_passed": 8},
                               "tier": "trusted_worker", "verify_ms": 0, "finished_at": view["result"]["finished_at"]}
     page = ann.get("/api/env/tasks/systems/fix_rate_limiter", headers=H).json()
     assert page["sessions"][0]["result"]["status"] == "passed"
+    progress = "/api/env/tasks?progress=1"
+    assert ann.get(progress, headers=H).json()["tasks"][0]["passed"] is True
+    assert eve.get(progress, headers=H).json()["tasks"][0]["passed"] is False
+    assert "passed" not in ann.get("/api/env/tasks", headers=H).json()["tasks"][0]
+    board.store.set("results", first.json()["submission_id"], {"tier": "self_reported"}, merge=True)
+    assert ann.get(progress, headers=H).json()["tasks"][0]["passed"] is False
+    board.store.set("results", first.json()["submission_id"], {"tier": "trusted_worker"}, merge=True)
+    board.store.set("env_tasks", "systems__fix_rate_limiter", {"version": "new"}, merge=True)
+    assert ann.get(progress, headers=H).json()["tasks"][0]["passed"] is False
+
+
+def test_practice_team_credit_follows_the_human_roster(board, tmp_path):
+    _gym_dir, owner, ann, eve = _setup(board, tmp_path)
+    progress = "/api/env/tasks?progress=1"
+    version = ann.get(progress, headers=H).json()["tasks"][0]["version"]
+    owner_uid, ann_uid, eve_uid = [c.get("/api/me").json()["user"]["uid"] for c in (owner, ann, eve)]
+    board.store.set("sessions", "s", {
+        "task_version_id": version, "state": "completed", "submission_id": "sub",
+        "member_uids": [owner_uid, ann_uid, eve_uid],
+        "entrant": {"members": [{"kind": "human", "id": ann_uid}, {"kind": "human", "id": eve_uid}]},
+    })
+    board.store.set("results", "sub", {"submission_id": "sub", "session_id": "s", "tier": "trusted_worker",
+                                       "status": "passed", "reward": 1})
+    for player in (ann, eve):
+        assert player.get(progress, headers=H).json()["tasks"][0]["passed"] is True
+    assert owner.get(progress, headers=H).json()["tasks"][0]["passed"] is False
+    board.store.set("sessions", "s", {"competition_id": "weekly"}, merge=True)
+    assert ann.get(progress, headers=H).json()["tasks"][0]["passed"] is False
 
 
 def test_a_machine_failure_fails_the_session_without_a_score(board, tmp_path):
@@ -229,7 +259,8 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
 
 
-def test_the_tasks_page_is_offered_only_with_the_flag(board):
+def test_practice_is_visible_and_arena_starts_hidden(board):
     index = (Path(board.STATIC) / "index.html").read_text()
-    assert '/static/envtasks.js' in index and 'id="nav-tasks" class="hidden"' in index
+    assert '/static/envtasks.js' in index and 'id="nav-tasks">Practice' in index
+    assert 'id="nav-challenge" class="hidden">Arena' in index
     assert "envtasks.js?v=" in board.INDEX_HTML  # cache-busted like the other assets

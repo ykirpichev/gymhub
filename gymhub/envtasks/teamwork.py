@@ -742,11 +742,14 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool
         return ws
     if not remote.available(store):
         raise TeamError(409, "No machine can start browser workspaces right now")
+    # A late member cannot extend the attempt with a fresh one-minute minimum.
+    left = int(float(session["deadline"]) - now()) if session.get("deadline") else 2700
+    if left < 1:
+        raise TeamError(409, "No time remains for another workspace")
     refused = remote.take_slot(store, uid, attempt=session["session_id"])
     if refused:
         raise TeamError(429, refused)
     main = team.get("main") or {}
-    left = int(max(60, float(session.get("deadline") or 0) - now())) if session.get("deadline") else 2700
     remote.set_workspace(store, session["session_id"], mid, {
         "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "", "ide_url": "",
         "error": "", "saves": int(ws.get("saves") or 0), "starts": int(ws.get("starts") or 0) + 1, "agent": bool(agent)})
@@ -873,9 +876,11 @@ def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
             "files": files}
 
 
-def view(store: Store, session: dict, version: dict | None) -> dict:
+def view(store: Store, session: dict, version: dict | None, *, merges: list[dict] | None = None) -> dict:
     team = session.get("team") or {}
-    merges = [m for m in merges_of(store, session["session_id"]) if m.get("state") != "withdrawn"]
+    if merges is None:
+        merges = merges_of(store, session["session_id"])
+    merges = [m for m in merges if m.get("state") != "withdrawn"]
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
             "review", "forced", "regressions", "error", "base_rev", "message", "card", "report", "assumptions")
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted

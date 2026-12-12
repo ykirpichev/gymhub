@@ -48,7 +48,7 @@ membership, archival/export/deletion and final publication remain C1 runtime wor
 
 ### Submission and revision counts
 
-The preview reports three counts per entrant and per task from the validated journals already
+The preview reports counts per entrant and per task from the validated journals already
 read for ranking. `accepted_submissions` counts bound starts with an accepted receipt.
 `awaiting_result` counts the subset with no recorded result yet. This describes the evidence
 at read time and makes no claim that a verifier is running. `revised_starts` counts starts with
@@ -128,3 +128,23 @@ plus real Chromium rendering of synthetic persisted standings at 1000 and 390 pi
 duplicate submission, stale responses, zero-start/unfinished rows, malformed data and access loss are
 exercised. This is the admin review surface; the participant Arena flow and runtime acceptance under
 #133 remain open.
+
+
+### Reviewing changes to a verdict
+
+The authenticated preview counts distinct starts with a reverification (`rechecked_starts`),
+a change between passed and failed during any reverification (`changed_verdict_starts`), and
+an infrastructure correction (`corrected_starts`). A correction followed by two rechecks is
+one revised start in both categories. A verdict that changes twice and returns to the original
+still counts as changed. A reward-only adjustment with the same status leaves that count alone.
+The last revision supplies the score. Previous revisions remain in the journal.
+
+The `references-only` trace label describes the latest participation claim per start. Observed
+workspace and controlled claims require an evidence digest. Neither the existence of a digest
+nor a hosted workspace proves a complete trace. The preview reads no trace payload or raw
+identifiers from the evidence store. It cannot authenticate the writer or certify participation.
+
+The C1 integration test in `tests/test_benchmark_routes.py` exercises a frozen edition, admission,
+submission, compute holds, grants, leases, duplicate delivery, publication and an authenticated
+standings read. It checks the saved history and exact rank after an infrastructure error,
+a correction and two changes of verdict. The test uses local data and simulated worker reports.

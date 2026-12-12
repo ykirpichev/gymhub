@@ -24,7 +24,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gymhub.board.auth import User, can_run, require_admin
-from gymhub.envtasks import rosters, service, teams
+from gymhub.envtasks import contracts, rosters, service, teams
 from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
@@ -87,7 +87,7 @@ router.include_router(_hosted_execution_routes())
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")
-RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "finished_at")
+RESULT_FIELDS = ("status", "reward", "components", "tier", "verify_ms", "elapsed_ms", "finished_at")
 VERSION_FIELDS = ("id", "gym_id", "task_id", "title", "difficulty", "summary", "statement", "hints", "editorial",
                   "minutes", "concepts", "modes", "env", "gym_title", "track", "license", "source_url", "digest", "image", "team")
 
@@ -152,10 +152,34 @@ def _session_view(store, session: dict) -> dict:
     return out
 
 
+def _practice_passes(store, uid: str, versions: set[str]) -> set[str]:
+    """Read only. Team ownership alone does not mean the owner played."""
+    passed = set()
+    for sid, session in store.where_contains("sessions", "member_uids", uid):
+        version = session.get("task_version_id")
+        submission = session.get("submission_id")
+        if (version not in versions or version in passed or session.get("state") != "completed"
+                or session.get("competition_id") or not submission):
+            continue
+        members = (session.get("entrant") or {}).get("members") or []
+        if not any(m.get("kind") == "human" and m.get("id") == uid for m in members):
+            continue
+        result = store.get("results", submission) or {}
+        if (result.get("session_id") == sid and result.get("submission_id") == submission
+                and result.get("tier") == "trusted_worker" and result.get("status") == "passed"
+                and contracts.valid_reward(result.get("reward"))):
+            passed.add(version)
+    return passed
+
+
 @router.get("/api/env/tasks")
-def list_tasks(_who: Principal = Depends(principal)):
-    rows = [doc for _id, doc in _store().recent("env_tasks", "order", 500)]
+def list_tasks(who: Principal = Depends(principal), progress: bool = False):
+    store = _store()
+    rows = [doc for _id, doc in store.recent("env_tasks", "order", 500)]
     rows.sort(key=lambda doc: (doc.get("gym", ""), doc.get("order", 0)))
+    if progress and not who.agent and rows:
+        passed = _practice_passes(store, who.user.uid, {row["version"] for row in rows if row.get("version")})
+        rows = [{**row, "passed": row.get("version") in passed} for row in rows]
     return {"tasks": rows}
 
 

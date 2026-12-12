@@ -24,3 +24,15 @@ def test_practice_challenge_keyboard_and_request_routing():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout.strip().splitlines()[-1])["checked"] == [1000, 390]
+
+
+def test_intro_practice_paths_and_results():
+    reason = _playwright_ready()
+    if reason:
+        if os.environ.get("GYMHUB_UI_CHECKS") == "required":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    subprocess.run(
+        ["node", str(REPO / "tests/ui/check_practice_paths.cjs"), str(REPO / "gymhub/board/static")],
+        cwd=REPO, check=True, timeout=120,
+    )

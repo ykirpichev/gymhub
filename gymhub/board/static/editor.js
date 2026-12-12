@@ -164,12 +164,12 @@ async function renderEditor(gymId) {
         if (Date.now() - started < PUBLISH_WAIT_MS) {
           show(version, `Could not check its status (${error.message}); trying again.`);
           pollTimer = setTimeout(poll, 10000);
-        } else show(version, `Could not check its status (${error.message}). Its result appears on the Gyms page.`);
+        } else show(version, `Could not check its status (${error.message}). Its result appears on the Learn page.`);
         return;
       }
       if (!current || current.status === "validating") {
         if (Date.now() - started < PUBLISH_WAIT_MS) pollTimer = setTimeout(poll, 2500);
-        else show(current || version, "Still waiting for a machine to check it. Its result appears on the Gyms page.");
+        else show(current || version, "Still waiting for a machine to check it. Its result appears on the Learn page.");
         return;
       }
       const failed = otherLive
@@ -181,7 +181,7 @@ async function renderEditor(gymId) {
   };
 
   const render = () => {
-    setCrumbs([["Gyms", "#/gyms"], [isNew ? "New gym" : `Edit ${spec.id}`, null]]);
+    setCrumbs([["Learn", "#/gyms"], [isNew ? "New gym" : `Edit ${spec.id}`, null]]);
     view.innerHTML = `
       <h2 class="page-title">${isNew ? "Create a gym" : `Edit ${esc(spec.title || spec.id)}`}</h2>
       <p class="muted">Python exercises: learners write <code>solve(...)</code>, and your tests compare its answer with the expected output.
@@ -295,7 +295,7 @@ async function renderEditor(gymId) {
   render();
 }
 
-// ---------- API tokens and GitHub (shown on the Gyms page and in a gym's Manage panel) ----------
+// ---------- API tokens and GitHub (shown on the Learn page and in a gym's Manage panel) ----------
 
 async function renderTokens(host) {
   const { tokens } = await api("/api/my/tokens");

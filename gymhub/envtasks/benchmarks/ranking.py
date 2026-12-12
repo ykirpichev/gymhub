@@ -16,7 +16,8 @@ MAX_CELLS = 128
 MAX_STARTS = 512
 COUNTS = ("started", "completed", "scored", "resolved", "failed", "infra_errors", "infra_excluded",
           "unverified_results", "efficiency_eligible", "unknown_model_cost", "unknown_compute_cost",
-          "unfinished", "denominator", "accepted_submissions", "awaiting_result", "revised_starts")
+          "unfinished", "denominator", "accepted_submissions", "awaiting_result", "revised_starts",
+          "rechecked_starts", "changed_verdict_starts", "corrected_starts")
 
 
 def _rate(counts):
@@ -69,7 +70,7 @@ def standings(store, edition_id: str, entrant_ids: list[str]) -> dict:
                 raise c.ContractError("admission context differs from frozen edition")
             manifest = store.get(e.TASKS, task_id)["manifest"]
             records, journal_sources = [], []
-            accepted = awaiting = revised = 0
+            accepted = awaiting = revised = rechecked = changed = corrected = 0
             bound = [(key, entry) for key, entry in sorted(ledger["entries"].items()) if entry["state"] == "bound"]
             starts += len(bound)
             if starts > MAX_STARTS:
@@ -81,13 +82,20 @@ def standings(store, edition_id: str, entrant_ids: list[str]) -> dict:
                 if journal["receipt"] is not None:
                     accepted += 1
                     awaiting += not journal["records"]
-                revised += len(journal["records"]) > 1
-                latest = journal["records"][-1] if journal["records"] else None
+                history = journal["records"]
+                # One admission may be corrected after an outage, then rechecked multiple times.
+                revised += len(history) > 1
+                corrected += any(rec["reason"] == "infrastructure_correction" for rec in history)
+                rechecked += any(rec["reason"] == "reverification" for rec in history)
+                changed += any(new["reason"] == "reverification" and old["outcome"]["status"] != new["outcome"]["status"]
+                               for old, new in zip(history, history[1:]))
+                latest = history[-1] if history else None
                 evidence[latest["participation"]["evidence_level"] if latest else "pending"] += 1
                 modes[latest["participation"]["declared_mode"] if latest else "pending"] += 1
             counts = r.replay(ledger, policy, records, manifest=manifest)
             counts.update(failed=counts["scored"] - counts["resolved"], accepted_submissions=accepted,
-                          awaiting_result=awaiting, revised_starts=revised)
+                          awaiting_result=awaiting, revised_starts=revised, rechecked_starts=rechecked,
+                          changed_verdict_starts=changed, corrected_starts=corrected)
             for name in COUNTS:
                 totals[name] += counts[name]
             task_rows.append({"task_version_id": task_id, **{name: counts[name] for name in COUNTS},
@@ -112,6 +120,6 @@ def standings(store, edition_id: str, entrant_ids: list[str]) -> dict:
               "denominator_rule": policy["denominator_rule"], "cohort_digest": policy["cohort_digest"],
               "roster_digest": c.digest({"entrant_ids": sorted(entrant_ids)}), "source_digest": c.digest({"sources": sources}),
               "scope": "caller-selected-roster", "consistency": "per-document",
-              "verification_basis": "stored-writer-claims", "rows": rows}
+              "verification_basis": "stored-writer-claims", "trace_basis": "references-only", "rows": rows}
     c.canonical_json(report)
     return report

@@ -29,7 +29,7 @@ def _roster(humans=1, agents=0):
 def test_budgets_are_validated():
     assert budget.normalize(None) == budget.DEFAULT
     assert budget.normalize({"usd": 2})["usd"] == 2.0
-    for bad in ({"tokens": 1}, {"usd": 0}, {"usd": -1}, {"merge_checks": 1000}, {"agent_minutes": "lots"}, {"usd": True}):
+    for bad in ({"agent_minutes": 0.5}, {"merge_checks": 1.5}, {"tokens": 1}, {"usd": 0}, {"usd": -1}, {"merge_checks": 1000}, {"agent_minutes": "lots"}, {"usd": True}):
         with pytest.raises(budget.BudgetError):
             budget.normalize(bad)
 
