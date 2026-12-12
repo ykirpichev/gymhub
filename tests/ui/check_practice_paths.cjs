@@ -8,7 +8,7 @@ const origin = "http://gymhub.test";
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 900}});
   page.setDefaultTimeout(5000);
-  let signedIn = false, pilot = false;
+  let signedIn = false, pilot = false, uid = "first";
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const slugs = ["overload_lesson", "retry_amplification", "stop_retry_storm", "tail_lesson", "latency_report", "serving_lesson", "kv_cache_size"];
@@ -23,10 +23,10 @@ async function check(browser, width) {
     if (key.startsWith("/api/env/") && !pilot) errors.push(key);
     const fixtures = {
       "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: []},
-      "/api/me": {user: {name: "Engineer"}, env_tasks: pilot, auth: "local"},
+      "/api/me": {user: {name: "Engineer", uid}, env_tasks: pilot, auth: "local"},
       "/api/runners": {runners: []}, "/api/home": {gyms: [slo]},
       "/api/env/team/needs": {count: 1, sessions: [{gym: "teams", slug: "gateway_retry_storm"}]},
-      "/api/env/tasks": {tasks: [{gym: "terminal", slug: "retry_storm", title: "Repair <client>"},
+      "/api/env/tasks": {tasks: [{gym: "terminal", slug: "retry_storm", title: "Repair <client>", passed: true},
         {gym: "teams", slug: "gateway_retry_storm", title: "Repair gateway"}]},
     };
     return route.fulfill({json: fixtures[key] || {}});
@@ -49,8 +49,11 @@ async function check(browser, width) {
   await page.locator("#reset-policy").click();
   assert.equal(await status.innerText(), "Retry storm");
   if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/try-" + width + ".png", fullPage: true});
-  signedIn = true;
   await page.locator("#verdict a").click();
+  await page.getByRole("heading", {name: "Continue in Practice"}).waitFor();
+  await fits();
+  signedIn = true;
+  await page.reload();
   await page.locator(".practice-paths").waitFor();
   assert.equal(await page.locator(".practice-paths article").count(), 3);
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
@@ -67,6 +70,22 @@ async function check(browser, width) {
   assert.match(await page.locator(".practice-paths").innerText(), /Fix the inference client/);
   assert.match(await page.evaluate(() => practiceNext("#/gym/slo/stop_retry_storm")), /#\/task\/terminal\/retry_storm/);
   await fits();
+  await page.reload();
+  const resume = page.locator(".practice-resume");
+  assert.equal(await resume.getAttribute("href"), "#/gym/slo/stop_retry_storm");
+  assert.equal(await page.locator(".practice-paths progress").first().getAttribute("value"), "1");
+  await fits();
+  uid = "second";
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert.equal(await resume.count(), 0);
+  uid = "first";
+  pilot = false;
+  await page.evaluate(() => localStorage.setItem("gymhub:practice:first", JSON.stringify({href: "#/task/teams/gateway_retry_storm"})));
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
+  assert.equal(await resume.count(), 0);
   await page.evaluate(() => {
     const latest = {task_version_id: "v2", entrant: {view: "human+agent"}, result: {tier: "trusted_worker", status: "failed", reward: .2,
       components: {part_money: 1, part_fees: 0, system: 0}, elapsed_ms: 65000, usage: {cost_usd: null}}};

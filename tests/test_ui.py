@@ -87,6 +87,8 @@ def live_board(tmp_path, request):
     if getattr(request, "param", None) == "practice":
         from gymhub.envtasks import catalog
         _seed(store, "slo")
+        # Match the hosted course so the dev owner can record lesson progress.
+        store.set("gyms", "slo", {"source": "bundle"}, merge=True)
         for gym in ("terminal", "teams"):
             catalog.publish(store, packages.load(gym))
         env["GYMHUB_ENV_TASKS"] = "1"

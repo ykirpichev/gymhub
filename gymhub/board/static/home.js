@@ -267,37 +267,97 @@ function practicePaths(gyms, tasks) {
     available.set("slo/" + item.slug, {title: item.title, kind, solved: isSolved(slo, item.slug)});
   }
   for (const item of tasks) {
-    available.set(item.gym + "/" + item.slug, {title: item.title, kind: item.gym === "teams" ? "Team" : "Repository"});
+    available.set(item.gym + "/" + item.slug, {title: item.title, kind: item.gym === "teams" ? "Team" : "Repository", solved: item.passed === true});
   }
   return PRACTICE_PATHS.map(path => ({...path, steps: path.steps.filter(key => available.has(key)).map(key => ({
     ...available.get(key), title: labels[key] || available.get(key).title, href: (key.startsWith("slo/") ? "#/gym/" : "#/task/") + key,
   }))})).filter(path => path.steps.length >= 2);
 }
 
-function practicePanel(paths) {
+// Keep only a per-account position on this browser. Completion always comes from the board.
+function practicePosition() {
+  const uid = state.me?.user?.uid;
+  if (!uid) return null;
+  try {
+    return JSON.parse(localStorage.getItem("gymhub:practice:" + uid));
+  } catch { return null; }
+}
+
+function pathFor(paths, href) {
+  return paths?.find(path => path.steps.some(step => step.href === href));
+}
+
+function practiceResume(paths, position) {
+  const path = pathFor(paths, position?.href);
+  if (!path) return null;
+  const start = path.steps.findIndex(step => step.href === position.href);
+  // Stay on unfinished work. After a pass, skip completed steps and return to any gaps.
+  const step = [...path.steps.slice(start), ...path.steps.slice(0, start)].find(step => !step.solved);
+  return step ? {path, step, number: path.steps.indexOf(step) + 1} : null;
+}
+
+function practiceMeter(path) {
+  const done = path.steps.filter(step => step.solved).length;
+  const total = path.steps.length;
+  return `<div class="path-meter small">
+    <progress aria-label="${esc(path.title)}" max="${total}" value="${done}"></progress>
+    <span>${done === total ? "Complete" : `${done} of ${total} complete`}</span>
+  </div>`;
+}
+
+function practicePanel(paths, resume) {
   if (!paths.length) return "";
   const cards = paths.map(path => `<article class="panel"><h3>${esc(path.title)}</h3>
     <p class="muted">${esc(path.goal)}</p>
-    <ol>${path.steps.map(step => `<li><a href="${step.href}"><span class="small">${step.kind}${step.solved ? " · Solved" : ""}</span>
-      ${esc(step.title.replace(/^Lesson: /, ""))}</a></li>`).join("")}</ol></article>`).join("");
+    ${practiceMeter(path)}
+    <ol>${path.steps.map(step => {
+      const current = resume?.step === step;
+      const status = step.solved ? (step.kind === "Lesson" ? "✓ Read" : "✓ Passed") : current ? "Continue here" : "";
+      return `<li><a href="${step.href}"${current ? ' aria-current="step"' : ""}>
+        <span class="step-meta small">${step.kind}${status ? `<b>${status}</b>` : ""}</span>
+        ${esc(step.title.replace(/^Lesson: /, ""))}</a></li>`;
+    }).join("")}</ol></article>`).join("");
   return `<section aria-label="Guided practice" class="practice-paths">${cards}</section>`;
 }
 
-// Keep the standard course controls. Offer the next cross-gym step only after visiting Practice.
+// A reload on the bookmarked step needs fresh visibility checks before restoring the path.
+async function restorePractice(hash) {
+  if (pathFor(state.practicePaths, hash)) return;
+  state.practicePaths = [];
+  if (practicePosition()?.href !== hash) return;
+  const [home, tasks] = await Promise.all([api("/api/home"), practiceTasks(false)]).catch(() => []);
+  if (home && location.hash === hash) state.practicePaths = practicePaths(home.gyms, tasks);
+}
+
 function practiceNext(hash) {
-  for (const path of state.practicePaths || []) {
-    const index = path.steps.findIndex(step => step.href === hash);
-    if (index < 0) continue;
-    const next = path.steps[index + 1];
-    return `<div class="practice-next small"><a href="#/tasks">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
-      ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/tasks">Choose another path →</a>`}</div>`;
+  const path = pathFor(state.practicePaths, hash);
+  if (!path) return "";
+  const index = path.steps.findIndex(step => step.href === hash);
+  const next = path.steps[index + 1];
+  const uid = state.me?.user?.uid;
+  if (uid) {
+    try { localStorage.setItem("gymhub:practice:" + uid, JSON.stringify({href: hash, at: Date.now()})); }
+    catch {} // Private browsing may disable storage.
   }
-  return "";
+  return `<div class="practice-next small"><a href="#/tasks">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
+    ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/tasks">Choose another path →</a>`}</div>`;
+}
+
+async function practiceTasks(progress = true) {
+  if (!state.me?.env_tasks) return [];
+  const data = await api(progress ? "/api/env/tasks?progress=1" : "/api/env/tasks");
+  return data.tasks || [];
 }
 
 async function renderHome() {
   setCrumbs([]);
-  const [data, me] = await Promise.all([api("/api/home"), api("/api/me").catch(() => null)]);
+  const position = practicePosition();
+  const here = location.hash;
+  const [data, me, tasks] = await Promise.all([
+    api("/api/home"), api("/api/me").catch(() => null),
+    position ? practiceTasks().catch(() => []) : [],
+  ]);
+  if (location.hash !== here) return;
   if (me) {
     state.me = me;
     renderUserMenu(me); // fresh usage numbers in the menu
@@ -312,6 +372,11 @@ async function renderHome() {
     return;
   }
   const summary = summarize(gyms);
+  state.practicePaths = position ? practicePaths(gyms, tasks) : [];
+  const resume = practiceResume(state.practicePaths, position);
+  const newerCourse = summary.last && summary.last.at.getTime() > position?.at &&
+    !pathFor(state.practicePaths, `#/gym/${summary.last.gym.id}/${summary.last.problem.slug}`);
+  const guided = resume && !newerCourse;
 
   let continueCard;
   // Gyms a machine that is up can grade come first (the board says so per gym, "gradable"): a
@@ -322,7 +387,15 @@ async function renderHome() {
   const after = summary.last?.solved
     ? [summary.last.gym, ...byGradable(gyms.filter((gym) => gym !== summary.last.gym))].map((gym) => ({ gym, problem: upNext(gym) })).find((item) => item.problem)
     : null;
-  if (after) {
+  if (guided) {
+    const {path, step, number} = resume;
+    continueCard = `<a class="continue practice-resume" href="${step.href}">
+      <div class="eyebrow">Continue where you left off</div>
+      <h2>${esc(step.title.replace(/^Lesson: /, ""))}</h2>
+      <div class="continue-meta">${esc(path.title)} · Step ${number} of ${path.steps.length} · ${step.kind}</div>
+      ${practiceMeter(path)}
+      <span class="button primary">Continue →</span></a>`;
+  } else if (after) {
     const { gym, problem } = after;
     continueCard = `<a class="continue" href="#/gym/${esc(gym.id)}/${esc(problem.slug)}">
         <div class="eyebrow">Up next</div>
@@ -389,8 +462,8 @@ async function renderHome() {
   view.innerHTML = `
     ${runnerBanner(data.runners)}
     <section class="home-intro"><h1>${first ? `Welcome back, ${esc(first)}` : "Welcome to GymHub"}</h1>
-      <p>${summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
-    ${summary.last ? "" : `<p><a class="button primary try-link" href="/static/try.html">Try the retry storm simulation · 2 min</a></p>`}
+      <p>${guided || summary.last ? "Pick up where you left off, or open any gym below." : "Start with the exercise below, or open any gym."}</p></section>
+    ${guided || summary.last ? "" : `<p><a class="button primary try-link" href="/static/try.html">Try the retry storm simulation · 2 min</a></p>`}
     <section class="home-top">${continueCard}${stats}</section>
     ${state.me?.env_tasks ? `<section class="panel home-challenge"><h3>This week in the Arena</h3>
       <p class="small">Play a real task alone or with your own agents (Claude Code, Codex, Cursor, any MCP client), and see how people,

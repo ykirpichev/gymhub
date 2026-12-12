@@ -12,17 +12,20 @@ async function renderEnvTasks() {
   setCrumbs([["Practice", null]]);
   const here = location.hash;
   const pilot = state.me?.env_tasks;
-  const [home, data] = await Promise.all([
-    api("/api/home").catch(() => ({gyms: []})),
-    pilot ? api("/api/env/tasks") : {tasks: []},
+  const [home, rows] = await Promise.all([
+    api("/api/home").catch(() => ({gyms: []})), practiceTasks(),
   ]);
   if (location.hash !== here) return;
-  const rows = data.tasks || [];
   state.practicePaths = practicePaths(home.gyms, rows);
+  const resume = practiceResume(state.practicePaths, practicePosition());
   const intro = `<section class="panel practice-intro">
-    <div><h2>Practice</h2><p>Start with a two-minute simulation. Tune the retry policy and watch a service recover.</p></div>
-    <a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a></section>
-    ${practicePanel(state.practicePaths)}`;
+    ${resume ? `<div><h2>Continue where you left off</h2>
+      <p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p></div>
+      <a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a>`
+      : `<div><h2>Practice</h2><p>Start with a two-minute simulation. Tune the retry policy and watch a service recover.</p></div>
+      <a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`}</section>
+    ${practicePanel(state.practicePaths, resume)}
+    ${resume ? '<p><a class="try-link" href="/static/try.html">Replay the retry storm simulation →</a></p>' : ""}`;
   if (!pilot) {
     view.innerHTML = intro + `<p><a href="#/gyms">Browse all courses →</a></p>`;
     return;

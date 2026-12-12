@@ -1,10 +1,10 @@
 // Follow the published course -> repository -> team links on a real, disposable board.
-// Never start a workspace or submit anything. Verify the editor retains local changes.
+// Mark a lesson read on the disposable board. Never start a workspace or run code.
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
 async function check(browser, base, width) {
-  const page = await browser.newPage({viewport: {width, height: 900}});
+  const page = await browser.newPage({viewport: {width, height: 850}, isMobile: width < 500, hasTouch: width < 500});
   page.setDefaultTimeout(15000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.stack));
@@ -18,6 +18,34 @@ async function check(browser, base, width) {
   const links = await paths.evaluateAll(cards => cards.map(card =>
     Array.from(card.querySelectorAll("ol a"), link => link.hash)));
   assert.deepEqual(links.map(steps => steps.length), [5, 5, 6]);
+  const resume = page.locator(".practice-resume");
+  const fit = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await fit();
+  // Mark a lesson read, then resume at the first unfinished exercise, even after a reload.
+  const first = paths.first();
+  await first.locator("ol a").first().click();
+  await page.locator("#q-submit").click();
+  await page.locator("#q-submit:enabled").filter({hasText: "Read ✓"}).waitFor();
+  await page.locator("#nav-tasks").click();
+  await page.locator(".practice-paths progress").first().waitFor();
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.equal(await first.locator("progress").getAttribute("value"), "1");
+  assert.equal(await first.locator('[aria-current="step"]').getAttribute("href"), links[0][1]);
+  assert.equal(await resume.getAttribute("href"), links[0][1]);
+  await fit();
+  if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/progress-" + width + ".png"});
+  await resume.click();
+  await page.locator(".practice-next").waitFor();
+  await page.reload();
+  await page.locator(".practice-next").filter({hasText: "Step 2 of 5"}).waitFor();
+
+  await page.getByRole("link", {name: "Home", exact: true}).click();
+  await page.locator(".home-top .practice-resume").waitFor();
+  assert.equal(await resume.getAttribute("href"), links[0][1]);
+  await fit();
+  await resume.click();
+  await page.locator(".practice-next a").first().click();
+  await first.waitFor();
   const drafts = [];
   for (const [i, steps] of links.entries()) {
     await paths.nth(i).locator("ol a").first().click();
@@ -45,6 +73,12 @@ async function check(browser, base, width) {
     await page.locator(".practice-next a").first().click();
     await paths.first().waitFor();
   }
+  // No work was run. Simply visiting a code step keeps its draft resumable without credit.
+  assert.equal(await paths.last().locator("progress").getAttribute("value"), "0");
+  await page.reload();
+  assert.equal(await resume.getAttribute("href"), drafts.at(-1));
+  await resume.click();
+  await page.waitForFunction(h => state.editor?.getValue().includes("# draft for " + h), drafts.at(-1));
   assert.deepEqual(errors, []);
   await page.close();
 }

@@ -36,6 +36,10 @@ function retryTrace(retries, timeout, budget) {
     passed: recovered >= 995 && tail <= 400 && attempts <= 4400};
 }
 
+function retryPoints(series) {
+  return series.map((ms, i) => `${(i + .5) * 15},${200 - ms / 5}`).join(" ");
+}
+
 function mountRetryLab() {
   const byId = id => document.getElementById(id);
   const form = byId("policy");
@@ -45,8 +49,7 @@ function mountRetryLab() {
     link.replaceWith("Open Practice on a GymHub board to continue.");
   }
   const baseline = retryTrace(3, 100, 100);
-  const points = series => series.map((ms, i) => `${(i + .5) * 15},${200 - ms / 5}`).join(" ");
-  byId("original").setAttribute("points", points(baseline.series));
+  byId("original").setAttribute("points", retryPoints(baseline.series));
   function update() {
     const [budgetSetting, retries, timeout] = Array.from(form.querySelectorAll("input"), input => input.valueAsNumber);
     const budget = budgetSetting === 30 ? 100 : budgetSetting;
@@ -55,7 +58,7 @@ function mountRetryLab() {
     byId("delay").textContent = timeout + " ms";
     byId("limit").textContent = budget === 100 ? "Unlimited" : budget + "%";
     const {series, tail, recovered, attempts, passed} = retryTrace(retries, timeout, budget);
-    byId("current").setAttribute("points", points(series));
+    byId("current").setAttribute("points", retryPoints(series));
     const metric = (id, text, ok) => {
       const el = byId(id);
       el.textContent = text;
@@ -78,4 +81,4 @@ function mountRetryLab() {
   byId("reset-policy").onclick = () => { form.reset(); update(); };
   update();
 }
-if (typeof document !== "undefined") mountRetryLab();
+if (typeof document !== "undefined" && document.getElementById("policy")) mountRetryLab();

@@ -1611,7 +1611,17 @@ async function route() {
       location.replace("#/gyms");
       return;
     }
-    const section = ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
+    if ((parts[0] === "gym" || parts[0] === "task") && parts.length === 3) {
+      const here = location.hash;
+      await restorePractice(here);
+      if (location.hash !== here) return;
+    } else {
+      state.practicePaths = [];
+    }
+    const guided = pathFor(state.practicePaths, location.hash);
+    // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
+    if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
+    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["task", "tasks", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -1730,12 +1740,9 @@ async function renderSignIn(message = "") {
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
   view.innerHTML = `
     <section class="signin landing-hero">
+      ${invite ? "" : landingIntro()}
       <div class="signin-card">
-        <span class="logo big"></span>
-        <h1>GymHub</h1>
-        <p class="landing-tagline">Practice real engineering.</p>
-        <p class="muted">Fix a failing service, tune a GPU kernel or build an LLM scheduler. See how your changes hold up under load.</p>
-        ${invite ? "" : tryChallengeLink()}
+        ${invite ? '<h1>GymHub</h1>' : signInHeading()}
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" id="signin-error">${esc(message)}</p>
@@ -1799,12 +1806,9 @@ async function renderLocalSignIn(config, invite, message = "") {
            <button class="primary">Create account</button></form>`;
   view.innerHTML = `
     <section class="signin landing-hero">
+      ${joining ? "" : landingIntro()}
       <div class="signin-card">
-        <span class="logo big"></span>
-        <h1>GymHub</h1>
-        <p class="landing-tagline">Practice real engineering.</p>
-        <p class="muted">Fix a failing service, tune a GPU kernel or build an LLM scheduler. See how your changes hold up under load.</p>
-        ${joining ? "" : tryChallengeLink()}
+        ${joining ? '<h1>GymHub</h1>' : signInHeading()}
         ${form}
         <p class="signin-error" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
@@ -1833,40 +1837,42 @@ async function renderLocalSignIn(config, invite, message = "") {
   });
 }
 
-// What a signed-out visitor sees below the sign-in card: what is here and how it works.
 function tryChallengeLink() {
-  return `<a class="button primary try-link" href="/static/try.html">Try a challenge · No sign-in</a>`;
+  return `<a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`;
+}
+
+function signInHeading() {
+  return location.hash === "#/tasks"
+    ? "<h1>Continue in Practice</h1><p>Sign in to open the guided paths and save your progress.</p><a href='/static/try.html'>Try the simulation again</a>"
+    : "<h2>Sign in to GymHub</h2>";
+}
+
+function landingIntro() {
+  if (location.hash === "#/tasks") return "";
+  const trace = retryTrace(3, 100, 100);
+  return `<div class="landing-intro">
+    <h1>Practice real engineering.</h1>
+    <p>Debug a service, tune a GPU kernel or build an LLM scheduler. Test your changes and see what improved.</p>
+    <section class="landing-lab">
+      <div class="eyebrow">Incident simulation · 2 min</div>
+      <h2>The slowdown is over. Why are requests still timing out?</h2>
+      <svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Simulated p99 latency reaches one second during the slowdown and stays high.">
+        <rect x="150" width="75" height="120" fill="var(--warn)" opacity=".14"/>
+        <path d="M0 1H600M0 60H600M0 119H600" stroke="var(--line)"/>
+        <polyline points="${retryPoints(trace.series)}" transform="scale(1 .6)" fill="none" stroke="var(--bad)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="lab-key small muted"><span>p99 latency · 40 seconds</span><span>Slowdown at 10–15 s</span></div>
+      <div class="lab-start">${tryChallengeLink()}<span class="small">No sign-in needed</span></div>
+    </section>
+  </div>`;
 }
 
 function landingSections(config) {
   const source = config.source_url || "";
   return `
     <section class="landing">
-      <h2>What GymHub is</h2>
-      <p class="landing-human">Learn through short exercises and practice on simulated systems. On pilot boards, enter the weekly Arena alone or with teammates and coding agents.</p>
-      <div class="landing-why">
-        <div class="landing-gym"><b>Runs in your browser</b>
-          <p class="small">Open an exercise and start: the editor and Python runs work right in the page, on a laptop or a phone, with nothing to install.</p></div>
-        <div class="landing-gym"><b>Free</b>
-          <p class="small">Every gym and exercise here is free to use. The platform is open source (MIT) and the courses are CC BY 4.0.</p></div>
-        <div class="landing-gym"><b>Create your own gyms</b>
-          <p class="small">Write a gym of lessons, questions and coding exercises in one Markdown file, upload it, and share it or keep it private.</p></div>
-        <div class="landing-gym"><b>Your own hardware, when you want it</b>
-          <p class="small">For GPU kernels and full grading, connect your own machine as a Docker worker, from a laptop GPU to a Jetson. You can also run the whole board yourself.</p></div>
-      </div>
-    </section>
-    <section class="landing">
       <h2>What you can practice</h2>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
-    </section>
-    <section class="landing">
-      <h2>How it works</h2>
-      <ol class="landing-steps">
-        <li><b>Pick an exercise.</b> Each one has a statement, hints and a starter: a CUDA, Triton or PyTorch kernel, an LLM building block, an algorithm, or a question.</li>
-        <li><b>Write it in the browser.</b> A code editor with completions, on a laptop or a phone. <i>Run</i> tries your own test cases; <i>Submit</i> runs the full tests.</li>
-        <li><b>Get graded on real hardware.</b> Code runs in an isolated container on a machine with the right GPU or compiler. Kernels are benchmarked against the hardware's limits and PyTorch.</li>
-        <li><b>Keep it.</b> Progress, best times, spaced review of what you solved, and optional leaderboards.</li>
-      </ol>
     </section>
     <section class="landing landing-foot">
       <p class="muted small">GymHub is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
