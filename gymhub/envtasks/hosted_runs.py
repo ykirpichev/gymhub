@@ -290,8 +290,7 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
                 raise Error(400, "Register the sandbox before using the run")
             run.update(state="running", lease_until=at + LEASE_SECONDS)
             run.setdefault("started_at", at)
-        doc["open"] = any(r["state"] in ACTIVE or (r.get("sandbox_id") and not r.get("cleaned"))
-                          for r in doc["runs"].values())
+        doc["open"] = any(_needs_watch(r) for r in doc["runs"].values())
         return doc
     result = store.transact(COLLECTION, sid, apply)["runs"][rid]
     if finished and result.get("sandbox_id"):
@@ -305,10 +304,15 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
     return {"stop": result["state"] not in ACTIVE, "state": result["state"]}
 
 
+def _needs_watch(run: dict) -> bool:
+    return run["state"] in ACTIVE or bool(run.get("sandbox_id") and not run.get("cleaned"))
+
+
 def sweep(store) -> list[dict]:
     """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
     pending = []
     for sid, doc in store.where(COLLECTION, "open", True):
+        still_open = False
         for rid, run in doc["runs"].items():
             if run["state"] in ACTIVE:
                 try:
@@ -317,12 +321,17 @@ def sweep(store) -> list[dict]:
                 except Error:
                     stop(store, sid, rid, "authority_expired")
                     run = (store.get(COLLECTION, sid) or {})["runs"][rid]
+            still_open = still_open or _needs_watch(run)
             if run["state"] == "queued" or (run.get("sandbox_id") and not run.get("cleaned")):
                 pending.append({"session_id": sid, "id": rid, "state": run["state"],
                                 "sandbox_id": run.get("sandbox_id", ""), "deadline": run["deadline"]})
+        # No transaction to rewrite open=True on every tick. Recheck under
+        # transaction before closing in case another run launched meanwhile.
+        if still_open:
+            continue
+
         def close(current):
-            current["open"] = any(r["state"] in ACTIVE or (r.get("sandbox_id") and not r.get("cleaned"))
-                                  for r in current["runs"].values())
+            current["open"] = any(_needs_watch(r) for r in current["runs"].values())
             return current
         store.transact(COLLECTION, sid, close)
     return pending

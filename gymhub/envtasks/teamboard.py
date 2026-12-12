@@ -926,11 +926,12 @@ def sandboxes(session: dict, version: dict | None = None) -> dict:
 
 
 def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[dict] | None = None,
-          version: dict | None = None, messages: bool = True) -> dict:
+          version: dict | None = None, messages: bool = True, *, doc: dict | None = None) -> dict:
     """What needs this member now (`todo`, ranked) and what happened since `after` (`events`). One call
     per poll: an agent's whole loop is "read the inbox, act on the top item, else go on with your card"."""
     _member(session, mid)
-    doc = load(store, session, version)
+    if doc is None:
+        doc = load(store, session, version)
     if member_kind(session, mid) == "agent" and session.get("state") in ("ready", "running"):
         doc = _renew(store, session, doc, mid)
     roles = _roles(session, mid)
@@ -1014,10 +1015,11 @@ def _ask_view(entry: dict) -> dict:
                                       "answer", "confirmed", "created_at")}
 
 
-def view(store: Store, session: dict, mid: str, version: dict | None = None) -> dict:
+def view(store: Store, session: dict, mid: str, version: dict | None = None, *, doc: dict | None = None) -> dict:
     """The whole board for the team page."""
     _member(session, mid)
-    doc = load(store, session, version)
+    if doc is None:
+        doc = load(store, session, version)
     cards = sorted(doc["cards"].values(), key=lambda c: c.get("order", 0))
     return {"cards": [{**c, "owner_kind": member_kind(session, c["owner"]) if c["owner"] else "",
                        "quiet": bool(c["state"] == "claimed" and not c.get("lease_until") and now() - (c.get("touched_at") or 0) > QUIET)}
