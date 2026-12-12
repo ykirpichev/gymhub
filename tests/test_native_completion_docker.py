@@ -160,6 +160,47 @@ def test_mismatched_configuration_images_or_artifact_start_no_container(arena, b
     assert (counts["started"], counts["unfinished"], counts["denominator"]) == (1, 1, 1)
 
 
+def test_fresh_cpu_reverification_uses_the_same_receipt_and_one_ranked_start(arena):
+    reference = reference_candidate().encode()
+    start = submitted(arena, "ann", "a1", reference)
+    arena.verify(start, reference)
+    arena.publish(start)
+    initial = arena.journal_of(start)
+    first = arena.report_of(start)
+    assert first["outcome"]["status"] == "passed"
+    check = arena.recheck(start)
+    before = len(JOURNAL)
+    with pytest.raises(BindingRefused):
+        arena.verify(check, reference + b" ")
+    assert len(JOURNAL) == before
+    arena.verify(check, reference)
+    planned = {name for event, name in JOURNAL[before:] if event == "planned"}
+    assert planned and planned == {name for event, name in JOURNAL[before:] if event == "removed"}
+    second = arena.report_of(check)
+    assert second["grant_id"] != first["grant_id"] and second["outcome"] == first["outcome"]
+    proof = arena.evidence(second["evidence_digest"])
+    assert proof["kind"] == "ci_native_reverification" and proof["parent"] == initial["head"]
+    assert proof["ci_host"] == {"arch": "amd64", "class": "CPU amd64", "gpus": []}
+    assert proof["initial_evidence_digest"] == first["evidence_digest"]
+    assert proof["verdict"] == arena.evidence(first["evidence_digest"])
+    assert proof["verdict"]["coverage"]["passed"] == EXEMPLAR["case_count"]
+    done = arena.publish(check)
+    assert done["publication"]["state"] == "published"
+    assert arena.publish(check) == done
+    arena.publish(start)
+    journal = arena.journal_of(start)
+    assert journal["receipt"] == initial["receipt"]
+    original, revision = journal["records"]
+    assert [original] == initial["records"]
+    assert revision["revision"] == 2 and revision["previous"] == initial["head"]
+    assert revision["reason"] == "reverification" and revision["artifact_digest"] == original["artifact_digest"]
+    counts = arena.replay(check)
+    assert counts["started"] == counts["denominator"] == counts["resolved"] == 1
+    row, = arena.standings(["ann"])["rows"]
+    assert row["resolved_rate"] == {"numerator": 1, "denominator": 1}
+    assert not list(arena.work.iterdir()) and nd.leftovers() == []
+
+
 def test_zz_every_container_of_this_module_was_confirmed_removed():
     require_or_skip(missing(), REQUIRED)
     planned = [name for event, name in JOURNAL if event == "planned"]

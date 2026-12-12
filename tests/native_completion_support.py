@@ -7,7 +7,7 @@ executor path would, against a private SQLite store that the harness creates and
     editions.publish_task / save_draft / freeze (schema 1)
     admission.reserve / bind / materialize
     persistence.receive (the artifact digest only; the bytes stay with the test)
-    budgets.hold, completion.create / start          one grant and one lease, no renewal
+    budgets.hold, completion.create / start          one grant and lease per revision, no renewal
     native_bounded.Attempt.run                       the real verifier session (Docker in CI)
     completion.accept / publish                      the outcome and the evidence digest only
     persistence.read, results.replay, ranking.standings
@@ -15,7 +15,8 @@ executor path would, against a private SQLite store that the harness creates and
 Before any container starts, `verify` checks that the published task, the @2 configuration, the local
 image content IDs and the artifact all match the job's binding (BindingRefused otherwise). An attempt
 that ends without a verdict (cancellation, cleanup uncertainty or anything unexpected) is never
-accepted: its job is cancelled into cleanup and the start stays unfinished (NoOutcome).
+accepted. Its job is cancelled into cleanup (NoOutcome). An initial start then stays unfinished,
+while a failed recheck leaves the original revision in place.
 
 Board time is the real wall clock in whole seconds. The grant and its lease cover the task's
 `verify_sec` from the receipt; the attempt itself enforces the same `verify_sec` on the host's monotonic
@@ -30,8 +31,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+import platform
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from gymhub.envtasks.benchmarks import admission as a
@@ -74,10 +76,11 @@ class Start:
     ledger_id: str
     reservation_id: str
     session_id: str
+    parent: str | None = None
 
     @property
     def job_id(self) -> str:
-        return q.job_id(self.session_id, None)
+        return q.job_id(self.session_id, self.parent)
 
 
 def board_now() -> int:
@@ -133,6 +136,24 @@ class NativeArena:
         return p.receive(self.store, start.ledger_id, start.reservation_id, digest, entrant_id=start.entrant,
                          at=board_now())
 
+    def recheck(self, start: Start) -> Start:
+        """One fresh functional check for the published initial revision of this same admission."""
+        job = self.job(start)
+        journal = self.journal_of(start)
+        if (start.parent is not None or job["status"] != "benchmark_done" or len(journal["records"]) != 1
+                or journal["records"][0] != job["accepted"]["proposal"]
+                or journal["records"][0]["outcome"]["status"] not in ("passed", "failed")):
+            raise BindingRefused("recheck needs the original published grade at the journal head")
+        try:
+            original = self.evidence(job["accepted"]["report"]["evidence_digest"])
+        except (OSError, ValueError, AssertionError):
+            raise BindingRefused("missing or invalid initial evidence") from None
+        if original["status"] != journal["records"][0]["outcome"]["status"]:
+            raise BindingRefused("initial evidence differs from the published grade")
+        check = replace(start, parent=journal["head"])
+        self.grant(check)
+        return check
+
     def grant(self, start: Start) -> dict:
         """One hold, one grant and one lease covering the whole verification window (no renewal)."""
         now = board_now()
@@ -147,14 +168,14 @@ class NativeArena:
                          "deployment_digest": c.digest({"candidate_image_id": self.candidate_image_id,
                                                         "verifier_image_id": self.verifier_image_id}),
                          "artifact_ref": ARTIFACT_REF, "hold_id": hold["hold_id"], "expires_at": expires}
-        doc = q.create(self.store, start.ledger_id, start.reservation_id, expected_head=None, reason="initial",
-                       authorization=authorization, at=now)
+        doc = q.create(self.store, start.ledger_id, start.reservation_id, expected_head=start.parent,
+                       reason="reverification" if start.parent else "initial", authorization=authorization, at=now)
         return q.start(self.store, identity, worker_id=WORKER, grant_id=doc["grant"]["id"], lease_id=self.lease(start),
                        at=now, lease_sec=max(1, expires - now))
 
     @staticmethod
     def lease(start: Start) -> str:
-        return "lease-" + start.session_id[3:19]
+        return "lease-" + start.job_id[3:19]
 
     def job(self, start: Start) -> dict:
         return q._job(self.store.get(q.JOBS, start.job_id), start.job_id)
@@ -232,7 +253,19 @@ class NativeArena:
             q.cancel(self.store, start.job_id, at=board_now())
             raise NoOutcome(type(exc).__name__) from None
         evidence = verdict.evidence  # public-safe; diagnostics are dropped here, never retained
-        digest = self._retain(evidence)
+        retained = evidence
+        if start.parent:
+            # Functional comparison only. The CI host architecture is not a measured runtime.
+            hardware = native.hardware({"arch": platform.machine()})
+            original = self.job(replace(start, parent=None))["accepted"]
+            agrees, why = native.rerun_agrees(original["proposal"]["outcome"], evidence)
+            if not agrees:
+                q.cancel(self.store, start.job_id, at=board_now())
+                raise NoOutcome(why)
+            retained = {"schema": 1, "kind": "ci_native_reverification", "parent": start.parent,
+                        "initial_evidence_digest": original["report"]["evidence_digest"],
+                        "ci_host": hardware, "verdict": evidence}
+        digest = self._retain(retained)
         report = {"schema": 1, "kind": "benchmark_completion_delivery", "grant_id": job["grant"]["id"],
                   "outcome": {"status": evidence["status"], "reward": evidence["reward"]}, "evidence_digest": digest}
         return q.accept(self.store, start.job_id, report, worker_id=WORKER, lease_id=self.lease(start),

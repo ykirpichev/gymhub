@@ -269,7 +269,7 @@ jobs:
           python - "$status" <<'PYCODE'
           import os, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          EXPECTED = 40 + 3  # bounded verifier acceptance + native completion integration
+          EXPECTED = 40 + 4  # bounded verifier acceptance + native completion integration
           try:
               cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "bounded-tests.xml").findall(".//testcase")
               counts = {key: sum(case.find(key) is not None for case in cases)
