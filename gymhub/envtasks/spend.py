@@ -17,7 +17,9 @@ from __future__ import annotations
 import math
 import os
 import time
+from statistics import median
 
+from gymhub.envtasks.contracts import valid_reward
 from gymhub.store import Store, now
 
 # Modal sandbox prices (modal.com/pricing, "Sandboxes", 7 Dec 2026): per physical core second, per GiB second.
@@ -120,10 +122,35 @@ def days(store: Store, count: int = 14) -> list[dict]:
     return out
 
 
+def _roster(session: dict) -> str:
+    entrant = session.get("entrant")
+    members = entrant.get("members") if isinstance(entrant, dict) else None
+    if not isinstance(members, list) or any(not isinstance(m, dict) or m.get("kind") not in ("human", "agent") for m in members):
+        return "unknown"
+    kinds = {m["kind"] for m in members}
+    if kinds == {"human", "agent"}:
+        return "mixed"
+    if kinds == {"agent"}:
+        return "agent"
+    return "human" if kinds == {"human"} else "unknown"
+
+
+def _component(records: list[dict], field: str) -> dict:
+    """A session-level value may be partial. Only average when every start has a value."""
+    values = [record.get(field) for record in records]
+    amounts = [v for v in values if type(v) in (int, float) and 0 <= v < math.inf]
+    try:
+        subtotal = math.fsum(amounts) if amounts else None
+    except OverflowError:  # corrupt historical usage cannot produce a JSON dollar total
+        subtotal = None
+    return {"recorded": len(amounts), "subtotal_usd": subtotal,
+            "mean_usd": subtotal / len(records) if subtotal is not None and len(amounts) == len(records) else None}
+
+
 def report(store: Store, sessions_limit: int = 300) -> dict:
     """Pilot analytics for admins (RFC 001 M3): per task, from the most recent sessions and their results.
-    Starts, browser vs own Docker, submitted, passed, best reward, infra failures, how long browser
-    workspaces waited to start, verification time, and the Modal estimate per task (last 14 days)."""
+    Count submissions even without a result. Passed and best use trusted grades. Session costs come
+    from saved usage, separate from the calendar-based Modal estimate per task (last 14 days)."""
     spend_days = days(store)
     by_task_usd: dict[str, float] = {}
     for entry in spend_days:
@@ -131,7 +158,8 @@ def report(store: Store, sessions_limit: int = 300) -> dict:
             by_task_usd[task] = by_task_usd.get(task, 0.0) + float(usd or 0)
     tasks: dict[str, dict] = {}
     people: set[str] = set()
-    for _id, session in store.recent("sessions", "created_at", sessions_limit):
+    by_roster: dict[str, list[dict]] = {}
+    for sid, session in store.recent("sessions", "created_at", sessions_limit):
         task = f"{session.get('gym')}/{session.get('slug')}"
         row = tasks.setdefault(task, {"task": task, "starts": 0, "remote": 0, "people": set(), "submitted": 0, "passed": 0,
                                       "best_reward": None, "infra_failures": 0, "start_waits": [], "verify_ms": [],
@@ -142,33 +170,44 @@ def report(store: Store, sessions_limit: int = 300) -> dict:
         if session.get("uid"):
             row["people"].add(session["uid"])
             people.add(session["uid"])
-        if session.get("where") == "remote" and session.get("started_at") and session.get("created_at"):
-            row["start_waits"].append(float(session["started_at"]) - float(session["created_at"]))
-        if session.get("state") == "failed" and session.get("fault") == "infra":
+        created, started = session.get("created_at"), session.get("started_at")
+        if (session.get("where") == "remote" and type(created) in (int, float)
+                and type(started) in (int, float) and 0 <= created <= started < math.inf):
+            row["start_waits"].append(started - created)
+        submission = session.get("submission_id")
+        row["submitted"] += bool(submission)
+        result = (store.get("results", submission) or {}) if submission else {}
+        if result.get("session_id") != sid or result.get("submission_id") != submission:
+            result = {}
+        status = result.get("status")
+        if ((session.get("state") == "failed" and session.get("fault") == "infra")
+                or status in ("infra_error", "verifier_error")):
             row["infra_failures"] += 1
-        result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
-        if result:
-            row["submitted"] += 1
-            if result.get("status") == "passed":
-                row["passed"] += 1
-            if result.get("status") in ("infra_error", "verifier_error"):
-                row["infra_failures"] += 1
-            if isinstance(result.get("reward"), (int, float)):
-                row["best_reward"] = max(row["best_reward"] or 0.0, float(result["reward"]))
-            if result.get("verify_ms"):
-                row["verify_ms"].append(int(result["verify_ms"]))
+        if (result.get("tier") == "trusted_worker" and status in ("passed", "failed")
+                and valid_reward(result.get("reward"))):
+            row["passed"] += status == "passed"
+            row["best_reward"] = max(row["best_reward"] or 0.0, result["reward"])
+        duration = result.get("verify_ms")
+        if type(duration) is int and duration > 0:  # zero is also the protocol default for unreported timing
+            row["verify_ms"].append(duration)
+        usage = result.get("usage")
+        by_roster.setdefault(_roster(session), []).append(usage if isinstance(usage, dict) else {})
 
-    def median(values: list) -> float | None:
-        values = sorted(values)
-        return round(values[len(values) // 2], 2) if values else None
+    session_costs = [{"roster": kind, "starts": len(records),
+                      "sandbox": _component(records, "usd_sandbox"), "declared": _component(records, "usd_declared")}
+                     for kind, records in sorted(by_roster.items())]
+
+    def midpoint(values: list) -> float | None:
+        return round(median(values), 2) if values else None
 
     rows = []
     for row in tasks.values():
         rows.append({**{k: v for k, v in row.items() if k not in ("people", "start_waits", "verify_ms")},
-                     "people": len(row["people"]), "start_wait_s_median": median(row["start_waits"]),
+                     "people": len(row["people"]), "start_wait_s_median": midpoint(row["start_waits"]),
                      "start_wait_s_max": round(max(row["start_waits"]), 2) if row["start_waits"] else None,
-                     "verify_ms_median": median(row["verify_ms"]),
+                     "verify_ms_median": midpoint(row["verify_ms"]),
                      "modal_usd_14d": round(by_task_usd.get(row["task"], 0.0), 4)})
     rows.sort(key=lambda r: -r["starts"])
-    return {"tasks": rows, "people": len(people), "spend": spend_days, "limit_usd": daily_usd(),
+    return {"tasks": rows, "people": len(people), "session_costs": session_costs,
+            "spend": spend_days, "limit_usd": daily_usd(),
             "spent_today_usd": round(spent_today(store), 4)}
