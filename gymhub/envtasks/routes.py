@@ -24,7 +24,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gymhub.board.auth import User, can_run, require_admin
-from gymhub.envtasks import contracts, rosters, service, teams
+from gymhub.envtasks import contracts, practice_review, rosters, service, teams
 from gymhub.envtasks.teams import Principal, principal
 
 router = APIRouter()
@@ -128,7 +128,7 @@ def _writable(session: dict, who: Principal) -> None:
         raise HTTPException(403, "Only the session's team submits or cancels it")
 
 
-def _session_view(store, session: dict) -> dict:
+def _session_view(store, session: dict, *, review=False) -> dict:
     from gymhub.envtasks import budget
 
     out = {key: session.get(key) for key in SESSION_FIELDS}
@@ -144,7 +144,7 @@ def _session_view(store, session: dict) -> dict:
     out["feedback_given"] = bool(session.get("feedback_at"))
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
-    if result and result.get("usage") and (session.get("competition_id") or session.get("team")
+    if result and result.get("usage") and (review or session.get("competition_id") or session.get("team")
                                             or any(m.get("kind") == "agent" for m in (session.get("entrant") or {}).get("members") or [])):
         out["result"]["usage"] = budget.result_usage(store, session, result)
     elif not result and (usage := budget.ungraded_usage(store, session)):
@@ -213,13 +213,49 @@ def task_page(gym: str, slug: str, who: Principal = Depends(principal)):
         week = None
     from gymhub.envtasks import budget
 
+    sessions = []
+    for doc in mine[:20]:
+        session = service.refresh(store, doc)
+        review = not who.agent and practice_review.eligible(session, version, who.user.uid)
+        item = _session_view(store, session, review=review)
+        if review:
+            item["reviewable"] = True
+        sessions.append(item)
     return {"task": {key: version.get(key) for key in VERSION_FIELDS}, "week": week,
             "attempt_policy": policy, "practice_budget": dict(budget.DEFAULT),
             "weekly_task": {"id": pinned["task_version_id"], "team": bool(pinned.get("team"))} if week else None,
-            "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
+            "sessions": sessions,
             "remote": {"available": remote.available(store) and bool(version.get("image")),
                        "wall_sec": int((version.get("limits") or {}).get("wall_sec") or 2700),
                        "idle_sec": remote.IDLE_SEC}}
+
+
+@router.get("/api/env/sessions/{first}/compare/{second}")
+def compare_solutions(first: str, second: str, request: Request, who: Principal = Depends(principal)):
+    import tarfile
+
+    from gymhub.blobs import BlobMissing, open_blobs
+    from gymhub.envtasks import snapshot
+
+    if who.agent or request.headers.get("authorization"):
+        raise HTTPException(403, "Sign in through the board to compare solutions")
+    store, uid = _store(), who.user.uid
+    unavailable = HTTPException(404, "No comparable solutions available")
+    a, b = (store.get("sessions", sid) for sid in (first, second))
+    if (first == second or not a or not b or a.get("session_id") != first or b.get("session_id") != second
+            or a.get("uid") != uid or b.get("uid") != uid or not a.get("gym") or not a.get("slug")):
+        raise unavailable
+    version = _current_version(store, a["gym"], a["slug"])
+    if not all(practice_review.eligible(doc, version, uid) for doc in (a, b)):
+        raise unavailable
+    left, right = (practice_review.receipt(store, doc, uid) for doc in (a, b))
+    if not left or not right or left[1] != right[1]:
+        raise unavailable
+    try:
+        files = practice_review.compare(open_blobs(), left[0], right[0], practice_review.paths(version))
+    except (BlobMissing, snapshot.BadSnapshot, tarfile.TarError, OSError, RuntimeError):
+        raise HTTPException(409, "Saved code unavailable. The recorded results are still available.") from None
+    return {"files": files}
 
 
 def playing_as(store, who: Principal, wanted: str) -> dict | None:

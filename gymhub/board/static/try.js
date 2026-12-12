@@ -49,6 +49,8 @@ function mountRetryLab() {
     link.replaceWith("Open Practice on a GymHub board to continue.");
   }
   const baseline = retryTrace(3, 100, 100);
+  const review = byId("policy-review");
+  const example = retryTrace(1, 300, 5);
   byId("original").setAttribute("points", retryPoints(baseline.series));
   function update() {
     const [budgetSetting, retries, timeout] = Array.from(form.querySelectorAll("input"), input => input.valueAsNumber);
@@ -69,6 +71,21 @@ function mountRetryLab() {
     metric("tail", tail + " ms", tail <= 400);
     metric("attempts", (attempts / 4000).toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00"), attempts <= 4400);
     byId("verdict").classList.toggle("solved", passed);
+    if (passed) review.hidden = false;
+    if (!review.hidden) {
+      const rows = [
+        ["Budget", budget === 100 ? "Unlimited" : budget + "%", "5%"],
+        ["Max retries", retries, 1], ["Retry after", timeout + " ms", "300 ms"],
+        ["On time", (recovered / 10).toFixed(1) + "%", (example.recovered / 10).toFixed(1) + "%"],
+        ["p99", tail + " ms", example.tail + " ms"], ["Total sends", attempts, example.attempts],
+        ["Targets", passed ? "Met" : "Missed", example.passed ? "Met" : "Missed"],
+      ];
+      review.querySelector("tbody").innerHTML = rows.map(([label, yours, ai]) =>
+        `<tr><th scope="row">${label}</th><td>${yours}</td><td>${ai}</td></tr>`).join("");
+      const latency = tail === example.tail ? "the same p99" : `a p99 ${Math.abs(tail - example.tail)} ms ${tail < example.tail ? "lower" : "higher"}`;
+      const load = attempts === example.attempts ? "the same number of sends" : `${Math.abs(attempts - example.attempts)} ${attempts < example.attempts ? "fewer" : "more"} sends`;
+      byId("policy-tradeoff").textContent = `Your policy had ${latency} with ${load}. Compare on-time responses before choosing a trade-off.`;
+    }
     byId("status").textContent = passed ? "Service recovered" : recovered < 900 ? "Retry storm" : "Almost there";
     byId("advice").textContent = passed
       ? "You kept spare capacity for the backlog and still retried lost responses. Try disabling retries to see the trade-off."
@@ -78,7 +95,7 @@ function mountRetryLab() {
       : "The queue drains, but retries cost too much. Try a smaller budget.";
   }
   form.addEventListener("input", update);
-  byId("reset-policy").onclick = () => { form.reset(); update(); };
+  byId("reset-policy").onclick = () => { form.reset(); review.open = false; review.hidden = true; update(); };
   update();
 }
 if (typeof document !== "undefined" && document.getElementById("policy")) mountRetryLab();

@@ -1070,3 +1070,21 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .attempt-scroll { overflow-x: auto; }
 .check-summary { padding: 12px; border-radius: 8px; background: var(--code-bg); margin: 12px 0; overflow-wrap: anywhere; }
 .check-summary p { margin: 6px 0 0; }
+
+/* Practice review and private skills profile */
+#practice-compare { border-top: 1px solid var(--line); margin: 18px 0; padding-top: 16px; }
+#practice-compare h3, .skill-grid h3 { font-size: 18px; }
+.practice-selectors, .achievement, .skill-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); }
+.practice-selectors select, .achievement select { display: block; width: 100%; margin: 6px 0 12px; min-height: 40px; }
+.practice-selectors label, .skill-grid article, .achievement > * { min-width: 0; overflow-wrap: anywhere; }
+.achievement canvas { display: block; width: 100%; border-radius: 10px; }
+.practice-table { table-layout: fixed; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.practice-table thead th { color: var(--text); font-weight: 650; }
+.practice-table tbody th { vertical-align: middle; }
+#practice-compare .add { color: var(--good); }
+#practice-compare .del { color: var(--bad); }
+#practice-compare pre { background: var(--code-bg); padding: 12px; }
+#practice-hints button { margin-top: 8px; }
+@media (max-width: 480px) {
+  .practice-table :is(th, td) { padding: 7px 3px; font-size: 12px; }
+}

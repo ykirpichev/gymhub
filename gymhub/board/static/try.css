@@ -46,3 +46,6 @@ summary { cursor: pointer; }
   .metrics small { display: block; margin: 0; }
   #verdict { align-items: flex-start; flex-direction: column; }
 }
+
+#policy-review { max-width: none; color: var(--text); }
+#policy-review summary { font-weight: 650; }

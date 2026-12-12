@@ -245,11 +245,11 @@ function reviewSection(reviews) {
 // The catalog is the authority for visibility and titles on this board. Don't offer a
 // missing gym or expose workspace links to people without task access.
 const PRACTICE_PATHS = [
-  { title: "Stop a retry storm", goal: "Recover from a slowdown without flooding the service.",
+  { title: "Stop a retry storm", skill: "Service reliability", goal: "Recover from a slowdown without flooding the service.",
     steps: ["slo/overload_lesson", "slo/retry_amplification", "slo/stop_retry_storm", "terminal/retry_storm", "teams/gateway_retry_storm"] },
-  { title: "Find the slow requests", goal: "Measure the tail across a fleet and bring latency back under control.",
+  { title: "Find the slow requests", skill: "Tail latency", goal: "Measure the tail across a fleet and bring latency back under control.",
     steps: ["slo/tail_lesson", "slo/fanout_tail", "slo/latency_report", "terminal/fleet_latency_p99", "teams/inference_slo"] },
-  { title: "Serve more LLM requests", goal: "Size the cache and keep long prompts from stalling other users.",
+  { title: "Serve more LLM requests", skill: "LLM serving", goal: "Size the cache and keep long prompts from stalling other users.",
     steps: ["slo/serving_lesson", "slo/kv_cache_size", "slo/batch_scheduler", "terminal/kv_cache_planner", "terminal/batch_scheduler", "teams/prefix_cache_serving"] },
 ];
 
