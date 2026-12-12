@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -116,14 +117,9 @@ app.router.on_startup.append(_restore_daily_limits)
 def _seed_courses_at_start():
     # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
     # running after start may be throttled between requests. An unchanged course takes one read.
-    import threading
-
     seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
     seeding.start()
     seeding.join(timeout=60)
-
-
-app.router.on_startup.append(_seed_courses_at_start)
 
 
 def publish_env_tasks() -> dict:
@@ -145,9 +141,6 @@ def publish_env_tasks() -> dict:
     return published
 
 
-app.router.on_startup.append(publish_env_tasks)
-
-
 def _prune_runners_at_start():
     """Delete the runners documents nothing uses any more (workers.prune_runners), once per cleanup version."""
     if os.environ.get("GYMHUB_SURFACE") == "workers":
@@ -161,7 +154,30 @@ def _prune_runners_at_start():
         logging.getLogger("gymhub.board").info("pruned %d unused runners documents: %s", len(deleted), ", ".join(deleted))
 
 
-app.router.on_startup.append(_prune_runners_at_start)
+_catalog_deferred = False
+_catalog_lock = threading.Lock()
+
+
+def _start_catalog():
+    global _catalog_deferred
+    if os.environ.get("GYMHUB_SURFACE") == "workers":
+        return
+    _catalog_deferred = fuse.staging_paused()
+    if _catalog_deferred:
+        return
+    _seed_courses_at_start()
+    publish_env_tasks()
+    _prune_runners_at_start()
+
+
+def _resume_catalog():
+    # Only the first request after reset should run a deferred startup, even on a warm instance.
+    with _catalog_lock:
+        if _catalog_deferred and not fuse.resting:
+            _start_catalog()
+
+
+app.router.on_startup.append(_start_catalog)
 
 
 @app.middleware("http")
@@ -304,13 +320,46 @@ RESTING = ("This board has used today's free allowance and is resting until 00:0
            "Your code and progress are kept. Please come back later.")
 
 
+def _paused_staging_response(request: Request) -> Response | None:
+    """Do no lookup for idle traffic, including admin machines. Drain existing work through
+    the normal authenticated handlers. No new lease, signup, publish or inference is allowed."""
+    path = request.url.path
+    if path in ("/healthz", "/privacy", "/terms"):
+        return None
+    if request.method == "POST":
+        if path in ("/v1/worker/lease", "/v1/worker/heartbeat"):
+            # A 503 makes existing runners retry five times. An explicit idle response grants
+            # no identity or permissions and disables catalog sync until the next real heartbeat.
+            return JSONResponse({"resting": True, "job": None, "poll_ms": 300_000,
+                                 "heartbeat_ms": 300_000, "can_publish": False},
+                                headers={"Cache-Control": "no-store"})
+        if path == "/api/admin/guard/resume" or path.startswith(("/v1/worker/jobs/", "/v1/worker/sessions/")):
+            return None
+        if ((path.startswith("/api/env/hosted-worker/") and path.endswith("/cleaned")) or
+                (path.startswith("/api/env/hosted/") and path.endswith("/control"))):
+            return None
+    return _resting_response(path)
+
+
+def _resting_response(path: str) -> Response:
+    headers = {"Retry-After": "3600", "Cache-Control": "no-store"}
+    if path.startswith(("/api/", "/v1/")):
+        return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers=headers)
+    return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>GymHub</title><p>{RESTING}</p>",
+                        status_code=503, headers=headers)
+
+
 @app.middleware("http")
 async def guard_requests(request: Request, call_next):
     """What a public board can cost (gymhub/guard.py): a per-caller request limit that reads nothing,
-    and the daily fuse, during which only admins and their machines are served."""
+    and the daily fuse, which also pauses new admin work on staging."""
     if mode() not in ("app", "iap"):  # a local or LAN board pays nothing per request
         return await call_next(request)
     fuse.add("requests", 1)
+    # Rejected traffic skips the end-of-request flush. Recheck on rollover and before
+    # allowing another expensive staging request, including in a burst of rejected polls.
+    if (fuse.resting or fuse.staging()) and fuse.due():
+        await run_in_threadpool(fuse.flush, if_due=True)
     key, uid = await run_in_threadpool(_caller, request)
     path = request.url.path
     writing = request.method in {"POST", "PUT", "PATCH", "DELETE"}
@@ -325,22 +374,25 @@ async def guard_requests(request: Request, call_next):
     if uid is None and writing and not path.startswith("/v1/") and not limiter.allow(
             bucket or "writes:" + key, WRITES_PER_MINUTE if bucket else guard.anon_writes_per_minute()):
         return JSONResponse({"detail": "Too many requests. Slow down and try again in a minute."}, status_code=429)
-    # Rejected traffic returns before the usual end-of-request flush. Recheck a resting
-    # instance at most once per minute so midnight and another instance's resume take effect.
-    if fuse.resting and fuse.due():
-        await run_in_threadpool(fuse.flush)
-    if fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
-        if path.startswith("/api/"):
-            return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers={"Retry-After": "3600"})
-        return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>GymHub</title><p>{RESTING}</p>",
-                            status_code=503, headers={"Retry-After": "3600"})
+    if fuse.staging_paused():
+        paused = _paused_staging_response(request)
+        if paused is not None:
+            fuse.add("egress", len(paused.body))
+            return paused
+    elif fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
+        return _resting_response(path)
+    elif _catalog_deferred and not fuse.resting:
+        await run_in_threadpool(_resume_catalog)
     with guard.request_usage(request.scope):
         response = await call_next(request)
     if hosted and not bucket and 200 <= response.status_code < 300 and request.path_params.get("run_id"):
         limiter.hosted_bucket(path, auth_header, verified_run=request.path_params["run_id"])
     fuse.add("egress", int(response.headers.get("content-length") or 0))
     if fuse.due():
-        asyncio.get_running_loop().run_in_executor(None, fuse.flush)  # after the reply; about once a minute
+        if fuse.staging():
+            await run_in_threadpool(fuse.flush, if_due=True)
+        else:
+            asyncio.get_running_loop().run_in_executor(None, fuse.flush)
     return response
 
 

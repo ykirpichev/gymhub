@@ -168,7 +168,10 @@ def current_worker(request: Request) -> Worker:
         raise HTTPException(403, "The owner of this worker is disabled")
     from gymhub.board.app import fuse
 
-    if fuse.resting and not worker.owner_is_admin:  # the board rests after a daily limit (gymhub/guard.py)
+    # During a staging stop the middleware already rejects new work. A member's machine
+    # must still be able to finish its own lease using the usual token and lease checks.
+    draining = fuse.staging_paused() and request.url.path.startswith(("/v1/worker/jobs/", "/v1/worker/sessions/"))
+    if fuse.resting and not worker.owner_is_admin and not draining:
         raise HTTPException(503, "The board is resting until 00:00 UTC (it used today's allowance)")
     return worker
 
