@@ -75,6 +75,11 @@ class Sandbox:
     @classmethod
     def create(cls, *command, image=None, cpu=1.0, memory=1024, timeout=600, **_):
         ref = IMAGES.get(str(image), str(image))
+        # Docker has one ceiling. Modal accepts either a request or (request, limit).
+        if isinstance(cpu, tuple):
+            cpu = cpu[1]
+        if isinstance(memory, tuple):
+            memory = memory[1]
         done = _docker("run", "-d", "--network", "none", f"--cpus={min(float(cpu), 2.0)}", f"--memory={int(memory)}m",
                        "--label", "gymhub=dockermodal", "--label", RUN_LABEL, ref, *KEEP, timeout=600)
         if done.returncode:

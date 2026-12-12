@@ -64,11 +64,13 @@ def main() -> int:
     if version != "opencode v" + VERSION:
         return 1
     # Discard transcripts instead of forwarding arbitrary task content or credentials into cloud logs.
+    if time.time() >= deadline:
+        return 1
     with subprocess.Popen(["opencode", "run", "--standalone", "--model", "gymhub/" + os.environ["GYMHUB_MODEL"],
                            PROMPT], cwd="/workspace", stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
         try:
-            return process.wait(timeout=max(1, deadline - time.time()))
+            return process.wait(timeout=max(0, deadline - time.time()))
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()
@@ -80,8 +82,11 @@ def sandbox_options(modal, app, claim: dict) -> dict:
     base = claim["board_url"] + f"/api/env/hosted/{claim['session_id']}/{claim['id']}"
     image = (modal.Image.from_id(claim["image"]) if claim["image"].startswith("im-")
              else modal.Image.from_registry(claim["image"]))
+    timeout = int(claim["deadline"] - time.time())
+    if timeout < 1:
+        raise TimeoutError("Hosted run has no whole second remaining")
     return {"app": app, "name": "gymhub-" + claim["id"], "image": image,
-            "cpu": 1, "memory": 2048, "timeout": max(1, int(claim["deadline"] - time.time())),
+            "cpu": (1, 1), "memory": (2048, 2048), "timeout": timeout,
             "workdir": "/workspace", "include_oidc_identity_token": False,
             "outbound_policy": modal.OutboundPolicy(allow_tls_decryption=True, routes=[
                 modal.OutboundRoute.https(domains=[urlsplit(claim["board_url"]).hostname]),
@@ -100,7 +105,7 @@ def supervise(modal, app, claim: dict, post, sleep=time.sleep) -> None:
     try:
         box = modal.Sandbox.create("python", "/opt/gymhub/hosted_worker.py", **sandbox_options(modal, app, claim))
         state = post(path, {"sandbox_id": box.object_id}, token)
-        if state["stop"]:
+        if state["stop"] or time.time() >= claim["deadline"]:
             return
         gate = box.exec("touch", "/tmp/gymhub-start")
         gate.wait()
@@ -116,9 +121,24 @@ def supervise(modal, app, claim: dict, post, sleep=time.sleep) -> None:
             sleep(5)
     finally:
         # Termination must precede acknowledging cleanup; on failure the watchdog retries it.
+        final: dict[str, bool | str] = {"finished": True, "failed": failed}
         if box is not None:
-            box.terminate()
-        post(path, {"finished": True, "failed": failed}, token)
+            if box.terminate(wait=True) is None:
+                raise RuntimeError("Hosted sandbox exit unconfirmed")
+            # If the registration reply was lost, identify the sandbox again on cleanup.
+            final["sandbox_id"] = box.object_id
+        post(path, final, token)
+
+
+def stop_confirmed(modal, sandbox_id: str) -> bool:
+    """The watchdog checks once per pass so one uncertain run cannot block the queue."""
+    try:
+        box = modal.Sandbox.from_id(sandbox_id)
+        box.terminate()
+        return box.poll() is not None
+    except Exception:
+        # The next pass retries. Do not log provider metadata or certify an unknown exit.
+        return False
 
 
 if __name__ == "__main__":

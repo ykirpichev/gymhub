@@ -129,10 +129,12 @@ cleanup when recorded, otherwise the recorded finish or current time. The deadli
 time bound the estimate. Add each worker independently, including concurrent and restarted
 runs. Older runs use the worker start for both intervals, so they omit controller setup.
 
-These are per-attempt estimates. [Actual resource usage](https://modal.com/docs/guide/resources#billing)
-above the requested CPU or memory can increase charges. Shared watchdog polling, network
-egress, storage and cloud credits are outside the estimate. Compare aggregate usage against
-Modal billing.
+The task host sets the CPU and memory limits of each browser workspace and verifier sandbox
+to the resources requested for that sandbox. The hosted agent supervisor does the same for
+its 1-core, 2 GiB worker. Deploy the supervisor separately for these limits to apply to new
+agent runs. These per-sandbox limits do not cap the entire attempt in dollars. Shared watchdog
+polling, network egress, storage and cloud credits are outside the estimate. Compare aggregate
+usage against [Modal billing](https://modal.com/docs/guide/resources#billing).
 
 For a graded remote attempt, `attempt_spend/{session_id}` records the task host's reported
 CPU, memory and duration charges once per workspace and verification job. This includes
@@ -244,7 +246,10 @@ the sandbox behind a start barrier, registers its ID, then opens the barrier. An
 is never retried automatically. A missing heartbeat revokes access after 120 seconds; the watchdog
 terminates identifiable sandboxes. If no ID was returned, the sandbox entrypoint and Modal timeout
 bound its lifetime; the capacity slot remains held through its hard deadline plus 60 seconds.
-Confirmed termination releases worker capacity early, but never refunds an inference reservation.
+The supervisor waits for a sandbox exit code before acknowledging termination. On a later
+watchdog pass, a failed lookup or an unconfirmed stop leaves cleanup pending and the
+watchdog continues to other runs. Confirmed termination releases worker capacity early.
+Outstanding inference reservations stay in place until reconciled.
 
 Each run permits one inference request in flight. Identical accepted bodies cannot be replayed,
 including after successful settlement: there is no stored response to replay. Concurrent unrelated
