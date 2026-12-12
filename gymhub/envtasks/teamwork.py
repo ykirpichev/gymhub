@@ -742,11 +742,14 @@ def start_workspace(store: Store, session: dict, mid: str, uid: str, agent: bool
         return ws
     if not remote.available(store):
         raise TeamError(409, "No machine can start browser workspaces right now")
+    # A late member cannot extend the attempt with a fresh one-minute minimum.
+    left = int(float(session["deadline"]) - now()) if session.get("deadline") else 2700
+    if left < 1:
+        raise TeamError(409, "No time remains for another workspace")
     refused = remote.take_slot(store, uid, attempt=session["session_id"])
     if refused:
         raise TeamError(429, refused)
     main = team.get("main") or {}
-    left = int(max(60, float(session.get("deadline") or 0) - now())) if session.get("deadline") else 2700
     remote.set_workspace(store, session["session_id"], mid, {
         "state": "queued", "rev": int(main.get("rev") or 0), "requested_at": now(), "sandbox_id": "", "terminal_url": "", "ide_url": "",
         "error": "", "saves": int(ws.get("saves") or 0), "starts": int(ws.get("starts") or 0) + 1, "agent": bool(agent)})

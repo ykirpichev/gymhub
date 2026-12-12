@@ -197,7 +197,11 @@ def test_with_a_reviewer_every_checked_merge_waits_for_approval(board, tmp_path)
 
 
 def test_roles_are_validated_and_merge_checks_are_capped(board, tmp_path, monkeypatch):
+    from gymhub.envtasks import budget
+
+    monkeypatch.setitem(budget.DEFAULT, "merge_checks", 1)
     sid, ann, eve, outsider, host, base, ann_id, eve_id = _setup(board, tmp_path)
+    monkeypatch.setitem(budget.DEFAULT, "merge_checks", 20)  # an open session keeps its original cap
     roles = lambda body: ann.post(f"/api/env/sessions/{sid}/team/roles", json={"roles": body}, headers=H)  # noqa: E731
     assert roles({ann_id: ["worker"], eve_id: ["worker"]}).status_code == 400  # no lead
     assert roles({ann_id: ["lead"], eve_id: ["lead"]}).status_code == 400  # two leads
@@ -210,9 +214,6 @@ def test_roles_are_validated_and_merge_checks_are_capped(board, tmp_path, monkey
     assert outsider.post(f"/api/env/sessions/{sid}/team/notes", json={"text": "hi"}, headers=H).status_code == 404
     assert ann.post(f"/api/env/sessions/{sid}/team/submit", headers={**H, "Idempotency-Key": "s"}).status_code == 409  # nothing merged
 
-    from gymhub.envtasks import budget
-
-    monkeypatch.setitem(budget.DEFAULT, "merge_checks", 1)
     _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# 1\n"}, "e1")
     _check(host, {"part_limiter": 1, "part_smoke": 0, "system": 0})
     assert _merge(eve, sid, {**base, "ratelimit/limiter.py": b"# 1\n"}, "e2").json()["merge"]["state"] == "no_change"
