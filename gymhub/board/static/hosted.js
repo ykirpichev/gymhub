@@ -72,7 +72,8 @@ function hostedMeter(doc) {
       <span class="small muted">Shared inference budget · ends ${esc(hostedClock(doc.deadline))}</span></div>
     <div class="hosted-track" aria-hidden="true"><i style="width:${pct(spent)}%"></i><i style="width:${pct(held)}%"></i></div>
     <div class="hosted-line small muted"><span>${esc(hostedUSD(held))} reserved · ${esc(hostedUSD(Math.max(0, cap - held - spent)))} available</span>
-      <span>Compute billed separately</span></div>
+      <span>Compute is outside the inference cap</span></div>
+    ${envUsage(doc.usage, true)}
     ${held ? '<div class="small muted">Reserved funds cover pending calls. Only reported usage counts as spent.</div>' : ""}</div>`;
 }
 

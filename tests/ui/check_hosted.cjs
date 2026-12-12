@@ -44,6 +44,7 @@ async function check() {
     await panel.getByText("Checking rounding <tests>").waitFor();
     assert.match(await panel.innerText(), /\$0.0030 spent of \$4.00/);
     assert.match(await panel.innerText(), /\$2.1791 reserved/);
+    assert.match(await panel.innerText(), /estimated so far \$[\d.]+.*hosted inference \$0.0030.*OpenCode worker \$.*controller \$.*sandbox and checks/i);
     await capture("running");
     await page.setViewportSize({width: 390, height: 844});
     await page.reload();

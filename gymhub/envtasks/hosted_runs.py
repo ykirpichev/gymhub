@@ -15,6 +15,7 @@ import os
 import re
 import secrets
 from decimal import Decimal, ROUND_CEILING
+from fractions import Fraction
 from urllib.parse import urlsplit
 
 from gymhub.envtasks import hosted
@@ -27,6 +28,15 @@ MAX_REQUESTS = 512
 LEASE_SECONDS = 120
 NANO = 1_000_000_000
 OPENCODE_VERSION = "2.5.1"
+# Modal list prices in USD per second, 11 Dec 2026 (https://modal.com/pricing).
+# Keep old schedules immutable. The sandbox and the supervising Function use different rates.
+COMPUTE_VERSION = "modal-2026-12"
+COMPUTE_RATES = {
+    "modal-2026-12": (
+        Fraction("0.00003942") + 2 * Fraction("0.00000667"),  # 1 core and 2 GiB
+        Fraction("0.0000131") / 8 + Fraction("0.00000222") / 4,  # 1/8 core and 256 MiB
+    ),
+}
 CONTEXT_TOKENS = 1_048_576  # full model context, NOT an estimated prompt token count
 OUTPUT_TOKENS = 8192
 Error = hosted.PlanError
@@ -163,6 +173,28 @@ PUBLIC_RUN = ("id", "seat", "sponsor", "model", "state", "created_at", "deadline
               "finished_at", "reason", "billing_state", "catalog_revision", "harness_version", "spent_nano", "reserved_nano")
 
 
+def compute(doc: dict, at: float) -> tuple[Fraction, Fraction]:
+    """Estimated worker and per-run controller cost across retries and parallel seats.
+
+    A queued run uses neither resource. The supervisor starts at claim, the sandbox at
+    registration. Older ledgers only recorded worker start and run finish. The shared
+    scheduled poll has no attempt owner and is excluded.
+    """
+    worker = controller = Fraction(0)
+    for run in doc["runs"].values():
+        registered = run.get("registered_at", run.get("started_at"))
+        claimed = run.get("claimed_at", registered)
+        if claimed is None:
+            continue
+        worker_rate, controller_rate = COMPUTE_RATES[run.get("compute_version", "modal-2026-12")]
+        end = min(at, run["deadline"], run.get("cleaned_at", run.get("finished_at", at)))
+        end = Fraction(str(end))
+        controller += max(0, end - Fraction(str(claimed))) * controller_rate
+        if registered is not None:
+            worker += max(0, end - Fraction(str(registered))) * worker_rate
+    return worker, controller
+
+
 def view(doc: dict, ids=None) -> dict:
     # Only aggregate settled counters. Request fingerprints and scoped credentials stay private.
     rows = {rid: {**{k: r[k] for k in PUBLIC_RUN if k in r}, "calls": 0, "tokens": 0}
@@ -240,7 +272,7 @@ def claim(store, sid: str, rid: str) -> dict:
             raise Error(409, "This run was already claimed; it must not be dispatched twice")
         if sum(r["state"] in ("starting", "running") for r in doc["runs"].values()) >= doc["max_parallel"]:
             raise Error(429, "Attempt concurrency is full")
-        run.update(state="starting", lease_until=at + LEASE_SECONDS,
+        run.update(state="starting", claimed_at=at, compute_version=COMPUTE_VERSION, lease_until=at + LEASE_SECONDS,
                    credentials={scope: digest(token) for scope, token in tokens.items()})
         return doc
     result = store.transact(COLLECTION, sid, apply)["runs"][rid]
@@ -281,10 +313,12 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
             if run.get("sandbox_id") and run["sandbox_id"] != sandbox_id:
                 raise Error(409, "A run cannot switch workers")
             run["sandbox_id"] = sandbox_id
+            run.setdefault("registered_at", at)
         if finished:
             if run["state"] in ACTIVE:
                 run.update(state="failed" if failed else "completed", finished_at=at)
             run["cleaned"] = True
+            run.setdefault("cleaned_at", at)
         elif run["state"] in ("starting", "running"):
             if not run.get("sandbox_id"):
                 raise Error(400, "Register the sandbox before using the run")

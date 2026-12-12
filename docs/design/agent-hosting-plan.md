@@ -66,7 +66,7 @@ seeing/copying a token. Unapproved links and attempts cannot grant access.
 - [x] Verify both hosted models in signed-in staging practice attempts through review and submission.
 - [x] Show hosted inference separately from sandbox and check estimates in history.
 - [x] End the authoring run on merge and keep its budget across restarts.
-- [ ] Include the OpenCode worker and controller in compute estimates.
+- [x] Include the OpenCode worker and per-run controller in compute estimates.
 - [ ] Publish operational runbook, secret rotation procedure, and model/rate update process.
 
 Exit: complete browser flows and security/cost tests pass; model endpoints, provider secret, harness

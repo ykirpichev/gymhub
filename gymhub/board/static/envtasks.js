@@ -61,6 +61,7 @@ function envFeedbackSummary(f) {
 
 function envPilotCosts(rows) {
   if (!rows?.length) return "";
+  const hosted = rows.some(row => row.hosted?.recorded);
   const usd = (value) => value == null ? "–" : (value > 0 && value < 0.000001 ? "&lt;$0.000001"
     : "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
   const component = (cost, starts) => `<td>${Number(cost.recorded)} of ${Number(starts)} recorded
@@ -68,8 +69,14 @@ function envPilotCosts(rows) {
   return `<h3>Costs in recent sessions</h3>
     <table class="table"><thead><tr><th>Roster</th><th>Sandbox and checks (estimate)</th><th>Model spend (declared)</th></tr></thead>
     <tbody>${rows.map((row) => `<tr><td>${esc(row.roster)}</td>${component(row.sandbox, row.starts)}${component(row.declared, row.starts)}</tr>`).join("")}</tbody></table>
+    ${hosted ? `<h4>Hosted costs and attempt totals</h4>
+      <table class="table"><thead><tr><th>Roster</th><th>Component</th><th>Coverage and cost</th></tr></thead><tbody>
+      ${rows.filter(row => row.hosted?.recorded).map(row => [["Hosted inference", row.hosted], ["OpenCode worker", row.worker],
+        ["Controller", row.controller], ["Attempt total (estimate)", row.total]].map(([label, cost]) =>
+        `<tr><td>${esc(row.roster)}</td><td>${label}</td>${component(cost, row.starts)}</tr>`).join("")).join("")}
+      </tbody></table>` : ""}
     <p class="small muted">Each mean requires a recorded value for every start in that row, including failed and unfinished sessions.
-      A dash means unavailable. Declarations may be partial. These components exclude provider settlement and overhead.</p>`;
+      A dash means unavailable. Declarations may be partial. Compute estimates exclude shared infrastructure.</p>`;
 }
 
 // Admins: pilot analytics and the board's Modal estimate (gymhub/envtasks/spend.py, /api/env/admin/pilot).
@@ -131,16 +138,22 @@ function envTeamParts(team, components) {
 }
 
 // What an attempt used and cost against its budget (gymhub/envtasks/budget.py).
-function envUsage(usage) {
+function envUsage(usage, live = false) {
   if (!usage) return "";
-  const usd = (value) => "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+  const usd = (value) => value > 0 && value < 0.000001 ? "<$0.000001"
+    : "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
+  const known = usage.known_usd == null ? "" : ` · estimated so far ${usd(usage.known_usd)}`;
   const details = [usage.hosted_pending ? "Final inference cost pending"
     : usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
+  if (usage.cost_usd == null) details[0] += known;
+  if (live && usage.cost_usd != null) details[0] = `Estimated attempt cost so far ${usd(usage.cost_usd)}`;
   if (usage.usd_hosted != null) details.push(`hosted inference ${usd(usage.usd_hosted)}`);
+  if (usage.usd_worker != null) details.push(`OpenCode worker ${usd(usage.usd_worker)}`);
+  if (usage.usd_controller != null) details.push(`controller ${usd(usage.usd_controller)}`);
   if (usage.usd_declared != null) details.push(`declared model spend ${usd(usage.usd_declared)}`);
   if (usage.usd_sandbox != null) details.push(`estimated sandbox and checks ${usd(usage.usd_sandbox)}`);
-  if (usage.agent_minutes != null) details.push(`up to ${usage.agent_minutes} agent-minutes`);
-  if (usage.merge_checks != null) details.push(`${usage.merge_checks} merge checks`);
+  if (!live && usage.agent_minutes != null) details.push(`up to ${usage.agent_minutes} agent-minutes`);
+  if (!live && usage.merge_checks != null) details.push(`${usage.merge_checks} merge checks`);
   const over = usage.over?.length ? ` <span class="badge bad">over budget: ${esc(usage.over.join(", "))}</span>` : "";
   return `<p class="muted small">${esc(details.join(" · "))}${over}</p>`;
 }
@@ -171,7 +184,7 @@ function envResultBody(session, team = null) {
     if (session.state === "failed") return `<p><span class="badge bad">failed</span> ${esc(session.error || "")}</p>`;
     return "";
   }
-  if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>`;
+  if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>${envUsage(result.usage)}`;
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
   const grading = result.tier === "trusted_worker" ? "graded by a trusted worker"
     : result.tier === "self_reported" ? "self-reported" : "grading source unknown";
@@ -1654,7 +1667,7 @@ async function renderEnvTask(gym, slug) {
   }
   const shown = current || (sessions[0]?.result ? sessions[0] : null);
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
-    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : ""}</td></tr>`).join("");
+    <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
   view.innerHTML = `
     <section class="panel"><h2>${esc(task.title)}</h2><p>${facts}</p>
       <div class="markdown">${md(statement)}</div>
@@ -1951,7 +1964,7 @@ async function envLoadAgents(opts, cid) {
       ${envAgentBoard(data)}
       <details class="small"><summary>How this board works</summary><ul class="muted">
         <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
-        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
+        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones. Ties use cost per solve, then median time. Cost includes estimated compute and checks, hosted inference and declared self-run spend. Unknown costs rank last.</li>
         <li><strong>Hosted</strong> means GymHub hosted the workspace. <strong>Declared</strong> covers local or unrecorded workspaces. <strong>Mixed</strong> includes both.
           The team declares the harness, model and participants in every case. Hosting alone cannot verify a complete record of the work.</li>
         <li>The weekly submission limit for teams with agents is ${Number(data.limits?.agent_attempts || 0)} per task. A lower weekly limit takes precedence.
@@ -2002,7 +2015,7 @@ function envStandings(board, competition) {
   if (!rows.length) return `<p class="muted">No verified results ${board.view === "all" ? "yet" : "in this view yet"}.</p>`;
   const tasks = competition.tasks || [];
   const perTask = tasks.length > 1;
-  // Cost (RFC 002 §4): sandbox time plus declared model spend; "value" is reward per dollar.
+  // Cost (RFC 002 §4) includes compute and model spend. Value is reward per dollar.
   const cost = rows.some((row) => row.cost_usd || row.agent_cost_usd != null || row.agents);
   const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
   const head = `<tr><th>#</th><th>who</th><th>reward</th>${perTask ? tasks.map((task) => `<th>${esc(task.title)}</th>`).join("") : ""}<th>time</th>${cost ? "<th>cost</th><th>value</th>" : ""}</tr>`;

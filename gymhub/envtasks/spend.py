@@ -151,6 +151,8 @@ def report(store: Store, sessions_limit: int = 300) -> dict:
     """Pilot analytics for admins (RFC 001 M3): per task, from the most recent sessions and their results.
     Count submissions even without a result. Passed and best use trusted grades. Session costs come
     from saved usage, separate from the calendar-based Modal estimate per task (last 14 days)."""
+    from gymhub.envtasks import budget
+
     spend_days = days(store)
     by_task_usd: dict[str, float] = {}
     for entry in spend_days:
@@ -191,10 +193,16 @@ def report(store: Store, sessions_limit: int = 300) -> dict:
         if type(duration) is int and duration > 0:  # zero is also the protocol default for unreported timing
             row["verify_ms"].append(duration)
         usage = result.get("usage")
+        if not result:
+            usage = budget.ungraded_usage(store, session)
+        elif isinstance(usage, dict) and usage.get("usd_hosted") is not None:
+            usage = budget.result_usage(store, session, result)
         by_roster.setdefault(_roster(session), []).append(usage if isinstance(usage, dict) else {})
 
     session_costs = [{"roster": kind, "starts": len(records),
-                      "sandbox": _component(records, "usd_sandbox"), "declared": _component(records, "usd_declared")}
+                      "sandbox": _component(records, "usd_sandbox"), "declared": _component(records, "usd_declared"),
+                      "hosted": _component(records, "usd_hosted"), "worker": _component(records, "usd_worker"),
+                      "controller": _component(records, "usd_controller"), "total": _component(records, "cost_usd")}
                      for kind, records in sorted(by_roster.items())]
 
     def midpoint(values: list) -> float | None:

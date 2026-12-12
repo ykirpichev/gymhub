@@ -112,7 +112,8 @@ def test_admin_browser_displays_partial_costs_without_inventing_a_mean(store):
             pytest.fail(reason)
         pytest.skip(reason)
     _session(store, 1, ("agent",))
-    _result(store, 1, usage={"usd_sandbox": 0.000001, "usd_declared": 0})
+    _result(store, 1, usage={"usd_sandbox": 0.000001, "usd_declared": 0, "usd_hosted": 0.02,
+                             "usd_worker": 0.003, "usd_controller": 0.0004, "cost_usd": 0.023401})
     _session(store, 2, ("agent",), submitted=False)
     _session(store, 3)
     _result(store, 3, usage={"usd_sandbox": 0.25, "usd_declared": None})
