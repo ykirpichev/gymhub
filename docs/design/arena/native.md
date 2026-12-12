@@ -382,3 +382,22 @@ What this is not:
 - Scoring both exemplars through an edition end to end on staging (needs the executor and Yury's OK
   for any GPU spend; the Modal T4 fallback costs about $0.003 per run).
 - Running the trusted rerun: which worker class is trusted, and how a disagreement is shown.
+
+## Triton output comparison on CPU
+
+The internal `native_tensors` helper covers the seven functional shapes of the
+pinned `triton/add_rms_norm` problem. For each case the trusted verifier owns
+the inputs, dimensions and reference implementation. The candidate supplies
+only bytes. The frame starts with ASCII `RMS1`, then two little-endian uint32
+dimensions and exactly two contiguous row-major little-endian float32 arrays,
+H followed by Y. The caller must cap the read at `frame_size(rows, cols)` and
+reject trailing data. The largest frame is 1,048,588 bytes. The parser checks
+length and agrees with the trusted dimensions before constructing tensors.
+
+The verifier computes fresh expected outputs in CPU memory and compares both
+using the native tolerance check. Wrong shape, extra bytes and nonfinite
+outputs fail. The verdict carries no tensor values. Tests use CPU-generated
+fixtures from the pinned problem, including mismatches at the last element
+of either output. This checks the output interface only. Isolated GPU execution,
+synchronization, device resource limits, independent reruns and timing remain
+unqualified. There is no dispatch route or published score.
