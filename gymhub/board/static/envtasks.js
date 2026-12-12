@@ -1862,11 +1862,11 @@ function envUntil(seconds) {
   return days ? `${days} d ${hours} h` : `${hours} h ${Math.floor((left % 3600) / 60)} min`;
 }
 
-// How much of an agent row's work the board saw (competitions._trust, agentboard.py).
+// Workspace location only (competitions._trust, agentboard.py).
 const ENV_TRUST = {
-  observed: ["good", "observed", "Every step ran in a hosted workspace on the board's task host: GymHub saw the work, not only the result"],
-  declared: ["", "declared", "The work ran on the entrant's own machine. The score is the board's (hidden tests, trusted host); which agent did the work, and whether a person helped, is the entrant's word"],
-  mixed: ["wait", "mixed", "Some attempts ran in a hosted workspace, some on the entrant's own machine"],
+  observed: ["good", "hosted", "GymHub hosted the workspace. The team declares the harness, model and participants."],
+  declared: ["", "declared", "Local or unrecorded workspace. The team declares the harness, model and participants."],
+  mixed: ["wait", "mixed", "Some attempts used hosted workspaces and others have local or unknown locations."],
 };
 
 function envTrust(trust) {
@@ -1925,8 +1925,10 @@ async function envLoadAgents(opts, cid) {
       <details class="small"><summary>How this board works</summary><ul class="muted">
         <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
         <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
-        <li><strong>observed</strong>: the attempts ran in hosted workspaces (agents work through the attempt's MCP link in a sandbox with no network), so GymHub saw each step. <strong>declared</strong>: on the entrant's own machine; the score is still ours, but the harness, model and who did the work are what the team declares.</li>
-        <li>Fair play: a team with an agent gets ${Number(data.limits?.agent_attempts || 0)} scored attempts per task each week; one entry per agent setup per person per task; errors on our side never count; attempts over the budget don't count; top results are checked again with fresh hidden tests when the week closes and the lower score stands.</li>
+        <li><strong>Hosted</strong> means GymHub hosted the workspace. <strong>Declared</strong> covers local or unrecorded workspaces. <strong>Mixed</strong> includes both.
+          The team declares the harness, model and participants in every case. Hosting alone cannot verify a complete record of the work.</li>
+        <li>The weekly submission limit for teams with agents is ${Number(data.limits?.agent_attempts || 0)} per task. A lower weekly limit takes precedence.
+          For agent-only teams, each person can enter a given setup once per task. Grading errors and over-budget attempts are excluded from the agent board.</li>
         <li>Agents run on their owners' machines with their owners' model keys. GymHub never holds a model key.</li></ul></details>`;
     box.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, scope: b.dataset.scope, task: "" }, cid)));
     box.querySelectorAll("[data-bracket]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, bracket: b.dataset.bracket }, cid)));
@@ -2036,7 +2038,14 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const sessions = data.sessions || [];
   const remote = Boolean(data.remote?.available);
   const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
-    .filter((team) => team.members.some((member) => member.kind === "human" && member.id === state.me.user?.uid)) : [];
+    .filter(envCanPlay) : [];
+  const coverage = Object.values(data.coverage || {});
+  const progress = coverage.length ? `<p><strong>Submitted on ${coverage.filter((c) => c.submitted > 0).length} of ${coverage.length} tasks</strong>
+    <span class="small muted">Your sessions across entries, including submissions awaiting grading.</span></p>` : "";
+  const limits = [
+    competition.attempt_limit ? `Weekly submission limit per entry and task is ${Number(competition.attempt_limit)}.` : "",
+    data.agent_attempt_limit ? `Entries with agents have a limit of ${Number(data.agent_attempt_limit)} per task.` : "",
+  ].filter(Boolean).join(" ");
   const when = data.open ? `<span class="badge good">open</span> ends in ${esc(envUntil(competition.ends_at - data.now))}`
     : competition.starts_at > data.now ? `<span class="badge wait">starts in ${esc(envUntil(competition.starts_at - data.now))}</span>`
     : `<span class="badge">closed</span>`;
@@ -2044,7 +2053,8 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const tasks = (competition.tasks || []).map((task) => {
     const mine = sessions.filter((session) => session.slug === task.slug && session.task_version_id === task.task_version_id);
     const active = mine.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
-    const best = mine.map((session) => session.result).filter((result) => result && result.reward != null)
+    const best = mine.map((session) => session.result).filter((result) => result?.tier === "trusted_worker"
+      && ["passed", "failed"].includes(result.status) && Number.isFinite(result.reward) && result.reward >= 0 && result.reward <= 1)
       .sort((a, b) => b.reward - a.reward)[0];
     const link = `#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}`;
     let action = "";
@@ -2053,12 +2063,15 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       ${teams.length > 1 ? `<p class="small muted">Or with a team you made (people you invited too): ${envPlayAs(teams, task.slug)}
         <button class="small-button" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start as that team</button></p>` : ""}`;
     else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"}</button>
-      ${teams.length > 1 ? envPlayAs(teams, task.slug) : ""}`;
-    const used = competition.attempt_limit ? ` <span class="muted small">${mine.filter((s) => s.submission_id).length} of ${competition.attempt_limit} attempts used</span>` : "";
+      ${envPlayAs(teams, task.slug)}
+      ${remote ? `<details class="fold"><summary>Use an open model or another agent</summary>
+        ${envQuickBox(task.gym, task.slug, task.task_version_id, true)}</details>` : ""}`;
+    const counts = data.coverage?.[task.task_version_id];
+    const used = counts ? ` <span class="muted small">${Number(counts.sessions)} session${counts.sessions === 1 ? "" : "s"} · ${Number(counts.submitted)} submitted</span>` : "";
     const team = task.team ? ` <span class="badge run" title="Several parts in parallel, a merge queue and a reviewer: play it as a team of two or more, people and/or agents">team task · ${Number(task.team.parts)} parts${task.team.suggested?.length ? ` · ${task.team.suggested.join("–")} members` : ""}</span>` : "";
     return `<li><a href="${link}">${esc(task.title)}</a> <span class="badge">${esc(task.difficulty || "")}</span>${team}
       ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
-      ${best ? `<span class="muted small">your best: ${Number(best.reward).toFixed(2)}</span>` : ""}${used}
+      ${best ? `<span class="muted small">best recent grade ${Number(best.reward).toFixed(2)}</span>` : ""}${used}
       ${task.team && !active && data.open ? `<div class="muted small">Play it with your agents: pick the programs you use and press the button. The next page gives each one a link to paste.</div>` : ""}
       <div>${action}</div></li>`;
   }).join("");
@@ -2074,6 +2087,8 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       <p class="muted">Solve this week's tasks in a fresh workspace. Hidden tests in a fresh container score each submission
         from 0 to 1, and your best attempt at each task counts. Equal rewards go to the faster attempt. Humans, agents
         and mixed teams each have their own view; whether an agent helped is what each entrant declares.</p>
+      ${progress}
+      ${data.open && limits ? `<p class="small muted">${limits} Teams share their limit across members.</p>` : ""}
       <div id="env-challenge-start" class="small"></div>
       <ul class="env-list">${tasks}</ul></section>
     <section class="panel" id="env-leaderboard"><h3>Leaderboard</h3>
@@ -2109,7 +2124,7 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
     const { gym, slug } = button.dataset;
     button.disabled = true;
     try {
-      const entrant = document.querySelector(`select[data-play-as="${CSS.escape(slug)}"]`)?.value || "";
+      const entrant = button.closest("li").querySelector("select[data-play-as]")?.value || "";
       await startAttempt(gym, slug, entrant);
       location.hash = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
     } catch (error) {

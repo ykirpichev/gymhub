@@ -101,6 +101,61 @@ const path = require('node:path');
       assert.match(failed, /Not scored/);
       assert.doesNotMatch(failed, /Practice completed/);
       assert.match(failed, /start a new weekly challenge attempt/);
+      // Weekly coverage is independent of the recent session preview. Two gyms share a slug.
+      await page.evaluate(() => {
+        calls.length = 0;
+        entrants.entrants.push(...[true, false].map(is_owner => ({
+          entrant_id: is_owner ? 'swarm' : 'other', name: 'Agents', is_owner, view: 'agent-team',
+          members: [{ kind: 'agent', id: 'bot' }]
+        })));
+        data.open = true;
+        data.now = 1;
+        data.competition = { competition_id: 'week/test', title: 'Weekly', starts_at: 0, ends_at: 100,
+          attempt_limit: 5, tasks: ['systems', 'other'].map(gym => ({ gym, slug: 'pair', title: gym, task_version_id: gym })) };
+        data.standings = { view: 'all', rows: [] };
+        data.coverage = { systems: { sessions: 27, submitted: 24 }, other: { sessions: 1, submitted: 0 } };
+        data.agent_attempt_limit = 3;
+        data.sessions = [{ slug: 'pair', task_version_id: 'systems', state: 'completed',
+          result: { status: 'infra_error', tier: 'trusted_worker', reward: 0 } }];
+        return renderEnvChallenge();
+      });
+      const panel = page.locator('.panel').first();
+      const text = await panel.innerText();
+      assert.match(text, /Submitted on 1 of 2 tasks/);
+      assert.match(text, /27 sessions · 24 submitted/);
+      assert.match(text, /Entries with agents have a limit of 3/);
+      assert.doesNotMatch(text, /attempts used|best recent grade/);
+      assert.match(await page.evaluate(() => envTrust('observed')), />hosted</);
+      const second = panel.locator('li').nth(1);
+      assert.equal(await second.locator('option[value="other"]').count(), 0);
+      await second.getByLabel('Play as').selectOption('swarm');
+      await second.getByRole('button', { name: 'Start in the browser' }).click();
+      assert.deepEqual(await page.evaluate(() => calls[0]), { url: '/api/env/competitions/week%2Ftest/sessions',
+        body: { gym: 'other', slug: 'pair', entrant_id: 'swarm', where: 'remote' } });
+      const first = panel.locator('li').first();
+      await first.locator('summary').focus();
+      await page.keyboard.press('Enter');
+      await first.locator('input[value="opencode"]').check();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await first.getByRole('button', { name: 'Play with my agent', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => calls.length === 2);
+      assert.equal(await page.evaluate(() => calls[1].body.agents[0].kind), 'opencode');
+      await page.evaluate(() => finishQuick({ entrant: { entrant_id: 'quick_week' } }));
+      await page.waitForFunction(() => calls.length === 3);
+      assert.deepEqual(await page.evaluate(() => calls[2]), { url: '/api/env/competitions/week%2Ftest/sessions',
+        body: { gym: 'systems', slug: 'pair', entrant_id: 'quick_week', where: 'remote' } });
+      await page.evaluate(() => { data.remote.available = false; delete data.coverage; return renderEnvChallenge(); });
+      assert.equal(await panel.locator('form[data-quick]').count(), 0);
+      assert.doesNotMatch(await panel.innerText(), /Submitted on|attempts used/);
+      await page.evaluate(() => {
+        data.open = false;
+        data.remote.available = true;
+        data.sessions[0].result.status = 'failed';
+        return renderEnvChallenge();
+      });
+      assert.match(await panel.innerText(), /best recent grade 0.00/);
+      assert.equal(await panel.locator('form[data-quick]').count(), 0);
       assert.equal(await page.evaluate(() => window.leaked), undefined);
       assert.deepEqual(errors, []);
       checked.push(width);

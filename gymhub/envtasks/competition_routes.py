@@ -47,7 +47,7 @@ def _remote_available(store) -> bool:
 
 
 def _page(store, competition: dict, who: Principal, view: str) -> dict:
-    from gymhub.envtasks import service
+    from gymhub.envtasks import agentboard, service
 
     try:
         board = competitions.standings(store, competition, view, who.user.uid)
@@ -56,13 +56,27 @@ def _page(store, competition: dict, who: Principal, view: str) -> dict:
     cid = competition["competition_id"]
     found = (competitions.team_attempts(store, who.agent.entrant_id, cid) if who.agent
              else competitions.attempts(store, who.user.uid, cid))
-    mine = sorted(found, key=lambda doc: -doc.get("created_at", 0))
+    mine = [doc for doc in found if service.may_read(doc, uid=who.user.uid, agent=who.agent)]
+    mine.sort(key=lambda doc: -doc.get("created_at", 0))
+    # Count the caller's submissions across entries using only session metadata. A submission
+    # can be awaiting grading or unranked. The shared per-entrant limit is enforced at start.
+    coverage = {task["task_version_id"]: {"sessions": 0, "submitted": 0} for task in competition["tasks"]}
+    for doc in mine:
+        counts = coverage.get(doc.get("task_version_id"))
+        if counts is not None:
+            counts["sessions"] += 1
+            if doc.get("submission_id"):
+                counts["submitted"] += 1
+    agent_limit = agentboard.agent_attempts()
+    if competition.get("attempt_limit"):
+        agent_limit = min(agent_limit, competition["attempt_limit"])
     if not competitions.is_open(competition) and not competition.get("final_check_at"):
         if competitions.close_week(store, competition):  # a closed week someone looks at: its final check starts
             competition = {**competition, "final_check_at": competitions.now()}
     return {"competition": {key: competition.get(key) for key in PUBLIC}, "open": competitions.is_open(competition),
             "final": competitions.final_status(store, competition),
             "now": competitions.now(), "standings": board, "remote": {"available": _remote_available(store)},
+            "coverage": coverage, "agent_attempt_limit": agent_limit,
             "sessions": [_session_view(store, service.refresh(store, doc)) for doc in mine[:20]],
             "past": competitions.recent(store)}
 
