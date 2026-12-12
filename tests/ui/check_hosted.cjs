@@ -51,7 +51,17 @@ async function check() {
     await panel.getByText("Checking rounding <tests>").waitFor();
     assert.match(await panel.innerText(), /\$0.0030 spent of \$4.00/);
     assert.match(await panel.innerText(), /\$2.1791 reserved/);
-    assert.match(await panel.innerText(), /estimated so far \$[\d.]+.*hosted inference \$0.0030.*OpenCode worker \$.*controller \$.*sandbox and checks/i);
+    // The first poll can arrive before a full microdollar of compute has accrued.
+    const amount = /(?:<\$0\.000001|\$\d+\.\d{4,6})/.source;
+    const breakdown = new RegExp("estimated so far " + amount + " · hosted inference \\$0\\.0030 · OpenCode worker "
+      + amount + " · controller " + amount + " · estimated sandbox and checks " + amount + "(?![.0-9])");
+    assert.match(await panel.innerText(), breakdown);
+    const boundary = await page.evaluate(() => {
+      const el = document.createElement("div");
+      el.innerHTML = envUsage({usd_worker: 0.0000005, usd_controller: 0, usd_sandbox: 0.000001}, true);
+      return el.textContent;
+    });
+    assert.equal(boundary, "Cost unknown · OpenCode worker <$0.000001 · controller $0.0000 · estimated sandbox and checks $0.000001");
     await capture("running");
     await page.setViewportSize({width: 390, height: 844});
     await page.reload();
