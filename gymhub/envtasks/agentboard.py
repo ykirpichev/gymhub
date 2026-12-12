@@ -92,6 +92,11 @@ def record(store: Store, result: dict, session: dict) -> bool:
             return False
     except contracts.BadDocument:
         return False
+    submission = result.get("submission_id")
+    if (not isinstance(submission, str) or not submission or session.get("submission_id", submission) != submission
+            or result.get("session_id", session.get("session_id")) != session.get("session_id")
+            or result.get("competition_id", competition_id) != competition_id):
+        return False
     usage = result.get("usage") or {}
     if usage.get("over"):
         return False
@@ -105,7 +110,7 @@ def record(store: Store, result: dict, session: dict) -> bool:
     # Counted as a short hash: this document never holds an id that leads back to a person.
     entrant_id = hashlib.sha256((entrant.get("entrant_id") or f"solo_{session.get('uid')}").encode()).hexdigest()[:12]
 
-    receipt = hashlib.sha256(result["submission_id"].encode()).hexdigest()[:32]
+    receipt = hashlib.sha256(submission.encode()).hexdigest()[:32]
     changed = []
 
     def fold(doc: dict | None) -> dict:

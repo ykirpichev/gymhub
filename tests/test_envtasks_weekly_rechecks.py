@@ -180,3 +180,10 @@ def test_provider_qualified_setups_stay_distinct_and_legacy_stats_still_join(sto
         "runner": (2, 1, 1), "runner/provider": (1, 1, 0)}
     assert agentboard.setup_key("agent", [{"harness": "a", "model": "b+c/d"}]) != agentboard.setup_key(
         "agent", [{"harness": "a", "model": "b"}, {"harness": "c", "model": "d"}])
+
+
+@pytest.mark.parametrize("change", [{"submission_id": ""}, {"submission_id": 9}, {"submission_id": "other"},
+                                    {"session_id": "other"}, {"competition_id": "other"}])
+def test_invalid_or_unrelated_receipts_cannot_contribute_to_a_setup(store, change):
+    assert not agentboard.record(store, {**ORIGINAL, **change}, {**SESSION, "submission_id": "sub_a", "session_id": "a"})
+    assert store.get("agent_stats", CID) is None
