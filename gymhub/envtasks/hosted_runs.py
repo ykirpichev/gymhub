@@ -317,8 +317,10 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
         if finished:
             if run["state"] in ACTIVE:
                 run.update(state="failed" if failed else "completed", finished_at=at)
-            run["cleaned"] = True
-            run.setdefault("cleaned_at", at)
+            # An ambiguous creation can end authority without proving any resource stopped.
+            if run.get("sandbox_id"):
+                run["cleaned"] = True
+                run.setdefault("cleaned_at", at)
         elif run["state"] in ("starting", "running"):
             if not run.get("sandbox_id"):
                 raise Error(400, "Register the sandbox before using the run")

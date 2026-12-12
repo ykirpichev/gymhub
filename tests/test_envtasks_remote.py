@@ -409,7 +409,7 @@ def test_a_workspace_sandbox_is_locked_down_and_bounded(fake_modal, tmp_path):
     assert kwargs["outbound_policy"] == ("policy", ("block-everything",))  # no outbound network at all
     assert "block_network" not in kwargs and kwargs["encrypted_ports"] == [modalhost.PORT]
     assert kwargs["timeout"] == 2700 + modalhost.GRACE_S and kwargs["idle_timeout"] == 300
-    assert kwargs["cpu"] == 2.0 and kwargs["memory"] == 2048 and not {"secrets", "volumes", "gpu"} & set(kwargs)
+    assert kwargs["cpu"] == (2.0, 2.0) and kwargs["memory"] == (2048, 2048) and not {"secrets", "volumes", "gpu"} & set(kwargs)
     assert "trap 'exit 0' TERM" in box.args[2]  # terminate frees it at once
     run = box.files["/opt/gymhub/run.sh"].decode()
     url = final["session"]["terminal_url"]

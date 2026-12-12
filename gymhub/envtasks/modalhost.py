@@ -126,7 +126,7 @@ def verify(image: str, tests_dir: Path, snap: bytes, config: dict) -> dict:
 
         app = sandbox_app(modal)
         sandbox = staging_limits.create(modal,
-            *MAIN, app=app, image=modal.Image.from_registry(image), block_network=True,
+            *MAIN, cap_resources=True, app=app, image=modal.Image.from_registry(image), block_network=True,
             cpu=float(venv.get("cpus") or 1), memory=int(venv.get("memory_mb") or 1024),
             timeout=int(timeout) + GRACE_S, tags={"gymhub": "verify"})
     except Exception as exc:  # noqa: BLE001 - every Modal failure here is ours, not the participant's
@@ -241,7 +241,7 @@ def start_session(image: str, config: dict, wall_sec: int, idle_sec: int, sessio
             except Exception as exc:  # noqa: BLE001 - a terminal-only workspace is still a workspace
                 print(f"the editor image is not available: {type(exc).__name__}: {exc}")
         sandbox = staging_limits.create(modal,
-            *SESSION_MAIN, app=app, image=modal.Image.from_registry(image),
+            *SESSION_MAIN, cap_resources=True, app=app, image=modal.Image.from_registry(image),
             encrypted_ports=[PORT] + ([ide.PORT] if editor is not None else []),
             cpu=float(env.get("cpus") or 1), memory=max(memory, ide.MEMORY_MB) if editor is not None else memory,
             timeout=int(wall_sec) + GRACE_S, idle_timeout=int(idle_sec),

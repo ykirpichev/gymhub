@@ -23,7 +23,9 @@ class Box:
         self.events.append(("exec", args))
         return SimpleNamespace(wait=lambda: None, returncode=0)
     def poll(self): return self.result
-    def terminate(self): self.events.append(("terminate",))
+    def terminate(self, *, wait=False):
+        self.events.append(("terminate", wait))
+        return self.result if wait else None
 
 
 def fake_modal(events, result=0):
@@ -60,6 +62,7 @@ def test_sandbox_has_scoped_credentials_exact_egress_and_no_privileged_mounts():
         {"https": {"domains": ["board.example.com"]}}, {"block": True}]}
     assert options["include_oidc_identity_token"] is False
     assert not set(options) & {"secrets", "volumes", "encrypted_ports", "unencrypted_ports"}
+    assert options["cpu"] == (1, 1) and options["memory"] == (2048, 2048)
     assert 1 <= options["timeout"] <= 60
 
 
@@ -71,7 +74,7 @@ def test_supervisor_registers_before_start_and_terminates_before_cleanup(stop):
         return {"stop": stop}
     worker.supervise(fake_modal(events), "app", claim(), post, sleep=lambda _: None)
     assert events[0][0] == "create" and events[1] == ("post", {"sandbox_id": "sb-isolated"}, "trusted-controller")
-    assert events[-2] == ("terminate",)
+    assert events[-2] == ("terminate", True)
     assert events[-1][0] == "post" and events[-1][1]["finished"]
     assert any(event[0] == "exec" for event in events) is not stop
 
@@ -86,6 +89,48 @@ def test_control_failure_kills_worker_without_retrying_create():
     assert sum(event[0] == "create" for event in events) == 1
     assert any(event[0] == "terminate" for event in events)
     assert not any(event[0] == "exec" for event in events)
+
+
+@pytest.mark.parametrize("remaining", [-1, 0, 0.5])
+def test_no_creation_when_no_whole_second_remains(monkeypatch, remaining):
+    events = []
+    monkeypatch.setattr(worker.time, "time", lambda: 100)
+    expired = {**claim(), "deadline": 100 + remaining}
+    with pytest.raises(TimeoutError):
+        worker.supervise(fake_modal(events), "app", expired, lambda p, body, t: events.append(("post", body)))
+    assert events == [("post", {"finished": True, "failed": True})]
+
+
+def test_deadline_crossed_during_registration_keeps_start_gate_closed(monkeypatch):
+    events = []
+    job = claim()
+    def post(path, body, token):
+        events.append(("post", body))
+        monkeypatch.setattr(worker.time, "time", lambda: job["deadline"] + 1)
+        return {"stop": False}
+    worker.supervise(fake_modal(events), "app", job, post)
+    assert not any(event[0] == "exec" for event in events)
+    assert events[-1][1]["failed"]
+
+
+def test_missing_exit_confirmation_leaves_run_to_watchdog(monkeypatch):
+    events = []
+    monkeypatch.setattr(Box, "terminate", lambda self, **kwargs: None)
+    def post(path, body, token):
+        events.append(("post", body))
+        return {"stop": True}
+    with pytest.raises(RuntimeError, match="unconfirmed"):
+        worker.supervise(fake_modal(events, result=None), "app", claim(), post)
+    assert [item[1] for item in events if item[0] == "post"] == [{"sandbox_id": "sb-isolated"}]
+
+
+def test_watchdog_retries_unconfirmed_exits_without_blocking_other_runs():
+    events = []
+    boxes = {"pending": Box(events, None), "exited": Box(events, 137)}
+    modal = SimpleNamespace(Sandbox=SimpleNamespace(from_id=boxes.__getitem__))
+    assert not worker.stop_confirmed(modal, "unreachable")
+    assert not worker.stop_confirmed(modal, "pending")
+    assert worker.stop_confirmed(modal, "exited")
 
 
 def test_managed_config_only_allows_gymhub_tools_and_provider():

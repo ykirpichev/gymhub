@@ -1,7 +1,7 @@
 """Fixed limits for the single child process of an approved isolated staging run.
 
-No isolated app/profile in the environment: the ordinary Modal host is unchanged. An isolated run
-must name both. The first valid binding is pinned for this process, and every provider creation attempt
+Task hosts can cap CPU and memory independently of staging allowances. An isolated run
+must specify both an app and a profile. The first valid binding is pinned for this process, and every provider creation attempt
 consumes a slot before the RPC (including ambiguous failures). This is a local call bound, not a
 provider billing meter or a distributed quota: no process restarts under the same app are allowed.
 """
@@ -47,7 +47,7 @@ def context():
         return binding
 
 
-def create(modal, *args, **kwargs):
+def create(modal, *args, cap_resources: bool = False, **kwargs):
     """Bound resources and reserve one creation attempt before calling the provider.
 
     CPU and RAM use SDK (request, hard limit) tuples. A requested value beyond the profile is refused,
@@ -55,23 +55,26 @@ def create(modal, *args, **kwargs):
     """
     global _calls
     binding = context()
-    if binding is None:
+    if binding is None and not cap_resources:
         return modal.Sandbox.create(*args, **kwargs)
+    cpu, memory, timeout = (kwargs.get(key) for key in ('cpu', 'memory', 'timeout'))
+    if (type(cpu) not in (int, float) or not math.isfinite(cpu) or cpu < 0.001
+            or type(memory) is not int or memory < 1 or type(timeout) is not int or timeout < 1):
+        raise StagingLimitError('invalid bounded sandbox resources')
+    bounded = {**kwargs, 'cpu': (cpu, cpu), 'memory': (memory, memory)}
+    if binding is None:
+        return modal.Sandbox.create(*args, **bounded)
     if set(kwargs) - _ALLOWED:
         raise StagingLimitError('unsupported staging sandbox option')
     identity, profile = binding
     limits = PROFILES[profile]
     if getattr(kwargs.get('app'), 'app_id', None) != identity:
         raise StagingLimitError('sandbox app differs from the isolated binding')
-    cpu, memory, timeout = (kwargs.get(key) for key in ('cpu', 'memory', 'timeout'))
-    if (type(cpu) not in (int, float) or not math.isfinite(cpu) or not 0.001 <= cpu <= limits['cpu']
-            or type(memory) is not int or not 0 < memory <= limits['memory']
-            or type(timeout) is not int or not 0 < timeout <= limits['timeout']):
+    if cpu > limits['cpu'] or memory > limits['memory'] or timeout > limits['timeout']:
         raise StagingLimitError('sandbox resources exceed the fixed staging profile')
     idle = kwargs.get('idle_timeout')
     if idle is not None and (type(idle) is not int or not 0 < idle <= timeout):
         raise StagingLimitError('invalid staging idle timeout')
-    bounded = {**kwargs, 'cpu': (cpu, cpu), 'memory': (memory, memory)}
     with _lock:
         if _binding != binding or _calls >= limits['creates']:
             raise StagingLimitError('staging creation allowance exhausted')

@@ -47,16 +47,16 @@ def supervise(session_id: str, run_id: str):
 @app.function(image=image, secrets=[secret], schedule=modal.Period(seconds=60), timeout=55,
               max_containers=1, cpu=0.125, memory=256)
 def poll():
+    sys.path.insert(0, "/repo")
+    from hosted_worker import stop_confirmed
+
     token = "hd_" + os.environ["GYMHUB_HOSTED_DISPATCH_KEY"]
     for run in post("/api/env/hosted-worker/poll", {}, token)["runs"]:
         if run["state"] == "queued":
             supervise.spawn(run["session_id"], run["id"])
         elif run["state"] not in ("starting", "running") and run["sandbox_id"]:
-            try:
-                modal.Sandbox.from_id(run["sandbox_id"]).terminate()
-            except modal.exception.NotFoundError:
-                pass
-            post(f"/api/env/hosted-worker/{run['session_id']}/{run['id']}/cleaned", {}, token)
+            if stop_confirmed(modal, run["sandbox_id"]):
+                post(f"/api/env/hosted-worker/{run['session_id']}/{run['id']}/cleaned", {}, token)
     # A secret rotation alone may leave an existing container on its previous URL.
     # Deployment checks can verify the live origin without revealing any credentials.
     return os.environ["GYMHUB_HOSTED_BOARD_URL"].rstrip("/")

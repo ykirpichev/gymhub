@@ -342,6 +342,16 @@ def test_lost_dispatch_claim_is_never_reissued_and_capacity_is_retained(live, mo
     assert runs.authenticate(t.store, claim["tokens"]["control"], "control", t.sid, rid, active=False)
 
 
+def test_unidentified_creation_failure_cannot_certify_cleanup(live):
+    t = live
+    rid = launched(t)[0]["id"]
+    runs.claim(t.store, t.sid, rid)
+    runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    run = t.store.get(runs.COLLECTION, t.sid)["runs"][rid]
+    assert run["state"] == "failed" and not run.get("cleaned") and "cleaned_at" not in run
+    assert rid in t.store.get("hosted_capacity", "pilot")["slots"]
+
+
 def test_cleanup_releases_capacity_but_never_refunds_a_late_charge(live):
     t = live
     rid = launched(t)[0]["id"]

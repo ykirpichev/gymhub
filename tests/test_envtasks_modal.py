@@ -102,7 +102,8 @@ def test_a_check_runs_in_a_locked_down_sandbox_and_is_freed_at_once(fake_modal, 
     (box,) = FakeSandbox.created
     assert box.args == modalhost.MAIN and "trap 'exit 0' TERM" in box.args[2]  # terminate frees it in < 1 s
     assert box.kwargs["block_network"] is True and box.kwargs["image"] == ("image", IMAGE)
-    assert box.kwargs["timeout"] == 30 + modalhost.GRACE_S and box.kwargs["cpu"] == 1.0 and box.kwargs["memory"] == 1024
+    assert box.kwargs["timeout"] == 30 + modalhost.GRACE_S
+    assert box.kwargs["cpu"] == (1.0, 1.0) and box.kwargs["memory"] == (1024, 1024)
     assert not {"secrets", "volumes", "encrypted_ports"} & set(box.kwargs)
     assert box.terminated
     with tarfile.open(fileobj=io.BytesIO(box.files["/in/tests.tar"])) as tar:  # tests are root's (no DAC_OVERRIDE)
