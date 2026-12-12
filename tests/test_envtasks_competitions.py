@@ -282,3 +282,75 @@ def test_a_reverification_keeps_the_tasks_architecture(board, tmp_path):
     assert owner.post(f"/api/env/competitions/{cid}/reverify", json={"top": 5}, headers=H).json()["queued"] == 1
     jobs = [doc for _id, doc in store.where("jobs", "reverify", True)]
     assert [job["requires"]["arch"] for job in jobs] == ["amd64"]
+
+
+def test_weekly_coverage_counts_pinned_versions_beyond_preview(board, tmp_path, monkeypatch):
+    _, _, ann, eve = _setup(board, tmp_path)
+    store = board.store
+    _second_task(store)
+    week = competitions.set_week(store, competitions.week_id(), [("systems", "fix_rate_limiter"), ("systems", "log_report")],
+                                 attempt_limit=3)
+    first, second = [t["task_version_id"] for t in week["tasks"]]
+    url = "/api/env/competitions/" + week["competition_id"]
+    uid = ann.get("/api/me").json()["user"]["uid"]
+    base = {"uid": uid, "competition_id": week["competition_id"], "task_version_id": first, "state": "completed"}
+
+    def save(n, **extra):
+        sid = f"ses_{n}"
+        store.set("sessions", sid, {**base, "session_id": sid, "created_at": n, "submission_id": f"sub_{n}", **extra})
+
+    save(1, task_version_id=second)
+    for i in range(2, 24):
+        save(i, entrant_id=f"team_{i // 3}")
+    save(24, state="expired", submission_id=None)
+    save(25, state="failed", fault="infra", submission_id=None)
+    save(26, state="verifying")
+    save(27, task_version_id="retired")
+    save(28, competition_id="practice")
+    save(29, uid="other")
+    reads = []
+    get = store.get
+
+    def counted(collection, key):
+        if collection == "results":
+            reads.append(key)
+        return get(collection, key)
+
+    monkeypatch.setattr(store, "get", counted)
+    monkeypatch.setenv("GYMHUB_AGENT_ATTEMPTS", "5")
+    page = ann.get(url, headers=H).json()
+    assert len(page["sessions"]) == 20 and len(reads) <= 20
+    assert "sub_1" not in reads
+    assert page["coverage"] == {first: {"sessions": 25, "submitted": 23}, second: {"sessions": 1, "submitted": 1}}
+    assert page["agent_attempt_limit"] == 3
+    monkeypatch.setenv("GYMHUB_AGENT_ATTEMPTS", "2")
+    empty = eve.get(url, headers=H).json()
+    assert empty["agent_attempt_limit"] == 2
+    assert empty["coverage"] == {v: {"sessions": 0, "submitted": 0} for v in (first, second)}
+
+
+def test_weekly_preview_and_counts_use_the_same_session_scope(board, tmp_path, monkeypatch):
+    from gymhub.board.auth import User
+    from gymhub.envtasks import competition_routes, rosters, service
+    from gymhub.envtasks.teams import Principal
+
+    _setup(board, tmp_path)
+    store = board.store
+    week = competitions.current(store)
+    version = week["tasks"][0]["task_version_id"]
+    member = {"id": "bot", "kind": "agent"}
+    agent = rosters.Agent("tok", "team", member, "ann", "ses_0")
+    who = Principal(User("ann", "ann@example.com"), agent)
+    for n in range(22):
+        sid = f"ses_{n}"
+        store.set("sessions", sid, {"session_id": sid, "entrant_id": "team", "uid": "ann", "created_at": n,
+                                    "competition_id": week["competition_id"], "task_version_id": version,
+                                    "entrant": {"members": [member]}, "sponsors": {"bot": "ann"}, "state": "ready"})
+    refreshed = []
+    monkeypatch.setattr(service, "refresh", lambda _, doc: refreshed.append(doc["session_id"]) or doc)
+    page = competition_routes._page(store, week, who, "all")
+    assert refreshed == [s["session_id"] for s in page["sessions"]] == ["ses_0"]
+    assert page["coverage"] == {version: {"sessions": 1, "submitted": 0}}
+    agent.owner_uid = "other"
+    assert competition_routes._page(store, week, who, "all")["coverage"][version]["sessions"] == 0
+    assert refreshed == ["ses_0"]
