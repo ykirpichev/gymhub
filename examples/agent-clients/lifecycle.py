@@ -5,10 +5,11 @@ The only injected faults are a past board deadline and one failed workspace save
 """
 from __future__ import annotations
 
+import json
 import time
+from http.client import HTTPConnection
 from unittest.mock import patch
-
-import httpx
+from urllib.parse import urlsplit
 
 import dockermodal
 from check import Board
@@ -40,14 +41,21 @@ def scenario(board, case):
 
     def tool(name="run", *, denied=False, closed=False):
         args = {"command": "printf ready"} if name == "run" else {}
-        reply = httpx.post(f"{board.base}/api/env/mcp/{sid}", timeout=30, trust_env=False,
-                           headers={"Authorization": "Bearer " + token["token"], "Accept": "application/json, text/event-stream"},
-                           json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})
-        if denied:
-            require(reply.status_code == 401, "revoked token was not rejected")
-            return
-        require(reply.status_code == 200, "unexpected tool HTTP status")
-        result = reply.json()["result"]
+        # Inspect the HTTP status directly. Never forward a session token through a proxy or redirect.
+        connection = HTTPConnection("127.0.0.1", urlsplit(board.base).port, timeout=30)
+        try:
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}
+            connection.request("POST", f"/api/env/mcp/{sid}", json.dumps(body), headers={
+                "Authorization": "Bearer " + token["token"], "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream"})
+            reply = connection.getresponse()
+            if denied:
+                require(reply.status == 401, "revoked token was not rejected")
+                return
+            require(reply.status == 200, "unexpected tool HTTP status")
+            result = json.loads(reply.read(65536))["result"]
+        finally:
+            connection.close()
         message = result["content"][0]["text"]
         if closed:
             require(result["isError"] and "attempt is over" in message, "terminal session still accessible")
