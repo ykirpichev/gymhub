@@ -39,6 +39,7 @@ const path = require('node:path');
         };
         window.reset = () => { view.dataset.envSign = ''; calls.length = 0; return renderEnvTask('systems', 'pair'); };
       });
+      await page.addScriptTag({ path: path.join(dir, 'hosted.js') });
       await page.addScriptTag({ path: path.join(dir, 'envtasks.js') });
       await page.evaluate(() => reset());
       const picker = page.getByLabel('Attempt type');

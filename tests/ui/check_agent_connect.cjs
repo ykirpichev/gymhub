@@ -61,6 +61,7 @@ function noMarks() {
       await page.addStyleTag({ path: path.join(dir, "style.css") });
       await page.evaluate(({ TOKEN, BOARD }) => {
         window.esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        window.state = {me: {}};
         window.calls = [];
         window.api = async (url, options) => {
           calls.push([url, JSON.parse(options.body)]);
@@ -69,6 +70,7 @@ function noMarks() {
         window.fetched = [];
         window.fetch = async (url) => { fetched.push(String(url)); throw new Error("no network in this check"); };
       }, { TOKEN, BOARD });
+      await page.addScriptTag({ path: path.join(dir, "hosted.js") });
       await page.addScriptTag({ path: path.join(dir, "envtasks.js") });
       await page.evaluate(() => {
         window.board = { agents: { oc: { sponsor: "u1", harness: "OpenCode with claude-sonnet-5-5", model: "qwen3-coder" }, ref: { sponsor: "u1", harness: "GymHub reference agent" },
