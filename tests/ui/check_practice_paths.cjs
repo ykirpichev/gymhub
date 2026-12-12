@@ -1,0 +1,116 @@
+// Run the actual board scripts against a small local catalog. No network or paid work.
+const { chromium } = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const dir = process.argv[2];
+const origin = "http://gymhub.test";
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport: {width, height: 900}});
+  page.setDefaultTimeout(5000);
+  let signedIn = false, pilot = false, uid = "first";
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const slugs = ["overload_lesson", "retry_amplification", "stop_retry_storm", "tail_lesson", "latency_report", "serving_lesson", "kv_cache_size"];
+  const slo = {id: "slo", problem_list: slugs.map(slug => ({slug, title: slug, kind: slug.endsWith("lesson") ? "lesson" : "code"}))};
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.fulfill({body: ""});
+    const key = url.pathname;
+    if (key === "/" || key.startsWith("/static/"))
+      return route.fulfill({path: path.join(dir, key === "/" ? "index.html" : path.basename(key))});
+    if (key === "/api/me" && !signedIn) return route.fulfill({status: 401, json: {detail: "Sign in"}});
+    if (key.startsWith("/api/env/") && !pilot) errors.push(key);
+    const fixtures = {
+      "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: []},
+      "/api/me": {user: {name: "Engineer", uid}, env_tasks: pilot, auth: "local"},
+      "/api/runners": {runners: []}, "/api/home": {gyms: [slo]},
+      "/api/env/team/needs": {count: 1, sessions: [{gym: "teams", slug: "gateway_retry_storm"}]},
+      "/api/env/tasks": {tasks: [{gym: "terminal", slug: "retry_storm", title: "Repair <client>", passed: true},
+        {gym: "teams", slug: "gateway_retry_storm", title: "Repair gateway"}]},
+    };
+    return route.fulfill({json: fixtures[key] || {}});
+  });
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.goto(origin);
+  await page.locator(".try-link").click();
+  const status = page.locator("#status");
+  assert.equal(await status.innerText(), "Retry storm");
+  await fits();
+  const budget = page.locator("#budget");
+  await budget.press("Home");
+  assert.equal(await page.locator("#goodput").innerText(), "98.0%");
+  await budget.press("ArrowRight");
+  assert.equal(await status.innerText(), "Service recovered");
+  assert.equal(await page.locator("#tail").innerText(), "116 ms");
+  assert.notEqual(await page.locator("#current").getAttribute("points"), await page.locator("#original").getAttribute("points"));
+  await page.locator("#timeout").press("End");
+  assert.equal(await status.innerText(), "Almost there");
+  await page.locator("#reset-policy").click();
+  assert.equal(await status.innerText(), "Retry storm");
+  if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/try-" + width + ".png", fullPage: true});
+  await page.locator("#verdict a").click();
+  await page.getByRole("heading", {name: "Continue in Practice"}).waitFor();
+  await fits();
+  signedIn = true;
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert.equal(await page.locator(".practice-paths article").count(), 3);
+  assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
+  assert(await page.locator("#nav-challenge").isHidden());
+  await fits();
+  pilot = true;
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert(await page.locator("#nav-challenge").isVisible());
+  assert.equal(await page.locator("#nav-needs").getAttribute("href"), "#/task/teams/gateway_retry_storm");
+  assert.equal(await page.locator("#nav-tasks").getAttribute("href"), "#/tasks");
+  assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 2);
+  assert.equal(await page.locator(".practice-paths client").count(), 0);
+  assert.match(await page.locator(".practice-paths").innerText(), /Fix the inference client/);
+  assert.match(await page.evaluate(() => practiceNext("#/gym/slo/stop_retry_storm")), /#\/task\/terminal\/retry_storm/);
+  await fits();
+  await page.reload();
+  const resume = page.locator(".practice-resume");
+  assert.equal(await resume.getAttribute("href"), "#/gym/slo/stop_retry_storm");
+  assert.equal(await page.locator(".practice-paths progress").first().getAttribute("value"), "1");
+  await fits();
+  uid = "second";
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert.equal(await resume.count(), 0);
+  uid = "first";
+  pilot = false;
+  await page.evaluate(() => localStorage.setItem("gymhub:practice:first", JSON.stringify({href: "#/task/teams/gateway_retry_storm"})));
+  await page.reload();
+  await page.locator(".practice-paths").waitFor();
+  assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
+  assert.equal(await resume.count(), 0);
+  await page.evaluate(() => {
+    const latest = {task_version_id: "v2", entrant: {view: "human+agent"}, result: {tier: "trusted_worker", status: "failed", reward: .2,
+      components: {part_money: 1, part_fees: 0, system: 0}, elapsed_ms: 65000, usage: {cost_usd: null}}};
+    const task = {id: "v2", team: {parts: ["money", "fees", "payments", "ledger"].map(id => ({id, title: id, paths: [id + ".py"], weight: .2})),
+      system: {title: "Balances", weight: .2}}};
+    const prior = {...latest, entrant: {view: "human"}, result: {...latest.result, elapsed_ms: 93000}};
+    view.innerHTML = envFinish(latest, task, null, [{...prior, task_version_id: "v1", entrant: {view: "wrong"}}, prior]);
+  });
+  const out = await page.locator("#view").innerText();
+  assert.match(out, /Partial progress/);
+  assert.match(out, /1 of 5 checks passed/);
+  assert.match(out, /2 unreported/);
+  assert.match(out, /Passed · money.py/);
+  assert.match(out, /check fees.py/);
+  await page.locator("#view summary").click();
+  const table = await page.locator("#view details").innerText();
+  assert.match(table, /1m 33s/);
+  assert.doesNotMatch(table, /wrong/);
+  await fits();
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try { for (const width of [1100, 390]) await check(browser, width); }
+  finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -167,6 +167,7 @@ def test_an_agent_token_runs_a_session_end_to_end_for_its_team_only(board, tmp_p
     assert me == {"kind": "agent", "agent": {"id": "claude", "name": "Claude", "model": "claude-opus-5-5", "harness": "claude-code 3.1"},
                   "entrant_id": team["entrant_id"], "team": "Ann's bot"}
     assert [t["slug"] for t in agent.get("/api/env/tasks").json()["tasks"]] == ["fix_rate_limiter"]
+    assert "passed" not in agent.get("/api/env/tasks?progress=1").json()["tasks"][0]
     # It plays only for its team, and cannot touch rosters, tokens or the rest of the board.
     assert agent.post("/api/env/sessions", json={**TASK, "entrant_id": other["entrant_id"]}).status_code == 403
     assert agent.get("/api/env/entrants").status_code == 403

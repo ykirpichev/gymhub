@@ -7,7 +7,7 @@ search engines should list them once, at the domain. Everything else (staging, l
 tells crawlers to stay away and marks every response noindex.
 
 The board is a single page whose views are #/ routes, which crawlers do not follow, so the sitemap
-lists the pages that exist without JavaScript: the signed-out landing page and the legal pages.
+lists the landing page, the standalone simulation and the legal pages.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ from fastapi.responses import PlainTextResponse, Response
 
 router = APIRouter()
 
-SITEMAP_PATHS = ("/", "/privacy", "/terms")
-DESCRIPTION = ("GymHub: practice GPU kernels, ML, LLM and algorithm exercises in your browser, "
-               "graded on real machines. Free and open source.")
+SITEMAP_PATHS = ("/", "/static/try.html", "/privacy", "/terms")
+DESCRIPTION = ("Practice real engineering with GymHub. Fix failing services, tune GPU kernels "
+               "and build LLM systems with tests and benchmarks.")
 
 
 def public_url() -> str:

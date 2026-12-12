@@ -54,7 +54,7 @@ def _free_port() -> int:
 
 
 @pytest.fixture()
-def live_board(tmp_path):
+def live_board(tmp_path, request):
     reason = _playwright_ready()
     if reason and os.environ.get("GYMHUB_UI_CHECKS") == "required":  # CI: a missing browser is a failure
         pytest.fail(reason)
@@ -84,6 +84,14 @@ def live_board(tmp_path):
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
+    if getattr(request, "param", None) == "practice":
+        from gymhub.envtasks import catalog
+        _seed(store, "slo")
+        # Match the hosted course so the dev owner can record lesson progress.
+        store.set("gyms", "slo", {"source": "bundle"}, merge=True)
+        for gym in ("terminal", "teams"):
+            catalog.publish(store, packages.load(gym))
+        env["GYMHUB_ENV_TASKS"] = "1"
     for name in ("GYMHUB_STORE_PREFIX", "K_SERVICE"):
         env.pop(name, None)
     server = subprocess.Popen(
@@ -106,7 +114,7 @@ def live_board(tmp_path):
         kinds = {}
         for problem in questions["problems"]:
             kinds.setdefault(problem["kind"], problem["slug"])
-        yield base, ["#/", "#/gyms", "#/gym/algo", "#/gym/ml-fundamentals", f"#/gym/algo/{code_slug}",
+        yield base, ["#/", "#/gyms", "#/tasks", "#/gym/algo", "#/gym/ml-fundamentals", f"#/gym/algo/{code_slug}",
                      *(f"#/gym/ml-fundamentals/{slug}" for kind, slug in sorted(kinds.items()) if kind != "code"),
                      "#/compute", "#/admin", "#/new-gym"]
     finally:
@@ -144,3 +152,9 @@ def test_course_navigation_on_exercise_pages(live_board):
     assert result.returncode == 0, f"the browser check could not run:\n{result.stderr}"
     problems = json.loads(result.stdout.strip().splitlines()[-1])["problems"]
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_practice_journeys_and_drafts(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_practice_journeys.cjs"), base], cwd=REPO, check=True, timeout=150)

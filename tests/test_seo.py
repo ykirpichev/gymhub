@@ -33,13 +33,24 @@ def test_public_board_is_indexed_at_its_domain(tmp_path, monkeypatch):
     assert "Disallow: /api/" in robots.text and "Disallow: /\n" not in robots.text
     sitemap = c.get("/sitemap.xml")
     assert sitemap.headers["content-type"].startswith("application/xml")
-    for loc in ("https://gymhub.dev/", "https://gymhub.dev/privacy", "https://gymhub.dev/terms"):
+    for loc in ("https://gymhub.dev/", "https://gymhub.dev/static/try.html", "https://gymhub.dev/privacy", "https://gymhub.dev/terms"):
         assert f"<loc>{loc}</loc>" in sitemap.text
     page = c.get("/")
     assert '<link rel="canonical" href="https://gymhub.dev/">' in page.text
     assert '<meta name="description"' in page.text and 'og:url" content="https://gymhub.dev/"' in page.text
     assert "x-robots-tag" not in page.headers
     assert "x-robots-tag" not in c.get("/privacy").headers
+
+
+def test_incident_lab_is_public_without_opening_member_routes(tmp_path, monkeypatch):
+    c = TestClient(_board(tmp_path, monkeypatch), base_url="https://gymhub.dev")
+    assert c.get("/api/me").status_code == 401
+    page = c.get("/static/try.html")
+    assert page.status_code == 200 and "Stop the retry storm" in page.text
+    for asset in ("try.js", "style.css", "try.css"):
+        assert c.get("/static/" + asset).status_code == 200
+    assert not c.cookies
+    assert c.get("/api/home").status_code == 401
 
 
 def test_run_app_address_of_the_same_board_is_not_indexed(tmp_path, monkeypatch):
