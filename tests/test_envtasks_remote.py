@@ -236,7 +236,7 @@ def test_idle_wall_clock_and_a_start_nobody_took(board, tmp_path):
     assert other.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] is None  # not its sandbox
     stale = host.post(f"/v1/worker/sessions/{sid}/ended", json={
         "reason": "idle", "usage": {"kind": "session", "seconds": 120, "sandbox_id": "sb-old"}})
-    assert stale.json()["state"] is None and store.get("attempt_spend", sid) is None
+    assert stale.json()["state"] is None and store.get("attempt_spend", sid)["receipts"] == {}
     assert host.post(f"/v1/worker/sessions/{sid}/ended", json={"reason": "idle"}).json()["state"] == "expired"
     view = _view(ann, sid)
     assert view["state"] == "expired" and "5 minutes" in view["error"]
@@ -926,3 +926,27 @@ def test_late_member_retries_are_fenced_and_cancel_with_their_attempt(board, tmp
     service.cancel(store, session)
     assert store.get("jobs", job_id)["status"] == "cancelled"
     assert {_lease(host)["sandbox_id"], _lease(host)["sandbox_id"]} == {"sb-main", "sb-obsolete"}
+
+
+def test_lost_workspace_lease_cannot_reuse_the_same_dollars(board, tmp_path, _env):
+    from gymhub import jobqueue
+    from gymhub.envtasks import spend
+
+    _, owner, ann, _ = _setup(board, tmp_path)
+    _pin_image(board)
+    host = _modal_host(board, owner)
+    sid = ann.post("/api/env/sessions", json={**TASK, "where": "remote"}, headers=H).json()["session"]["session_id"]
+    first = _lease(host)
+    meter = board.store.get("attempt_spend", sid)
+    held = meter["holds"]["lease_" + first["lease_id"]]
+    assert held >= spend.price(first["modal_bounds"]) * spend.NANO - 0.00001
+    session = board.store.get("sessions", sid)
+    session["attempt_budget"]["usd"] = (held * 2 - 1) / spend.NANO
+    board.store.set("sessions", sid, session)
+    board.store.set("jobs", first["id"], {"lease_expires_at": 1}, merge=True)
+    jobqueue.sweep(board.store)
+    assert _lease(host) is None
+    job = board.store.get("jobs", first["id"])
+    assert job["status"] == "error" and "attempt budget" in job["output"]
+    assert board.store.get("attempt_spend", sid) == meter
+    assert board.store.get("sessions", sid)["state"] == "failed"

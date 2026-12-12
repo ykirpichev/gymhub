@@ -718,9 +718,12 @@ def test_team_panel_shares_reads_without_caching_status_or_permissions(live, mon
     assert outsider.get(url).status_code == 404
 
 
-def test_watchdog_only_writes_when_closing(live):
+def test_watchdog_reserves_once_and_releases_queued_runs_on_stop(live):
     t = live
     rows = launched(t)
+    before = t.store.get("attempt_spend", t.sid)["holds"]
+    assert len(runs.sweep(t.store)) == 2
+    assert len(t.store.get("attempt_spend", t.sid)["holds"]) == len(before) + 2
     writes = t.board.fuse.pending["writes"]
     assert len(runs.sweep(t.store)) == 2
     assert t.board.fuse.pending["writes"] == writes
@@ -728,6 +731,7 @@ def test_watchdog_only_writes_when_closing(live):
         runs.stop(t.store, t.sid, run["id"])
     assert runs.sweep(t.store) == []
     assert t.store.get(runs.COLLECTION, t.sid)["open"] is False
+    assert t.store.get("attempt_spend", t.sid)["holds"] == before
 
 
 @pytest.mark.request_limits
@@ -777,3 +781,92 @@ def test_hosted_posts_share_a_bounded_run_limit_without_bypassing_auth(live, mon
     runs.stop(t.store, t.sid, second["id"])
     assert post(other["mcp"], second) == 409
     assert all(token not in repr(t.board.limiter.__dict__) for token in tokens.values())
+
+
+def _remaining(t, nano):
+    meter = t.store.get("attempt_spend", t.sid)
+    session = t.store.get("sessions", t.sid)
+    session["attempt_budget"]["usd"] = (sum(meter["holds"].values()) + nano) / runs.NANO
+    t.store.set("sessions", t.sid, session)
+
+
+def test_workspace_and_compute_limit_inference_across_seats(live):
+    t = live
+    ids = [row["id"] for row in launched(t)]
+    for rid in ids:
+        running(t, rid)
+    doc = t.store.get(runs.COLLECTION, t.sid)
+    amount = runs.cost(doc["runs"][ids[0]], runs.CONTEXT_TOKENS, 100)
+    _remaining(t, amount)
+
+    def reserve(rid):
+        try:
+            return runs.reserve(t.store, t.sid, rid, "same", 100)
+        except runs.Error as exc:
+            assert exc.status == 402
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        requests = list(pool.map(reserve, ids))
+    assert requests.count(None) == 1
+    ledger = t.store.get(runs.COLLECTION, t.sid)
+    assert ledger["reserved_nano"] == amount and len(ledger["requests"]) == 1
+    winner = next(key for key in requests if key)
+    loser = ids[requests.index(None)]
+    assert "inflight" not in ledger["runs"][loser]
+    # A verifier cannot spend the same funds while a provider response is uncertain.
+    from gymhub.envtasks import spend
+    with pytest.raises(spend.LimitReached):
+        spend.reserve_job(t.store, {"action": "verify_env", "session_id": t.sid, "lease_id": "check"})
+    runs.settle(t.store, t.sid, winner, {"prompt_tokens": 10, "completion_tokens": 2})
+    runs.settle(t.store, t.sid, winner, {"prompt_tokens": 20, "completion_tokens": 4})
+    meter = t.store.get("attempt_spend", t.sid)
+    assert meter["hosted_nano"] == t.store.get(runs.COLLECTION, t.sid)["spent_nano"] > 0
+    assert "model_" + winner not in meter["holds"]
+    assert reserve(loser) is None  # settled dollars still count
+    spend.reserve_job(t.store, {"action": "verify_env", "session_id": t.sid, "lease_id": "check"})
+    assert "lease_check" in t.store.get("attempt_spend", t.sid)["holds"]
+
+
+def test_no_dispatch_or_claim_above_the_attempt_cap(live):
+    t = live
+    ids = [row["id"] for row in launched(t)]
+    _remaining(t, 1)
+    with pytest.raises(runs.Error) as error:
+        runs.claim(t.store, t.sid, ids[0])
+    assert error.value.status == 402
+    assert runs.sweep(t.store) == []
+    assert not t.store.get("hosted_capacity", "pilot")["slots"]
+    assert all(row.get("reason") == "attempt_budget" for row in t.store.get(runs.COLLECTION, t.sid)["runs"].values())
+
+
+def test_unknown_provider_usage_and_missing_cleanup_keep_holds(live):
+    t = live
+    rid = launched(t)[0]["id"]
+    running(t, rid)
+    request = runs.reserve(t.store, t.sid, rid, "lost", 100)
+    runs.settle(t.store, t.sid, request, None)
+    holds = t.store.get("attempt_spend", t.sid)["holds"]
+    assert "model_" + request in holds and "run_" + rid in holds
+    runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    meter = t.store.get("attempt_spend", t.sid)
+    assert "model_" + request in meter["holds"] and "run_" + rid not in meter["holds"]
+    runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    assert t.store.get("attempt_spend", t.sid) == meter
+
+
+def test_stop_racing_first_poll_cannot_leave_a_new_hold(live, monkeypatch):
+    from gymhub.envtasks import spend
+
+    t = live
+    rid = launched(t)[0]["id"]
+    original = spend.reserve
+
+    def stop_before_hold(store, session, key, amount):
+        if key == "run_" + rid:
+            runs.stop(store, t.sid, rid)
+        return original(store, session, key, amount)
+
+    monkeypatch.setattr(spend, "reserve", stop_before_hold)
+    assert all(row["id"] != rid for row in runs.sweep(t.store))
+    assert "run_" + rid not in t.store.get("attempt_spend", t.sid)["holds"]

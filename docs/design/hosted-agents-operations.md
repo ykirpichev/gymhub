@@ -124,6 +124,22 @@ cap applies to model calls only. The attempt budget includes all five components
 inference or undeclared self-run spend leaves the total unknown. The known subtotal still
 counts toward the attempt budget.
 
+For remote attempts with frozen terms, the board serializes spending decisions in
+`attempt_spend/{session_id}`. It reserves the maximum sandbox lifetime including the
+shutdown grace period for each Modal workspace and verifier lease, compute through
+the hosted run deadline before dispatch, and the maximum token charge before each
+provider request. Every seat draws from the same USD cap. A fresh lease needs room
+for another sandbox even when the previous worker disappeared. Stop and cleanup
+remain available when the budget is exhausted.
+
+Only confirmed exits and settled inference free unused funds. An unclaimed run can
+release its hold on cancellation. Unknown usage, lost leases and ambiguous creates
+retain their holds. Reservations do not appear as charges. The cap uses configured
+rates and reported usage. It cannot prevent outside model spending, retroactively
+cover resources launched before the rollout, or guarantee the final invoice after
+rounding, rate changes and shared infrastructure costs. Organizer reverification and
+local sessions remain outside this admission policy.
+
 The board records a pricing version at claim. At the [Modal list rates](https://modal.com/pricing)
 checked on 11 Dec 2026, each second of the 1-core, 2 GiB OpenCode sandbox adds $0.00005276.
 Each second of its 0.125-core, 256 MiB supervisor Function adds $0.0000021925. Add a new

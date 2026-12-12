@@ -18,6 +18,7 @@ import hashlib
 import math
 import os
 import time
+from fractions import Fraction
 from statistics import median
 
 from gymhub.envtasks.contracts import valid_reward
@@ -107,8 +108,108 @@ class _AlreadyCharged(Exception):
     pass
 
 
+NANO = 1_000_000_000
+
+
+class LimitReached(Exception):
+    """The next paid operation cannot fit in this attempt."""
+
+
+def _meter(doc: dict | None) -> dict:
+    return doc or {"receipts": {}, "seconds": 0, "checks": 0}
+
+
+def reserve(store: Store, session: dict, key: str, amount: int) -> None:
+    """Commit the worst case before releasing a lease, worker token or inference request.
+
+    All three paths serialize on the same document. Missing receipts keep the full
+    hold, including on abandoned leases. A retry that could incur a second bill
+    needs a new key. Legacy sessions without frozen terms keep their old policy.
+    """
+    if session.get("where") != "remote" or "attempt_budget" not in session:
+        return
+    from gymhub.envtasks import budget
+
+    terms = budget.normalize(session["attempt_budget"])
+    cap = int(Fraction(str(terms["usd"])) * NANO)
+    declared = sum(math.ceil(Fraction(str(v)) * NANO) for v in (session.get("declared") or {}).values())
+
+    def admit(doc):
+        doc = _meter(doc)
+        holds = doc.setdefault("holds", {})
+        # Repeated polls and the eventual claim cover the same single-use run.
+        if key.startswith("run_") and key in holds and not doc.get("blocked"):
+            return doc
+        charged = sum(math.ceil(Fraction(str(v)) * NANO) for v in doc["receipts"].values())
+        used = charged + declared + doc.get("hosted_nano", 0) + sum(holds.values())
+        if doc.get("blocked") or key in holds or amount < 0 or used + amount > cap:
+            raise LimitReached("Insufficient remaining attempt budget")
+        holds[key] = amount
+        return doc
+
+    store.transact("attempt_spend", session["session_id"], admit)
+
+
+def settle_hosted(store: Store, sid: str, key: str, charged: int, *, blocked: bool = False) -> None:
+    """Exchange one hold for the durable hosted receipt, once, even after cancellation."""
+    def finish(doc):
+        if not doc or key not in doc.get("holds", {}):
+            raise _AlreadyCharged
+        held = doc["holds"].pop(key)
+        doc["hosted_nano"] = doc.get("hosted_nano", 0) + charged
+        if blocked or charged > held:
+            doc["blocked"] = True
+        return doc
+
+    try:
+        store.transact("attempt_spend", sid, finish)
+    except _AlreadyCharged:
+        pass
+
+
+def reserve_job(store: Store, job: dict) -> None:
+    """Hand the Modal host the same upper bounds that were priced at lease time."""
+    from gymhub.envtasks import ide, modalhost
+
+    if not job.get("session_id") or job.get("reverify"):
+        return
+    session = store.get("sessions", job["session_id"]) or {}
+    if session.get("where") != "remote" or "attempt_budget" not in session:
+        return
+    version = store.get("task_versions", session["task_version_id"]) or {}
+    requires = version.get("requires") or {}
+    verify = job["action"] == "verify_env"
+    seconds = ((version.get("limits") or {}).get("verify_sec") or 120) if verify else job["wall_sec"]
+    memory = int(requires.get("memory_mb") or 1024)
+    bounds = {"seconds": int(seconds) + modalhost.GRACE_S, "cpu": float(requires.get("cpus") or 1),
+              "memory_mb": memory if verify else max(memory, ide.MEMORY_MB)}
+    usd = price(bounds)
+    if usd is None or not math.isfinite(usd) or usd <= 0:
+        raise LimitReached("Cannot price this sandbox within the attempt budget")
+    reserve(store, session, "lease_" + job["lease_id"], math.ceil(Fraction(str(usd)) * NANO))
+    job["modal_bounds"] = bounds
+
+
+def bind_workspace(store: Store, sid: str, lease_id: str, sandbox_id: str) -> None:
+    """A successful start assigns the resource identity used by stop and idle reports."""
+    def bind(doc):
+        key = "lease_" + lease_id
+        receipt = receipt_id("session", sandbox_id)
+        if not doc or key not in doc.get("holds", {}) or receipt in doc["holds"]:
+            raise _AlreadyCharged
+        amount = doc["holds"].pop(key)
+        if receipt not in doc["receipts"]:
+            doc["holds"][receipt] = amount
+        return doc
+
+    try:
+        store.transact("attempt_spend", sid, bind)
+    except _AlreadyCharged:
+        pass
+
+
 def charge_attempt(store: Store, session_id: str, usage: dict, gym: str, slug: str, *,
-                   sandbox_id: str = "", verification: str = "", submission_id: str = "") -> None:
+                   sandbox_id: str = "", verification: str = "", submission_id: str = "", lease_id: str = "") -> None:
     """One receipt per workspace or verifier job. Stop and idle reports may race.
     The final verifier can arrive on either side of the last workspace report.
     """
@@ -128,10 +229,12 @@ def charge_attempt(store: Store, session_id: str, usage: dict, gym: str, slug: s
     key = receipt_id(kind, identity)
 
     def record(doc):
-        doc = doc or {"receipts": {}, "seconds": 0, "checks": 0}
+        doc = _meter(doc)
         if key in doc["receipts"]:
             raise _AlreadyCharged
         doc["receipts"][key] = usd
+        if not verification or usage.get("terminated") is True:
+            doc.get("holds", {}).pop("lease_" + lease_id if verification else key, None)
         if kind == "session":
             doc["seconds"] += float(usage["seconds"])
         elif submission_id:

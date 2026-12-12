@@ -102,8 +102,10 @@ class Sandbox:
         running, code = done.stdout.decode().split()
         return None if running == "true" else int(code)
 
-    def terminate(self) -> None:
-        _docker("rm", "-f", self.object_id)
+    def terminate(self, *, wait: bool = False) -> None:
+        result = _docker("rm", "-f", self.object_id)
+        if wait and result.returncode:
+            raise RuntimeError("Could not confirm sandbox removal")
 
     def tunnels(self, timeout=30):
         return {7681: types.SimpleNamespace(url=f"https://terminal.invalid/{self.object_id[:12]}")}

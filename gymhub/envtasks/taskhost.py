@@ -103,7 +103,7 @@ def verify_job(job: dict, fetch_snapshot, gyms_dir: Path, runtime: str | None = 
             from gymhub.envtasks import modalhost
 
             try:
-                outcome = modalhost.verify(image, problem / "task" / "tests", snap, config)
+                outcome = modalhost.verify(image, problem / "task" / "tests", snap, config, bounds=job.get("modal_bounds"))
             except modalhost.ModalError as exc:
                 return _error(f"Modal failed: {exc}")
         else:

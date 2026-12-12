@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import re
 import secrets
@@ -18,7 +19,7 @@ from decimal import Decimal, ROUND_CEILING
 from fractions import Fraction
 from urllib.parse import urlsplit
 
-from gymhub.envtasks import hosted
+from gymhub.envtasks import hosted, spend
 from gymhub.store import now
 
 COLLECTION = "hosted_attempts"
@@ -26,7 +27,7 @@ ACTIVE = {"queued", "starting", "running"}
 MAX_RUNS = 32
 MAX_REQUESTS = 512
 LEASE_SECONDS = 120
-NANO = 1_000_000_000
+NANO = spend.NANO
 OPENCODE_VERSION = "2.5.1"
 # Modal list prices in USD per second, 11 Dec 2026 (https://modal.com/pricing).
 # Keep old schedules immutable. The sandbox and the supervising Function use different rates.
@@ -218,7 +219,9 @@ def stop(store, sid: str, rid: str, reason: str = "stopped") -> None:
         if run["state"] in ACTIVE:
             run.update(state="stopped", reason=reason, finished_at=now())
         return doc
-    store.transact(COLLECTION, sid, apply)
+    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    if "claimed_at" not in result:
+        spend.settle_hosted(store, sid, "run_" + rid, 0)
 
 
 def complete_merge(store, merge: dict) -> None:
@@ -288,12 +291,23 @@ def _release_capacity(store, rid: str) -> None:
     store.transact("hosted_capacity", "pilot", release)
 
 
+def _reserve_compute(store, session: dict, run: dict) -> None:
+    # Cover the remaining lifetime at full utilization before dispatch. A direct
+    # claim must take the same hold even if the dispatcher skipped the outbox.
+    duration = max(0, math.ceil(run["deadline"] - now()))
+    amount = math.ceil(duration * sum(COMPUTE_RATES[COMPUTE_VERSION]) * NANO)
+    try:
+        spend.reserve(store, session, "run_" + run["id"], amount)
+    except spend.LimitReached as exc:
+        raise Error(402, str(exc)) from None
+
+
 def claim(store, sid: str, rid: str) -> dict:
     """Claim once; no automatic reclaim on lease expiry or ambiguous Sandbox.create."""
     settings()
     doc = store.get(COLLECTION, sid) or {}
     run = _live(doc, rid, running=False)
-    eligible(store, sid, run)
+    session, _ = eligible(store, sid, run)
     if run["state"] != "queued":
         raise Error(409, "This run was already claimed; it must not be dispatched twice")
     _capacity(store, run, doc)
@@ -309,13 +323,18 @@ def claim(store, sid: str, rid: str) -> dict:
                    credentials={scope: digest(token) for scope, token in tokens.items()})
         return doc
     try:
+        _reserve_compute(store, session, run)
         result = store.transact(COLLECTION, sid, apply)["runs"][rid]
-    except Error:
+    except Error as exc:
+        if exc.status == 402:
+            stop(store, sid, rid, "attempt_budget")
         # Cancellation can win after reservation. Release only if the run can never
         # be claimed and no worker could still exist. A racing winner keeps its slot.
         current = (store.get(COLLECTION, sid) or {}).get("runs", {}).get(rid)
         if current and _safe_to_release(current):
             _release_capacity(store, rid)
+            if "claimed_at" not in current:
+                spend.settle_hosted(store, sid, "run_" + rid, 0)
         raise
     return {**{k: result[k] for k in ("id", "seat", "model", "deadline", "image", "harness_version", "board_url")},
             "session_id": sid, "tokens": tokens}
@@ -374,6 +393,8 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
         # Only a confirmed identified sandbox can release its capacity early. Ambiguous creates
         # retain the slot until the hard deadline, even when the supervisor reports failure.
         _release_capacity(store, rid)
+        charged = sum(compute({"runs": {rid: result}}, result["cleaned_at"]))
+        spend.settle_hosted(store, sid, "run_" + rid, math.ceil(charged * NANO))
     return {"stop": result["state"] not in ACTIVE, "state": result["state"]}
 
 
@@ -386,14 +407,25 @@ def sweep(store) -> list[dict]:
     pending = []
     for sid, doc in store.where(COLLECTION, "open", True):
         still_open = False
+        held = None
         available = doc["max_parallel"] - len(_occupied(doc, now()))
         for rid, run in doc["runs"].items():
             if run["state"] in ACTIVE:
                 try:
                     _live(doc, rid, running=False)
-                    eligible(store, sid, run)
-                except Error:
-                    stop(store, sid, rid, "authority_expired")
+                    session, _ = eligible(store, sid, run)
+                    if run["state"] == "queued" and available > 0:
+                        if held is None:
+                            held = (store.get("attempt_spend", sid) or {}).get("holds", {})
+                        if "run_" + rid not in held:
+                            _reserve_compute(store, session, run)
+                            # A stop may have completed between the outbox read and
+                            # the first hold. Only an unclaimed run can be refunded.
+                            run = store.get(COLLECTION, sid)["runs"][rid]
+                            if run["state"] not in ACTIVE and "claimed_at" not in run:
+                                spend.settle_hosted(store, sid, "run_" + rid, 0)
+                except Error as exc:
+                    stop(store, sid, rid, "attempt_budget" if exc.status == 402 else "authority_expired")
                     run = (store.get(COLLECTION, sid) or {})["runs"][rid]
             still_open = still_open or _needs_watch(run)
             if run["state"] == "queued":
@@ -447,7 +479,24 @@ def reserve(store, sid: str, rid: str, fingerprint: str, output_tokens: int) -> 
         run["reserved_nano"] += amount
         run["inflight"] = request_id
         return doc
-    store.transact(COLLECTION, sid, apply)
+    doc = store.transact(COLLECTION, sid, apply)
+    # This request is now unique. Do not contact the provider until BOTH the
+    # inference sub-limit and the attempt-wide limit have committed.
+    try:
+        session = store.get("sessions", sid)
+        if not session:
+            raise spend.LimitReached("The attempt no longer exists")
+        spend.reserve(store, session, "model_" + request_id, doc["requests"][request_id]["amount"])
+    except spend.LimitReached as exc:
+        def undo(current):
+            request = current["requests"].pop(request_id)
+            run = current["runs"][rid]
+            current["reserved_nano"] -= request["amount"]
+            run["reserved_nano"] -= request["amount"]
+            run.pop("inflight")
+            return current
+        store.transact(COLLECTION, sid, undo)
+        raise Error(402, str(exc)) from None
     return request_id
 
 
@@ -492,4 +541,8 @@ def settle(store, sid: str, request_id: str, usage: dict | None) -> None:
         if run.get("reason") == "merged" and run["state"] == "running":
             run.update(state="completed", finished_at=now())
         return doc
-    store.transact(COLLECTION, sid, apply)
+    result = store.transact(COLLECTION, sid, apply)
+    request = result["requests"][request_id]
+    if request["state"] == "settled":
+        spend.settle_hosted(store, sid, "model_" + request_id, request["charged_nano"],
+                            blocked=bool(result.get("blocked")))
