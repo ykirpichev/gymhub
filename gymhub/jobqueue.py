@@ -189,6 +189,18 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
                 store.set("gym_versions", doc["version_doc"],
                           {"status": "failed", "errors": [f"publishing failed: {type(exc).__name__}: {exc}"], "finished_at": now()},
                           merge=True)
+    if final.get("usage") and doc.get("action") in ("verify_env", "session_snapshot", "session_stop"):
+        from gymhub.envtasks import spend
+
+        # Include the final verifier in the result. An organizer's later recheck
+        # belongs to the host's daily bill only.
+        if doc.get("reverify") or not doc.get("session_id"):
+            spend.charge(store, final["usage"], doc.get("gym", ""), doc.get("slug", ""))
+        else:
+            spend.charge_attempt(store, doc["session_id"], final["usage"], doc.get("gym", ""), doc.get("slug", ""),
+                                 sandbox_id=doc.get("sandbox_id", ""),
+                                 verification=job_id if doc["action"] == "verify_env" else "",
+                                 submission_id=doc.get("submission_id", "") if doc["action"] == "verify_env" else "")
     if doc.get("action") == "verify_env":
         from gymhub.envtasks import service
 
@@ -197,11 +209,7 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.envtasks import remote
 
         remote.job_done(store, {**doc, "id": job_id}, final)
-    if final.get("usage") and (doc.get("action") == "verify_env" or str(doc.get("action", "")).startswith("session_")):
-        from gymhub.envtasks import spend  # what the Modal host spent on this job's sandbox
-
-        spend.charge(store, final["usage"], str(doc.get("gym") or ""), str(doc.get("slug") or ""))
-    elif isinstance(final.get("usage"), dict) and final["usage"].get("kind") == "gpu" and doc.get("action") in {"run", "test", "bench"}:
+    if isinstance(final.get("usage"), dict) and final["usage"].get("kind") == "gpu" and doc.get("action") in {"run", "test", "bench"}:
         from gymhub import gpufallback  # a run graded on the cloud GPU: the board's day and the submitter's
 
         gpufallback.charge(store, str(doc.get("uid") or ""), final["usage"], str(doc.get("gym") or ""), str(doc.get("slug") or ""))

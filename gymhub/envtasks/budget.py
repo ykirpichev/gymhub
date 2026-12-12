@@ -13,8 +13,9 @@ dollars and merge checks are capped per attempt and become part of the result.
 What is observed and what is declared:
 - agent_minutes: the attempt's wall time times the agents on its roster (observed clock; an upper
   bound, since an agent may idle). Per-member sandboxes will make it exact.
-- sandbox_min / usd_sandbox: a browser workspace's minutes at SANDBOX_USD_PER_HOUR (Modal's CPU floor),
-  plus CHECK_USD per merge check. A local workspace is the participant's own machine: 0.
+- sandbox_min / usd_sandbox: reported workspace seconds and task-host charges, including
+  verification. Live and historical attempts without receipts use a single workspace
+  estimate plus CHECK_USD per merge check. A local workspace costs the board nothing.
 - usd_hosted: observed inference from the attempt ledger, across all runs and retries.
 - usd_worker / usd_controller: estimated OpenCode sandbox and per-run supervisor compute.
 - usd_declared: self-run model spend only. An undeclared self-run portion or unresolved hosted
@@ -88,7 +89,7 @@ def declare(store: Store, session_id: str, member: str, usd: float | None) -> No
 
 def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float | None,
             submitter: str = "", *, original_budget: dict | None = None, ledger: dict | None = None,
-            at: float | None = None) -> dict:
+            at: float | None = None, final: bool = False) -> dict:
     """The usage block of a result: what the attempt used, what it cost, and which caps it went over."""
     from gymhub.envtasks import hosted_runs
 
@@ -99,6 +100,24 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
     checks = int((session.get("team") or {}).get("checks") or 0)
     sandbox_min = minutes if (session.get("where") or "local") == "remote" else Fraction(0)
     usd_sandbox = sandbox_min / 60 * Fraction(str(SANDBOX_USD_PER_HOUR)) + checks * Fraction(str(CHECK_USD))
+    # Do not add a read to ongoing team refreshes. The final verifier and each
+    # workspace can finish in any order, including after submission.
+    meter = None
+    sandbox_pending = False
+    if final and session.get("where") == "remote" and session.get("session_id"):
+        from gymhub.envtasks import spend
+
+        meter = store.get("attempt_spend", session["session_id"])
+        if meter:
+            receipts = meter["receipts"]
+            sandbox_min = Fraction(str(meter["seconds"])) / 60
+            usd_sandbox = sum((Fraction(str(v)) for v in receipts.values()), Fraction(0))
+            members = (session.get("team") or {}).get("workspaces") or {}
+            # Non-Modal verifiers have no charge report. Their completed checks
+            # keep the original estimate and cannot block settlement forever.
+            usd_sandbox += max(0, checks - meter["checks"]) * Fraction(str(CHECK_USD))
+            sandbox_pending = any(spend.receipt_id("session", ws["sandbox_id"]) not in receipts
+                                  for ws in (session, *members.values()) if ws.get("sandbox_id"))
     declared = dict(session.get("declared") or {})
     if submitted_cost is not None:
         key = submitter or "submit"
@@ -119,9 +138,10 @@ def summary(store: Store, session: dict, elapsed_ms: int, submitted_cost: float 
             "merge_checks": checks, "usd_sandbox": round(float(usd_sandbox), 6),
             "usd_declared": None if usd_declared is None else round(float(usd_declared), 6),
             "usd_hosted": None if hosted is None else float(hosted), "hosted_pending": pending,
-            **({"usd_worker": round(float(worker), 9), "usd_controller": round(float(controller), 9),
-                "known_usd": round(float(known), 6)} if ledger else {}),
-            "cost_usd": None if pending or missing else round(float(known), 6),
+            **({"usd_worker": round(float(worker), 9), "usd_controller": round(float(controller), 9)} if ledger else {}),
+            **({"sandbox_pending": sandbox_pending, "sandbox_metered": True} if meter else {}),
+            **({"known_usd": round(float(known), 6)} if ledger or meter else {}),
+            "cost_usd": None if pending or missing or sandbox_pending else round(float(known), 6),
             "budget": budget, "over": over}
 
 
@@ -142,7 +162,7 @@ def result_usage(store: Store, session: dict, result: dict) -> dict:
     submission = (store.get("submissions", session["submission_id"]) or {}) if declared is not None else {}
     current = summary(store, session, result.get("elapsed_ms") or 0, declared,
                       str((submission.get("submitted_by") or {}).get("id") or ""), original_budget=usage.get("budget"),
-                      at=result.get("finished_at"))
+                      at=result.get("finished_at"), final=True)
     return current if current["usd_hosted"] is not None else usage
 
 
@@ -155,7 +175,7 @@ def hosted_usage(store: Store, session: dict, ledger: dict) -> dict:
     if session.get("state") in states.TERMINAL and session.get("history"):
         end = min(end, session["history"][-1]["at"])
     elapsed_ms = int((end - (session.get("started_at") or end)) * 1000)
-    return summary(store, session, elapsed_ms, None, ledger=ledger, at=at)
+    return summary(store, session, elapsed_ms, None, ledger=ledger, at=at, final=session.get("state") in states.TERMINAL)
 
 
 def ungraded_usage(store: Store, session: dict) -> dict | None:

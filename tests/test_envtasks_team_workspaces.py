@@ -209,3 +209,70 @@ def test_the_host_merges_main_into_the_sandbox_and_keeps_the_members_changes(fak
     assert written == {"a.py.main": b"theirs", "b.py": b"2", "new.py": b"n"}  # a.py and c.py stay Eve's
     assert box.files["/opt/gymhub/sync.gone"] == b"gone.py\0"
     assert any("xargs -0" in " ".join(map(str, e)) for e in box.execs)
+
+
+@pytest.mark.parametrize("verify_first", [True, False])
+def test_final_cost_counts_both_sandboxes_and_verifiers_once(board, tmp_path, verify_first):
+    from gymhub.envtasks import spend
+
+    sid, owner, ann, eve, outsider, host = _remote_team(board, tmp_path)
+    url = f"/api/env/sessions/{sid}/team"
+    assert eve.post(f"{url}/workspace", headers=H).status_code == 200
+    start = _lease(host)
+    _started(host, start, "sb-eve")
+    stale = host.post(f"/v1/worker/sessions/{sid}/ended", json={
+        "member_id": start["member_id"], "usage": {"kind": "session", "seconds": 60, "sandbox_id": "sb-old"}})
+    assert stale.json()["state"] is None
+    assert board.store.get("attempt_spend", sid) is None
+    # A merge check is charged separately from final verification.
+    verify = {"kind": "verify", "seconds": 3, "cpu": 1, "memory_mb": 1024}
+    workspace = {"kind": "session", "seconds": 180, "cpu": 2, "memory_mb": 4096}
+    assert eve.post(f"{url}/workspace/save", json={"part": "limiter"}, headers=H).status_code == 200
+    save = _lease(host)
+    base = _files(ann.get(f"{url}/base", headers=H).content)
+    upload = host.post(f"/v1/worker/jobs/{save['id']}/workspace",
+                       content=_tar({**base, "ratelimit/limiter.py": b"# fixed"}))
+    assert upload.status_code == 200
+    _complete(host, save, {"status": "done", "ok": True})
+    check = _lease(host)
+    assert check["merge_id"]
+    _complete(host, check, {"status": "done", "ok": True, "usage": verify,
+                            "result": {"status": "failed", "reward": 0.4, "components": {"part_limiter": 1}}})
+    session = board.store.get("sessions", sid)
+    assert session["team"]["main"]["rev"] == 1
+    session["attempt_budget"]["usd"] = 0.03
+    board.store.set("sessions", sid, session)
+    submitted = ann.post(f"{url}/submit", headers={**H, "Idempotency-Key": "meter"})
+    assert submitted.status_code == 200, submitted.text
+    sub = board.store.get("sessions", sid)["submission_id"]
+    jobs = [_lease(host) for _ in range(3)]
+    verifier, = [j for j in jobs if j["action"] == "verify_env"]
+    stops = [j for j in jobs if j["action"] == "session_stop"]
+    assert len(stops) == 2
+
+    def grade():
+        assert _complete(host, verifier, {"status": "done", "ok": True, "usage": verify,
+                                         "result": {"status": "passed", "reward": 1}}).status_code == 200
+
+    if verify_first:
+        grade()
+        pending = board.store.get("results", sub)["usage"]
+        assert pending["sandbox_pending"] and pending["cost_usd"] is None
+    for job in stops:
+        assert _complete(host, job, {"status": "done", "ok": True, "usage": workspace}).status_code == 200
+    if not verify_first:
+        grade()
+    # Both an idle callback and a job retry may follow a successful stop.
+    for _ in range(2):
+        assert host.post(f"/v1/worker/sessions/{sid}/ended", json={"usage": workspace}).status_code == 200
+    assert _complete(host, stops[0], {"status": "done", "usage": workspace}).status_code == 409
+    result = board.store.get("results", sub)
+    assert result["reward"] == 1
+    usage = result["usage"]
+    assert usage["sandbox_metered"] and not usage["sandbox_pending"]
+    assert usage["sandbox_min"] == 6 and usage["over"] == ["usd"]
+    expected = round(2 * spend.price(workspace) + 2 * spend.price(verify), 6)
+    assert usage["cost_usd"] == usage["usd_sandbox"] == expected
+    today = board.store.get("modal_spend", spend.day())
+    assert today["by_kind"]["session"]["count"] == today["by_kind"]["verify"]["count"] == 2
+    assert today["usd"] == pytest.approx(expected, abs=0.000002)

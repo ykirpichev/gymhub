@@ -173,6 +173,11 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
 - **Per-caller limits that read nothing.** Each signed-in user, or caller address when not signed in,
   gets `GYMHUB_REQUESTS_PER_MINUTE` requests a minute (300) per instance, and a caller who is not signed
   in `GYMHUB_ANON_WRITES_PER_MINUTE` writes (30). Over it the answer is 429 before the database is touched.
+  A hosted run's first successful POST for a given token and path each minute uses the anonymous
+  allowance. Further MCP and inference POSTs on that instance share the run's
+  `GYMHUB_WRITES_PER_MINUTE` allowance (120). Controller heartbeats have a separate allowance
+  so the worker can still stop. Every request still checks its scoped credential and the overall
+  caller limit. Only a digest of the token and path stays in memory for rate accounting.
 - **A daily fuse.** The board counts its Firestore reads and writes, the bytes it sends and the requests it
   answers, in one document a day shared by every instance (`board_usage/<day>`). Past a limit it *rests*
   until 00:00 UTC: admins and their machines are served, everyone else gets a short "come back later"

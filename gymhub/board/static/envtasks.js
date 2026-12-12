@@ -174,7 +174,8 @@ function envUsage(usage, live = false) {
   const usd = (value) => value > 0 && value < 0.000001 ? "<$0.000001"
     : "$" + Number(value).toLocaleString("en-US", { minimumFractionDigits: 4, maximumFractionDigits: 6 });
   const known = usage.known_usd == null ? "" : ` · estimated so far ${usd(usage.known_usd)}`;
-  const details = [usage.hosted_pending ? "Final inference cost pending"
+  const details = [usage.sandbox_pending ? "Final workspace cost pending"
+    : usage.hosted_pending ? "Final inference cost pending"
     : usage.cost_usd == null ? "Cost unknown" : `Estimated cost ${usd(usage.cost_usd)}`];
   if (usage.cost_usd == null) details[0] += known;
   if (live && usage.cost_usd != null) details[0] = `Estimated attempt cost so far ${usd(usage.cost_usd)}`;
@@ -241,7 +242,7 @@ function envComparison(session, earlier) {
   const row = (attempt, label) => {
     const {result, entrant} = attempt;
     const usage = result.usage;
-    const cost = usage?.hosted_pending ? "Pending" : usage?.cost_usd == null ? "Unknown" : "$" + Number(usage.cost_usd).toFixed(6);
+    const cost = usage?.hosted_pending || usage?.sandbox_pending ? "Pending" : usage?.cost_usd == null ? "Unknown" : "$" + Number(usage.cost_usd).toFixed(6);
     return `<tr><th scope="row">${label}<br><span class="muted small">${esc(entrant?.view || "Unlabeled")}</span></th>
       <td>${esc(result.reward)}</td><td>${envElapsed(result)}</td><td>${cost}</td></tr>`;
   };
@@ -1150,7 +1151,9 @@ function envFinish(session, task, openWeek = null, earlier = []) {
   const scored = result.reward != null && !result.message;
   const head = !scored ? "Not scored" : result.status === "passed" ? "Task passed" : result.reward > 0 ? "Partial progress" : "Task graded";
   const sameVersion = !task.id || task.id === session.task_version_id;
-  const cost = scored && usage.hosted_pending
+  const cost = scored && usage.sandbox_pending
+    ? `<p class="small">Waiting for the task host to report final workspace costs.</p>`
+    : scored && usage.hosted_pending
     ? `<p class="small">Hosted spending includes settled calls only. Check back for the final charge.</p>`
     : scored && usage.cost_usd == null && (agents || session.agents?.length)
     ? `<p class="small">The total is unknown. Next time, if you know the model spend for agents you ran yourself,
