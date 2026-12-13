@@ -100,10 +100,9 @@ async function check(browser, width) {
   assert.match(out, /2 unreported/);
   assert.match(out, /Passed · money.py/);
   assert.match(out, /check fees.py/);
-  await page.locator("#view summary").click();
-  const table = await page.locator("#view details").innerText();
-  assert.match(table, /1m 33s/);
-  assert.doesNotMatch(table, /wrong/);
+  // The comparison with an earlier attempt now comes from the board (/outcome, tests/test_envtasks_outcome.py).
+  assert.equal(await page.locator("#view #env-outcome").count(), 1);
+  assert.doesNotMatch(out, /wrong/);
   await fits();
   assert.deepEqual(errors, []);
   await page.close();
