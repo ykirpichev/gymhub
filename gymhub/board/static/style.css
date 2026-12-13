@@ -1099,3 +1099,11 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .scenario-options li { padding: 8px 0; border-top: 1px solid var(--line); }
 .scenario-options li.good > b:first-child { color: var(--good); }
 .scenario-list li > b { margin-left: 6px; color: var(--good); }
+/* Team replay player (replay-player.js) */
+.replay-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0; }
+.replay-scrub { display: flex; gap: 8px; align-items: center; flex: 1 1 220px; }
+.replay-scrub input { flex: 1; min-width: 0; }
+.replay-jumps { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
+.replay-jump { display: flex; gap: 4px; align-items: center; }
+.replay-state { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.replay-state h5 { margin: 4px 0; }
