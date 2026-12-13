@@ -84,6 +84,15 @@ def _hosted_execution_routes():
 
 router.include_router(_hosted_execution_routes())
 
+
+def _scenario_routes():
+    from gymhub.envtasks import scenarios  # #289: practice scenarios for leading and reviewing agent work
+
+    return scenarios.router
+
+
+router.include_router(_scenario_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")
