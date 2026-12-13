@@ -1169,15 +1169,20 @@ async function envFinishRank(box) {
 }
 
 // This is a member's projection of retained events, not a complete account of the attempt.
-function envReplayPanel(replay) {
-  if (replay?.schema !== "gymhub.team_replay.v1" || replay.kind !== "team_board_event_projection") throw new Error("Unsupported replay");
-  if (replay.status === "unavailable") return `<p class="muted">Recorded history is unavailable for this attempt.</p>`;
-  if (replay.status !== "available" || !Array.isArray(replay.events) || replay.events.length > 300 || !replay.coverage) throw new Error("Invalid replay");
-  const kinds = { card_added: "Card added", claimed: "Card claimed", released: "Card released", handed: "Card handed over",
+const ENV_REPLAY_KINDS = { card_added: "Card added", claimed: "Card claimed", released: "Card released", handed: "Card handed over",
     card_done: "Card marked done", lease_expired: "Card lease expired", decision: "Decision recorded", finding: "Finding recorded",
     handoff: "Handoff recorded", ask: "Question recorded", answered: "Answer recorded", overturned: "Answer differs from default",
     review_needed: "Review requested", conflict: "Merge conflict recorded", rejected: "Merge request rejected", regressed: "Regression recorded",
     merged: "Merge recorded", message: "Message recorded", directed: "Directed mode selected", autonomous: "Autonomous mode selected" };
+
+function envReplayKind(kind) {
+  return ENV_REPLAY_KINDS[kind] || "Other recorded event";
+}
+
+function envReplayPanel(replay) {
+  if (replay?.schema !== "gymhub.team_replay.v1" || replay.kind !== "team_board_event_projection") throw new Error("Unsupported replay");
+  if (replay.status === "unavailable") return `<p class="muted">Recorded history is unavailable for this attempt.</p>`;
+  if (replay.status !== "available" || !Array.isArray(replay.events) || replay.events.length > 300 || !replay.coverage) throw new Error("Invalid replay");
   const coverage = replay.coverage;
   const older = coverage.history === "prefix_dropped";
   const gaps = coverage.contiguous === false;
@@ -1186,7 +1191,7 @@ function envReplayPanel(replay) {
     const actor = event.actor?.ref === "you" ? "You" : event.actor?.ref === "board" ? "GymHub" : event.actor?.ref || "Unknown actor";
     const elapsed = typeof event.elapsed_s === "number" && Number.isFinite(event.elapsed_s) ? `${event.elapsed_s} s` : "time unavailable";
     const refs = Object.values(event.refs || {}).map((ref) => esc(ref)).join(", ");
-    return `<li><b>${esc(kinds[event.kind] || "Other recorded event")}</b> · ${esc(actor)}
+    return `<li><b>${esc(envReplayKind(event.kind))}</b> · ${esc(actor)}
       <span class="muted small">(${esc(elapsed)})</span>${refs ? `<div class="small">${refs}</div>` : ""}</li>`;
   }).join("");
   return `<p class="small">Showing ${replay.events.length} recorded event${replay.events.length === 1 ? "" : "s"} visible to you.
@@ -1196,8 +1201,10 @@ function envReplayPanel(replay) {
     <p class="muted small">This is a partial record of coordination, not a measure of ability or total contribution.
       The board keeps at most 300 events and does not record every action. Names and message text are omitted;
       labels are local to this view, but teammates may recognize the context.</p>
-    ${rows ? `<p class="muted small">Times are seconds from the first shown event with a time, using the stored board clock.
-      Negative values indicate that clock moved backwards.</p><ol class="env-inbox">${rows}</ol>`
+    ${rows ? `${typeof replayPlayerHtml === "function" ? replayPlayerHtml(replay.events) : ""}
+      <details class="fold"${typeof replayPlayerHtml === "function" ? "" : " open"}><summary>All ${replay.events.length} events</summary>
+      <p class="muted small">Times are seconds from the first shown event with a time, using the stored board clock.
+      Negative values indicate that clock moved backwards.</p><ol class="env-inbox">${rows}</ol></details>`
     : `<p class="muted">No retained events are visible in this view.</p>`}`;
 }
 
@@ -1221,6 +1228,7 @@ function envReplayWire(box, sessionId) {
       const data = await api(`/api/env/sessions/${encodeURIComponent(sessionId)}/team/replay`);
       if (!section.isConnected || box.dataset.session !== sessionId) return;
       result.innerHTML = envReplayPanel(data.replay);
+      if (data.replay.status === "available" && typeof replayWire === "function") replayWire(result, data.replay.events);
       status.textContent = data.replay.status === "unavailable" ? "History unavailable." : "Replay loaded.";
       button.textContent = "Reload replay";
     } catch (error) {

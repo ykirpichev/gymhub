@@ -26,3 +26,24 @@ CI requires the repository's pinned Playwright/Chromium setup. No live participa
 
 This is only the result/replay portion of C4 (#133). The practice-to-challenge flow, roster/policy picker
 and broader trust/coverage/cost experience remain separate work.
+
+## Player (#291)
+
+Once loaded, the replay opens in a player (`gymhub/board/static/replay-player.js`). Play and Pause step
+through the events. A slider seeks with the keyboard (Home, End, arrows) or by touch. Previous and next
+buttons jump between instructions and questions, change requests, review decisions, and problems
+(conflicts, regressions, expired leases). The state panel is rebuilt only from the events up to the
+cursor: which cards exist and who holds them, which changes wait for review, how many questions are
+open, and each card's review history (for example `merge-1 sent back → merge-2 merged`). Seeking to the
+same event always gives the same state, and nothing that happened later is shown. Partial, unordered
+or unknown records degrade to "Other recorded event" without breaking the player. The full event list
+stays one click away.
+
+The player makes no request. It never starts a worker, calls a model, edits code or changes a score.
+Access is the replay endpoint's: roster members, each seeing only their own view.
+`tests/test_replay_player_ui.py` (`tests/ui/check_replay_player.cjs`) checks the pure state function
+and the keyboard and phone flows.
+
+Not in this slice: code diffs per revision (the replay has no raw merge ids by design) and spending
+updates (they are not board events; see the outcome panel, #290). Also not here: sharing a sanitized
+example with consent. That needs a redaction preview and an access check of its own.
