@@ -133,3 +133,105 @@ function replayWire(root, events) {
   }));
   show(-1);
 }
+
+// Sharing a sanitized copy by consent (gymhub/envtasks/replay_share.py). Private until the person previews the
+// exact copy others would see, ticks consent and makes a link; "Stop sharing" erases the copy.
+function replaySharedHtml(copy) {
+  const c = copy.coverage || {};
+  const notes = [c.history === "prefix_dropped" ? "Older records were no longer kept." : "",
+    c.contiguous === false ? "There are gaps in the retained records." : "",
+    c.not_shown ? `${Number(c.not_shown)} record${c.not_shown === 1 ? " was" : "s were"} not shown.` : ""].filter(Boolean).join(" ");
+  return `<p class="small">${esc(copy.notice || "")}</p>
+    <p class="small">${copy.events.length} event${copy.events.length === 1 ? "" : "s"}. "sharer" is the person who shared it; other labels are local pseudonyms. ${esc(notes)}</p>
+    ${copy.events.length ? replayPlayerHtml(copy.events) : '<p class="muted">No events in this copy.</p>'}
+    <details class="fold"><summary>Limitations</summary><ul class="small">${(copy.limitations || []).map(l => `<li>${esc(l)}</li>`).join("")}</ul></details>`;
+}
+
+function replayShareLink(shared) {
+  const origin = location.origin && location.origin !== "null" ? `${location.origin}${location.pathname}` : "";
+  return `${origin}${shared.url}`;
+}
+
+function replayShareWire(root, sessionId) {
+  const box = document.createElement("details");
+  box.className = "fold replay-share";
+  box.innerHTML = `<summary>Share a sanitized copy</summary>
+    <p class="small">Your replay is private. You can share a frozen copy without names, messages, code, tests, scores or spending.
+      Preview exactly what others would see first.</p>
+    <button type="button" data-share-preview>Preview the shared copy</button>
+    <p class="small" role="status" data-share-status></p><div data-share-body></div>`;
+  root.appendChild(box);
+  const url = `/api/env/sessions/${encodeURIComponent(sessionId)}/team/replay/share`;
+  const status = box.querySelector("[data-share-status]");
+  const body = box.querySelector("[data-share-body]");
+  const sharedHtml = (shared) => `<p><label class="small">Link for signed-in people on this board
+      <input type="text" readonly value="${esc(replayShareLink(shared))}" data-share-link></label></p>
+    <button type="button" data-share-revoke>Stop sharing</button>`;
+  const wireRevoke = (shared) => body.querySelector("[data-share-revoke]")?.addEventListener("click", async () => {
+    status.textContent = "Stopping…";
+    try {
+      await api(`/api/env/replay-shares/${encodeURIComponent(shared.share_id)}`, {method: "DELETE"});
+      body.innerHTML = "";
+      status.textContent = "No longer shared. The link stopped working and the copy was erased.";
+    } catch (error) {
+      status.textContent = error.message || "Could not stop sharing. Try again.";
+    }
+  });
+  box.querySelector("[data-share-preview]").addEventListener("click", async () => {
+    status.textContent = "Building the preview…";
+    body.innerHTML = "";
+    try {
+      const data = await api(url);
+      if (!box.isConnected) return;
+      body.innerHTML = `<div class="panel replay-share-preview" aria-label="Preview of the shared copy">${replaySharedHtml(data.preview)}</div>
+        ${data.shared ? sharedHtml(data.shared) : `<p><label class="small"><input type="checkbox" data-share-consent>
+          I agree to share this exact copy with ${esc((data.audience || "").toLowerCase())}. I can stop sharing at any time.</label></p>
+          <button type="button" class="primary" data-share-make disabled>Make a link</button>`}`;
+      if (data.preview.events.length) replayWire(body.querySelector(".replay-share-preview"), data.preview.events);
+      status.textContent = data.shared ? "Already shared. This is the copy others see." : "This is everything others would see.";
+      if (data.shared) return wireRevoke(data.shared);
+      const consent = body.querySelector("[data-share-consent]");
+      const make = body.querySelector("[data-share-make]");
+      consent.addEventListener("change", () => { make.disabled = !consent.checked; });
+      make.addEventListener("click", async () => {
+        if (!consent.checked) return;
+        make.disabled = true;
+        status.textContent = "Making the link…";
+        try {
+          const made = await api(url, {method: "POST", body: JSON.stringify({consent: true, digest: data.digest})});
+          consent.closest("p").remove();
+          make.replaceWith(Object.assign(document.createElement("div"), {innerHTML: sharedHtml(made.shared)}));
+          wireRevoke(made.shared);
+          status.textContent = "Shared. Anyone signed in to this board with the link can watch this copy.";
+        } catch (error) {
+          make.disabled = false;
+          status.textContent = error.status === 409 ? "The replay changed since your preview. Preview it again." : (error.message || "Could not share. Try again.");
+        }
+      });
+    } catch (error) {
+      if (!box.isConnected) return;
+      status.textContent = error.message || "Could not build the preview.";
+    }
+  });
+}
+
+async function renderSharedReplay(shareId) {
+  const here = location.hash;
+  setCrumbs([["Practice", "#/tasks"], ["Shared replay", null]]);
+  try {
+    const data = await api(`/api/env/replay-shares/${encodeURIComponent(shareId)}`);
+    if (location.hash !== here) return;
+    const copy = data.replay;
+    const task = copy.task || {};
+    const title = task.title || task.slug || "a team task";
+    view.innerHTML = `<section class="panel"><h2>Shared replay: ${esc(title)}</h2>
+      ${task.gym && task.slug ? `<p><a href="#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}">Open the task</a></p>` : ""}
+      ${data.yours ? '<p class="small">You shared this. Stop sharing from the attempt\'s coordination replay.</p>' : ""}
+      <div data-shared-replay>${replaySharedHtml(copy)}</div></section>`;
+    if (copy.events.length) replayWire(view.querySelector("[data-shared-replay]"), copy.events);
+  } catch (error) {
+    if (location.hash !== here) return;
+    view.innerHTML = `<section class="panel"><h2>Shared replay</h2><p>${error.status === 410
+      ? "This replay is no longer shared." : "There is no shared replay at this link."}</p></section>`;
+  }
+}
