@@ -50,6 +50,7 @@ async function renderEnvTasks() {
     <section class="panel"><h2>Repository tasks <span class="badge wait">preview</span></h2>
       <p class="muted">Fix a repository in a Linux workspace. Submit your changes to run hidden tests in a fresh container.</p>
       ${rows.length ? `<p><a class="primary-link" href="#/challenge">Arena · This week's challenge and leaderboard →</a></p>` : ""}
+      <p><a class="primary-link" href="#/scenarios">Scenarios · Lead and review agent work: five decisions, then the task →</a></p>
       <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
         an agent its own token for the agent API. <a href="#/profile">Your profile</a>: how you do alone, as a lead, a worker
         and a reviewer.</p></section>

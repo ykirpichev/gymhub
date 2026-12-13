@@ -167,6 +167,12 @@ def test_practice_journeys_and_drafts(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_agent_practice_scenarios(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_scenarios.cjs"), base], cwd=REPO, check=True, timeout=150)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
 def test_practice_review(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_practice_review.cjs"), base], cwd=REPO, check=True, timeout=120)
