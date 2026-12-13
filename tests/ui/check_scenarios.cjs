@@ -42,6 +42,7 @@ const base = process.argv[2], out = process.argv[3];
     // continue in the task
     await page.getByRole("link", { name: /Continue in the task/ }).click();
     await page.waitForURL(/#\/task\/terminal\/retry_storm/);
+    await page.locator("#env-work").waitFor();  // let the task page finish before leaving it
     // cost challenge
     await page.goto(base + "/#/scenario/cost-one-dollar");
     await page.waitForSelector(".scenario-decision");
