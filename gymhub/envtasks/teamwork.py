@@ -281,6 +281,13 @@ def _need(session: dict, mid: str, role: str) -> None:
         raise TeamError(403, f"Only the team's {role} can do that")
 
 
+def _mode(session: dict, mid: str, action: str) -> None:
+    """The attempt's way of working with agents (#288) may narrow what an agent seat does."""
+    from gymhub.envtasks import practice_modes
+
+    practice_modes.require(session, mid, action)
+
+
 def _team(session: dict) -> dict:
     team = session.get("team")
     if not team:
@@ -366,6 +373,7 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
     from gymhub.envtasks import service, snapshot
 
     team = _team(session)
+    _mode(session, mid, "merge")
     if not key or len(key) > 120:
         raise TeamError(400, "Send an Idempotency-Key header (any id, the same for retries)")
     doc_id = merge_doc_id(session["session_id"], key)
@@ -558,7 +566,8 @@ def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
     elif _regressions(team["main"].get("components"), components) and not merge.get("forced"):
         fields["state"] = "regressed"
         fields["regressions"] = _regressions(team["main"].get("components"), components)
-    elif any("reviewer" in r for r in team.get("roles", {}).values()) and not (merge.get("review") or {}).get("approve"):
+    elif ((any("reviewer" in r for r in team.get("roles", {}).values()) or _pair_review(session, merge))
+          and not (merge.get("review") or {}).get("approve")):
         fields["state"] = "awaiting_review"
     store.set("merges", merge["merge_id"], fields, merge=True)
     merge = {**merge, **fields}
@@ -570,6 +579,12 @@ def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
             _board(store, merge, "review" if fields["state"] == "awaiting_review" else "regressed")
     advance(store, blobs, merge["session_id"])
     return store.get("merges", merge["merge_id"])
+
+
+def _pair_review(session: dict, merge: dict) -> bool:
+    from gymhub.envtasks import practice_modes
+
+    return practice_modes.needs_person_review(session, merge)
 
 
 def _land(store: Store, merge: dict) -> None:
@@ -648,6 +663,7 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
     _team(session)
     _open(session)
     _need(session, mid, "reviewer")
+    _mode(session, mid, "review")
     merge = store.get("merges", merge_id)
     if not merge or merge.get("session_id") != session["session_id"]:
         raise TeamError(404, "No such merge")
@@ -659,6 +675,8 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
 
     version = store.get("task_versions", session.get("task_version_id", "")) or {}
     board = teamboard.load(store, session, version)
+    if approve and _pair_review(session, merge) and teamboard.member_kind(session, mid) != "human":
+        raise TeamError(403, "In Pair programmer mode a person approves every agent change")
     if approve:  # RFC 003: review by risk (fast lane or a person), and never one's own sponsor's work
         why_not = teamboard.approval_error(session, board, merge, version, mid)
         if why_not:
@@ -702,6 +720,7 @@ def submit(store: Store, blobs, session: dict, mid: str, key: str, *, submitted_
 
     team = _team(session)
     _need(session, mid, "lead")
+    _mode(session, mid, "submit")
     if not team["main"].get("rev"):
         raise TeamError(409, "Nothing is merged yet: main is still the starting workspace")
     if team.get("requires_reviewer") and not any("reviewer" in r for r in team["roles"].values()):
@@ -766,6 +785,7 @@ def save_workspace(store: Store, session: dict, mid: str, part: str = "", card: 
 
     team = _team(session)
     _open(session)
+    _mode(session, mid, "merge")
     ws = (team.get("workspaces") or {}).get(mid) or {}
     if ws.get("state") != "ready":
         raise TeamError(409, "Your workspace is not running")
@@ -789,6 +809,7 @@ def sync_workspace(store: Store, session: dict, mid: str) -> dict:
 
     team = _team(session)
     _open(session)
+    _mode(session, mid, "sync")
     ws = (team.get("workspaces") or {}).get(mid) or {}
     if ws.get("state") != "ready":
         raise TeamError(409, "Your workspace is not running")
@@ -886,7 +907,7 @@ def view(store: Store, session: dict, version: dict | None, *, merges: list[dict
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
         keep = keep + ("planted",)
     log_doc = store.get("session_log", session["session_id"]) or {}
-    return {"roles": team.get("roles") or {}, "directed": bool(team.get("directed")), "assignments": team.get("assignments") or {},
+    return {"roles": team.get("roles") or {}, "directed": bool(team.get("directed")), "practice_mode": team.get("practice_mode"), "assignments": team.get("assignments") or {},
             "main": {k: team.get("main", {}).get(k) for k in ("rev", "components", "reward", "merge_id")},
             "checks": int(team.get("checks") or 0), "max_checks": max_checks(store, session),
             "declared": {m: float(v) for m, v in (session.get("declared") or {}).items()},

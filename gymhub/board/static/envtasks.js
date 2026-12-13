@@ -1450,10 +1450,12 @@ function envRoom(box, board, team, me, session, redraw) {
   const set = (id, html) => { const el = box.querySelector(id); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; return true; } return false; };
   const lead = (team.roles[me.member] || []).includes("lead");
   const agentsHere = Object.values(board.kinds || {}).includes("agent");
-  set("#env-room-mode", !agentsHere ? "" : lead
+  set("#env-room-mode", (!agentsHere ? "" : lead
     ? `<label><input type="checkbox" id="env-room-directed" ${team.directed ? "checked" : ""}> Agents wait for my instructions</label>
        <span class="muted">${team.directed ? "They take no card on their own: tell them in the chat what to do." : "They take open cards and work on their own; the chat still reaches them."}</span>`
-    : `<span class="muted">${team.directed ? "Agents wait for instructions from their owner or the lead." : "Agents take open cards on their own."}</span>`);
+    : `<span class="muted">${team.directed ? "Agents wait for instructions from their owner or the lead." : "Agents take open cards on their own."}</span>`)
+    + (agentsHere && typeof modeLine === "function" ? modeLine(team, lead) : ""));
+  if (typeof modeWire === "function") modeWire(box, session.session_id, redraw);
   const toggle = box.querySelector("#env-room-directed");
   if (toggle) toggle.onchange = async () => {
     try {

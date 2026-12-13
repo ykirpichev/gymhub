@@ -94,6 +94,15 @@ def _scenario_routes():
 router.include_router(_scenario_routes())
 
 
+def _mode_routes():
+    from gymhub.envtasks import practice_modes  # #288: Coach, Pair programmer, Autonomous, Team lead
+
+    return practice_modes.router
+
+
+router.include_router(_mode_routes())
+
+
 def _outcome_routes():
     from gymhub.envtasks import outcome  # #290: what an attempt achieved and what it cost
 

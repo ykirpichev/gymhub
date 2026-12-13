@@ -291,6 +291,9 @@ def _instructed(session: dict, doc: dict, mid: str) -> bool:
 
 
 def claim(store: Store, session: dict, mid: str, card_id: str) -> dict:
+    from gymhub.envtasks import practice_modes
+
+    practice_modes.require(session, mid, "claim", BoardError)
     _member(session, mid)
     _open(session)
     out = {}
@@ -339,6 +342,9 @@ def release(store: Store, session: dict, mid: str, card_id: str, note: str = "")
 def hand(store: Store, session: dict, mid: str, card_id: str, to: str, note: str = "") -> dict:
     """The owner or the lead passes a card to a named member (an agent giving a card back to a person
     says why in the note: counted as judgment, not failure)."""
+    from gymhub.envtasks import practice_modes
+
+    practice_modes.require(session, mid, "claim", BoardError)
     _member(session, mid)
     _open(session)
     if to not in ((session.get("team") or {}).get("roles") or {}):

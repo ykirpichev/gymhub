@@ -219,6 +219,9 @@ def call(store, session: dict, mid: str, who: Principal, name: str, args: dict, 
         return _data(teamboard.brief(store, session, mid, card_id, version=version))
     if name in ("run", "read_file", "write_file"):
         op = {"run": "run", "read_file": "read", "write_file": "write"}[name]
+        from gymhub.envtasks import practice_modes
+
+        practice_modes.require(session, mid, op)  # #288: a Coach reads but neither runs nor writes
         return _step(store, session, mid, who, op, {k: args.get(k) for k in ("command", "timeout", "path", "content") if k in args})
     if name == "say":
         mine = next((c["id"] for c in teamboard.view(store, session, mid, version)["cards"]
