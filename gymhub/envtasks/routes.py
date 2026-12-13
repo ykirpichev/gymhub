@@ -93,6 +93,15 @@ def _scenario_routes():
 
 router.include_router(_scenario_routes())
 
+
+def _outcome_routes():
+    from gymhub.envtasks import outcome  # #290: what an attempt achieved and what it cost
+
+    return outcome.router
+
+
+router.include_router(_outcome_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")

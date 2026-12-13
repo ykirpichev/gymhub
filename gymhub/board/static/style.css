@@ -1107,3 +1107,6 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .replay-jump { display: flex; gap: 4px; align-items: center; }
 .replay-state { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .replay-state h5 { margin: 4px 0; }
+/* What an attempt achieved and cost (attempt-outcome.js) */
+.outcome-parts { list-style: none; padding: 0; columns: 2; }
+.outcome-spend tfoot th, .outcome-spend tfoot td { border-top: 1px solid var(--line); }

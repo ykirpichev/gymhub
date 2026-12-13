@@ -234,27 +234,6 @@ function envElapsed(result) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-function envComparison(session, earlier) {
-  if (!session.task_version_id || !session.result?.tier || session.result.reward == null || session.result.message) return "";
-  const matches = earlier.filter(other => other.task_version_id === session.task_version_id &&
-    (other.competition_id || "") === (session.competition_id || "") && other.result?.tier === session.result.tier &&
-    other.result.reward != null && !other.result.message);
-  const previous = matches.find(other => other.entrant?.view !== session.entrant?.view) || matches[0];
-  if (!previous) return "";
-  const row = (attempt, label) => {
-    const {result, entrant} = attempt;
-    const usage = result.usage;
-    const cost = usage?.hosted_pending || usage?.sandbox_pending ? "Pending" : usage?.cost_usd == null ? "Unknown" : "$" + Number(usage.cost_usd).toFixed(6);
-    return `<tr><th scope="row">${label}<br><span class="muted small">${esc(entrant?.view || "Unlabeled")}</span></th>
-      <td>${esc(result.reward)}</td><td>${envElapsed(result)}</td><td>${cost}</td></tr>`;
-  };
-  return `<details class="fold"><summary>Compare attempts on this version</summary>
-    <div class="attempt-scroll"><table class="table"><thead><tr><th>Roster</th><th>Reward</th><th>Elapsed</th><th>Est. cost</th></tr></thead>
-    <tbody>${row(session, "Latest")}${row(previous, "Earlier")}</tbody></table></div>
-    <p class="small muted">The comparison favors a different roster type. Both results have the same grading tier and come from practice or the same competition.
-      Elapsed time includes idle time. Costs can include declared spend. A roster shows who could participate.</p></details>`;
-}
-
 function envResultBody(session, team = null) {
   const result = session.result;
   if (!result) {
@@ -1163,7 +1142,7 @@ function envFinish(session, task, openWeek = null, earlier = []) {
         The leaderboard ranks unknown costs last in cost views.</p>` : "";
   const week = session.competition_id && scored;
   return `<div class="env-finish"><h3>${esc(head)}${envWho(session)}</h3>${envResultBody(session, sameVersion ? task.team : null)}
-    ${envComparison(session, earlier)}
+    <div id="env-outcome" data-session="${esc(session.session_id)}"></div>
     ${!session.competition_id ? `<p class="small">Practice result: this does not enter the weekly leaderboard.${openWeek ? " To compete, start a new weekly challenge attempt." : ""}</p>` : ""}
     ${week ? `<p id="env-finish-rank" data-competition="${esc(session.competition_id)}" data-name="${esc(session.entrant?.name || "")}" class="small">Finding your place on this week's leaderboard…</p>` : ""}
     ${cost}
@@ -1853,6 +1832,7 @@ async function renderEnvTask(gym, slug) {
   if (reviewing.length) practiceCompare(reviewing);
   envSummaryLoad(document.getElementById("env-summary"));
   envFinishRank(document.getElementById("env-finish-rank"));
+  if (typeof outcomeLoad === "function") outcomeLoad(document.getElementById("env-outcome"));
   view.querySelector("[data-again]")?.addEventListener("click", (event) => {
     event.preventDefault();
     const again = document.getElementById("env-again");
