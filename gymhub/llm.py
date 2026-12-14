@@ -7,7 +7,7 @@ Built in, each offered only when its key is set in the board's environment (depl
 the store, never a request):
 
     claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
-    openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
+    openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol); also openai-astra (gpt-6.3-astra), openai-luna (gpt-6-luna) and any other GPT-6+ the key lists
 
     qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default the shared gymhub-qwen4 endpoint)
     deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
@@ -56,6 +56,7 @@ OPENAI_PRICES = {
     "gpt-6.3-astra": {"input": 8.0, "output": 40.0, "cache_read": 0.40},
     "gpt-6.2-astra": {"input": 8.0, "output": 40.0, "cache_read": 0.40},
     "gpt-6.2-sol": {"input": 2.0, "output": 10.0, "cache_read": 0.10},
+    "gpt-6.1-terra": {"input": 1.0, "output": 5.0, "cache_read": 0.05},
     "gpt-6-luna": {"input": 0.10, "output": 0.50, "cache_read": 0.01},
 }
 UNKNOWN_PRICE = {"input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5}
@@ -222,9 +223,9 @@ def builtin() -> list[Provider]:
         _claude("claude", os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5")),
         _claude("claude-opus", "claude-opus-5-5"),
         _claude("claude-haiku", "claude-haiku-5-5"),
-        Provider("openai", _gpt_name(os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol")), "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
-                 key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens",
-                 efforts=ALL_EFFORTS),
+        _gpt("openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol")),
+        _gpt("openai-astra", "gpt-6.3-astra"),
+        _gpt("openai-luna", "gpt-6-luna"),
         # The shared Modal endpoint gymhub-qwen4. The gateway answers "unknown inference model" (HTTP 404) for the
         # Model APIs name Qwen/Qwen4-35B-A3B, so a name with a slash, or "off", turns Qwen4 off.
         _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or QWEN4_ENDPOINT),
@@ -232,6 +233,44 @@ def builtin() -> list[Provider]:
                or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
         _modal("kimi", "Kimi K3.1 Pro (Modal)", os.environ.get("GYMHUB_KIMI_ENDPOINT") or _hosted_endpoint("kimi-k3-1-pro")),
     ]
+
+
+def _gpt(pid: str, model: str) -> Provider:
+    return Provider(pid, _gpt_name(model), "openai", model, base_url=OPENAI_URL, key_env="OPENAI_API_KEY",
+                    params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens", efforts=ALL_EFFORTS)
+
+
+# Other GPT models the OpenAI key can use appear in the picker by themselves: GET /v1/models, kept an hour.
+# Only current chat families (gpt-<major>[.<minor>]-<name>, major 6 or later); no dated snapshots or specialized
+# variants (gpt-6.2-astra-law). GYMHUB_OPENAI_DISCOVER=0 turns this off.
+GPT_FAMILY = re.compile(r"gpt-(\d+)(?:\.\d+)?-[a-z]+")
+_DISCOVERED: dict = {}
+
+
+def _openai_models(key: str) -> list[str]:
+    response = httpx.get(OPENAI_URL + "/models", headers={"Authorization": "Bearer " + key}, timeout=5)
+    response.raise_for_status()
+    return [m.get("id", "") for m in response.json().get("data", []) if isinstance(m, dict)]
+
+
+def discovered_gpts(known: set[str]) -> list[Provider]:
+    key = os.environ.get("OPENAI_API_KEY", "")
+    if not key or os.environ.get("GYMHUB_OPENAI_DISCOVER", "1") == "0":
+        return []
+    now = time.time()
+    cached = _DISCOVERED.get(key[-8:])
+    if not cached or cached[0] < now:
+        try:
+            ids, ttl = _openai_models(key), 3600
+        except Exception:  # noqa: BLE001  the built-in GPT models still work
+            ids, ttl = [], 300
+        _DISCOVERED[key[-8:]] = cached = (now + ttl, ids)
+    found = []
+    for model in sorted(set(cached[1]), reverse=True):
+        family = GPT_FAMILY.fullmatch(model)
+        if family and int(family.group(1)) >= 6 and model not in known:
+            found.append(_gpt("openai-" + model.removeprefix("gpt-").replace(".", "-"), model))
+    return found
 
 
 def _hosted_endpoint(model_id: str) -> str:
@@ -283,7 +322,8 @@ def providers() -> list[Provider]:
     """Built-ins first; a GYMHUB_LLM_PROVIDERS entry with a built-in's id replaces it (explicit config wins)."""
     extra = {p.id: p for p in from_config(json.loads(os.environ.get("GYMHUB_LLM_PROVIDERS") or "[]"))}
     out = [extra.pop(p.id, p) for p in builtin()]
-    return out + list(extra.values())
+    gpts = [p for p in discovered_gpts({p.model for p in out}) if p.id not in extra]
+    return out + gpts + list(extra.values())
 
 
 def get(provider_id: str) -> Provider | None:
