@@ -55,3 +55,38 @@ def matches(problem, case: dict, frame: bytes) -> bool:
         if not torch.isfinite(h).all() or not torch.isfinite(y).all():
             raise ContractError("invalid reference output")
         return all(_matches(got, want, problem.atol, problem.rtol) for got, want in zip(outputs, (h, y)))
+
+
+def matches_suite(problem, cases, stream) -> bool:
+    """Check a completed binary capture in pinned case order, one frame at a time.
+
+    The caller owns the trusted cases and a blocking reader for a finite capture.
+    Transport failures propagate separately from a candidate's incorrect output.
+    """
+    if len(cases) != len(SHAPES):
+        raise ContractError("incomplete add_rms_norm suite")
+    # Validate the whole trusted profile before reading any candidate bytes.
+    sizes = []
+    for case, shape in zip(cases, SHAPES):
+        dims = case["rows"], case["cols"]
+        sizes.append(frame_size(*dims))
+        if dims != shape:
+            raise ContractError("unexpected add_rms_norm case order")
+
+    def read(limit):
+        chunk = stream.read(limit)
+        if type(chunk) is not bytes or len(chunk) > limit:
+            raise OSError("invalid capture reader response")
+        return chunk
+
+    for case, size in zip(cases, sizes):
+        frame = bytearray()
+        while len(frame) < size:
+            chunk = read(min(65536, size - len(frame)))
+            if not chunk:
+                return False
+            frame.extend(chunk)
+        if not matches(problem, case, bytes(frame)):
+            return False
+    # Probe once. Never drain an oversized capture or interpret trailing bytes.
+    return read(1) == b""

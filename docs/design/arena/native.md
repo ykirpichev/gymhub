@@ -401,3 +401,18 @@ fixtures from the pinned problem, including mismatches at the last element
 of either output. This checks the output interface only. Isolated GPU execution,
 synchronization, device resource limits, independent reruns and timing remain
 unqualified. There is no dispatch route or published score.
+
+### Checking a complete tensor capture
+
+`native_tensors.matches_suite` accepts the trusted seven functional cases and
+a blocking reader over a completed binary capture. Supply exactly one RMS1
+frame per case in the pinned order. The verifier derives each read limit
+from the trusted shape, handles short reads and compares both outputs before
+reading the next case. It probes at most one byte beyond the expected total.
+An early end, extra data or a wrong output fails the comparison. Invalid
+trusted dimensions and I/O errors instead stop verification without a score.
+
+The caller must bound capture storage and execution time independently.
+This internal helper does no GPU dispatch, grading publication or timing.
+The tests build captures from the pinned reference on CPU. Qualification and
+an independent GPU rerun remain pending.
