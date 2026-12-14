@@ -212,6 +212,11 @@ def pct(values, q):
     return values[min(len(values) - 1, int(round(q * (len(values) - 1))))]
 
 
+def _rubric_hit(rows, judges):
+    hits = [statistics.mean(r["scores"][j]["rubric"]) for r in rows for j in judges if r["scores"].get(j, {}).get("rubric")]
+    return round(100 * statistics.mean(hits), 1) if hits else None
+
+
 def summarize(rows: list[dict], judges: list[str]) -> list[dict]:
     out = []
     for name in dict.fromkeys(r["model"] for r in rows):
@@ -222,8 +227,7 @@ def summarize(rows: list[dict], judges: list[str]) -> list[dict]:
         out.append({
             "model": name, "served": ok[0]["model_served"] if ok else "", "answered": len(ok), "errors": len(mine) - len(ok),
             "quality": round(statistics.mean(means.values()), 1) if means else None, "by_judge": means,
-            "rubric_hit": round(100 * statistics.mean([statistics.mean(r["scores"][j]["rubric"]) for r in ok for j in judges
-                                                       if "rubric" in r["scores"].get(j, {})] or [0]), 1),
+            "rubric_hit": _rubric_hit(ok, judges),
             "guard_replaced": sum(r["guard_replaced"] for r in ok),
             "p50_seconds": pct([r["seconds"] for r in ok], 0.5), "p90_seconds": pct([r["seconds"] for r in ok], 0.9),
             "p50_first_token": pct([r["first_token_seconds"] for r in ok], 0.5),
@@ -241,17 +245,20 @@ def fmt(value, suffix=""):
 def report(summary, rows, judges, meta) -> str:
     lines = [f"# Tutor model comparison ({time.strftime('%Y-%m-%d', time.gmtime())})", "",
              f"{meta['cases']} cases (tutor actions explain/review/hint/interview/ask on algo, ml-coding, gpu (CUDA), triton; study chat on a "
-             f"CUDA selection and an LLM reading), the board's own prompts. Judges, blind: {', '.join(judges)}. "
+             f"CUDA selection and an LLM reading), the board's own prompts. Judges, blind: {', '.join(judges) or 'none'}. "
              "Quality 0-100 = half rubric points made, half correctness/specificity/pedagogy/concision.", ""]
     if meta.get("qwen"):
         q = meta["qwen"]
         lines += [f"Qwen4 ran on a Modal {q['gpu']} at ${q['usd_per_hour']}/h: cold start {q['cold_start']:.0f} s, GPU up {q['gpu_seconds']:.0f} s "
                   f"for this run (about ${q['gpu_seconds'] * q['usd_per_hour'] / 3600:.2f}). Its $/answer is wall time at that rate, one request at a time.", ""]
-    lines += ["| Model | Quality | " + " | ".join(f"Judge {j}" for j in judges) + " | Rubric hit | Spoiler guard | p50 s | p90 s | p50 first token s | tok/s | $/answer | $/1k answers | Errors |",
-              "|---|---|" + "---|" * len(judges) + "---|---|---|---|---|---|---|---|---|"]
+    if not judges:
+        lines += ["No judge had a key, so this run measured speed and cost only.", ""]
+    columns = ["Model", "Quality"] + [f"Judge {j}" for j in judges] + ["Rubric hit", "Spoiler guard", "p50 s", "p90 s", "p50 first token s",
+                                                                    "tok/s", "$/answer", "$/1k answers", "Errors"]
+    lines += ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
     for s in sorted(summary, key=lambda s: -(s["quality"] or 0)):
-        lines.append(f"| {s['model']} ({s['served']}) | **{fmt(s['quality'])}** | " + " | ".join(fmt(s["by_judge"].get(j)) for j in judges)
-                     + f" | {fmt(s['rubric_hit'], '%')} | {s['guard_replaced']} | {fmt(s['p50_seconds'])} | {fmt(s['p90_seconds'])} | "
+        lines.append(f"| {s['model']} ({s['served']}) | **{fmt(s['quality'])}** | " + "".join(fmt(s["by_judge"].get(j)) + " | " for j in judges)
+                     + f"{fmt(s['rubric_hit'], '%')} | {s['guard_replaced']} | {fmt(s['p50_seconds'])} | {fmt(s['p90_seconds'])} | "
                        f"{fmt(s['p50_first_token'])} | {fmt(s['tokens_per_second'])} | {fmt(s['usd_per_answer'])} | "
                        f"{fmt(None if s['usd_per_answer'] is None else round(s['usd_per_answer'] * 1000, 2))} | {s['errors']} |")
     lines += ["", "Spoiler guard: guided turns (hint, interview, feedback) whose answer contained code, which the board replaces with a "
@@ -297,8 +304,10 @@ def main(argv=None):
     skipped = [p.id for p in wanted if not p.configured()]
     models = [p for p in wanted if p.configured()]
     judges = [j for j in (model(spec) for spec in filter(None, args.judges.split(","))) if j.configured()]
-    if not judges:
+    if not judges and not args.qwen:
         raise SystemExit("no judge has a key (ANTHROPIC_API_KEY or OPENAI_API_KEY)")
+    if not judges:
+        print("No judge has a key: measuring speed and cost only, no quality scores.", flush=True)
     print(f"{len(cases)} cases; models {[p.id for p in models]}; skipped (no key) {skipped}; judges {[j.id for j in judges]}", flush=True)
 
     meta = {"cases": len(cases), "skipped": skipped}
@@ -324,6 +333,8 @@ def main(argv=None):
             qwen.__exit__(None, None, None)
             meta["qwen"] = {"gpu": qwen.module.GPU, "usd_per_hour": GPU_USD_PER_HOUR.get(qwen.module.GPU.upper(), 8.0),
                             "cold_start": qwen.cold_start, "gpu_seconds": qwen.gpu_seconds}
+    for r in rows:
+        r.setdefault("scores", {})
     by_id = {c["id"]: c for c in cases}
     work = [(r, j) for r in rows if "error" not in r for j in judges]
     with concurrent.futures.ThreadPoolExecutor(8) as pool:

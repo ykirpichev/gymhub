@@ -53,8 +53,8 @@ jobs:
       - name: Check for keys
         id: keys
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ]; then
-            echo "No ANTHROPIC_API_KEY or OPENAI_API_KEY secret, so nothing can judge; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ] && { [ -z "$MODAL_TOKEN_ID" ] || [ "$QWEN" != "true" ]; }; then
+            echo "No ANTHROPIC_API_KEY or OPENAI_API_KEY secret (and no Qwen4 run), so nothing to do; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
             echo "have=0" >> "$GITHUB_OUTPUT"
           else
             echo "have=1" >> "$GITHUB_OUTPUT"
