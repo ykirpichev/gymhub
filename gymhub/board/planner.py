@@ -645,6 +645,14 @@ def chat(request, body: Question, store, user):
                                  background=BackgroundTask(resources.close))
 
 
+def _timing(chosen, effort, reply):
+    """One line per answer: which model, how fast the first word came, how long and how many tokens."""
+    s = reply.stats()
+    logging.getLogger("gymhub.board").info(
+        "Study tutor %s (%s, effort %s): first text %ss, done %ss, %s in / %s out tokens, stop %s",
+        chosen.id, s["model"], effort or "fast", s["first_token_seconds"], s["seconds"], s["input_tokens"], s["output_tokens"], reply.stop)
+
+
 def _streams(request, action) -> bool:
     """Whether this reply streams. A coaching action that must not hand over an implementation (hint, interview,
     feedback) is checked whole before the learner sees it (tutor.coaching_reply); any other reply streams, so a
@@ -688,6 +696,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     try:
         if not _streams(request, action):
             reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation, effort=effort)
+            _timing(chosen, effort, reply)
             charge(reply)
             if reply.stop == "refusal" or not reply.text:
                 raise ValueError("no answer")
@@ -714,6 +723,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
                 started = True
                 yield json.dumps({"text": text}) + "\n"
         except StopIteration as done:
+            _timing(chosen, effort, done.value)
             charge(done.value)
             yield json.dumps({"done": True, "model": done.value.stats()}) + "\n"
         except Exception as exc:  # noqa: BLE001  never forward provider errors
