@@ -113,18 +113,46 @@ a.plan-create:hover { border-color: currentColor; }
 .plan-preview-day p { margin: 3px 0; color: var(--muted); }
 .plans.study { max-width: 1380px; }
 #view:has(.study-grid), .plans.study:has(.study-grid) { max-width: none; }
+.plans.study:has(.study-grid) { margin: 0; }
+.study-nav {
+  display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center;
+  font-size: 13px; min-height: 43px; margin-bottom: 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); padding-bottom: 8px;
+}
+.study-nav > * { white-space: nowrap; }
+.study-nav a { font-weight: 600; }
+.study-nav a:hover { color: var(--good); text-decoration: underline; }
+.study-nav .study-select:not([hidden]) {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: auto;
+  padding: 6px 10px; font-size: 13px; color: var(--good);
+}
+.study-nav .study-select:hover { background: var(--code-bg); }
+.study-grid .study-lesson h1 { line-height: 34px; margin: 0 0 14px; }
 .study-grid { display: flex; align-items: flex-start; }
-.study-grid > .study-lesson { flex: 0 1 min(42%, 800px); }
+.study-grid > .study-lesson { flex: 0 1 min(42%, 800px); container-type: inline-size; }
+@container (max-width: 470px) {
+  .study-nav { column-gap: 10px; }
+  .study-nav > * > span { display: none; }
+  .study-nav .study-select:not([hidden]) { padding-inline: 8px; }
+}
 .study-grid > .study-scratch { flex: 1; }
 #study-grip { flex: 0 0 24px; align-self: stretch; }
-/* Keep the handle visible even halfway through a long prompt. */
-#study-grip::before { position: sticky; top: calc(50dvh - 21px); align-self: start; }
 @media (min-width: 961px) {
+  body:has(#view > .study .study-grid) { display: flex; flex-direction: column; height: 100dvh; }
   body:has(.study-grid) > .app-header { padding-inline: 20px; }
+  body:has(.study-grid) > .app-footer { display: none; }
+  #view:has(.study-grid) { flex: 1; min-height: 0; margin: 0; padding: 12px 16px; }
+  .plans.study:has(.study-grid), .study-grid { height: 100%; }
+  .study-grid > .panel {
+    position: static; height: 100%; max-height: none; overflow: auto;
+    min-width: 0; margin-bottom: 0; padding-block: 16px;
+  }
+  .study-nav { position: sticky; top: -16px; z-index: 1; min-height: 59px; padding-top: 16px; margin-top: -16px; }
+  .study-grid > .study-lesson { scroll-padding-top: 80px; }
   .study-grid > .panel.study-scratch { min-width: 480px; }
   /* Give the editor the space left by the toolbar, output and any open tools. */
   .study-grid > .study-scratch.scratch-auto {
-    display: flex; flex-direction: column; height: calc(100dvh - 90px);
+    display: flex; flex-direction: column;
   }
   .study-grid > .scratch-auto > * { flex-shrink: 0; }
   .study-grid > .scratch-auto #scratch { flex: 1 0 max(200px, 30dvh); }
