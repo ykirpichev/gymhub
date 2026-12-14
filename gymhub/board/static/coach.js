@@ -18,13 +18,14 @@ const exerciseCoach = (() => {
 
   function mount(host, gym, current, hints) {
     const sessions = new Map();
-    let provider = gym.tutor ? "AI tutor" : studyPlans.canAsk(gym.id) ? "DeepSeek" : "";
+    const provider = gym.tutor || studyPlans.canAsk(gym.id);
+    const surface = gym.tutor ? "tutor" : "chat";  // which endpoint answers, for the model picker (ai-picker.js)
     const actions = {
       review: "Review my approach", explain: "Explain my last failure", interview: "Interview me",
       hint: "Give me one more hint", ask: "Ask coach", feedback: "Check my reasoning"
     };
     let usage;
-    if (gym.tutor) api("/api/my/tutor").then(info => { usage = info; provider = info.provider_label || provider; refresh(); }).catch(() => {});
+    if (gym.tutor) api("/api/my/tutor").then(info => { usage = info; refresh(); }).catch(() => {});
 
     function refresh() {
       if (!host.isConnected) return;
@@ -67,12 +68,7 @@ const exerciseCoach = (() => {
       }
       const budget = usage?.paused ? " The monthly board budget is exhausted."
         : usage?.budget != null ? ` $${usage.usage.usd.toFixed(2)} of $${usage.budget.toFixed(2)} used this month.` : "";
-      const pick = q(".coach-model");
-      if (usage?.providers?.length > 1 && pick.hidden) {  // admins compare models on real exercises
-        pick.innerHTML = usage.providers.map(m => `<option value="${esc(m.id)}"${m.id === usage.provider ? " selected" : ""}>${esc(m.label)}</option>`).join("");
-        pick.hidden = false;
-      }
-      q(".coach-cost").textContent = `Paid ${provider} requests share the problem, your code, message and previous reply${gym.tutor ? ", authored hints" : ""} and, for failures, submission output.${budget}`;
+      q(".coach-cost").textContent = `Requests to the model you pick share the problem, your code, message and previous reply${gym.tutor ? ", authored hints" : ""} and, for failures, submission output.${budget}`;
     }
 
     function create(key) {
@@ -91,9 +87,10 @@ const exerciseCoach = (() => {
           <button>Next question</button><p class="small muted">AI coaching is unavailable here. These prompts work offline.</p></div>
         <div class="coach-log" role="log" aria-label="Coaching conversation"></div>
         <form><textarea rows="3" maxlength="2000" required aria-label="Message to coach" placeholder="Where are you stuck?"></textarea>
-          <div class="coach-send"><select class="coach-model" hidden aria-label="Tutor model (admins)"></select><button type="button" class="ghost" data-clear>Clear</button><button class="primary" data-ai="ask">Ask coach</button></div>
+          <div class="coach-send"><span class="coach-picker"></span><button type="button" class="ghost" data-clear>Clear</button><button class="primary" data-ai="ask">Ask coach</button></div>
           </form><div class="coach-status" role="status"></div>`;
       const input = q("textarea"), log = q(".coach-log");
+      aiPicker.mount(q(".coach-picker"), surface);
       const prompts = ["Which value must stay true after each step? Explain why.", "What input would expose a boundary error?",
         "Which operation dominates the cost as the input grows?", "How could you test your assumption with a smaller example?"];
       let index = 0;
@@ -138,7 +135,7 @@ const exerciseCoach = (() => {
           if (gym.tutor) {
             result = await api(`/api/gyms/${encodeURIComponent(gym.id)}/problems/${encodeURIComponent(p.slug)}/tutor`, {
               method:"POST", body:JSON.stringify({action, lang, code, question, previous, job_id:action === "explain" ? session.failure.id : null,
-                ...(q(".coach-model").hidden ? {} : {provider: q(".coach-model").value})})
+                ...aiPicker.choice("tutor")})
             });
             if (usage && result.usage) usage.usage = result.usage;
           } else {
@@ -151,14 +148,15 @@ const exerciseCoach = (() => {
             }
             const instruction = action === "interview" ? "Ask one interview question about my implementation. Wait for me to answer."
               : action === "feedback" ? "Evaluate my reasoning about the previous question. " + question : question || actions[action];
-            result = await api("/api/plans/chat", {method:"POST", body:JSON.stringify({
+            result = await api("/api/plans/chat", {method:"POST", body:JSON.stringify({...aiPicker.choice("chat"),
               gym:gym.id, exercise:p.slug, coach_action:action, context:context.slice(0,16000), question:instruction.slice(0,2000)
             })});
           }
           if (host.isConnected && current()?.data.problem.slug === p.slug) roundReview.help();
           message("You", question || actions[action]);
           message("Coach", result.text);
-          if (result.model) {  // admins only: what this answer cost and how fast it came
+          aiPicker.answered(surface);
+          if (result.model) {  // what this answer cost and how fast it came
             const m = result.model, note = document.createElement("div");
             note.className = "small muted";
             note.textContent = `${m.model} · ${m.seconds}s${m.first_token_seconds != null ? ` (first token ${m.first_token_seconds}s)` : ""} · ${m.output_tokens} tokens · $${m.usd.toFixed(4)}`;

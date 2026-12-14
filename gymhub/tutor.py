@@ -2,8 +2,9 @@
 
 The model is pluggable (gymhub/llm.py): Claude by default, or the OpenAI API, or any OpenAI-compatible
 server (Modal Direct endpoints, the Qwen4 vLLM app, Ollama). Admin > AI spend picks the tutor's provider
-(settings/ai.tutor_provider; GYMHUB_TUTOR_PROVIDER is the default), and an admin may name one per request
-to compare them side by side. examples/tutor-eval/ compares them offline on a fixed set of cases.
+(settings/ai.tutor_provider; GYMHUB_TUTOR_PROVIDER is the default), and the assistant's model picker lets anyone
+name another configured model and an effort level (Fast / Balanced / Deep) per request; members pay for it from
+their own monthly budget. examples/tutor-eval/ compares them offline on a fixed set of cases.
 
     tutor_usage/{uid}__{YYYY-MM}   requests, input_tokens, output_tokens, usd
     ai_spend/{YYYY-MM}             requests, usd: everything the board spent on Claude that month
@@ -211,22 +212,33 @@ def _client():
     return anthropic.Anthropic(timeout=120, max_retries=2)
 
 
-def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None, provider_name: str | None = None) -> dict:
+def check_budget(store, uid: str, unlimited: bool) -> None:
+    """Raise BudgetExceeded before a paid request: the board's monthly cap, then the member's own."""
+    if board_cap_reached(store):
+        raise BoardBudgetExceeded(BOARD_CAP_MESSAGE)
+    if not unlimited and usage(store, uid)["usd"] >= monthly_budget():
+        raise BudgetExceeded(f"You have used this month's AI budget (${monthly_budget():.2f}). It resets on the 1st.")
+
+
+def charge(store, uid: str, reply: llm.Reply) -> dict:
+    """Charge one paid reply to the board and to the member's monthly budget."""
+    return _charge(store, uid, reply)
+
+
+def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None, provider_name: str | None = None,
+        effort: str | None = None) -> dict:
     """Run one tutor request within the user's budget. Returns {"text", "usage", "model"}.
 
-    provider_name is for admins comparing models; members always get the board's tutor provider."""
+    provider_name and effort come from the assistant's model picker; without them the board's tutor answers at Fast."""
     if action not in ACTIONS:
         raise ValueError(f"unknown tutor action {action!r}")
     chosen = provider(store, provider_name)
     if chosen is None:
         raise TutorUnavailable("The tutor is not set up on this board." if not provider_name else f"{provider_name} is not set up on this board.")
-    if board_cap_reached(store):
-        raise BoardBudgetExceeded(BOARD_CAP_MESSAGE)
-    if not unlimited and usage(store, uid)["usd"] >= monthly_budget():
-        raise BudgetExceeded(f"You have used this month's tutor budget (${monthly_budget():.2f}). It resets on the 1st.")
+    check_budget(store, uid, unlimited)
     if client is None and chosen.kind == "anthropic":
         client = _client()
-    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort="low", client=client,
+    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort=effort, client=client,
                          conversation=f"tutor:{uid}:{prompt[:200]}")
     spent = _charge(store, uid, reply)
     if reply.stop == "refusal":

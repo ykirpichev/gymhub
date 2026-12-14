@@ -233,6 +233,12 @@ def test_practice_review(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_ai_model_picker(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ai_picker.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
 def test_selection_tutor(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_selection_tutor.cjs"), base], cwd=REPO, check=True, timeout=90)

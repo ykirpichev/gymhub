@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from gymhub import llm, tutor
 from gymhub.board import planner
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
-from tests.test_gym_access import _gym, people  # noqa: F401  (fixture)
+from tests.test_gym_access import UIDS, _gym, people  # noqa: F401  (fixture)
 from tests.test_planner import request
 from tests.test_tutor import FakeClaude
 
@@ -90,7 +90,7 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([{"id": "qwen4", "base_url": "https://x.example/v1", "model": "m",
                                                             "key_env": "GYMHUB_QWEN_KEY"}]))
     assert llm.get("qwen4").base_url == "https://x.example/v1"
-    assert [p.id for p in llm.providers()][:5] == ["claude", "openai", "qwen4", "deepseek", "kimi"]
+    assert [p.id for p in llm.providers()][:7] == ["claude", "claude-opus", "claude-haiku", "openai", "qwen4", "deepseek", "kimi"]
 
 
 def test_chat_gate_serves_several_learners_but_one_reply_each():
@@ -149,21 +149,34 @@ def _ask(c, **body):
     return c.post("/api/gyms/g1/problems/p/tutor", json={"action": "review", "lang": "python", "code": "def solve(a): return a", **body}, headers=H)
 
 
-def test_admin_picks_the_tutor_model_and_can_compare_per_request(board, people, openai, monkeypatch):
+def test_admin_picks_the_tutor_model_and_anyone_can_pick_per_request(board, people, openai, monkeypatch):
     claude = FakeClaude()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setattr(tutor, "_client", lambda: claude)
     _setup(board)
     owner, eve = people["owner"], people["eve"]
     ai = owner.get("/api/admin/users").json()["ai"]
-    assert ai["tutor_provider"] == "claude" and [p["id"] for p in ai["providers"]] == ["claude", "openai"]
+    assert ai["tutor_provider"] == "claude"
+    assert [p["id"] for p in ai["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai"]
     assert ai["chat_provider"] == "planner"
-    # Members get Claude and see no per-answer stats; they may not choose a model.
+    # Members get Claude at Fast by default, with what the answer cost and how fast it came.
     reply = _ask(eve)
-    assert reply.status_code == 200 and "model" not in reply.json() and len(claude.calls) == 1
-    assert _ask(eve, provider="openai").status_code == 403
-    assert eve.get("/api/my/tutor").json()["provider_label"] == "Claude (Anthropic API)"
-    assert "providers" not in eve.get("/api/my/tutor").json()
+    assert reply.status_code == 200 and reply.json()["model"]["provider"] == "claude" and len(claude.calls) == 1
+    assert claude.calls[-1]["output_config"] == {"effort": "low"} and claude.calls[-1]["model"] == "claude-sonnet-5-5"
+    assert eve.get("/api/my/tutor").json()["provider_label"] == "Claude Sonnet 5.5"
+    assert [p["id"] for p in eve.get("/api/my/tutor").json()["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai"]
+    # They pick another model and a deeper effort per request, paid from their own budget.
+    spent = eve.get("/api/my/tutor").json()["usage"]["usd"]
+    assert _ask(eve, provider="claude-opus", effort="deep").status_code == 200
+    assert claude.calls[-1]["model"] == "claude-opus-5-5" and claude.calls[-1]["output_config"] == {"effort": "high"}
+    assert claude.calls[-1]["max_tokens"] == llm.THINKING_TOKENS
+    assert eve.get("/api/my/tutor").json()["usage"]["usd"] > spent
+    assert _ask(eve, effort="extreme").status_code == 422
+    mine = _ask(eve, provider="openai", effort="balanced").json()
+    assert mine["text"] == "Check the bound." and openai[-1]["body"]["reasoning_effort"] == "medium"
+    # A member over their monthly budget is stopped before the call.
+    assert _ask(eve, provider="openai").status_code == 429
+    board.store.set("tutor_usage", f"{UIDS['eve']}__{tutor.month()}", {"usd": 0.0})
     # An admin compares: the same exercise on OpenAI, with speed and cost.
     mine = _ask(owner, provider="openai").json()
     assert mine["text"] == "Check the bound." and mine["model"]["provider"] == "openai" and mine["model"]["usd"] > 0
@@ -174,9 +187,9 @@ def test_admin_picks_the_tutor_model_and_can_compare_per_request(board, people, 
     assert eve.put("/api/admin/ai", json={"monthly_usd": 20, "tutor_provider": "openai"}, headers=H).status_code == 403
     assert owner.put("/api/admin/ai", json={"monthly_usd": 20, "tutor_provider": "missing"}, headers=H).status_code == 400
     assert owner.put("/api/admin/ai", json={"monthly_usd": 20, "tutor_provider": "openai"}, headers=H).status_code == 200
-    calls = len(openai)
-    assert _ask(eve).json()["text"] == "Check the bound." and len(openai) == calls + 1 and len(claude.calls) == 1
-    assert eve.get("/api/my/tutor").json()["usage"]["usd"] == pytest.approx(0.009 + 2.05)
+    calls, asked = len(openai), len(claude.calls)
+    assert _ask(eve).json()["text"] == "Check the bound." and len(openai) == calls + 1 and len(claude.calls) == asked
+    assert eve.get("/api/my/tutor").json()["usage"]["usd"] == pytest.approx(2.05)
     # Saving only the cap keeps the model.
     assert owner.put("/api/admin/ai", json={"monthly_usd": 30}, headers=H).status_code == 200
     assert tutor.provider_id(board.store) == "openai" and tutor.board_budget(board.store) == 30
@@ -195,7 +208,7 @@ def test_study_chat_can_use_another_provider(monkeypatch, tmp_path, board, opena
     store = board.store
     store.set("settings", "ai", {"chat_provider": "openai"})
     body = planner.Question(context="Transpose axes", question="How big is float32?")
-    assert planner.chat(request(), body, store, None) == {"text": "Check the bound."}
+    assert planner.chat(request(), body, store, None)["text"] == "Check the bound."
     sent = openai[-1]["body"]["messages"]
     assert "math and programming tutor" in sent[0]["content"] and json.loads(sent[1]["content"])["question"] == "How big is float32?"
     assert tutor.board_usage(store)["usd"] == pytest.approx(2.05)
@@ -211,5 +224,103 @@ def test_study_chat_can_use_another_provider(monkeypatch, tmp_path, board, opena
         await reply.background()
         return lines
 
-    assert asyncio.run(read()) == [{"text": "Check "}, {"text": "the bound."}, {"done": True}]
+    lines = asyncio.run(read())
+    assert lines[:2] == [{"text": "Check "}, {"text": "the bound."}] and lines[2]["done"] is True
+    assert lines[2]["model"]["provider"] == "openai"
     assert not planner.BUSY.locked()
+
+
+def test_effort_maps_onto_each_providers_own_control(openai, monkeypatch):
+    p = llm.get("openai")
+    assert p.efforts == ("fast", "balanced", "deep")
+    llm.complete(p, "s", "p", max_tokens=300, effort="deep")
+    body = openai[-1]["body"]
+    assert body["reasoning_effort"] == "high" and body["max_completion_tokens"] == llm.THINKING_TOKENS
+    llm.complete(p, "s", "p", max_tokens=300)  # no effort named: Fast, as before the picker
+    assert openai[-1]["body"]["reasoning_effort"] == "low" and openai[-1]["body"]["max_completion_tokens"] == 300
+    # The open models on Modal have only thinking off (Fast) or on (Deep); Balanced answers at Fast.
+    monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
+    qwen = llm.get("qwen4")
+    assert qwen.efforts == ("fast", "deep") and qwen.effort("balanced") == "fast"
+    assert qwen.request_params("deep")["chat_template_kwargs"] == {"thinking": True, "enable_thinking": True}
+    assert qwen.request_params("balanced")["chat_template_kwargs"] == {"thinking": False, "enable_thinking": False}
+    # A model from GYMHUB_LLM_PROVIDERS has one fixed setting and keeps its own params.
+    monkeypatch.setenv("GYMHUB_KEY", "k")
+    monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([{"id": "local", "base_url": "http://localhost:1/v1", "model": "m",
+                                                            "key_env": "GYMHUB_KEY", "params": {"temperature": 0}}]))
+    local = llm.get("local")
+    assert local.efforts == () and local.request_params("deep") == {"temperature": 0} and not local.thinks("deep")
+    # The picker's cost hint grows with effort; an unpriced model shows none.
+    hint = p.describe()["usd_per_answer"]
+    assert hint["fast"] < hint["balanced"] < hint["deep"]
+    assert local.describe()["usd_per_answer"] == {"fast": None}
+    assert llm.get("claude").label == "Claude Sonnet 5.5" and p.label == "GPT-6.2 Sol"
+
+
+def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypatch, tmp_path, board, openai, people):
+    monkeypatch.setattr(planner, "CONFIG", tmp_path / "planner.json")
+    monkeypatch.setattr(planner, "BINARY", tmp_path)
+    eve = people["eve"]
+    found = eve.get("/api/ai/models").json()
+    assert [m["id"] for m in found["models"]] == ["openai"] and found["defaults"] == {"chat": "openai", "tutor": "claude"}
+    assert found["budget"] == tutor.monthly_budget() and [e["id"] for e in found["efforts"]] == ["fast", "balanced", "deep"]
+    assert people["owner"].get("/api/ai/models").json()["budget"] is None
+    # With the planner's endpoint, DeepSeek answers the chat (free to members) and the per-token DeepSeek is tutor-only.
+    monkeypatch.setenv("GYMHUB_AUTH", "dev")
+    planner.CONFIG.write_text('{"endpoint":"test.us-west.modal.direct"}')
+    monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
+    monkeypatch.setenv("GYMHUB_DEEPSEEK_ENDPOINT", "ds-1.us-west.modal.direct")
+    found = planner.picker(request(), board.store)
+    surfaces = {m["id"]: m["surfaces"] for m in found["models"]}
+    assert surfaces["planner"] == ["chat"] and surfaces["deepseek"] == ["tutor"] and surfaces["openai"] == ["chat", "tutor"]
+    assert found["defaults"]["chat"] == "planner"
+
+
+def test_study_chat_uses_the_learners_pick_and_effort(monkeypatch, tmp_path, board, openai):
+    monkeypatch.setenv("GYMHUB_AUTH", "dev")
+    monkeypatch.setattr(planner, "CONFIG", tmp_path / "planner.json")
+    monkeypatch.setattr(planner, "BINARY", tmp_path)
+    planner.CONFIG.write_text('{"endpoint":"test.us-west.modal.direct"}')
+    sent = []
+
+    class Upstream:
+        status_code = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def iter_lines(self):
+            yield 'data: {"choices":[{"delta":{"content":"Deep answer."}}]}'
+            yield "data: [DONE]"
+
+    def upstream(payload, headers, timeout):
+        sent.append(payload)
+        return Upstream()
+
+    monkeypatch.setattr(planner, "_upstream", upstream)
+    monkeypatch.setattr(planner, "token", lambda config: "test")
+    store = board.store
+    deep = planner.Question(context="Transpose axes", question="Why?", effort="deep")
+    assert planner.chat(request(), deep, store, None)["text"] == "Deep answer."
+    assert sent[-1]["chat_template_kwargs"]["thinking"] is True and sent[-1]["max_tokens"] == planner.OUTPUT_TOKENS
+    assert "effort" not in json.loads(sent[-1]["messages"][0]["content"].splitlines()[-1])
+    planner.chat(request(), planner.Question(context="Transpose axes", question="Why?"), store, None)
+    assert sent[-1]["chat_template_kwargs"]["thinking"] is False and sent[-1]["max_tokens"] == 4096
+    # Another model by name, at its own effort.
+    picked = planner.Question(context="Transpose axes", question="Why?", provider="openai", effort="balanced")
+    assert planner.chat(request(), picked, store, None)["model"]["provider"] == "openai"
+    assert openai[-1]["body"]["reasoning_effort"] == "medium"
+    with pytest.raises(HTTPException) as err:
+        planner.chat(request(), planner.Question(context="x", question="y", provider="kimi"), store, None)
+    assert err.value.status_code == 400
+    # A member pays for a paid pick from their own budget; over it, they are told to switch.
+    member = type("U", (), {"uid": "m1", "is_admin": False, "role": "member"})()
+    monkeypatch.setattr(planner, "connection", lambda *a, **k: __import__("contextlib").nullcontext({"endpoint": "e"}))
+    planner.chat(request(), picked, store, member)
+    assert tutor.usage(store, "m1")["usd"] == pytest.approx(2.05)
+    with pytest.raises(HTTPException) as err:
+        planner.chat(request(), picked, store, member)
+    assert err.value.status_code == 429 and "DeepSeek" in err.value.detail

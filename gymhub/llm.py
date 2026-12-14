@@ -73,6 +73,23 @@ MODAL_PRICES = {"qwen4": {"input": 0.06, "output": 0.36, "cache_read": 0.003},
 # 7.8 s to the end; thinking off, 0.7 s and 3.7 s, and 0.54 s on a reused connection.
 _NO_THINKING = {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}
 MODAL_FAST = {"qwen4": _NO_THINKING, "deepseek": _NO_THINKING, "kimi": _NO_THINKING}
+THINKING = {"chat_template_kwargs": {"thinking": True, "enable_thinking": True}}
+
+# The assistant's effort picker. Each level maps onto the provider's own control: Claude's output_config.effort,
+# OpenAI's reasoning_effort, and thinking off/on for the open models on Modal (they have no middle setting).
+# "fast" is what every provider did before the picker, so a request that names no effort is unchanged.
+EFFORTS = {"fast": "Fast", "balanced": "Balanced", "deep": "Deep"}
+DEFAULT_EFFORT = "fast"
+EFFORT_HINTS = {"fast": "Answers at once",
+                "balanced": "Thinks briefly first",
+                "deep": "Thinks it through: slower, uses more tokens"}
+_CLAUDE_EFFORT = {"fast": "low", "balanced": "medium", "deep": "high"}
+_OPENAI_EFFORT = {"fast": "low", "balanced": "medium", "deep": "high"}
+THINKING_TOKENS = 16384  # room for hidden reasoning before the visible answer at a thinking effort
+# A typical assistant turn, for the cost hint next to each model: a statement, some code, a short answer.
+TYPICAL_TURN = {"input": 3000, "output": 700}
+# Reasoning tokens are billed as output: a rough multiple of the visible answer, for the hint only (charges use real usage).
+OUTPUT_FACTOR = {"fast": 1, "balanced": 2, "deep": 4}
 _KEY_ENV = re.compile(r"(?:GYMHUB|OPENAI|ANTHROPIC|MODAL)_[A-Z0-9_]+")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_TEXT = 60_000
@@ -96,6 +113,7 @@ class Provider:
     params: dict = field(default_factory=dict)
     max_tokens_field: str = "max_tokens"
     fallback_keys: tuple = ()  # more environment variables or /var/run files, tried in order
+    efforts: tuple = ()  # the effort levels this model offers (EFFORTS); () means one fixed setting
 
     def key(self) -> str:
         for source in ((self.key_file or self.key_env), *self.fallback_keys):
@@ -121,6 +139,34 @@ class Provider:
     def public(self) -> dict:
         return {"id": self.id, "label": self.label, "model": self.model}
 
+    def effort(self, wanted: str | None) -> str:
+        """The effort to use: the one asked for if this model offers it, else the default."""
+        return wanted if wanted in self.efforts else DEFAULT_EFFORT
+
+    def describe(self) -> dict:
+        """What the assistant's model picker shows: name, efforts and a rough cost of one answer per effort."""
+        price = price_of(self, self.model)
+        turn = {}
+        for effort in self.efforts or (DEFAULT_EFFORT,):
+            out = TYPICAL_TURN["output"] * (OUTPUT_FACTOR[effort] if self.thinks(effort) else 1)
+            turn[effort] = None if price is None else round(
+                (TYPICAL_TURN["input"] * price["input"] + out * price["output"]) / 1_000_000, 5)
+        return {**self.public(), "efforts": list(self.efforts), "usd_per_answer": turn}
+
+    def thinks(self, effort: str) -> bool:
+        """Whether this effort spends noticeable hidden reasoning before the answer (Fast keeps it minimal or off)."""
+        return effort != "fast" and effort in self.efforts
+
+    def request_params(self, effort: str) -> dict:
+        """Provider-specific request fields for an effort level (OpenAI-compatible providers)."""
+        effort = self.effort(effort)
+        if self.base_url == OPENAI_URL:
+            return {**self.params, "reasoning_effort": _OPENAI_EFFORT[effort]}
+        if self.modal() and self.efforts:
+            return {**{k: v for k, v in self.params.items() if k != "chat_template_kwargs"},
+                    **(THINKING if effort == "deep" else _NO_THINKING)}
+        return dict(self.params)
+
 
 @dataclass
 class Reply:
@@ -142,12 +188,33 @@ class Reply:
                 "input_tokens": self.input_tokens, "output_tokens": self.output_tokens, "usd": round(self.usd, 6)}
 
 
+ALL_EFFORTS = tuple(EFFORTS)
+CLAUDE_NAMES = {"claude-sonnet-5-5": "Claude Sonnet 5.5", "claude-opus-5-5": "Claude Opus 5.5", "claude-haiku-5-5": "Claude Haiku 5.5",
+                "claude-fable-5-2": "Claude Fable 5.2"}
+
+
+def _claude(pid: str, model: str) -> Provider:
+    return Provider(pid, CLAUDE_NAMES.get(model, f"Claude ({model})"), "anthropic", model, key_env="ANTHROPIC_API_KEY",
+                    efforts=ALL_EFFORTS)
+
+
+def _gpt_name(model: str) -> str:
+    """gpt-6.2-sol -> GPT-6.2 Sol"""
+    head, _, rest = model.partition("-")
+    version, _, name = rest.partition("-")
+    return f"{head.upper()}-{version} {name.replace('-', ' ').title()}".strip() if head == "gpt" and version else model
+
+
 def builtin() -> list[Provider]:
+    """One key can serve several models: with ANTHROPIC_API_KEY set, the picker offers Sonnet (the default tutor),
+    Opus and Haiku; GYMHUB_TUTOR_MODEL changes the first one's model."""
     return [
-        Provider("claude", "Claude (Anthropic API)", "anthropic", os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5"),
-                 key_env="ANTHROPIC_API_KEY"),
-        Provider("openai", "OpenAI API", "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
-                 key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens"),
+        _claude("claude", os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5")),
+        _claude("claude-opus", "claude-opus-5-5"),
+        _claude("claude-haiku", "claude-haiku-5-5"),
+        Provider("openai", _gpt_name(os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol")), "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
+                 key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens",
+                 efforts=ALL_EFFORTS),
         _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or "Qwen/Qwen4-35B-A3B"),
         _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
                or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
@@ -168,7 +235,8 @@ def _modal(pid: str, label: str, host: str) -> Provider:
     host = host.strip()  # an endpoint's host, or a Model APIs model name such as Qwen/Qwen4-35B-A3B
     ok = MODAL_HOST.fullmatch(host) or re.fullmatch(r"[\w.-]+/[\w.-]+", host)
     return Provider(pid, label, "openai", host if ok else "", base_url=MODAL_GATEWAY,
-                    key_env=MODAL_KEYS[0], fallback_keys=MODAL_KEYS[1:], price=MODAL_PRICES[pid], params=MODAL_FAST[pid])
+                    key_env=MODAL_KEYS[0], fallback_keys=MODAL_KEYS[1:], price=MODAL_PRICES[pid], params=MODAL_FAST[pid],
+                    efforts=("fast", "deep"))
 
 
 def from_config(entries) -> list[Provider]:
@@ -236,14 +304,18 @@ def cost(p: Provider, reply: Reply) -> float:
 # ---- calls ---------------------------------------------------------------------------------------
 
 
-def stream(p: Provider, system: str, prompt: str, *, max_tokens: int = 4000, effort: str = "low", client=None,
+def stream(p: Provider, system: str, prompt: str, *, max_tokens: int = 4000, effort: str | None = None, client=None,
            conversation: str | None = None):
     """Yield visible text as it arrives; the generator's return value is the Reply (see complete()).
+    effort: one of EFFORTS (default "fast"); a model that doesn't offer it answers at its default.
     conversation: a stable id for one learner's conversation (never the prompt), so a Modal model keeps it on
     one replica and reuses the cached prefix."""
+    effort = p.effort(effort)
+    if p.thinks(effort):
+        max_tokens = max(max_tokens, THINKING_TOKENS)  # hidden reasoning counts toward the limit
     if p.kind == "anthropic":
-        return (yield from _anthropic(p, system, prompt, max_tokens, effort, client))
-    return (yield from _openai(p, system, prompt, max_tokens, client, conversation))
+        return (yield from _anthropic(p, system, prompt, max_tokens, _CLAUDE_EFFORT[effort], client))
+    return (yield from _openai(p, system, prompt, max_tokens, client, conversation, p.request_params(effort)))
 
 
 def complete(p: Provider, system: str, prompt: str, **kwargs) -> Reply:
@@ -309,8 +381,8 @@ def affinity(*parts) -> dict:
     return {"Modal-Routing-Affinity-Key": hashlib.sha256("\x1f".join(map(str, parts)).encode()).hexdigest()[:32]}
 
 
-def _openai(p, system, prompt, max_tokens, client, conversation=None):
-    payload = {**p.params, "model": p.model, "stream": True, "stream_options": {"include_usage": True},
+def _openai(p, system, prompt, max_tokens, client, conversation=None, params=None):
+    payload = {**(p.params if params is None else params), "model": p.model, "stream": True, "stream_options": {"include_usage": True},
                p.max_tokens_field: max_tokens,
                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
     headers = {"Authorization": "Bearer " + p.key()}
