@@ -148,9 +148,9 @@ const exerciseCoach = (() => {
             }
             const instruction = action === "interview" ? "Ask one interview question about my implementation. Wait for me to answer."
               : action === "feedback" ? "Evaluate my reasoning about the previous question. " + question : question || actions[action];
-            result = await api("/api/plans/chat", {method:"POST", body:JSON.stringify({...aiPicker.choice("chat"),
+            result = await afterCooldown(() => api("/api/plans/chat", {method:"POST", body:JSON.stringify({...aiPicker.choice("chat"),
               gym:gym.id, exercise:p.slug, coach_action:action, context:context.slice(0,16000), question:instruction.slice(0,2000)
-            })});
+            })}), left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
           }
           if (host.isConnected && current()?.data.problem.slug === p.slug) roundReview.help();
           message("You", question || actions[action]);

@@ -205,7 +205,7 @@ async def security_headers(request: Request, call_next):
 
 @app.exception_handler(HTTPException)
 async def http_error(_request: Request, exc: HTTPException):
-    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=getattr(exc, "headers", None))
 
 
 def _runner_docs(user: User) -> list[tuple[str, dict]]:

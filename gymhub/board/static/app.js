@@ -176,9 +176,29 @@ async function api(path, options = {}, raw = false) {
     if (response.status === 503 && body.resting && body.study) error.study = true;
     error.errors = detail.errors || [];
     if (detail.saved) error.saved = true;
+    if (response.status === 429) error.retryAfter = Number(detail.retry_after || response.headers.get("Retry-After")) || 0;
     throw error;
   }
   return raw ? response : response.json();
+}
+
+// Send again after a short cooldown (HTTP 429 with Retry-After) instead of failing: count the seconds down
+// with onWait(left), then onWait(0) right before the new attempt. Longer waits and other errors still throw.
+async function afterCooldown(send, onWait, signal) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      if (error.status !== 429 || !error.retryAfter || error.retryAfter > 30 || attempt >= 2) throw error;
+      for (let left = Math.ceil(error.retryAfter); left > 0; left--) {
+        if (signal?.aborted) throw error;
+        onWait?.(left);
+        await new Promise(done => setTimeout(done, 1000));
+      }
+      if (signal?.aborted) throw error;
+      onWait?.(0);
+    }
+  }
 }
 
 function ago(seconds) {

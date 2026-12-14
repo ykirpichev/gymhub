@@ -294,7 +294,6 @@ def test_member_plan_grant(monkeypatch, production_planner, board, people):
     response = member.post(path, json=goal, headers=headers)
     assert response.status_code == 200 and response.json()["days"][0]["steps"] == ["algo/p"]
     assert member.post(path, json=goal, headers=headers).status_code == 429
-    assert member.post("/api/plans/chat", json={**chat, "gym": "algo"}, headers=headers).status_code == 429
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["algo"]})
     assert member.post(path, json=goal, headers=headers).status_code == 403
     assert len(calls) == 1
@@ -332,8 +331,28 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
     assert member.post(path, json=body, headers=headers).status_code == 403
     board.store.set("gyms", "g1", {"tutor": True}, merge=True)
     assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
-    assert member.post(path, json=body, headers=headers).status_code == 429
+    # A member waits a few seconds between questions; the reply says how long, for the page's countdown.
+    waited = member.post(path, json=body, headers=headers)
+    assert waited.status_code == 429 and 1 <= int(waited.headers["Retry-After"]) <= planner.CHAT_COOLDOWN
+    assert waited.json()["detail"]["retry_after"] == int(waited.headers["Retry-After"])
+    assert "ready again in" in waited.json()["detail"]["message"]
+    # Admins have no chat cooldown (the per-account gate still allows one question at a time).
     assert people["owner"].post(path, json=body, headers=headers).status_code == 200
-    assert calls == ["test.us-west.modal.direct"] * 2
+    assert people["owner"].post(path, json=body, headers=headers).status_code == 200
+    assert calls == ["test.us-west.modal.direct"] * 3
+    # A request that fails gives its window back, so the learner can send it again at once.
+    board.store.delete("throttle", f"deepseek-chat-{UIDS['bob']}")
+
+    @contextlib.contextmanager
+    def failing(method, url, **options):
+        calls.append("failed")
+        yield planner.httpx.Response(503, text="cold start")
+
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: failing("POST", planner.UPSTREAM))
+    failed = member.post(path, json=body, headers=headers)
+    assert failed.status_code == 502 and "HTTP 503" in failed.json()["detail"]
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
+    assert member.post(path, json=body, headers=headers).json() == {"text": "A hint."}
+    calls[:] = calls[:3]
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": []})
     assert member.post(path, json=body, headers=headers).status_code == 403

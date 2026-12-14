@@ -545,7 +545,9 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           status.textContent = "Replying…";
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => renderFollowing(() => renderSelectionAnswer(answer, partial, false)));
-        }, current.signal);
+        }, current.signal, left => {
+          if (!current.signal.aborted) status.textContent = left ? `Sending in ${left} s…` : "Thinking…";
+        });
         if (current.signal.aborted) return;
         aiPicker.answered("chat");
         if (parent < 0) nodes.push({context});

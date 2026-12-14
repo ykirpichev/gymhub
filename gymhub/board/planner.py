@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gymhub import catalog, gymaccess, llm, reviews, tutor
 from gymhub.board import auth
+from gymhub.store import expires_in
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / ".cache/gymhub/planner.json"
@@ -392,9 +393,53 @@ def run(config, prompt):
             thread.join()
 
 
+# Seconds between DeepSeek requests per account on the hosted board (one window for all instances). Plan
+# generation runs OpenCode for minutes, so it keeps a long gap; a chat turn is one short completion, and the
+# per-account BUSY gate already stops a second one while the first is running. Admins have no chat cooldown.
+PLAN_COOLDOWN = 15
+CHAT_COOLDOWN = 3
+
+
+class Cooldown(HTTPException):
+    """429 that says how long to wait, in the message and in Retry-After, so the page can count down."""
+
+    def __init__(self, seconds: int, what: str = "DeepSeek"):
+        seconds = max(1, int(seconds))
+        unit = "second" if seconds == 1 else "seconds"
+        super().__init__(429, {"message": f"{what} is ready again in {seconds} {unit}.", "retry_after": seconds},
+                         headers={"Retry-After": str(seconds)})
+
+
+def _reserve(store, key, gap, what):
+    """Take this account's cooldown window, or raise Cooldown. Returns a function that gives the window back,
+    for a request that failed before it got an answer, so a failed send never blocks the next one."""
+    now = time.time()
+    ticket = secrets.token_hex(8)
+
+    def take(previous):
+        # Firestore may run this twice for one request; the ticket makes the second run see its own write.
+        if previous and previous.get("ticket") != ticket and previous.get("at", 0) > now - gap:
+            raise Cooldown(previous["at"] + gap - now + 0.999, what)
+        return {"at": now, "ticket": ticket, "before": (previous or {}).get("at", 0), "expire_at": expires_in(3600)}
+
+    store.transact("throttle", key, take)
+
+    def give_back():
+        def restore(current):
+            if current and current.get("ticket") == ticket:
+                return {"at": current.get("before", 0), "ticket": "", "expire_at": expires_in(3600)}
+            return current or {"at": 0, "ticket": "", "expire_at": expires_in(3600)}
+        try:
+            store.transact("throttle", key, restore)
+        except Exception:  # noqa: BLE001  the window simply runs out by itself
+            logging.getLogger("gymhub.board").warning("Could not release the DeepSeek cooldown", exc_info=True)
+    return give_back
+
+
 @contextmanager
 def connection(request, store, user, *, chat_gym=None, generate_plan=False):
-    """Share the planner's access checks and rate limit with study chat."""
+    """Share the planner's access checks and rate limit with study chat. The caller holds the connection until
+    its answer is complete; an exception raised inside releases the account's cooldown window again."""
     prod = auth.mode() == "app"
     origin = os.environ.get("GYMHUB_PUBLIC_URL") if prod else str(request.base_url).rstrip("/")
     allowed = enabled(request, user)
@@ -405,28 +450,30 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
     if not allowed or request.headers.get("origin") != origin:
         raise HTTPException(403, "This account or site doesn’t have access to DeepSeek.")
     who = getattr(user, "uid", None) or "local"
+    what = "DeepSeek" if generate_plan else "The assistant"
     if not BUSY.enter(who):
-        raise HTTPException(429, "DeepSeek is already working on a request. Wait for it to finish.")
+        raise HTTPException(429, f"{what} is still answering your previous request. Wait for it to finish.")
+    give_back = None
     try:
+        try:
+            if prod:
+                config = {"endpoint": os.environ["GYMHUB_PLANNER_ENDPOINT"]}
+            else:
+                config = json.loads(CONFIG.read_text())
+            if not ENDPOINT.fullmatch(config["endpoint"]):
+                raise ValueError
+        except (ValueError, KeyError, OSError, TypeError):
+            raise HTTPException(503, "Check the local GymHub planner configuration.") from None
         if prod:
-            # A short per-account cooldown works across autoscaled instances. No prompt is persisted.
-            now = time.time()
-
-            def reserve(previous):
-                if previous and previous.get("at", 0) > now - 15:
-                    raise HTTPException(429, "Please wait 15 seconds between DeepSeek requests.")
-                return {"at": now}
-
-            key = "study-planner-owner" if user.is_admin else "study-chat-" + user.uid
-            store.transact("throttle", key, reserve)
-            config = {"endpoint": os.environ["GYMHUB_PLANNER_ENDPOINT"]}
-        else:
-            config = json.loads(CONFIG.read_text())
-        if not ENDPOINT.fullmatch(config["endpoint"]):
-            raise ValueError
+            gap = PLAN_COOLDOWN if generate_plan else 0 if getattr(user, "is_admin", False) else CHAT_COOLDOWN
+            if gap:
+                kind = "plan" if generate_plan else "chat"
+                give_back = _reserve(store, f"deepseek-{kind}-{who}", gap, what)
         yield config
-    except (ValueError, KeyError, OSError, TypeError):
-        raise HTTPException(503, "Check the local GymHub planner configuration.") from None
+    except BaseException:
+        if give_back:
+            give_back()
+        raise
     finally:
         BUSY.leave(who)
 
@@ -481,10 +528,20 @@ def _chat_events(reply, resources, started):
         for text in _chat_text(reply, started):
             yield json.dumps({"text": text}) + "\n"
         yield '{"done":true}\n'
-    except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError):
-        yield '{"error":"The reply was interrupted. Please try again."}\n'
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError) as exc:
+        logging.getLogger("gymhub.board").warning("Study tutor stream from DeepSeek failed: %r", exc)
+        _failed(resources, exc)
+        yield '{"error":"DeepSeek stopped before finishing the reply. Send it again."}\n'
     finally:
         resources.close()
+
+
+def _failed(resources, exc):
+    """Close a held connection as failed, so the account's cooldown window is given back (connection)."""
+    try:
+        resources.__exit__(type(exc), exc, exc.__traceback__)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 # The study chat and coach render LaTeX with KaTeX (selection-tutor.js); bare [ … ] or (…) math shows as source.
@@ -562,15 +619,20 @@ def chat(request, body: Question, store, user):
         try:
             reply = stack.enter_context(_upstream(payload, headers, httpx.Timeout(90, connect=10)))
             if reply.status_code != 200:
-                raise HTTPException(502, f"DeepSeek is unavailable (HTTP {reply.status_code}). Please try again.")
+                reply.read()
+                logging.getLogger("gymhub.board").warning("Study tutor: DeepSeek answered HTTP %s: %s",
+                                                          reply.status_code, reply.text[:300])
+                busy = " It is busy or starting up." if reply.status_code in (429, 503) else ""
+                raise HTTPException(502, f"DeepSeek answered HTTP {reply.status_code}.{busy} Send it again in a moment.")
             if body.exercise:
                 text = tutor.coaching_reply("".join(_chat_text(reply, started)), action=action)
                 reviews.assisted(store, user.uid, body.gym, body.exercise)
                 return {"text": text}
             if "application/x-ndjson" not in request.headers.get("accept", ""):
                 return {"text": "".join(_chat_text(reply, started))}  # older open tabs
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError):
-            raise HTTPException(502, "The tutor could not finish the reply. Please try again.") from None
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError) as exc:
+            logging.getLogger("gymhub.board").warning("Study tutor request to DeepSeek failed: %r", exc)
+            raise HTTPException(502, "DeepSeek did not finish the reply. Send it again.") from None
         # Keep the upstream response open for the lifetime of the downstream
         # stream. The background task also covers disconnects before iteration.
         resources = stack.pop_all()
@@ -624,8 +686,10 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
         except StopIteration as done:
             charge(done.value)
             yield json.dumps({"done": True, "model": done.value.stats()}) + "\n"
-        except Exception:  # noqa: BLE001  never forward provider errors
-            yield '{"error":"The reply was interrupted. Please try again."}\n'
+        except Exception as exc:  # noqa: BLE001  never forward provider errors
+            logging.getLogger("gymhub.board").warning("Study tutor stream from %s failed: %r", chosen.id, exc)
+            _failed(resources, exc)
+            yield json.dumps({"error": f"{chosen.label} stopped before finishing the reply. Send it again."}) + "\n"
         finally:
             gen.close()
             resources.close()
