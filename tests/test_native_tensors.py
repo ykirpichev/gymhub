@@ -71,3 +71,56 @@ def test_finite_and_tolerance_rules_and_bad_reference_shape(problem):
         assert not tensors.matches(problem, case, _encode(case))
     with pytest.raises(contracts.ContractError):
         tensors.matches(problem, {**case, "weight": case["weight"].double()}, _encode(case))
+
+
+class Capture:
+    def __init__(self, data, chunk_size=65536):
+        self.data = data
+        self.pos = 0
+        self.chunk_size = chunk_size
+
+    def read(self, limit):
+        assert 0 < limit <= 65536
+        chunk = self.data[self.pos:self.pos + min(limit, self.chunk_size)]
+        self.pos += len(chunk)
+        return chunk
+
+
+def test_suite_reads_one_bounded_frame_at_a_time(problem):
+    cases = problem.functional_cases()
+    for case in cases:
+        problem.reference(*(case[p.name] for p in problem.params))
+    frames = [_encode(case) for case in cases]
+    valid = b"".join(frames)
+    fragmented = Capture(valid, chunk_size=997)
+    assert tensors.matches_suite(problem, cases, fragmented)
+    assert fragmented.pos == len(valid)
+    for invalid in (b"", valid[:-1], valid[:-len(frames[-1])], frames[1] + valid,
+                    frames[0] + valid, valid + b"x"):
+        assert not tensors.matches_suite(problem, cases, Capture(invalid))
+    extra = Capture(valid + valid)
+    assert not tensors.matches_suite(problem, cases, extra)
+    assert extra.pos == len(valid) + 1
+    # Alter a single tensor in the final case while retaining its valid header.
+    cases[-1]["Y"][-1, -1] += 1
+    wrong = b"".join(frames[:-1]) + _encode(cases[-1])
+    assert not tensors.matches_suite(problem, cases, Capture(wrong))
+
+
+def test_invalid_trusted_suite_never_reads_capture():
+    cases = [{"rows": m, "cols": n} for m, n in tensors.SHAPES]
+    for bad in ([], cases[:-1], list(reversed(cases)), cases[:-1] + cases[:1],
+                [{"rows": True, "cols": 4}] + cases[1:]):
+        with pytest.raises(contracts.ContractError):
+            tensors.matches_suite(None, bad, None)
+
+
+@pytest.mark.parametrize("bad", [None, "text", bytearray(), b"x" * 45])
+def test_invalid_capture_reader_is_an_operational_error(bad):
+    class Broken:
+        def read(self, limit):
+            return bad
+
+    cases = [{"rows": m, "cols": n} for m, n in tensors.SHAPES]
+    with pytest.raises(OSError):
+        tensors.matches_suite(None, cases, Broken())
