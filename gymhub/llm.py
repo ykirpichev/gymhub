@@ -9,12 +9,12 @@ the store, never a request):
     claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
 
-More OpenAI-compatible servers (Modal Direct endpoints such as DeepSeek or Kimi, the Qwen4 vLLM app in
-deploy/modal/qwen_vllm.py, Ollama, any vLLM) come from GYMHUB_LLM_PROVIDERS, a JSON list:
+More OpenAI-compatible servers (Modal's hosted models such as Qwen4-35B-A3B, DeepSeek or Kimi, Ollama, any
+vLLM) come from GYMHUB_LLM_PROVIDERS, a JSON list:
 
-    [{"id": "qwen4", "label": "Qwen4 35B-A3B (Modal)", "base_url": "https://...modal.run/v1",
-      "model": "Qwen/Qwen4-35B-A3B-FP8", "key_env": "GYMHUB_QWEN_KEY", "gpu_usd_per_hour": 4.29,
-      "params": {"reasoning_effort": "low"}}]
+    [{"id": "qwen4", "label": "Qwen4 35B-A3B (Modal)", "base_url": "https://inference.us-west.modal.direct/v1",
+      "model": "<endpoint>.us-west.modal.direct", "key_env": "GYMHUB_MODAL_PROXY_TOKEN",
+      "price": {"input": 0.06, "output": 0.36, "cache_read": 0.003}}]
 
 An entry names the environment variable (key_env) or mounted file (key_file, under /var/run/) that holds
 its key, never the key. Prices are dollars per million tokens ("price": {"input", "output", "cache_read"});

@@ -1,16 +1,15 @@
 """Compare tutor models on quality, speed and cost, with the prompts the board sends.
 
     python examples/tutor-eval/run.py --gyms gyms --out tutor-eval-out \
-        --models claude,claude:claude-haiku-5-5,openai,openai:gpt-6.3-astra [--qwen] [--judges claude:claude-opus-5-5,openai:gpt-6.3-astra]
+        --models claude,claude:claude-haiku-5-5,openai,openai:gpt-6.3-astra,qwen4 [--judges claude:claude-opus-5-5,openai:gpt-6.3-astra]
 
 Each case (cases.json) is a real exercise with a learner's code and output, or a study-chat selection.
 Every model answers every case through gymhub/llm.py (streamed, so time to first token is measured).
 Judges from different model families score each answer blind (the answer's model is never shown), so no
 family grades only itself; the report shows each judge's score and their mean.
 
-Models: a provider id from gymhub/llm.py (claude, openai, or one in GYMHUB_LLM_PROVIDERS), optionally
-with ":<model>" to swap the model. --qwen starts deploy/modal/qwen_vllm.py as an ephemeral Modal app,
-adds "qwen4" (reasoning low) and "qwen4-fast" (reasoning off), and stops the app at the end.
+Models: a provider id from gymhub/llm.py (claude, openai, or one in GYMHUB_LLM_PROVIDERS, such as Modal's
+hosted Qwen4-35B-A3B or DeepSeek; see modal_endpoints.py), optionally with ":<model>" to swap the model.
 Keys come from the environment only. Writes results.json, report.md and answers.md to --out.
 """
 
@@ -18,8 +17,6 @@ import argparse
 import concurrent.futures
 import dataclasses
 import json
-import os
-import secrets
 import statistics
 import sys
 import time
@@ -91,54 +88,6 @@ def model(spec: str) -> llm.Provider:
     if name:
         found = dataclasses.replace(found, id=f"{pid}:{name}", label=f"{found.label} {name}", model=name)
     return found
-
-
-class Qwen:
-    """deploy/modal/qwen_vllm.py as an ephemeral app: up for this run only, with a one-run API key."""
-
-    def __enter__(self):
-        os.environ["QWEN_EPHEMERAL_KEY"] = self.key = secrets.token_urlsafe(32)
-        os.environ.setdefault("QWEN_APP", "gymhub-qwen4-eval")  # never the name of a board's deployed app
-        sys.path.insert(0, str(HERE.parents[1] / "deploy" / "modal"))
-        import modal
-        import qwen_vllm
-
-        modal.enable_output()
-        self.module, self.started = qwen_vllm, time.monotonic()
-        self.run = qwen_vllm.app.run()
-        self.run.__enter__()
-        url = qwen_vllm.serve.get_web_url().rstrip("/") + "/v1"
-        os.environ["GYMHUB_EVAL_QWEN_KEY"] = self.key
-        base = {"base_url": url, "model": qwen_vllm.MODEL, "key_env": "GYMHUB_EVAL_QWEN_KEY",
-                "gpu_usd_per_hour": GPU_USD_PER_HOUR.get(qwen_vllm.GPU.upper(), 8.0)}
-        self.providers = llm.from_config([
-            {**base, "id": "qwen4", "label": "Qwen4 35B-A3B (Modal, reasoning low)", "params": {"reasoning_effort": "low"}},
-            {**base, "id": "qwen4-fast", "label": "Qwen4 35B-A3B (Modal, reasoning off)", "params": {"reasoning_effort": "none"}}])
-        self.cold_start = self._wait(url)
-        return self
-
-    def _wait(self, url):
-        import httpx
-
-        started = time.monotonic()
-        while time.monotonic() - started < 25 * 60:
-            try:
-                reply = httpx.get(url + "/models", headers={"Authorization": "Bearer " + self.key}, timeout=60)
-                if reply.status_code == 200:
-                    return time.monotonic() - started
-            except httpx.HTTPError:
-                pass
-            time.sleep(10)
-        raise SystemExit("Qwen4 did not come up within 25 minutes")
-
-    def __exit__(self, *exc):
-        self.gpu_seconds = time.monotonic() - self.started
-        self.run.__exit__(*exc)  # stops the app: no idle GPU after the eval
-        return False
-
-
-# Modal list prices, December 2026 (modal.com/pricing), per GPU-hour.
-GPU_USD_PER_HOUR = {"H100": 4.29, "H200": 4.99, "B200": 7.49, "A100-80GB": 2.69, "L40S": 1.99}
 
 
 # ---- answering and judging ---------------------------------------------------------------------
@@ -247,10 +196,6 @@ def report(summary, rows, judges, meta) -> str:
              f"{meta['cases']} cases (tutor actions explain/review/hint/interview/ask on algo, ml-coding, gpu (CUDA), triton; study chat on a "
              f"CUDA selection and an LLM reading), the board's own prompts. Judges, blind: {', '.join(judges) or 'none'}. "
              "Quality 0-100 = half rubric points made, half correctness/specificity/pedagogy/concision.", ""]
-    if meta.get("qwen"):
-        q = meta["qwen"]
-        lines += [f"Qwen4 ran on a Modal {q['gpu']} at ${q['usd_per_hour']}/h: cold start {q['cold_start']:.0f} s, GPU up {q['gpu_seconds']:.0f} s "
-                  f"for this run (about ${q['gpu_seconds'] * q['usd_per_hour'] / 3600:.2f}). Its $/answer is wall time at that rate, one request at a time.", ""]
     if not judges:
         lines += ["No judge had a key, so this run measured speed and cost only.", ""]
     columns = ["Model", "Quality"] + [f"Judge {j}" for j in judges] + ["Rubric hit", "Spoiler guard", "p50 s", "p90 s", "p50 first token s",
@@ -295,7 +240,6 @@ def main(argv=None):
     ap.add_argument("--only", default="", help="comma-separated case ids")
     ap.add_argument("--models", default="claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra")
     ap.add_argument("--judges", default="claude:claude-opus-5-5,openai:gpt-6.3-astra")
-    ap.add_argument("--qwen", action="store_true", help="start Qwen4 on Modal for this run (stopped after)")
     ap.add_argument("--out", type=Path, default=Path("tutor-eval-out"))
     args = ap.parse_args(argv)
 
@@ -304,35 +248,25 @@ def main(argv=None):
     skipped = [p.id for p in wanted if not p.configured()]
     models = [p for p in wanted if p.configured()]
     judges = [j for j in (model(spec) for spec in filter(None, args.judges.split(","))) if j.configured()]
-    if not judges and not args.qwen:
-        raise SystemExit("no judge has a key (ANTHROPIC_API_KEY or OPENAI_API_KEY)")
+    if not models:
+        raise SystemExit("no model has a key")
     if not judges:
         print("No judge has a key: measuring speed and cost only, no quality scores.", flush=True)
     print(f"{len(cases)} cases; models {[p.id for p in models]}; skipped (no key) {skipped}; judges {[j.id for j in judges]}", flush=True)
 
     meta = {"cases": len(cases), "skipped": skipped}
     rows = []
-    qwen = Qwen() if args.qwen else None
-    if qwen:
-        qwen.__enter__()
-        models += qwen.providers
-    try:
-        def run_model(p):
-            mine = []
-            for case in cases:  # one model's cases in order, so its latencies are not inflated by itself
-                row = answer(p, case)
-                row["model_served"], row["model"] = row.get("model"), p.id
-                print(f"{p.id:32} {case['id']:28} {row.get('seconds', 'ERR')}", flush=True)
-                mine.append(row)
-            return mine
-        with concurrent.futures.ThreadPoolExecutor(len(models)) as pool:
-            for mine in pool.map(run_model, models):
-                rows += mine
-    finally:
-        if qwen:
-            qwen.__exit__(None, None, None)
-            meta["qwen"] = {"gpu": qwen.module.GPU, "usd_per_hour": GPU_USD_PER_HOUR.get(qwen.module.GPU.upper(), 8.0),
-                            "cold_start": qwen.cold_start, "gpu_seconds": qwen.gpu_seconds}
+    def run_model(p):
+        mine = []
+        for case in cases:  # one model's cases in order, so its latencies are not inflated by itself
+            row = answer(p, case)
+            row["model_served"], row["model"] = row.get("model"), p.id
+            print(f"{p.id:32} {case['id']:28} {row.get('seconds', 'ERR')}", flush=True)
+            mine.append(row)
+        return mine
+    with concurrent.futures.ThreadPoolExecutor(len(models)) as pool:
+        for mine in pool.map(run_model, models):
+            rows += mine
     for r in rows:
         r.setdefault("scores", {})
     by_id = {c["id"]: c for c in cases}

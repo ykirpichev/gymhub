@@ -21,7 +21,7 @@
 #   deploy/gcp.sh indexes                       Firestore indexes the board's queries need (also run by deploy)
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
 #                                               graded by Claude; takes effect on the next deploy
-#   deploy/gcp.sh ai-key openai|qwen            store another model's key for the tutor (gymhub/llm.py; read
+#   deploy/gcp.sh ai-key openai                 store an OpenAI API key for the tutor (gymhub/llm.py; read
 #                                               from stdin); pick the model on Admin > AI spend after a deploy
 #   deploy/gcp.sh status                        print the URL and what is configured
 #   deploy/gcp.sh domain <name>                 serve the production board at your own domain (Cloud Run
@@ -235,9 +235,10 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
     claude_secret="ANTHROPIC_API_KEY=gymhub-anthropic-key:latest"
   fi
-  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored; GYMHUB_LLM_PROVIDERS names GYMHUB_QWEN_KEY.
+  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal-hosted models (Qwen4, DeepSeek)
+  # use the Modal proxy token the board already has.
   local pair
-  for pair in OPENAI_API_KEY=gymhub-openai-key GYMHUB_QWEN_KEY=gymhub-qwen-key; do
+  for pair in OPENAI_API_KEY=gymhub-openai-key; do
     if gcloud secrets describe "${pair#*=}" --project "$PROJECT_ID" --quiet < /dev/null > /dev/null 2>&1; then
       [[ -n "$DEPLOY_CI" ]] || gcloud secrets add-iam-policy-binding "${pair#*=}" --project "$PROJECT_ID" \
         --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
@@ -479,8 +480,7 @@ cmd_ai_key() {
   local name secret
   case "${1:-}" in
     openai) secret=gymhub-openai-key ;;
-    qwen) secret=gymhub-qwen-key ;;
-    *) echo "usage: deploy/gcp.sh ai-key openai|qwen   (Anthropic: deploy/gcp.sh anthropic-key)" >&2; exit 1 ;;
+    *) echo "usage: deploy/gcp.sh ai-key openai   (Anthropic: deploy/gcp.sh anthropic-key)" >&2; exit 1 ;;
   esac
   name="$1"
   gcloud services enable secretmanager.googleapis.com --project "$PROJECT_ID" > /dev/null

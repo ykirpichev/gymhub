@@ -59,3 +59,21 @@ def test_cases_use_the_boards_prompts_and_the_report_ranks_models(monkeypatch, t
     report = (tmp_path / "report.md").read_text()
     assert "| Model | Quality |" in report and report.index("| claude (") < report.index("| claude:claude-haiku-5-5 (")
     assert "Look at the tie" in (tmp_path / "answers.md").read_text()
+
+
+def test_modal_hosted_models_are_found_and_named_by_their_key_variable(monkeypatch):
+    spec = importlib.util.spec_from_file_location("modal_endpoints", ROOT / "examples/tutor-eval/modal_endpoints.py")
+    me = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(me)
+    listing = [{"name": "deepseek", "model": "deepseek-ai/DeepSeek-V4.1-Flash", "url": "https://deepseek.us-west.modal.direct"},
+               {"name": "gymhub-qwen4", "config": {"model": "Qwen/Qwen4-35B-A3B"}, "url": "https://gymhub-qwen4.us-west.modal.direct"}]
+    assert me._hosts_for(me.QWEN4, listing) == ["gymhub-qwen4.us-west.modal.direct"]
+    out = me.entries("deepseek=deepseek.us-west.modal.direct", "gymhub-qwen4.us-west.modal.direct")
+    assert [e["id"] for e in out] == ["deepseek", "qwen4", "qwen4-fast"]
+    assert all(e["key_env"] == "GYMHUB_MODAL_DIRECT_TOKEN" and e["base_url"] == me.GATEWAY for e in out)
+    assert out[1]["model"] == "gymhub-qwen4.us-west.modal.direct" and out[1]["price"]["output"] == 0.36
+    providers = llm.from_config(out)  # valid GYMHUB_LLM_PROVIDERS entries
+    monkeypatch.setenv("GYMHUB_MODAL_DIRECT_TOKEN", "id.secret")
+    assert all(p.configured() for p in providers)
+    with pytest.raises(SystemExit):
+        me.entries("evil=attacker.example.com", None)
