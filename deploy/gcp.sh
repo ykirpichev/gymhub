@@ -258,6 +258,22 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       exit 1
     fi
   fi
+  # The study planner's DeepSeek connection (PRODUCTION_PLANNER_ENDPOINT/SECRET) turns on the selection
+  # assistant, study chat and plan generator. Settings without it would quietly switch them off on a
+  # production board that has them (a GCP_ENV secret missing the lines a local gcp.env had did, 2026-12-14).
+  # PRODUCTION_PLANNER=off deploys without them on purpose.
+  if [[ "$target" == production && -z "${PRODUCTION_PLANNER_ENDPOINT:-}" && "${PRODUCTION_PLANNER:-}" != off ]]; then
+    local planner_live
+    planner_live="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" --format=json 2> /dev/null \
+      | "${PYTHON:-python3}" -c 'import json, sys
+env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", [])
+print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_ENDPOINT"), ""))' 2> /dev/null || true)"
+    if [[ -n "$planner_live" ]]; then
+      echo "$service has the study planner (selection assistant, study chat), but these settings have no PRODUCTION_PLANNER_ENDPOINT." >&2
+      echo "Not deploying: add PRODUCTION_PLANNER_ENDPOINT and PRODUCTION_PLANNER_SECRET (deploy/gcp.env, and the GCP_ENV secret for CI), or set PRODUCTION_PLANNER=off." >&2
+      exit 1
+    fi
+  fi
   local hosted_env="" hosted_secrets="" worker_url=""
   if [[ "$target" == staging && -n "${STAGING_HOSTED_CONFIG:-}" ]]; then
     if [[ "$AUTH_MODE" != iap ]]; then
