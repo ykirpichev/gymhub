@@ -1407,3 +1407,18 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 @media (max-width: 480px) {
   .practice-table :is(th, td) { padding: 7px 3px; font-size: 12px; }
 }
+
+/* Local completions in the lightweight code editors. */
+.code-suggestions {
+  position: fixed; z-index: 100; width: min(345px, calc(100vw - 12px)); max-height: min(226px, 38dvh);
+  overflow: auto; overscroll-behavior: contain; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 5px 18px #0002; padding: 4px;
+  font: 13px/1.5 var(--mono);
+}
+.code-suggestions [role=option] {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 8px;
+  cursor: pointer; border-radius: 4px; white-space: nowrap;
+}
+.code-suggestions [role=option]:hover { background: var(--code-bg); }
+.code-suggestions [aria-selected=true] { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.code-suggestions small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }

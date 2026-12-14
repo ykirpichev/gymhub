@@ -4,13 +4,21 @@
 // their own space, so a saved proportion still fits when those change.
 function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   const other = above || grip.nextElementSibling;
-  const dimension = above ? "height" : "width";
-  const coordinate = above ? "clientY" : "clientX";
-  const direction = above ? -1 : 1;
+  bindResizeGrip(grip, pane, label, {
+    horizontal: !!above, reverse: !!above, min, other,
+    total: size => size(pane) + size(other),
+    limit: space => Math.max(min, space - reserve),
+    apply: value => { pane.style.flexBasis = value; },
+  });
+}
+
+// Standalone editors can use the viewport as their available space.
+function bindResizeGrip(grip, pane, label, {horizontal, reverse, min, other, total, limit, apply}) {
+  const dimension = horizontal ? "height" : "width";
+  const coordinate = horizontal ? "clientY" : "clientX";
+  const direction = reverse ? -1 : 1;
   const key = "gymhub:split:" + pane.id;
   const size = node => node.getBoundingClientRect()[dimension];
-  const total = () => size(pane) + size(other);
-  const limit = space => Math.max(min, space - reserve);
   const clamp = (px, space) => Math.max(min, Math.min(px, limit(space)));
   let ratio = null;
   try {
@@ -24,20 +32,20 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   grip.setAttribute("role", "separator");
   grip.setAttribute("aria-label", "Resize " + label);
   grip.setAttribute("aria-controls", pane.id);
-  grip.setAttribute("aria-orientation", above ? "horizontal" : "vertical");
+  grip.setAttribute("aria-orientation", horizontal ? "horizontal" : "vertical");
   grip.setAttribute("aria-valuemin", min);
 
   function layout() {
     if (!grip.getClientRects().length) return;
-    const space = total();
+    const space = total(size);
     const px = ratio === null ? size(pane) : clamp(space * ratio, space);
-    pane.style.flexBasis = ratio === null ? "" : Math.round(px) + "px";
+    apply(ratio === null ? "" : Math.round(px) + "px");
     grip.setAttribute("aria-valuemax", Math.round(Math.max(px, limit(space))));
     grip.setAttribute("aria-valuenow", Math.round(px));
     grip.setAttribute("aria-valuetext", Math.round(px) + " pixels");
   }
   function resize(px) {
-    const space = total();
+    const space = total(size);
     ratio = px === null ? null : clamp(px, space) / space;
     layout();
   }
@@ -65,13 +73,13 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
   };
   grip.ondblclick = () => { resize(null); save(); };
   grip.onkeydown = event => {
-    const arrows = above ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
+    const arrows = horizontal ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
     if (arrows.includes(event.key)) {
       const step = event.shiftKey ? 64 : 16;
       resize(size(pane) + direction * (event.key === arrows[0] ? -step : step));
     } else if (event.key === "Enter") resize(null);
     else if (event.key === "Home") resize(min);
-    else if (event.key === "End") resize(limit(total()));
+    else if (event.key === "End") resize(limit(total(size)));
     else return;
     event.preventDefault();
     save();
@@ -82,8 +90,15 @@ function bindPaneGrip(grip, pane, label, min, reserve, above = null) {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(layout);
   });
-  for (const node of [pane, other, grip]) observer.observe(node);
-  state.disposers.push(() => { observer.disconnect(); cancelAnimationFrame(frame); });
+  observer.observe(pane);
+  observer.observe(grip);
+  if (other) observer.observe(other);
+  else window.addEventListener("resize", layout);
+  state.disposers.push(() => {
+    observer.disconnect();
+    window.removeEventListener("resize", layout);
+    cancelAnimationFrame(frame);
+  });
   layout();
 }
 

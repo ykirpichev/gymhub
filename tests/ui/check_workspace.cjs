@@ -30,6 +30,30 @@ async function check(page, base) {
   await page.locator("#editor .monaco-editor").waitFor();
   await page.locator(".course-nav").waitFor();
   await layout("focus").waitFor();
+  const complete = async (source, suffix, expected) => {
+    await page.evaluate(source => {
+      state.editor.setValue(source);
+      state.editor.setPosition(state.editor.getModel().getFullModelRange().getEndPosition());
+      state.editor.focus();
+    }, source);
+    await page.keyboard.type(suffix);
+    await page.locator(".suggest-widget.visible .monaco-list-row.focused .label-name")
+      .filter({hasText:expected}).first().waitFor();
+    await page.keyboard.press("Tab");
+    assert.equal(await code(), source + expected);
+  };
+  await page.locator("#lang").selectOption("python");
+  await complete("import numpy as n\nresult = n.", "args", "argsort");
+  await complete("values = []\nvalues.", "app", "append");
+  await complete("from collections import Counter\ncounts = Counter()\ncounts.", "most_", "most_common");
+  await complete("import torch.nn.functional as F\nF.", "cosine_sim", "cosine_similarity");
+  await page.locator("#lang").selectOption("cpp");
+  await complete("std::", "vec", "vector");
+  await complete("std::vector<int> values;\nvalues.", "pu", "push_back");
+  await complete("const std::string& name = value;\nname.", "subs", "substr");
+  await complete("std::optional<int> item;\nitem.", "has_v", "has_value");
+  await complete("std::filesystem::", "is_direc", "is_directory");
+  await page.locator("#lang").selectOption("python");
   const initial = await box("#editor");
   await drag("#problem-grip", -90, 0);
   await drag("#output-grip", 0, 75);

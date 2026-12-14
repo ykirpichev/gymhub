@@ -360,9 +360,6 @@ const mistakeBook = (() => {
   function link(icon = "") {
     return `<a href="#/plans/mistakes" data-book-link>${icon}${label(read())}</a>`;
   }
-  function links() {
-    return link() + ' · <a href="#/plans/map">Knowledge map</a> · <a href="#/plans/practice">Adaptive practice</a>';
-  }
   function advance(item) {
     item.stage++;
     item.due = item.stage === days.length ? null : dateAfter(days[item.stage]);
@@ -479,7 +476,7 @@ const mistakeBook = (() => {
     studySkills.removePlan(id);
     save(read().filter(x => !x.route.startsWith("#/plans/p/"+id+"/")));
   }
-  return {answer, prediction, render, link, links, resume, removePlan, entries:read, practice:record};
+  return {answer, prediction, render, link, resume, removePlan, entries:read, practice:record};
 })();
 
 
@@ -1414,19 +1411,24 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       <nav class="prep-bar course-nav"><a href="${back}">← Day ${dayIndex+1} plan</a>
         <span class="spacer"></span><a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></nav>
       <div class="study-grid">
-      <section class="panel study-lesson">
+      <section class="panel study-lesson" id="study-lesson">
         <span class="eyebrow">Private study · ${step.minutes} min · Step ${step.index+1} of ${data.steps.length}</span>
         <h1>${esc(step.title)}</h1>${body}
         <div class="study-actions"><button id="plan-done" type="button" class="primary">${step.done ? "Undo completion" : "Mark complete"}</button>
           <a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></div>
+        <nav class="study-links small" aria-label="Study tools">
+          ${mistakeBook.link()}<a href="#/plans/map">Knowledge map</a><a href="#/plans/practice">Adaptive practice</a>
+        </nav>
       </section>
+      <div id="study-grip"></div>
       <section class="panel study-scratch" aria-label="Python scratchpad"></section></div></div>`;
+    const lesson = view.querySelector(".study-lesson");
+    bindPaneGrip(view.querySelector("#study-grip"), lesson, "study prompt", 360, 480);
     if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();
     const key = scratchKey(record.id, step.index);
     const pad = mountScratchpad(view.querySelector(".study-scratch"), localStorage.getItem(key) ?? starter, step.title);
     const {editor} = pad;
-    const lesson = view.querySelector(".study-lesson");
     if (!state.guest && !step.missing) {
       const context = () => {
         const text = [step.title, step.lesson || reading.statement, step.question];

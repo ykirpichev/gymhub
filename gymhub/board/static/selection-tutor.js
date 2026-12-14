@@ -613,7 +613,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     for (let node; (node = walker.nextNode());) {
       const parent = node.parentElement;
       if (tap && parent !== target && !target.matches("button, label, p, th, td, pre, code, a")) continue;
-      if (!node.data.trim() || parent.closest(excluded + ", script, style, textarea, select, .katex-mathml")) continue;
+      if (!node.data.trim() || parent.closest(excluded + ", script, style, textarea, select, .katex-mathml, .scratch-highlight, .scratch-lines")) continue;
       readText(node, parent);
     }
     // Plain editors keep their value outside the text tree. Measure it in an

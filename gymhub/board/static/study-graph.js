@@ -39,9 +39,17 @@ function contribution(before, after) {
 const name = (node,i) => node.name || "t" + (i+1);
 const shape = dims => "(" + dims.join(", ") + (dims.length === 1 ? "," : "") + ")";
 
-export function mountGraph(panel, insert, debug) {
+export function mountGraph(panel, insert, debug, editor, title) {
   const host = panel.lastElementChild;
   let graphs, index, selected, backward, current, count;
+  const torchLesson = /\b(pytorch|torch|autograd)\b/i.test(title);
+  let hasTensors = false;
+  function visibility() {
+    panel.hidden = graphs === example && !hasTensors && !torchLesson &&
+      !/\b(import\s+torch\b|from\s+torch\b|torch\.)/.test(editor.getValue());
+    if (panel.hidden) panel.open = false;
+  }
+  editor.onDidChangeModelContent(visibility);
   function draw() {
     const graph = graphs[index], nodes = graph.nodes;
     const real = graphs !== example;
@@ -125,6 +133,8 @@ export function mountGraph(panel, insert, debug) {
   function update(preview) {
     const live = (Array.isArray(preview?.graphs) ? preview.graphs : []).slice(0,4).filter(valid);
     graphs = live.length ? live : example;
+    hasTensors = Array.isArray(preview?.tensors) && preview.tensors.length > 0;
+    visibility();
     count = preview?.passes || 0;
     index = live.length ? live.length-1 : 0;
     selected = 0;

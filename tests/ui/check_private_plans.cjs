@@ -3,6 +3,135 @@
 const { chromium } = require("playwright");
 const assert = require("node:assert/strict");
 
+async function checkStudySplit(page, notes) {
+  const grip = page.getByRole("separator", {name:"Resize study prompt"});
+  const editorWidth = async () => (await page.locator("#scratch").boundingBox()).width;
+  const viewport = page.viewportSize();
+  if (viewport.width <= 960) {
+    assert(await page.locator("#study-grip").isHidden());
+    assert((await editorWidth()) > viewport.width * .75);
+    return;
+  }
+  await page.setViewportSize({width:2052, height:1167});
+  const initial = await editorWidth();
+  assert(initial > 1100);
+  assert((await notes.boundingBox()).height > 680);
+  assert(await page.locator(".study-scratch").evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+  const {x, y, width} = await grip.boundingBox();
+  await page.mouse.move(x + width / 2, y + 100);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 - 120, y + 100, {steps:4});
+  await page.mouse.up();
+  assert(Math.abs(await editorWidth() - initial - 120) < 2);
+  await page.reload();
+  await notes.waitFor();
+  assert(Math.abs(await editorWidth() - initial - 120) < 2);
+  await grip.press("ArrowRight");
+  assert(Math.abs(await editorWidth() - initial - 104) < 2);
+  await grip.press("End");
+  await page.setViewportSize(viewport);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert((await editorWidth()) >= 420);
+  await grip.press("Enter");
+  assert((await page.locator(".study-scratch").boundingBox()).width > viewport.width / 2);
+}
+
+async function checkScratchControls(page, notes) {
+  const grip = page.getByRole("separator", {name:"Resize scratchpad height"});
+  const toggle = page.getByRole("checkbox", {name:"Line numbers"});
+  const gutter = page.locator(".scratch-lines");
+  const height = async () => (await notes.boundingBox()).height;
+  const desktop = page.viewportSize().width > 640;
+  assert.equal(await toggle.isChecked(), desktop);
+  const syntax = page.locator(".scratch-highlight");
+  assert.equal(await syntax.textContent(), await notes.inputValue());
+  await page.locator('#scratch-code[aria-autocomplete="list"]').waitFor();
+  const suggestions = page.getByRole("listbox", {name:"Code suggestions"});
+  await notes.fill("scores = np.asarray([1, 2])\n");
+  await notes.pressSequentially("scores.sh");
+  await suggestions.getByRole("option").filter({hasText:"shape"}).waitFor();
+  await notes.press("Tab");
+  assert.equal(await notes.inputValue(), "scores = np.asarray([1, 2])\nscores.shape");
+  await notes.fill("np.");
+  await notes.pressSequentially("args");
+  await suggestions.getByRole("option").filter({hasText:"argsort"}).click();
+  assert.equal(await notes.inputValue(), "np.argsort");
+  await notes.pressSequentially("(scores, ax");
+  await suggestions.getByRole("option").filter({hasText:"axis="}).waitFor();
+  await notes.press("Tab");
+  assert.equal(await notes.inputValue(), "np.argsort(scores, axis=");
+  await notes.fill('message = "np.');
+  await notes.pressSequentially("args");
+  assert(await suggestions.isHidden());
+  await notes.fill("unknown.");
+  await notes.pressSequentially("app");
+  assert(await suggestions.isHidden());
+  await notes.fill("# np.");
+  await notes.pressSequentially("args");
+  assert(await suggestions.isHidden());
+  await notes.fill("def solve(scores):\n    return sco");
+  await notes.press("Control+Space");
+  await suggestions.getByRole("option").filter({hasText:"scores"}).waitFor();
+  await notes.press("Escape");
+  assert(await suggestions.isHidden());
+  const code = 'def solve(x):\n    """First line\n    # inside a string"""\n    return print("<img> #", 1.2e-3, True)  # note\n';
+  await notes.fill(code);
+  assert.equal(await syntax.textContent(), code);
+  assert.deepEqual(await syntax.locator(".py-keyword").allTextContents(), ["def","return"]);
+  assert.deepEqual(await syntax.locator(".py-literal").allTextContents(), ["1.2e-3","True"]);
+  assert.equal(await syntax.locator(".py-comment").textContent(), "# note");
+  assert.equal(await syntax.locator(".py-function").textContent(), "solve");
+  assert.equal(await syntax.locator(".py-builtin").textContent(), "print");
+  assert.equal(await syntax.locator("img").count(), 0);
+  assert(await syntax.locator(".py-string").first().evaluate(el =>
+    getComputedStyle(el).color !== getComputedStyle(el.parentElement).color));
+  await notes.press("ControlOrMeta+End");
+  await notes.pressSequentially("pass");
+  assert.equal(await syntax.textContent(), code + "pass");
+  assert.equal(await syntax.locator(".py-keyword").last().textContent(), "pass");
+  await toggle.check();
+  const draft = "# " + "x".repeat(200) + "\n" + Array.from({length:104}, (_, i) => "x = " + i).join("\n") + "\n";
+  await notes.fill(draft);
+  assert.equal((await gutter.textContent()).split("\n").at(-1), "106");
+  await notes.evaluate(area => { area.scrollTop = 410; area.scrollLeft = 140; });
+  await page.waitForFunction(() => {
+    const area = document.querySelector("#scratch textarea");
+    const lines = document.querySelector(".scratch-lines span");
+    const layer = document.querySelector(".scratch-highlight > div");
+    const box = layer.getBoundingClientRect(), input = area.getBoundingClientRect();
+    const offset = lines.getBoundingClientRect().top - area.getBoundingClientRect().top;
+    return area.scrollTop > 0 && area.scrollLeft > 0 && getComputedStyle(area).lineHeight === getComputedStyle(lines).lineHeight &&
+      getComputedStyle(area).fontSize === getComputedStyle(layer).fontSize &&
+      Math.abs(box.top - input.top + area.scrollTop) < 1 && Math.abs(box.left - input.left + area.scrollLeft) < 1 &&
+      Math.abs(offset + area.scrollTop - parseFloat(getComputedStyle(area).paddingTop)) < 1;
+  });
+  await toggle.uncheck();
+  assert(await gutter.isHidden());
+  assert.equal(await syntax.textContent(), draft);
+  assert.equal(await notes.inputValue(), draft);
+  if (!desktop) await toggle.check();
+  await grip.evaluate(el => el.scrollIntoView({block:"center"}));
+  const initial = await height();
+  const {x,y,width,height:h} = await grip.boundingBox();
+  await page.mouse.move(x + width/2, y + h/2);
+  await page.mouse.down();
+  await page.mouse.move(x + width/2, y + h/2 + 100, {steps:4});
+  await page.mouse.up();
+  await notes.fill("x = 1\n\nx");
+  assert(Math.abs(await height() - initial - 100) < 2);
+  await page.reload();
+  await notes.waitFor();
+  assert.equal(await toggle.isChecked(), !desktop);
+  assert(Math.abs(await height() - initial - 100) < 2);
+  await grip.press("ArrowUp");
+  assert(Math.abs(await height() - initial - 84) < 2);
+  await grip.dblclick();
+  if (desktop) assert(Math.abs(await height() - initial) < 2);
+  else assert(await height() < initial);
+  await toggle.setChecked(desktop);
+  if (desktop) assert.equal(await gutter.textContent(), "1\n2\n3");
+}
+
 async function check(browser, base, width) {
   const page = await browser.newPage({viewport: {width, height: 880}});
   const errors = [];
@@ -41,9 +170,11 @@ async function check(browser, base, width) {
   await page.locator(".prep-head a").click();
   const notes = page.locator("#scratch textarea");
   await notes.waitFor();
+  await checkStudySplit(page, notes);
   assert.equal(await page.locator(".excerpt-launch").count(), 0);
   await notes.waitFor();
   assert((await notes.inputValue()).includes("def solve"));
+  await checkScratchControls(page, notes);
   await notes.fill("private note");
   await notes.press("Control+Shift+Enter");
   const stepURL = page.url();
@@ -106,12 +237,31 @@ async function check(browser, base, width) {
       }
       if (data.source === "wait") return;
       if (data.source === "1/0") return postMessage({failed:true,output:"ZeroDivisionError"});
-      if (data.source === "b = a.T") return postMessage({output:"",preview:{arrays:[
+      if (data.source === "b = a.T") return postMessage({output:"",completions:{b:["ndarray","shape reshape"]},preview:{arrays:[
         {name:"b",shape:[4,3],strides:[4,16],size:4,dtype:"float32",fortran:true,shared:["a"],values:[["0","4","8"]]},
         {name:"a",shape:[3,4],strides:[16,4],size:4,dtype:"float32",contiguous:true,shared:["b"]}]}});
       postMessage({output: origin + " " + (++count) + " " + data.source});
     };`}));
-  await page.locator("#scratch-example").click();
+  const more = page.locator(".scratch-more");
+  async function tool(name) {
+    await more.locator("summary").click();
+    await more.getByRole("button", {name, exact:true}).click();
+    assert(!await more.evaluate(el => el.open));
+  }
+  for (const selector of ["#scratch-debug", "#scratch-predict", ".scratch-variables", ".study-graph", ".study-visuals", ".api-explorer"]) {
+    assert(await page.locator(selector).isHidden());
+  }
+  assert.equal(await page.locator(".study-scratch [data-book-link], #scratch-example").count(), 0);
+  await more.locator("summary").click();
+  await more.locator("summary").press("Escape");
+  assert(!await more.evaluate(el => el.open));
+  await tool("Python packages");
+  await page.locator("#scratch-packages summary").click();
+  const explorer = page.locator(".api-explorer");
+  await tool("API explorer");
+  await explorer.locator("input").fill("strides");
+  await explorer.getByText("Copy to scratchpad").click();
+  await explorer.locator("summary").click();
   assert((await notes.inputValue()).includes("a.T.strides"));
   await notes.press("Control+Enter");
   const output = page.locator("#scratch-output");
@@ -123,7 +273,7 @@ async function check(browser, base, width) {
   const prediction = page.locator(".scratch-prediction");
   const variables = page.locator(".scratch-variables");
   await notes.fill("b = a.T");
-  await page.locator("#scratch-predict").click();
+  await tool("Predict");
   await prediction.locator("select").selectOption("Strides");
   assert.equal(await prediction.locator("input").inputValue(),"b");
   await prediction.locator("textarea").fill("(16, 4)");
@@ -133,11 +283,19 @@ async function check(browser, base, width) {
   await variables.getByText("F-contiguous").waitFor();
   await variables.getByText("Show layout").click();
   await page.locator(".study-visuals summary").click();
-  await page.locator("#scratch-predict").click();
+  await tool("Predict");
   await prediction.locator("textarea").fill("4,16");
   await prediction.getByText("Run & check").click();
   await page.locator(".prediction-feedback.correct").waitFor();
+  await notes.fill("b.");
+  await notes.pressSequentially("resh");
+  await page.locator(".code-suggestions [role=option]").filter({hasText:"reshape"}).waitFor();
+  await notes.press("Escape");
   await page.locator("#scratch-reset").click();
+  await notes.fill("b.");
+  await notes.pressSequentially("resh");
+  assert(await page.locator(".code-suggestions").isHidden());
+  assert(await variables.isHidden());
   assert.equal(await variables.locator("button").count(),0);
   assert(!await page.locator(".prediction-feedback").isVisible());
   await notes.fill("wait");
@@ -145,8 +303,7 @@ async function check(browser, base, width) {
   await page.getByRole("button", {name:"Stop", exact:true}).click();
   assert.equal(await page.locator(".study-scratch iframe").count(), 0);
   assert.equal(await notes.inputValue(), "wait");
-  const explorer = page.locator(".api-explorer");
-  await explorer.locator("summary").click();
+  await tool("API explorer");
   await explorer.locator("input").fill("torch.gather");
   await explorer.locator(".api-diagram button").last().click();
   assert((await explorer.locator("output").innerText()).endsWith("= 21"));
@@ -156,7 +313,7 @@ async function check(browser, base, width) {
   assert.equal(await notes.inputValue(), "wait");
   await explorer.locator("summary").click();
   await notes.fill("x = 3");
-  await page.locator("#scratch-debug").click();
+  await tool("Debug");
   const trace = page.locator(".scratch-debugger");
   await trace.getByText(/Before line 1/).waitFor();
   assert.equal(await trace.locator("img").count(),0);
@@ -166,7 +323,7 @@ async function check(browser, base, width) {
   await trace.getByText(/Before line 1/).waitFor();
   await trace.getByText("Close").click();
   const notebook = page.locator(".review-book");
-  await page.locator(".study-scratch [data-book-link]").click();
+  await page.locator(".study-links [data-book-link]").click();
   await notebook.getByText("Upcoming · 1").waitFor();
   await notebook.locator("summary").click();
   await notebook.getByText("(16, 4)",{exact:true}).waitFor();
@@ -319,6 +476,8 @@ async function check(browser, base, width) {
   await page.locator(".drill .eyebrow").filter({hasText:"Level 2"}).waitFor();
   assert(page.url().includes("/indexing/2/"));
   const graph = page.locator(".study-graph");
+  assert(await graph.isHidden());
+  await page.goto(base + "/#/plans/practice/autograd/1/12345");
   await graph.locator("summary").click();
   await graph.getByText("Gradients ↑").click();
   await graph.locator("select").selectOption({index:1});
@@ -438,7 +597,7 @@ async function check(browser, base, width) {
   assert(!await chat.evaluate(el => el.open));
   await close.click();
   const viz = page.locator(".study-visuals");
-  await viz.locator("summary").click();
+  await tool("Visualize arrays & gradients");
   await viz.locator("[data-cell='20']").first().hover();
   assert.equal(await viz.locator(".is-hot[data-cell='20']").count(), 3);
   await viz.getByLabel("Type").selectOption("float64");

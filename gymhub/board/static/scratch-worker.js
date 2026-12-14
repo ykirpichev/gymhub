@@ -88,7 +88,9 @@ self.onmessage = async ({data: {source, helper, debug, action, lookup, examples,
     if (debug) {
       try { scalars = JSON.parse(python.runPython("json.dumps(_scalars(namespace))")); } catch {}
     }
-    self.postMessage({failed, output, preview, scalars});
+    let completions;
+    try { completions = JSON.parse(python.runPython("completion_snapshot()")); } catch {}
+    self.postMessage({failed, output, preview, scalars, completions});
   } catch (error) {
     self.postMessage({error: String(error.message || error)});
   }

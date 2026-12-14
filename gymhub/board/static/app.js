@@ -718,7 +718,7 @@ function setEditorKind(kind) {
 // Enter keeping the indent. It offers the part of Monaco's editor API that the exercise page and the
 // custom cases use, so either can sit behind the same code.
 //   commands: {run, test, save} for Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter and Ctrl/Cmd+S.
-function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, commands = {} } = {}) {
+function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, commands = {}, language, runtime } = {}) {
   host.classList.add("plain-host");
   host.innerHTML = `<textarea class="plain-editor" aria-label="${esc(label)}" spellcheck="false" autocomplete="off"
     autocorrect="off" autocapitalize="off" wrap="off" enterkeyhint="enter"></textarea>`;
@@ -743,6 +743,12 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
       changed();
     }
   };
+  let suggestions;
+  if (language) {
+    import("./plain-suggestions.js").then(({mountSuggestions}) => {
+      if (host.contains(area)) suggestions = mountSuggestions(area, language, insert, runtime);
+    }).catch(error => console.warn("Code suggestions unavailable", error));
+  }
   const lineStart = (position) => area.value.lastIndexOf("\n", position - 1) + 1;
 
   area.addEventListener("input", changed);
@@ -805,7 +811,7 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
       }
     },
     layout: fit,
-    dispose: () => (host.innerHTML = ""),
+    dispose() { suggestions?.(); host.innerHTML = ""; },
   };
   area.value = value;
   requestAnimationFrame(fit);
@@ -1211,6 +1217,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   const editor = plain
     ? createPlainEditor($("editor"), {
         label: `Your solution: ${problem.title}`,
+        language: () => lang,
         commands: { run: () => submit("run"), test: () => submit("test"), save: () => submit("save") },
       })
     : monaco.editor.create($("editor"), {
@@ -1234,9 +1241,9 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     // Suggestion and hover popups render above the page, so the panel edges cannot clip them.
     fixedOverflowWidgets: true,
     quickSuggestions: { other: true, comments: false, strings: false },
-    wordBasedSuggestions: "currentDocument",
+    wordBasedSuggestions: "off",
     acceptSuggestionOnEnter: "smart",
-    suggest: { showWords: true, preview: true, showSnippets: !review },
+    suggest: { showWords: false, preview: true, showSnippets: !review },
   });
   state.editor = editor;
   // Fonts can finish loading after the editor measured them; measure again so popups line up.
@@ -1287,7 +1294,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const draft = review ? null : readDraft(gymId, slug, lang);
     // Nothing from a machine yet: begin from the starter (usually one solve(...) function).
     const start = machine || problem.starters?.[lang] || "";
-    if (monaco) monaco.editor.setModelLanguage(editor.getModel(), langMeta[lang]?.editor || "python");
+    if (monaco) {
+      completionModes.set(editor.getModel(), lang);
+      monaco.editor.setModelLanguage(editor.getModel(), langMeta[lang]?.editor || "python");
+    }
     if (draft && draft.code !== machine) {
       setCode(draft.code);
       if (draft.base !== machine) {

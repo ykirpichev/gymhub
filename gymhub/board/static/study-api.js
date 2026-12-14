@@ -4,6 +4,10 @@ const topics = [
   ["np.reshape", "a, shape, order='C'", "Read the elements in order and group them into a new shape.",
     "Only one dimension can be inferred with -1. The element count must stay the same.",
     "x = np.arange(6)\ny = np.reshape(x, (2, -1))\ny", "(6,) → (2, 3)", "reshape"],
+  ["np.ndarray.strides", null, "Read the byte offset for one step along each axis.",
+    "Transposing and slicing can change strides while sharing the same memory.",
+    "a = np.arange(12, dtype=np.float32).reshape(3, 4)\na.strides\na.T.strides\na[:, 1].strides\na[::2].strides",
+    "(16, 4) → transpose (4, 16) → step by two rows of the original (32, 4)"],
   ["np.transpose", "a, axes=None", "Reorder axes. In 2D each row becomes a column.",
     "Changing the shape with reshape alone does not transpose the data.",
     "x = np.arange(6).reshape(2, 3)\ny = np.transpose(x)\ny", "(2, 3) → (3, 2)", "transpose"],
@@ -105,7 +109,8 @@ export function mountExplorer(panel, {runExample, insert, predict, lookup}) {
   function show(topic) {
     const [name, args, explanation, warning, example, flow, diagramType] = topic;
     const code = (name.startsWith("torch.") ? "import torch\n" : "") + example;
-    card.innerHTML = `<code>${esc(name)}(${esc(args)})</code><p>${esc(explanation)}</p>
+    const signature = args === null ? name : name + "(" + args + ")";
+    card.innerHTML = `<code>${esc(signature)}</code><p>${esc(explanation)}</p>
       <div class="api-flow">${esc(flow)}</div><div class="api-diagram"></div>
       <p><b>Watch for</b> · ${esc(warning)}</p><pre>${esc(code)}</pre>
       <div class="viz-controls"><button type="button" class="primary">Run example</button>
