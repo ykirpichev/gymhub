@@ -18,7 +18,9 @@ async function check(browser, base, ide) {
   });
   await page.route("**/api/plans/chat", async route => {
     requests.push(route.request().postDataJSON());
-    await route.fulfill({json:{text:requests.length === 1 ? "What is your invariant?" : "Try a tiny input."}});
+    const replies = {interview:"What is your invariant?", feedback:"Try a tiny input.",
+      review:"Use the built-in.\n```python\nreturn sum(a)\n```"};
+    await route.fulfill({json:{text:replies[requests.at(-1).coach_action]}});
   });
   const path = "#/gym/algo/merge_intervals";
   await page.goto(base + "/" + path);
@@ -37,6 +39,10 @@ async function check(browser, base, ide) {
     await coach.getByText("Check my reasoning").click();
     await coach.getByText("Try a tiny input.").waitFor();
     assert(requests[1].context.includes("What is your invariant?"));
+    await coach.getByText("Review my approach").click();
+    await coach.locator(".coach-log pre code").filter({hasText:"return sum(a)"}).waitFor();
+    assert(await coach.getByText("Copy code").isVisible());
+    assert.equal(requests[2].coach_action, "review");
     assert.equal(await page.evaluate(() => state.editor.getValue()), code);
     if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-ide.png" : "-phone.png")});
     await coach.locator("[data-hints]").click();
@@ -93,6 +99,8 @@ async function check(browser, base, ide) {
     }
     await page.waitForURL("**/#/gym/algo/gpu_busy_time");
     if (!ide) {
+      // Let the new editor mount before starting a separate review navigation.
+      await page.waitForFunction(() => state.editor?.textarea?.isConnected && state.selectionScope?.reading?.slug === "gpu_busy_time");
       await page.route("**/api/home", route => route.fulfill({json:{reviews:{due:[
         {gym:"algo", slug:"merge_intervals"}, {gym:"algo", slug:"meeting_rooms", title:"Meeting rooms"}
       ]}}}));
@@ -118,7 +126,7 @@ async function check(browser, base, ide) {
       await review.click();
       await page.waitForURL("**/#/review/algo/peak_memory");
     }
-    assert.equal(requests.length, 2);
+    assert.equal(requests.length, 3);
     assert.deepEqual(errors, []);
   } catch (e) {
     console.error(errors, (await page.locator("body").innerText()).slice(0,950));

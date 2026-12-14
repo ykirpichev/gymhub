@@ -30,7 +30,7 @@ async function check(page, base) {
   await page.locator("#editor .monaco-editor").waitFor();
   await page.locator(".course-nav").waitFor();
   await layout("focus").waitFor();
-  const complete = async (source, suffix, expected) => {
+  const complete = async (source, suffix, expected, key = "Enter") => {
     await page.evaluate(source => {
       state.editor.setValue(source);
       state.editor.setPosition(state.editor.getModel().getFullModelRange().getEndPosition());
@@ -39,7 +39,7 @@ async function check(page, base) {
     await page.keyboard.type(suffix);
     await page.locator(".suggest-widget.visible .monaco-list-row.focused .label-name")
       .filter({hasText:expected}).first().waitFor();
-    await page.keyboard.press("Enter");
+    await page.keyboard.press(key);
     assert.equal(await code(), source + expected);
   };
   await page.locator("#lang").selectOption("python");
@@ -50,15 +50,13 @@ async function check(page, base) {
   assert.equal(await code(), "import numpy as n\nresult = n.argsort");
   await page.keyboard.press("Enter");
   assert((await code()).endsWith("n.argsort\n"));
-  await page.keyboard.type("n.arg");
-  await page.locator(".suggest-widget.visible .monaco-list-row.focused").first().waitFor();
   await page.keyboard.press("Tab");
-  assert.match(await code(), /n\.arg[ \t]+$/);
-  await complete("values = []\nvalues.", "app", "append");
+  assert.match(await code(), /n\.argsort\n[ \t]+$/);
+  await complete("values = []\nvalues.", "app", "append", "Tab");
   await complete("from collections import Counter\ncounts = Counter()\ncounts.", "most_", "most_common");
   await complete("import torch.nn.functional as F\nF.", "cosine_sim", "cosine_similarity");
   await page.locator("#lang").selectOption("cpp");
-  await complete("std::", "vec", "vector");
+  await complete("std::", "vec", "vector", "Tab");
   await complete("std::vector<int> values;\nvalues.", "pu", "push_back");
   await page.keyboard.press("ControlOrMeta+Slash");
   assert.equal(await code(), "std::vector<int> values;\n// values.push_back");

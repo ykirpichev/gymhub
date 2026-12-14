@@ -78,7 +78,7 @@ const exerciseCoach = (() => {
       panel.innerHTML = `<div class="coach-file"></div><h3></h3>
         <div class="coach-progress"><strong class="coach-level"></strong><p class="coach-next"></p><a class="coach-check"></a></div>
         <h4>Work through it</h4>
-        <p class="coach-intro">You write the code. Ask for a hint, test an idea or explain your approach.</p>
+        <p class="coach-intro">Ask for a hint or review your draft for simpler code, faster approaches and edge cases.</p>
         <p class="coach-cost"></p>
         <div class="coach-buttons"><button data-hints></button>
         ${["hint","review","explain","interview"].map(a => `<button data-ai="${a}">${actions[a]}</button>`).join("")}</div>
@@ -107,7 +107,7 @@ const exerciseCoach = (() => {
       function message(who, text) {
         const entry = document.createElement("div");
         entry.innerHTML = `<strong>${who}</strong><div></div>`;
-        if (who === "Coach") renderSelectionAnswer(entry.lastChild, text, false);
+        if (who === "Coach") renderSelectionAnswer(entry.lastChild, text, true);
         else entry.lastChild.textContent = text;
         log.append(entry);
         log.scrollTop = log.scrollHeight;
@@ -136,7 +136,8 @@ const exerciseCoach = (() => {
             });
             if (usage && result.usage) usage.usage = result.usage;
           } else {
-            let context = [p.statement?.slice(0,5000), lang, code.slice(0,6900), previous].join("\n");
+            let context = [p.statement?.slice(0,5000), lang, "Current draft", code.slice(0,6900),
+              "Previous reply", previous].join("\n");
             if (action === "explain") {
               const job = await api("/api/jobs/" + encodeURIComponent(session.failure.id));
               context = [p.statement?.slice(0,4000), lang, "Current draft", code.slice(0,6000),
@@ -145,7 +146,7 @@ const exerciseCoach = (() => {
             const instruction = action === "interview" ? "Ask one interview question about my implementation. Wait for me to answer."
               : action === "feedback" ? "Evaluate my reasoning about the previous question. " + question : question || actions[action];
             result = await api("/api/plans/chat", {method:"POST", body:JSON.stringify({
-              gym:gym.id, exercise:p.slug, context:context.slice(0,16000), question:instruction.slice(0,2000)
+              gym:gym.id, exercise:p.slug, coach_action:action, context:context.slice(0,16000), question:instruction.slice(0,2000)
             })});
           }
           if (host.isConnected && current()?.data.problem.slug === p.slug) roundReview.help();

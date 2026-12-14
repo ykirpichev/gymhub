@@ -60,11 +60,15 @@ async function checkScratchControls(page, notes) {
   assert.equal(await notes.inputValue(), "scores = np.asarray([1, 2])\nscores.shape");
   await notes.press("Enter");
   assert((await notes.inputValue()).endsWith("scores.shape\n"));
+  await notes.press("Tab");
+  assert((await notes.inputValue()).endsWith("scores.shape\n    "));
   await notes.fill("np.");
   await notes.pressSequentially("arg");
   await suggestions.waitFor();
+  await notes.press("ArrowDown");
+  const selected = await suggestions.locator('[aria-selected="true"]').evaluate(el => el.firstChild.textContent);
   await notes.press("Tab");
-  assert.equal(await notes.inputValue(), "np.arg    ");
+  assert.equal(await notes.inputValue(), "np." + selected);
   assert(await suggestions.isHidden());
   await notes.fill("np.");
   await notes.pressSequentially("args");
@@ -753,6 +757,9 @@ async function check(browser, base, width) {
   });
   await page.locator(".selection-tutor").click();
   assert.equal(await quote.innerText(), "chosen");
+  await tutor.getByRole("button", {name:"Simplify"}).click();
+  assert.match(await tutor.locator("textarea").inputValue(), /simplify this code/);
+  assert.equal(questions.length, 5);
   assert.equal(await page.evaluate(() => state.editor.getValue()), "chosen = 1\nother = 2");
   await fits();
   await page.route("**/api/gyms/ml-coding/problems/standardize_features", async route => {

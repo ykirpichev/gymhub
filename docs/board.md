@@ -339,7 +339,7 @@ Choose **Coach** in the IDE title bar or beside **Problem** in the simple editor
 
 With AI enabled, describe your approach or ask about a concept. **Review my approach** looks at your current draft. **Interview me** asks a question about your implementation. Explain your reasoning and choose **Check my reasoning** for feedback. **Explain my last failure** uses your own failed submission for the current language. Conversation drafts stay separate by exercise and language while the editor is open.
 
-The coach has no edit, execution or submission tools. Coding conversations, including questions about selected text, ask for guidance in prose. The board screens responses for code before displaying them. This check can miss a solution described in words or flag a harmless example. Full agent work remains in the separate Human + Agent workspace.
+The coach can suggest code changes, explain tradeoffs and give a test case, even after a solution passes. Select code and choose **Simplify** in the selection tutor to ask for a focused rewrite. Review and copy any example you want to use. The coach cannot edit, run or submit your work. Hints and interview feedback stay focused on reasoning.
 
 AI actions send the problem, draft, question and previous reply to paid inference. Failure explanations include your submission output. Claude also receives authored hints and uses the failed submission’s code for explanations. Grader files stay private. The coach uses Claude (`claude-sonnet-5-5`, or `GYMHUB_TUTOR_MODEL`) with a board key (`deploy/gcp.sh anthropic-key`, then `deploy/gcp.sh deploy`). Without that key it can use [DeepSeek study chat](agents.md#creating-a-private-study-plan) for accounts and gyms with access. DeepSeek has separate access and billing.
 

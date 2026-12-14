@@ -442,7 +442,15 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     updateControls();
     show(topic);
     scroll.scrollTop = log.lastElementChild?.offsetTop || 0;
-    ["Explain this in simple terms.", "Walk me through this in more detail.", "Show me a small example."].forEach((prompt, i) => {
+    const prompts = ["Explain this in simple terms.", "Walk me through this in more detail.", "Show me a small example."];
+    if (state.selectionScope?.coding) {
+      const simplify = document.createElement("button");
+      simplify.type = "button";
+      simplify.textContent = "Simplify";
+      presets.append(simplify);
+      prompts.push("How can I simplify this code? Show a concrete replacement and explain the tradeoffs.");
+    }
+    prompts.forEach((prompt, i) => {
       presets.children[i].onclick = () => {
         input.value = prompt;
         input.focus({preventScroll:true});

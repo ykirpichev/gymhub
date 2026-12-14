@@ -7,6 +7,7 @@ from gymhub import jobqueue, reviews
 from gymhub.store import SqliteStore
 from tests.test_board_auth import H, board  # noqa: F401
 from tests.test_gym_access import UIDS, _gym, people  # noqa: F401
+from tests.test_tutor import claude  # noqa: F401
 from tests.test_ui import REPO, live_board  # noqa: F401
 
 
@@ -135,12 +136,24 @@ def test_coach_interview_and_guard(board, people, monkeypatch):
     assert "Why?" in prompt and "array is empty" in prompt and "Evaluate" in prompt
     assert _ask(eve, "ask", question="How does coalescing work?").is_success
     assert _ask(eve, "ask", question="   ").status_code == 400
-    assert "solve" not in tutor.coaching_reply("def solve(a): return a")
-    assert "solve" not in tutor.coaching_reply("void solve(int i) { out[i] = i; }")
-    assert "threads" in tutor.coaching_reply("Which threads read the same value?")
+    assert "solve" not in tutor.coaching_reply("def solve(a): return a", action="hint")
+    assert "solve" not in tutor.coaching_reply("void solve(int i) { out[i] = i; }", action="interview")
+    assert "threads" in tutor.coaching_reply("Which threads read the same value?", action="feedback")
 
 
-def test_coding_selection_filters_before_streaming(board, people, monkeypatch):
+def test_coach_can_show_a_simplification(board, people, claude):
+    from tests.test_tutor import _ask
+
+    _gym(board, visibility="public")
+    answer = "Avoid a temporary list.\n```python\nreturn sum(values)\n```"
+    claude.reply.content[0].text = answer
+    for action in ("review", "ask"):
+        reply = _ask(people["eve"], action, code="return sum(list(values))", question="Can I simplify this?")
+        assert reply.json()["text"] == answer
+        assert "simplification" in claude.calls[-1]["system"][0]["text"]
+
+
+def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people, monkeypatch):
     import contextlib
     import json
 
@@ -150,19 +163,30 @@ def test_coding_selection_filters_before_streaming(board, people, monkeypatch):
     c = people["owner"]
     check = start(c)
 
+    answer = "Avoid copying rows.\n```cpp\nfor (const auto& row : kernels) { /* ... */ }\n```"
+    prompts = []
+
     class Reply:
         status_code = 200
 
         def iter_lines(self):
-            for text in ("Try this.\n``", "`python\n", "return answer\n```"):
+            for text in (answer[:23], answer[23:]):
                 yield "data: " + json.dumps({"choices": [{"delta": {"content": text}}]})
             yield "data: [DONE]"
 
     monkeypatch.setattr(planner, "connection", lambda *a, **k: contextlib.nullcontext({"endpoint": "test"}))
     monkeypatch.setattr(planner, "token", lambda config: "test")
-    monkeypatch.setattr(planner.httpx, "stream", lambda *a, **k: contextlib.nullcontext(Reply()))
-    response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"},
-                      json={"gym": "g1", "exercise": "p", "selection": True, "context": "my code", "question": "solve it"})
-    assert response.is_success and "implementation yours" in response.json()["text"]
-    assert "return answer" not in response.text
+    def stream(*args, **kwargs):
+        prompts.append(kwargs["json"]["messages"][0]["content"])
+        return contextlib.nullcontext(Reply())
+
+    monkeypatch.setattr(planner.httpx, "stream", stream)
+    body = {"gym": "g1", "exercise": "p", "context": "for (auto row : kernels)", "question": "How can I optimize it?"}
+    response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"}, json={**body, "selection": True})
+    assert response.json()["text"] == answer
+    assert "only the selection" in prompts[-1]
     assert submit(c, check).status_code == 409
+    assert c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "review"}).json()["text"] == answer
+    assert "Prioritize simplification" in prompts[-1]
+    assert "implementation yours" in c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "hint"}).json()["text"]
+    assert c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "invalid"}).status_code == 400
