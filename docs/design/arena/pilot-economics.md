@@ -1,8 +1,8 @@
 # Arena pilot economics and validation — D2 evidence plan
 
 Issue [#136](https://github.com/ykirpichev/gymhub/issues/136), coordination
-[#123](https://github.com/ykirpichev/gymhub/issues/123). This is a proposed measurement and interview
-plan, not an implemented report or completed pilot. C2 runtime cost/cleanup evidence and C4 participant
+[#123](https://github.com/ykirpichev/gymhub/issues/123). The synthetic funnel and cost previews exercise the measurement plan.
+A live pilot and interviews remain pending. C2 runtime cost/cleanup evidence and C4 participant
 flows remain dependencies. No collection, outreach, spend, price commitment or payment system is
 started by this document.
 
@@ -158,6 +158,40 @@ The future report must reconcile included settlements plus separately classified
 scope. Duplicate/conflicting settlement references, wrong admission bindings or corrupt histories
 refuse the report rather than silently dropping records. Late invoices or result revisions produce a
 new dated capture; retain the former report's scope instead of overwriting its evidence.
+
+### Rehearsing settlement coverage
+
+Use `gymhub.envtasks.pilot_costs.preview` with synthetic, privately attributed fixtures.
+Run `python -m pytest -q tests/test_pilot_costs.py tests/test_pilot_funnel.py` for examples.
+The helper performs no collection, enrollment, provider requests or writes. The report
+omits account, admission, source and settlement identifiers. Aggregates still need
+disclosure review before sharing.
+
+Freeze one USD source scope and two adjacent UTC start windows. Pass the funnel's
+participants and admissions with a single latest outcome per start. A later verifier
+charge follows the original start. A later admission goes into the follow-up panel.
+Separate compute (including verification and teardown) from model and tool costs.
+Amounts are integer micro-USD and means are exact fractions in those units.
+
+Supply three independent inputs from that capture.
+
+- `Line` records carry a source-qualified unique reference, start and end, component,
+  provenance and amount. Use a null amount for pending settlement. Never import a
+  hold as a cost. For estimates, identify the frozen pricing and rounding policy.
+- `source_totals` gives the known amount per source and provenance including overhead
+  and exclusions. An unmatched total refuses the report. Reconciliation alone cannot
+  establish complete source coverage.
+- `Closure` attests complete usage for one admission, component and provenance.
+  Include every matching reference exactly once. Require upstream confirmation of
+  teardown and settlement before closing a billed component. A verified no-use
+  component needs an explicit zero line. Without a closure the component stays
+  incomplete even when all observed lines have amounts.
+
+The covered subset can be selective. The full mean is available only with complete
+coverage of all starts. For example, one complete attempt costing seven micro-USD
+and one unfinished attempt with unknown model cost produce a covered-subset mean
+of seven and no full mean. Missing admissions, false closures and withdrawal must
+be handled by an authorized capture service before any use with real data.
 
 ## Opt-in paid-pilot interviews
 
