@@ -1,0 +1,104 @@
+name: Tutor eval
+# Compare tutor models (Claude, OpenAI, open models, Qwen4 on Modal) on quality, speed and cost:
+# examples/tutor-eval/run.py. On demand only: a dispatch, or a claude/** push that changes
+# examples/tutor-eval/RUN. Nothing is scheduled; Qwen4 runs as an ephemeral Modal app that stops when the
+# eval ends. Keys: ANTHROPIC_API_KEY, OPENAI_API_KEY (models without a key are skipped), MODAL_TOKEN_ID /
+# MODAL_TOKEN_SECRET for Qwen4, optional MODAL_DIRECT_TOKEN + MODAL_DIRECT_ENDPOINTS
+# ("deepseek=<host>,kimi=<host>") for the Modal Direct models the study chat uses.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models (provider[:model], comma-separated)"
+        default: "claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,deepseek,kimi"
+      judges:
+        description: "Judges (one per model family)"
+        default: "claude:claude-opus-5-5,openai:gpt-6.3-astra"
+      qwen:
+        description: "Also start Qwen4 35B-A3B on Modal for this run"
+        type: boolean
+        default: true
+      gpu:
+        description: "Modal GPU for Qwen4"
+        default: "H100"
+      only:
+        description: "Only these case ids (comma-separated; empty = all)"
+        default: ""
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/tutor-eval/RUN"]
+permissions:
+  contents: read
+concurrency:
+  group: tutor-eval
+  cancel-in-progress: false
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GYMHUB_MODAL_DIRECT_TOKEN: ${{ secrets.MODAL_DIRECT_TOKEN }}
+      MODAL_DIRECT_ENDPOINTS: ${{ secrets.MODAL_DIRECT_ENDPOINTS }}
+      MODELS: ${{ inputs.models || 'claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,deepseek,kimi' }}
+      JUDGES: ${{ inputs.judges || 'claude:claude-opus-5-5,openai:gpt-6.3-astra' }}
+      QWEN: ${{ github.event_name == 'push' || inputs.qwen }}
+      QWEN_GPU: ${{ inputs.gpu || 'H100' }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for keys
+        id: keys
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ]; then
+            echo "No ANTHROPIC_API_KEY or OPENAI_API_KEY secret, so nothing can judge; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.keys.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Install
+        if: steps.keys.outputs.have == '1'
+        run: |
+          pip install -q -r deploy/requirements-board.txt "modal==1.7.0"
+          pip install -q -e .
+          python -m gymhub.gymsfetch
+      - name: Run
+        if: steps.keys.outputs.have == '1'
+        run: |
+          # Modal Direct endpoints: the same OpenAI-compatible gateway as the study planner, list prices
+          # (DeepSeek V4.1 Flash, Kimi K3.1 Pro) per million tokens.
+          export GYMHUB_LLM_PROVIDERS="$(python - <<'EOF'
+          import json, os
+          prices = {"deepseek": {"input": 0.30, "output": 1.0}, "kimi": {"input": 2.0, "output": 10.0}}
+          out = []
+          if os.environ.get("GYMHUB_MODAL_DIRECT_TOKEN"):
+              for pair in filter(None, os.environ.get("MODAL_DIRECT_ENDPOINTS", "").split(",")):
+                  name, _, host = pair.strip().partition("=")
+                  out.append({"id": name, "label": f"{name} (Modal Direct)", "base_url": "https://inference.us-west.modal.direct/v1",
+                              "model": host, "key_env": "GYMHUB_MODAL_DIRECT_TOKEN", "price": prices.get(name)})
+          print(json.dumps(out))
+          EOF
+          )"
+          models="$(python -c 'import json,os; known={"claude","openai"}|{p["id"] for p in json.loads(os.environ["GYMHUB_LLM_PROVIDERS"])}; print(",".join(m for m in os.environ["MODELS"].split(",") if m.split(":")[0] in known))')"
+          qwen=""
+          if [ "$QWEN" = "true" ]; then
+            if [ -n "$MODAL_TOKEN_ID" ]; then qwen="--qwen"; else echo "No Modal token: Qwen4 skipped." | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          fi
+          python examples/tutor-eval/run.py --gyms gyms --out tutor-eval-out --models "$models" --judges "$JUDGES" --only "$ONLY" $qwen
+          cat tutor-eval-out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop Qwen4 if anything is left
+        if: always() && steps.keys.outputs.have == '1' && env.MODAL_TOKEN_ID != ''
+        run: pip install -q "modal==1.7.0" && (modal app stop gymhub-qwen4-eval 2>/dev/null || true)
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.keys.outputs.have == '1'
+        with:
+          name: tutor-eval
+          path: tutor-eval-out
+          if-no-files-found: ignore

@@ -1,4 +1,9 @@
-"""The AI tutor: explain a failure, review a solution, give one more hint. Claude via the Anthropic API.
+"""The AI tutor: explain a failure, review a solution, give one more hint.
+
+The model is pluggable (gymhub/llm.py): Claude by default, or the OpenAI API, or any OpenAI-compatible
+server (Modal Direct endpoints, the Qwen4 vLLM app, Ollama). Admin > AI spend picks the tutor's provider
+(settings/ai.tutor_provider; GYMHUB_TUTOR_PROVIDER is the default), and an admin may name one per request
+to compare them side by side. examples/tutor-eval/ compares them offline on a fixed set of cases.
 
     tutor_usage/{uid}__{YYYY-MM}   requests, input_tokens, output_tokens, usd
     ai_spend/{YYYY-MM}             requests, usd: everything the board spent on Claude that month
@@ -6,7 +11,7 @@
 
 Each member has a monthly budget in dollars (GYMHUB_TUTOR_MONTHLY_USD, default 2; admins: none),
 checked before a request and charged from the API's reported usage after it. Gym owners can turn the
-tutor off for their gym. Without ANTHROPIC_API_KEY the tutor is simply not offered.
+tutor off for their gym. Without a key for the chosen provider the tutor is simply not offered.
 
 The board as a whole also has a monthly cap (GYMHUB_AI_MONTHLY_USD, default 20; admins can change
 it on the Admin page, settings/ai). Once it is reached, nobody gets the tutor until the 1st (UTC)
@@ -21,19 +26,13 @@ import os
 import re
 import time
 
+from gymhub import llm
+
 MODEL = os.environ.get("GYMHUB_TUTOR_MODEL", "claude-sonnet-5-5")
 # Dollars per million tokens. The served model (response.model) is priced, so a fallback is charged
 # at its own rate. A model missing here is charged at the highest rate, so the caps stay safe.
-PRICES = {
-    "claude-haiku-5-5": {"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125},
-    "claude-sonnet-5-5": {"input": 2.0, "output": 10.0, "cache_read": 0.10, "cache_write": 2.50},
-    "claude-sonnet-5": {"input": 2.0, "output": 10.0, "cache_read": 0.20, "cache_write": 2.50},
-    "claude-opus-5-5": {"input": 4.0, "output": 20.0, "cache_read": 0.20, "cache_write": 5.0},
-    "claude-opus-5": {"input": 5.0, "output": 25.0, "cache_read": 0.50, "cache_write": 6.25},
-    "claude-opus-4-8": {"input": 5.0, "output": 25.0, "cache_read": 0.50, "cache_write": 6.25},
-    "claude-fable-5-2": {"input": 8.0, "output": 40.0, "cache_read": 0.20, "cache_write": 10.0},
-}
-UNKNOWN_PRICE = {"input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5}
+PRICES = llm.ANTHROPIC_PRICES
+UNKNOWN_PRICE = llm.UNKNOWN_PRICE
 DEFAULT_BOARD_MONTHLY_USD = 20.0
 ACTIONS = {"explain", "review", "hint", "ask", "interview", "feedback"}
 MAX_CODE = 30_000
@@ -107,7 +106,23 @@ class BoardBudgetExceeded(BudgetExceeded):
 BOARD_CAP_MESSAGE = "The board has used this month's AI budget, so the tutor is paused until the 1st. The hints still work."
 
 
-def enabled() -> bool:
+def provider_id(store=None) -> str:
+    """The tutor's provider: the Admin page setting, else GYMHUB_TUTOR_PROVIDER, else Claude."""
+    saved = (store.get("settings", "ai") or {}).get("tutor_provider") if store is not None else None
+    return saved or os.environ.get("GYMHUB_TUTOR_PROVIDER") or "claude"
+
+
+def provider(store=None, requested: str | None = None) -> llm.Provider | None:
+    chosen = llm.get(requested or provider_id(store))
+    return chosen if chosen is not None and chosen.configured() else None
+
+
+def enabled(store=None) -> bool:
+    return provider(store) is not None
+
+
+def claude_enabled() -> bool:
+    """Essay grading needs Claude's structured output, whatever the tutor uses."""
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
 
 
@@ -167,15 +182,14 @@ def charge_board(store, usd: float) -> None:
     store.transact("ai_spend", month(), add)
 
 
-def _charge(store, uid: str, usage_obj, model: str | None = None) -> dict:
-    usd = cost(usage_obj, model)
-    charge_board(store, usd)
+def _charge(store, uid: str, reply: llm.Reply) -> dict:
+    charge_board(store, reply.usd)
     key = f"{uid}__{month()}"
     doc = store.get("tutor_usage", key) or {"uid": uid, "month": month()}
     doc["requests"] = doc.get("requests", 0) + 1
-    doc["input_tokens"] = doc.get("input_tokens", 0) + (getattr(usage_obj, "input_tokens", 0) or 0)
-    doc["output_tokens"] = doc.get("output_tokens", 0) + (getattr(usage_obj, "output_tokens", 0) or 0)
-    doc["usd"] = doc.get("usd", 0.0) + usd
+    doc["input_tokens"] = doc.get("input_tokens", 0) + reply.input_tokens
+    doc["output_tokens"] = doc.get("output_tokens", 0) + reply.output_tokens
+    doc["usd"] = doc.get("usd", 0.0) + reply.usd
     store.set("tutor_usage", key, doc)
     return usage(store, uid)
 
@@ -197,31 +211,26 @@ def _client():
     return anthropic.Anthropic(timeout=120, max_retries=2)
 
 
-def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None) -> dict:
-    """Run one tutor request within the user's budget. Returns {"text", "usage"}."""
+def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None, provider_name: str | None = None) -> dict:
+    """Run one tutor request within the user's budget. Returns {"text", "usage", "model"}.
+
+    provider_name is for admins comparing models; members always get the board's tutor provider."""
     if action not in ACTIONS:
         raise ValueError(f"unknown tutor action {action!r}")
-    if client is None and not enabled():
-        raise TutorUnavailable("The tutor is not set up on this board.")
+    chosen = provider(store, provider_name)
+    if chosen is None:
+        raise TutorUnavailable("The tutor is not set up on this board." if not provider_name else f"{provider_name} is not set up on this board.")
     if board_cap_reached(store):
         raise BoardBudgetExceeded(BOARD_CAP_MESSAGE)
     if not unlimited and usage(store, uid)["usd"] >= monthly_budget():
         raise BudgetExceeded(f"You have used this month's tutor budget (${monthly_budget():.2f}). It resets on the 1st.")
-    client = client or _client()
-    response = client.beta.messages.create(
-        model=MODEL,
-        max_tokens=4000,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # a declined request is retried on a fallback model in the same call
-        output_config={"effort": "low"},
-        system=[{"type": "text", "text": coaching_system(action), "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": prompt}],
-    )
-    served = getattr(response, "model", None)
-    spent = _charge(store, uid, response.usage, served if isinstance(served, str) else MODEL)
-    if response.stop_reason == "refusal":
-        return {"text": "The tutor can't help with this one. Try rephrasing, or use the hints.", "usage": spent}
-    text = "".join(block.text for block in response.content if block.type == "text").strip()
-    if response.stop_reason == "max_tokens":
+    if client is None and chosen.kind == "anthropic":
+        client = _client()
+    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort="low", client=client)
+    spent = _charge(store, uid, reply)
+    if reply.stop == "refusal":
+        return {"text": "The tutor can't help with this one. Try rephrasing, or use the hints.", "usage": spent, "model": reply.stats()}
+    text = reply.text
+    if reply.stop == "length":
         text += "\n\n(The answer was cut short.)"
-    return {"text": coaching_reply(text, action=action) or "The tutor had nothing to add.", "usage": spent}
+    return {"text": coaching_reply(text, action=action) or "The tutor had nothing to add.", "usage": spent, "model": reply.stats()}

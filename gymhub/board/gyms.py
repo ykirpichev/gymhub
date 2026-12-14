@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 from typing import Any
 
-from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, reviews, tutor
+from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, llm, packages, quotas, reviews, tutor
 from gymhub.blobs import BlobMissing, open_blobs
 from gymhub.board import auth
 from gymhub.board.auth import User, can_run, current_user, require_admin
@@ -240,7 +240,7 @@ def _settings(gym: str, doc: dict, current: str) -> dict:
         "learners": _emails(doc.get("learners") or []), "uploaded": doc.get("source") == "bundle",
         **{f"pending_{role}s": emails for role, emails in gymaccess.pending(_board().store, gym).items()},
         "has_draft": _board().store.get("gym_drafts", gym) is not None,
-        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(), "leaderboard": bool(doc.get("leaderboard")),
+        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(_board().store), "leaderboard": bool(doc.get("leaderboard")),
         "visibility_requested": doc.get("visibility_requested"),
         "public_needs_review": bool(auth.auth_settings().get("public_gyms_need_review")),
         "hidden": doc.get("hidden"),
@@ -686,7 +686,7 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
     if len(json.dumps(body.response)) > kinds.MAX_RESPONSE + 1000:
         raise HTTPException(413, "That answer is too long")
     ai_grading = not practice and not tutor.board_cap_reached(store)
-    essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.enabled()
+    essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.claude_enabled()
     if essay_by_llm and not user.is_admin:
         try:
             quotas.check_and_count(store, user.uid)  # an essay costs a model call
@@ -781,13 +781,21 @@ class TutorRequest(BaseModel):
     lang: str = Field(default="", max_length=20)
     code: str | None = Field(default=None, max_length=200_000)
     job_id: str | None = Field(default=None, max_length=80)
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")  # admins only: compare models
 
 
 @router.get("/api/my/tutor")
 def my_tutor(user: User = Depends(current_user)):
     store = _board().store
-    return {"enabled": tutor.enabled(), "budget": None if user.is_admin else tutor.monthly_budget(),
-            "usage": tutor.usage(store, user.uid), "paused": tutor.board_cap_reached(store)}
+    reply = {"enabled": tutor.enabled(store), "budget": None if user.is_admin else tutor.monthly_budget(),
+             "usage": tutor.usage(store, user.uid), "paused": tutor.board_cap_reached(store)}
+    chosen = tutor.provider(store)
+    if chosen is not None:  # learners see whose model reads their code
+        reply["provider_label"] = chosen.label
+    if user.is_admin:  # admins can ask any configured model, to compare them on real exercises
+        reply["providers"] = [p.public() for p in llm.available()]
+        reply["provider"] = tutor.provider_id(store)
+    return reply
 
 
 @router.post("/api/gyms/{gym}/problems/{slug}/tutor")
@@ -819,12 +827,16 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
         body.action, gym_title=gym_doc.get("title", gym), lang=lang or "", statement=problem.get("statement", ""),
         hints=problem.get("hints") or [], code=code, output=output,
     )
+    if body.provider and not user.is_admin:
+        raise HTTPException(403, "Only admins can choose the tutor's model")
     if body.previous:
         prompt += f"\n<previous_response>{body.previous}</previous_response>"
     if body.question:
         prompt += f"\n<learner_message>{body.question}</learner_message>"
     try:
-        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt)
+        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider)
+        if not user.is_admin:
+            reply.pop("model", None)
         reviews.assisted(store, user.uid, gym, slug)
         return reply
     except tutor.TutorUnavailable as exc:

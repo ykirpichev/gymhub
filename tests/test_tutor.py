@@ -17,11 +17,29 @@ class FakeClaude:
             stop_reason=stop, content=[SimpleNamespace(type="text", text=text)],
             usage=SimpleNamespace(input_tokens=input_tokens, output_tokens=output_tokens, cache_read_input_tokens=0, cache_creation_input_tokens=0),
         )
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create, stream=self._stream))
 
     def _create(self, **kwargs):
         self.calls.append(kwargs)
         return self.reply
+
+    def _stream(self, **kwargs):
+        self.calls.append(kwargs)
+        reply = self.reply
+
+        class Stream:
+            text_stream = [b.text for b in reply.content if b.type == "text"]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def get_final_message(self):
+                return reply
+
+        return Stream()
 
 
 @pytest.fixture()
