@@ -92,7 +92,7 @@ Here is “The cat slept” again, one key per tile.
 
 After two tiles the running answer is 4, the hidden-key answer. The third tile raises m, halves both old sums and adds its own weight exp(log(2) − log(2)) = 1. The result 14 ÷ 2 = 7 equals the dense answer, and no old score was stored.
 
-**Try a six-token example.** The widget streams a longer row. Each query and key is a single number, so a score is query × key, already scaled. V holds each key's value. The outlined columns are the next tile. Before each *Next tile*, predict what the tile will do to m, then read the step box to see how z and a changed. P shows each read key's current share of the weight, exp(score − m) ÷ z. Watch the old shares shrink when a larger score arrives. After the last tile, a ÷ z equals *Dense*, the answer computed with every key at once.
+**Try a six-token example.** The widget streams a longer row. It has six tokens, numbered 0 to 5, and each token has a query, a key and a value. To keep the arithmetic visible, each of these is a single number instead of a vector. **Q4** means the query of token 4: the widget computes token 4's output, so its scores are Q4 × K0, Q4 × K1 and so on up to K5, already scaled. The K row shows the keys and V the values. The outlined columns are the next tile. Before each *Next tile*, predict what the tile will do to m, then read the step box to see how z and a changed. P shows each read key's current share of the weight, exp(score − m) ÷ z. Watch the old shares shrink when a larger score arrives. After the last tile, a ÷ z equals *Dense*, the answer computed with every key at once.
 
 Then choose Q0 and Causal. Which tiles can you skip? Why is the final output exactly 2?
 

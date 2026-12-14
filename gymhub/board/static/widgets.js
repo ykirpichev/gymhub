@@ -772,11 +772,12 @@ const gymWidgets = (() => {
     const queries = [-1, 0, 1, -1, 1, 2];
     let step = 0;
     const mask = control({label: "Attention", options: [["full", "Full"], ["causal", "Causal"]], value: "full"}, reset);
-    const row = control({label: "Query", options: queries.map((_, i) => [i, "Q" + i]), value: 4}, reset);
+    const row = control({label: "Query token", options: queries.map((_, i) => [i, "Q" + i]), value: 4}, reset);
     const width = control({label: "Tile width", options: [1, 2, 3].map(n => [n, n]), value: 2}, reset);
     const picture = el("div", {class: "w-picture fa-grid"});
     const stats = el("div", {class: "w-readout"});
     const caption = el("div", {class: "w-cap"});
+    const who = el("p", {class: "fa-who"});
     const story = backward ? null : el("div", {class: "fa-step", "aria-live": "polite"});
     const feedback = el("div", {class: "fa-response", role: "status"});
     const button = (text, onclick) => el("button", {type: "button", text, onclick});
@@ -785,13 +786,15 @@ const gymWidgets = (() => {
     const choices = backward ? ["Positive", "Negative", "Zero"] : ["Raise max", "Keep max", "Skip tile"];
     const answers = choices.map((label, i) => button(label, () => draw(i)));
     const intro = backward ? null : el("p", {class: "fa-intro",
-      text: "Each query and key is one number, so a score is query × key (already scaled). The row is read one tile of keys at a time. Only three numbers survive between tiles: m, z and a."});
+      text: "Six tokens, numbered 0 to 5. Each token has a query (Q), a key (K) and a value (V), and here each is a single number. " +
+        "Pick a query token: the widget computes that token's output, one row of attention. Its score with token j is Q × Kj (already scaled). " +
+        "The keys are read one tile at a time, and only three numbers survive between tiles: m, z and a."});
     const legend = backward ? null : el("p", {class: "fa-legend",
       text: "m = largest score read so far. Each key read adds exp(score − m) to z and exp(score − m) × V to a. " +
         "Dense = the answer with every key at once. P = each read key's share of the weight, exp(score − m) ÷ z (· = not read yet)."});
     root.append(el("div", {class: "w-title", text: backward ? "Rebuild a gradient" : "Stream one query row"}), intro,
       el("div", {class: "w-controls"}, mask.wrap, row.wrap, backward ? null : width.wrap),
-      caption, picture, story, stats, legend,
+      who, caption, picture, story, stats, legend,
       note(backward ? "Predict the sign of dS for the outlined key. Use dO = 1." :
         "Predict what the outlined tile will do to m. Raise max: it holds a score above m. Keep max: no score above m. Skip tile: every key in it is masked (×)."),
       el("div", {class: "fa-actions"}, answers), feedback,
@@ -817,6 +820,8 @@ const gymWidgets = (() => {
       next.disabled = step >= total - (backward ? 1 : 0);
       answers.forEach(b => { b.disabled = done; });
       let correct, why, weights, shownMax;
+      who.textContent = `Q${q} is the query of token ${q}, value ${queries[q]}. Each score is ${queries[q]} × K.` +
+        (mask.read() === "causal" ? ` Causal: token ${q} may only look at tokens 0–${q}, so later keys are ×.` : " Full: it looks at all six tokens.");
       caption.textContent = backward ? `Key K${step} of K0–K5 · × is masked` :
         `${step} of ${total} tiles read · outlined = next tile · × = masked by the causal rule`;
       if (backward) {
@@ -875,8 +880,9 @@ const gymWidgets = (() => {
           picture.append(cell);
         });
       }
-      line("Key", keys.map((_, j) => "K" + j));
-      line("Score", s.map(x => x === -Infinity ? "×" : x));
+      line("Token", keys.map((_, j) => String(j)));
+      line("K", keys);
+      line(`Q×K`, s.map(x => x === -Infinity ? "×" : x));
       line("V", values);
       line("P", weights.map((w, j) => !backward && j >= start ? "·" : Math.round(100 * w) + "%"), true);
       feedback.classList.toggle("good", done || guess === correct);

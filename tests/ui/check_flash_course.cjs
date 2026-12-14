@@ -43,6 +43,7 @@ async function check(browser, base, width) {
   // The streaming widget explains each tile: the rescale factor when the max rises, and the sums it adds.
   const stream = page.locator('.question-page .widget[data-widget="flash-attention"]');
   assert.match(await stream.innerText(), /m = largest score read so far\. Each key read adds exp\(score − m\) to z/);
+  assert.match(await stream.innerText(), /Q4 is the query of token 4, value 1\. Each score is 1 × K\./);
   assert.match(await stream.locator(".fa-step").innerText(), /Nothing read yet/);
   await stream.getByRole("button", {name:"Raise max", exact:true}).click();
   assert.match(await stream.getByRole("status").innerText(), /Correct\. This is the first tile/);
