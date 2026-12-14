@@ -974,6 +974,11 @@ let completionsRegistered = false;
 function registerCompletions(monaco) {
   if (completionsRegistered) return;
   completionsRegistered = true;
+  // Keep Tab for indentation even when Monaco is offering a completion.
+  monaco.editor.addKeybindingRule({
+    keybinding: monaco.KeyCode.Tab, command: "tab",
+    when: "editorTextFocus && suggestWidgetVisible && !editorTabMovesFocus && !editorReadonly",
+  });
   const engine = import("./completions.js");
   for (const language of ["cpp", "rust", "python"]) {
     monaco.languages.registerCompletionItemProvider(language, {

@@ -32,7 +32,7 @@ export function mountSuggestions(area, language, insert, runtime) {
   area.setAttribute("aria-autocomplete", "list");
   const controller = new AbortController();
   const {signal} = controller;
-  let choices = [], selected, start, end, navigated;
+  let choices = [], selected, start, end;
 
   function close() {
     popup.remove();
@@ -85,7 +85,6 @@ export function mountSuggestions(area, language, insert, runtime) {
     if (!choices.length) return;
     start = pos - prefix.length;
     end = pos + area.value.slice(pos).match(/^\w*/)[0].length;
-    navigated = manual;
     popup.replaceChildren();
     appendOptions(40);
     const caret = caretRect(area);
@@ -101,14 +100,13 @@ export function mountSuggestions(area, language, insert, runtime) {
     show(false);
   }, {signal});
   area.addEventListener("keydown", event => {
-    if (event.isComposing) return;
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.ctrlKey && event.code === "Space") show(true);
     else if (!choices.length) return;
     else if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return close();
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      navigated = true;
       select(selected + (event.key === "ArrowDown" ? 1 : -1));
-    } else if (event.key === "Tab" || event.key === "Enter" && navigated) accept();
+    } else if (event.key === "Enter") accept();
     else if (event.key === "Escape") close();
     else return close();
     event.preventDefault();
