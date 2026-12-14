@@ -180,7 +180,7 @@ def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people
         prompts.append(kwargs["json"]["messages"][0]["content"])
         return contextlib.nullcontext(Reply())
 
-    monkeypatch.setattr(planner.httpx, "stream", stream)
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     body = {"gym": "g1", "exercise": "p", "context": "for (auto row : kernels)", "question": "How can I optimize it?"}
     response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"}, json={**body, "selection": True})
     assert response.json()["text"] == answer

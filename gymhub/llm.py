@@ -9,8 +9,19 @@ the store, never a request):
     claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
 
-More OpenAI-compatible servers (Modal's hosted models such as Qwen4-35B-A3B, DeepSeek or Kimi, Ollama, any
-vLLM) come from GYMHUB_LLM_PROVIDERS, a JSON list:
+    qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default Qwen/Qwen4-35B-A3B, or an endpoint host)
+    deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
+    kimi     Kimi K3.1 Pro on Modal        Modal token (below)  GYMHUB_KIMI_ENDPOINT, else the hosted agents' one
+
+The Modal models use Modal's Model APIs (per token, nothing kept warm) through the inference gateway, with
+a Modal proxy token ("id.secret") as the key: GYMHUB_MODAL_DIRECT_TOKEN (deploy/gcp.sh ai-key modal), else the
+board's hosted-agent token GYMHUB_MODAL_PROXY_TOKEN, else the study planner's mounted key. They answer with
+thinking off (MODAL_FAST): a tutor reply starts in about a second instead of after the model's reasoning
+(examples/tutor-eval/speed.py measures it). Calls carry a routing affinity key per conversation, so Modal
+keeps it on one replica and reuses the cached prompt prefix, and reuse one keep-alive connection.
+
+More OpenAI-compatible servers (other Modal models such as Kimi, Ollama, any vLLM) come from
+GYMHUB_LLM_PROVIDERS, a JSON list:
 
     [{"id": "qwen4", "label": "Qwen4 35B-A3B (Modal)", "base_url": "https://inference.us-west.modal.direct/v1",
       "model": "<endpoint>.us-west.modal.direct", "key_env": "GYMHUB_MODAL_PROXY_TOKEN",
@@ -49,6 +60,19 @@ OPENAI_PRICES = {
 }
 UNKNOWN_PRICE = {"input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5}
 OPENAI_URL = "https://api.openai.com/v1"
+MODAL_GATEWAY = "https://inference.us-west.modal.direct/v1"
+MODAL_HOST = re.compile(r"[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct")
+MODAL_KEYS = ("GYMHUB_MODAL_DIRECT_TOKEN", "GYMHUB_MODAL_PROXY_TOKEN", "/var/run/gymhub-planner/inference")
+# Model APIs list prices per million tokens (modal.com/library, December 2026).
+MODAL_PRICES = {"qwen4": {"input": 0.06, "output": 0.36, "cache_read": 0.003},
+                "deepseek": {"input": 0.30, "output": 1.20, "cache_read": 0.03},
+                "kimi": {"input": 2.0, "output": 10.0, "cache_read": 0.20}}
+# Request fields that turn thinking off, so the first visible token comes at once (set from speed.py runs).
+# DeepSeek V4.1 Flash on Modal, 3 tutor prompts x 3 (examples/tutor-eval/speed.py, 2026-12-14): thinking on, the
+# first visible word came after 5.6 s (median; 2 of 9 replies spent all 2000 tokens thinking and showed nothing),
+# 7.8 s to the end; thinking off, 0.7 s and 3.7 s, and 0.54 s on a reused connection.
+_NO_THINKING = {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}
+MODAL_FAST = {"qwen4": _NO_THINKING, "deepseek": _NO_THINKING, "kimi": _NO_THINKING}
 _KEY_ENV = re.compile(r"(?:GYMHUB|OPENAI|ANTHROPIC|MODAL)_[A-Z0-9_]+")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_TEXT = 60_000
@@ -71,17 +95,28 @@ class Provider:
     gpu_usd_per_hour: float = 0.0
     params: dict = field(default_factory=dict)
     max_tokens_field: str = "max_tokens"
+    fallback_keys: tuple = ()  # more environment variables or /var/run files, tried in order
 
     def key(self) -> str:
-        if self.key_file:
-            try:
-                return Path(self.key_file).read_text().strip()
-            except OSError:
-                return ""
-        return os.environ.get(self.key_env, "").strip()
+        for source in ((self.key_file or self.key_env), *self.fallback_keys):
+            if not source:
+                continue
+            if source.startswith("/"):
+                try:
+                    value = Path(source).read_text().strip()
+                except OSError:
+                    value = ""
+            else:
+                value = os.environ.get(source, "").strip()
+            if value:
+                return value
+        return ""
 
     def configured(self) -> bool:
-        return bool(self.key()) and (self.kind == "anthropic" or bool(self.base_url))
+        return bool(self.key()) and bool(self.model) and (self.kind == "anthropic" or bool(self.base_url))
+
+    def modal(self) -> bool:
+        return ".modal.direct" in self.base_url
 
     def public(self) -> dict:
         return {"id": self.id, "label": self.label, "model": self.model}
@@ -113,7 +148,27 @@ def builtin() -> list[Provider]:
                  key_env="ANTHROPIC_API_KEY"),
         Provider("openai", "OpenAI API", "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
                  key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens"),
+        _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or "Qwen/Qwen4-35B-A3B"),
+        _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
+               or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
+        _modal("kimi", "Kimi K3.1 Pro (Modal)", os.environ.get("GYMHUB_KIMI_ENDPOINT") or _hosted_endpoint("kimi-k3-1-pro")),
     ]
+
+
+def _hosted_endpoint(model_id: str) -> str:
+    """The Modal host the board's hosted agents already use for this model (GYMHUB_HOSTED_MODEL_ENDPOINTS)."""
+    try:
+        found = json.loads(os.environ.get("GYMHUB_HOSTED_MODEL_ENDPOINTS") or "{}").get(model_id, "")
+    except (ValueError, AttributeError):
+        return ""
+    return found if isinstance(found, str) else ""
+
+
+def _modal(pid: str, label: str, host: str) -> Provider:
+    host = host.strip()  # an endpoint's host, or a Model APIs model name such as Qwen/Qwen4-35B-A3B
+    ok = MODAL_HOST.fullmatch(host) or re.fullmatch(r"[\w.-]+/[\w.-]+", host)
+    return Provider(pid, label, "openai", host if ok else "", base_url=MODAL_GATEWAY,
+                    key_env=MODAL_KEYS[0], fallback_keys=MODAL_KEYS[1:], price=MODAL_PRICES[pid], params=MODAL_FAST[pid])
 
 
 def from_config(entries) -> list[Provider]:
@@ -143,13 +198,10 @@ def from_config(entries) -> list[Provider]:
 
 
 def providers() -> list[Provider]:
-    extra = from_config(json.loads(os.environ.get("GYMHUB_LLM_PROVIDERS") or "[]"))
-    seen, out = set(), []
-    for p in builtin() + extra:
-        if p.id not in seen:
-            seen.add(p.id)
-            out.append(p)
-    return out
+    """Built-ins first; a GYMHUB_LLM_PROVIDERS entry with a built-in's id replaces it (explicit config wins)."""
+    extra = {p.id: p for p in from_config(json.loads(os.environ.get("GYMHUB_LLM_PROVIDERS") or "[]"))}
+    out = [extra.pop(p.id, p) for p in builtin()]
+    return out + list(extra.values())
 
 
 def get(provider_id: str) -> Provider | None:
@@ -184,11 +236,14 @@ def cost(p: Provider, reply: Reply) -> float:
 # ---- calls ---------------------------------------------------------------------------------------
 
 
-def stream(p: Provider, system: str, prompt: str, *, max_tokens: int = 4000, effort: str = "low", client=None):
-    """Yield visible text as it arrives; the generator's return value is the Reply (see complete())."""
+def stream(p: Provider, system: str, prompt: str, *, max_tokens: int = 4000, effort: str = "low", client=None,
+           conversation: str | None = None):
+    """Yield visible text as it arrives; the generator's return value is the Reply (see complete()).
+    conversation: a stable id for one learner's conversation (never the prompt), so a Modal model keeps it on
+    one replica and reuses the cached prefix."""
     if p.kind == "anthropic":
         return (yield from _anthropic(p, system, prompt, max_tokens, effort, client))
-    return (yield from _openai(p, system, prompt, max_tokens, client))
+    return (yield from _openai(p, system, prompt, max_tokens, client, conversation))
 
 
 def complete(p: Provider, system: str, prompt: str, **kwargs) -> Reply:
@@ -235,48 +290,61 @@ def _anthropic(p, system, prompt, max_tokens, effort, client):
     return reply
 
 
-def _http_client() -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(180, connect=15), trust_env=False)
+_SHARED: httpx.Client | None = None
 
 
-def _openai(p, system, prompt, max_tokens, client):
+def shared_client() -> httpx.Client:
+    """One keep-alive connection pool for every OpenAI-compatible call: no new TLS handshake per reply."""
+    global _SHARED
+    if _SHARED is None:
+        _SHARED = httpx.Client(timeout=httpx.Timeout(180, connect=15), trust_env=False,
+                               limits=httpx.Limits(max_keepalive_connections=8, keepalive_expiry=120))
+    return _SHARED
+
+
+def affinity(*parts) -> dict:
+    """Modal-Routing-Affinity-Key header for one conversation: a hash, so no learner id leaves the board."""
+    import hashlib
+
+    return {"Modal-Routing-Affinity-Key": hashlib.sha256("\x1f".join(map(str, parts)).encode()).hexdigest()[:32]}
+
+
+def _openai(p, system, prompt, max_tokens, client, conversation=None):
     payload = {**p.params, "model": p.model, "stream": True, "stream_options": {"include_usage": True},
                p.max_tokens_field: max_tokens,
                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}
     headers = {"Authorization": "Bearer " + p.key()}
+    if conversation and p.modal():
+        headers.update(affinity(p.id, conversation))
     started = time.monotonic()
     first, parts, size, usage, finish, served = None, [], 0, {}, None, p.model
-    http = client or _http_client()
-    try:
-        with http.stream("POST", p.base_url + "/chat/completions", json=payload, headers=headers) as reply:
-            if reply.status_code != 200:
-                reply.read()
-                raise ProviderError(f"{p.label} answered HTTP {reply.status_code}: {reply.text[:300]}")
-            for line in reply.iter_lines():
-                if not line.startswith("data:"):
-                    continue
-                data = line[5:].strip()
-                if data == "[DONE]":
-                    break
-                event = json.loads(data)
-                if not isinstance(event, dict) or event.get("error"):
-                    raise ProviderError(f"{p.label} failed mid-stream: {str(event)[:300]}")
-                served = event.get("model") or served
-                usage = event.get("usage") or usage
-                for choice in event.get("choices") or []:
-                    text = (choice.get("delta") or {}).get("content")  # reasoning_content is never shown
-                    if isinstance(text, str) and text:
-                        if first is None:
-                            first = time.monotonic() - started
-                        size += len(text)
-                        if size > MAX_TEXT:
-                            raise ProviderError(f"{p.label} sent an over-long answer")
-                        parts.append(text)
-                        yield text
-                    finish = choice.get("finish_reason") or finish
-    finally:
-        if client is None:
-            http.close()
+    http = client or shared_client()
+    with http.stream("POST", p.base_url + "/chat/completions", json=payload, headers=headers) as reply:
+        if reply.status_code != 200:
+            reply.read()
+            raise ProviderError(f"{p.label} answered HTTP {reply.status_code}: {reply.text[:300]}")
+        for line in reply.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            event = json.loads(data)
+            if not isinstance(event, dict) or event.get("error"):
+                raise ProviderError(f"{p.label} failed mid-stream: {str(event)[:300]}")
+            served = event.get("model") or served
+            usage = event.get("usage") or usage
+            for choice in event.get("choices") or []:
+                text = (choice.get("delta") or {}).get("content")  # reasoning_content is never shown
+                if isinstance(text, str) and text:
+                    if first is None:
+                        first = time.monotonic() - started
+                    size += len(text)
+                    if size > MAX_TEXT:
+                        raise ProviderError(f"{p.label} sent an over-long answer")
+                    parts.append(text)
+                    yield text
+                finish = choice.get("finish_reason") or finish
     if first is None and finish is None:
         raise ProviderError(f"{p.label} ended without an answer")
     details = usage.get("prompt_tokens_details") or {}

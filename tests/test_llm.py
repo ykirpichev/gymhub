@@ -18,7 +18,8 @@ from tests.test_tutor import FakeClaude
 
 def _server(seen, text=("Check ", "the bound."), model="gpt-6.2-sol", status=200):
     def handle(req: httpx.Request):
-        seen.append({"url": str(req.url), "auth": req.headers.get("authorization"), "body": json.loads(req.content)})
+        seen.append({"url": str(req.url), "auth": req.headers.get("authorization"), "body": json.loads(req.content),
+                     "affinity": req.headers.get("modal-routing-affinity-key")})
         if status != 200:
             return httpx.Response(status, text="no")
         events = [{"model": model, "choices": [{"delta": {"reasoning_content": "secret plan"}}]}]
@@ -35,7 +36,7 @@ def _server(seen, text=("Check ", "the bound."), model="gpt-6.2-sol", status=200
 def openai(monkeypatch):
     seen = []
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(llm, "_http_client", lambda: _server(seen))
+    monkeypatch.setattr(llm, "shared_client", lambda: _server(seen))
     return seen
 
 
@@ -52,6 +53,53 @@ def test_openai_streams_visible_text_and_prices_cached_input(openai):
     body = sent["body"]
     assert body["model"] == "gpt-6.2-sol" and body["max_completion_tokens"] == 300 and body["reasoning_effort"] == "low"
     assert body["messages"] == [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Why does it fail?"}]
+
+
+def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
+    seen = []
+    monkeypatch.setattr(llm, "shared_client", lambda: _server(seen, model="x"))
+    for name in ("GYMHUB_MODAL_DIRECT_TOKEN", "GYMHUB_MODAL_PROXY_TOKEN", "GYMHUB_QWEN4_ENDPOINT", "GYMHUB_DEEPSEEK_ENDPOINT",
+                 "GYMHUB_PLANNER_ENDPOINT", "GYMHUB_HOSTED_MODEL_ENDPOINTS", "GYMHUB_KIMI_ENDPOINT"):
+        monkeypatch.delenv(name, raising=False)
+    assert not {"qwen4", "deepseek"} & {p.id for p in llm.available()}
+    # The hosted agents' DeepSeek endpoint and their token are enough; Qwen4 needs its endpoint named.
+    monkeypatch.setenv("GYMHUB_HOSTED_MODEL_ENDPOINTS", json.dumps({"deepseek-v4-1-flash-1017": "ds-1.us-west.modal.direct",
+                                                                  "kimi-k3-1-pro": "km-1.us-west.modal.direct"}))
+    monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
+    assert [p.id for p in llm.available() if p.modal()] == ["qwen4", "deepseek", "kimi"]
+    assert llm.get("kimi").model == "km-1.us-west.modal.direct"
+    assert llm.get("qwen4").model == "Qwen/Qwen4-35B-A3B"  # Modal's Model API by name
+    monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "not a host")
+    assert llm.get("qwen4").model == "" and not llm.get("qwen4").configured()
+    monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "qw-4.us-west.modal.direct")
+    monkeypatch.setenv("GYMHUB_MODAL_DIRECT_TOKEN", "id.tutor")  # the tutor's own token wins
+    qwen = llm.get("qwen4")
+    reply = llm.complete(qwen, "s", "p", conversation="u1:algo:two-sum")
+    sent = seen[-1]
+    assert sent["url"] == llm.MODAL_GATEWAY + "/chat/completions" and sent["auth"] == "Bearer id.tutor"
+    assert sent["body"]["model"] == "qw-4.us-west.modal.direct"
+    assert sent["body"]["chat_template_kwargs"] == {"thinking": False, "enable_thinking": False}
+    assert len(sent["affinity"]) == 32 and "u1" not in sent["affinity"]
+    llm.complete(qwen, "s", "p", conversation="u1:algo:two-sum")
+    assert seen[-1]["affinity"] == sent["affinity"]
+    # $0.06/M uncached in, $0.003/M cached, $0.36/M out
+    assert reply.usd == pytest.approx(0.5 * 0.06 + 0.5 * 0.003 + 0.1 * 0.36)
+    monkeypatch.setenv("GYMHUB_DEEPSEEK_ENDPOINT", "ds-2.us-west.modal.direct")
+    assert llm.get("deepseek").model == "ds-2.us-west.modal.direct"
+    # An explicit GYMHUB_LLM_PROVIDERS entry replaces a built-in of the same id.
+    monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([{"id": "qwen4", "base_url": "https://x.example/v1", "model": "m",
+                                                            "key_env": "GYMHUB_QWEN_KEY"}]))
+    assert llm.get("qwen4").base_url == "https://x.example/v1"
+    assert [p.id for p in llm.providers()][:5] == ["claude", "openai", "qwen4", "deepseek", "kimi"]
+
+
+def test_chat_gate_serves_several_learners_but_one_reply_each():
+    gate = planner._Gate(2)
+    assert gate.enter("a") and not gate.enter("a") and gate.enter("b") and not gate.enter("c")
+    gate.leave("a")
+    assert gate.enter("c") and gate.locked()
+    gate.leave("b"), gate.leave("c"), gate.leave("c")
+    assert not gate.locked() and gate.enter("a") and gate.enter("b")
 
 
 def test_dated_snapshots_use_their_models_price():
@@ -87,7 +135,7 @@ def test_extra_providers_name_their_key_never_hold_it(monkeypatch):
 
 def test_provider_errors_are_not_answers(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(llm, "_http_client", lambda: _server([], status=429))
+    monkeypatch.setattr(llm, "shared_client", lambda: _server([], status=429))
     with pytest.raises(llm.ProviderError):
         llm.complete(llm.get("openai"), "s", "p")
 
@@ -143,7 +191,7 @@ def test_study_chat_can_use_another_provider(monkeypatch, tmp_path, board, opena
     monkeypatch.setattr(planner, "CONFIG", tmp_path / "planner.json")
     monkeypatch.setattr(planner, "BINARY", tmp_path)
     planner.CONFIG.write_text('{"endpoint":"test.us-west.modal.direct"}')
-    monkeypatch.setattr(planner.httpx, "stream", lambda *a, **k: pytest.fail("the planner endpoint was used"))
+    monkeypatch.setattr(planner, "_upstream", lambda *a, **k: pytest.fail("the planner endpoint was used"))
     store = board.store
     store.set("settings", "ai", {"chat_provider": "openai"})
     body = planner.Question(context="Transpose axes", question="How big is float32?")

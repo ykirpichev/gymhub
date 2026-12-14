@@ -1,0 +1,49 @@
+name: Open-model speed
+# How fast Modal's hosted DeepSeek and Qwen4 answer the board's tutor prompts, per request variant
+# (examples/tutor-eval/speed.py). On demand only: a dispatch, or a claude/** push that changes
+# examples/tutor-eval/SPEED. Nothing is scheduled; Model APIs bill per token (a run is a few cents).
+on:
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: "Repetitions per prompt and variant"
+        default: "3"
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/tutor-eval/SPEED"]
+permissions:
+  contents: read
+concurrency:
+  group: llm-speed
+  cancel-in-progress: false
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GYMHUB_MODAL_DIRECT_TOKEN: ${{ secrets.MODAL_DIRECT_TOKEN }}
+      MODAL_DIRECT_ENDPOINTS: ${{ secrets.MODAL_DIRECT_ENDPOINTS }}
+      REPS: ${{ inputs.reps || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q -r deploy/requirements-board.txt "modal==1.7.0"
+          pip install -q -e .
+          python -m gymhub.gymsfetch
+      - name: Measure
+        run: |
+          if grep -q probe-only examples/tutor-eval/SPEED; then export SPEED_PROBE_ONLY=1; fi
+          python examples/tutor-eval/speed.py --gyms gyms --out speed-out --reps "$REPS"
+          cat speed-out/speed.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llm-speed
+          path: speed-out
+          if-no-files-found: ignore

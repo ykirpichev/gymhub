@@ -28,7 +28,35 @@ from gymhub.board import auth
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / ".cache/gymhub/planner.json"
 BINARY = ROOT / ".tools/opencode"
-BUSY = threading.Lock()
+
+
+class _Gate:
+    """Replies in flight on this instance: one per account, at most `slots` in all (GYMHUB_AI_CONCURRENCY).
+    Every reply waits on the model, not on this CPU, so learners need not queue behind each other."""
+
+    def __init__(self, slots: int):
+        self._slots = threading.BoundedSemaphore(max(slots, 1))
+        self._lock = threading.Lock()
+        self._who: set = set()
+
+    def enter(self, who) -> bool:
+        with self._lock:
+            if who in self._who or not self._slots.acquire(blocking=False):
+                return False
+            self._who.add(who)
+            return True
+
+    def leave(self, who) -> None:
+        with self._lock:
+            if who in self._who:
+                self._who.discard(who)
+                self._slots.release()
+
+    def locked(self) -> bool:
+        return bool(self._who)
+
+
+BUSY = _Gate(int(os.environ.get("GYMHUB_AI_CONCURRENCY") or 4))
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 OUTPUT_TOKENS = 16384  # includes DeepSeek reasoning before the visible plan
 MAX_ACTIVITIES = 180
@@ -37,6 +65,12 @@ UPSTREAM = "https://inference.us-west.modal.direct/v1/chat/completions"
 PROVIDER_KEY = Path("/var/run/gymhub-planner/inference")
 ENDPOINT = re.compile(r"[a-z0-9-]+\.us-west\.modal\.direct")
 PLANNER_PROVIDER = "planner"
+CHAT_FAST = llm.MODAL_FAST["deepseek"]
+
+
+def _upstream(payload, headers, timeout):
+    """Stream one completion from the planner's endpoint over the board's keep-alive connection pool."""
+    return llm.shared_client().stream("POST", UPSTREAM, json=payload, headers=headers, timeout=timeout)
 
 
 def chat_provider_id(store) -> str:
@@ -329,7 +363,8 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
         allowed = chat_gym in chat_gyms(request, store, user)
     if not allowed or request.headers.get("origin") != origin:
         raise HTTPException(403, "This account or site doesn’t have access to DeepSeek.")
-    if not BUSY.acquire(blocking=False):
+    who = getattr(user, "uid", None) or "local"
+    if not BUSY.enter(who):
         raise HTTPException(429, "DeepSeek is already working on a request. Wait for it to finish.")
     try:
         if prod:
@@ -352,7 +387,7 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
     except (ValueError, KeyError, OSError, TypeError):
         raise HTTPException(503, "Check the local GymHub planner configuration.") from None
     finally:
-        BUSY.release()
+        BUSY.leave(who)
 
 
 def generate(request, body, store, user=None):
@@ -473,12 +508,14 @@ def chat(request, body: Question, store, user):
         other = chat_provider(store)
         if other is not None:
             return _provider_chat(request, body, store, user, other, rules, material, stack, action)
-        payload = {"model": config["endpoint"], "messages": [{"role": "user", "content": prompt}],
+        # Thinking off: the reply starts at once instead of after the model's hidden reasoning, and the
+        # affinity key keeps this conversation on one replica so its prompt prefix stays cached (llm.py).
+        payload = {**CHAT_FAST, "model": config["endpoint"], "messages": [{"role": "user", "content": prompt}],
                    "stream": True, "max_tokens": 4096}
-        headers = {"Authorization": "Bearer " + token(config)}
+        headers = {"Authorization": "Bearer " + token(config),
+                   **llm.affinity("chat", getattr(user, "uid", ""), body.gym, body.exercise or body.practice_task or body.context[:200])}
         try:
-            reply = stack.enter_context(httpx.stream("POST", UPSTREAM, json=payload, headers=headers,
-                                                    timeout=httpx.Timeout(90, connect=10), trust_env=False))
+            reply = stack.enter_context(_upstream(payload, headers, httpx.Timeout(90, connect=10)))
             if reply.status_code != 200:
                 raise HTTPException(502, f"DeepSeek is unavailable (HTTP {reply.status_code}). Please try again.")
             if body.exercise:
@@ -502,9 +539,10 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     if tutor.board_cap_reached(store):
         raise HTTPException(429, tutor.BOARD_CAP_MESSAGE)
     client = tutor._client() if chosen.kind == "anthropic" else None
+    conversation = f"chat:{getattr(user, 'uid', '')}:{body.gym}:{body.exercise or body.practice_task or body.context[:200]}"
     try:
         if body.exercise or "application/x-ndjson" not in request.headers.get("accept", ""):
-            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client)
+            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
             tutor.charge_board(store, reply.usd)
             if reply.stop == "refusal" or not reply.text:
                 raise ValueError("no answer")
@@ -520,7 +558,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
-        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client)
+        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
         try:
             while True:
                 yield json.dumps({"text": next(gen)}) + "\n"

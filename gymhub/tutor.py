@@ -226,7 +226,8 @@ def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None,
         raise BudgetExceeded(f"You have used this month's tutor budget (${monthly_budget():.2f}). It resets on the 1st.")
     if client is None and chosen.kind == "anthropic":
         client = _client()
-    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort="low", client=client)
+    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort="low", client=client,
+                         conversation=f"tutor:{uid}:{prompt[:200]}")
     spent = _charge(store, uid, reply)
     if reply.stop == "refusal":
         return {"text": "The tutor can't help with this one. Try rephrasing, or use the hints.", "usage": spent, "model": reply.stats()}

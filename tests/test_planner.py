@@ -154,12 +154,12 @@ def test_study_chat(monkeypatch, tmp_path):
     @contextlib.contextmanager
     def stub(method, url, *, json, headers, **options):
         assert method == "POST" and url == planner.UPSTREAM and json["stream"]
-        assert headers == {"Authorization": "Bearer test"}
+        assert headers["Authorization"] == "Bearer test" and len(headers["Modal-Routing-Affinity-Key"]) == 32
         prompts.append(json["messages"][0]["content"])
         yield Reply()
 
     monkeypatch.setattr(planner, "token", lambda config: "test")
-    monkeypatch.setattr(planner.httpx, "stream", stub)
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stub("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     data = dict(context="Transpose axes", history=[{"question": "Why?", "answer": "Check the dtype."}],
                 question="How big is float32?")
     body = planner.Question(**data)
@@ -316,7 +316,7 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
         calls.append(options["json"]["model"])
         yield planner.httpx.Response(200, text='data: {"choices":[{"delta":{"content":"A hint."}}]}\ndata: [DONE]\n')
 
-    monkeypatch.setattr(planner.httpx, "stream", stream)
+    monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     path = "/api/plans/chat"
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": ["g1"]})
     me = member.get("/api/me").json()
