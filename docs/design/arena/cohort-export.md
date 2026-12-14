@@ -225,6 +225,22 @@ encryption nor protection against rollback of the whole store. A production laun
 still needs launch gating, live authorization and revocation, retention operations,
 an independently reviewed study design and disclosure controls.
 
+### Workspace preflight for a registered study
+
+After a study admission, a trusted launcher can call
+`StudyRegistry.check_workspace(entrant, edition, task, session)` to check the exact
+assignment again. The resolver must explicitly support the separate `workspace` action
+for the authenticated entrant. A grant for admission alone is insufficient. The
+registry checks the original permit, canonical bound intent, frozen policy and
+current member permissions. It refuses completed or submitted starts, expired
+deadlines, retired studies and concurrent registration changes. On a concurrent
+change, repeat the entire check against fresh records.
+
+The method performs no writes and returns no token. It does not launch a workspace.
+The launcher still needs to enforce the decision at provisioning, handle withdrawal
+during execution, reserve funds, and apply all existing runtime controls. Synthetic
+tests use a simulated resolver. The live provider and launcher remain unconnected.
+
 ## Implementation and acceptance work remaining
 
 1. Extend the partial proposal checker into complete protocol/artifact validation, with golden
