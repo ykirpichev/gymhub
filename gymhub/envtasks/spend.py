@@ -138,8 +138,11 @@ def reserve(store: Store, session: dict, key: str, amount: int) -> None:
         doc = _meter(doc)
         holds = doc.setdefault("holds", {})
         # Repeated polls and the eventual claim cover the same single-use run.
-        if key.startswith("run_") and key in holds and not doc.get("blocked"):
-            return doc
+        if key.startswith("run_"):
+            if key in doc.get("closed_runs", {}):
+                raise LimitReached("Hosted run already closed")
+            if key in holds and not doc.get("blocked"):
+                return doc
         charged = sum(math.ceil(Fraction(str(v)) * NANO) for v in doc["receipts"].values())
         used = charged + declared + doc.get("hosted_nano", 0) + sum(holds.values())
         if doc.get("blocked") or key in holds or amount < 0 or used + amount > cap:
@@ -153,7 +156,19 @@ def reserve(store: Store, session: dict, key: str, amount: int) -> None:
 def settle_hosted(store: Store, sid: str, key: str, charged: int, *, blocked: bool = False) -> None:
     """Exchange one hold for the durable hosted receipt, once, even after cancellation."""
     def finish(doc):
-        if not doc or key not in doc.get("holds", {}):
+        if not doc:
+            raise _AlreadyCharged
+        if key.startswith("run_"):
+            # A stale dispatcher can arrive after a stop, including before the
+            # very first hold. Close the single-use key in this same transaction.
+            # At most MAX_RUNS per attempt. This marker is not an extra charge.
+            closed = doc.setdefault("closed_runs", {})
+            if key in closed:
+                raise _AlreadyCharged
+            closed[key] = True
+            if key not in doc.get("holds", {}):
+                return doc
+        elif key not in doc.get("holds", {}):
             raise _AlreadyCharged
         held = doc["holds"].pop(key)
         doc["hosted_nano"] = doc.get("hosted_nano", 0) + charged
