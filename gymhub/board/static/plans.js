@@ -1131,20 +1131,37 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   // onWait(seconds) shows a short cooldown counting down; the question is then sent by itself (app.js).
+  // A reply that shows nothing new for this long has stalled (a model that never answers, a stream that never
+  // ends): stop waiting and say so, instead of "Thinking…" forever. A thinking effort reasons silently first.
+  const tutorStallMs = effort => !effort || effort === "fast" ? 75000 : 180000;
   async function tutorReply(body, update, signal, onWait) {
     body = {...aiPicker.choice("chat"), ...body};  // the assistant's model and effort picker (ai-picker.js)
     const scope = state.selectionScope;
     if (scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
-    const response = await afterCooldown(() => api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
-      signal, headers:{Accept:"application/x-ndjson"}}, true), onWait, signal);
-    if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
-      return (await response.json()).text;
-    }
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let buffer = "", text = "";
+    const stop = new AbortController();
+    const abort = () => stop.abort();
+    signal?.addEventListener("abort", abort);
+    let timer, stalled = false;
+    const watch = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { stalled = true; stop.abort(); }, tutorStallMs(body.effort));
+    };
+    const stallError = () => new Error("The model did not answer in time. Send it again, or pick another model in the model menu.");
+    let reader;
     try {
+      const response = await afterCooldown(() => {
+        watch();
+        return api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
+          signal:stop.signal, headers:{Accept:"application/x-ndjson"}}, true);
+      }, left => { clearTimeout(timer); onWait?.(left); }, signal);
+      if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+        return (await response.json()).text;
+      }
+      reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = "", text = "";
       while (true) {
         const chunk = await reader.read();
+        watch();
         if (chunk.done) throw new Error("Reply interrupted. Please try again.");
         const lines = (buffer + chunk.value).split("\n");
         buffer = lines.pop();
@@ -1157,7 +1174,15 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           update(text);
         }
       }
-    } finally { reader.releaseLock(); }
+    } catch (error) {
+      if (stalled && !signal?.aborted) throw stallError();
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      reader?.releaseLock();
+      if (stalled) stop.abort();
+    }
   }
 
   function canAsk(gym) {

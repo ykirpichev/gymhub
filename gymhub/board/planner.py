@@ -626,10 +626,12 @@ def chat(request, body: Question, store, user):
                                                           reply.status_code, reply.text[:300])
                 busy = " It is busy or starting up." if reply.status_code in (429, 503) else ""
                 raise HTTPException(502, f"DeepSeek answered HTTP {reply.status_code}.{busy} Send it again in a moment.")
-            if body.exercise:
+            if body.exercise and not _streams(request, action):
                 text = tutor.coaching_reply("".join(_chat_text(reply, started)), action=action)
                 reviews.assisted(store, user.uid, body.gym, body.exercise)
                 return {"text": text}
+            if body.exercise:
+                reviews.assisted(store, user.uid, body.gym, body.exercise)
             if "application/x-ndjson" not in request.headers.get("accept", ""):
                 return {"text": "".join(_chat_text(reply, started))}  # older open tabs
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError) as exc:
@@ -641,6 +643,13 @@ def chat(request, body: Question, store, user):
         return StreamingResponse(_chat_events(reply, resources, started), media_type="application/x-ndjson",
                                  headers={"X-Accel-Buffering": "no"},
                                  background=BackgroundTask(resources.close))
+
+
+def _streams(request, action) -> bool:
+    """Whether this reply streams. A coaching action that must not hand over an implementation (hint, interview,
+    feedback) is checked whole before the learner sees it (tutor.coaching_reply); any other reply streams, so a
+    long answer shows as it arrives instead of a silent "Thinking…" until the last token."""
+    return "application/x-ndjson" in request.headers.get("accept", "") and action not in tutor.GUIDED_ACTIONS
 
 
 def _failure(chosen, exc, started):
@@ -677,7 +686,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     client = tutor._client() if chosen.kind == "anthropic" else None
     conversation = f"chat:{getattr(user, 'uid', '')}:{body.gym}:{body.exercise or body.practice_task or body.context[:200]}"
     try:
-        if body.exercise or "application/x-ndjson" not in request.headers.get("accept", ""):
+        if not _streams(request, action):
             reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation, effort=effort)
             charge(reply)
             if reply.stop == "refusal" or not reply.text:
@@ -692,6 +701,8 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
         raise HTTPException(502, _failure(chosen, exc, started=False)) from None
     except Exception as exc:  # the provider's SDK failed
         raise HTTPException(502, f"The tutor is unavailable right now ({type(exc).__name__}). Try again in a minute.") from None
+    if body.exercise:
+        reviews.assisted(store, user.uid, body.gym, body.exercise)
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
