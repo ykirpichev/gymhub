@@ -66,10 +66,13 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     monkeypatch.setenv("GYMHUB_HOSTED_MODEL_ENDPOINTS", json.dumps({"deepseek-v4-1-flash-1017": "ds-1.us-west.modal.direct",
                                                                   "kimi-k3-1-pro": "km-1.us-west.modal.direct"}))
     monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
-    assert [p.id for p in llm.available() if p.modal()] == ["deepseek", "kimi"]
+    assert [p.id for p in llm.available() if p.modal()] == ["qwen4", "deepseek", "kimi"]
     assert llm.get("kimi").model == "km-1.us-west.modal.direct"
-    # Qwen4 is off until its endpoint is named: the gateway does not know "Qwen/Qwen4-35B-A3B" (HTTP 404).
-    assert llm.get("qwen4").model == "" and not llm.get("qwen4").configured()
+    # Qwen4 is the shared gymhub-qwen4 endpoint; a bare endpoint name works too. The gateway does not know the
+    # Model APIs name "Qwen/Qwen4-35B-A3B" (HTTP 404), so that, or "off", turns it off.
+    assert llm.get("qwen4").model == "gymhub-qwen4.us-west.modal.direct"
+    monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "my-qwen")
+    assert llm.get("qwen4").model == "my-qwen.us-west.modal.direct"
     for value in ("off", "Qwen/Qwen4-35B-A3B"):  # the gateway answers 404 for the model's name
         monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", value)
         assert not llm.get("qwen4").configured()
@@ -279,6 +282,10 @@ def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypa
     surfaces = {m["id"]: m["surfaces"] for m in found["models"]}
     assert surfaces["planner"] == ["chat"] and surfaces["deepseek"] == ["tutor"] and surfaces["openai"] == ["chat", "tutor"]
     assert found["defaults"]["chat"] == "planner"
+    # The free DeepSeek shows what an answer costs the board too, at Modal's DeepSeek price.
+    free = next(m for m in found["models"] if m["id"] == "planner")
+    assert free["included"] and free["usd_per_answer"]["fast"] == pytest.approx(0.00174)
+    assert free["usd_per_answer"]["deep"] > free["usd_per_answer"]["fast"]
 
 
 def test_study_chat_uses_the_learners_pick_and_effort(monkeypatch, tmp_path, board, openai):

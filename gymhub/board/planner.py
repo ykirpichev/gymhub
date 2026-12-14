@@ -122,9 +122,11 @@ def picker(request, store) -> dict:
 
 
 def planner_choice() -> dict:
-    """The planner's endpoint as a choice in the model picker (it is free to members: no per-token charge here)."""
-    return {"id": PLANNER_PROVIDER, "label": PLANNER_LABEL, "model": MODEL, "efforts": ["fast", "deep"],
-            "usd_per_answer": {"fast": None, "deep": None}}
+    """The planner's endpoint as a choice in the model picker. Members don't pay for it (no charge to their AI
+    budget); the board does, at Modal's DeepSeek price, so the picker shows that estimate with "included"."""
+    price = llm.MODAL_PRICES["deepseek"]
+    return {"id": PLANNER_PROVIDER, "label": PLANNER_LABEL, "model": MODEL, "efforts": ["fast", "deep"], "included": True,
+            "usd_per_answer": {"fast": llm.answer_usd(price), "deep": llm.answer_usd(price, "deep")}}
 
 
 class Goal(BaseModel):

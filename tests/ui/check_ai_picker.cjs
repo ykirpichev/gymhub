@@ -5,7 +5,7 @@ const {chromium} = require("playwright");
 
 const MODELS = {
   models: [
-    {id:"planner", label:"DeepSeek V4.1 Flash", model:"deepseek", efforts:["fast","deep"], usd_per_answer:{fast:null, deep:null}, surfaces:["chat"]},
+    {id:"planner", label:"DeepSeek V4.1 Flash", model:"deepseek", efforts:["fast","deep"], included:true, usd_per_answer:{fast:0.0017, deep:0.0043}, surfaces:["chat"]},
     {id:"claude", label:"Claude Sonnet 5.5", model:"claude-sonnet-5-5", efforts:["fast","balanced","deep"],
      usd_per_answer:{fast:0.013, balanced:0.02, deep:0.034}, surfaces:["chat","tutor"]},
     {id:"claude-haiku", label:"Claude Haiku 5.5", model:"claude-haiku-5-5", efforts:["fast","balanced","deep"],
@@ -61,7 +61,7 @@ async function check(browser, base, width) {
   const menu = page.locator(".ai-menu:visible");
   await menu.waitFor();
   assert.equal(await menu.locator(".ai-models button").count(), 3);
-  assert.match(await menu.locator("[data-id=planner]").innerText(), /Included/);
+  assert.match(await menu.locator("[data-id=planner]").innerText(), /~\$0\.002 an answer · included/);
   assert(await menu.locator("[data-effort=balanced]").isDisabled());
   assert.match(await menu.locator(".ai-budget").innerText(), /\$0\.12 of your \$2\.00/);
   await menu.locator("[data-id=claude-haiku]").click();
