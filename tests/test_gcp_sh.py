@@ -12,12 +12,27 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 
+# The public board answers /api/version with the commit of the last deploy (or FAKE_SERVED_COMMIT).
+FAKE_CURL = """#!/usr/bin/env bash
+echo "curl $*" >> "$GCLOUD_LOG"
+commit="$(grep '^run deploy ' "$GCLOUD_LOG" | grep -o 'GYMHUB_COMMIT=[^|]*' | tail -1 | cut -d= -f2 | cut -d' ' -f1)"
+echo "{\\"commit\\": \\"${FAKE_SERVED_COMMIT:-$commit}\\"}"
+"""
+
 FAKE_GCLOUD = """#!/usr/bin/env bash
 echo "$*" >> "$GCLOUD_LOG"
 case "$*" in
   "billing projects describe"*) echo "billingAccounts/AAA-BBB" ;;
   "billing budgets list"*) cat "$GCLOUD_BUDGETS" 2> /dev/null || true ;;
   "run services describe gymhub-board-staging-workers "*"status.url"*) echo https://gymhub-board-staging-workers-test.run.app ;;
+  "run services describe gymhub-board-staging "*"json(status.traffic"*) [[ -z "${FAKE_STAGING:-}" ]] || { echo "$FAKE_STAGING"; exit; }
+    ;&
+  "run services describe "*"json(status.traffic"*)
+    # Traffic as Cloud Run reports it after update-traffic --to-latest: the last deployed revision of this service.
+    # FAKE_PINNED: traffic stays on a named revision, as prod's did when it was pinned by hand.
+    suffix="$(grep "^run deploy $4 " "$GCLOUD_LOG" | grep -o -- '--revision-suffix [^ ]*' | tail -1 | cut -d' ' -f2)"
+    echo "{\\"status\\": {\\"latestReadyRevisionName\\": \\"$4-$suffix\\", \\"traffic\\": [{\\"revisionName\\": \\"${FAKE_PINNED:-$4-$suffix}\\", \\"percent\\": 100}]}}" ;;
+  "run services describe "*"value(status.url)"*) echo "https://$4-test.run.app" ;;
   "run services list"*) echo "${FAKE_SERVICES:-[]}" ;;
   "run revisions describe"*) cat "$GCLOUD_SERVICE_ENV" ;;
   "run services describe"*) cat "$GCLOUD_SERVICE_ENV" 2> /dev/null || true ;;
@@ -33,6 +48,8 @@ def gcp(tmp_path):
     bin_dir.mkdir()
     (bin_dir / "gcloud").write_text(FAKE_GCLOUD)
     (bin_dir / "gcloud").chmod(0o755)
+    (bin_dir / "curl").write_text(FAKE_CURL)
+    (bin_dir / "curl").chmod(0o755)
     log = tmp_path / "gcloud.log"
 
     def run(*args, **env):
@@ -230,3 +247,63 @@ def test_production_deploy_keeps_only_the_live_hosted_pilot(gcp):
     result, calls = gcp("deploy", **env, PRODUCTION_HOSTED_AGENTS="off")
     assert result.returncode == 0, result.stderr
     assert not any("GYMHUB_HOSTED" in c for c in calls)
+
+
+def _app_env(**extra):
+    return dict(OWNER_EMAIL="owner@example.com", DEPLOY_CI="1", AUTH_MODE="app", PYTHON=sys.executable,
+                GOOGLE_CLIENT_ID="example", RETRY_SECONDS="0", **extra)
+
+
+def test_a_deploy_fails_unless_its_revision_serves_and_reports_its_commit(gcp):
+    """Prod kept serving a hand-pinned revision through two "successful" deploys (2026-12-14)."""
+    if not shutil.which("rsync"):
+        pytest.skip("gcp.sh deploy needs rsync")
+    result, calls = gcp("deploy", **_app_env())
+    assert result.returncode == 0, result.stderr
+    deploy = next(c for c in calls if c.startswith("run deploy gymhub-board "))
+    commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    assert f"GYMHUB_COMMIT={commit}" in deploy and "--source " in deploy
+    assert "serves gymhub-board-g" in result.stdout and "(100% of traffic)" in result.stdout
+    assert any(c.startswith("curl ") and c.endswith("https://gymhub-board-test.run.app/api/version") for c in calls)
+    result, _calls = gcp("deploy", **_app_env(FAKE_PINNED="gymhub-board-learn-fa4522c"))
+    assert result.returncode != 0 and "serves gymhub-board-learn-fa4522c, not the revision just deployed" in result.stderr
+    result, _calls = gcp("deploy", **_app_env(FAKE_SERVED_COMMIT="0ld"))
+    assert result.returncode != 0 and "reports commit '0ld'" in result.stderr
+
+
+def test_promote_deploys_staging_image_to_production_without_building(gcp):
+    staging = {"status": {"latestReadyRevisionName": "gymhub-board-staging-gabc1234-1214",
+                          "traffic": [{"latestRevision": True, "percent": 100}]}}
+    digest = "us-central1-docker.pkg.dev/test-project/cloud-run-source-deploy/gymhub-board-staging@sha256:" + "a" * 64
+    commit = "abc1234" + "0" * 33
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": [
+        {"name": "GYMHUB_AUTH", "value": "iap"}, {"name": "GYMHUB_COMMIT", "value": commit}]}]},
+        "status": {"imageDigest": digest}}))
+    env = _app_env(FAKE_STAGING=json.dumps(staging))
+    result, calls = gcp("promote", **env)
+    assert result.returncode == 0, result.stderr
+    assert "run revisions describe gymhub-board-staging-gabc1234-1214 " in "\n".join(calls) + " "
+    deploy = next(c for c in calls if c.startswith("run deploy "))
+    assert deploy.startswith("run deploy gymhub-board ") and f"--image {digest}" in deploy and "--source" not in deploy
+    assert f"GYMHUB_COMMIT={commit}" in deploy and "--revision-suffix gabc1234-" in deploy
+    assert "GYMHUB_STORE_PREFIX" not in deploy and "GYMHUB_AUTH=app" in deploy  # production's settings, not staging's
+    # A tag promotes only the commit staging runs.
+    result, calls = gcp("promote", "abc1234", **env)
+    assert result.returncode == 0, result.stderr
+    result, calls = gcp("promote", "def5678", **env)
+    assert result.returncode != 0 and "Staging runs" in result.stderr and not any(c.startswith("run deploy") for c in calls)
+    # Staging deployed before promote existed (no commit stamp): build instead.
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": []}]}, "status": {"imageDigest": digest}}))
+    result, calls = gcp("promote", **env)
+    assert result.returncode != 0 and "deploy/gcp.sh deploy" in result.stderr and not any(c.startswith("run deploy") for c in calls)
+
+
+def test_deploy_workflow_promotes_staging_image_for_production():
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "deploy.yml").read_text())
+    assert workflow[True]["workflow_dispatch"]["inputs"]["rebuild"]["default"] is False
+    steps = {step.get("name"): step for step in workflow["jobs"]["deploy"]["steps"]}
+    run = steps["Deploy"]["run"]
+    assert 'deploy/gcp.sh promote "$SHA"' in run and "deploy/gcp.sh deploy staging" in run
+    auto = steps["Promote to production (AUTO_PROMOTE=1)"]
+    assert "vars.AUTO_PROMOTE == '1'" in auto["if"] and "workflow_run" in auto["if"]
