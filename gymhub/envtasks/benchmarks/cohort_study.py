@@ -14,7 +14,7 @@ import secrets
 import time
 from typing import Callable
 
-from . import admission as a, cohort, cohort_outcomes, contracts as c, editions as e, persistence as p
+from . import admission as a, budgets, cohort, cohort_outcomes, contracts as c, editions as e, persistence as p
 
 STUDIES = "benchmark_cohort_studies"
 _DOMAIN = b"gymhub:cohort-study:v1\x00"
@@ -274,6 +274,41 @@ class StudyRegistry:
                 or session not in current["permits"]):
             raise e.Conflict("invalid study window")
         return a.bind(self.store, ticket["ledger_id"], ticket["reservation_id"], at=now)
+
+    def check_workspace(self, entrant: str, edition: str, task: str, session: str) -> None:
+        """Recheck study access immediately before workspace provisioning.
+
+        Read only. Success is a point-in-time check, never a reusable capability.
+        Runtime authorization, budget holds and revocation remain launch obligations.
+        """
+        budgets._session(session)
+        record = self._load(edition)
+        self._check(entrant, "workspace", record)
+        spec = record["spec"]
+        binding = spec["proposal"]["edition"]
+        permit = record["permits"].get(session)
+        if (not permit or task not in binding["task_versions"]
+                or entrant not in {row["entrant_id"] for row in _assignments(spec)}):
+            raise PermissionError("outside study permit")
+
+        def context(stored_edition, stored_entrant, stored_task):
+            if (stored_edition, stored_entrant, stored_task) != (edition, entrant, task):
+                raise PermissionError("workspace assignment mismatch")
+            return a._context(self.store, edition, entrant, task)
+
+        ledger, entry = budgets._admitted(self.store, session, context)
+        if (ledger["context"]["policy_digest"] != binding["policy_digest"]
+                or not entry["reserved_at"] <= permit["at"] <= entry["bound_at"]):
+            raise e.Conflict("invalid study admission")
+        if self.store.get(p.JOURNALS, session) is not None:
+            raise e.Conflict("submission or result already recorded")
+        # Do not rely on admission-time grants or a cached study after source reads.
+        self._check(entrant, "workspace", record)
+        current = self._load(edition)
+        now = self._now()
+        if (current != record or record["capture"] is not None
+                or not entry["bound_at"] <= now < min(entry["deadline"], record["ends_at"])):
+            raise e.Conflict("study changed or workspace window closed")
 
     def capture(self, actor: str, edition: str) -> str:
         record = self._load(edition)

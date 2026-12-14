@@ -264,3 +264,86 @@ def test_revocation_before_binding_keeps_reservation_unbound(case):
     case.at = 200
     case.capture()
     assert sum(cell["started"] for cell in case.report()["cells"]) == 0
+
+
+def workspace(case):
+    case.register()
+    case.at = 110
+    task = case.policy["task_versions"][0]
+    intent = case.registry.admit("ent-h1", "round", task, "one")
+    args = ("ent-h1", "round", task, intent["session_id"])
+    return args, intent
+
+
+def workspace_grant(actor, action, spec):
+    assert actor == "ent-h1" and action == "workspace"
+    return permissions(actor, "admit", spec)
+
+
+def test_workspace_requires_distinct_current_grant_and_live_deadline(case):
+    args, intent = workspace(case)
+    snapshot = case.read()
+    with pytest.raises(PermissionError):
+        case.registry.check_workspace(*args)
+    case.registry.authorize = workspace_grant
+    assert case.registry.check_workspace(*args) is None
+    for case.at in (intent["admitted_at"] - 1, intent["deadline"], 200):
+        with pytest.raises(e.Conflict, match="window closed"):
+            case.registry.check_workspace(*args)
+    assert snapshot == case.read()
+
+
+def test_workspace_rejects_generic_admission_or_changed_assignment(case):
+    args, _ = workspace(case)
+    other, _ = attempt(case.store, case.policy, "ent-h2", "generic")
+    case.registry.authorize = lambda actor, action, spec: permissions(actor, "admit", spec)
+    check = case.registry.check_workspace
+    for changed in [("ent-h2", *args[1:]), (*args[:2], "other", args[3]),
+                    (*args[:3], other["session_id"])]:
+        with pytest.raises(PermissionError):
+            check(*changed)
+
+
+def test_workspace_rechecks_participation_and_retirement_during_reads(case):
+    args, _ = workspace(case)
+    calls = []
+
+    def withdrawn(actor, action, spec):
+        grant = workspace_grant(actor, action, spec)
+        calls.append(action)
+        if len(calls) == 2:
+            grant["members"][0]["receipt_digest"] = c.digest({"withdrawn": True})
+        return grant
+
+    case.registry.authorize = withdrawn
+    with pytest.raises(PermissionError, match="permissions changed"):
+        case.registry.check_workspace(*args)
+    assert calls == ["workspace", "workspace"]
+
+    calls.clear()
+
+    def retire(actor, action, spec):
+        calls.append(action)
+        if len(calls) == 2:
+            case.registry.authorize = permissions
+            case.registry.retire("operator", "round")
+        return workspace_grant(actor, action, spec)
+
+    case.registry.authorize = retire
+    with pytest.raises(e.Conflict, match="retired"):
+        case.registry.check_workspace(*args)
+    case.registry.authorize = workspace_grant
+    with pytest.raises(e.Conflict, match="retired"):
+        case.registry.check_workspace(*args)
+
+
+def test_workspace_refuses_completed_start_and_damaged_intent(case):
+    args, intent = workspace(case)
+    attempt(case.store, case.policy, "ent-h1", "one", "passed")
+    case.at = 121
+    case.registry.authorize = workspace_grant
+    with pytest.raises(e.Conflict, match="already recorded"):
+        case.registry.check_workspace(*args)
+    case.store.set(study.a.INTENTS, args[3], {**intent, "deadline": 999})
+    with pytest.raises(e.Conflict, match="intent"):
+        case.registry.check_workspace(*args)
