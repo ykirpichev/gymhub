@@ -322,7 +322,7 @@ def _is_admin_request(request: Request, uid: str | None) -> bool:
     return bool(doc) and doc.get("status") == "active" and (doc.get("role") == "admin" or doc.get("email") in auth.admin_emails())
 
 
-RESTING_PATHS = ("/v1/", "/api/auth/", "/healthz", "/privacy", "/terms", "/install.sh")
+RESTING_PATHS = ("/v1/", "/api/auth/", "/healthz", "/api/version", "/privacy", "/terms", "/install.sh")
 RESTING = ("This board has used today's free allowance and is resting until 00:00 UTC. "
            "Your code and progress are kept. Please come back later.")
 
@@ -1803,6 +1803,14 @@ def cancel_job(job_id: str, user: User = Depends(auth.publisher)):  # also perso
 @app.get("/healthz")
 def healthz():
     return {"ok": True}
+
+
+@app.get("/api/version")
+def version():
+    # The commit this revision was deployed from (deploy/gcp.sh stamps GYMHUB_COMMIT): a deploy checks that the
+    # public board reports the commit it just shipped. Not /healthz: Cloud Run's front end reserves some paths
+    # ending in "z" on run.app URLs.
+    return {"commit": os.environ.get("GYMHUB_COMMIT", ""), "revision": os.environ.get("K_REVISION", "")}
 
 
 # The two gymkit modules the browser runs examples with (static/browser-worker.js): comparison and

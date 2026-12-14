@@ -1,6 +1,9 @@
 # Deploys the board. Staging (gymhub-board-staging) after every push to main whose tests passed;
 # production when a tag v* is pushed (its commit must have passed the tests on main), or by hand
 # (Actions tab > deploy > Run workflow > target: production).
+# Production runs the image staging serves (deploy/gcp.sh promote): no second build, about a minute, and prod
+# gets exactly what was checked on staging. Input `rebuild` builds production from source instead.
+# Repository variable AUTO_PROMOTE=1: every green staging deploy is promoted to production in the same run.
 # Credentials come from Workload Identity Federation (deploy/gcp.sh github-ci): no key is stored here.
 name: deploy
 
@@ -18,6 +21,10 @@ on:
         type: choice
         options: [staging, production]
         default: staging
+      rebuild:
+        description: "Production: build from source instead of promoting staging's image"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,12 +76,22 @@ jobs:
         with:
           # The commit whose tests passed, not whatever main points at now.
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Promote or build
+        id: mode
+        env:
+          REBUILD: ${{ github.event.inputs.rebuild }}
+        # Production promotes staging's image unless asked to rebuild. A tag promotes only if staging runs
+        # its commit (gcp.sh promote <sha> refuses otherwise).
+        run: |
+          if [ "$TARGET" = production ] && [ "$REBUILD" != true ]; then echo build=false; else echo build=true; fi >> "$GITHUB_OUTPUT"
       - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
+        if: steps.mode.outputs.build == 'true'
         run: python3 -m gymhub.gymsfetch
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install standalone study reader build dependencies
+        if: steps.mode.outputs.build == 'true'
         run: python -m pip install --require-hashes -r deploy/requirements-study.txt
       - uses: google-github-actions/auth@v2
         with:
@@ -90,5 +107,19 @@ jobs:
           DEPLOY_CI: "1"
           PYTHON: python
           STAGING_HOSTED_CONFIG: ${{ env.TARGET == 'staging' && secrets.STAGING_HOSTED_CONFIG || '' }}
+          BUILD: ${{ steps.mode.outputs.build }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          TAG: ${{ github.event_name == 'push' && 'yes' || '' }}
         run: |
-          if [ "$TARGET" = production ]; then deploy/gcp.sh deploy; else deploy/gcp.sh deploy staging; fi
+          if [ "$TARGET" = staging ]; then deploy/gcp.sh deploy staging
+          elif [ "$BUILD" = true ]; then deploy/gcp.sh deploy
+          elif [ -n "$TAG" ]; then deploy/gcp.sh promote "$SHA"
+          else deploy/gcp.sh promote
+          fi
+      - name: Promote to production (AUTO_PROMOTE=1)
+        if: env.TARGET == 'staging' && vars.AUTO_PROMOTE == '1' && github.event_name == 'workflow_run'
+        env:
+          DEPLOY_CI: "1"
+          PYTHON: python
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: deploy/gcp.sh promote "$SHA"

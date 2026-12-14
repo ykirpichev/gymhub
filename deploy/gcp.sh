@@ -7,6 +7,10 @@
 #                                               "staging" deploys gymhub-board-staging behind IAP (STAGING_AUTH_MODE=app
 #                                               to change that): same project and database,
 #                                               every collection prefixed "staging-", bundles under staging/
+#   deploy/gcp.sh promote [commit]             production from the image staging serves (no build, about a
+#                                               minute); with a commit, only if staging runs it. Every deploy
+#                                               checks that its revision has all traffic and (public boards)
+#                                               that /api/version reports its commit
 #   deploy/gcp.sh github-ci [owner/repo]        let GitHub Actions deploy (Workload Identity Federation, no key):
 #                                               staging after every green push to main, production on a tag v*
 #                                               or on request
@@ -94,18 +98,52 @@ board_settings() {
 # and serving while the new build never runs (prod stayed on a hand-deployed revision this way). So every
 # deploy names its own revision: commit and time.
 revision_suffix() {
-  local sha
-  sha="$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
-  printf 'g%s-%s' "$sha" "$(date -u +%m%d%H%M%S)"
+  printf 'g%s-%s' "$(deploy_commit | cut -c1-7)" "$(date -u +%m%d%H%M%S)"
+}
+
+# The commit a deploy ships: the checkout's, or (promote) the one staging runs. Stamped on the revision as
+# GYMHUB_COMMIT, which /api/version reports, so anyone can check what a board actually serves.
+deploy_commit() {
+  [[ -z "${DEPLOY_COMMIT:-}" ]] || { echo "$DEPLOY_COMMIT"; return; }
+  git -C "$REPO" rev-parse HEAD 2>/dev/null || echo local
 }
 
 # Send all traffic to the revision just deployed. A service whose traffic was once pinned to a named
 # revision (gcloud run services update-traffic --to-revisions) keeps serving that one after every deploy,
 # and gcloud's "deployed and serving 100 percent" line then names the pinned revision, not the new one.
+# Then check it: the deploy fails unless the revision named $2 has all of the traffic.
 serve_latest() {
-  gcloud run services update-traffic "$1" --project "$PROJECT_ID" --region "$REGION" --to-latest --quiet > /dev/null
-  echo "$1 now serves $(gcloud run services describe "$1" --project "$PROJECT_ID" --region "$REGION" \
-    --format='value(status.latestReadyRevisionName)')"
+  local service="$1" expected="$1-$2" serving
+  gcloud run services update-traffic "$service" --project "$PROJECT_ID" --region "$REGION" --to-latest --quiet > /dev/null
+  serving="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" \
+    --format='json(status.traffic,status.latestReadyRevisionName)' | "$PYTHON" -c 'import json, sys
+status = json.load(sys.stdin).get("status", {})
+full = [t.get("revisionName") or (status.get("latestReadyRevisionName") if t.get("latestRevision") else "")
+        for t in status.get("traffic", []) if t.get("percent") == 100]
+print(full[0] if full else "split traffic")')"
+  if [[ "$serving" != "$expected" ]]; then
+    echo "$service serves $serving, not the revision just deployed ($expected). Not done." >&2
+    return 1
+  fi
+  echo "$service serves $serving (100% of traffic)"
+}
+
+# A public board's /api/version must report the commit just deployed (the revision is live and is this build).
+# Skipped behind IAP (staging), and with DEPLOY_HEALTHCHECK=0.
+check_live() {
+  local service="$1" url got try
+  [[ "${DEPLOY_HEALTHCHECK:-1}" == 1 && "${AUTH_MODE:-app}" == app ]] || return 0
+  url="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
+  for try in 1 2 3 4 5 6; do
+    got="$(curl -fsS --max-time 20 "$url/api/version" 2> /dev/null | "$PYTHON" -c 'import json, sys; print(json.load(sys.stdin).get("commit", ""))' 2> /dev/null || true)"
+    if [[ "$got" == "$(deploy_commit)" ]]; then
+      echo "$url/api/version reports commit $got"
+      return 0
+    fi
+    sleep "${RETRY_SECONDS:-10}"
+  done
+  echo "$url/api/version reports commit '${got:-nothing}', expected $(deploy_commit). Check the board." >&2
+  return 1
 }
 
 retry() {
@@ -195,7 +233,10 @@ cmd_create() {
 
 cmd_deploy() {
   need_project
-  local number sa stage target="${1:-production}" service="$SERVICE" prefix="" max=2
+  local number sa stage target="${1:-production}" service="$SERVICE" prefix="" max=2 suffix
+  # DEPLOY_IMAGE (gcp.sh promote): deploy this already-built image instead of building one.
+  local image="${DEPLOY_IMAGE:-}" build_from
+  suffix="$(revision_suffix)"
   case "$target" in
     production) ;;
     # Staging stays behind IAP (your account only) even when production uses AUTH_MODE=app, unless
@@ -230,21 +271,32 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   number="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
   sa="$BOARD_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com"
 
-  # Upload only what the board image needs.
-  stage="$(mktemp -d)"
-  trap 'rm -rf "$stage"' RETURN
-  mkdir -p "$stage/gymhub"
-  cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
-  cp "$HERE/requirements-board.txt" "$stage/"
-  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/llm.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
-  (cd "$REPO" && "$PYTHON" -m gymhub.gymsfetch)  # the courses come from gyms/ at the commit gyms.lock pins
-  (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
-  (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
-  rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
-  (cd "$stage" && "$PYTHON" gymhub/board/build_study.py)  # public, read-only FlashAttention edition
-  rsync -a --exclude __pycache__ "$REPO/gymhub/envtasks" "$stage/gymhub/"  # packages.py validates environment tasks
-  mkdir -p "$stage/pool" && cp "$REPO/pool/__init__.py" "$REPO/pool/client.py" "$stage/pool/"  # the Compute page reads the pool server
-  mkdir -p "$stage/gymkit" && cp "$REPO/gymkit/compare.py" "$REPO/gymkit/examples.py" "$stage/gymkit/"  # served to browsers (/browser/)
+  if [[ -n "$image" ]]; then
+    build_from=(--image "$image")
+  else
+    # Upload only what the board image needs.
+    stage="$(mktemp -d)"
+    trap 'rm -rf "$stage"' RETURN
+    build_from=(--source "$stage")
+    mkdir -p "$stage/gymhub"
+    cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
+    # The owner-only study planner's harness (opencode). Built into staging's image too, unused there, so that
+    # production can run the very image staging was checked with (gcp.sh promote).
+    if [[ -n "${PRODUCTION_PLANNER_ENDPOINT:-}" ]]; then
+      cat "$HERE/Dockerfile.planner" "$HERE/Dockerfile.board" > "$stage/Dockerfile"
+      printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\n' >> "$stage/Dockerfile"
+    fi
+    cp "$HERE/requirements-board.txt" "$stage/"
+    cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/llm.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
+    (cd "$REPO" && "$PYTHON" -m gymhub.gymsfetch)  # the courses come from gyms/ at the commit gyms.lock pins
+    (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
+    (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
+    rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
+    (cd "$stage" && "$PYTHON" gymhub/board/build_study.py)  # public, read-only FlashAttention edition
+    rsync -a --exclude __pycache__ "$REPO/gymhub/envtasks" "$stage/gymhub/"  # packages.py validates environment tasks
+    mkdir -p "$stage/pool" && cp "$REPO/pool/__init__.py" "$REPO/pool/client.py" "$stage/pool/"  # the Compute page reads the pool server
+    mkdir -p "$stage/gymkit" && cp "$REPO/gymkit/compare.py" "$REPO/gymkit/examples.py" "$stage/gymkit/"  # served to browsers (/browser/)
+  fi
 
   [[ -n "$DEPLOY_CI" ]] || ensure_bundle_bucket "$sa"
   [[ -n "$DEPLOY_CI" ]] || cmd_indexes  # the deployer account may not create indexes
@@ -274,7 +326,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   local env="GYMHUB_STORE=firestore:$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GYMHUB_BLOBS=gs://$PROJECT_ID-gym-bundles${prefix:+/staging}"
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
   # Where the board asks the kill switch to close it (gymhub/guard.py); harmless before `gcp.sh guard`.
-  env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME"
+  env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME|GYMHUB_COMMIT=$(deploy_commit)"
   local settings
   settings="$(board_settings)"
   env="$env$settings$hosted_env"
@@ -313,8 +365,6 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
         echo "Study planner needs one owner, a Modal endpoint and a versioned inference secret." >&2
         return 1
       fi
-      cat "$HERE/Dockerfile.planner" "$HERE/Dockerfile.board" > "$stage/Dockerfile"
-      printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\n' >> "$stage/Dockerfile"
       env="$env|GYMHUB_PLANNER_ENDPOINT=$PRODUCTION_PLANNER_ENDPOINT"
       planner_secret=",/var/run/gymhub-planner/inference=$PRODUCTION_PLANNER_SECRET"
       web_memory=1Gi
@@ -337,8 +387,8 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     echo "Building and deploying $service with in-app Google sign-in (Cloud Build, a few minutes)"
     gcloud run deploy "$service" \
       --project "$PROJECT_ID" --region "$REGION" \
-      --source "$stage" \
-      --revision-suffix "$(revision_suffix)" \
+      "${build_from[@]}" \
+      --revision-suffix "$suffix" \
       --service-account "$sa" \
       --allow-unauthenticated \
       --no-iap \
@@ -347,13 +397,14 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --set-env-vars "^|^GYMHUB_AUTH=app|$env|GYMHUB_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL" \
       --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}$planner_secret${hosted_secrets:+,$hosted_secrets}" \
       --quiet
-    serve_latest "$service"
+    serve_latest "$service" "$suffix"
+    check_live "$service"
   else
     echo "Building and deploying $service behind IAP (Cloud Build, a few minutes)"
     gcloud run deploy "$service" \
       --project "$PROJECT_ID" --region "$REGION" \
-      --source "$stage" \
-      --revision-suffix "$(revision_suffix)" \
+      "${build_from[@]}" \
+      --revision-suffix "$suffix" \
       --service-account "$sa" \
       --no-allow-unauthenticated \
       --iap \
@@ -362,7 +413,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --set-env-vars "^|^GYMHUB_AUTH=iap|$env${worker_url:+|GYMHUB_WORKER_URL=$worker_url}|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
       ${claude_secret:+--set-secrets "$claude_secret"} \
       --quiet
-    serve_latest "$service"
+    serve_latest "$service" "$suffix"
     # Machines cannot pass IAP without a Google login, so they get the same image a second time,
     # serving only the worker API (GYMHUB_SURFACE=workers) and authenticated by worker tokens.
     deploy_workers "$service" "$sa" "$max" "$env" "$number" "$hosted_secrets"
@@ -395,16 +446,53 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   cmd_status "$service"
 }
 
+# Production from the image staging serves: no build, so a prod deploy takes about a minute, and prod runs
+# exactly what was checked on staging. With a commit, refuse unless staging runs that commit.
+cmd_promote() {
+  need_project
+  local want="${1:-}" staging="$SERVICE-staging" revision found image commit
+  revision="$(gcloud run services describe "$staging" --project "$PROJECT_ID" --region "$REGION" \
+    --format='json(status.traffic,status.latestReadyRevisionName)' | "$PYTHON" -c 'import json, sys
+status = json.load(sys.stdin).get("status", {})
+full = [t.get("revisionName") or (status.get("latestReadyRevisionName") if t.get("latestRevision") else "")
+        for t in status.get("traffic", []) if t.get("percent") == 100]
+print(full[0] if full else "")')"
+  if [[ -z "$revision" ]]; then
+    echo "$staging has no revision serving all of its traffic: nothing to promote." >&2
+    exit 1
+  fi
+  found="$(gcloud run revisions describe "$revision" --project "$PROJECT_ID" --region "$REGION" --format=json \
+    | "$PYTHON" -c 'import json, sys
+revision = json.load(sys.stdin)
+env = {e.get("name"): e.get("value", "") for e in revision["spec"]["containers"][0].get("env", [])}
+print(revision.get("status", {}).get("imageDigest", ""), env.get("GYMHUB_COMMIT", ""))')"
+  image="${found% *}"
+  commit="${found##* }"
+  if [[ "$image" != *@sha256:* || -z "$commit" || "$commit" == "$image" ]]; then
+    echo "$staging revision $revision has no image digest or GYMHUB_COMMIT (deployed before promote existed)." >&2
+    echo "Deploy staging again, or build production from source: deploy/gcp.sh deploy" >&2
+    exit 1
+  fi
+  if [[ -n "$want" && "$commit" != "$want"* ]]; then
+    echo "Staging runs $commit, not $want. Wait for staging to deploy $want, or build: deploy/gcp.sh deploy" >&2
+    exit 1
+  fi
+  echo "Promoting staging's $revision (commit $commit) to production, no rebuild"
+  echo "  image $image"
+  DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" cmd_deploy production
+}
+
 deploy_workers() {
   local service="$1" sa="$2" max="$3" env="$4" number="$5" workers="$1-workers" image url
-  local hosted_secrets="${6:-}"
+  local hosted_secrets="${6:-}" suffix
+  suffix="$(revision_suffix)"
   image="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" \
     --format='value(spec.template.spec.containers[0].image)')"
   echo "Deploying $workers: only the worker API, without IAP, so a machine needs just its worker token"
   gcloud run deploy "$workers" \
     --project "$PROJECT_ID" --region "$REGION" \
     --image "$image" \
-    --revision-suffix "$(revision_suffix)" \
+    --revision-suffix "$suffix" \
     --service-account "$sa" \
     --allow-unauthenticated \
     --no-iap \
@@ -413,7 +501,7 @@ deploy_workers() {
     --set-env-vars "^|^GYMHUB_AUTH=iap|GYMHUB_SURFACE=workers|$env|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
     ${hosted_secrets:+--update-secrets "$hosted_secrets"} \
     --quiet
-  serve_latest "$workers"
+  serve_latest "$workers" "$suffix"
   url="$(gcloud run services describe "$workers" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
   # The board shows machines this URL in the install command (Compute page).
   gcloud run services update "$service" --project "$PROJECT_ID" --region "$REGION" \
@@ -832,6 +920,7 @@ cmd_github_ci() {
 case "${1:-}" in
   create) shift; cmd_create "$@" ;;
   deploy) shift; cmd_deploy "$@" ;;
+  promote) shift; cmd_promote "$@" ;;
   github-ci) shift; cmd_github_ci "$@" ;;
   runner) cmd_runner ;;
   iap-client) shift; cmd_iap_client "$@" ;;
@@ -844,5 +933,5 @@ case "${1:-}" in
   ai-key) shift; cmd_ai_key "$@" ;;
   status) cmd_status ;;
   domain) shift; cmd_domain "$@" ;;
-  *) sed -n '2,27p' "$0"; exit 1 ;;
+  *) sed -n '2,35p' "$0"; exit 1 ;;
 esac
