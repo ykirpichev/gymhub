@@ -152,6 +152,18 @@ def test_a_ci_deploy_never_puts_an_open_board_back_behind_iap(gcp):
     assert "Not deploying" not in result.stderr
 
 
+def test_a_deploy_never_drops_the_study_planner_from_production(gcp):
+    """The selection assistant and study chat need the planner settings; settings without them must not switch them off."""
+    gcp.service_env.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
+        {"name": "GYMHUB_AUTH", "value": "app"}, {"name": "GYMHUB_PLANNER_ENDPOINT", "value": "ds.us-west.modal.direct"}]}]}}}}))
+    result, calls = gcp("deploy", AUTH_MODE="app", DEPLOY_CI="1", GOOGLE_CLIENT_ID="c", OWNER_EMAIL="o@example.com")
+    assert result.returncode == 1 and "PRODUCTION_PLANNER_ENDPOINT" in result.stderr
+    assert not any(call.startswith("run deploy") for call in calls)
+    result, _calls = gcp("deploy", AUTH_MODE="app", DEPLOY_CI="1", GOOGLE_CLIENT_ID="c", OWNER_EMAIL="o@example.com",
+                         PRODUCTION_PLANNER="off")
+    assert "PRODUCTION_PLANNER_ENDPOINT" not in result.stderr
+
+
 def test_environment_tasks_are_on_for_staging_only(gcp):
     if not shutil.which("rsync"):
         pytest.skip("gcp.sh deploy stages the board image with rsync")
