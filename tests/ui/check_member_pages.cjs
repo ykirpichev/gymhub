@@ -100,7 +100,10 @@ async function check(browser, auth, width) {
     assert(await page.isEnabled("#delete-account"));
     await page.check('#notify-form [name="machines"]');
     await page.getByText("Saved.", {exact: true}).waitFor();
-    await page.uncheck('#notify-form [name="jobs"]');
+    // A fast failed save can restore the checkbox before uncheck() verifies it.
+    const jobs = page.locator('#notify-form [name="jobs"]');
+    assert(await jobs.isChecked());
+    await jobs.click();
     await page.getByText("Save failed").waitFor();
     assert(await page.isChecked('#notify-form [name="jobs"]'));
     await page.fill('#password-form [name="old"]', "old-test");

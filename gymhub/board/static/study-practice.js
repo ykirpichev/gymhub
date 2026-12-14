@@ -8,6 +8,22 @@ import {mountScratchpad} from "./scratchpad.js";
 const tuple = xs => "(" + xs.join(", ") + (xs.length === 1 ? "," : "") + ")";
 const display = x => Array.isArray(x) ? tuple(x) : String(x);
 
+export function lossExercise(candidate) {
+  // Only a bounded size enters this reviewed template. Never execute candidate source.
+  const valid = candidate && Object.getPrototypeOf(candidate)===Object.prototype &&
+    Object.keys(candidate).sort().join(",")==="family,n,version" &&
+    candidate.family==="weights" && candidate.version===2 &&
+    Number.isInteger(candidate.n) && candidate.n>=3 && candidate.n<=10;
+  const n=valid ? candidate.n : 4;
+  return {
+    inputs:{n}, family:"weights", version:2, provenance:valid?"template":"curated",
+    code:`import numpy as np\nlosses = np.arange(1, ${n+1})\nweights = np.arange(2, ${n+2}).reshape(${n}, 1)\nweighted = losses * weights\nweighted.size`,
+    question:`You need one weighted loss for each of ${n} examples. How many values does the code actually produce?`,
+    answer:n*n,
+    why:`The length-${n} vector lines up with the last axis. Each of ${n} weights multiplies all ${n} losses. Use losses * weights[:, 0] to get ${n} paired products. Check their values too. A reduction over all pairs gives the wrong totals.`
+  };
+}
+
 export function generate(topic, level, seed, family = "") {
   const pick = n => {
     seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
@@ -44,6 +60,7 @@ export function generate(topic, level, seed, family = "") {
         "Which integer does the last line select?");
     }
     case "broadcast": {
+      if (family === "weights-v2") return lossExercise({family:"weights",version:2,n});
       if (family === "weights") {
         return numpy(`losses = np.arange(1, ${n+1})\nweights = np.ones((${n}, 1))\nweighted = losses * weights\nweighted.size`, n*n,
           `np.arange(1, ${n+1}) stops before ${n+1}, so losses contains ${n} values (1 through ${n}). Broadcasting (${n},) with (${n}, 1) pairs every loss with every weight. That gives ${n} rows × ${n} columns = ${n*n} values. Use losses * weights[:, 0] for one value per example.`,
@@ -122,7 +139,7 @@ export function check(raw, expected, broadcast) {
 const practice = topic => "#/plans/practice/" + topic;
 const map = topic => "#/plans/map/" + topic;
 const followups = {
-  broadcast:{family:"weights",label:"Check a weighted loss"},
+  broadcast:{family:"weights-v2",label:"Check a weighted loss"},
   autograd:{family:"detach",label:"Try a detached target"}
 };
 
@@ -236,7 +253,7 @@ function historyEntry(mark) {
   const date = new Date(mark.firstAt).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
   const result = mark.first ? (mark.ok ? "Correct" : "Correct, then missed") : mark.ok ? "Corrected on retry" : "Missed";
   const context = [mark.confidence === "sure" && "Confident", mark.confidence === "unsure" && "Unsure", mark.first && !mark.hint && !mark.output && "No help recorded",
-    mark.hint && "Hint used", mark.output && "Scratchpad output seen"].filter(Boolean);
+    mark.hint && "Hint used", mark.output && "Scratchpad output seen", mark.seconds!=null && mark.seconds+" s active",mark.idle && "Idle time excluded"].filter(Boolean);
   return `<li><span>${date}</span><div><strong>${result}</strong>${context.length ? "<br>"+context.join(" · ") : ""}</div></li>`;
 }
 
@@ -285,6 +302,7 @@ function renderMap({rows,next}, chosen, book, skills, focus = skills.focus()) {
       ${path("Selection",["indexing"])}
       ${path("Tensor math",["broadcast","einsum","attention"])}
       ${path("Training",["autograd","accumulation","batching"])}</div>
+    <p><a href="#/plans/retention">Check what you remember after 7 and 30 days →</a></p>
     <p><a class="case-index" href="#/plans/debug">Debugging practice · Explore all six cases →</a></p>
     <details class="skill-method"><summary>How levels work</summary>
       <p>Green marks a correct answer, amber a miss. The map uses the latest result for up to five distinct exercises per skill. Two correct raise the recommended level to 2 and four raise it to 3. A miss brings it back to 1. You can choose any level.</p>
@@ -317,7 +335,7 @@ export function renderPractice(parts, gyms, skills, book, plan = null) {
   // Only choose a new family for a fresh request. Saved review URLs must
   // always reopen the same exercise even if the skill history has changed.
   const followup = followups[chosen];
-  const family = followup && (exact ? parts[5] === followup.family : !parts[3] && row.corrected) ? followup.family : "";
+  const family = exact && chosen==="broadcast" && parts[5]==="weights" ? "weights" : followup && (exact ? parts[5] === followup.family : !parts[3] && row.corrected) ? followup.family : "";
   const level = /^[123]$/.test(parts[3]) ? Number(parts[3]) : row.level;
   const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
   let seed = exact ? Number(parts[4]) : randomSeed();
@@ -377,6 +395,7 @@ export function renderPractice(parts, gyms, skills, book, plan = null) {
     <section class="panel study-scratch" aria-label="Python scratchpad"></section>
   </div>`;
   const skillId = "drill/"+drill.code;
+  if (parts[4]==="coached") skills.noteHelp(skillId,route,"hint");
   const previous = skills.read().find(x=>x.id === skills.fingerprint(skillId));
   const confidence = view.querySelector("#skill-confidence");
   if (previous) {
@@ -387,6 +406,7 @@ export function renderPractice(parts, gyms, skills, book, plan = null) {
   function noteHelp(flag) {
     if (!confidence.disabled && pad.isConnected) skills.noteHelp(skillId,route,flag);
   }
+  const clock=skills.activeClock();
   const pad = view.querySelector(".study-scratch");
   const scratch = mountScratchpad(pad,drill.code,title,()=>noteHelp("output"));
   if (state.selectionScope) state.selectionScope.pad = scratch;
@@ -431,10 +451,26 @@ export function renderPractice(parts, gyms, skills, book, plan = null) {
       confidence.disabled = true;
       confidence.hidden = !confidence.value;
     }
-    book.practice({id:"practice/"+route, skillId, topic:chosen, route, title, kind:"Practice",confidence:confidence.value,
+    const issue=chosen==="broadcast" && !ok && !family && typeof drill.answer!=="string" ?
+      (field.value.trim().toLowerCase()==="incompatible" ? "expand" : "align") : null;
+    book.practice({id:"practice/"+route, skillId, topic:chosen, family:drill.family||family||"tensor",version:drill.version,provenance:drill.provenance||"template",seed,issue,time:clock.lap(), route, title, kind:"Practice",confidence:confidence.value,
       prompt:drill.question+"\n"+drill.code,attempt:field.value,note:display(drill.answer)+" · "+drill.why},ok,feedback);
     const updated = progress(gyms,skills,book);
     const result = updated.rows[chosen];
+    if (issue && skills.read().filter(x=>x.issue===issue).length>=2) {
+      const box=document.createElement("aside");
+      box.className="panel";
+      const why=issue==="expand" ? "A singleton can stretch. Adding (3, 1) and (1, 2) produces (3, 2), even though neither input has that shape." :
+        "Match axes from the right. With (2, 3) and (3,), the three values run across columns. A length-two vector would fail.";
+      box.innerHTML=`<b>Try a counterexample</b><p>${why}</p>
+        <details><summary>Simpler explanation</summary><p>Line up the last numbers first. A 1 can copy itself. Two unequal numbers larger than 1 cannot match.</p></details>
+        <a href="#/plans/practice/broadcast/1/coached">Try a fresh example →</a> <button type="button">Dismiss</button>`;
+      box.querySelector("button").onclick=()=>box.remove();
+      feedback.append(box);
+    }
+    if (chosen==="broadcast" && !skills.retention())
+      feedback.insertAdjacentHTML("beforeend",'<p><a href="#/plans/retention">Schedule 7 and 30 day checks →</a></p>');
+
     view.querySelector("[data-another]").textContent = followup && result.corrected
       ? followup.label+" →" : "Another · Level "+result.level+" →";
     if (ok && result.due > Date.now()) {

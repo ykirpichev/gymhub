@@ -6,6 +6,7 @@ GymHub is a place to practice engineering. Debug a training run, tune a GPU kern
 
 - **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map) that adjust to your answers. Predict a result, run the code and change one line to see why it matters.
 - **Remember longer** with [spaced review](docs/board.md#spaced-review). Revisit missed predictions in your mistake notebook or solve a coding problem again from scratch.
+- **Stay current** by checking a dated PyTorch claim against your workload. On Home, choose AI engineering or GPU programming and opt into attention updates. You can also [schedule private checks](http://localhost:8080/guest#/plans/retention) a week and a month after your first broadcasting prediction. The [pilot guide](docs/design/study-recall-pilot.md) explains how to interpret the results.
 - **Solve hard problems with AI agents** by dividing a system into parts, designing experiments and integrating the results under changing constraints.
 
 ## Can your team fix the baggage bot?

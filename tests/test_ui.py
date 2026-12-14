@@ -442,3 +442,9 @@ def test_boxoffice_competition(live_board):
 def test_daily_practice(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_daily.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_retention_pilot(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_retention.cjs"), base], cwd=REPO, check=True, timeout=150)

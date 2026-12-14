@@ -59,7 +59,7 @@ a.plan-create:hover { border-color: currentColor; }
 .plan-row.panel .plan-overview { margin-left: auto; }
 .panel.plan-tools { padding: 20px var(--gutter); margin: 18px 0; }
 .plan-tools > div {
-  display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(176px,100%),1fr)); gap: 12px;
   border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px;
 }
 .plan-tools a {
@@ -724,3 +724,18 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
   .case-progress { margin: 12px 0; }
   .case-stats b { font-size: 17px; }
 }
+
+/* Delayed checks use the board's palette and keyboard-native controls. */
+.retention { max-width: 860px; margin: 0 auto; line-height: 1.5; }
+.retention-grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); }
+.retention .panel { min-width:0; overflow-wrap:anywhere; }
+.retention fieldset { border:1px solid var(--line); border-radius:12px; min-width:0; margin:20px 0; }
+.retention legend { font-weight:650; }
+.retention pre { overflow:auto; background:var(--code-bg); padding:14px; border-radius:10px; }
+.retention label { display:flex; align-items:baseline; gap:10px; padding:10px 0; cursor:pointer; }
+.retention label:has(input[type=text]) { flex-direction:column; }
+.retention input[type=text] { padding:10px; width:min(100%,200px); }
+.retention input[type=radio],.retention input[type=checkbox] { width:auto; flex:none; }
+.retention button,.retention-due button { margin:5px 0; min-height:40px; }
+.retention-due { border-left:4px solid var(--good); }
+.retention [hidden] { display:none !important; }

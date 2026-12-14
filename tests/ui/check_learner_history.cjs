@@ -43,10 +43,10 @@ async function check(browser, width) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/map-"+width+".png"});
   await page.getByRole("link",{name:"Check a weighted loss →"}).click();
-  await page.waitForURL("**/weights");
+  await page.waitForURL("**/weights-v2");
   const applied = page.url();
   const code = await page.locator(".drill pre").innerText();
-  const n = Number(code.match(/weights = np.ones\(\((\d+),/)[1]);
+  const n = Number(code.match(/reshape\((\d+),/)[1]);
   await submit(String(n*n));
   await page.locator(".plan-feedback.correct").waitFor();
   await page.reload();
@@ -98,6 +98,26 @@ async function check(browser, width) {
   assert.doesNotMatch(result.raw,/private-|plan-[ab]/);
   assert.deepEqual(result.legacy.map(x=>[x.first,x.ok,x.count]),[[null,true,null]]);
   assert.deepEqual([result.bounded,result.guest,result.unrelated],[100,2,null]);
+
+  const latest=(await history()).at(-1);
+  assert.deepEqual([latest.family,latest.version,latest.provenance],["weights",2,"template"]);
+  const box=page.locator(".plan-feedback aside");
+  await page.goto(url+"/practice/broadcast/1/250000");
+  await submit("99,99");
+  assert.match(await box.innerText(),/from the right/);
+  await box.locator("summary").click();
+  assert.match(await box.innerText(),/copy itself/);
+  await box.getByText("Dismiss").click();
+  assert.equal(await box.count(),0);
+  for (const seed of [400000,650000]) {
+    await page.goto(url+"/practice/broadcast/1/"+seed);
+    await submit("incompatible");
+  }
+  assert.match(await box.innerText(),/singleton can stretch/);
+  await box.locator("a").click();
+  await page.waitForURL(/broadcast\/1\/\d+$/);
+  await submit("99,99");
+  assert.equal((await history()).at(-1).hint,true);
 
   await page.goto(url+"/practice/indexing/1/123");
   await input.waitFor();

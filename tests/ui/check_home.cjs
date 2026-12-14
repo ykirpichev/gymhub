@@ -155,7 +155,8 @@ async function check(browser, width) {
   assert.match(await page.locator(".plan-focus").innerText(), /1 of 3 steps complete/);
   const studyTools = page.getByRole("navigation", {name:"Study tools"}).locator("a");
   const shortcuts = await studyTools.evaluateAll(links => links.map(a => a.hash));
-  assert.equal(shortcuts.length, 4);
+  assert.equal(shortcuts.length, 5);
+  assert(shortcuts.includes("#/plans/retention"));
   await fits();
   await shot("plan");
   await page.locator(".other-goal summary").click();

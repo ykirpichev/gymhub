@@ -2052,7 +2052,7 @@ async function route() {
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
-    if (state.selectionScope === scope && (scope.reading || ["plans", "prep", "tasks", "task"].includes(parts[0]))) {
+    if (parts[1] !== "retention" && state.selectionScope === scope && (scope.reading || ["plans", "prep", "tasks", "task"].includes(parts[0]))) {
       studyPlans.selectionTools(scope);
     }
   } catch (error) {

@@ -450,7 +450,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
        <h1>Learn faster. <span>Remember longer.</span> <span>Solve hard problems with AI agents.</span></h1>
-       <p>GymHub builds on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a> to help you remember what you learn.</p>
+       <p>GymHub builds on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a> to help you remember what you learn. Stay current by testing a <a href="#/plans">recent change in PyTorch</a> against your workload.</p>
        <p>${joining ? "Practice solving problems with a team of simulated agents." : `<button class="story-jump">Team up with AI agents</button> on an engineering challenge or <a href="/guest#/arena">compete in Arena</a>.`}</p>
        ${prompt}</section>`
     : focus

@@ -73,6 +73,7 @@ export function mountRecall(host, plan, review, gyms, save, selected) {
       </form>
       <div class="plan-feedback" role="status"></div>`;
     find("[data-skip]").onclick = skip;
+    const clock=studySkills.activeClock();
     const field = find("input");
     const result = find(".plan-feedback");
     const hint = find("[data-help]");
@@ -104,7 +105,7 @@ export function mountRecall(host, plan, review, gyms, save, selected) {
         <p>${ok ? esc(drill.why) : esc(hintFor(topic,drill,field.value.trim().toLowerCase()))}</p>
         ${ok ? "" : `<details><summary>Show solution</summary><p>${esc(String(answer))} · ${esc(drill.why)}</p></details>`}`;
       mistakeBook.practice({id:"practice/"+route,route,skillId:"drill/"+drill.code,topic,title:heading(topic),kind:"Practice",
-        hint:!!item.hint,prompt:drill.question+"\n"+drill.code,attempt:field.value,note:answer+" · "+drill.why},ok,result);
+        family:"tensor",provenance:"template",seed,time:clock.read(),hint:!!item.hint,prompt:drill.question+"\n"+drill.code,attempt:field.value,note:answer+" · "+drill.why},ok,result);
       find("form").hidden = true;
       find("[data-skip]").hidden = true;
       const due = studySkills.recall(studySkills.read().filter(x=>x.topic === topic));

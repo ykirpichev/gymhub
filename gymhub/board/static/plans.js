@@ -87,6 +87,83 @@ const studySkills = (() => {
   }
   // Keep plan contributions separable so removing one plan leaves other attempts intact.
   // A v1 mark has no reliable first result, even if the next retry succeeds.
+
+  // Time visible, active work only. An idle minute is the most credited between interactions.
+  function activeClock(now=()=>performance.now()) {
+    let elapsed=0, since=document.hidden ? null : now(), idle=false, paused=false;
+    const controller=new AbortController();
+    function sample() {
+      const time=now();
+      if (since!==null) {
+        const delta=Math.max(0,time-since);
+        idle ||= delta>60000;
+        elapsed+=Math.min(60000,delta);
+      }
+      since=document.hidden || paused ? null : time;
+    }
+    for (const event of ["visibilitychange","keydown","pointerdown","input","scroll"])
+      document.addEventListener(event,sample,{capture:true,signal:controller.signal});
+    function stop() { controller.abort(); }
+    state.disposers.push(stop);
+    return {stop,lap(){
+      sample();
+      const value={seconds:Math.round(elapsed/1000),idle};
+      elapsed=0; idle=false;
+      return value;
+    },pause(value){paused=value;sample();},read(){
+      sample();
+      return {seconds:Math.round(elapsed/1000),idle};
+    }};
+  }
+  const retentionKey=()=>key() && key()+":retention";
+  const dayMs=86400000;
+  function retention() {
+    try {
+      const data=JSON.parse(localStorage.getItem(retentionKey()));
+      if (data?.v!==1 || !Number.isSafeInteger(data.start) || data.start<=0 || !Array.isArray(data.checks) ||
+          !(data.plan===null || Number.isInteger(data.plan)) || !Number.isSafeInteger(data.last) ||
+          !Number.isSafeInteger(data.practice) || data.practice<0 || data.checks.length>2) return null;
+      if (!data.checks.every(x=>x && [7,30].includes(x.day) && Number.isSafeInteger(x.opened) &&
+        (!x.bits || (Array.isArray(x.bits) && x.bits.length===4 && x.bits.every(b=>typeof b==="boolean"))))) return null;
+      return data;
+    } catch {return null;}
+  }
+  function dueCheck(data=retention()) {
+    if (!data) return;
+    const age=(Date.now()-data.start)/dayMs;
+    const day=age>=30 ? 30 : age>=7 ? 7 : 0;
+    if (day && !data.checks.some(x=>x.day===day && (x.bits || x.skip))) return day;
+  }
+  function putRetention(data) {
+    try {
+      if (!retentionKey()) return false;
+      if (data) localStorage.setItem(retentionKey(),JSON.stringify(data));
+      else localStorage.removeItem(retentionKey());
+      return true;
+    } catch {return false;}
+  }
+  function exposed(day,mark=false) {
+    if (!key()) return true;
+    try {
+      const name=key()+":shown:"+day;
+      if (mark) localStorage.setItem(name,"1");
+      return localStorage.getItem(name)==="1";
+    } catch {return !mark;}
+  }
+  function retentionOffer(root) {
+    const due=dueCheck();
+    if (!due || !root || !root.parentElement) return;
+    const panel=document.createElement("section");
+    panel.className="panel retention-due";
+    panel.innerHTML=`<strong>Day ${due} check · 5 min</strong>
+      <p>Try a new problem before opening notes. Use the first five minutes of today’s session.</p>
+      <a class="button primary" href="#/plans/retention">Open check →</a>
+      <button type="button">Later</button>`;
+    panel.querySelector("button").onclick=()=>panel.remove();
+    root.before(panel);
+  }
+
+
   function records() {
     try {
       const data = key() && JSON.parse(localStorage.getItem(key()));
@@ -98,6 +175,11 @@ const studySkills = (() => {
             !(x.first === null && x.firstAt === null && x.count === null ||
               typeof x.first === "boolean" && Number.isSafeInteger(x.firstAt) && Number.isSafeInteger(x.count) && x.count > 0)) return [];
         return [{...mark,v:2,plan:x.plan,first:x.first,firstAt:x.firstAt,lastAt:x.lastAt,count:x.count,
+          seconds:Number.isSafeInteger(x.seconds) ? x.seconds : null, idle:x.idle===true, seen:x.seen===true,
+          version:Number.isInteger(x.version) ? x.version : null, seed:Number.isInteger(x.seed) ? x.seed : null,
+          family:["weights","detach","tensor","catalog","placement","case"].includes(x.family) ? x.family : null,
+          provenance:["template","curated"].includes(x.provenance) ? x.provenance : null,
+          issue:["align","expand"].includes(x.issue) ? x.issue : null,
           confidence:confidence(x.confidence),output:x.output === true}];
       });
     } catch {}
@@ -109,6 +191,7 @@ const studySkills = (() => {
       const old = merged.get(x.id);
       if (old) {
         if (old.firstAt == null || (x.firstAt != null && old.firstAt <= x.firstAt)) {
+          for (const k of ["seconds","idle","seen","family","version","seed","issue"]) x[k]=old[k];
           x.first = old.first;
           x.hint = old.hint;
           x.confidence = old.confidence;
@@ -177,12 +260,25 @@ const studySkills = (() => {
     const help = items.find(match);
     if (old) history.splice(history.indexOf(old),1);
     const now = Date.now();
+    const family=item.family || (item.catalogKey ? "catalog" : item.id?.startsWith("placement/") ? "placement" : "case");
+    const prior=history.some(x=>x.id===id);
     history.push({v:2,id,topic,plan,ok,lastAt:now,first:old ? old.first : ok,
+      family:old ? old.family : family, version:old ? old.version : item.version || 1,
+      provenance:old ? old.provenance : item.provenance || "curated", seed:old ? old.seed : item.seed,
+      seconds:old ? old.seconds : item.time?.seconds, idle:old ? old.idle : item.time?.idle,
+      seen:old ? old.seen : prior || item.seen===true, issue:old ? old.issue : item.issue,
       hint:old ? old.hint : item.hint === true || help?.hint === true,
       output:old ? old.output : item.output === true || help?.output === true,
       confidence:old ? old.confidence : confidence(item.confidence),
       firstAt:old ? old.firstAt : now,count:old ? (old.count == null ? null : old.count+1) : 1});
     const saved = save(history);
+    const pilot=topic==="broadcast" && retention();
+    if (saved && pilot && family!=="placement" && now>=pilot.last) {
+      if (pilot.arm && now-pilot.start>=dayMs) pilot.returned=true;
+      pilot.last=now;
+      pilot.practice+=item.time?.seconds || 0;
+      putRetention(pilot);
+    }
     if (saved && help) savePending(items.filter(x=>!match(x)));
     return saved;
   }
@@ -205,6 +301,7 @@ const studySkills = (() => {
 
   function removePlan(id) {
     const plan = fingerprint(id);
+    if (retention()?.plan===plan) putRetention(null);
     save(records().filter(x => x.plan !== plan));
     savePending(pending().filter(x => x.plan !== plan));
   }
@@ -221,11 +318,11 @@ const studySkills = (() => {
   function clearHistory() {
     if (!key()) return;
     try {
-      for (const suffix of ["",":pending"]) localStorage.removeItem(key()+suffix);
+      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30"]) localStorage.removeItem(key()+suffix);
       return true;
     } catch { return false; }
   }
-  return {topics, classify, graded, clearHistory, track, similar, fingerprint, read, removePlan, library, focus, recall, noteHelp};
+  return {topics, classify, activeClock, exposed, retention, putRetention, dueCheck, retentionOffer, graded, clearHistory, track, similar, fingerprint, read, removePlan, library, focus, recall, noteHelp};
 })();
 
 // Local study history is separate from the board's graded re-solve queue.
@@ -298,7 +395,7 @@ const mistakeBook = (() => {
       host.append(box);
     }
   }
-  function answer(problem, response, result, host, catalogKey) {
+  function answer(problem, response, result, host, catalogKey, time) {
     if (["lesson","checklist"].includes(problem.kind) || typeof response?.self_assessed === "boolean") return;
     let attempt = response;
     const text = (options, id) => Array.isArray(options) ? options.find(x => x.id === id)?.text ?? id : id;
@@ -309,7 +406,7 @@ const mistakeBook = (() => {
     }
     const route = location.hash.replace(/^#\/ml100\/(?:weekly\/[^/]+\/)?/, "#/gym/");
     catalogKey ??= route.match(/^#\/gym\/([\w-]+\/[\w-]+)/)?.[1];
-    record({id:"answer/" + route, route, catalogKey, skillId:catalogKey && "answer/#/gym/"+catalogKey,
+    record({id:"answer/" + route, route, catalogKey, time, skillId:catalogKey && "answer/#/gym/"+catalogKey,
       slug:problem.slug, title:problem.title, kind:"Answer",
       prompt:(problem.statement || problem.text || "").slice(0,1400), attempt:String(attempt ?? "").slice(0,1200),
       note:String(result.feedback || "").slice(0,1200)}, result.ok, host);
@@ -814,6 +911,8 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     view.innerHTML = `<div class="plans">
       <div class="page-head"><h1>Create a plan</h1><a href="#/plans">My plans</a></div>
       <p class="muted">Choose what to study and how much time you have. GymHub builds your schedule as you type.</p>
+      <details class="panel"><summary>Set a goal, deadline and practice constraints</summary>
+        <section class="daily" data-plan-goal></section></details>
       <div class="plans-grid">
         <form id="plan-form" class="panel">
           <label>Plan name <span class="muted">(optional)</span><input name="planName" maxlength="120" placeholder="My ML interview prep"></label>
@@ -837,6 +936,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         <section id="plan-preview" class="panel" aria-label="Schedule preview"></section>
       </div>
     </div>`;
+    dailyPractice.mount(view.querySelector("[data-plan-goal]"),homePlan([]));
     const form = view.querySelector("#plan-form");
     if (goal !== undefined) {
       form.elements.goal.value = goal.slice(0, 1500);
@@ -921,6 +1021,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         ${mistakeBook.link(`<span class="studio-mark orange">${studioIcon("book")}</span>`)}
         <a href="#/plans/map"><span class="studio-mark blue">${studioIcon("network")}</span>Knowledge map</a>
         <a href="#/plans/practice"><span class="studio-mark">${studioIcon("target")}</span>Adaptive practice</a>
+        <a href="#/plans/retention"><span class="studio-mark">${studioIcon("target")}</span>7 &amp; 30 day checks</a>
         <a href="#/plans/debug"><span class="studio-mark purple">${studioIcon("terminal")}</span>Debugging practice</a>
       </div>
     </nav>`;
@@ -1231,6 +1332,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   function wirePractice(form, key, problem) {
+    const checkClock=studySkills.activeClock();
     const kind = problem.kind;
     if (!form) return;
     const button = form.querySelector("[type=submit]");
@@ -1268,7 +1370,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         if (!current()) return;
         feedback.classList.add(result.ok ? "correct" : "incorrect");
         feedback.innerHTML = md(result.feedback);
-        mistakeBook.answer({...problem,slug:key.split("/")[1]}, response, result, feedback, key);
+        mistakeBook.answer({...problem,slug:key.split("/")[1]}, response, result, feedback, key, checkClock.lap());
         const wrong = new Set(result.wrong || []);
         blanks.forEach(input => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));
       } catch (error) {
@@ -1363,6 +1465,11 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const hash = location.hash;
     const goal = parts[1] === "new" ? state.planGoal : undefined;
     delete state.planGoal;
+    if (parts[1] === "retention") {
+      const {renderRetention}=await import("./retention.js");
+      if (location.hash===hash) renderRetention();
+      return;
+    }
     if (parts[1] === "mistakes") return mistakeBook.render();
     if (parts[1] === "debug") {
       const {renderCases} = await import("./study-cases.js");
@@ -1398,6 +1505,10 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       rememberPlan(data.root, step?.index);
       if (step) return study(record, data, step);
       const selected = interviewPrep.overview(data, null, parts[3] === "day" ? Number(parts[4])-1 : -1);
+      if (studySkills.dueCheck()) {
+        studySkills.retentionOffer(view.querySelector(".prep-detail .prep-head"));
+        return;
+      }
       const review = dailyReview(data, selected);
       if (review) {
         const {mountRecall} = await import("./study-recall.js");
@@ -1406,6 +1517,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       return;
     }
     const ui = library(items, gyms);
+    studySkills.retentionOffer(view.querySelector(".plan-library .studio-head").nextElementSibling);
     if (!state.guest && parts[1] === "ml100") {
       const minutes = Number(parts[3]);
       const doc = ml100.privatePlan(gyms, Number(parts[2]), [30,45,60,90].includes(minutes) ? minutes : 30);

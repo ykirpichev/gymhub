@@ -291,7 +291,7 @@ const guestPractice = (() => {
       if (area === "gym" && section && id) return await activity(section,id,here);
       if (area === "plans") {
         if (section === "scratch") return await scratch(here);
-        if (section === "debug" || section === "numpy") return await studyPlans.render(parts);
+        if (section === "debug" || section === "numpy" || section === "retention") return await studyPlans.render(parts);
         if (section === "mistakes") return mistakeBook.render();
         if (section === "practice" || section === "map") {
           const {renderPractice} = await import("./study-practice.js");
