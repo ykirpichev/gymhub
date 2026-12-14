@@ -1,6 +1,7 @@
 """deploy/gcp.sh budget and ttl (issue #24), run against a fake gcloud that records its arguments."""
 
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -167,6 +168,8 @@ def test_hosted_configuration_is_staging_only_and_secrets_stay_on_workers(gcp):
     assert result.returncode == 0, result.stderr
     web, worker = [call for call in calls if call.startswith("run deploy")]
     for call in (web, worker):
+        # Every deploy names a new revision: reusing a fixed name left prod on an old revision.
+        assert re.search(r"--revision-suffix g[0-9a-z]+-\d{10}\b", call)
         assert "GYMHUB_HOSTED_BOARD_URL=https://gymhub-board-staging-workers-test.run.app" in call
         assert "GYMHUB_HOSTED_SPONSORS=pilot-user" in call
     assert "GYMHUB_WORKER_URL=https://gymhub-board-staging-workers-test.run.app" in web

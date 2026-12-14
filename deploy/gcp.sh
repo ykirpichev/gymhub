@@ -89,6 +89,16 @@ board_settings() {
   done
 }
 
+# A fresh revision name on every deploy. A service once deployed with a fixed --revision-suffix keeps that
+# name in its template, and later deploys without one reuse it: gcloud reports the old revision as deployed
+# and serving while the new build never runs (prod stayed on a hand-deployed revision this way). So every
+# deploy names its own revision: commit and time.
+revision_suffix() {
+  local sha
+  sha="$(git -C "$REPO" rev-parse --short=7 HEAD 2>/dev/null || echo local)"
+  printf 'g%s-%s' "$sha" "$(date -u +%m%d%H%M%S)"
+}
+
 retry() {
   # A new service account can take a minute to be visible to IAM: retry what fails for that.
   local try
@@ -319,6 +329,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     gcloud run deploy "$service" \
       --project "$PROJECT_ID" --region "$REGION" \
       --source "$stage" \
+      --revision-suffix "$(revision_suffix)" \
       --service-account "$sa" \
       --allow-unauthenticated \
       --no-iap \
@@ -332,6 +343,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     gcloud run deploy "$service" \
       --project "$PROJECT_ID" --region "$REGION" \
       --source "$stage" \
+      --revision-suffix "$(revision_suffix)" \
       --service-account "$sa" \
       --no-allow-unauthenticated \
       --iap \
@@ -381,6 +393,7 @@ deploy_workers() {
   gcloud run deploy "$workers" \
     --project "$PROJECT_ID" --region "$REGION" \
     --image "$image" \
+    --revision-suffix "$(revision_suffix)" \
     --service-account "$sa" \
     --allow-unauthenticated \
     --no-iap \
