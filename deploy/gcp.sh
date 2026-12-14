@@ -229,6 +229,12 @@ cmd_deploy() {
       --set-env-vars "^|^GYMHUB_AUTH=app|$env|GYMHUB_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL" \
       --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}" \
       --quiet
+    # With in-app sign-in the board serves the worker API itself. A worker-only service left from when
+    # the board was behind IAP still answers machines installed then: give it this image too, or it
+    # keeps grading by the old image's rules (who may run what) for as long as it exists.
+    if gcloud run services describe "$service-workers" --project "$PROJECT_ID" --region "$REGION" > /dev/null 2>&1; then
+      deploy_workers "$service" "$sa" "$max" "$env" "$number"
+    fi
   else
     echo "Building and deploying $service behind IAP (Cloud Build, a few minutes)"
     gcloud run deploy "$service" \

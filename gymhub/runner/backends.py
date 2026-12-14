@@ -3,9 +3,10 @@
 DirectBackend   talks to Firestore (or a local SQLite file) with the machine's own credentials.
                 Jobs arrive instantly through a realtime listener. Used for local development
                 and tests. Not what deploy/install-runner.sh installs: it can
-                read and write the whole database. With no board in between to check whose job
-                it is, it leases an isolated job (another user's code, an uploaded gym) only when
-                it grades it on the pool, unless GYMHUB_TRUST_JOBS=1 (`trusts_jobs`).
+                read and write the whole database, so no board stands in between to check whose job
+                it is. With workers only (GYMHUB_POOLS unset) it leases only the board admins' jobs;
+                with the pool on, an isolated job (another user's code, an uploaded gym) only when it
+                grades it on the pool. GYMHUB_TRUST_JOBS=1 (`trusts_jobs`) lifts both.
 ApiBackend      talks only to the board's worker API with this worker's token. No cloud credentials
                 on the machine; the token can be revoked from the board. Polls for jobs: about every
                 second while someone is using the board, every 10 s otherwise.
@@ -32,6 +33,14 @@ def trusts_jobs() -> bool:
     return os.environ.get("GYMHUB_TRUST_JOBS", "").strip().lower() in ("1", "true", "yes")
 
 
+def pools_on() -> bool:
+    """GYMHUB_POOLS=1, as the board sets it (gymhub/board/workers.py `pools_enabled`)."""
+    return os.environ.get("GYMHUB_POOLS", "").strip().lower() in ("1", "true", "yes")
+
+
+ROLE_SECONDS = 300  # how long a direct runner trusts what it read of a submitter's role
+
+
 class DirectBackend:
     push = True
     can_publish = True
@@ -44,6 +53,7 @@ class DirectBackend:
         self.leases: dict[str, str | None] = {}  # job id -> the lease this machine holds
         self.pool: dict | None = None
         self.dispatcher: dict | None = None
+        self._roles: dict[str, tuple[float, str | None]] = {}  # uid -> (read at, role)
 
     def start(self) -> None:
         self._unsubscribe = self.store.watch("jobs", "status", "queued", lambda docs: docs and self.wake.set())
@@ -89,21 +99,35 @@ class DirectBackend:
             capabilities = dict(self.dispatcher)
         else:
             capabilities = {**probe(), "bundles": True, **({"pool": self.pool} if self.pool else {})}
-        # The worker API's rule (gymhub/board/workers.py), without an owner to exempt: an isolated
-        # job this machine would run itself, not on the pool, is left for another machine.
-        def unisolated(doc: dict) -> bool:
-            # Another user's run (isolated). With workers only (GYMHUB_POOLS unset here, as on the board)
-            # a runner with the store's own credentials grades none: each member's worker does.
-            if not doc.get("isolated") or trusts_jobs():
+        def not_ours(doc: dict) -> bool:
+            if trusts_jobs():
                 return False
-            if os.environ.get("GYMHUB_POOLS", "").strip().lower() not in ("1", "true", "yes"):
-                return True
-            return not (routing.for_job(capabilities, doc) or {}).get("sandbox")
+            # Workers only (GYMHUB_POOLS unset here, as on the board): this machine, on the store's own
+            # credentials, belongs to the board's operator and grades only the admins' runs, isolated
+            # or not, wherever it sends them (its pool too). A member's run waits for their own worker.
+            if not pools_on():
+                return not self._admins_job(doc)
+            # With the pool on: the worker API's rule (gymhub/board/workers.py), without an owner to
+            # exempt: an isolated job this machine would run itself, not on the pool, is left alone.
+            return bool(doc.get("isolated")) and not (routing.for_job(capabilities, doc) or {}).get("sandbox")
 
-        job = jobqueue.lease(self.store, gyms, self.worker, capabilities=capabilities, skip=unisolated)
+        job = jobqueue.lease(self.store, gyms, self.worker, capabilities=capabilities, skip=not_ours)
         if job:
             self.leases[job["id"]] = job.get("lease_id")
         return job
+
+    def _admins_job(self, doc: dict) -> bool:
+        """Did an admin of the board submit this job? A job with no submitter (from before sign-in) is
+        the operator's. Roles are read from users/{uid} and kept for ROLE_SECONDS: queued members' jobs
+        are looked at on every lease, and a read per job per lease would be most of the board's reads."""
+        uid = doc.get("uid")
+        if not uid:
+            return True
+        cached = self._roles.get(uid)
+        if cached is None or time.time() - cached[0] > ROLE_SECONDS:
+            role = (self.store.get("users", uid) or {}).get("role")
+            cached = self._roles[uid] = (time.time(), role)
+        return cached[1] == "admin"
 
     def fetch_bundle(self, job: dict) -> bytes:
         from gymhub.blobs import open_blobs

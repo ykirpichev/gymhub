@@ -234,7 +234,11 @@ function setRunnerPill(runners) {
   if (online.length) {
     const runner = online[0];
     // A dispatcher has no GPU of its own: it connects the board to the pool (#162).
-    const gpu = runner.capabilities?.dispatch_only || runner.capabilities?.pool?.dispatch_only ? "pool bridge" : gpuLabel(runner);
+    // Named by the GPUs of the pool machines it reaches, when its report lists them.
+    const reached = [...new Set((runner.capabilities?.pool?.list || []).flatMap((m) => (m?.gpus || []).map((g) => g?.name)).filter(Boolean))];
+    const gpu = runner.capabilities?.dispatch_only || runner.capabilities?.pool?.dispatch_only
+      ? reached.length ? reached.join(", ") : "pool bridge"
+      : gpuLabel(runner);
     pill.className = "pill on";
     pill.textContent = `${runner.name}${gpu ? ` · ${gpu}` : ""}${runner.busy ? " · busy" : ""}`;
     pill.title = `Runner online, last heartbeat ${ago(runner.heartbeat_at)}`;

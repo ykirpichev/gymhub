@@ -52,6 +52,26 @@ def test_with_workers_only_a_direct_runner_grades_nobody_elses_runs(tmp_path, mo
 
 
 @pytest.mark.workers_only
+def test_with_workers_only_a_direct_runner_takes_only_admins_runs(tmp_path, monkeypatch):
+    """The operator's dispatcher (spark-10dc, on the store's credentials) grades the admins' runs, an
+    uploaded gym's too (isolated), and never a member's, isolated or not, whatever its pool can do."""
+    monkeypatch.delenv("GYMHUB_TRUST_JOBS", raising=False)
+    store = SqliteStore(tmp_path / "db.sqlite")
+    store.set("users", "g_admin", {"email": "owner@example.com", "role": "admin"})
+    store.set("users", "g_member", {"email": "ann@example.com", "role": "member"})
+    backend = DirectBackend(store, "spark-10dc")
+    from tests.test_run_on import POOL
+
+    backend.pool = POOL
+    _queue(store, "member-isolated", uid="g_member", isolated=True)
+    _queue(store, "member-plain", uid="g_member")
+    _queue(store, "admin-upload", uid="g_admin", isolated=True)
+    assert backend.lease(["algo"])["id"] == "admin-upload"
+    assert backend.lease(["algo"]) is None
+    assert {store.get("jobs", j)["status"] for j in ("member-isolated", "member-plain")} == {"queued"}
+
+
+@pytest.mark.workers_only
 def test_with_workers_only_members_are_not_offered_a_direct_runner(board):
     import time as _time
 

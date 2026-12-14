@@ -293,6 +293,37 @@ function isBridge(runner) {
   return Boolean(isDispatcher(runner) || runner.capabilities?.pool);
 }
 
+// The machines a bridge grades on that belong to its own pool member (the board operator's hardware):
+// from its pool report (every machine, online or not), else from its routing report (online ones).
+// Workers only shows them as the operator's machines, since the pool section is hidden then.
+function bridgeMachines(runner) {
+  const report = Array.isArray(runner.pool_report?.machines) ? runner.pool_report.machines : null;
+  if (report)
+    return report
+      .filter((machine) => machine?.name && machine.own !== false)
+      .map((machine) => ({
+        name: machine.name,
+        gpu: (machine.gpus || []).map((gpu) => gpu?.model || gpu?.name).filter(Boolean).join(", ") || "CPU only",
+        platform: machine.platform || machine.arch || "",
+        online: runner.online && Boolean(machine.online),
+        running: machine.running || 0,
+        seen: machine.last_seen || runner.heartbeat_at,
+        via: runner.name,
+      }));
+  const listed = Array.isArray(runner.capabilities?.pool?.list) ? runner.capabilities.pool.list : [];
+  return listed
+    .filter((machine) => machine?.name && machine.own !== false)
+    .map((machine) => ({
+      name: machine.name,
+      gpu: (machine.gpus || []).map((gpu) => gpu?.name).filter(Boolean).join(", ") || "CPU only",
+      platform: "",
+      online: runner.online,
+      running: 0,
+      seen: runner.heartbeat_at,
+      via: runner.name,
+    }));
+}
+
 // A worker started from the worker image reports which one (deploy/worker/Dockerfile).
 function inDocker(runner) {
   return Boolean(runner.capabilities?.image);
@@ -361,9 +392,16 @@ function computeSummary(runners, pool, myWorkers, pools = true) {
     ? `<span class="badge bad">not connected</span>`
     : `<span class="badge ${up.length ? "good" : "wait"}">${up.length} machine${up.length === 1 ? "" : "s"} up</span>`;
   if (!pools) {
-    // Workers only: one line on what grades runs, no choice to make.
+    // Workers only: one line on what grades runs, no choice to make. An admin's runs may also be graded
+    // by the board's own dispatcher (direct mode) on the operator's pool machines.
+    const bridged = state.me?.user.is_admin
+      ? runners.filter((runner) => runner.online && isBridge(runner) && !runner.worker_id).flatMap(bridgeMachines).filter((m) => m.online)
+      : [];
     const line = local
       ? `<b>This machine grades your runs</b> (${esc(graders[0].name)}, ${esc(gpuLabel(graders[0]) || "no GPU")}).`
+      : bridged.length
+      ? `<b>Admins' runs are graded on your machines</b>: ${bridged.map((m) => `${esc(m.name)} (${esc(m.gpu)})`).join(", ")},
+          through ${esc(bridged[0].via)}. Members' runs never go there; each member adds their own worker.`
       : !myWorkers.filter(isWorkerRow).length
       ? `<b>Add a worker to run your code.</b> Your runs are graded on your own computer: add it below and run one Docker command on it.`
       : `Your runs are graded on your own workers. ${workerState}`;
@@ -501,6 +539,9 @@ async function renderWorkers(registration = null, data = null) {
   const mineIds = new Set(data.workers.map((worker) => worker.id));
   // Machines this user did not add (an admin sees everyone's; the board's own runner with `gymhub-board`).
   const others = (state.computeRunners || []).filter((runner) => !mineIds.has(runner.worker_id) && !isBridge(runner));
+  // Workers only: the pool section is hidden, so the board's own dispatcher and the machines it grades
+  // on are listed here (admins only see it; it takes only admins' runs).
+  const bridges = state.me?.pools ? [] : (state.computeRunners || []).filter((runner) => isBridge(runner) && !runner.worker_id);
   const rows = workers
     .map(
       (worker) => `<tr data-id="${esc(worker.id)}"><td><span class="dot ${worker.online ? "on" : "off"}"></span>${esc(worker.name)}${runnerKind(worker, true)}</td>
@@ -516,6 +557,21 @@ async function renderWorkers(registration = null, data = null) {
         <td>${esc(gpuLabel(runner))}${capabilityNote(runner.capabilities)}</td><td class="muted small">${esc(runner.platform)}</td>
         <td>${runner.online ? (runner.busy ? "running a job" : "idle") : "offline"}</td><td class="muted">${ago(runner.heartbeat_at)}</td><td></td></tr>`
     )
+    .join("");
+  const bridgeRows = bridges
+    .map((runner) => {
+      const machines = bridgeMachines(runner);
+      const head = `<tr><td><span class="dot ${runner.online ? "on" : "off"}"></span>${esc(runner.name)}${runnerKind(runner)}</td>
+        <td class="muted small">${machines.length ? `${machines.length} machine${machines.length === 1 ? "" : "s"}` : "no machines"}</td>
+        <td class="muted small">${esc(runner.platform || "")}</td>
+        <td>${runner.online ? "sends admins' runs to the machines below" : "offline"}</td><td class="muted">${ago(runner.heartbeat_at)}</td><td></td></tr>`;
+      return head + machines
+        .map((m) => `<tr><td>&nbsp;&nbsp;↳ <span class="dot ${m.online ? "on" : "off"}"></span>${esc(m.name)}</td>
+          <td>${esc(m.gpu)}</td><td class="muted small">${esc(m.platform)}</td>
+          <td>${m.online ? (m.running ? `running ${m.running} job${m.running > 1 ? "s" : ""}` : "idle") : "offline"}</td>
+          <td class="muted">${m.seen ? ago(m.seen) : ""}</td><td></td></tr>`)
+        .join("");
+    })
     .join("");
   const api_url = registration?.install_url || location.origin;
   const kind = state.workerKind || "gpu";
@@ -547,6 +603,8 @@ async function renderWorkers(registration = null, data = null) {
         <tbody>${rows || `<tr><td colspan="6" class="muted">You have not added a worker.</td></tr>`}</tbody></table>
       ${otherRows ? `<h4 class="subhead">${state.me?.user.is_admin ? "Other machines on this board" : "Other machines"}</h4>
         <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>heartbeat</th><th></th></tr></thead><tbody>${otherRows}</tbody></table>` : ""}
+      ${bridgeRows ? `<h4 class="subhead">The board's own machines (through its pool dispatcher; admins' runs only)</h4>
+        <table class="table"><thead><tr><th>name</th><th>GPU</th><th>platform</th><th>state</th><th>last seen</th><th></th></tr></thead><tbody>${bridgeRows}</tbody></table>` : ""}
       <details class="fold"><summary>Manage a worker</summary>
         <p class="muted small">On the worker's machine: <code>docker logs -f gymhub-worker</code> (its log), <code>docker stop gymhub-worker</code> /
           <code>docker start gymhub-worker</code> (pause it), and to update it, <code>docker pull ${IMAGES}/worker:&lt;tag&gt;</code>, then
