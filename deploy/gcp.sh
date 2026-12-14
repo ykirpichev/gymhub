@@ -75,7 +75,7 @@ EOF
 # deploy (gcloud run deploy --set-env-vars replaces the service's variables, so one set by hand in the
 # console is lost at the next deploy). GYMHUB_OPERATOR, GYMHUB_CONTACT_EMAIL, GYMHUB_LEGAL_UPDATED and
 # GYMHUB_LEGAL_REVIEWED fill in the privacy policy and terms (gymhub/board/legal.py).
-BOARD_SETTINGS="GYMHUB_OPERATOR GYMHUB_CONTACT_EMAIL GYMHUB_LEGAL_UPDATED GYMHUB_LEGAL_REVIEWED GYMHUB_PUBLIC_URL GYMHUB_SOURCE_URL GYMHUB_AI_MONTHLY_USD GYMHUB_TUTOR_MODEL GYMHUB_ESSAY_MODEL GYMHUB_OPENAI_MODEL GYMHUB_TUTOR_PROVIDER GYMHUB_CHAT_PROVIDER GYMHUB_LLM_PROVIDERS GYMHUB_QWEN4_ENDPOINT GYMHUB_DEEPSEEK_ENDPOINT GYMHUB_AI_CONCURRENCY GYMHUB_DAILY_MODAL_USD GYMHUB_GPU_FALLBACK_USER_USD"
+BOARD_SETTINGS="GYMHUB_OPERATOR GYMHUB_CONTACT_EMAIL GYMHUB_LEGAL_UPDATED GYMHUB_LEGAL_REVIEWED GYMHUB_PUBLIC_URL GYMHUB_SOURCE_URL GYMHUB_AI_MONTHLY_USD GYMHUB_TUTOR_MODEL GYMHUB_ESSAY_MODEL GYMHUB_OPENAI_MODEL GYMHUB_TUTOR_PROVIDER GYMHUB_CHAT_PROVIDER GYMHUB_LLM_PROVIDERS GYMHUB_QWEN4_ENDPOINT GYMHUB_DEEPSEEK_ENDPOINT GYMHUB_KIMI_ENDPOINT GYMHUB_AI_CONCURRENCY GYMHUB_DAILY_MODAL_USD GYMHUB_GPU_FALLBACK_USER_USD"
 
 board_settings() {
   local name
@@ -236,7 +236,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
     claude_secret="ANTHROPIC_API_KEY=gymhub-anthropic-key:latest"
   fi
-  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal's hosted models (Qwen4, DeepSeek;
+  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal's hosted models (Qwen4, DeepSeek, Kimi;
   # gymhub/llm.py) use GYMHUB_MODAL_DIRECT_TOKEN, else the Modal proxy token the board already has.
   local pair modal_key=""
   for pair in OPENAI_API_KEY=gymhub-openai-key GYMHUB_MODAL_DIRECT_TOKEN=gymhub-modal-direct-token; do

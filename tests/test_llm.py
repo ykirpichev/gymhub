@@ -59,13 +59,15 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     seen = []
     monkeypatch.setattr(llm, "shared_client", lambda: _server(seen, model="x"))
     for name in ("GYMHUB_MODAL_DIRECT_TOKEN", "GYMHUB_MODAL_PROXY_TOKEN", "GYMHUB_QWEN4_ENDPOINT", "GYMHUB_DEEPSEEK_ENDPOINT",
-                 "GYMHUB_PLANNER_ENDPOINT", "GYMHUB_HOSTED_MODEL_ENDPOINTS"):
+                 "GYMHUB_PLANNER_ENDPOINT", "GYMHUB_HOSTED_MODEL_ENDPOINTS", "GYMHUB_KIMI_ENDPOINT"):
         monkeypatch.delenv(name, raising=False)
     assert not {"qwen4", "deepseek"} & {p.id for p in llm.available()}
     # The hosted agents' DeepSeek endpoint and their token are enough; Qwen4 needs its endpoint named.
-    monkeypatch.setenv("GYMHUB_HOSTED_MODEL_ENDPOINTS", json.dumps({"deepseek-v4-1-flash-1017": "ds-1.us-west.modal.direct"}))
+    monkeypatch.setenv("GYMHUB_HOSTED_MODEL_ENDPOINTS", json.dumps({"deepseek-v4-1-flash-1017": "ds-1.us-west.modal.direct",
+                                                                  "kimi-k3-1-pro": "km-1.us-west.modal.direct"}))
     monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
-    assert [p.id for p in llm.available() if p.modal()] == ["qwen4", "deepseek"]
+    assert [p.id for p in llm.available() if p.modal()] == ["qwen4", "deepseek", "kimi"]
+    assert llm.get("kimi").model == "km-1.us-west.modal.direct"
     assert llm.get("qwen4").model == "Qwen/Qwen4-35B-A3B"  # Modal's Model API by name
     monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "not a host")
     assert llm.get("qwen4").model == "" and not llm.get("qwen4").configured()
@@ -88,7 +90,7 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([{"id": "qwen4", "base_url": "https://x.example/v1", "model": "m",
                                                             "key_env": "GYMHUB_QWEN_KEY"}]))
     assert llm.get("qwen4").base_url == "https://x.example/v1"
-    assert [p.id for p in llm.providers()][:4] == ["claude", "openai", "qwen4", "deepseek"]
+    assert [p.id for p in llm.providers()][:5] == ["claude", "openai", "qwen4", "deepseek", "kimi"]
 
 
 def test_chat_gate_serves_several_learners_but_one_reply_each():

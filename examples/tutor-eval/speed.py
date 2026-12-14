@@ -38,7 +38,8 @@ import modal_endpoints  # noqa: E402
 from run import load_cases  # noqa: E402
 
 GATEWAY = modal_endpoints.GATEWAY
-MODELS = {"deepseek": ["deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek-V4", "deepseek"], "qwen4": [modal_endpoints.QWEN4]}
+MODELS = {"deepseek": ["deepseek-ai/DeepSeek-V4.1-Flash", "DeepSeek-V4", "deepseek"], "qwen4": [modal_endpoints.QWEN4],
+          "kimi": ["moonshotai/Kimi-K3.1-Pro"]}
 VARIANTS = {
     "default": {},
     "effort-low": {"reasoning_effort": "low"},

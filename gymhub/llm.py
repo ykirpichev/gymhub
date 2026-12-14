@@ -11,6 +11,7 @@ the store, never a request):
 
     qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default Qwen/Qwen4-35B-A3B, or an endpoint host)
     deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
+    kimi     Kimi K3.1 Pro on Modal        Modal token (below)  GYMHUB_KIMI_ENDPOINT, else the hosted agents' one
 
 The Modal models use Modal's Model APIs (per token, nothing kept warm) through the inference gateway, with
 a Modal proxy token ("id.secret") as the key: GYMHUB_MODAL_DIRECT_TOKEN (deploy/gcp.sh ai-key modal), else the
@@ -64,13 +65,14 @@ MODAL_HOST = re.compile(r"[a-z0-9-]+\.[a-z0-9-]+\.modal\.direct")
 MODAL_KEYS = ("GYMHUB_MODAL_DIRECT_TOKEN", "GYMHUB_MODAL_PROXY_TOKEN", "/var/run/gymhub-planner/inference")
 # Model APIs list prices per million tokens (modal.com/library, December 2026).
 MODAL_PRICES = {"qwen4": {"input": 0.06, "output": 0.36, "cache_read": 0.003},
-                "deepseek": {"input": 0.30, "output": 1.20, "cache_read": 0.03}}
+                "deepseek": {"input": 0.30, "output": 1.20, "cache_read": 0.03},
+                "kimi": {"input": 2.0, "output": 10.0, "cache_read": 0.20}}
 # Request fields that turn thinking off, so the first visible token comes at once (set from speed.py runs).
 # DeepSeek V4.1 Flash on Modal, 3 tutor prompts x 3 (examples/tutor-eval/speed.py, 2026-12-14): thinking on, the
 # first visible word came after 5.6 s (median; 2 of 9 replies spent all 2000 tokens thinking and showed nothing),
 # 7.8 s to the end; thinking off, 0.7 s and 3.7 s, and 0.54 s on a reused connection.
 _NO_THINKING = {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}
-MODAL_FAST = {"qwen4": _NO_THINKING, "deepseek": _NO_THINKING}
+MODAL_FAST = {"qwen4": _NO_THINKING, "deepseek": _NO_THINKING, "kimi": _NO_THINKING}
 _KEY_ENV = re.compile(r"(?:GYMHUB|OPENAI|ANTHROPIC|MODAL)_[A-Z0-9_]+")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_TEXT = 60_000
@@ -149,6 +151,7 @@ def builtin() -> list[Provider]:
         _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or "Qwen/Qwen4-35B-A3B"),
         _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
                or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
+        _modal("kimi", "Kimi K3.1 Pro (Modal)", os.environ.get("GYMHUB_KIMI_ENDPOINT") or _hosted_endpoint("kimi-k3-1-pro")),
     ]
 
 
