@@ -28,6 +28,7 @@ async function check(browser, base, slug, width) {
     await press("Raise max");
     assert.match(await feedback(), /Correct.*0\.018/);
     await press("Next tile");
+    assert.match(await widget.locator(".fa-step").textContent(), /multiplied by exp\(1 − 5\) = 0\.018/);
     await press("Keep max");
     assert.match(await feedback(), /Correct/);
     await press("Next tile");

@@ -777,16 +777,23 @@ const gymWidgets = (() => {
     const picture = el("div", {class: "w-picture fa-grid"});
     const stats = el("div", {class: "w-readout"});
     const caption = el("div", {class: "w-cap"});
+    const story = backward ? null : el("div", {class: "fa-step", "aria-live": "polite"});
     const feedback = el("div", {class: "fa-response", role: "status"});
     const button = (text, onclick) => el("button", {type: "button", text, onclick});
     const previous = button("Previous", () => move(-1));
     const next = button(backward ? "Next key" : "Next tile", () => move(1));
     const choices = backward ? ["Positive", "Negative", "Zero"] : ["Raise max", "Keep max", "Skip tile"];
     const answers = choices.map((label, i) => button(label, () => draw(i)));
-    root.append(el("div", {class: "w-title", text: backward ? "Rebuild a gradient" : "Stream one query row"}),
+    const intro = backward ? null : el("p", {class: "fa-intro",
+      text: "Each query and key is one number, so a score is query × key (already scaled). The row is read one tile of keys at a time. Only three numbers survive between tiles: m, z and a."});
+    const legend = backward ? null : el("p", {class: "fa-legend",
+      text: "m = largest score read so far. Each key read adds exp(score − m) to z and exp(score − m) × V to a. " +
+        "Dense = the answer with every key at once. P = each read key's share of the weight, exp(score − m) ÷ z (· = not read yet)."});
+    root.append(el("div", {class: "w-title", text: backward ? "Rebuild a gradient" : "Stream one query row"}), intro,
       el("div", {class: "w-controls"}, mask.wrap, row.wrap, backward ? null : width.wrap),
-      caption, picture, stats,
-      note(backward ? "Predict the sign of dS for the outlined key. Use dO = 1." : "What will the next outlined tile do?"),
+      caption, picture, story, stats, legend,
+      note(backward ? "Predict the sign of dS for the outlined key. Use dO = 1." :
+        "Predict what the outlined tile will do to m. Raise max: it holds a score above m. Keep max: no score above m. Skip tile: every key in it is masked (×)."),
       el("div", {class: "fa-actions"}, answers), feedback,
       el("div", {class: "fa-actions"}, previous, next, button("Reset", reset)));
     function reset() { step = 0; draw(); }
@@ -805,12 +812,13 @@ const gymWidgets = (() => {
       const total = keys.length / size;
       const done = step === total;
       const fixed = x => x.toFixed(3);
+      const span = (i, n) => n === 1 ? "K" + i : `K${i}–K${i + n - 1}`;
       previous.disabled = step === 0;
       next.disabled = step >= total - (backward ? 1 : 0);
       answers.forEach(b => { b.disabled = done; });
-      let correct, why, weights;
+      let correct, why, weights, shownMax;
       caption.textContent = backward ? `Key K${step} of K0–K5 · × is masked` :
-        `${step} of ${total} tiles read · × is masked`;
+        `${step} of ${total} tiles read · outlined = next tile · × = masked by the causal rule`;
       if (backward) {
         weights = p;
         const ds = p.map((w, j) => w * (values[j] - target));
@@ -820,28 +828,43 @@ const gymWidgets = (() => {
         stats.replaceChildren(stat("Saved LSE", fixed(lse)), stat("Output O", fixed(target)),
           stat("Σ dS", fixed(Math.abs(sum(ds))), "good"));
       } else {
-        let m = -Infinity, z = 0, a = 0;
+        let m = -Infinity, z = 0, a = 0, last = null;
         for (let i = 0; i < start; i += size) {
-          const t = Math.max(m, ...s.slice(i, i + size));
+          const tile = s.slice(i, i + size);
+          const t = Math.max(m, ...tile);
           const scale = Math.exp(m - t);
+          const old = m;
           z *= scale;
           a *= scale;
+          let dz = 0, da = 0;
           for (let j = i; j < i + size; j++) {
             const w = Math.exp(s[j] - t);
-            z += w;
-            a += w * values[j];
+            dz += w;
+            da += w * values[j];
           }
+          z += dz;
+          a += da;
           m = t;
+          last = {i, tile, old, t, scale, dz, da};
         }
         weights = s.map((x, j) => j < start ? Math.exp(x - m) / z : 0);
+        shownMax = z ? m : "−∞";
         const t = Math.max(...s.slice(start, end));
         correct = t === -Infinity ? 2 : t > m ? 0 : 1;
-        why = correct === 2 ? "All its keys are masked. Leave the state alone." :
-          correct === 1 ? `Tile max ${t} ≤ ${m}. Add the new weights at the current scale.` :
-          start === 0 ? `Initialize the maximum to ${t}.` :
-          `Max moves from ${m} to ${t}. Multiply both old sums by ${fixed(Math.exp(m - t))}.`;
-        stats.replaceChildren(stat("Max m", z ? m : "−∞"), stat("Sum z", fixed(z)), stat("Numerator", fixed(a)),
-          stat("Output", z ? fixed(a / z) : "—", done ? "good" : ""), stat("Dense", fixed(target)));
+        why = correct === 2 ? "Every key in this tile is masked, so m, z and a stay exactly as they are." :
+          correct === 1 ? `Its largest score ${t} is not above m = ${m}, so the old sums keep their scale. Just add the new terms.` :
+          start === 0 ? `This is the first tile, so m starts at its largest score, ${t}. There is nothing to rescale yet.` :
+          `Its largest score ${t} is above m = ${m}. Before adding the tile, multiply old z and a by exp(${m} − ${t}) = ${fixed(Math.exp(m - t))}.`;
+        const shown = xs => xs.map(x => x === -Infinity ? "×" : x).join(", ");
+        story.textContent = !last ? "Nothing read yet: m = −∞, z = 0, a = 0. Press Next tile to read the first outlined tile." :
+          (`Tile ${last.i / size + 1} read ${span(last.i, size)} (score${size > 1 ? "s" : ""} ${shown(last.tile)}). `) +
+          (last.dz === 0 ? "All masked, so nothing changed." :
+            last.old === -Infinity ? `First tile, so m = ${last.t} and there is nothing to rescale. ` :
+            last.t > last.old ? `New max ${last.t} > ${last.old}, so old z and a were multiplied by exp(${last.old} − ${last.t}) = ${fixed(last.scale)} first. ` :
+            `No score above m = ${last.t}, so nothing was rescaled. `) +
+          (last.dz === 0 ? "" : `Its keys added ${fixed(last.dz)} to z and ${fixed(last.da)} to a, so the output is now a ÷ z = ${fixed(a / z)}.`);
+        stats.replaceChildren(stat("m · max score", shownMax), stat("z · weight sum", fixed(z)), stat("a · weighted V", fixed(a)),
+          stat("Output a ÷ z", z ? fixed(a / z) : "—", done ? "good" : ""), stat("Dense answer", fixed(target)));
       }
       picture.replaceChildren();
       function line(label, xs, bars = false) {
@@ -857,11 +880,11 @@ const gymWidgets = (() => {
       line("V", values);
       line("P", weights.map((w, j) => !backward && j >= start ? "·" : Math.round(100 * w) + "%"), true);
       feedback.classList.toggle("good", done || guess === correct);
-      feedback.textContent = done ? `Matched dense attention. LSE = m + log(z) = ${fixed(lse)}. Change the tile width and try again.` :
-        guess == null ? (backward ? "Compare V with the row output." : "P shows the normalized weights so far.") :
+      feedback.textContent = done ? `All tiles read: a ÷ z matches the dense answer. Backward saves LSE = m + log(z) = ${fixed(lse)}. Change the tile width or query and stream again.` :
+        guess == null ? (backward ? "Compare V with the row output." : `Next up: ${span(start, size)}. Make a prediction, then press Next tile.`) :
         guess === correct ? "Correct. " + why :
         backward ? "Try again. A masked key contributes nothing. Otherwise use the sign of V − O." :
-        "Try again. Compare the largest visible score in the outline with m. Skip only if all are masked.";
+        `Try again. Find the largest unmasked score in the outlined tile and compare it with m = ${shownMax}. Skip only if every score is ×.`;
     }
     draw();
   }

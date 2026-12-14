@@ -22,13 +22,13 @@ Compute one attention row by hand, then see why a GPU benefits from working in t
 
 ## What does attention compute?
 id: attention_basics
-minutes: 6
-summary: Turn queries and keys into weights and use them to mix values.
-concepts: self-attention, QKV, softmax, causal masking
+minutes: 10
+summary: Turn queries and keys into weights, use them to mix values, then stream one row a tile at a time.
+concepts: self-attention, QKV, softmax, causal masking, online softmax
 
 **FlashAttention computes exact attention in small blocks.** A straightforward implementation writes a score for every pair of tokens to GPU memory. FlashAttention uses each block of scores immediately and keeps just enough information to finish each row. Both methods include every allowed key. Different rounding can produce small numerical differences.
 
-Start with one row. By the end of this lesson you should be able to explain why its output is 7, and why hiding a key changes the weights of the other keys.
+Start with one row. By the end of this lesson you should be able to explain why its output is 7, why hiding a key changes the weights of the other keys, and how to reach 7 while reading one key at a time.
 
 #### One token asks a question
 
@@ -70,7 +70,31 @@ output = weights @ V                  # [N, D]
 
 In **full attention**, every query sees every key. In **causal attention**, query i can see only keys j ≤ i. Exclude future positions before the softmax. Setting their scores to zero would still give them weight because exp(0) = 1.
 
-**Try a six-token example.** Choose Q0 and Causal. Predict which tiles you can skip, then step through them. Why is the final output exactly 2? Switch to Full and watch the old weights change. Each score is already scaled. P shows rounded weights over the keys read so far. Dense gives the target after all tiles.
+#### Stream the row one tile at a time
+
+With 4,096 tokens, each query has 4,096 scores. FlashAttention never keeps the whole row. It reads the keys a **tile** (a few keys) at a time and carries just three numbers per query from one tile to the next.
+
+| State | Meaning | Start |
+|---|---|---|
+| m | Largest score read so far | −∞ |
+| z | Sum of exp(score − m) over the keys read | 0 |
+| a | Sum of exp(score − m) × value over the keys read | 0 |
+
+At any moment the output is **a ÷ z**. Subtracting m keeps every exponential at most 1, so nothing overflows, and the shift cancels in the division. There is one rule. **When a tile brings a score above m, first multiply the old z and a by exp(old m − new m)**, because the old terms were measured against the old maximum. Then add the tile's own terms.
+
+Here is “The cat slept” again, one key per tile.
+
+| Tile | Score | m | Old z and a × | z | a | a ÷ z |
+|---|---|---|---|---|---|---|
+| 1 · The | 0 | 0 | nothing yet | 1 | 2 | 2 |
+| 2 · cat | 0 | 0 | 1 (m unchanged) | 1 + 1 = 2 | 2 + 6 = 8 | 4 |
+| 3 · slept | log(2) | log(2) | exp(0 − log(2)) = ½ | 2 × ½ + 1 = 2 | 8 × ½ + 10 = 14 | 7 |
+
+After two tiles the running answer is 4, the hidden-key answer. The third tile raises m, halves both old sums and adds its own weight exp(log(2) − log(2)) = 1. The result 14 ÷ 2 = 7 equals the dense answer, and no old score was stored.
+
+**Try a six-token example.** The widget streams a longer row. Each query and key is a single number, so a score is query × key, already scaled. V holds each key's value. The outlined columns are the next tile. Before each *Next tile*, predict what the tile will do to m, then read the step box to see how z and a changed. P shows each read key's current share of the weight, exp(score − m) ÷ z. Watch the old shares shrink when a larger score arrives. After the last tile, a ÷ z equals *Dense*, the answer computed with every key at once.
+
+Then choose Q0 and Causal. Which tiles can you skip? Why is the final output exactly 2?
 
 ```widget
 flash-attention
@@ -151,7 +175,7 @@ Return to “The cat slept.” The scores are `[0, 0, log(2)]` and the values ar
 
 #### What survives between tiles?
 
-A large score can make exp overflow. Subtract the same number m from every score. This multiplies every exponential by the same factor, so it cancels in the final division. Keep three quantities per query.
+You streamed this state in [the first lesson](#/gym/flash-attention/attention_basics). Here the first tile holds two keys, the second holds one, and you can see what breaks when the rescale is wrong. Recall why m exists: a large score can make exp overflow. Subtracting the same m from every score multiplies every exponential by the same factor, so it cancels in the final division.
 
 | State | Meaning | After the first two keys |
 |---|---|---|

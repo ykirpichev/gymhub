@@ -1166,6 +1166,10 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .widget .fa-actions button { flex: 1 0 auto; font-size: 12px; padding: 5px 7px; }
 .widget .fa-response { margin: 8px 0; color: var(--muted); font-size: 13px; min-height: 3em; }
 .widget .fa-response.good { color: var(--good); }
+.widget .fa-intro { margin: 2px 0 8px; font-size: 13px; color: var(--muted); }
+.widget .fa-step { margin: 8px 0 0; padding: 7px 10px; border-left: 3px solid var(--accent); border-radius: 4px;
+  background: var(--code-bg); font-size: 13px; line-height: 1.45; }
+.widget .fa-legend { margin: 6px 0 10px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 
 /* FlashAttention version comparison */
 .fa-compare { background: var(--panel); border: 1px solid var(--line); padding: 12px; border-radius: 10px;
