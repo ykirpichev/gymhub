@@ -9,7 +9,7 @@ the store, never a request):
     claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
 
-    qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (the endpoint's *.modal.direct host)
+    qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default Qwen/Qwen4-35B-A3B, or an endpoint host)
     deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
 
 The Modal models use Modal's Model APIs (per token, nothing kept warm) through the inference gateway, with
@@ -146,7 +146,7 @@ def builtin() -> list[Provider]:
                  key_env="ANTHROPIC_API_KEY"),
         Provider("openai", "OpenAI API", "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
                  key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens"),
-        _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT", "")),
+        _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or "Qwen/Qwen4-35B-A3B"),
         _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
                or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
     ]
@@ -162,8 +162,9 @@ def _hosted_endpoint(model_id: str) -> str:
 
 
 def _modal(pid: str, label: str, host: str) -> Provider:
-    host = host.strip()
-    return Provider(pid, label, "openai", host if MODAL_HOST.fullmatch(host) else "", base_url=MODAL_GATEWAY,
+    host = host.strip()  # an endpoint's host, or a Model APIs model name such as Qwen/Qwen4-35B-A3B
+    ok = MODAL_HOST.fullmatch(host) or re.fullmatch(r"[\w.-]+/[\w.-]+", host)
+    return Provider(pid, label, "openai", host if ok else "", base_url=MODAL_GATEWAY,
                     key_env=MODAL_KEYS[0], fallback_keys=MODAL_KEYS[1:], price=MODAL_PRICES[pid], params=MODAL_FAST[pid])
 
 

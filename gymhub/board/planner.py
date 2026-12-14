@@ -533,9 +533,10 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     if tutor.board_cap_reached(store):
         raise HTTPException(429, tutor.BOARD_CAP_MESSAGE)
     client = tutor._client() if chosen.kind == "anthropic" else None
+    conversation = f"chat:{getattr(user, 'uid', '')}:{body.gym}:{body.exercise or body.practice_task or body.context[:200]}"
     try:
         if body.exercise or "application/x-ndjson" not in request.headers.get("accept", ""):
-            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client)
+            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
             tutor.charge_board(store, reply.usd)
             if reply.stop == "refusal" or not reply.text:
                 raise ValueError("no answer")
@@ -551,7 +552,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
-        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client)
+        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
         try:
             while True:
                 yield json.dumps({"text": next(gen)}) + "\n"
