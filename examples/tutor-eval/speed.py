@@ -73,7 +73,8 @@ def hosts(create_qwen4: bool) -> dict:
                             try:
                                 info = modal_endpoints._modal("info", str(name), "-e", env, "--json")
                                 rec["_info"] = json.loads(info)
-                                print("     info keys:", list(rec["_info"]) if isinstance(rec["_info"], dict) else type(rec["_info"]).__name__, file=sys.stderr)
+                                inf = rec["_info"] if isinstance(rec["_info"], dict) else {}
+                                print("     info:", {k: inf.get(k) for k in ("model_name", "repo_id", "serving_mode", "requires_proxy_auth", "status", "lifecycle", "environment_name")}, file=sys.stderr)
                             except Exception as exc:  # noqa: BLE001
                                 print("     info failed:", (getattr(exc, "stderr", "") or str(exc))[-200:], file=sys.stderr)
                 listing = [listing, more]
