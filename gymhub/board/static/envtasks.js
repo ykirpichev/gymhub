@@ -1229,6 +1229,8 @@ function envReplayWire(box, sessionId) {
       if (!section.isConnected || box.dataset.session !== sessionId) return;
       result.innerHTML = envReplayPanel(data.replay);
       if (data.replay.status === "available" && typeof replayWire === "function") replayWire(result, data.replay.events);
+      if (data.replay.status === "available" && data.replay.events.length && typeof replayShareWire === "function")
+        replayShareWire(result, sessionId);
       status.textContent = data.replay.status === "unavailable" ? "History unavailable." : "Replay loaded.";
       button.textContent = "Reload replay";
     } catch (error) {

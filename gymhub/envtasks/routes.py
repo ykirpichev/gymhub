@@ -111,6 +111,15 @@ def _outcome_routes():
 
 router.include_router(_outcome_routes())
 
+
+def _replay_share_routes():
+    from gymhub.envtasks import replay_share  # #291: share a sanitized replay by consent, revocable
+
+    return replay_share.router
+
+
+router.include_router(_replay_share_routes())
+
 SESSION_FIELDS = ("session_id", "task_version_id", "gym", "slug", "mode", "state", "created_at", "started_at",
                   "deadline", "submission_id", "fault", "error", "entrant_id", "started_by", "competition_id",
                   "where", "submit_requested_at", "submit_error", "team")

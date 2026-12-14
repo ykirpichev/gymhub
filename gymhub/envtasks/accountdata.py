@@ -71,6 +71,7 @@ def export(store: Store, uid: str) -> dict:
         "task_submissions": dict(store.where("submissions", "uid", uid)),
         "task_results": dict(store.where("results", "uid", uid)),
         "task_feedback": dict(store.where("task_feedback", "uid", uid)),
+        "replay_shares": dict(store.where("replay_shares", "owner_uid", uid)),
         "task_merges": {mid: m for sid in sessions for mid, m in store.where("merges", "session_id", sid)},
         "task_team_logs": {sid: store.get("session_log", sid) for sid in sessions if store.get("session_log", sid)},
         "task_team_boards": {sid: store.get("team_boards", sid) for sid in sessions if store.get("team_boards", sid)},
@@ -113,6 +114,8 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
             gone("merges", mid)
             drop_blob(merge.get("snapshot_key", ""), "merges", "snapshot", merge.get("snapshot", ""))
             drop_blob(merge.get("candidate_key", ""), "merges", "candidate", merge.get("candidate", ""))
+        for share_id, _share in store.where("replay_shares", "session_id", sid):  # teammates' shared copies too
+            gone("replay_shares", share_id)
         for collection in ("session_log", "team_boards", "task_feedback", "attempt_spend"):
             if store.get(collection, sid) is not None:
                 gone(collection, sid)
@@ -123,6 +126,8 @@ def delete(store: Store, uid: str, gone, blobs=None) -> None:
         gone("results", doc_id)
     for doc_id, _doc in store.where("task_feedback", "uid", uid):
         gone("task_feedback", doc_id)
+    for doc_id, _doc in store.where("replay_shares", "owner_uid", uid):  # shares of teams' attempts they joined
+        gone("replay_shares", doc_id)
     if store.get("interview_requests", uid) is not None:
         gone("interview_requests", uid)
 

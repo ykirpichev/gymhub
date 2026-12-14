@@ -1110,3 +1110,6 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 /* What an attempt achieved and cost (attempt-outcome.js) */
 .outcome-parts { list-style: none; padding: 0; columns: 2; }
 .outcome-spend tfoot th, .outcome-spend tfoot td { border-top: 1px solid var(--line); }
+/* Sharing a sanitized replay (replay-player.js, replay_share.py) */
+.replay-share label:has([data-share-link]) { display: block; }
+.replay-share [data-share-link] { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; }

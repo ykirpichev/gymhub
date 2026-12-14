@@ -45,5 +45,27 @@ Access is the replay endpoint's: roster members, each seeing only their own view
 and the keyboard and phone flows.
 
 Not in this slice: code diffs per revision (the replay has no raw merge ids by design) and spending
-updates (they are not board events; see the outcome panel, #290). Also not here: sharing a sanitized
-example with consent. That needs a redaction preview and an access check of its own.
+updates (they are not board events; see the outcome panel, #290).
+
+## Sharing a sanitized copy (#291)
+
+A replay starts private. Under the loaded replay, a person on the roster can open "Share a sanitized
+copy" once the attempt has ended (`gymhub/envtasks/replay_share.py`):
+
+1. Preview. `GET .../team/replay/share` builds the exact copy others would see from the projection
+   alone: event kinds, pseudonymous labels ("you" becomes "sharer"), elapsed seconds, coverage counts and
+   the task's public name. No session, team or member ids, names, text, code, tests, scores, spending or
+   wall-clock times. The preview plays in its own player, and comes with a digest of its bytes.
+2. Consent. "Make a link" stays disabled until the person ticks consent. `POST` must carry
+   `consent: true` and the previewed digest; the board rebuilds the copy and refuses (409) if anything
+   changed, so consent never covers more than was shown. One link per person and attempt.
+3. Access. `#/replay/<id>` (`GET /api/env/replay-shares/{id}`) is read by signed-in people who may open
+   environment tasks on this board (the pilot gate applies). Agent tokens and anonymous visitors are
+   refused. Ids are unguessable.
+4. Revoke. "Stop sharing" (`DELETE`) erases the stored copy, not just a flag; the link then answers 410.
+   Account deletion removes a person's links, and deleting an attempt removes every link to it.
+
+Agents cannot share: consent is a person's. Nothing here starts a worker, calls a model, edits code or
+changes a score. `tests/test_envtasks_replay_share.py` covers the server rules and
+`tests/test_replay_share_ui.py` (`tests/ui/check_replay_share.cjs`) the preview, consent, link, shared
+page and revoke flows at desktop and phone widths.
