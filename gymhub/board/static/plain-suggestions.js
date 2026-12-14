@@ -107,7 +107,7 @@ export function mountSuggestions(area, language, insert, runtime) {
     else if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return close();
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       select(selected + (event.key === "ArrowDown" ? 1 : -1));
-    } else if (event.key === "Enter") accept();
+    } else if (event.key === "Enter" || event.key === "Tab") accept();
     else if (event.key === "Escape") close();
     else return close();
     event.preventDefault();
