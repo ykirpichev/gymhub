@@ -609,6 +609,8 @@ async function check(browser, base, width) {
   await close.click();
   await notes.fill("secret draft\na.strides");
   await notes.evaluate(area => area.setSelectionRange(13, 22));
+  await page.locator("#scratch-ask").filter({hasText:"Ask about selection"}).waitFor();
+  assert(await page.locator(".selection-tutor").isHidden());
   await page.locator("#scratch-ask").click();
   assert.equal(await quote.innerText(), "a.strides");
   await close.click();

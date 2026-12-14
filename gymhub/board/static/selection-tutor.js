@@ -540,6 +540,8 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
       return;
     }
     if (view.contains(active) && active.matches("textarea, input") && active.selectionEnd > active.selectionStart) {
+      // The scratchpad already offers this action directly below the editor.
+      if (active.id === "scratch-code" && view.querySelector("#scratch-ask:not([hidden])")) return;
       return offer(active.value.slice(active.selectionStart, active.selectionEnd), active.getBoundingClientRect());
     }
     const selection = window.getSelection();
