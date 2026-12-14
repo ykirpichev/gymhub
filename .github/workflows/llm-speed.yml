@@ -38,7 +38,7 @@ jobs:
           python -m gymhub.gymsfetch
       - name: Measure
         run: |
-          python examples/tutor-eval/speed.py --gyms gyms --out speed-out --reps "$REPS" --create-qwen4
+          python examples/tutor-eval/speed.py --gyms gyms --out speed-out --reps "$REPS"
           cat speed-out/speed.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()

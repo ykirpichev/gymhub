@@ -45,11 +45,13 @@ VARIANTS = {
     "effort-none": {"reasoning_effort": "none"},
     "thinking-off": {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}},
 }
+HOSTISH = re.compile(r"modal\.direct|modal\.run|https?://")
 CASES = ["chat-shuffle-selection", "inversions-hint", "reduction-sync-explain"]
 
 
 def hosts(create_qwen4: bool) -> dict:
     named = dict(p.strip().split("=", 1) for p in os.environ.get("MODAL_DIRECT_ENDPOINTS", "").split(",") if "=" in p)
+    qwen_env = None
     if os.environ.get("MODAL_TOKEN_ID"):
         listing = json.loads(modal_endpoints._modal("list", "--json") or "[]")
         try:  # endpoints can live in any Modal environment of the workspace
@@ -59,8 +61,23 @@ def hosts(create_qwen4: bool) -> dict:
             print("Modal environments:", len(names), file=sys.stderr)
             for env in names:
                 more = json.loads(modal_endpoints._modal("list", "-e", env, "--json") or "[]")
-                print(f"  environment #{names.index(env)}: {len(more) if isinstance(more, list) else '?'} endpoint records", file=sys.stderr)
+                print(f"  environment {env}: {len(more) if isinstance(more, list) else '?'} endpoint records", file=sys.stderr)
+                for rec in more if isinstance(more, list) else []:
+                    if isinstance(rec, dict):
+                        shown = {k: (v if isinstance(v, (str, int, bool)) and not HOSTISH.search(str(v)) else type(v).__name__ if not HOSTISH.search(json.dumps(v)) else "<host>")
+                                 for k, v in rec.items()}
+                        print("    ", shown, file=sys.stderr)
+                        name = rec.get("name") or rec.get("Name")
+                        if name:
+                            try:
+                                info = modal_endpoints._modal("info", str(name), "-e", env, "--json")
+                                rec["_info"] = json.loads(info)
+                                print("     info keys:", list(rec["_info"]) if isinstance(rec["_info"], dict) else type(rec["_info"]).__name__, file=sys.stderr)
+                            except Exception as exc:  # noqa: BLE001
+                                print("     info failed:", (getattr(exc, "stderr", "") or str(exc))[-200:], file=sys.stderr)
                 listing = [listing, more]
+                if more and create_qwen4 and not modal_endpoints._hosts_for(modal_endpoints.QWEN4, more):
+                    qwen_env = qwen_env or env
         except Exception as exc:  # noqa: BLE001
             print("environment listing failed:", exc, (getattr(exc, "stderr", "") or "")[-300:], file=sys.stderr)
         print("Endpoint models:", sorted(set(re.findall(r"[\w.-]+/[\w.-]+", json.dumps(listing)))), file=sys.stderr)
@@ -76,7 +93,12 @@ def hosts(create_qwen4: bool) -> dict:
                     named[name] = found[0]
         if create_qwen4 and "qwen4" not in named:
             try:
-                named["qwen4"] = modal_endpoints.qwen4_host(True)
+                if qwen_env:  # an environment that already serves endpoints has a proxy token
+                    modal_endpoints._modal("create", "--shared", "--model", modal_endpoints.QWEN4, "--name", "gymhub-qwen4", "-e", qwen_env)
+                    named["qwen4"] = (modal_endpoints.HOST.findall(modal_endpoints._modal("info", "gymhub-qwen4", "-e", qwen_env, "--json")) or [None])[0]
+                    print("Created a Shared Qwen4 endpoint in", qwen_env, file=sys.stderr)
+                else:
+                    named["qwen4"] = modal_endpoints.qwen4_host(True)
             except Exception as exc:  # noqa: BLE001
                 print("Qwen4 create failed:", exc, (getattr(exc, "stderr", "") or "")[-800:], file=sys.stderr)
         print("Endpoints listed:", ", ".join(sorted(named)) or "none", file=sys.stderr)
