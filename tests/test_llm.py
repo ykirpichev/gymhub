@@ -35,7 +35,7 @@ def _server(seen, text=("Check ", "the bound."), model="gpt-6.2-sol", status=200
 def openai(monkeypatch):
     seen = []
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(llm, "_http_client", lambda: _server(seen))
+    monkeypatch.setattr(llm, "shared_client", lambda: _server(seen))
     return seen
 
 
@@ -87,7 +87,7 @@ def test_extra_providers_name_their_key_never_hold_it(monkeypatch):
 
 def test_provider_errors_are_not_answers(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    monkeypatch.setattr(llm, "_http_client", lambda: _server([], status=429))
+    monkeypatch.setattr(llm, "shared_client", lambda: _server([], status=429))
     with pytest.raises(llm.ProviderError):
         llm.complete(llm.get("openai"), "s", "p")
 
@@ -143,7 +143,7 @@ def test_study_chat_can_use_another_provider(monkeypatch, tmp_path, board, opena
     monkeypatch.setattr(planner, "CONFIG", tmp_path / "planner.json")
     monkeypatch.setattr(planner, "BINARY", tmp_path)
     planner.CONFIG.write_text('{"endpoint":"test.us-west.modal.direct"}')
-    monkeypatch.setattr(planner.httpx, "stream", lambda *a, **k: pytest.fail("the planner endpoint was used"))
+    monkeypatch.setattr(planner, "_upstream", lambda *a, **k: pytest.fail("the planner endpoint was used"))
     store = board.store
     store.set("settings", "ai", {"chat_provider": "openai"})
     body = planner.Question(context="Transpose axes", question="How big is float32?")

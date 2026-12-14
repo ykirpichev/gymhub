@@ -21,6 +21,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import statistics
 import sys
 import time
@@ -51,6 +52,17 @@ def hosts(create_qwen4: bool) -> dict:
     named = dict(p.strip().split("=", 1) for p in os.environ.get("MODAL_DIRECT_ENDPOINTS", "").split(",") if "=" in p)
     if os.environ.get("MODAL_TOKEN_ID"):
         listing = json.loads(modal_endpoints._modal("list", "--json") or "[]")
+        try:  # endpoints can live in any Modal environment of the workspace
+            envs = json.loads(subprocess.run(["modal", "environment", "list", "--json"], check=True, capture_output=True,
+                                             text=True, timeout=120).stdout or "[]")
+            names = [e.get("name") for e in envs if isinstance(e, dict) and e.get("name")]
+            print("Modal environments:", len(names), file=sys.stderr)
+            for env in names:
+                more = json.loads(modal_endpoints._modal("list", "-e", env, "--json") or "[]")
+                print(f"  environment #{names.index(env)}: {len(more) if isinstance(more, list) else '?'} endpoint records", file=sys.stderr)
+                listing = [listing, more]
+        except Exception as exc:  # noqa: BLE001
+            print("environment listing failed:", exc, (getattr(exc, "stderr", "") or "")[-300:], file=sys.stderr)
         print("Endpoint models:", sorted(set(re.findall(r"[\w.-]+/[\w.-]+", json.dumps(listing)))), file=sys.stderr)
         try:
             library = modal_endpoints._modal("library")
