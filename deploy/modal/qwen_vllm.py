@@ -27,7 +27,8 @@ SCALEDOWN = int(os.environ.get("QWEN_SCALEDOWN", "120"))
 PORT = 8000
 MINUTES = 60
 
-image = (modal.Image.from_registry(IMAGE).entrypoint([])
+# The vLLM image's own Python is not on Modal's path; add one for Modal's runtime. `vllm` keeps its own interpreter.
+image = (modal.Image.from_registry(IMAGE, add_python="3.12").entrypoint([])
          .env({"HF_XET_HIGH_PERFORMANCE": "1", "QWEN_MODEL": MODEL, "QWEN_GPU": GPU}))
 weights = modal.Volume.from_name("gymhub-hf-cache", create_if_missing=True)
 compile_cache = modal.Volume.from_name("gymhub-vllm-cache", create_if_missing=True)
