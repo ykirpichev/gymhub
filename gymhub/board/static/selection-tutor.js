@@ -2,19 +2,43 @@
 
 // Use the board's Markdown parser, with a smaller vocabulary for model replies.
 // Escape raw HTML and suppress images before parsing the result into a DOM.
-// Math in model answers: $$…$$ and \[…\] on their own, $…$ and \(…\) inline, and a line that is only
-// "[ \command … ]" (models whose backslash before the bracket was lost). Cut out before Markdown sees it,
-// so \[ is not unescaped to [ and _ stays math, then put back as KaTeX's own output. Code keeps its text.
-const ANSWER_MATH = /(```[\s\S]*?```|`[^`\n]*`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|^[ \t]*\[[ \t]+(\\[a-zA-Z][^\n]*?)[ \t]+\][ \t]*$|\\\(([\s\S]+?)\\\)|\$(?![\s\d])([^$\n]+?)(?<!\s)\$/gm;
+// Math in model answers: $$…$$ and \[…\] on their own, $…$ and \(…\) inline. Some models (DeepSeek) also
+// lose the backslash before the brackets, so "[ \frac{…}{…} ]" on one line, or a "[" line, TeX lines and a "]"
+// line, count as display math when the inside has a TeX command. Math is cut out before Markdown sees it,
+// so \[ is not unescaped to [, \\ stays a line break, "=" lines are not headings and _ stays math, then put
+// back as KaTeX's own output. Code keeps its text.
+const ANSWER_MATH = new RegExp([
+  /(```[\s\S]*?```|`[^`\n]*`)/.source,                                  // 1 code
+  /\$\$([\s\S]+?)\$\$/.source,                                          // 2 $$…$$
+  /\\\[([\s\S]+?)\\\]/.source,                                          // 3 \[…\]
+  /^[ \t]*\[[ \t]*\n((?:[^\n]*\S[^\n]*\n)+?)[ \t]*\][ \t]*[.,;:]?[ \t]*$/.source, // 4 "[" lines "]"
+  /^[ \t]*\[[ \t]+([^\n]*?)[ \t]+\][ \t]*$/.source,                    // 5 [ … ] on one line
+  /\\\(([\s\S]+?)\\\)/.source,                                          // 6 \(…\)
+  /\$(?![\s\d])([^$\n]+?)(?<!\s)\$/.source,                             // 7 $…$
+].join("|"), "gm");
+const TEX_COMMAND = /\\[a-zA-Z]+|[_^]\{/;
+// An opener whose closer has not streamed in yet (not inside code, even a fence still streaming).
+const OPEN_MATH = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)|\\\[|\$\$/g;
 
-function cutAnswerMath(text) {
+function cutAnswerMath(text, complete = true) {
   const formulas = [];
-  const source = String(text || "").replace(ANSWER_MATH, (whole, code, dollars, brackets, bare, parens, inline) => {
+  let source = String(text || "").replace(ANSWER_MATH, (whole, code, dollars, brackets, bareBlock, bareLine, parens, inline) => {
     if (code) return code;
+    const bare = bareBlock ?? bareLine;
+    if (bare != null && !TEX_COMMAND.test(bare)) return whole;  // [a, b] and other plain text
     const display = dollars ?? brackets ?? bare;
     formulas.push({tex: (display ?? parens ?? inline).trim(), display: display != null});
     return display != null ? `\n\n@@MATH${formulas.length - 1}@@\n\n` : `@@MATH${formulas.length - 1}@@`;
   });
+  if (!complete) {
+    // Show a formula that is still streaming as its source in a block, instead of letting Markdown mangle it.
+    let start = -1;
+    for (const match of source.matchAll(OPEN_MATH)) if (!match[1]) { start = match.index; break; }
+    if (start >= 0) {
+      formulas.push({tex: source.slice(start), display: true, pending: true});
+      source = source.slice(0, start) + `\n\n@@MATH${formulas.length - 1}@@\n\n`;
+    }
+  }
   return {source, formulas};
 }
 
@@ -22,6 +46,7 @@ function putAnswerMath(html, formulas) {
   return html.replace(/@@MATH(\d+)@@/g, (whole, index) => {
     const formula = formulas[Number(index)];
     if (!formula) return whole;
+    if (formula.pending) return `<pre class="math-pending"><code>${esc(formula.tex)}</code></pre>`;
     if (!window.katex) return `<code>${esc(formula.tex)}</code>`;  // KaTeX did not load: show the source
     return katex.renderToString(formula.tex, {displayMode: formula.display, throwOnError: false, output: "htmlAndMathml"});
   });
@@ -35,7 +60,7 @@ function renderSelectionAnswer(host, text, complete) {
   const renderer = new marked.Renderer();
   renderer.html = token => esc(token.text);
   renderer.image = token => esc(token.text);
-  const {source, formulas} = cutAnswerMath(text);
+  const {source, formulas} = cutAnswerMath(text, complete);
   // KaTeX output goes in after sanitizing: it is built from the formula text, never from model HTML.
   host.innerHTML = putAnswerMath(DOMPurify.sanitize(marked.parse(source, {renderer}), {
     ALLOWED_TAGS:["p","br","em","strong","del","ul","ol","li","h1","h2","h3","h4","h5","h6",
@@ -43,7 +68,7 @@ function renderSelectionAnswer(host, text, complete) {
     ALLOWED_ATTR:["class","start"], ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false
   }), formulas);
   host.classList.add("markdown");
-  for (const code of host.querySelectorAll("pre > code")) {
+  for (const code of host.querySelectorAll("pre:not(.math-pending) > code")) {
     const language = code.className.replace(/^language-/, "").toLowerCase();
     // Avoid dispatching generated code to the board's diagram renderer.
     code.className = /^[a-z0-9_+#.-]+$/.test(language) && language !== "mermaid" ? "language-" + language : "";
