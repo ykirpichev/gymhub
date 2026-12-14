@@ -27,7 +27,12 @@ async function check(browser, base, width) {
     await route.fulfill({response, json:{...await response.json(), plan_agent:true}});
   });
   await page.route("**/api/ai/models", route => route.fulfill({json:MODELS}));
+  let cooldowns = 1;  // the first question meets a 1-second cooldown: the page counts down and sends it again
   await page.route("**/api/plans/chat", async route => {
+    if (cooldowns-- > 0) {
+      return route.fulfill({status:429, headers:{"Retry-After":"1"},
+        json:{detail:{message:"The assistant is ready again in 1 second.", retry_after:1}}});
+    }
     requests.push(route.request().postDataJSON());
     await route.fulfill({contentType:"application/x-ndjson", body:[{text:"An answer."}, {done:true}].map(x => JSON.stringify(x) + "\n").join("")});
   });
@@ -42,7 +47,9 @@ async function check(browser, base, width) {
   assert.match(await pick.innerText(), /Fast/);
   await panel.locator("textarea").fill("Why?");
   await panel.locator("textarea").press("Enter");
+  await panel.locator("[role=status]").getByText("Sending in 1 s…").waitFor();
   await panel.getByText("An answer.").waitFor();
+  assert.equal(await panel.locator("[role=status]").innerText(), "");
   assert.deepEqual([requests[0].provider, requests[0].effort], ["planner", "fast"]);
 
   if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS + "/ai-closed" + width + ".png"});

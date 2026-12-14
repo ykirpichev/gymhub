@@ -1130,12 +1130,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       '<pre><code class="language-python">$1</code></pre>');
   }
 
-  async function tutorReply(body, update, signal) {
+  // onWait(seconds) shows a short cooldown counting down; the question is then sent by itself (app.js).
+  async function tutorReply(body, update, signal, onWait) {
     body = {...aiPicker.choice("chat"), ...body};  // the assistant's model and effort picker (ai-picker.js)
     const scope = state.selectionScope;
     if (scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
-    const response = await api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
-      signal, headers:{Accept:"application/x-ndjson"}}, true);
+    const response = await afterCooldown(() => api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
+      signal, headers:{Accept:"application/x-ndjson"}}, true), onWait, signal);
     if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
       return (await response.json()).text;
     }
@@ -1248,7 +1249,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
           reply.lastElementChild.textContent = partial;
           if (follow) log.scrollTop = log.scrollHeight;
-        }, signal);
+        }, signal, left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
         reply ||= message(aiPicker.label("chat") || "Tutor", "");
         aiPicker.answered("chat");
         reply.lastElementChild.innerHTML = cardText(text);
