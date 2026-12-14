@@ -34,6 +34,9 @@ async function check(browser, base, width) {
         json:{detail:{message:"The assistant is ready again in 1 second.", retry_after:1}}});
     }
     requests.push(route.request().postDataJSON());
+    if (route.request().postDataJSON().question === "Fail?") {  // the model fails before its first word
+      return route.fulfill({contentType:"application/x-ndjson", body:'{"error":"Qwen4 answered HTTP 404. Pick another model."}\n'});
+    }
     await route.fulfill({contentType:"application/x-ndjson", body:[{text:"An answer."}, {done:true}].map(x => JSON.stringify(x) + "\n").join("")});
   });
   await page.goto(base + "/#/tasks/drill/double-charge");
@@ -74,6 +77,12 @@ async function check(browser, base, width) {
   await panel.locator("textarea").press("Enter");
   await panel.getByText("An answer.").nth(1).waitFor();
   assert.deepEqual([requests[1].provider, requests[1].effort], ["claude-haiku", "deep"]);
+  // A failed reply says why, and the question comes back for another try.
+  await panel.locator("textarea").fill("Fail?");
+  await panel.locator("textarea").press("Enter");
+  await panel.locator("[role=status]").getByText("Qwen4 answered HTTP 404. Pick another model.").waitFor();
+  assert.equal(await panel.locator("textarea").inputValue(), "Fail?");
+  await panel.locator("textarea").fill("");
 
   // Escape closes the menu; the choice is kept for the next visit.
   await pick.click();

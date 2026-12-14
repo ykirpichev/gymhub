@@ -9,7 +9,7 @@ the store, never a request):
     claude   Anthropic Messages API        ANTHROPIC_API_KEY   GYMHUB_TUTOR_MODEL (default claude-sonnet-5-5)
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
 
-    qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (default Qwen/Qwen4-35B-A3B, or an endpoint host)
+    qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (an endpoint host; off when unset)
     deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
     kimi     Kimi K3.1 Pro on Modal        Modal token (below)  GYMHUB_KIMI_ENDPOINT, else the hosted agents' one
 
@@ -96,7 +96,11 @@ MAX_TEXT = 60_000
 
 
 class ProviderError(RuntimeError):
-    pass
+    """A model failed. `status` is the HTTP status when it refused the request before answering."""
+
+    def __init__(self, message: str, status: int | None = None):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -215,7 +219,9 @@ def builtin() -> list[Provider]:
         Provider("openai", _gpt_name(os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol")), "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
                  key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens",
                  efforts=ALL_EFFORTS),
-        _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT") or "Qwen/Qwen4-35B-A3B"),
+        # Off until GYMHUB_QWEN4_ENDPOINT names a Modal endpoint that serves it: the gateway answers "unknown
+        # inference model" (HTTP 404) for the Model APIs name Qwen/Qwen4-35B-A3B, and no Qwen4 endpoint exists yet.
+        _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT", "")),
         _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
                or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
         _modal("kimi", "Kimi K3.1 Pro (Modal)", os.environ.get("GYMHUB_KIMI_ENDPOINT") or _hosted_endpoint("kimi-k3-1-pro")),
@@ -232,8 +238,8 @@ def _hosted_endpoint(model_id: str) -> str:
 
 
 def _modal(pid: str, label: str, host: str) -> Provider:
-    host = host.strip()  # an endpoint's host, or a Model APIs model name such as Qwen/Qwen4-35B-A3B
-    ok = MODAL_HOST.fullmatch(host) or re.fullmatch(r"[\w.-]+/[\w.-]+", host)
+    host = host.strip()  # an endpoint's host: the gateway does not take Model APIs names such as Qwen/Qwen4-35B-A3B
+    ok = MODAL_HOST.fullmatch(host)
     return Provider(pid, label, "openai", host if ok else "", base_url=MODAL_GATEWAY,
                     key_env=MODAL_KEYS[0], fallback_keys=MODAL_KEYS[1:], price=MODAL_PRICES[pid], params=MODAL_FAST[pid],
                     efforts=("fast", "deep"))
@@ -394,7 +400,7 @@ def _openai(p, system, prompt, max_tokens, client, conversation=None, params=Non
     with http.stream("POST", p.base_url + "/chat/completions", json=payload, headers=headers) as reply:
         if reply.status_code != 200:
             reply.read()
-            raise ProviderError(f"{p.label} answered HTTP {reply.status_code}: {reply.text[:300]}")
+            raise ProviderError(f"{p.label} answered HTTP {reply.status_code}: {reply.text[:300]}", reply.status_code)
         for line in reply.iter_lines():
             if not line.startswith("data:"):
                 continue

@@ -66,9 +66,13 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     monkeypatch.setenv("GYMHUB_HOSTED_MODEL_ENDPOINTS", json.dumps({"deepseek-v4-1-flash-1017": "ds-1.us-west.modal.direct",
                                                                   "kimi-k3-1-pro": "km-1.us-west.modal.direct"}))
     monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
-    assert [p.id for p in llm.available() if p.modal()] == ["qwen4", "deepseek", "kimi"]
+    assert [p.id for p in llm.available() if p.modal()] == ["deepseek", "kimi"]
     assert llm.get("kimi").model == "km-1.us-west.modal.direct"
-    assert llm.get("qwen4").model == "Qwen/Qwen4-35B-A3B"  # Modal's Model API by name
+    # Qwen4 is off until its endpoint is named: the gateway does not know "Qwen/Qwen4-35B-A3B" (HTTP 404).
+    assert llm.get("qwen4").model == "" and not llm.get("qwen4").configured()
+    for value in ("off", "Qwen/Qwen4-35B-A3B"):  # the gateway answers 404 for the model's name
+        monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", value)
+        assert not llm.get("qwen4").configured()
     monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "not a host")
     assert llm.get("qwen4").model == "" and not llm.get("qwen4").configured()
     monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "qw-4.us-west.modal.direct")
@@ -240,6 +244,7 @@ def test_effort_maps_onto_each_providers_own_control(openai, monkeypatch):
     assert openai[-1]["body"]["reasoning_effort"] == "low" and openai[-1]["body"]["max_completion_tokens"] == 300
     # The open models on Modal have only thinking off (Fast) or on (Deep); Balanced answers at Fast.
     monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
+    monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "qw-4.us-west.modal.direct")
     qwen = llm.get("qwen4")
     assert qwen.efforts == ("fast", "deep") and qwen.effort("balanced") == "fast"
     assert qwen.request_params("deep")["chat_template_kwargs"] == {"thinking": True, "enable_thinking": True}
@@ -324,3 +329,34 @@ def test_study_chat_uses_the_learners_pick_and_effort(monkeypatch, tmp_path, boa
     with pytest.raises(HTTPException) as err:
         planner.chat(request(), picked, store, member)
     assert err.value.status_code == 429 and "DeepSeek" in err.value.detail
+
+
+def test_a_model_that_refuses_says_so_in_the_chat(monkeypatch, tmp_path, board):
+    """Modal answered HTTP 404 "unknown inference model" for Qwen4: the learner reads that the model is not
+    available and to pick another, both streamed and not, instead of a reply that just vanishes."""
+    import contextlib
+
+    monkeypatch.setenv("GYMHUB_AUTH", "dev")
+    monkeypatch.setattr(planner, "connection", lambda *a, **k: contextlib.nullcontext({"endpoint": "e"}))
+    monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
+    monkeypatch.setenv("GYMHUB_QWEN4_ENDPOINT", "qw-4.us-west.modal.direct")
+
+    def refuse(*args, **kwargs):
+        raise llm.ProviderError('Qwen4 35B-A3B (Modal) answered HTTP 404: {"error":"unknown inference model"}', 404)
+        yield  # a generator, like llm.stream
+
+    monkeypatch.setattr(llm, "stream", refuse)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: next(refuse()))
+    body = planner.Question(context="Transpose axes", question="Why?", provider="qwen4")
+    with pytest.raises(HTTPException) as err:
+        planner.chat(request(), body, board.store, None)
+    assert err.value.status_code == 502 and "not available right now (HTTP 404)" in err.value.detail
+    req = request()
+    req.scope["headers"].append((b"accept", b"application/x-ndjson"))
+    reply = planner.chat(req, body, board.store, None)
+
+    async def lines():
+        return [json.loads(line) async for line in reply.body_iterator]
+
+    [event] = asyncio.run(lines())
+    assert "Pick another model" in event["error"] and "HTTP 404" in event["error"]

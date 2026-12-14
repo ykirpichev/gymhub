@@ -641,6 +641,19 @@ def chat(request, body: Question, store, user):
                                  background=BackgroundTask(resources.close))
 
 
+def _failure(chosen, exc, started):
+    """What the learner reads when a model fails. A model that refused the request (HTTP 4xx, e.g. Modal's
+    "unknown inference model") fails again on a resend, so say to pick another one."""
+    status = getattr(exc, "status", None)
+    if not started and status and 400 <= status < 500 and status != 429:
+        return f"{chosen.label} is not available right now (HTTP {status}). Pick another model in the model menu."
+    if not started and status:
+        return f"{chosen.label} is busy right now (HTTP {status}). Send it again in a moment or pick another model."
+    if started:
+        return f"{chosen.label} stopped before finishing the reply. Send it again."
+    return f"{chosen.label} did not answer. Send it again, or pick another model in the model menu."
+
+
 def _provider_chat(request, body, store, user, chosen, rules, material, stack, action):
     """The same chat on another configured model. Its cost counts toward the board's monthly AI cap and, for a
     member, toward their own monthly AI budget (gymhub/tutor.py)."""
@@ -672,24 +685,28 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
                 reviews.assisted(store, user.uid, body.gym, body.exercise)
                 return {"text": text, "model": reply.stats()}
             return {"text": reply.text, "model": reply.stats()}
-    except (ValueError, llm.ProviderError, httpx.HTTPError, OSError):
-        raise HTTPException(502, "The tutor could not finish the reply. Please try again.") from None
+    except (ValueError, llm.ProviderError, httpx.HTTPError, OSError) as exc:
+        logging.getLogger("gymhub.board").warning("Study tutor request to %s failed: %r", chosen.id, exc)
+        raise HTTPException(502, _failure(chosen, exc, started=False)) from None
     except Exception as exc:  # the provider's SDK failed
         raise HTTPException(502, f"The tutor is unavailable right now ({type(exc).__name__}). Try again in a minute.") from None
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
         gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation, effort=effort)
+        started = False
         try:
             while True:
-                yield json.dumps({"text": next(gen)}) + "\n"
+                text = next(gen)
+                started = True
+                yield json.dumps({"text": text}) + "\n"
         except StopIteration as done:
             charge(done.value)
             yield json.dumps({"done": True, "model": done.value.stats()}) + "\n"
         except Exception as exc:  # noqa: BLE001  never forward provider errors
             logging.getLogger("gymhub.board").warning("Study tutor stream from %s failed: %r", chosen.id, exc)
             _failed(resources, exc)
-            yield json.dumps({"error": f"{chosen.label} stopped before finishing the reply. Send it again."}) + "\n"
+            yield json.dumps({"error": _failure(chosen, exc, started)}) + "\n"
         finally:
             gen.close()
             resources.close()
