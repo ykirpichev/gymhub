@@ -153,6 +153,40 @@ def test_explorer_reads_docstrings_without_running_user_input(session):
     assert "No entry" in lookup("np.unknown_api_for_testing")
 
 
+def test_completion_snapshot_is_static_and_session_local(session):
+    import json
+
+    assert session["run"]("""
+from collections import Counter
+import pathlib as paths
+class Base:
+    def inherited(self): pass
+class Score(Base):
+    def __init__(self):
+        self.total = 'private value'
+        self._hidden = 7
+    @property
+    def mean(self):
+        events.append('read')
+    def __dir__(self):
+        events.append('dir')
+        return []
+events = []
+scores = [Score()][0]
+freq = Counter()
+arr = np.ones(2)
+""") == (False, "")
+    result = json.loads(session["completion_snapshot"]())
+    assert result["scores"] == ["Score", "inherited mean total"]
+    assert "most_common" in result["freq"][1].split()
+    assert "Path" in result["paths"][1].split()
+    assert "reshape" in result["arr"][1].split()
+    assert session["namespace"]["events"] == []
+    assert "private value" not in str(result)
+    session["run"]("del scores")
+    assert "scores" not in json.loads(session["completion_snapshot"]())
+
+
 def test_browser_tape_keeps_shared_inputs_and_accumulation(session, monkeypatch):
     import json
     import sys

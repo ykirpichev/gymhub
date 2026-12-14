@@ -218,7 +218,7 @@ const guestPractice = (() => {
     const output = box.querySelector("#guest-output");
     const saved = read("draft:" + key);
     const editor = createPlainEditor(box.querySelector("#guest-editor"), {
-      value: saved ?? step.starter, label: "Python solution", commands: {run, test:run},
+      value: saved ?? step.starter, label: "Python solution", language:() => "python", commands: {run, test:run},
     });
     draft(editor, "draft:" + key, box.querySelector("#guest-save"));
     view.querySelector(".guest-jump").onclick = () => {

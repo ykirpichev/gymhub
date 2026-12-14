@@ -51,7 +51,7 @@ export function coding(host, id, task, grade, key) {
   const report = get("[data-report]"), follow = get("form");
   const feedback = host.parentElement.querySelector(".np-feedback");
   const editor = createPlainEditor(get("[data-editor]"), {value:value ?? task.starter,
-    minHeight:150, label:"Your NumPy solution", commands:{run:() => run.click()}});
+    minHeight:150, label:"Your NumPy solution", language:() => "python", commands:{run:() => run.click()}});
   let worker, busy = false, timeout, timer, deadline, started;
   function save() {
     // A passing report belongs only to the source that produced it.

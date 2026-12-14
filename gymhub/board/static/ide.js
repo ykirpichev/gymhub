@@ -360,9 +360,9 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     smoothScrolling: true,
     cursorBlinking: "smooth",
     quickSuggestions: { other: true, comments: false, strings: false },
-    wordBasedSuggestions: "allDocuments",
-    suggest: { showWords: true, preview: true, snippetsPreventQuickSuggestions: false },
-    snippetSuggestions: "top",
+    wordBasedSuggestions: "off",
+    suggest: { showWords: false, preview: true, snippetsPreventQuickSuggestions: false },
+    snippetSuggestions: "bottom",
     acceptSuggestionOnEnter: "smart",
   });
   state.editor = editor;
@@ -456,6 +456,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (!(draft && draft.code !== machine)) writeDraft(gymId, tab.slug, tab.lang, null);
     const uri = monaco.Uri.parse(`file:///${gymId}/${tab.slug}/${tab.name}`);
     const model = monaco.editor.createModel(value, langMeta[tab.lang]?.editor || "python", uri);
+    completionModes.set(model, tab.lang);
     model.onDidChangeContent(() => {
       if (ide.active === tab.id) ide.passNotice?.remove();
       if (model.__programmatic) return;
@@ -967,144 +968,31 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
 
 // ---------- completions: CUDA, C++, Rust, Python, PyTorch, Triton --------------------------------------
 
-const COMPLETIONS = {
-  cpp: {
-    keywords: "auto bool break case char class const constexpr continue default delete do double else enum explicit extern false float for if inline int long namespace new nullptr operator private protected public return short signed sizeof static static_cast struct switch template this true typedef typename unsigned using virtual void volatile while".split(" "),
-    functions: {
-      // CUDA
-      __syncthreads: "barrier for all threads in the block",
-      __syncwarp: "barrier for the threads of a warp",
-      __shfl_down_sync: "(mask, value, delta) read value from lane + delta",
-      __shfl_xor_sync: "(mask, value, laneMask) butterfly exchange",
-      __shfl_sync: "(mask, value, srcLane) broadcast from a lane",
-      atomicAdd: "(address, value) atomic add, returns old value",
-      atomicMax: "(address, value) atomic max (int)",
-      atomicMin: "(address, value) atomic min (int)",
-      atomicCAS: "(address, compare, value) compare and swap",
-      atomicExch: "(address, value) atomic exchange",
-      cudaDeviceSynchronize: "wait for all launched work",
-      cudaMalloc: "(void** ptr, size_t bytes)",
-      cudaFree: "(void* ptr)",
-      cudaMemcpy: "(dst, src, bytes, kind)",
-      cudaMemset: "(ptr, value, bytes)",
-      cudaGetLastError: "error from the last launch",
-      __ldg: "read-only cached load",
-      __expf: "fast exp (lower precision)",
-      __fdividef: "fast division",
-      expf: "float exp", logf: "float log", sqrtf: "float sqrt", rsqrtf: "1 / sqrt(x)", fmaxf: "float max", fminf: "float min",
-      fabsf: "float abs", tanhf: "float tanh", powf: "float pow", fmaf: "fused multiply-add",
-      make_float2: "", make_float4: "", make_int2: "",
-      // C++ standard library
-      sort: "(first, last[, comp])", stable_sort: "(first, last[, comp])", reverse: "(first, last)",
-      lower_bound: "(first, last, value) first >= value", upper_bound: "(first, last, value) first > value",
-      binary_search: "(first, last, value)", max_element: "(first, last)", min_element: "(first, last)",
-      accumulate: "(first, last, init)", iota: "(first, last, start)", fill: "(first, last, value)",
-      count: "(first, last, value)", find: "(first, last, value)", unique: "(first, last)", next_permutation: "(first, last)",
-      swap: "(a, b)", max: "(a, b)", min: "(a, b)", abs: "(x)", make_pair: "(a, b)", move: "(x)", to_string: "(number)",
-      memset: "(ptr, value, bytes)", printf: "(format, ...)",
-    },
-    types: "vector string unordered_map unordered_set map set multiset priority_queue deque queue stack pair tuple array bitset greater less numeric_limits size_t int64_t uint32_t int32_t dim3 float2 float4 int2 int4 __half".split(" "),
-    constants: "threadIdx blockIdx blockDim gridDim warpSize INT_MAX INT_MIN LLONG_MAX LLONG_MIN FLT_MAX".split(" "),
-    qualifiers: "__global__ __device__ __host__ __shared__ __constant__ __restrict__ __forceinline__".split(" "),
-    members: {
-      _default: "push_back emplace_back pop_back size empty clear begin end rbegin rend front back insert erase find count reserve resize assign data at substr length top push pop first second emplace contains".split(" "),
-      threadIdx: ["x", "y", "z"], blockIdx: ["x", "y", "z"], blockDim: ["x", "y", "z"], gridDim: ["x", "y", "z"],
-    },
-    snippets: {
-      kernel: ["CUDA kernel", "__global__ void ${1:kernel}(const float* ${2:input}, float* ${3:output}, int ${4:N}) {\n\tint i = blockIdx.x * blockDim.x + threadIdx.x;\n\tif (i < ${4:N}) {\n\t\t$0\n\t}\n}"],
-      launch: ["kernel launch", "int threads = ${1:256};\nint blocks = (${2:N} + threads - 1) / threads;\n${3:kernel}<<<blocks, threads>>>(${4});\ncudaDeviceSynchronize();"],
-      gridstride: ["grid-stride loop", "for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < ${1:N}; i += blockDim.x * gridDim.x) {\n\t$0\n}"],
-      shared: ["shared memory tile", "__shared__ float ${1:tile}[${2:256}];"],
-      warpreduce: ["warp sum reduction", "for (int offset = 16; offset > 0; offset /= 2)\n\t${1:value} += __shfl_down_sync(0xffffffff, ${1:value}, offset);"],
-      for: ["for loop", "for (int ${1:i} = 0; ${1:i} < ${2:n}; ++${1:i}) {\n\t$0\n}"],
-      forr: ["range for", "for (auto& ${1:x} : ${2:items}) {\n\t$0\n}"],
-      inc: ["#include", "#include <${1:vector}>"],
-      main: ["using namespace std", "#include <bits/stdc++.h>\nusing namespace std;\n"],
-    },
-  },
-  rust: {
-    keywords: "as break const continue crate else enum false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while".split(" "),
-    functions: {
-      println: "!(\"{}\", value) print a line", vec: "![value; n] or vec![a, b, c]", format: "!(\"{}\", value)",
-      assert: "!(condition)", unreachable: "!()", panic: "!(\"message\")",
-    },
-    types: "Vec String HashMap HashSet BTreeMap BTreeSet BinaryHeap VecDeque Reverse Option Some None Result Ok Err usize isize i32 i64 u32 u64 f64 bool char".split(" "),
-    constants: "i64::MAX i64::MIN i32::MAX usize::MAX f64::INFINITY".split(" "),
-    qualifiers: [],
-    members: {
-      _default: "len is_empty push pop insert remove get get_mut contains contains_key entry or_insert iter iter_mut into_iter enumerate map filter collect sum min max rev zip sort sort_unstable sort_by_key binary_search extend clear swap last first unwrap unwrap_or clone to_string chars bytes as_bytes split_whitespace peek retain dedup windows chunks".split(" "),
-    },
-    snippets: {
-      for: ["for loop", "for ${1:i} in 0..${2:n} {\n\t$0\n}"],
-      uses: ["common imports", "use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};\nuse std::cmp::Reverse;\n"],
-      heap: ["min-heap", "let mut ${1:heap} = BinaryHeap::new();\n${1:heap}.push(Reverse((${2:dist}, ${3:node})));"],
-    },
-  },
-  python: {
-    keywords: "and as assert break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return True try while with yield".split(" "),
-    functions: {
-      len: "", range: "(stop) / (start, stop[, step])", enumerate: "(iterable, start=0)", zip: "(*iterables)", sorted: "(iterable, key=None, reverse=False)",
-      reversed: "", min: "", max: "", sum: "", abs: "", list: "", dict: "", set: "", tuple: "", print: "", isinstance: "", int: "", float: "", str: "",
-      map: "", filter: "", any: "", all: "", divmod: "", pow: "", round: "",
-    },
-    types: [],
-    constants: ["torch", "tl", "triton", "F", "heapq", "collections", "bisect", "math", "itertools", "functools"],
-    qualifiers: [],
-    members: {
-      torch: "empty empty_like zeros zeros_like ones ones_like full arange linspace tensor rand randn matmul mm bmm einsum softmax log_softmax exp log sqrt rsqrt tanh sigmoid relu sum mean max min amax amin argmax cumsum cumprod topk sort argsort where gather scatter cat stack split chunk tril triu outer allclose isclose float32 float16 bfloat16 int64 int32 bool cuda no_grad compile".split(" "),
-      F: "softmax log_softmax relu gelu silu cross_entropy linear layer_norm rms_norm scaled_dot_product_attention pad embedding dropout one_hot".split(" "),
-      tl: "program_id num_programs arange load store zeros full sum max min argmax exp exp2 log sqrt rsqrt sigmoid where dot maximum minimum cdiv constexpr float32 float16 int32 atomic_add reshape trans broadcast_to cumsum".split(" "),
-      triton: "jit cdiv autotune Config next_power_of_2 heuristics".split(" "),
-      heapq: "heappush heappop heapify heappushpop nlargest nsmallest".split(" "),
-      collections: "deque defaultdict Counter OrderedDict namedtuple".split(" "),
-      bisect: "bisect_left bisect_right insort".split(" "),
-      math: "inf sqrt log exp ceil floor gcd isqrt comb".split(" "),
-      _default: "append extend pop popleft appendleft insert remove sort reverse index count keys values items get setdefault update add discard shape dtype device view reshape transpose permute contiguous unsqueeze squeeze expand clone copy_ fill_ zero_ masked_fill float half sum mean max min item tolist numel size stride data_ptr".split(" "),
-    },
-    snippets: {
-      def: ["function", "def ${1:name}(${2:args}):\n\t$0"],
-      for: ["for loop", "for ${1:i} in range(${2:n}):\n\t$0"],
-      tritonkernel: ["Triton kernel", "@triton.jit\ndef ${1:kernel}(x_ptr, y_ptr, n, BLOCK: tl.constexpr):\n\tpid = tl.program_id(0)\n\toffsets = pid * BLOCK + tl.arange(0, BLOCK)\n\tmask = offsets < n\n\tx = tl.load(x_ptr + offsets, mask=mask)\n\ttl.store(y_ptr + offsets, ${2:x}, mask=mask)"],
-      tritonlaunch: ["Triton launch", "BLOCK = ${1:1024}\ngrid = (triton.cdiv(${2:n}, BLOCK),)\n${3:kernel}[grid](${4}, BLOCK=BLOCK)"],
-      imports: ["common imports", "import torch\nimport triton\nimport triton.language as tl\n"],
-    },
-  },
-};
-
+const completionModes = new WeakMap();
 let completionsRegistered = false;
 
 function registerCompletions(monaco) {
   if (completionsRegistered) return;
   completionsRegistered = true;
-  const Kind = monaco.languages.CompletionItemKind;
-  const Rule = monaco.languages.CompletionItemInsertTextRule;
-
+  const engine = import("./completions.js");
   for (const language of ["cpp", "rust", "python"]) {
-    const data = COMPLETIONS[language];
     monaco.languages.registerCompletionItemProvider(language, {
-      triggerCharacters: ["."],
-      provideCompletionItems(model, position) {
-        const word = model.getWordUntilPosition(position);
-        const range = { startLineNumber: position.lineNumber, endLineNumber: position.lineNumber, startColumn: word.startColumn, endColumn: word.endColumn };
-        const before = model.getValueInRange({ startLineNumber: position.lineNumber, startColumn: 1, endLineNumber: position.lineNumber, endColumn: word.startColumn });
-        const member = before.match(/([A-Za-z_][A-Za-z0-9_]*)\s*(?:\.|->)\s*$/) || before.match(/[\])]\s*(?:\.|->)\s*$/);
-        const item = (label, kind, detail = "", insertText = label, snippet = false) => ({
-          label, kind, detail, insertText, range, insertTextRules: snippet ? Rule.InsertAsSnippet : undefined,
-        });
-        if (member) {
-          const object = member[1];
-          const names = data.members[object] || data.members._default;
-          const kind = data.members[object] ? Kind.Function : Kind.Method;
-          return { suggestions: names.map((name) => item(name, kind, object ? `${object}.${name}` : "")) };
-        }
-        const suggestions = [];
-        for (const name of data.keywords) suggestions.push(item(name, Kind.Keyword));
-        for (const [name, detail] of Object.entries(data.functions)) suggestions.push(item(name, Kind.Function, detail));
-        for (const name of data.types) suggestions.push(item(name, Kind.Class));
-        for (const name of data.constants) suggestions.push(item(name, Kind.Variable));
-        for (const name of data.qualifiers) suggestions.push(item(name, Kind.Keyword, "CUDA"));
-        for (const [name, [detail, body]] of Object.entries(data.snippets)) suggestions.push(item(name, Kind.Snippet, detail, body, true));
-        return { suggestions };
+      triggerCharacters: language === "cpp" ? [".", ":", ">"] : ["."],
+      async provideCompletionItems(model, position, context, token) {
+        const {complete} = await engine;
+        if (token.isCancellationRequested || model.isDisposed()) return;
+        const {lineNumber, column} = position;
+        const before = model.getValueInRange({startLineNumber:1, startColumn:1, endLineNumber:lineNumber, endColumn:column});
+        if (context.triggerCharacter === ":" && !before.endsWith("::") ||
+            context.triggerCharacter === ">" && !before.endsWith("->")) return;
+        const mode = completionModes.get(model) || language;
+        const {prefix, items} = complete(mode, before);
+        const range = {startLineNumber:lineNumber, endLineNumber:lineNumber, startColumn:column-prefix.length, endColumn:column};
+        return {suggestions: items.map(({label, kind, detail, snippet}, index) => ({
+          label, kind:monaco.languages.CompletionItemKind[kind], detail, range,
+          sortText:String(index).padStart(5, "0"), insertText:snippet || label,
+          insertTextRules:snippet ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
+        }))};
       },
     });
   }
