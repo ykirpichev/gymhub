@@ -757,6 +757,9 @@ async function check(browser, base, width) {
   });
   await page.locator(".selection-tutor").click();
   assert.equal(await quote.innerText(), "chosen");
+  await tutor.getByRole("button", {name:"Simplify"}).click();
+  assert.match(await tutor.locator("textarea").inputValue(), /simplify this code/);
+  assert.equal(questions.length, 5);
   assert.equal(await page.evaluate(() => state.editor.getValue()), "chosen = 1\nother = 2");
   await fits();
   await page.route("**/api/gyms/ml-coding/problems/standardize_features", async route => {
