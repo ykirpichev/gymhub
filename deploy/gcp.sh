@@ -21,8 +21,9 @@
 #   deploy/gcp.sh indexes                       Firestore indexes the board's queries need (also run by deploy)
 #   deploy/gcp.sh anthropic-key                 store an Anthropic API key (read from stdin) so essays are
 #                                               graded by Claude; takes effect on the next deploy
-#   deploy/gcp.sh ai-key openai                 store an OpenAI API key for the tutor (gymhub/llm.py; read
-#                                               from stdin); pick the model on Admin > AI spend after a deploy
+#   deploy/gcp.sh ai-key openai|anthropic|modal store a tutor model key (gymhub/llm.py; read from stdin;
+#                                               modal = a Modal proxy token "id.secret" for Qwen4/DeepSeek);
+#                                               pick the model on Admin > AI spend after a deploy
 #   deploy/gcp.sh status                        print the URL and what is configured
 #   deploy/gcp.sh domain <name>                 serve the production board at your own domain (Cloud Run
 #                                               domain mapping) and print the DNS records to add
@@ -74,7 +75,7 @@ EOF
 # deploy (gcloud run deploy --set-env-vars replaces the service's variables, so one set by hand in the
 # console is lost at the next deploy). GYMHUB_OPERATOR, GYMHUB_CONTACT_EMAIL, GYMHUB_LEGAL_UPDATED and
 # GYMHUB_LEGAL_REVIEWED fill in the privacy policy and terms (gymhub/board/legal.py).
-BOARD_SETTINGS="GYMHUB_OPERATOR GYMHUB_CONTACT_EMAIL GYMHUB_LEGAL_UPDATED GYMHUB_LEGAL_REVIEWED GYMHUB_PUBLIC_URL GYMHUB_SOURCE_URL GYMHUB_AI_MONTHLY_USD GYMHUB_TUTOR_MODEL GYMHUB_ESSAY_MODEL GYMHUB_OPENAI_MODEL GYMHUB_TUTOR_PROVIDER GYMHUB_CHAT_PROVIDER GYMHUB_LLM_PROVIDERS GYMHUB_DAILY_MODAL_USD GYMHUB_GPU_FALLBACK_USER_USD"
+BOARD_SETTINGS="GYMHUB_OPERATOR GYMHUB_CONTACT_EMAIL GYMHUB_LEGAL_UPDATED GYMHUB_LEGAL_REVIEWED GYMHUB_PUBLIC_URL GYMHUB_SOURCE_URL GYMHUB_AI_MONTHLY_USD GYMHUB_TUTOR_MODEL GYMHUB_ESSAY_MODEL GYMHUB_OPENAI_MODEL GYMHUB_TUTOR_PROVIDER GYMHUB_CHAT_PROVIDER GYMHUB_LLM_PROVIDERS GYMHUB_QWEN4_ENDPOINT GYMHUB_DEEPSEEK_ENDPOINT GYMHUB_AI_CONCURRENCY GYMHUB_DAILY_MODAL_USD GYMHUB_GPU_FALLBACK_USER_USD"
 
 board_settings() {
   local name
@@ -235,16 +236,22 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
     claude_secret="ANTHROPIC_API_KEY=gymhub-anthropic-key:latest"
   fi
-  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal-hosted models (Qwen4, DeepSeek)
-  # use the Modal proxy token the board already has.
-  local pair
-  for pair in OPENAI_API_KEY=gymhub-openai-key; do
+  # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal's hosted models (Qwen4, DeepSeek;
+  # gymhub/llm.py) use GYMHUB_MODAL_DIRECT_TOKEN, else the Modal proxy token the board already has.
+  local pair modal_key=""
+  for pair in OPENAI_API_KEY=gymhub-openai-key GYMHUB_MODAL_DIRECT_TOKEN=gymhub-modal-direct-token; do
     if gcloud secrets describe "${pair#*=}" --project "$PROJECT_ID" --quiet < /dev/null > /dev/null 2>&1; then
       [[ -n "$DEPLOY_CI" ]] || gcloud secrets add-iam-policy-binding "${pair#*=}" --project "$PROJECT_ID" \
         --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
       claude_secret="${claude_secret:+$claude_secret,}$pair:latest"
+      [[ "$pair" != GYMHUB_MODAL_DIRECT_TOKEN=* ]] || modal_key=1
     fi
   done
+  # Staging's IAP frontend has no Modal token of its own (only its worker service does): give it the
+  # staging hosted-agent token under the tutor's name, so the admin can try Qwen4/DeepSeek there.
+  if [[ -z "$modal_key" && -n "$hosted_secrets" && "$target" == staging ]]; then
+    claude_secret="${claude_secret:+$claude_secret,}GYMHUB_MODAL_DIRECT_TOKEN=gymhub-hosted-staging-inference:1"
+  fi
   local env="GYMHUB_STORE=firestore:$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GYMHUB_BLOBS=gs://$PROJECT_ID-gym-bundles${prefix:+/staging}"
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
   # Where the board asks the kill switch to close it (gymhub/guard.py); harmless before `gcp.sh guard`.
@@ -480,7 +487,9 @@ cmd_ai_key() {
   local name secret
   case "${1:-}" in
     openai) secret=gymhub-openai-key ;;
-    *) echo "usage: deploy/gcp.sh ai-key openai   (Anthropic: deploy/gcp.sh anthropic-key)" >&2; exit 1 ;;
+    anthropic) secret=gymhub-anthropic-key ;;
+    modal) secret=gymhub-modal-direct-token ;;  # a Modal proxy token "id.secret" (Qwen4, DeepSeek)
+    *) echo "usage: deploy/gcp.sh ai-key anthropic|openai|modal" >&2; exit 1 ;;
   esac
   name="$1"
   gcloud services enable secretmanager.googleapis.com --project "$PROJECT_ID" > /dev/null

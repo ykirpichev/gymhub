@@ -38,6 +38,7 @@ jobs:
           python -m gymhub.gymsfetch
       - name: Measure
         run: |
+          if grep -q probe-only examples/tutor-eval/SPEED; then export SPEED_PROBE_ONLY=1; fi
           python examples/tutor-eval/speed.py --gyms gyms --out speed-out --reps "$REPS"
           cat speed-out/speed.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4

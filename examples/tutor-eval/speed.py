@@ -182,6 +182,8 @@ def main():
     results, lines = [], ["| model | variant | ok | first token s | first visible s | total s | out tok | reasoning tok | cached |",
                           "|---|---|---|---|---|---|---|---|---|"]
     for name, host in found.items():
+        if os.environ.get("SPEED_PROBE_ONLY"):
+            break
         url, headers, model = auth(host)
         plans = [(v, extra, False, None) for v, extra in VARIANTS.items()]
         plans.append(("fastest+keepalive", None, True, None))
@@ -219,6 +221,23 @@ def main():
             lines.append(f"| {name} | {variant}{' ('+best+')' if extra is VARIANTS.get(best) and variant not in VARIANTS else ''} | "
                          f"{len(ok)}/{len(rows)}{' ' + '; '.join(errors) if errors else ''} | {med(ok, 'first_any')} | {med(ok, 'first_text')} | "
                          f"{med(ok, 'seconds')} | {med(ok, 'output_tokens')} | {med(ok, 'reasoning_tokens')} | {med(ok, 'cached')} |")
+    # Modal's Model APIs without an endpoint of our own: the gateway with a model name.
+    probes = ["Qwen/Qwen4-35B-A3B", "qwen4-35b-a3b", "deepseek-ai/DeepSeek-V4.1-Flash"] + [h for h in found.values()][:1]
+    lines += ["", "| gateway model | status | first visible s | total s | note |", "|---|---|---|---|---|"]
+    for model in probes:
+        shown = model if "modal.direct" not in model else "<deepseek endpoint host>"
+        try:
+            if os.environ.get("GYMHUB_MODAL_DIRECT_TOKEN"):
+                url, headers = GATEWAY + "/chat/completions", {"Authorization": "Bearer " + os.environ["GYMHUB_MODAL_DIRECT_TOKEN"]}
+            else:
+                gw = auth("inference.us-west.modal.direct")
+                url, headers = gw[0], gw[1]
+            with httpx.Client(timeout=httpx.Timeout(120, connect=15), trust_env=False) as http:
+                row = once(http, url, headers, model, cases[0], VARIANTS["thinking-off"])
+        except Exception as exc:  # noqa: BLE001
+            row = {"status": "exc", "error": f"{type(exc).__name__}: {str(exc)[:150]}"}
+        print("gateway", shown, row, flush=True)
+        lines.append(f"| {shown} | {row.get('status')} | {row.get('first_text')} | {row.get('seconds')} | {(row.get('error') or '')[:120]} |")
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / "speed.json").write_text(json.dumps(results, indent=1))
     report = (f"## Modal open-model speed ({args.reps} reps x {len(cases)} tutor prompts, medians)\n\n"

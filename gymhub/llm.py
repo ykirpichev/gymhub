@@ -10,7 +10,7 @@ the store, never a request):
     openai   OpenAI Chat Completions       OPENAI_API_KEY      GYMHUB_OPENAI_MODEL (default gpt-6.2-sol)
 
     qwen4    Qwen4-35B-A3B on Modal        Modal token (below)  GYMHUB_QWEN4_ENDPOINT (the endpoint's *.modal.direct host)
-    deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else GYMHUB_PLANNER_ENDPOINT
+    deepseek DeepSeek on Modal             Modal token (below)  GYMHUB_DEEPSEEK_ENDPOINT, else the planner's or hosted agents' one
 
 The Modal models use Modal's Model APIs (per token, nothing kept warm) through the inference gateway, with
 a Modal proxy token ("id.secret") as the key: GYMHUB_MODAL_DIRECT_TOKEN (deploy/gcp.sh ai-key modal), else the
@@ -66,7 +66,11 @@ MODAL_KEYS = ("GYMHUB_MODAL_DIRECT_TOKEN", "GYMHUB_MODAL_PROXY_TOKEN", "/var/run
 MODAL_PRICES = {"qwen4": {"input": 0.06, "output": 0.36, "cache_read": 0.003},
                 "deepseek": {"input": 0.30, "output": 1.20, "cache_read": 0.03}}
 # Request fields that turn thinking off, so the first visible token comes at once (set from speed.py runs).
-MODAL_FAST = {"qwen4": {"reasoning_effort": "none"}, "deepseek": {"reasoning_effort": "none"}}
+# DeepSeek V4.1 Flash on Modal, 3 tutor prompts x 3 (examples/tutor-eval/speed.py, 2026-12-14): thinking on, the
+# first visible word came after 5.6 s (median; 2 of 9 replies spent all 2000 tokens thinking and showed nothing),
+# 7.8 s to the end; thinking off, 0.7 s and 3.7 s, and 0.54 s on a reused connection.
+_NO_THINKING = {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}
+MODAL_FAST = {"qwen4": _NO_THINKING, "deepseek": _NO_THINKING}
 _KEY_ENV = re.compile(r"(?:GYMHUB|OPENAI|ANTHROPIC|MODAL)_[A-Z0-9_]+")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MAX_TEXT = 60_000
@@ -143,9 +147,18 @@ def builtin() -> list[Provider]:
         Provider("openai", "OpenAI API", "openai", os.environ.get("GYMHUB_OPENAI_MODEL", "gpt-6.2-sol"), base_url=OPENAI_URL,
                  key_env="OPENAI_API_KEY", params={"reasoning_effort": "low"}, max_tokens_field="max_completion_tokens"),
         _modal("qwen4", "Qwen4 35B-A3B (Modal)", os.environ.get("GYMHUB_QWEN4_ENDPOINT", "")),
-        _modal("deepseek", "DeepSeek (Modal)",
-               os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT") or os.environ.get("GYMHUB_PLANNER_ENDPOINT", "")),
+        _modal("deepseek", "DeepSeek V4.1 Flash (Modal)", os.environ.get("GYMHUB_DEEPSEEK_ENDPOINT")
+               or os.environ.get("GYMHUB_PLANNER_ENDPOINT") or _hosted_endpoint("deepseek-v4-1-flash-1017")),
     ]
+
+
+def _hosted_endpoint(model_id: str) -> str:
+    """The Modal host the board's hosted agents already use for this model (GYMHUB_HOSTED_MODEL_ENDPOINTS)."""
+    try:
+        found = json.loads(os.environ.get("GYMHUB_HOSTED_MODEL_ENDPOINTS") or "{}").get(model_id, "")
+    except (ValueError, AttributeError):
+        return ""
+    return found if isinstance(found, str) else ""
 
 
 def _modal(pid: str, label: str, host: str) -> Provider:
