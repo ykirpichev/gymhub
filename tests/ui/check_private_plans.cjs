@@ -536,7 +536,8 @@ async function check(browser, base, width) {
   await page.route("**/api/plans/generate", async route => {
     prompts.push(route.request().postDataJSON());
     if (prompts.length === 1) return route.fulfill({status:502, json:{detail:"Model unavailable"}});
-    return route.fulfill({json:{title:"CUDA review", days:[{title:"Tiles", steps:["gpu-interview/flash_attention_tiles"]}]}});
+    return route.fulfill({json:{title:"CUDA review", days:[{title:"Tiles", steps:["gpu-interview/flash_attention_tiles"]}],
+      model:{provider:"claude", label:"Claude Sonnet 5.5", seconds:23.4, usd:0.04}}});
   });
   await page.reload();
   await page.getByRole("link", {name:/Create plan/}).click();
@@ -567,6 +568,7 @@ async function check(browser, base, width) {
     return route.fulfill({json:{text}});
   });
   await page.goto(base + "/#/plans");
+  await page.getByText("Written by Claude Sonnet 5.5 in 23 s").waitFor();
   await openImport.click();
   await input.fill(JSON.stringify({title:"Arrays", days:[{title:"Indexing", steps:[{...card,
     lesson:"Read the shape.\n```python\n" + example + "\n```"}]}]}));

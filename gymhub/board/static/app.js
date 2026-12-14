@@ -2619,6 +2619,18 @@ function aiChoices(providers, chosen) {
   return list.map(p => `<option value="${esc(p.id)}"${p.id === chosen ? " selected" : ""}>${esc(p.label)}${p.model ? " · " + esc(p.model) : ""}</option>`).join("");
 }
 
+// Study plans this month per model: the planner picks a random plan model per plan, so this compares them.
+function planModels(plans) {
+  if (!plans) return "";
+  const writers = plans.choices.length ? `Each plan goes to a random one of: ${esc(plans.choices.join(", "))}. DeepSeek writes it when none has a key, at the cap, or after they fail.`
+    : "No Claude or OpenAI key: DeepSeek writes every plan.";
+  const rows = plans.models.map(m => `<tr><td>${esc(m.label)} <span class="muted small">${esc(m.model)}</span></td><td>${Number(m.plans)}</td><td>${Number(m.failed)}</td>
+    <td>${m.seconds == null ? "" : m.seconds + " s"}</td><td>${m.usd == null ? "" : "$" + m.usd.toFixed(4)}</td><td>${m.days ?? ""}</td></tr>`).join("");
+  return `<h4>Study plans this month</h4><p class="muted small">${writers} Plans are charged to the board, not to members' AI budgets.</p>
+    <table class="table" id="plan-models"><thead><tr><th>model</th><th>plans</th><th>failed</th><th>avg time</th><th>avg cost</th><th>avg days</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="6" class="muted">No plans yet this month.</td></tr>`}</tbody></table>`;
+}
+
 function guardPanel(guard) {
   if (!guard) return "";
   const names = { reads: "Firestore reads", writes: "Firestore writes", egress: "data sent", requests: "requests" };
@@ -2720,6 +2732,7 @@ async function renderAdmin() {
         <label>Study chat model <select name="chat_provider">${aiChoices([{id: "planner", label: "Study planner endpoint"}, ...users.ai.providers], users.ai.chat_provider)}</select></label>
         <button class="primary">Save</button> <span id="ai-saved" class="muted small"></span>
       </form>
+      ${planModels(users.ai.plans)}
     </section>
     ${guardPanel(users.guard)}
     <section class="panel"><h3>Access settings</h3>
