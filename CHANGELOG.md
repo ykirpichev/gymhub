@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **FlashAttention:** the first lesson now streams “The cat slept” one key at a time in a worked table (m, z, a and the rescale when a larger score arrives), and the *Stream one query row* widget explains m, z and a, says after each *Next tile* what the tile did (including the rescale factor) and gives clearer prompts and feedback.
 - **[FlashAttention](https://gymhub.dev/#/gym/flash-attention)** now combines Python practice and the Triton and CUDA labs in a single course. Step through the attention map, compare FA1–FA4 benchmarks and implement forward and backward passes. Existing links, progress, drafts and timings carry over.
 
 - **Team tasks:** Connect makes open models easy to find. The program picker offers OpenCode, the open-source GymHub reference agent and any MCP client (your own harness). OpenCode gets a fragment to merge into `opencode.jsonc`. The reference agent gets a model-backend choice (Anthropic, OpenAI, or an OpenAI-compatible endpoint such as a local server), validated fields and an exact, shell-quoted `python -m gymhub_agent --model` command, with no model-provider key in it; model settings stay in tab memory and the board does not contact the endpoint. "Play with your agents" includes OpenCode, and the task and Teams pages say that declared models are labels. Copy reports when the clipboard is unavailable instead of claiming success.

@@ -40,6 +40,18 @@ async function check(browser, base, width) {
   await page.locator("#gym-next a").click();
   await page.locator(".question-page .fa-grid").waitFor();
   assert.match(await page.locator(".question-page").innerText(), /What does attention compute/);
+  // The streaming widget explains each tile: the rescale factor when the max rises, and the sums it adds.
+  const stream = page.locator('.question-page .widget[data-widget="flash-attention"]');
+  assert.match(await stream.innerText(), /m = largest score read so far\. Each key read adds exp\(score − m\) to z/);
+  assert.match(await stream.innerText(), /Q4 is the query of token 4, value 1\. Each score is 1 × K\./);
+  assert.match(await stream.locator(".fa-step").innerText(), /Nothing read yet/);
+  await stream.getByRole("button", {name:"Raise max", exact:true}).click();
+  assert.match(await stream.getByRole("status").innerText(), /Correct\. This is the first tile/);
+  await stream.getByRole("button", {name:"Next tile", exact:true}).click();
+  await stream.getByRole("button", {name:"Next tile", exact:true}).click();
+  assert.match(await stream.locator(".fa-step").innerText(),
+    /Tile 2 read K2–K3.*New max 5 > 1, so old z and a were multiplied by exp\(1 − 5\) = 0\.018/);
+  assert.ok(await stream.evaluate(w => w.scrollWidth <= w.clientWidth + 1));
   await page.locator('.cn-top .cn-next[href$="/memory_traffic"]').click();
   const memory = page.locator(".fa-memory");
   await memory.waitFor();

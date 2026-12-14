@@ -22,13 +22,13 @@ Compute one attention row by hand, then see why a GPU benefits from working in t
 
 ## What does attention compute?
 id: attention_basics
-minutes: 6
-summary: Turn queries and keys into weights and use them to mix values.
-concepts: self-attention, QKV, softmax, causal masking
+minutes: 10
+summary: Turn queries and keys into weights, use them to mix values, then stream one row a tile at a time.
+concepts: self-attention, QKV, softmax, causal masking, online softmax
 
 **FlashAttention computes exact attention in small blocks.** A straightforward implementation writes a score for every pair of tokens to GPU memory. FlashAttention uses each block of scores immediately and keeps just enough information to finish each row. Both methods include every allowed key. Different rounding can produce small numerical differences.
 
-Start with one row. By the end of this lesson you should be able to explain why its output is 7, and why hiding a key changes the weights of the other keys.
+Start with one row. By the end of this lesson you should be able to explain why its output is 7, why hiding a key changes the weights of the other keys, and how to reach 7 while reading one key at a time.
 
 #### One token asks a question
 
@@ -70,7 +70,77 @@ output = weights @ V                  # [N, D]
 
 In **full attention**, every query sees every key. In **causal attention**, query i can see only keys j ≤ i. Exclude future positions before the softmax. Setting their scores to zero would still give them weight because exp(0) = 1.
 
-**Try a six-token example.** Choose Q0 and Causal. Predict which tiles you can skip, then step through them. Why is the final output exactly 2? Switch to Full and watch the old weights change. Each score is already scaled. P shows rounded weights over the keys read so far. Dense gives the target after all tiles.
+<figure class="diagram">
+<svg role="img" aria-label="Causal attention: mask the future keys, softmax each row, weight the values" viewBox="0 0 480 170" width="480" style="max-width:100%" text-anchor="middle">
+<text x="70" y="18" class="d-muted d-bold">1 · Scores Q·Kᵀ/√D</text>
+<rect x="15" y="30" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="47.0" y="45" class="d-muted">×</text><rect x="59" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="69.0" y="45" class="d-muted">×</text><rect x="81" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="45" class="d-muted">×</text><rect x="103" y="30" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="45" class="d-muted">×</text>
+<rect x="15" y="52" width="20" height="20" rx="3" class="d-b"/><rect x="37" y="52" width="20" height="20" rx="3" class="d-b"/><rect x="59" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="69.0" y="67" class="d-muted">×</text><rect x="81" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="67" class="d-muted">×</text><rect x="103" y="52" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="67" class="d-muted">×</text>
+<rect x="15" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="74" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="74" width="20" height="20" rx="3" class="d-fill"/><text x="91.0" y="89" class="d-muted">×</text><rect x="103" y="74" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="89" class="d-muted">×</text>
+<rect x="15" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="96" width="20" height="20" rx="3" class="d-a"/><rect x="103" y="96" width="20" height="20" rx="3" class="d-fill"/><text x="113.0" y="111" class="d-muted">×</text>
+<rect x="15" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="37" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="59" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="81" y="118" width="20" height="20" rx="3" class="d-a"/><rect x="103" y="118" width="20" height="20" rx="3" class="d-a"/>
+<text x="70" y="160" class="d-muted">× = future key, masked</text>
+<path class="d-line" d="M135 85L168 85" marker-end="url(#d-arrow)"/>
+<text x="225" y="18" class="d-muted d-bold">2 · Softmax row 1 (green)</text>
+<rect x="182" y="105" width="34" height="25" rx="3" class="d-b"/><text x="199" y="148" class="d-muted">0.25</text>
+<rect x="232" y="55" width="34" height="75" rx="3" class="d-b"/><text x="249" y="148" class="d-muted">0.75</text>
+<text x="225" y="160" class="d-muted">two visible keys</text>
+<path class="d-line" d="M282 85L312 85" marker-end="url(#d-arrow)"/>
+<text x="395" y="18" class="d-muted d-bold">3 · Weight the values</text>
+<rect x="322" y="58" width="146" height="56" rx="7" class="d-c"/>
+<text x="395" y="81" class="d-text">0.25 × 2 + 0.75 × 6</text>
+<text x="395" y="102" class="d-text d-bold">= 5</text>
+<text x="395" y="140" class="d-muted">output = weights · V</text>
+</svg>
+<figcaption>Mask before the softmax, then normalize each row and mix the values. Here a row sees two keys with scores 0 and log(3), so their weights are ¼ and ¾. Adapted from Chapter 32 of <a href="https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+#### Stream the row one tile at a time
+
+With 4,096 tokens, each query has 4,096 scores. FlashAttention never keeps the whole row. It reads the keys a **tile** (a few keys) at a time and carries just three numbers per query from one tile to the next.
+
+| State | Meaning | Start |
+|---|---|---|
+| m | Largest score read so far | −∞ |
+| z | Sum of exp(score − m) over the keys read | 0 |
+| a | Sum of exp(score − m) × value over the keys read | 0 |
+
+At any moment the output is **a ÷ z**. Subtracting m keeps every exponential at most 1, so nothing overflows, and the shift cancels in the division. There is one rule. **When a tile brings a score above m, first multiply the old z and a by exp(old m − new m)**, because the old terms were measured against the old maximum. Then add the tile's own terms.
+
+Here is “The cat slept” again, one key per tile.
+
+| Tile | Score | m | Old z and a × | z | a | a ÷ z |
+|---|---|---|---|---|---|---|
+| 1 · The | 0 | 0 | nothing yet | 1 | 2 | 2 |
+| 2 · cat | 0 | 0 | 1 (m unchanged) | 1 + 1 = 2 | 2 + 6 = 8 | 4 |
+| 3 · slept | log(2) | log(2) | exp(0 − log(2)) = ½ | 2 × ½ + 1 = 2 | 8 × ½ + 10 = 14 | 7 |
+
+After two tiles the running answer is 4, the hidden-key answer. The third tile raises m, halves both old sums and adds its own weight exp(log(2) − log(2)) = 1. The result 14 ÷ 2 = 7 equals the dense answer, and no old score was stored.
+
+<figure class="diagram">
+<svg role="img" aria-label="Two tile states merged under one maximum give 5, not the average 4" viewBox="0 0 480 194" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="4" y="14" width="176" height="62" rx="7" class="d-a"/>
+<text x="92" y="36" class="d-text d-bold">Tile A · score 0, V 2</text>
+<text x="92" y="58" class="d-text">m = 0, z = 1, a = 2</text>
+<rect x="4" y="96" width="176" height="62" rx="7" class="d-b"/>
+<text x="92" y="118" class="d-text d-bold">Tile B · score log 3, V 6</text>
+<text x="92" y="140" class="d-text">m = log 3, z = 1, a = 6</text>
+<path class="d-line" d="M182 45L214 76" marker-end="url(#d-arrow)"/>
+<path class="d-line" d="M182 127L214 98" marker-end="url(#d-arrow)"/>
+<rect x="220" y="34" width="256" height="96" rx="7" class="d-c"/>
+<text x="348" y="56" class="d-text d-bold">Common max m = log 3</text>
+<text x="348" y="78" class="d-text">scale A by exp(0 − log 3) = ⅓, B by 1</text>
+<text x="348" y="100" class="d-text">z = ⅓ + 1 = 4/3,  a = ⅔ + 6 = 20/3</text>
+<text x="348" y="122" class="d-text d-bold">output a ÷ z = 5</text>
+<text x="240" y="182" class="d-muted">Wrong: averaging the tiles' own outputs, (2 + 6) ÷ 2 = 4, ignores that B carries 3× the weight.</text>
+</svg>
+<figcaption>Each tile keeps m, z and a. To combine them, rescale both to the larger maximum, add the sums and divide once. Adapted from Chapter 31 of <a href="https://ykirpichev.github.io/llm-book-site/31-softmax-normalization-top-k-and-sampling.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+For a longer treatment with derivations, see [Chapter 32, FlashAttention and IO-Aware Exact Attention](https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html), of Yury Kirpichev's *Engineering Large Language Models* (free, CC BY 4.0). The diagrams in this lesson are adapted from it.
+
+**Try a six-token example.** The widget streams a longer row. It has six tokens, numbered 0 to 5, and each token has a query, a key and a value. To keep the arithmetic visible, each of these is a single number instead of a vector. **Q4** means the query of token 4: the widget computes token 4's output, so its scores are Q4 × K0, Q4 × K1 and so on up to K5, already scaled. The K row shows the keys and V the values. The outlined columns are the next tile. Before each *Next tile*, predict what the tile will do to m, then read the step box to see how z and a changed. P shows each read key's current share of the weight, exp(score − m) ÷ z. Watch the old shares shrink when a larger score arrives. After the last tile, a ÷ z equals *Dense*, the answer computed with every key at once.
+
+Then choose Q0 and Causal. Which tiles can you skip? Why is the final output exactly 2?
 
 ```widget
 flash-attention
@@ -85,6 +155,8 @@ summary: Compare materialized attention with tiled attention and account for the
 concepts: GPU memory, tiling, fusion, online softmax, recomputation
 
 **The output has N rows, but a straightforward implementation writes N² scores.** With 4,096 tokens, one head produces 16,777,216 scores. At two bytes each, that is 32 MiB for one matrix. Writing a second matrix of probabilities costs another 32 MiB of storage if both are live at once.
+
+Scale that to a model. With 2,048 tokens and 32 heads, one FP16 score or probability tensor across all heads is 256 MiB. Writing scores and probabilities and reading each back moves at least 1 GiB before Q, K, V or the output are counted. FlashAttention keeps a few numbers per row and a small output accumulator on chip, so what it saves grows with N, not N². Total traffic can still be larger than the inputs, because different query tiles reread K and V.
 
 #### Follow the data
 
@@ -149,9 +221,40 @@ concepts: FlashAttention, softmax, tiling
 
 Return to “The cat slept.” The scores are `[0, 0, log(2)]` and the values are `[2, 6, 10]`. The first tile has two keys and an average of 4. The second has one key with value 10. Averaging 4 and 10 gives 7. That happens to work because the two tiles carry equal weight. If the last score were zero, the correct answer would be 6.
 
+<figure class="diagram">
+<svg role="img" aria-label="Three equal-score keys split over parts: merged sums give 2, averaged local means give 1.5" viewBox="0 0 480 208" width="480" style="max-width:100%" text-anchor="middle">
+<rect x="10" y="10" width="140" height="56" rx="7" class="d-a"/>
+<text x="80" y="32" class="d-text d-bold">Part A · 1 key</text>
+<text x="80" y="54" class="d-text">V: 0</text>
+<path class="d-line" d="M80 68L80 88" marker-end="url(#d-arrow)"/>
+<rect x="10" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="80" y="112" class="d-text">z = 1, a = 0</text>
+<rect x="170" y="10" width="140" height="56" rx="7" class="d-a"/>
+<text x="240" y="32" class="d-text d-bold">Part B · 2 keys</text>
+<text x="240" y="54" class="d-text">V: 3, 3</text>
+<path class="d-line" d="M240 68L240 88" marker-end="url(#d-arrow)"/>
+<rect x="170" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="240" y="112" class="d-text">z = 2, a = 6</text>
+<rect x="330" y="10" width="140" height="56" rx="7" class="d-b"/>
+<text x="400" y="32" class="d-text d-bold">Part C · 0 keys</text>
+<text x="400" y="54" class="d-text">all masked</text>
+<path class="d-line" d="M400 68L400 88" marker-end="url(#d-arrow)"/>
+<rect x="330" y="92" width="140" height="30" rx="7" class="d-fill"/>
+<text x="400" y="112" class="d-text">z = 0, a = 0</text>
+<rect x="10" y="140" width="225" height="36" rx="7" class="d-box"/>
+<text x="122" y="163" class="d-text">✗ Local means (0 + 3) ÷ 2 = 1.5</text>
+<rect x="245" y="140" width="225" height="36" rx="7" class="d-c"/>
+<text x="357" y="163" class="d-text d-bold">✓ Merged sums (0 + 6) ÷ 3 = 2</text>
+<text x="240" y="198" class="d-muted">All scores are 0, so every visible key has the same weight. An empty part adds nothing.</text>
+</svg>
+<figcaption>Part A carries a third of the weight and part B two thirds, so their local answers cannot be averaged. Adding z and a, then dividing once, gives the true answer 2. Adapted from Chapter 32 of <a href="https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html">Engineering Large Language Models</a>.</figcaption>
+</figure>
+
+The same rule lets independent programs each process part of a row and merge later. Skip an empty part before rescaling, since its m is −∞.
+
 #### What survives between tiles?
 
-A large score can make exp overflow. Subtract the same number m from every score. This multiplies every exponential by the same factor, so it cancels in the final division. Keep three quantities per query.
+You streamed this state in [the first lesson](#/gym/flash-attention/attention_basics). Here the first tile holds two keys, the second holds one, and you can see what breaks when the rescale is wrong. Recall why m exists: a large score can make exp overflow. Subtracting the same m from every score multiplies every exponential by the same factor, so it cancels in the final division.
 
 | State | Meaning | After the first two keys |
 |---|---|---|
@@ -190,12 +293,16 @@ With the first visible tile, alpha is zero. Later, a constant maximum gives alph
 
 #### How the versions fit together
 
-| Version | What to practice | What to check |
-|---|---|---|
-| FA1 | Keep a normalized output between visits to a query | Can you recover the old weighted sum? |
-| FA2 | Assign each program a query tile and divide once | Can you skip future keys and still include the diagonal? |
-| FA3 | Start the next score product during softmax | Which operations can run together? |
-| FA4 | Allow small increases in the score maximum | Do you know the scale of the stored sums? |
+Each version removes a different bottleneck in the same row calculation.
+
+| Version | What held the row up | What to practice | What to check |
+|---|---|---|---|
+| FA1 | Writing the score and probability matrices to memory | Keep a normalized output between visits to a query | Can you recover the old weighted sum? |
+| FA2 | Too few independent blocks, and warps sharing partial rows | Assign each program a query tile and divide once | Can you skip future keys and still include the diagonal? |
+| FA3 | Hopper matrix units waiting on loads and softmax | Start the next score product during softmax | Which operations can run together? |
+| FA4 | Blackwell matrix units outpacing exponentials | Allow small increases in the score maximum | Do you know the scale of the stored sums? |
+
+The bottleneck column follows the FA1 to FA4 summary in [Chapter 32 of *Engineering Large Language Models*](https://ykirpichev.github.io/llm-book-site/32-flashattention-and-io-aware-exact-attention.html).
 
 The math target stays `softmax(Q Kᵀ / √d) V`. The FP32 exercises model selected ideas from each paper. The [FP16 hardware lab](#/gym/flash-kernels/fp16_tiles) explores the instructions and scheduling choices available on H100 and B200. The paper names describe the ideas being studied, so a higher version number alone cannot predict the winner.
 
