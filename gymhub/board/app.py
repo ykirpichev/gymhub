@@ -745,7 +745,8 @@ def admin_users(_admin: User = Depends(require_admin)):
     return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
             "ai": {"enabled": tutor.enabled(store), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
                    "claude": tutor.claude_enabled(), "providers": [p.public() for p in llm.available()],
-                   "tutor_provider": tutor.provider_id(store), "chat_provider": planner.chat_provider_id(store)},
+                   "tutor_provider": tutor.provider_id(store), "chat_provider": planner.chat_provider_id(store),
+                   "plans": planner.plan_summary(store)},
             "guard": fuse.report(), "env_tasks": _env_tasks_mode()}
 
 

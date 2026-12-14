@@ -94,7 +94,7 @@ async function check(browser, width) {
   assert.equal(await page.locator("#agent-goal").inputValue(), sentence);
   assert(!page.url().includes("graph"));
   await page.getByRole("link", {name:"My plans"}).click();
-  await page.getByRole("link", {name:"Generate with DeepSeek"}).click();
+  await page.getByRole("link", {name:"Generate with AI"}).click();
   await page.locator("#plan-generate").waitFor();
   can_generate_plans = false;
   await page.locator('[data-nav="home"]').click();

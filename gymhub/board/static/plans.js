@@ -593,7 +593,7 @@ const studyPlans = (() => {
       return {...day, steps: parts, next: parts.find(s => !s.done), minutes: parts.reduce((sum, s) => sum+s.minutes, 0)};
     });
     return {id: record.id, title: record.doc.title, root: root(record.id), sessions, steps,
-      minutes:record.minutes, recall:record.recall,
+      minutes:record.minutes, recall:record.recall, by:record.by,
       next: sessions.find(day => day.next), done: steps.filter(s => s.done).length};
   }
 
@@ -798,7 +798,7 @@ Available IDs:
 ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
-  function save(doc,minutes) {
+  function save(doc,minutes,by) {
     try {
       const records = read();
       const existing = records.find(r => JSON.stringify(r.doc) === JSON.stringify(doc));
@@ -810,7 +810,9 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
         return root(existing.id);
       }
       const id = Array.from(crypto.getRandomValues(new Uint32Array(3)), x => x.toString(16)).join("");
-      localStorage.setItem(libraryKey(), JSON.stringify([{id, doc, minutes, done: []}, ...records]));
+      const record = {id, doc, minutes, done: []};
+      if (typeof by === "string" && by) record.by = by.slice(0, 120);
+      localStorage.setItem(libraryKey(), JSON.stringify([record, ...records]));
       return root(id);
     } catch { throw new Error("Couldn’t save. Check that this browser allows site storage and has enough space."); }
   }
@@ -833,13 +835,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     setCrumbs([]);
     view.innerHTML = `<div class="plans agent-planner">
       <div class="page-head"><h1>Create a plan</h1><a href="#/plans">My plans</a></div>
-      <p class="muted">DeepSeek via OpenCode · GymHub study planner</p>
+      <p class="muted">GymHub study planner · Claude or GPT writes each plan</p>
       <form class="panel" id="agent-form">
         <label for="agent-goal">What do you want to learn?</label>
         <textarea id="agent-goal" required maxlength="3000" rows="5" placeholder="Describe your goal, what you already know and how much time you have."></textarea>
-        <p class="small muted">DeepSeek uses your goal and public exercise details to build daily sessions. Your notes, solutions and progress stay in this browser.</p>
+        <p class="small muted">The planner sends your goal and public exercise details to one AI model (Claude, GPT or DeepSeek) to build daily sessions. GymHub keeps the goal and the plan for 180 days, without your name, to compare models. Your notes, solutions and progress stay in this browser.</p>
         <p role="alert" id="plan-error" hidden></p>
-        <button type="submit" class="primary" id="plan-generate">Generate plan with DeepSeek →</button>
+        <button type="submit" class="primary" id="plan-generate">Generate plan →</button>
         <p role="status" id="plan-status" class="small muted"></p>
       </form>
       <a href="#/plans/manual">Choose topics and time manually</a>
@@ -853,9 +855,9 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     input.oninput = () => { lastGoal = input.value; lastError = ""; error.hidden = true; };
     function busy(active) {
       input.readOnly = button.disabled = active;
-      button.textContent = active ? "Generating your plan…" : "Generate plan with DeepSeek →";
-      status.textContent = active ? "DeepSeek is choosing exercises and writing your sessions. You can keep browsing GymHub in this tab." :
-        "Uses paid Modal inference. Your plan opens automatically and is saved in My plans.";
+      button.textContent = active ? "Generating your plan…" : "Generate plan →";
+      status.textContent = active ? "The planner is choosing exercises and writing your sessions, usually in under a minute. You can keep browsing GymHub in this tab." :
+        "Your plan opens automatically and is saved in My plans.";
     }
     function watch(job) {
       busy(true);
@@ -883,13 +885,14 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       lastGoal = goal;
       lastError = "";
       pending = api("/api/plans/generate", {method: "POST", body: JSON.stringify({goal})})
-        .then(raw => {
+        .then(({model, ...raw}) => {
           const doc = validate(raw, items);
-          const href = save(doc);
+          const by = model?.label ? model.label + (model.seconds ? ` in ${Math.round(model.seconds)} s` : "") : undefined;
+          const href = save(doc, undefined, by);
           const notice = view.querySelector("#plan-pending");
           if (notice) {
             notice.href = href;
-            notice.textContent = "Your plan is ready · " + doc.title;
+            notice.textContent = "Your plan is ready · " + doc.title + (model?.label ? " · by " + model.label : "");
           }
           return href;
         }).finally(() => { pending = null; });
@@ -995,6 +998,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const featured = index === 0;
     return `<article class="plan-row ${featured ? "studio-feature studio-banner" : "panel"}" aria-labelledby="plan-title-${index}">
       <h2 id="plan-title-${index}">${esc(plan.title)}</h2>
+      ${typeof plan.by === "string" ? `<p class="small muted plan-by">Written by ${esc(plan.by)}</p>` : ""}
       <p>${step ? `<strong>${resume ? "In progress" : "Next up"}</strong> ${esc(step.title)}
         <span class="plan-timing">Day ${day+1} of ${plan.sessions.length} · ${esc(step.minutes)} min</span>`
         : complete ? "Plan complete" : "Remaining activities are unavailable. You can still review your notes."}</p>
@@ -1039,7 +1043,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <h2>Create your first study plan</h2>
           <p>Choose a goal and how much time you have each day. GymHub will organize your practice into daily sessions.</p>
           <div class="studio-actions">
-            <a class="button primary" href="#/plans/new">${canGeneratePlans() ? "Generate with DeepSeek" : "Create plan"} ${studioIcon("arrow")}</a>
+            <a class="button primary" href="#/plans/new">${canGeneratePlans() ? "Generate with AI" : "Create plan"} ${studioIcon("arrow")}</a>
             ${canGeneratePlans() ? '<a href="#/plans/manual">Choose topics manually</a>' : ""}
           </div>
         </section>`}

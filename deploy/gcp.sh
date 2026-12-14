@@ -746,7 +746,7 @@ cmd_reopen() {
 
 # Collections whose documents may carry expire_at: keep equal to EXPIRING in gymhub/store.py
 # (tests/test_retention.py checks). Submissions and everything else never get the field, so stay.
-TTL_COLLECTIONS="jobs usage attempts throttle registrations board_usage metrics_active"
+TTL_COLLECTIONS="jobs usage attempts throttle registrations board_usage metrics_active plan_runs"
 
 cmd_ttl() {
   # A TTL policy per collection group: Firestore deletes a document some time (usually within a day)

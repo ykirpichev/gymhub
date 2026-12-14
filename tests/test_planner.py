@@ -356,3 +356,118 @@ def test_member_chat_is_course_scoped(monkeypatch, production_planner, board, pe
     calls[:] = calls[:3]
     board.store.set("study_chat_access", UIDS["bob"], {"gyms": []})
     assert member.post(path, json=body, headers=headers).status_code == 403
+
+
+def _prod(monkeypatch, tmp_path):
+    """A production-shaped board where the owner may generate plans; returns (request, owner, store)."""
+    from gymhub.store import SqliteStore
+
+    owner = planner.auth.User("1", "owner@example.com", role="admin")
+    monkeypatch.setattr(planner, "BINARY", tmp_path)
+    secret = tmp_path / "inference"
+    secret.write_text("test-key")
+    monkeypatch.setattr(planner, "PROVIDER_KEY", secret)
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.delenv("GYMHUB_PLAN_MODELS", raising=False)
+    for name, value in {"GYMHUB_AUTH": "app", "GYMHUB_PUBLIC_URL": "https://gymhub.dev", "K_SERVICE": "gymhub-board",
+                        "GYMHUB_ADMIN_EMAILS": owner.email, "GYMHUB_PLANNER_ENDPOINT": "test.us-west.modal.direct",
+                        "ANTHROPIC_API_KEY": "sk-test", "OPENAI_API_KEY": "sk-test"}.items():
+        monkeypatch.setenv(name, value)
+    req = Request({"type": "http", "scheme": "https", "path": "/api/plans/generate",
+                   "headers": [(b"host", b"gymhub.dev"), (b"origin", b"https://gymhub.dev")]})
+    monkeypatch.setattr(planner, "choices", lambda *_: {"gym/a": ["gym"], "gym/b": ["gym"]})
+    monkeypatch.setattr(planner, "PLAN_COOLDOWN", 0)
+    return req, owner, SqliteStore(str(tmp_path / "test.db"))
+
+
+def _reply(p, text, **kw):
+    reply = planner.llm.Reply(text=text, provider=p.id, model=p.model, input_tokens=4000, output_tokens=900,
+                              seconds=12.5, first_token_seconds=1.0, **kw)
+    reply.usd = planner.llm.cost(p, reply)
+    return reply
+
+
+def test_plan_models_random_requested_and_fallbacks(monkeypatch, tmp_path):
+    import random
+
+    _, _, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.delenv("OPENAI_API_KEY")
+    seen = {tuple(p.id for p in planner.plan_models(store, rng=random.Random(seed))) for seed in range(30)}
+    assert all(len(ids) == planner.PLAN_TRIES and len(set(ids)) == len(ids) for ids in seen)
+    assert {ids[0] for ids in seen} == {"claude", "claude-opus", "claude-haiku"}  # no OpenAI key: never GPT
+    assert planner.plan_models(store, "claude-haiku")[0].id == "claude-haiku"
+    assert planner.plan_models(store, "planner") == []
+    with pytest.raises(HTTPException) as err:
+        planner.plan_models(store, "openai")
+    assert err.value.status_code == 400
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "claude-haiku")
+    assert [p.id for p in planner.plan_models(store)] == ["claude-haiku"]
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "planner")
+    assert planner.plan_models(store) == []
+    monkeypatch.delenv("GYMHUB_PLAN_MODELS")
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    assert planner.plan_models(store) == []  # no keys: DeepSeek
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    store.set("settings", "ai", {"monthly_usd": 1})
+    planner.tutor.charge_board(store, 1.5)
+    assert planner.plan_models(store) == []  # the board's monthly cap: DeepSeek
+
+
+def test_paid_plan_is_recorded_and_charged_to_the_board(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    plan = {"title": "Graphs", "days": [{"title": "BFS", "steps": [2, 1]}]}
+    calls = []
+
+    def complete(p, system, prompt, **kw):
+        calls.append((p.id, kw["effort"], kw["max_tokens"]))
+        return _reply(p, "```json\n" + json.dumps(plan) + "\n```")
+
+    monkeypatch.setattr(planner.llm, "complete", complete)
+    monkeypatch.setattr(planner, "run", lambda *_: pytest.fail("DeepSeek must not run when a paid model answered"))
+    out = planner.generate(req, planner.Goal(goal="graphs", provider="claude-haiku"), store, owner)
+    assert out["days"][0]["steps"] == ["gym/b", "gym/a"]
+    assert out["model"]["provider"] == "claude-haiku" and out["model"]["label"] == "Claude Haiku 5.5"
+    assert calls == [("claude-haiku", "fast", planner.OUTPUT_TOKENS)]
+    assert planner.tutor.board_usage(store)["usd"] == pytest.approx(out["model"]["usd"], abs=1e-4)
+    runs = [doc for _, doc in store.recent("plan_runs", "at", 10)]
+    assert len(runs) == 1 and runs[0]["ok"] and runs[0]["goal"] == "graphs" and "uid" not in runs[0]
+    assert json.loads(runs[0]["plan"])["title"] == "Graphs" and runs[0]["expire_at"]
+    summary = planner.plan_summary(store)
+    assert summary["models"] == [{"id": "claude-haiku", "label": "Claude Haiku 5.5", "model": "claude-haiku-5-5",
+                                  "plans": 1, "failed": 0, "seconds": 12.5, "usd": round(out["model"]["usd"], 4), "days": 1.0}]
+    assert set(summary["choices"]) == {"claude", "claude-opus", "claude-haiku", "openai"}
+
+
+def test_failed_paid_models_fall_back_to_deepseek(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    tried = []
+
+    def complete(p, system, prompt, **kw):
+        tried.append(p.id)
+        if len(tried) == 1:
+            raise planner.llm.ProviderError("busy", 529)
+        return _reply(p, "not a plan")
+
+    monkeypatch.setattr(planner.llm, "complete", complete)
+    monkeypatch.setattr(planner, "run", lambda config, prompt: json.dumps(
+        {"type": "text", "part": {"text": json.dumps({"title": "T", "days": [{"title": "D", "steps": [1]}]})}}))
+    out = planner.generate(req, planner.Goal(goal="graphs"), store, owner)
+    assert len(tried) == planner.PLAN_TRIES and len(set(tried)) == len(tried)
+    assert out["model"]["provider"] == "planner" and out["days"][0]["steps"] == ["gym/a"]
+    runs = sorted((doc for _, doc in store.recent("plan_runs", "at", 10)), key=lambda d: d["at"])
+    assert [(r["ok"], r["error"]) for r in runs] == [(False, "ProviderError"), (False, "unusable plan"), (True, "")]
+    assert runs[-1]["fallback"] is True
+    rows = {r["id"]: r for r in planner.plan_summary(store)["models"]}
+    assert rows["planner"]["plans"] == 1 and rows["planner"]["usd"] is None
+    assert sum(r["failed"] for r in rows.values()) == 2
+
+
+def test_deepseek_only_without_keys(monkeypatch, tmp_path):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.delenv("OPENAI_API_KEY")
+    monkeypatch.setattr(planner.llm, "complete", lambda *a, **k: pytest.fail("no paid model without keys"))
+    monkeypatch.setattr(planner, "run", lambda config, prompt: json.dumps(
+        {"type": "text", "part": {"text": json.dumps({"title": "T", "days": [{"title": "D", "steps": [2]}]})}}))
+    out = planner.generate(req, planner.Goal(goal="graphs"), store, owner)
+    assert out["model"]["label"] == planner.PLANNER_LABEL and out["days"][0]["steps"] == ["gym/b"]

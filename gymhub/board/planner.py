@@ -7,6 +7,7 @@ planner's endpoint is charged to the board's monthly cap and to the member's own
 
 import json
 import logging
+import random
 import time
 import os
 import re
@@ -132,6 +133,8 @@ def planner_choice() -> dict:
 class Goal(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     goal: str = Field(min_length=1, max_length=3000)
+    # Optional: one model to write this plan ("planner" for DeepSeek). Without it a random plan model answers.
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
 
 
 class Turn(BaseModel):
@@ -254,11 +257,17 @@ def final_text(output):
 
 
 def decode(output, activities):
+    """A plan from OpenCode's JSON event output (DeepSeek)."""
+    return decode_text(final_text(output), activities)
+
+
+def decode_text(text, activities, label="DeepSeek"):
+    """A plan from a model's answer: plan JSON whose steps are activity numbers (or study cards), with each
+    number replaced by its gym/slug."""
     try:
-        text = final_text(output)
-        doc = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text, flags=re.I))
+        doc = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text.strip(), flags=re.I))
         keys = list(activities)
-        if not 1 <= len(doc["days"]) <= 30:
+        if not isinstance(doc, dict) or not 1 <= len(doc["days"]) <= 30:
             raise ValueError
         for day in doc["days"]:
             if not isinstance(day["steps"], list) or not 1 <= len(day["steps"]) <= 12:
@@ -272,8 +281,8 @@ def decode(output, activities):
                     raise ValueError
                 day["steps"][i] = keys[ref-1]
         return doc
-    except (ValueError, KeyError, IndexError, TypeError, RecursionError):
-        raise HTTPException(502, "DeepSeek returned an incomplete plan. Try a shorter schedule or regenerate.") from None
+    except (ValueError, KeyError, IndexError, TypeError, RecursionError, AttributeError):
+        raise HTTPException(502, f"{label} returned an incomplete plan. Try a shorter schedule or regenerate.") from None
 
 
 def token(config):
@@ -480,10 +489,143 @@ def connection(request, store, user, *, chat_gym=None, generate_plan=False):
         BUSY.leave(who)
 
 
+# ---- which model writes a plan ---------------------------------------------------------------------
+#
+# A plan is one completion, so a Claude or OpenAI model writes it in real time (tens of seconds) instead of
+# DeepSeek through OpenCode (minutes). Each plan goes to a random configured plan model: that spreads the load
+# over the providers and is a running A/B of plan quality, speed and cost. Every attempt is recorded
+# (plan_runs: model, seconds, tokens, $, the goal and the plan, no account id; plan_models/<month>: totals per
+# model for Admin > AI spend). DeepSeek writes the plan when no plan model has a key, the board's monthly AI cap
+# is reached, or the plan models failed. Plans are charged to the board's AI spend, never a member's own budget.
+
+PLAN_MODELS = ("claude", "claude-opus", "claude-haiku", "openai")
+PLAN_TRIES = 2  # paid models tried, each a different one, before DeepSeek
+PLAN_EFFORT = "fast"  # low reasoning effort: the plan streams at once; the prompt already spells out the format
+PLAN_SYSTEM = "You are GymHub's study planner. Follow the user's instructions exactly and answer with one JSON object only."
+PLAN_RUN_DAYS = 180
+
+
+def plan_model_ids() -> list[str]:
+    """GYMHUB_PLAN_MODELS: comma-separated provider ids (gymhub/llm.py); "planner" or "off" keeps DeepSeek only."""
+    raw = os.environ.get("GYMHUB_PLAN_MODELS")
+    ids = PLAN_MODELS if raw is None else [part.strip() for part in raw.split(",") if part.strip()]
+    return [i for i in ids if i not in (PLANNER_PROVIDER, "off")]
+
+
+def plan_models(store, requested: str | None = None, rng=random) -> list:
+    """The paid models to try for one plan, in order: the requested one first if it is set up, the rest at random.
+    Empty when DeepSeek should write it (requested "planner", no keys, or the board's AI cap reached)."""
+    if requested == PLANNER_PROVIDER:
+        return []
+    ready = [p for p in (llm.get(i) for i in plan_model_ids()) if p is not None and p.configured()]
+    if requested and requested not in {p.id for p in ready}:
+        raise HTTPException(400, f"{requested} can't write plans on this board. Pick another model.")
+    if not ready or (store is not None and tutor.board_cap_reached(store)):
+        return []
+    rng.shuffle(ready)
+    if requested:
+        ready.sort(key=lambda p: p.id != requested)
+    return ready[:PLAN_TRIES]
+
+
+def record_plan(store, *, provider, label, model, ok, seconds, goal, plan=None, error="", reply=None, fallback=False):
+    """One plan attempt, for comparing models later; and this month's totals per model (one small document)."""
+    if store is None:
+        return
+    stats = reply.stats() if reply is not None else {"seconds": round(seconds, 2), "first_token_seconds": None,
+                                                     "input_tokens": 0, "output_tokens": 0, "usd": None}
+    month = tutor.month()
+    run = {**stats, "provider": provider, "label": label, "model": model, "ok": ok, "error": error[:200],
+           "fallback": fallback, "at": time.time(), "month": month, "goal": goal[:3000],
+           "days": len(plan["days"]) if plan else 0, "plan": json.dumps(plan, ensure_ascii=False)[:60000] if plan else "",
+           "expire_at": expires_in(PLAN_RUN_DAYS * 86400)}
+    log = logging.getLogger("gymhub.board")
+    try:
+        store.set("plan_runs", secrets.token_hex(10), run)
+
+        def add(doc):
+            doc = dict(doc or {"month": month, "models": {}})
+            row = dict(doc.setdefault("models", {}).get(provider) or {"label": label, "model": model})
+            row["plans" if ok else "failed"] = row.get("plans" if ok else "failed", 0) + 1
+            if ok:
+                row["seconds"] = row.get("seconds", 0.0) + stats["seconds"]
+                row["usd"] = row.get("usd", 0.0) + (stats["usd"] or 0.0)
+                row["output_tokens"] = row.get("output_tokens", 0) + stats["output_tokens"]
+                row["days"] = row.get("days", 0) + run["days"]
+            doc["models"] = {**doc["models"], provider: row}
+            return doc
+
+        store.transact("plan_models", month, add)
+    except Exception:  # noqa: BLE001  a lost record never costs the learner their plan
+        log.warning("Could not record a plan run", exc_info=True)
+    log.info("Study plan by %s (%s): ok=%s %.1fs $%s %s", provider, model, ok, stats["seconds"], stats["usd"], error)
+
+
+def plan_summary(store) -> dict:
+    """This month's plans per model for Admin > AI spend: count, failures, mean seconds, mean $ and days."""
+    doc = store.get("plan_models", tutor.month()) or {}
+    rows = []
+    for pid, row in sorted((doc.get("models") or {}).items()):
+        done = row.get("plans", 0)
+        rows.append({"id": pid, "label": row.get("label", pid), "model": row.get("model", ""), "plans": done,
+                     "failed": row.get("failed", 0),
+                     "seconds": round(row.get("seconds", 0) / done, 1) if done else None,
+                     "usd": round(row.get("usd", 0) / done, 4) if done and pid != PLANNER_PROVIDER else None,
+                     "days": round(row.get("days", 0) / done, 1) if done else None})
+    return {"month": tutor.month(), "models": rows, "choices": [p.id for p in (llm.get(i) for i in plan_model_ids())
+                                                                  if p is not None and p.configured()]}
+
+
+def _paid_plan(store, chosen, goal, prompt, activities):
+    """One plan from a Claude or OpenAI model, or None (recorded) when it failed or wrote an unusable plan."""
+    started = time.monotonic()
+    reply = None
+    try:
+        reply = llm.complete(chosen, PLAN_SYSTEM, prompt, max_tokens=OUTPUT_TOKENS, effort=PLAN_EFFORT)
+        if store is not None:
+            tutor.charge_board(store, reply.usd)
+        if reply.stop == "refusal":
+            raise ValueError("refused")
+        if reply.stop == "length":
+            raise ValueError("cut off at the token limit")
+        doc = decode_text(reply.text, activities, chosen.label)
+    except HTTPException:
+        record_plan(store, provider=chosen.id, label=chosen.label, model=reply.model, ok=False, seconds=reply.seconds,
+                    goal=goal, error="unusable plan", reply=reply)
+        return None
+    except Exception as exc:  # noqa: BLE001  any provider failure: try the next model
+        logging.getLogger("gymhub.board").warning("Study plan from %s failed: %r", chosen.id, exc)
+        record_plan(store, provider=chosen.id, label=chosen.label, model=getattr(reply, "model", chosen.model), ok=False,
+                    seconds=time.monotonic() - started, goal=goal, error=str(exc) if isinstance(exc, ValueError) else type(exc).__name__,
+                    reply=reply)
+        return None
+    record_plan(store, provider=chosen.id, label=chosen.label, model=reply.model, ok=True, seconds=reply.seconds,
+                goal=goal, plan=doc, reply=reply)
+    return {**doc, "model": {**reply.stats(), "label": chosen.label}}
+
+
 def generate(request, body, store, user=None):
+    """Write a study plan for the learner's goal. Returns the plan plus "model": who wrote it, seconds and $."""
     with connection(request, store, user, generate_plan=True) as config:
         activities = choices(store, body.goal)
-        return decode(run(config, instructions(body.goal, activities)), activities)
+        prompt = instructions(body.goal, activities)
+        tried = plan_models(store, body.provider)
+        for chosen in tried:
+            plan = _paid_plan(store, chosen, body.goal, prompt, activities)
+            if plan is not None:
+                return plan
+        started = time.monotonic()
+        try:
+            doc = decode(run(config, prompt), activities)
+        except HTTPException as exc:
+            record_plan(store, provider=PLANNER_PROVIDER, label=PLANNER_LABEL, model=MODEL, ok=False,
+                        seconds=time.monotonic() - started, goal=body.goal, error=str(exc.detail), fallback=bool(tried))
+            raise
+        seconds = time.monotonic() - started
+        record_plan(store, provider=PLANNER_PROVIDER, label=PLANNER_LABEL, model=MODEL, ok=True, seconds=seconds,
+                    goal=body.goal, plan=doc, fallback=bool(tried))
+        return {**doc, "model": {"provider": PLANNER_PROVIDER, "label": PLANNER_LABEL, "model": MODEL,
+                                 "seconds": round(seconds, 2), "usd": None}}
 
 
 def _chat_text(reply, started):
