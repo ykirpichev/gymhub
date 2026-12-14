@@ -1,6 +1,7 @@
 /* Checkout Ledger uses the board theme, including explicit theme overrides. */
-#view:has(> .cl-guide) { max-width: 1180px; }
+#view:has(.cl-guide) { max-width: 1180px; }
 .cl-guide {
+  grid-column: 1 / -1;
   --cl-green: color-mix(in srgb, var(--good) 10%, var(--panel));
   --cl-ink: color-mix(in srgb, var(--good) 78%, var(--text));
   --cl-dim: color-mix(in srgb, var(--muted) 75%, var(--text));

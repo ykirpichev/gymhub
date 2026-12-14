@@ -24,6 +24,10 @@ from pydantic import BaseModel, Field
 from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
+from gymhub.board import boxoffice, bench_runner, diagnostics
+from gymhub.board import mocks
+from gymhub.board import family, mock_history, ml_solutions
+from gymhub.board import study
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -43,6 +47,7 @@ app.include_router(authoring.router)
 app.include_router(poolmachines.router)
 app.include_router(legal.router)
 app.include_router(seo.router)
+app.include_router(ml_solutions.router)
 
 
 def _mount_env_tasks() -> None:
@@ -185,7 +190,9 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Referrer-Policy"] = "same-origin"
+    # Google's sign-in iframe checks the board origin. Keep paths and queries private.
+    google_sign_in = request.url.path == "/" and mode() == "app"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin" if google_sign_in else "same-origin"
     if not seo.indexable(request):  # staging, local boards, and production's run.app address (gymhub/board/seo.py)
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
     if request.url.path.startswith("/api/"):
@@ -341,11 +348,11 @@ def _paused_staging_response(request: Request) -> Response | None:
     return _resting_response(path)
 
 
-def _resting_response(path: str) -> Response:
+def _resting_response(path: str, show_study: bool = False) -> Response:
     headers = {"Retry-After": "3600", "Cache-Control": "no-store"}
     if path.startswith(("/api/", "/v1/")):
-        return JSONResponse({"detail": RESTING, "resting": True}, status_code=503, headers=headers)
-    return HTMLResponse(f"<!doctype html><meta charset=utf-8><title>GymHub</title><p>{RESTING}</p>",
+        return JSONResponse({"detail": RESTING, "resting": True, "study": show_study}, status_code=503, headers=headers)
+    return HTMLResponse(study.pause_page(RESTING, show_study),
                         status_code=503, headers=headers)
 
 
@@ -379,8 +386,11 @@ async def guard_requests(request: Request, call_next):
         if paused is not None:
             fuse.add("egress", len(paused.body))
             return paused
-    elif fuse.resting and not path.startswith(RESTING_PATHS) and not await run_in_threadpool(_is_admin_request, request, uid):
-        return _resting_response(path)
+    elif fuse.resting and not path.startswith(RESTING_PATHS):
+        show_study = study.available(fuse)
+        reader = show_study and request.method == "GET" and path == study.PATH
+        if not reader and not await run_in_threadpool(_is_admin_request, request, uid):
+            return _resting_response(path, show_study)
     elif _catalog_deferred and not fuse.resting:
         await run_in_threadpool(_resume_catalog)
     with guard.request_usage(request.scope):
@@ -541,13 +551,89 @@ def _env_tasks_mode() -> str:
     return envtasks.mode()
 
 
+@app.post("/api/agent-benchmarks/practice")
+def practice_agent_benchmark(body: bench_runner.Practice, _user: User = Depends(current_user)):
+    return bench_runner.practice(body)
+
+
+@app.post("/api/agent-benchmarks/boxoffice")
+def practice_sale(body: boxoffice.Practice, _user: User = Depends(current_user)):
+    return boxoffice.practice(body)
+
+
+@app.get("/api/arena/boxoffice")
+def weekly_sale(previous: bool = False, user: User = Depends(current_user)):
+    return boxoffice.board(store, user.uid, previous)
+
+
+@app.post("/api/arena/boxoffice")
+def play_sale(body: boxoffice.Decision, user: User = Depends(current_user)):
+    return boxoffice.decide(store, user.uid, body)
+
+
+@app.post("/api/agent-benchmarks/review")
+def review_trial(body: bench_runner.Review, _user: User = Depends(current_user)):
+    return bench_runner.review(body)
+
+
+@app.post("/api/agent-benchmarks/review/advice")
+def review_advice(request: Request, body: bench_runner.Advice, user: User = Depends(require_admin)):
+    return bench_runner.advice(request, body, store, user)
+
+
+@app.get("/api/arena/review")
+def review_scores(task: bench_runner.ReviewTask, seed: int, mode: bench_runner.HumanMode,
+                  user: User = Depends(current_user)):
+    if seed not in (1, 2, 3):
+        raise HTTPException(422, "Choose seed 1, 2 or 3.")
+    return bench_runner.case_standings(store, user.uid, bench_runner.review_case(task, seed, mode))
+
+
+@app.post("/api/arena/review/turn")
+def advance_review(body: bench_runner.ReviewTurn, user: User = Depends(current_user)):
+    return bench_runner.review_turn(store, user.uid, body)
+
+
+@app.post("/api/arena/review")
+def enter_review(body: bench_runner.ReviewEntry, user: User = Depends(current_user)):
+    return bench_runner.enter_review(store, user.uid, body)
+
+
+@app.get("/api/arena")
+def arena_scores(task: bench_runner.ArenaTask, seed: int, user: User = Depends(current_user)):
+    if seed not in (1, 2, 3):
+        raise HTTPException(422, "Choose seed 1, 2 or 3.")
+    return bench_runner.standings(store, user.uid, task, seed)
+
+
+@app.post("/api/arena")
+def enter_arena(body: bench_runner.Entry, user: User = Depends(current_user)):
+    return bench_runner.enter(store, user.uid, body)
+
+
+@app.post("/api/agent-benchmarks/run")
+def run_agent_benchmark(request: Request, body: bench_runner.Run, user: User = Depends(require_admin)):
+    return bench_runner.run(request, body, store, user)
+
+
 @app.post("/api/plans/generate")
-def generate_plan(request: Request, body: planner.Goal, _admin: User = Depends(require_admin)):
-    return planner.generate(request, body, store, _admin)
+def generate_plan(request: Request, body: planner.Goal, user: User = Depends(current_user)):
+    return planner.generate(request, body, store, user)
 
 
 @app.post("/api/plans/chat")
-def study_chat(request: Request, body: planner.Question, user: User = Depends(require_admin)):
+def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
+    if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):
+        raise HTTPException(403, "Study chat is unavailable for this account or gym.")
+    if body.practice_task:
+        if not _env_tasks_allowed(user) or body.selection or body.gym:
+            raise HTTPException(403, "Task assistance is unavailable here.")
+        task = store.get("task_versions", body.practice_task)
+        if not task or "practice" not in (task.get("modes") or []):
+            raise HTTPException(404, "No such practice task")
+        if not (store.get("gyms", task["gym_id"]) or {}).get("tutor", True):
+            raise HTTPException(403, "The owner of this gym turned the tutor off")
+        body.context = (task["title"] + "\n" + task["statement"])[:13000] + "\n" + body.context[:3000]
     if body.gym and not require_gym(user, body.gym).get("tutor", True):
         raise HTTPException(403, "The owner of this gym turned the tutor off")
     return planner.chat(request, body, store, user)
@@ -558,13 +644,14 @@ def me(request: Request, user: User = Depends(current_user)):
     # Every page load starts here: wake this user's own workers now, so they already poll fast by the
     # time the first test is submitted (gymhub/board/workers.py; at most one write a minute).
     workers.record_activity(user)
-    me = {"user": user.public(), "auth": mode(), "can_run": auth.can_run(user), "owner": is_owner(user),
+    me = {"user": user.public(), "auth": mode(), "assessment_gyms": sorted(diagnostics.FORMS), "can_run": auth.can_run(user), "owner": is_owner(user),
           "pools": workers.pools_enabled(), "env_tasks": _env_tasks_allowed(user),
           "arena_preview": bool(user.is_admin and _env_tasks_mode() and os.environ.get("GYMHUB_ARENA_PREVIEW") == "1"),
           "notifications": (store.get("users", user.uid) or {}).get("notifications") or {"jobs": True, "machines": True}}
     if user.is_admin and planner.enabled(request, user):
         me["plan_agent"] = True
     if not user.is_admin:
+        me.update(planner.member_access(request, store, user))
         me["usage"] = quotas.usage(store, user.uid)
         me["limits"] = quotas.limits(store)
     if me["env_tasks"] and me["can_run"] and os.environ.get("GYMHUB_HOSTED_AGENTS") in ("preview", "pilot"):
@@ -1060,6 +1147,15 @@ def _user_progresses(user: User) -> dict[str, dict]:
     return {doc.get("gym"): (doc.get("data") or {}) for _id, doc in store.where("user_progress", "uid", user.uid)}
 
 
+from gymhub.board import ml_weekly
+@app.get("/api/ml100/weekly")
+def ml_challenge(week: str | None = None, user: User = Depends(current_user)):
+    try:
+        return ml_weekly.scorecard(store, user, now(), week)
+    except ValueError:
+        raise HTTPException(404, "No ML challenge for this week") from None
+
+
 @app.get("/api/home")
 def home(user: User = Depends(current_user), view: str = ""):
     """The unqualified API includes job history. Board views only fetch what they display."""
@@ -1113,6 +1209,84 @@ def _public_gym(doc: dict, user: User) -> dict:
     return shown
 
 
+@app.post("/api/gyms/{gym}/sharing/code")
+def viewer_code(gym: str, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.make_code(store, gym, user)
+
+
+@app.post("/api/gyms/{gym}/sharing/check")
+def check_viewer(gym: str, body: family.Viewer, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return {"name": family.viewer(store, gym, body, user)[1]}
+
+
+@app.post("/api/gyms/{gym}/sharing")
+def share_snapshot(gym: str, body: family.Share, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.share(store, gym, body, user)
+
+
+@app.get("/api/gyms/{gym}/sharing")
+def sharing_status(gym: str, user: User = Depends(current_user)):
+    row = store.get("round_shares", family.key(gym, user)) or {}
+    return {"until": row.get("until", 0)}
+
+
+@app.delete("/api/gyms/{gym}/sharing")
+def revoke_snapshot(gym: str, user: User = Depends(current_user)):
+    store.delete("round_shares", family.key(gym, user))
+    return {"until": 0}
+
+
+@app.post("/api/gyms/{gym}/sharing/read")
+def read_snapshot(gym: str, body: family.Link, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return family.read(store, gym, body, user, require_gym)
+
+
+@app.post("/api/gyms/{gym}/mock-plan")
+def sync_mock_plan(gym: str, body: mock_history.Sync, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return mock_history.sync(store, gym, user, body)
+
+
+@app.delete("/api/gyms/{gym}/mock-plan")
+def delete_mock_plan(gym: str, body: mock_history.Account, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return mock_history.remove(store, gym, user, body)
+
+
+@app.post("/api/gyms/{gym}/mock-quiz")
+def mock_quiz(gym: str, body: mocks.Quiz, user: User = Depends(current_user)):
+    doc = require_gym(user, gym)
+    return mocks.quiz(store, gym, doc, body)
+
+
+@app.get("/api/gyms/{gym}/mock")
+def mock_form(gym: str, user: User = Depends(current_user), paper: str = "a"):
+    require_gym(user, gym)
+    return mocks.prompts(store, gym, paper)
+
+
+@app.post("/api/gyms/{gym}/mock")
+def mock_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(current_user), paper: str = "a"):
+    require_gym(user, gym)
+    return mocks.grade(store, gym, body, paper)
+
+
+@app.get("/api/gyms/{gym}/diagnostic")
+def diagnostic_prompts(gym: str, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return diagnostics.prompts(gym)
+
+
+@app.post("/api/gyms/{gym}/diagnostic")
+def diagnostic_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(current_user)):
+    require_gym(user, gym)
+    return diagnostics.grade(gym, body)
+
+
 @app.get("/api/gyms/{gym}")
 def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     doc = require_gym(user, gym)  # unlisted gyms open only after joining with the link's code (POST .../join)
@@ -1120,7 +1294,10 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal
     problems.sort(key=lambda problem: problem.get("order", 0))
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
+            "mastery": {r["slug"]: reviews.summary(r) for _, r in store.where_all("reviews", {"uid": user.uid, "gym": gym})
+                        if r.get("independent_at") and r.get("slug") in current},
             "tests_changed": _tests_changed(user, gym, current), "path": _path_links(user, gym, doc),
+            **({"diagnostic": {**diagnostics.summary(gym), "mock": gym in mocks.FORMS}} if gym in diagnostics.FORMS else {}),
             **_medal_fields(user, gym, doc)}
 
 
@@ -1157,6 +1334,26 @@ def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict
         if solve.get("gym") == gym and current.get(slug) and solve.get("tests_hash") != current[slug]:
             changed.setdefault(slug, []).append(solve.get("lang") or "")
     return changed
+
+
+@app.post("/api/gyms/{gym}/problems/{slug}/independent-check")
+def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(current_user)):
+    """A fresh scratch workspace. The server chooses and binds the delayed challenge."""
+    gym_doc = require_gym(user, gym)
+    if not auth.can_run(user):
+        raise HTTPException(403, "Running code is not enabled on this board.")
+    origin = store.get("problems", problem_id(gym, slug))
+    if not origin or (origin.get("kind") or "code") != "code" or not origin.get("langs") or origin.get("warmup"):
+        raise HTTPException(404, "No coding check for this exercise")
+    record = store.get("reviews", f"{user.uid}__{gym}__{slug}") or {}
+    mastery = reviews.ready(record, now())
+    target = reviews.related(origin, [p for _, p in catalog.problems(store, gym)]) if mastery else origin
+    attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume)
+    # Whitelist the starter materials. Never hydrate a review with a saved solution or history.
+    public = {key: target[key] for key in (*LIST_FIELDS, "statement", "starters", "examples", "case_template") if key in target}
+    return {"problem": public, "gym": {**_public_gym(gym_doc, user), "id": gym, "tutor": False},
+            "jobs": [], "progress": {}, "check_id": attempt, "mastery_check": mastery,
+            "origin_title": origin.get("title", slug)}
 
 
 @app.get("/api/gyms/{gym}/problems/{slug}")
@@ -1208,6 +1405,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
             tests_changed[lang] = {"version": solve.get("version"), "at": solve.get("at")}
     thresholds = medals.thresholds_for(gym_doc, doc) if kind == "code" else None
     return {
+        "mastery": reviews.summary(store.get("reviews", f"{user.uid}__{gym}__{slug}")) if kind == "code" else {},
         "problem": doc, "gym": {**_public_gym(gym_doc, user), "id": gym}, "progress": progress, "jobs": jobs[:20],
         "owner": not uses_workspace(user, gym_doc), "bests": bests, "tests_changed": tests_changed,
         "medals": {"thresholds": thresholds, "mine": medals.for_gym(store, user.uid, gym).get(slug)} if thresholds else None,
@@ -1234,6 +1432,7 @@ def open_editorial(gym: str, slug: str, user: User = Depends(auth.publisher)):  
     doc = store.get("problems", problem_id(gym, slug))
     if doc is None or not doc.get("editorial"):
         raise HTTPException(404, "This exercise has no editorial")
+    reviews.assisted(store, user.uid, gym, slug)
     store.set("editorial_views", _editorial_id(user, gym, slug), {"uid": user.uid, "gym": gym, "slug": slug, "at": now()})
     return {"editorial": doc["editorial"]}
 
@@ -1317,12 +1516,24 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     owner = not uses_workspace(user, gym_doc)
     # Re-solving from scratch (spaced review): a scratch run that never replaces the saved solution.
     review = request.action == "test" and request.options.get("review") is True and request.code is not None
+    check = None
+    if "check_id" in request.options:
+        check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
+        if (not review or not check or check["id"] != request.options["check_id"]
+                or check["tests_hash"] != problem.get("tests_hash")):
+            raise HTTPException(409, "This check has ended or changed. Start a fresh check from practice.")
+    if request.action == "hint":
+        reviews.assisted(store, user.uid, request.gym, request.slug)
     requires = routing.requirements(request.gym, gym_doc, request.lang)
     # An uploaded gym's jobs grade with the version the learner is looking at.
     bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
     routed = {"gym": request.gym, "slug": request.slug, "lang": request.lang, "action": request.action, "uid": user.uid,
               "isolated": not owner or review, "requires": requires, "bundle": bundle}
     target = request.target if request.action in RUN_ACTIONS and request.target else None
+    from gymhub import flashgpu
+
+    if request.action in RUN_ACTIONS and not target and flashgpu.targets(routed):
+        raise HTTPException(400, "Select a compatible GPU in Run on before starting this hardware lab.")
     if target is not None:  # Run on: only where this user could be routed anyway
         refused = runtargets.check(store, {**routed, "target": target})
         if refused:
@@ -1378,6 +1589,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
             "action": request.action,
             "code": request.code,
             "options": options,
+            **({"check": check} if check else {}),
             "status": "queued",
             "created_at": now(),
             "created_by": user.email,
@@ -1403,7 +1615,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
                                       job={"isolated": not owner or review, "bundle": bundle, "action": request.action})
         if warning and request.action in gpufallback.ACTIONS:
-            # None of their machines can grade it: the cloud GPU may (gymhub/gpufallback.py), started now.
+            # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
             warning = gpufallback.note(store, routed_job) or warning
             gpufallback.wake_if_needed(store, routed_job)
@@ -1451,8 +1663,13 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     job = {"isolated": uses_workspace(user, doc), "action": "test", "gym_public": gymaccess.public(doc)}
     requires = routing.requirements(gym_id, doc, "")
     grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners)
-    if grader is None:  # the cloud GPU grades a GPU gym for anyone without a worker (gymhub/gpufallback.py)
-        return bool(requires.get("gpu")) and gpufallback.available(store)
+    if grader is None:
+        if requires.get("gpu"):
+            return gpufallback.available(store)
+        if not any(isinstance(lang, dict) and lang.get("id") == "python" for lang in doc.get("langs") or []):
+            return False
+        return (gpufallback.wants_cpu({**job, "lang": "python", "requires": requires, "bundle": bundle})
+                and gpufallback.available(store, cpu=True))
     full = {"gym": gym_id, "uid": user.uid, "bundle": bundle, **job}
     return doc.get("machine_ready", True) is not False or routing.on_pool(grader.get("capabilities"), full)
 
@@ -1503,7 +1720,7 @@ def job_detail(job_id: str, user: User = Depends(auth.publisher)):  # also perso
 
 
 JOB_FIELDS = ("gym", "slug", "lang", "action", "status", "ok", "created_at", "started_at", "finished_at", "runner", "hardware", "tries",
-              "host", "via", "target")
+              "host", "via", "target", "mastery")
 STREAM_SECONDS = 3600
 
 
@@ -1581,6 +1798,8 @@ def healthz():
 # The two gymkit modules the browser runs examples with (static/browser-worker.js): comparison and
 # the examples runner. Both are public code; no grader is ever served.
 BROWSER_PY = {name: Path(__file__).resolve().parents[2] / "gymkit" / name for name in ("compare.py", "examples.py")}
+BROWSER_PY["agent_bench.py"] = Path(__file__).resolve().parents[1] / "agent_bench.py"
+BROWSER_PY["boxoffice.py"] = Path(__file__).resolve().parents[1] / "boxoffice.py"
 
 
 @app.get("/browser/{name}")
@@ -1591,6 +1810,7 @@ def browser_python(name: str):
                              headers={"Cache-Control": "no-cache"})
 
 
+app.add_api_route(study.PATH, study.reader, methods=["GET"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
@@ -1598,8 +1818,8 @@ def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
     html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
-    for name in ("app.js", "home.js", "gyms.js", "editor.js", "question.js", "coursenav.js", "notify.js", "browser-run.js", "ide.js", "widgets.js", "hosted.js", "envtasks.js", "arena.js", "style.css", "ide.css",
-                 "checkout.js", "checkout.css", "plans.js", "prep.js", "selection-tutor.js", "plans.css", "prep.css"):
+    import re
+    for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
@@ -1616,7 +1836,8 @@ def gym_markdown_guide():
 
 @app.get("/{path:path}")
 def spa(path: str):
-    del path
+    if path.startswith("api/"):
+        raise HTTPException(404, "Not found")
     return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 
 

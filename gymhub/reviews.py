@@ -11,6 +11,8 @@ import calendar
 import time
 from datetime import datetime
 
+from gymhub.store import new_id
+
 INTERVALS_DAYS = [1, 7, 30]
 DAY = 86400
 
@@ -36,20 +38,21 @@ def queue(store, uid: str, gyms: list[dict], now: float | None = None, limit: in
     due, upcoming, next_due = [], 0, None
     for gym in gyms:
         problems = {p.get("slug"): p for p in gym.get("problem_list") or []}
-        for slug, entry in (gym.get("progress") or {}).get("exercises", {}).items():
-            problem = problems.get(slug)
+        entries = (gym.get("progress") or {}).get("exercises", {})
+        for slug, problem in problems.items():
+            entry = entries.get(slug, {})
             if not problem or problem.get("warmup") or (problem.get("kind") or "code") != "code":
                 continue
-            solved = _solved_at(entry)
+            state = states.get(f"{gym['id']}__{slug}") or {}
+            solved = _solved_at(entry) or state.get("independent_at")
             if solved is None:
                 continue
-            state = states.get(f"{gym['id']}__{slug}") or {}
             stage = int(state.get("stage", 0))
             if stage >= len(INTERVALS_DAYS):
                 continue
             due_at = state.get("due_at") or solved + INTERVALS_DAYS[0] * DAY
             if due_at <= now:
-                due.append({"gym": gym["id"], "gym_title": gym.get("title", gym["id"]), "slug": slug,
+                due.append({"mastery_check": ready(state, now), "gym": gym["id"], "gym_title": gym.get("title", gym["id"]), "slug": slug,
                             "title": problem.get("title", slug), "difficulty": problem.get("difficulty"),
                             "stage": stage, "of": len(INTERVALS_DAYS), "due_at": due_at, "solved_at": solved})
             else:
@@ -66,6 +69,87 @@ def advance(store, uid: str, gym: str, slug: str, now: float | None = None) -> d
     state = store.get("reviews", key) or {}
     stage = int(state.get("stage", 0)) + 1
     due_at = now + INTERVALS_DAYS[stage] * DAY if stage < len(INTERVALS_DAYS) else None
-    doc = {"uid": uid, "gym": gym, "slug": slug, "stage": stage, "due_at": due_at, "last_reviewed": now}
+    doc = {**state, "uid": uid, "gym": gym, "slug": slug, "stage": stage, "due_at": due_at, "last_reviewed": now}
     store.set("reviews", key, doc)
     return doc
+
+
+# Only explicit, starter-only checks earn independent credit. Legacy reviews and
+# ordinary submissions keep their existing completion and scheduling semantics.
+def ready(state: dict, at: float) -> bool:
+    return bool(state.get("independent_at") and not state.get("mastered_at") and at >= state["independent_at"] + DAY)
+
+
+def summary(state: dict | None) -> dict:
+    if not state or not state.get("independent_at"):
+        return {}
+    return {"independent_at": state["independent_at"], "mastered_at": state.get("mastered_at"),
+            "challenge": state.get("challenge"), "ready": ready(state, time.time()),
+            "due_at": state.get("due_at")}
+
+
+def related(problem: dict, problems: list[dict]) -> dict:
+    """Prefer a nearby coding problem of the same difficulty in the same track."""
+    peers = [p for p in problems if p.get("track") == problem.get("track") and problem.get("track")
+             and p.get("slug") != problem["slug"] and not p.get("warmup") and (p.get("kind") or "code") == "code"
+             and set(p.get("langs") or []) & set(problem.get("langs") or [])]
+    return min(peers, default=problem, key=lambda p: (p.get("difficulty") != problem.get("difficulty"),
+               abs((p.get("order") or 0) - (problem.get("order") or 0)), p["slug"]))
+
+
+def begin(store, uid: str, gym: str, problem: dict, origin: str, mastery: bool, resume: str = "") -> str:
+    slug = problem["slug"]
+    binding = {"origin": origin, "mastery": mastery, "tests_hash": problem.get("tests_hash")}
+    new = new_id()
+
+    def start(doc):
+        if resume and (doc or {}).get("check") == {"id": resume, **binding}:
+            return doc
+        return {**(doc or {}), "uid": uid, "gym": gym, "slug": slug, "check": {"id": new, **binding}}
+
+    return store.transact("reviews", f"{uid}__{gym}__{slug}", start)["check"]["id"]
+
+
+def assisted(store, uid: str, gym: str, slug: str) -> None:
+    """A learner may return to guidance at any time. Keep all earlier achievements."""
+    key = f"{uid}__{gym}__{slug}"
+    current = (store.get("reviews", key) or {}).get("check")
+    if current:
+        store.claim("reviews", key, {"check": current}, {"check": None})
+
+
+def finish_check(store, job: dict, at: float) -> dict:
+    """Consume the check once, on a passing grade. Rapid retries never skip review intervals."""
+    uid, gym, slug = job["uid"], job["gym"], job["slug"]
+    key = f"{uid}__{gym}__{slug}"
+    check = job["check"]
+
+    def credit(doc):
+        if not doc or doc.get("check") != check:
+            return doc or {}
+        result = {**doc, "check": None, "passed_check": job["id"]}
+        if not doc.get("independent_at"):
+            result.update(independent_at=at, stage=0, due_at=at + DAY)
+        elif not check["mastery"] and doc.get("mastered_at"):
+            schedule(result)
+        return result
+
+    def schedule(doc):
+        if doc.get("due_at") and doc["due_at"] <= at:
+            stage = min(len(INTERVALS_DAYS), int(doc.get("stage", 0)) + 1)
+            doc.update(stage=stage, last_reviewed=at,
+                       due_at=at + INTERVALS_DAYS[stage] * DAY if stage < len(INTERVALS_DAYS) else None)
+
+    result = store.transact("reviews", key, credit)
+    if result.get("passed_check") != job["id"]:
+        return {}
+    if check["mastery"]:
+        def master(doc):
+            if not doc or not ready(doc, at):
+                return doc or {}
+            result = {**doc, "mastered_at": at, "challenge": slug}
+            schedule(result)
+            return result
+
+        result = store.transact("reviews", f"{uid}__{gym}__{check['origin']}", master)
+    return summary(result)

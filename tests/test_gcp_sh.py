@@ -17,6 +17,8 @@ case "$*" in
   "billing projects describe"*) echo "billingAccounts/AAA-BBB" ;;
   "billing budgets list"*) cat "$GCLOUD_BUDGETS" 2> /dev/null || true ;;
   "run services describe gymhub-board-staging-workers "*"status.url"*) echo https://gymhub-board-staging-workers-test.run.app ;;
+  "run services list"*) echo "${FAKE_SERVICES:-[]}" ;;
+  "run revisions describe"*) cat "$GCLOUD_SERVICE_ENV" ;;
   "run services describe"*) cat "$GCLOUD_SERVICE_ENV" 2> /dev/null || true ;;
 esac
 """
@@ -138,6 +140,7 @@ def test_environment_tasks_are_on_for_staging_only(gcp):
     gcp.service_env.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
         {"name": "GYMHUB_AUTH", "value": "iap"}]}]}}}}))
     _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com")
+    assert _result.returncode == 0, _result.stderr
     assert any(call.startswith("run deploy") and "GYMHUB_ENV_TASKS=1" in call for call in calls)
     _result, calls = gcp("deploy", "staging", AUTH_MODE="iap", OWNER_EMAIL="owner@example.com", STAGING_ENV_TASKS="0")
     deploys = [call for call in calls if call.startswith("run deploy")]
@@ -194,3 +197,30 @@ def test_planner_opt_in_is_production_only(gcp):
     assert not any("GYMHUB_PLANNER_ENDPOINT" in c or "/var/run/gymhub-planner" in c for c in calls)
     result, calls = gcp("deploy", **{**env, "PRODUCTION_PLANNER_ENDPOINT": "wrong|GYMHUB_AUTH=dev"})
     assert result.returncode != 0 and not any(c.startswith("run deploy") for c in calls)
+
+
+def test_production_deploy_keeps_only_the_live_hosted_pilot(gcp):
+    if not shutil.which("rsync"):
+        pytest.skip("gcp.sh deploy needs rsync")
+    origin = "https://gymhub-board-test.run.app"
+    service = {"metadata": {"name": "gymhub-board"}, "status": {"url": origin, "traffic": [
+        {"revisionName": "candidate", "tag": "new"}, {"revisionName": "live", "percent": 100}]}}
+    env = dict(OWNER_EMAIL="owner@example.com", DEPLOY_CI="1", AUTH_MODE="app", PYTHON=sys.executable,
+               GOOGLE_CLIENT_ID="example", FAKE_SERVICES=json.dumps([service]))
+    fields = {"GYMHUB_AUTH": "app", "GYMHUB_HOSTED_AGENTS": "pilot", "GYMHUB_HOSTED_BOARD_URL": origin,
+              "GYMHUB_HOSTED_SPONSORS": "g_1,g_2", "GYMHUB_HOSTED_VALIDATED": "opencode-2.5.1",
+              "GYMHUB_HOSTED_MODEL_ENDPOINTS": '{"model":"example"}', "GYMHUB_OPENCODE_IMAGE": "im-test",
+              "UNRELATED": "unused"}
+    values = [{"name": k, "value": v} for k, v in fields.items()]
+    for name, secret in (("GYMHUB_HOSTED_DISPATCH_KEY", "dispatch"), ("GYMHUB_MODAL_PROXY_TOKEN", "model")):
+        values.append({"name": name, "valueFrom": {"secretKeyRef": {"name": secret, "key": "2"}}})
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": values}]}}))
+    result, calls = gcp("deploy", **env)
+    assert result.returncode == 0, result.stderr
+    assert any(call.startswith("run revisions describe live ") for call in calls)
+    deploy = next(c for c in calls if c.startswith("run deploy"))
+    assert "GYMHUB_HOSTED_SPONSORS=g_1,g_2" in deploy and "UNRELATED" not in deploy
+    assert "GYMHUB_HOSTED_DISPATCH_KEY=dispatch:2,GYMHUB_MODAL_PROXY_TOKEN=model:2" in deploy
+    result, calls = gcp("deploy", **env, PRODUCTION_HOSTED_AGENTS="off")
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_HOSTED" in c for c in calls)

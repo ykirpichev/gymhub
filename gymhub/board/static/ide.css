@@ -125,16 +125,15 @@ button.ide-act { font-size: 16px; padding: 0; }
 .ficon.md, .ficon.problem { color: #519aba; }
 .ficon.hints { color: #d29922; }
 
-.ide-resizer { flex: none; background: transparent; z-index: 2; }
-.ide-resizer.v { width: 4px; margin: 0 -2px; cursor: col-resize; }
-.ide-resizer.h { height: 4px; margin: -2px 0; cursor: row-resize; }
-.ide-resizer:hover { background: var(--ide-status); }
+.ide-resizer { flex: none; z-index: 2; --accent: var(--ide-status); }
+.ide-resizer.v { width: 14px; }
+.ide-resizer.h { height: 14px; }
 
 .ide-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .ide-groups { flex: 1; display: flex; min-height: 0; }
 .ide-group { display: flex; flex-direction: column; min-width: 0; background: var(--ide-editor); }
 .ide-group.preview { flex: 0 0 38%; border-right: 1px solid var(--ide-border); }
-.ide-group.code { flex: 1; }
+.ide-group.code { flex: 1; container-type: inline-size; }
 
 .ide-tabs { height: 35px; flex: none; display: flex; background: var(--ide-tabs); }
 .ide-tablist { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
@@ -163,6 +162,14 @@ button.ide-act { font-size: 16px; padding: 0; }
 }
 .ide-more > div button { border: none; text-align: left; padding: 5px 10px; }
 .ide-more > div button:hover { background: var(--ide-select-strong); color: #fff; }
+/* Keep file tabs and the Vim menu reachable even with both side panes open. */
+@container (max-width: 620px) {
+  #ide-code-tabs { flex-direction: column; height: auto; }
+  #ide-tablist { flex: 0 0 35px; }
+  #ide-code-tabs .ide-actions { min-height: 35px; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+  #ide-code-tabs .run-on { min-width: 76px; flex: 1; }
+  #ide-code-tabs .ide-actions > button { padding-inline: 6px; white-space: nowrap; }
+}
 
 .ide-crumbs { height: 22px; flex: none; padding: 0 16px; font-size: 12px; color: var(--ide-muted); display: flex; align-items: center; gap: 6px; }
 .ide-editor { flex: 1; min-height: 0; }
@@ -197,6 +204,7 @@ button.ide-act { font-size: 16px; padding: 0; }
 .ide-quick-item.sel { background: var(--ide-select-strong); color: #fff; }
 
 .ide-toasts { position: absolute; right: 14px; bottom: 32px; display: flex; flex-direction: column; gap: 8px; z-index: 40; }
+body:has(.excerpt-launch) .ide-toasts { bottom: 80px; }
 .ide-toast {
   width: 380px; padding: 10px 12px; background: var(--ide-side); color: var(--ide-text);
   border: 1px solid var(--ide-border); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
@@ -205,6 +213,7 @@ button.ide-act { font-size: 16px; padding: 0; }
 .ide-toast button { background: var(--ide-button); color: var(--ide-button-fg); border: none; }
 
 @media (max-width: 900px) {
+  .ide-resizer.v { display: none; }
   .ide-sidebar { position: absolute; left: 48px; top: 30px; bottom: 22px; z-index: 20; box-shadow: 4px 0 16px rgba(0, 0, 0, 0.3); }
   .ide-group.preview { display: none; }
   .ide-tab .small { display: none; }

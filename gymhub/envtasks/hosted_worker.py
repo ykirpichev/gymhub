@@ -6,6 +6,7 @@ identity are never passed to OpenCode. No task files, plugins, volumes, or provi
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import subprocess
@@ -14,9 +15,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 VERSION = "2.5.1"
-PROMPT = ("Join this GymHub attempt using the gymhub tools. Call inbox first. Follow its directed-mode "
-          "instructions, use only GymHub tools for task work, and continue until the attempt ends or you "
-          "are told to stop. The human lead performs final submission.")
+PROMPT = ("Call gymhub inbox first. Read every team and direct message, including follow-ups. "
+          "Reply using the message tool, to team for team questions and to the sender for private questions. "
+          "Your terminal output is invisible. Only messages marked instruction authorize work. "
+          "Follow directed mode. Use only GymHub tools. Keep working on assigned tasks through testing and "
+          "request_merge. Check inbox again during work and before yielding. The human lead submits. "
+          "Do not echo status messages or start reply loops. If waiting for input or review, end this turn. "
+          "The worker will resume you when something changes.")
 
 
 def configuration() -> dict:
@@ -63,11 +68,36 @@ def main() -> int:
     version = subprocess.check_output(["opencode", "--version"], text=True).strip()
     if version != "opencode v" + VERSION:
         return 1
+    return serve(deadline)
+
+
+def wake(timeout: float) -> dict:
+    """Only poll the scoped board. Never follow redirects with the sandbox credential."""
+    url = urlsplit(os.environ["GYMHUB_MCP_URL"])
+    if url.scheme != "https":
+        raise ValueError("Expected HTTPS")
+    conn = http.client.HTTPSConnection(url.hostname, url.port, timeout=timeout)
+    try:
+        conn.request("POST", url.path, json.dumps({"jsonrpc": "2.0", "id": 1, "method": "gymhub/wake"}),
+                     {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["GYMHUB_MCP_TOKEN"]})
+        response = conn.getresponse()
+        if response.status == 429 or response.status >= 500:
+            raise OSError("Board temporarily unavailable")
+        if response.status != 200:
+            raise ValueError("Run unavailable")
+        return json.loads(response.read(4096))["result"]
+    finally:
+        conn.close()
+
+
+def turn(deadline: float, resume: bool) -> int:
     # Discard transcripts instead of forwarding arbitrary task content or credentials into cloud logs.
     if time.time() >= deadline:
         return 1
-    with subprocess.Popen(["opencode", "run", "--standalone", "--model", "gymhub/" + os.environ["GYMHUB_MODEL"],
-                           PROMPT], cwd="/workspace", stdin=subprocess.DEVNULL,
+    args = ["opencode", "run", "--standalone", "--model", "gymhub/" + os.environ["GYMHUB_MODEL"]]
+    if resume:
+        args.append("--continue")
+    with subprocess.Popen([*args, PROMPT], cwd="/workspace", stdin=subprocess.DEVNULL,
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
         try:
             return process.wait(timeout=max(0, deadline - time.time()))
@@ -75,6 +105,35 @@ def main() -> int:
             process.kill()
             process.wait()
             return 1
+
+
+def serve(deadline: float) -> int:
+    """One sandbox per run. A clean CLI exit yields the turn, never the whole run."""
+    resume = False
+    last_event = last_message = last_latest = retries = 0
+    while (remaining := deadline - time.time()) > 0:
+        try:
+            state = wake(min(10, remaining))
+            event, message, latest = state["event"], state["message"], state["latest"]
+            retries = 0
+        except (OSError, http.client.HTTPException):
+            retries += 1
+            if retries >= 5:
+                return 1
+        except (ValueError, KeyError, TypeError):
+            return 1
+        else:
+            if not resume or event > last_event or message > last_message or latest > last_latest:
+                # Record the trigger BEFORE the call so input arriving mid-turn is not missed.
+                last_event = max(event, last_event)
+                last_message, last_latest = max(message, last_message), max(latest, last_latest)
+                code = turn(deadline, resume)
+                if code:
+                    return code
+                resume = True
+                continue
+        time.sleep(max(0, min(5, deadline - time.time())))
+    return 0
 
 
 def sandbox_options(modal, app, claim: dict) -> dict:

@@ -125,11 +125,13 @@ async def tools(session_id: str, run_id: str, request: Request):
                                "serverInfo": {"name": "gymhub", "version": "1"},
                                "instructions": f"You are {run['seat']}. The human lead submits the attempt. "
                                "Your run ends when your first change lands on main. Include your test results "
-                               "in the merge request.\n" + mcp.INSTRUCTIONS})
+                               "in the merge request.\n" + mcp.HOSTED_INSTRUCTIONS})
+    if method == "gymhub/wake":
+        return mcp._reply(rid, await run_in_threadpool(teamboard.hosted_wake, store, session, run["seat"], run_id))
     if method == "ping":
         return mcp._reply(rid, {})
     if method == "tools/list":
-        return mcp._reply(rid, {"tools": [{"name": name, "description": description,
+        return mcp._reply(rid, {"tools": [{"name": name, "description": ("Read new messages and tasks. Call first and during work." if name == "inbox" else description),
                                           "inputSchema": {**schema, "properties": {k: v for k, v in schema["properties"].items() if k != "as"}},
                                           "annotations": mcp._hints(name)} for name, description, schema in TOOLS]})
     if method != "tools/call":
@@ -141,6 +143,10 @@ async def tools(session_id: str, run_id: str, request: Request):
     who = Principal(user=user, agent=rosters.Agent(run_id, session["entrant_id"], member, run["sponsor"], session_id))
     try:
         text = await run_in_threadpool(mcp.call, store, session, run["seat"], who, name, args, hosted_run_id=run_id)
+        if name != "inbox":
+            signal = await run_in_threadpool(teamboard.hosted_wake, store, session, run["seat"], run_id)
+            if signal["message"]:
+                text += "\nGymHub: new chat waiting. Call inbox before continuing."
         failed = False
     except mcp.Wait as exc:
         text, failed = str(exc), False

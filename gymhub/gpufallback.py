@@ -1,21 +1,22 @@
-"""Grading GPU runs on a cloud T4 when none of the submitter's own workers can (docs/design/gpu-fallback.md).
+"""Grading GPU runs on a cloud T4 and bundled Python exercises on a cloud CPU when none of the submitter's own workers can (docs/design/gpu-fallback.md).
 
 With workers only, a member's GPU run waits for that member's own worker. With the fallback on, an
-admin's Modal task host (gymhub/envtasks/modalgpu.py) takes it instead: one fresh T4 sandbox per run,
+admin's Modal task host (gymhub/envtasks/modalgpu.py) takes it instead: one fresh sandbox per run,
 no network, the grader image, terminated when the run ends. Measured on 9 Dec 2026: ~13 s and ~$0.003
 per CUDA test (examples/modal-t4/).
 
 When the host takes a job (`takes`, used by the board's lease rules):
   - the board has it on (GYMHUB_GPU_FALLBACK=1) and the host says `gpu_fallback` (only an admin's
     machine may: the board drops it from anyone else's heartbeat)
-  - a run, test or bench of a gym that needs a GPU
+  - a GPU run, test or bench, or a bundled CPU Python job with GYMHUB_PYTHON_FALLBACK=1
+    and a dual-capability host. Both draw from the same allowance
   - the submitter has no online worker of their own that could grade it (their own worker always wins)
   - today's spend is under the submitter's daily allowance (GYMHUB_GPU_FALLBACK_USER_USD, default 0.10;
     admins have no allowance of their own) and under the board's Modal limit (GYMHUB_DAILY_MODAL_USD, gymhub/envtasks/spend.py)
 
 On demand only: the board wakes the host when it queues such a job (`wake_if_needed`); nothing is scheduled.
 The host reports each sandbox's usage with the result; the board prices it and adds it to the
-submitter's day (gpu_spend/{day}__{uid}) and to the board's day (modal_spend/{day}, kind "gpu").
+submitter's day (gpu_spend/{day}__{uid}) and to the board's day (modal_spend/{day}, kind "gpu" or "cpu").
 Results are labelled with the hardware (e.g. "Tesla T4 (Modal)"), so best times never mix GPUs.
 
     gpu_spend/{day}__{uid}   uid, day, usd, count, seconds, updated_at
@@ -26,6 +27,7 @@ from __future__ import annotations
 import os
 import time
 
+from gymhub import flashgpu
 from gymhub.store import Store, now
 
 ACTIONS = {"run", "test", "bench"}
@@ -56,6 +58,15 @@ def wants_gpu(job: dict) -> bool:
     return job.get("action") in ACTIONS and bool((job.get("requires") or {}).get("gpu"))
 
 
+def wants_cpu(job: dict) -> bool:
+    """Only Python submissions with a published bundle, on hosts that support CPU sandboxes."""
+    from gymhub.gymversions import bundle_for_job
+
+    return (os.environ.get("GYMHUB_PYTHON_FALLBACK") == "1" and job.get("action") in ACTIONS
+            and job.get("lang") == "python" and (job.get("requires") or {}).get("gpu") is False
+            and bundle_for_job(job) is not None)
+
+
 def _doc_id(uid: str, day: str | None = None) -> str:
     from gymhub.envtasks import spend
 
@@ -72,11 +83,11 @@ def over_limit(store: Store, uid: str) -> str:
 
     limit = user_daily_usd()
     if not uid or (not is_admin(store, uid) and (not limit or spent_today(store, uid) >= limit)):
-        return ("You have used today's cloud GPU allowance. Your GPU runs wait for one of your own workers "
+        return ("You have used today's cloud grading allowance. Your runs wait for one of your own workers "
                 "(add one on the Compute page), or run again after 00:00 UTC.")
     board = spend.daily_usd()
     if board and spend.spent_today(store) >= board:
-        return ("The board reached today's cloud GPU budget. Your GPU runs wait for one of your own workers "
+        return ("The board reached today's cloud grading budget. Your runs wait for one of your own workers "
                 "(add one on the Compute page), or run again after 00:00 UTC.")
     return ""
 
@@ -116,13 +127,19 @@ def _hosts(store: Store) -> list[tuple[str, dict]]:
     return found
 
 
-def available(store: Store) -> bool:
-    """Is there a fallback host this board can wake? (Its last heartbeat may be days old: it runs only when woken.)"""
+def _ready(store: Store, cpu: bool = False) -> list[dict]:
+    """Only wake compatible hosts. Old GPU-only hosts may coexist during rollout."""
     if not enabled():
-        return False
+        return []
     from gymhub.envtasks import remote
 
-    return any(now() - float(doc.get("heartbeat_at") or 0) < remote.WAKEABLE_SEC for _id, doc in _hosts(store))
+    return [doc["capabilities"] for _id, doc in _hosts(store)
+            if now() - float(doc.get("heartbeat_at") or 0) < remote.WAKEABLE_SEC
+            and (not cpu or doc["capabilities"].get("python_fallback") is True)]
+
+
+def available(store: Store, cpu: bool = False) -> bool:
+    return bool(_ready(store, cpu))
 
 
 def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | None = None) -> bool:
@@ -151,12 +168,15 @@ def own_grader_online(store: Store, job: dict, exclude: str = "", cache: dict | 
     )
 
 
-def takes(store: Store, job: dict, host_id: str, cache: dict | None = None) -> bool:
+def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, cpu: bool = False, devices=()) -> bool:
     """May the fallback host grade this job now? (The rest of the lease rules do not apply to it.)"""
-    if not enabled() or not wants_gpu(job):
+    if not enabled() or not (wants_gpu(job) or (cpu and wants_cpu(job))):
         return False
     target = job.get("target")
-    if target and not chosen(job):
+    if flashgpu.targets(job) or (chosen(job) and target["cloud"] in flashgpu.DEVICES):
+        device = flashgpu.selected(job)
+        return bool(device and device in devices and wants_gpu(job) and job.get("bundle") and job.get("uid"))
+    if target and (not chosen(job) or (target["cloud"] == "CPU") != wants_cpu(job)):
         return False  # sent to one of their machines ("Run on")
     if not target and own_grader_online(store, job, exclude=host_id, cache=cache):
         return False
@@ -173,36 +193,47 @@ def chosen(job: dict) -> bool:
 def choice(store: Store, job: dict) -> dict | None:
     """The "Run on" entry for the cloud GPU (gymhub/board/runtargets.py), or None when it cannot take this job.
     `left` is what remains of the member's allowance today, in dollars."""
-    if not wants_gpu(job) or not available(store):
+    cpu = wants_cpu(job)
+    if flashgpu.targets(job) or not (cpu or wants_gpu(job)) or not (hosts := _ready(store, cpu)):
         return None
-    gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
+    device = "CPU" if cpu else str(hosts[0]["gpu_fallback"])
     uid = job.get("uid") or ""
     limit = user_daily_usd()
     left = max(0.0, limit - spent_today(store, uid))
     allowance = "no daily limit (admin)" if is_admin(store, uid) else f"${left:.2f} of ${limit:.2f} left today"
-    return {"target": {"cloud": gpu}, "name": f"Cloud {gpu} (Modal)", "kind": "cloud",
-            "hardware": f"{gpu} GPU, {allowance}", "blocked": over_limit(store, job.get("uid") or "")}
+    hardware = "Python on CPU" if cpu else f"{device} GPU"
+    return {"target": {"cloud": device}, "name": f"Cloud {device} (Modal)", "kind": "cloud",
+            "hardware": f"{hardware}, {allowance}", "blocked": over_limit(store, job.get("uid") or "")}
 
 
 def status(store: Store, uid: str) -> dict:
     """For the Compute page: is the cloud GPU on, and how much of today's allowance this member used."""
-    if not available(store):
+    if not (hosts := _ready(store)):
         return {"available": False}
-    gpu = next((str(doc["capabilities"]["gpu_fallback"]) for _id, doc in _hosts(store)), "T4")
-    return {"available": True, "gpu": gpu, "allowance_usd": None if is_admin(store, uid) else user_daily_usd(), "spent_usd": round(spent_today(store, uid), 4),
-            "blocked": over_limit(store, uid)}
+    python = os.environ.get("GYMHUB_PYTHON_FALLBACK") == "1" and available(store, cpu=True)
+    return {"available": True, "gpu": hosts[0]["gpu_fallback"], "python": python,
+            "allowance_usd": None if is_admin(store, uid) else user_daily_usd(),
+            "spent_usd": round(spent_today(store, uid), 4), "blocked": over_limit(store, uid)}
 
 
 def note(store: Store, job: dict) -> str | None:
     """What to tell the submitter when the fallback would grade their job, or None when it would not.
     `job` is the routed job (gym, uid, requires, action, bundle)."""
-    if not wants_gpu(job) or not available(store):
+    cpu = wants_cpu(job)
+    if not (wants_gpu(job) or cpu) or not available(store, cpu=cpu):
         return None
+    if flashgpu.targets(job):
+        if device := flashgpu.selected(job):
+            return f"Running on {device} (Modal). This run counts toward today’s cloud allowance."
+        return "Choose a compatible GPU in Run on to use this lab."
     if not chosen(job) and own_grader_online(store, job):
         return None
     blocked = over_limit(store, job.get("uid") or "")
     if blocked:
         return blocked
+    if cpu:
+        return ("Running Python on the cloud CPU (Modal), as you chose in Run on." if chosen(job) else
+                "No compatible worker is online. Running Python on the cloud CPU (Modal).")
     if chosen(job):
         return ("Running on the cloud T4 GPU (Modal), as you chose in Run on: about 15 s to start and grade. "
                 "Speeds are measured on the T4 and kept apart from your own GPU's.")
@@ -212,12 +243,101 @@ def note(store: Store, job: dict) -> str | None:
 
 def wake_if_needed(store: Store, job: dict) -> bool:
     """Start the on-demand host now when it would take this job (it has no schedule)."""
-    if not available(store) or not takes(store, job, ""):
+    cpu = wants_cpu(job)
+    if not (cpu or wants_gpu(job)) or not (hosts := _ready(store, cpu)):
+        return False
+    if flashgpu.targets(job):
+        hosts = [h for h in hosts if flashgpu.selected(job) in h.get("flash_gpus", [])]
+    if not hosts or not takes(store, job, "", cpu=cpu, devices=hosts[0].get("flash_gpus", [])):
         return False
     from gymhub.envtasks import remote
 
-    urls = [str((doc.get("capabilities") or {}).get("wake_url") or "") for _id, doc in _hosts(store)]
+    urls = [str(caps.get("wake_url") or "") for caps in hosts]
     urls = [url for url in urls if remote._modal_link(url)]
     if urls:
         remote._background(remote._ping, urls)
     return bool(urls)
+
+
+def _native_cost(device: str) -> float:
+    from gymhub.envtasks import spend
+
+    return spend.price({"gpu": device, "seconds": flashgpu.MAX_SECONDS, "cpu": 1, "memory_mb": 4096}) or float("inf")
+
+
+def native_choices(store: Store, job: dict) -> list[dict]:
+    """Advertise only targets supported by an active, admin-owned host."""
+    from gymhub.envtasks import spend
+
+    devices = flashgpu.targets(job)
+    if not devices or not wants_gpu(job) or not job.get("uid") or not job.get("bundle"):
+        return []
+    ready = _ready(store)
+    uid = job["uid"]
+    remaining = float("inf") if is_admin(store, uid) else user_daily_usd() - spent_today(store, uid)
+    if limit := spend.daily_usd():
+        remaining = min(remaining, limit - spend.spent_today(store))
+    result = []
+    for device in devices:
+        if not any(device in host.get("flash_gpus", []) for host in ready):
+            continue
+        cost = _native_cost(device)
+        reason = "Insufficient daily cloud allowance for this GPU." if cost > remaining else ""
+        result.append({"target": {"cloud": device}, "kind": "cloud", "name": f"Cloud {device} (Modal)",
+                       "hardware": f"{flashgpu.MAX_SECONDS} s limit · up to ${cost:.3f}", "blocked": reason})
+    return result
+
+
+class _OutOfBudget(Exception):
+    pass
+
+
+def reserve_native(store: Store, job: dict) -> str:
+    """Hold a full sandbox in each ledger before sending a lease to Modal.
+
+    Each transaction serializes competing leases. On a lost lease retain the
+    hold through UTC midnight, since the sandbox could still be running.
+    """
+    from gymhub.envtasks import spend
+
+    if not (device := flashgpu.selected(job)):
+        return ""
+    day, uid = spend.day(job["started_at"]), job["uid"]
+    cost = _native_cost(device)
+    for collection, key, limit in [
+        ("gpu_spend", _doc_id(uid, day), None if is_admin(store, uid) else user_daily_usd()),
+        ("modal_spend", day, spend.daily_usd() or None),
+    ]:
+        def hold(doc):
+            data = dict(doc or {"day": day, "usd": 0.0})
+            if collection == "gpu_spend":
+                data["uid"] = uid
+            holds = dict(data.get("holds", {}))
+            holds[job["lease_id"]] = cost
+            if limit is not None and data["usd"] + sum(holds.values()) > limit:
+                raise _OutOfBudget
+            data["holds"] = holds
+            return data
+
+        try:
+            store.transact(collection, key, hold)
+        except _OutOfBudget:
+            return "Insufficient daily cloud allowance for this GPU. No sandbox started."
+    return ""
+
+
+def release_native(store: Store, job: dict) -> None:
+    """Run after the single winning completion records actual usage, including a denied lease."""
+    from gymhub.envtasks import spend
+
+    day = spend.day(job["started_at"])
+
+    def release(doc):
+        data = dict(doc or {"day": day, "usd": 0.0})
+        holds = dict(data.get("holds", {}))
+        holds.pop(job["lease_id"], None)
+        data["holds"] = holds
+        return data
+
+    store.transact("gpu_spend", _doc_id(job["uid"], day), release)
+    store.transact("modal_spend", day, release)

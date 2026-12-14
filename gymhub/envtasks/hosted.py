@@ -81,13 +81,26 @@ def _object(value, allowed: set[str], label: str) -> dict:
     return value
 
 
+def require_team_lead(session: dict, uid: str, seats: list[str]) -> None:
+    team = session.get("team") or {}
+    roles = team.get("roles", {})
+    if session.get("competition_id") or not team.get("directed"):
+        raise PlanError(409, "Team lead needs a directed practice attempt")
+    if not {"lead", "reviewer"}.issubset(roles.get(uid, [])):
+        raise PlanError(403, "The human lead must require their own review before starting both agents")
+    if any(set(roles.get(seat, [])) != {"worker"} for seat in seats):
+        raise PlanError(409, "Choose worker seats without review permissions for Team lead")
+
+
 def preview(session: dict, entrant: dict, uid: str, body: dict) -> dict:
     """Validate a sponsor's proposed seats against both frozen and current rosters.
 
     The HTTP layer separately checks session visibility, human identity, and can_run. A preview
     grants nothing; the eventual launch endpoint must revalidate all of these checks atomically.
     """
-    body = _object(body, {"agents", "limits"}, "Plan")
+    body = _object(body, {"agents", "limits", "mode"}, "Plan")
+    if body.get("mode", "standard") not in ("standard", "team_lead"):
+        raise PlanError(400, "Unknown hosted mode")
     if session.get("state") not in ACTIVE_STATES:
         raise PlanError(409, "This attempt has ended")
     if session.get("where") != "remote" or not session.get("team"):
@@ -134,6 +147,12 @@ def preview(session: dict, entrant: dict, uid: str, body: dict) -> dict:
     # A later launch may fill only one seat of a previously configured multi-seat attempt.
     if "max_parallel" not in body.get("limits", {}):
         limits["max_parallel"] = min(limits["max_parallel"], len(seats))
+    if body.get("mode") == "team_lead":
+        if len(seats) != 2 or limits["max_parallel"] < 2:
+            raise PlanError(400, "Team lead needs two seats and two parallel slots")
+        require_team_lead(session, uid, [a["seat"] for a in seats])
+        for agent in seats:
+            agent["review_by"] = uid
     return {"status": "preview", "launch_available": False, "catalog_revision": CATALOG_REVISION,
             "session_id": session["session_id"], "agents": seats, "limits": limits,
             "billing": {"payer": "gymhub", "budget_scope": "inference across all listed seats",

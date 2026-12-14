@@ -870,3 +870,178 @@ def test_stop_racing_first_poll_cannot_leave_a_new_hold(live, monkeypatch):
     monkeypatch.setattr(spend, "reserve", stop_before_hold)
     assert all(row["id"] != rid for row in runs.sweep(t.store))
     assert "run_" + rid not in t.store.get("attempt_spend", t.sid)["holds"]
+
+
+def test_editor_messages_follow_the_selected_worker_only(live):
+    t = live
+    rid = launched(t)[0]["id"]
+    path = f"{t.path}/{rid}/messages"
+
+    def send(text):
+        return t.ann.post(path, headers=H, json={"text": text})
+
+    assert send("too early").status_code == 409
+    claim = running(t, rid)
+    assert send(" " * 3).status_code == 400
+    assert send("x" * 501).status_code == 400
+    assert t.ann.post(path, headers=H, json={"text": "help", "to": "codex"}).status_code == 400
+    assert send("Review lines 8–12").json()["message"]["to"] == "claude"
+
+    def inbox(claim):
+        reply = client(t.board).post(f"/api/env/hosted/{t.sid}/{claim['id']}/mcp",
+                                     headers={"Authorization": "Bearer " + claim["tokens"]["mcp"]},
+                                     json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                           "params": {"name": "inbox", "arguments": {}}})
+        return json.loads(reply.json()["result"]["content"][0]["text"].split("\n", 1)[1])["todo"]
+
+    todo = inbox(claim)
+    assert todo[0]["text"] == "Review lines 8–12" and todo[0]["instruction"]
+    assert send("Old draft").status_code == 200
+    runs.stop(t.store, t.sid, rid)
+    assert send("too late").status_code == 409
+    t.body["agents"] = [{"seat": "claude", "model": "kimi-k3-1-pro"}]
+    new = runs.launch(t.store, t.sid, t.uid, t.body, "another")["runs"][0]
+    replacement = running(t, new["id"])
+    assert not any(item["kind"] == "message" for item in inbox(replacement))
+    assert t.ann.post(t.url + "/directed", headers=H, json={"on": True}).status_code == 200
+    from gymhub.envtasks import teamboard
+    session = t.store.get("sessions", t.sid)
+    with pytest.raises(teamboard.BoardError, match="Wait for instructions"):
+        teamboard.claim(t.store, session, "claude", "unassigned", hosted_run_id=new["id"])
+
+
+def test_team_lead_plan_is_bounded_and_revalidates_authority(live):
+    t = live
+    preview = t.path.removesuffix("/runs") + "/preview"
+    body = {**t.body, "mode": "team_lead"}
+    body["agents"][1]["model"] = "kimi-k3-1-pro"
+    headers = {**H, "Idempotency-Key": "lead"}
+    assert t.ann.post(preview, headers=H, json=body).status_code == 409
+    assert t.ann.post(t.url + "/directed", headers=H, json={"on": True}).is_success
+    assert t.ann.post(preview, headers=H, json=body).status_code == 409  # second agent can review
+    assert t.ann.post(t.url + "/roles", headers=H, json={"roles": {"codex": ["worker"], t.uid: ["lead"]}}).is_success
+    assert t.ann.post(t.path, headers=headers, json=body).status_code == 403
+    assert t.ann.post(t.url + "/roles", headers=H, json={"roles": {t.uid: ["lead", "reviewer"]}}).is_success
+    for patch, status in [({"agents": body["agents"][:1]}, 400), ({"limits": {"max_parallel": 1}}, 400),
+                          ({"limits": {"inference_budget_usd": 2.44}}, 402)]:
+        for endpoint in [preview, t.path]:
+            assert t.ann.post(endpoint, headers=headers, json={**body, **patch}).status_code == status
+    assert t.ann.post(preview, headers=H, json=body).is_success
+    assert not t.store.get(runs.COLLECTION, t.sid)
+    reply = t.ann.post(t.path, headers=headers, json=body)
+    assert reply.is_success, reply.text
+    assert t.ann.post(t.path, headers=headers, json=body).json() == reply.json()
+    assert t.ann.post(t.path, headers={**H, "Idempotency-Key": "extra"}, json=body).status_code == 409
+    workers = reply.json()["runs"]
+    assert len(workers) == 2 and all(r["review_by"] == t.uid for r in workers)
+    for r in workers:
+        running(t, r["id"])
+    assert t.ann.post(t.url + "/directed", headers=H, json={"on": False}).is_success
+    for r in workers:
+        assert runs.heartbeat(t.store, t.sid, r["id"])["stop"]
+
+
+def test_hosted_chat_wakes_independently_of_browser_and_other_seats(live):
+    from gymhub.envtasks import teamboard
+
+    t = live
+    rid = launched(t)[0]["id"]
+    claim = running(t, rid)
+    session = t.store.get("sessions", t.sid)
+    def rpc(name=None, **args):
+        result = client(t.board).post(f"/api/env/hosted/{t.sid}/{rid}/mcp",
+                                      headers={"Authorization": "Bearer " + claim["tokens"]["mcp"]},
+                                      json={"jsonrpc": "2.0", "id": 1, "method": "tools/call" if name else "gymhub/wake",
+                                            "params": {"name": name, "arguments": args}})
+        body = result.json()["result"]
+        if not name:
+            return body
+        assert not body["isError"]
+        return body["content"][0]["text"]
+
+    assert not rpc()["message"]
+    teamboard.message(t.store, session, t.ann_id, "codex", "private for other agent")
+    assert not rpc()["message"]
+    teamboard.message(t.store, session, t.ann_id, "team", "first question")
+    teamboard.inbox(t.store, session, "claude")
+    signal = rpc()
+    assert signal["message"] and rpc() == signal
+    assert "Call inbox" in rpc("message", to="team", text="checking")
+    first = rpc("inbox")
+    assert "first question" in first and "private for other agent" not in first
+    assert not rpc()["message"]
+    rpc("message", to="team", text="answer")
+    assert not rpc()["message"]
+    teamboard.message(t.store, session, t.ann_id, "claude", "follow up")
+    assert rpc()["message"] > signal["message"]
+    second = rpc("inbox")
+    assert "follow up" in second and "first question" not in second
+    assert not rpc()["message"]
+
+
+def test_hosted_followup_resumes_after_answer_without_idle_model_calls(live, monkeypatch):
+    """Drive the sandbox loop against the real board, substituting only the model and clock."""
+    from types import SimpleNamespace
+    from gymhub.envtasks import hosted_worker as worker, teamboard
+
+    t = live
+    rid = launched(t)[0]["id"]
+    claim = running(t, rid)
+    session = t.store.get("sessions", t.sid)
+    board_client = client(t.board)
+
+    def rpc(method, **params):
+        response = board_client.post(f"/api/env/hosted/{t.sid}/{rid}/mcp",
+                                     headers={"Authorization": "Bearer " + claim["tokens"]["mcp"]},
+                                     json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+        assert response.status_code == 200
+        return response.json()["result"]
+
+    def model_turn(deadline, resume):
+        result = rpc("tools/call", name="inbox", arguments={})
+        todo = json.loads(result["content"][0]["text"].split("\n", 1)[1])["todo"]
+        question, = [item for item in todo if item["kind"] == "message"]
+        turns.append((clock[0], resume, question["text"]))
+        reply = rpc("tools/call", name="message", arguments={"to": "team", "text": "Reply " + question["text"]})
+        assert not reply["isError"]
+        return 0
+
+    def sleep(seconds):
+        clock[0] += seconds
+        if clock[0] == 10:
+            teamboard.message(t.store, session, t.ann_id, "team", "Follow-up?")
+
+    turns, clock = [], [0]
+    monkeypatch.setattr(worker, "wake", lambda timeout: rpc("gymhub/wake"))
+    monkeypatch.setattr(worker, "turn", model_turn)
+    monkeypatch.setattr(worker, "time", SimpleNamespace(time=lambda: clock[0], sleep=sleep))
+    teamboard.message(t.store, session, t.ann_id, "team", "First?")
+    assert worker.serve(24) == 0
+    assert turns == [(0, False, "First?"), (10, True, "Follow-up?")]
+    messages = teamboard.chat(session, teamboard.load(t.store, session), t.ann_id)
+    assert [m["text"] for m in messages if m["by"] == "claude"] == ["Reply First?", "Reply Follow-up?"]
+
+
+def test_prefix_check_only_uses_current_members_practice_sandbox(live):
+    t = live
+    check = t.url + "/workspace/check"
+    assert t.ann.post(check, headers=H).status_code == 404
+    session = t.store.get("sessions", t.sid)
+    session.update(gym="teams", slug="prefix_cache_serving", mode="practice")
+    session["team"]["workspaces"] = {"claude": {"state": "ready", "sandbox_id": "sb-other"}}
+    t.store.set("sessions", t.sid, session)
+    assert t.ann.post(check, headers=H).status_code == 409
+    other = client(t.board)
+    sign_in(other, "eve")
+    assert other.post(check, headers=H).status_code in (403, 404)
+    session["team"]["workspaces"][t.ann_id] = {"state": "ready", "sandbox_id": "sb-mine"}
+    t.store.set("sessions", t.sid, session)
+    response = t.ann.post(check, headers=H, json={"command": "ignored", "sandbox_id": "sb-other"})
+    assert response.json() == {"exit": 0, "output": "5 passed\n"}
+    call, = t.calls
+    assert call["sandbox_id"] == "sb-mine" and call["op"] == "run"
+    assert call["args"] == {"command": "python3 /app/check.py", "timeout": 45}
+    session["mode"] = "competition"
+    t.store.set("sessions", t.sid, session)
+    assert t.ann.post(check, headers=H).status_code == 404
+    assert len(t.calls) == 1

@@ -1,0 +1,132 @@
+// Exercise both editor surfaces. Intercept inference only, using a real local board for checks.
+const assert = require("node:assert/strict");
+const {chromium} = require("playwright");
+
+async function check(browser, base, ide) {
+  const page = await browser.newPage({viewport:ide ? {width:1512,height:934} : {width:390,height:844}, hasTouch:!ide});
+  const errors = [], requests = [], jobs = [];
+  page.on("pageerror", e => errors.push(e.stack));
+  page.on("request", req => { if (req.url().endsWith("/api/jobs")) jobs.push(req.postDataJSON()); });
+  page.setDefaultTimeout(12000);
+  await page.addInitScript(ide => {
+    localStorage.setItem("gymhub:view", ide ? "ide" : "simple");
+    localStorage.setItem("gymhub:editor", ide ? "full" : "plain");
+  }, ide);
+  await page.route("**/api/me", async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json:{...await response.json(),plan_agent:true}});
+  });
+  await page.route("**/api/plans/chat", async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({json:{text:requests.length === 1 ? "What is your invariant?" : "Try a tiny input."}});
+  });
+  const path = "#/gym/algo/merge_intervals";
+  await page.goto(base + "/" + path);
+  const coach = page.locator(".exercise-coach");
+  const toggle = page.locator(ide ? "#ide-coach-toggle" : '[data-tab="tutor"]');
+  try {
+    await page.locator(ide ? "#ide-editor .monaco-editor" : "#editor textarea").waitFor();
+    const code = "def solve(a):\n    pass # my draft";
+    await page.evaluate(code => state.editor.setValue(code), code);
+    await toggle.click();
+    await coach.getByText("Interview me").click();
+    await coach.getByText("What is your invariant?").waitFor();
+    assert.equal(requests[0].exercise, "merge_intervals");
+    assert(requests[0].context.includes("my draft"));
+    await coach.locator("textarea").fill("I keep the intervals ordered.");
+    await coach.getByText("Check my reasoning").click();
+    await coach.getByText("Try a tiny input.").waitFor();
+    assert(requests[1].context.includes("What is your invariant?"));
+    assert.equal(await page.evaluate(() => state.editor.getValue()), code);
+    if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-ide.png" : "-phone.png")});
+    await coach.locator("[data-hints]").click();
+    await page.locator(ide ? "#ide-preview .hint" : "#tab-hints .hint").first().waitFor();
+    if (!ide) await toggle.click();
+    if (ide) {
+      await page.locator('.exercise[data-slug="gpu_busy_time"]').click();
+      await coach.getByText(/gpu_busy_time ·/).waitFor();
+      assert.equal(await coach.locator(".coach-log").innerText(), "");
+      await page.locator('.ide-tab[data-tab^="merge_intervals/"]').click();
+      await coach.getByText("What is your invariant?").waitFor();
+    }
+    await coach.locator(".coach-check").click();
+    await page.locator(".review-note").waitFor();
+    assert.equal(await page.locator('[data-tab="hints"], [data-tab="history"], [data-tab="tutor"], .excerpt-tools, .study-chat').count(), 0);
+    assert(!await page.evaluate(() => state.editor.getValue().includes("my draft")));
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.evaluate(() => state.editor.setValue("a scratch attempt"));
+    await page.locator(ide ? "#editor .monaco-editor" : "#editor textarea").click();
+    await page.keyboard.press("Control+s");
+    assert(!jobs.some(job => job.action === "save"));
+    await page.reload();
+    await page.waitForFunction(() => state.editor?.getValue() === "a scratch attempt");
+    const banner = page.locator("#banner");
+    const advance = banner.getByRole("button", {name:/Submit & next/});
+    await page.locator("#btn-run").click();
+    await advance.waitFor();
+    if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-run.png" : "-run-phone.png")});
+    assert(!jobs.some(job => job.action === "test"));
+    assert(await advance.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await page.evaluate(() => state.editor.setValue("try again"));
+    assert.equal(await advance.count(), 0);
+    await page.locator("#btn-run").click();
+    await advance.click();
+    await page.locator("#job-status .bad").waitFor();
+    assert.equal(await banner.innerText(), "");
+    assert(await page.locator("#btn-test").isEnabled());
+    await page.evaluate(() => state.editor.setValue("a scratch attempt"));
+    await page.locator("#btn-test").click();
+    await banner.getByText(/Independent/).waitFor();
+    assert(await page.locator("#btn-test").isDisabled());
+    const next = banner.getByRole("link", {name:/Next problem/});
+    assert.equal(await next.getAttribute("href"), "#/gym/algo/gpu_busy_time");
+    if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-next.png" : "-next-phone.png")});
+    assert(await next.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.locator(".review-note a").click();
+    await page.waitForFunction(() => state.editor?.getValue()?.includes("my draft"));
+    if (ide) {
+      await page.locator("#ide-run").click();
+      await page.locator(".ide-toast").getByRole("button", {name:/Submit & next/}).click();
+    } else {
+      await page.locator("#btn-test").click();
+      await next.click();
+    }
+    await page.waitForURL("**/#/gym/algo/gpu_busy_time");
+    if (!ide) {
+      await page.route("**/api/home", route => route.fulfill({json:{reviews:{due:[
+        {gym:"algo", slug:"merge_intervals"}, {gym:"algo", slug:"meeting_rooms", title:"Meeting rooms"}
+      ]}}}));
+      await page.goto(base + "/#/review/algo/merge_intervals");
+      await page.locator(".review-note").waitFor();
+      await page.evaluate(() => state.editor.setValue("a scratch attempt"));
+      await page.locator("#btn-run").click();
+      await advance.click();
+      await page.waitForURL("**/#/review/algo/meeting_rooms");
+      await page.locator(".review-note").waitFor();
+      assert(!await page.evaluate(() => state.editor.getValue().includes("a scratch attempt")));
+      // A late recommendation must not navigate away from a new edit.
+      await page.route("**/api/home", async route => {
+        await page.evaluate(() => state.editor.setValue("new edit"));
+        await route.fulfill({json:{reviews:{due:[{gym:"algo", slug:"peak_memory", title:"Peak memory"}]}}});
+      });
+      await page.evaluate(() => state.editor.setValue("a scratch attempt"));
+      await page.locator("#btn-run").click();
+      await advance.click();
+      const review = banner.getByRole("link", {name:/Next review/});
+      assert.equal(await review.getAttribute("href"), "#/review/algo/peak_memory");
+      assert.equal(await page.evaluate(() => state.editor.getValue()), "new edit");
+      await review.click();
+      await page.waitForURL("**/#/review/algo/peak_memory");
+    }
+    assert.equal(requests.length, 2);
+    assert.deepEqual(errors, []);
+  } catch (e) {
+    console.error(errors, (await page.locator("body").innerText()).slice(0,950));
+    throw e;
+  } finally { await page.close(); }
+}
+(async () => {
+  const browser = await chromium.launch();
+  try { for (const ide of [false, true]) await check(browser, process.argv[2], ide); }
+  finally { await browser.close(); }
+})().catch(err => {console.error(err); process.exitCode = 1;});

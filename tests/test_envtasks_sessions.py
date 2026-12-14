@@ -262,8 +262,8 @@ def test_end_to_end_with_docker_a_real_task_host(board, tmp_path, monkeypatch):
     assert verdicts["reference"]["result"]["tier"] == "trusted_worker"
 
 
-def test_practice_is_visible_and_arena_starts_hidden(board):
+def test_practice_and_public_arena_are_visible(board):
     index = (Path(board.STATIC) / "index.html").read_text()
     assert '/static/envtasks.js' in index and 'id="nav-tasks">Practice' in index
-    assert 'id="nav-challenge" class="hidden">Arena' in index
+    assert 'href="#/arena" data-nav="challenge" id="nav-challenge">Arena' in index
     assert "envtasks.js?v=" in board.INDEX_HTML  # cache-busted like the other assets

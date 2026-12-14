@@ -64,7 +64,7 @@ def test_an_open_harness_works_a_single_task_and_submits_it(board, tmp_path, mon
     assert hello["serverInfo"]["title"] == "GymHub task attempt" and hello["_meta"]["gymhub"]["solo"] is True
     assert "submit" in hello["instructions"] and "no internet" in hello["instructions"]
     tools = {tool["name"]: tool for tool in t.rpc(agent, "tools/list")["result"]["tools"]}
-    assert set(tools) == {"task", "run", "read_file", "write_file", "submit"}
+    assert set(tools) == {"task", "run", "read_file", "write_file", "submit", "chat"}
     assert tools["submit"]["annotations"]["destructiveHint"] and tools["task"]["annotations"]["readOnlyHint"]
 
     text, failed = t.tool(agent, "task")
@@ -130,3 +130,33 @@ def test_quick_takes_any_mcp_harness_by_name(tmp_path):
     agent = next(m for m in team["members"] if m["kind"] == "agent")
     assert (agent["harness"], agent["model"]) == ("OpenHands 1.4", "GLM-4.6 on OpenRouter")
     assert rosters.quick(store, "u1", "Ann", [{"kind": "other"}])["members"][-1]["harness"] == "Another MCP agent"
+
+
+def test_pair_chat_is_attempt_scoped_and_cannot_impersonate_partner(board, tmp_path, monkeypatch, _env):
+    import json
+
+    t = Solo(board, tmp_path, monkeypatch)
+    agent = t.agent()
+    path = f"/api/env/sessions/{t.sid}/chat"
+    assert t.eve.post(path, headers=H, json={"text": "Hello"}).status_code == 404
+    assert agent.post(path, json={"text": "Human?"}).status_code == 403
+    assert t.ann.post(path, headers=H, json={"text": " "}).status_code == 409
+    sent = t.ann.post(path, headers=H, json={"text": "Explain the boundary", "role": "agent"})
+    assert sent.json()["messages"] == [{"seq": 1, "role": "human", "text": "Explain the boundary"}]
+    assert "Read and reply" in t.tool(agent, "task")[0]
+    assert json.loads(t.tool(agent, "chat")[0]) == sent.json()["messages"]
+    answer = json.loads(t.tool(agent, "chat", text="Try the exact cutoff")[0])
+    assert answer[-1] == {"seq": 2, "role": "agent", "text": "Try the exact cutoff"}
+    assert t.ann.get(f"/api/env/sessions/{t.sid}", headers=H).json()["session"]["pair_messages"] == answer
+    assert not t.calls
+    board.store.set("sessions", t.sid, {"state": "cancelled"}, merge=True)
+    assert t.ann.post(path, headers=H, json={"text": "Edit"}).status_code == 409
+    assert t.tool(agent, "chat", text="Reply")[1]
+
+
+def test_agent_only_has_no_pair_channel(board, tmp_path, monkeypatch, _env):
+    t = Solo(board, tmp_path, monkeypatch, include_me=False)
+    agent = t.agent()
+    assert "chat" not in [x["name"] for x in t.rpc(agent, "tools/list")["result"]["tools"]]
+    assert t.tool(agent, "chat", text="Hello")[1]
+    assert t.ann.post(f"/api/env/sessions/{t.sid}/chat", headers=H, json={"text": "Hello"}).status_code == 403

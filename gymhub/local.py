@@ -118,7 +118,12 @@ def readiness(machine: dict | None = None, torch: dict | None = None) -> tuple[l
 def _port_free(host: str, port: int) -> bool:
     with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as sock:
         try:
+            # Match uvicorn on Unix. Old browser connections may still be closing
+            # after a restart even though the previous listener has stopped.
+            if os.name == "posix":
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind((host, port))
+            sock.listen()
         except OSError:
             return False
     return True

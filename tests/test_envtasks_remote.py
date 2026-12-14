@@ -117,6 +117,64 @@ def test_editor_script_and_link():
     assert all(len(sha) == 64 for *_rest, sha in (ide.CODE_SERVER, ide.CLANGD, ide.GIT, ide.ZLIB, *ide.EXTENSIONS))
 
 
+def test_editor_help_commands(tmp_path):
+    """Exercise the local extension socket and secret event stream with a stand-in VS Code API."""
+    import json
+    import shutil
+    import subprocess
+    import time
+    import urllib.error
+    import urllib.request
+
+    from gymhub.envtasks import ide
+    from tests.test_ui import _free_port
+
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    port = _free_port()
+    root = f"http://127.0.0.1:{port}"
+    proxy = ide.PROXY_JS.replace("0.0.0.0", "127.0.0.1").replace("/tmp/.gymhub-ide/help.sock", "help.sock")
+    (tmp_path / "proxy.js").write_text(proxy)
+    (tmp_path / "extension.js").write_text(ide.ASSIST_JS.replace("/tmp/.gymhub-ide/help.sock", "help.sock"))
+    shim = tmp_path / "node_modules" / "vscode"
+    shim.mkdir(parents=True)
+    (shim / "index.js").write_text("""
+const selection = {isEmpty:false, start:{line:2}, end:{line:3, isBefore:()=>false}};
+const document = {uri:'src/main.py', offsetAt:()=>4, positionAt:()=>({isBefore:()=>false}),
+  getText:range => {if (range.start !== selection.start || range.end !== selection.end) throw Error('bad range');
+    return 'return 42';}};
+exports.Range = class {constructor(start,end){this.start=start;this.end=end;}};
+exports.window = {activeTextEditor:{selection,document}, setStatusBarMessage:()=>{},
+  showWarningMessage:message=>{throw Error(message);}};
+exports.workspace = {getWorkspaceFolder:()=>true, asRelativePath:s=>s,
+  findFiles:()=>['src/main.py','.env','src/.local','README.md']};
+exports.commands = {registerCommand:(name,fn)=>exports.commands[name]=fn};
+""")
+    with subprocess.Popen(["node", "proxy.js", str(port), "1", "secret"], cwd=tmp_path) as server:
+        try:
+            for _ in range(100):
+                if (tmp_path / "help.sock").exists():
+                    break
+                time.sleep(.02)
+            with pytest.raises(urllib.error.HTTPError) as denied:
+                urllib.request.urlopen(root + "/wrong/gymhub/help", timeout=3)
+            assert denied.value.code == 404
+            with urllib.request.urlopen(root + "/secret/gymhub/help", timeout=3) as stream:
+                assert stream.headers["Content-Type"] == "text/event-stream"
+                assert stream.readline().startswith(b":") and stream.readline() == b"\n"
+                for command, kind, text in [
+                    ("gymhub.explain", "code", "src/main.py:3\nreturn 42"),
+                    ("gymhub.structure", "structure", "Project files\nREADME.md\nsrc/main.py"),
+                ]:
+                    run = ("require('./extension').activate({subscriptions:[]});"
+                           f"require('vscode').commands['{command}']();")
+                    subprocess.run(["node", "-e", run], cwd=tmp_path, timeout=5, check=True)
+                    assert json.loads(stream.readline().removeprefix(b"data: ")) == {"kind": kind, "text": text}
+                    assert stream.readline() == b"\n"
+        finally:
+            server.terminate()
+
+
 def test_editor_history_stays_out_of_the_saved_workspace(tmp_path):
     """The workspace's git history (ide.history) is outside the workdir, and save_workspace's tar leaves out
     the `.git` file pointing to it, but not a task's own repository."""

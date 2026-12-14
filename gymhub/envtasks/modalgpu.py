@@ -1,4 +1,4 @@
-"""Grade a GPU run in a fresh Modal GPU sandbox: the cloud GPU fallback's host side (gymhub/gpufallback.py,
+"""Grade a GPU or Python run in a fresh Modal sandbox: the cloud GPU fallback's host side (gymhub/gpufallback.py,
 docs/design/gpu-fallback.md). The Modal task host (deploy/modal/taskhost.py) leases these jobs only when the
 board wakes it, and only those the board's lease rules give it (a member with no worker of their own online).
 
@@ -6,7 +6,7 @@ One job, one sandbox, nothing kept:
   - the grader image (GYMHUB_GPU_FALLBACK_IMAGE, pinned by digest at deploy: deploy/modal/taskhost.py),
     with the graders in it; the job's /work is the same answer-free folder a pool job gets
     (gymhub/runner/pooled.py `stage`): the gym slice without reference solutions, the code, the progress
-  - no network (`block_network`), no secrets, no volumes; 1 CPU core, 4 GiB, one GPU (default T4)
+  - no network (`block_network`), no secrets, no volumes; 1 CPU core, 4 GiB, one GPU (default T4) only when required
   - a hard sandbox timeout of the action's limit + 60 s; terminated in `finally`, so a compile error costs
     a few seconds, not minutes
   - the output streams to the board about once a second; Stop on the board terminates the sandbox
@@ -28,6 +28,8 @@ import tarfile
 import tempfile
 import time
 from pathlib import Path
+
+from gymhub import flashgpu
 
 from . import staging_limits
 
@@ -60,7 +62,7 @@ def hardware() -> str:
 def capabilities() -> dict:
     """What the host adds to its heartbeat when it grades GPU runs (the board routes by these)."""
     return {"gpus": [{"name": hardware(), "compute_capability": None, "memory_gb": None}], "tools": ["nvcc"],
-            "bundles": True, "gpu_fallback": gpu()}
+            "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.DEVICES), "python_fallback": True}
 
 
 def _tar(folder: Path) -> bytes:
@@ -92,20 +94,32 @@ def grade(job: dict, backend, log=print) -> dict:
 
     action, slug, lang = job.get("action", ""), job.get("slug", ""), job.get("lang", "")
     if action not in TIMEOUTS:
-        return _error(f"The cloud GPU grades runs, tests and benches, not {action!r}.\n")
+        return _error(f"The cloud grader accepts runs, tests and benches, not {action!r}.\n")
     if job.get("code") is None:
         return _error("No code was sent with this job.\n")
     bundle = gymversions.bundle_for_job(job)
     if bundle is None:
-        return _error("The cloud GPU grades only the board's published gyms.\n")
+        return _error("The cloud grader accepts only the board's published gyms.\n")
     try:
         adapter = bundle_adapter(bundles.ensure(backend, job, bundle))
     except Exception as exc:  # noqa: BLE001
         return _error(f"Could not get this gym's files: {exc}\n")
-    timeout = TIMEOUTS[action]
+    native = flashgpu.selected(job)
+    if flashgpu.targets(job) and not native:
+        return _error("Choose a compatible GPU for this lab in Run on.\n")
+    if (job.get("target") or {}).get("cloud") in flashgpu.DEVICES and not native:
+        return _error("Unsupported GPU target for this exercise.\n")
+    timeout = flashgpu.MAX_SECONDS - 3 if native else TIMEOUTS[action]
     options = {**(job.get("options") or {}), "action": action}
-    header = f"[graded on a cloud {GPU_NAMES[gpu()]} GPU: none of your workers is online]\n"
-    with tempfile.TemporaryDirectory(prefix="gymhub-gpu-") as tmp:
+    cpu_only = lang == "python" and (job.get("requires") or {}).get("gpu") is False
+    if native and cpu_only:
+        return _error("Native attention requires a GPU.\n")
+    kind = "cpu" if cpu_only else "gpu"
+    model = native or gpu()
+    device = "CPU" if cpu_only else f"{GPU_NAMES.get(model, model)} GPU"
+    label = "CPU (Modal)" if cpu_only else (f"NVIDIA {native} (Modal)" if native else hardware())
+    header = f"[graded on a cloud {device}]\n"
+    with tempfile.TemporaryDirectory(prefix="gymhub-grade-") as tmp:
         folder = Path(tmp) / "work"
         folder.mkdir()
         command = pooled.stage(adapter, slug, lang, job["code"], options,
@@ -120,11 +134,12 @@ def grade(job: dict, backend, log=print) -> dict:
 
         app = modal.App.lookup(app_name(), create_if_missing=True)
         sandbox = modal.Sandbox.create(
-            *MAIN, app=app, image=modal.Image.from_registry(image()), gpu=gpu(), cpu=CPU, memory=MEMORY_MB,
-            block_network=True, timeout=timeout + GRACE_S, tags={"gymhub": "gpu", "job": str(job.get("id", ""))[:60]})
+            *MAIN, app=app, image=modal.Image.from_registry(image()), cpu=CPU, memory=MEMORY_MB,
+            **({} if cpu_only else {"gpu": flashgpu.DEVICES.get(model, model)}),
+            block_network=True, timeout=flashgpu.MAX_SECONDS if native else timeout + GRACE_S, tags={"gymhub": kind, "job": str(job.get("id", ""))[:60]})
     except Exception as exc:  # noqa: BLE001 - ours, not the submission's
-        log(f"job {job.get('id')}: no GPU sandbox: {exc}")
-        return _error(f"{header}The cloud GPU could not start ({type(exc).__name__}). Nothing was graded; try again.\n")
+        log(f"job {job.get('id')}: no {kind} sandbox: {exc}")
+        return _error(f"{header}The cloud {device} could not start ({type(exc).__name__}). Nothing was graded; try again.\n")
     text, stopped, exit_code, progress = "", False, None, None
     try:
         sandbox.exec("mkdir", "-p", "/in", "/work", "/outputs").wait()
@@ -151,21 +166,22 @@ def grade(job: dict, backend, log=print) -> dict:
                     progress = None
     except Exception as exc:  # noqa: BLE001
         log(f"job {job.get('id')}: sandbox failed: {exc}")
-        return {**_error(f"{header}{text}\nThe cloud GPU failed while grading ({type(exc).__name__}). Try again.\n"),
-                "usage": _usage(started)}
+        return {**_error(f"{header}{text}\nThe cloud {device} failed while grading ({type(exc).__name__}). Try again.\n"),
+                "usage": _usage(started, kind, model)}
     finally:
         try:
             sandbox.terminate()
         except Exception:  # noqa: BLE001 - its hard timeout ends it anyway
             pass
     seconds = time.monotonic() - started
-    footer = "\nStopped from the board.\n" if stopped else f"\n[{hardware()}, {seconds:.0f} s]\n"
+    footer = "\nStopped from the board.\n" if stopped else f"\n[{label}, {seconds:.0f} s]\n"
     final = {"status": "done", "ok": not stopped and exit_code == 0, "exit_code": exit_code,
-             "output": header + text + footer, "hardware": hardware(), "usage": _usage(started)}
+             "output": header + text + footer, "hardware": label, "usage": _usage(started, kind, model)}
     if progress is not None and isinstance(progress, dict):
         final["user_progress"] = progress
     return final
 
 
-def _usage(started: float) -> dict:
-    return {"kind": "gpu", "gpu": gpu(), "seconds": round(time.monotonic() - started, 3), "cpu": CPU, "memory_mb": MEMORY_MB}
+def _usage(started: float, kind: str, model: str) -> dict:
+    return {"kind": kind, **({"gpu": model} if kind == "gpu" else {}),
+            "seconds": round(min(time.monotonic() - started, flashgpu.MAX_SECONDS if model in flashgpu.DEVICES else 86400), 3), "cpu": CPU, "memory_mb": MEMORY_MB}

@@ -5,7 +5,7 @@ Auto (no target) is the default: any machine that may take the job. A choice is 
     {"runner": <worker id>}         only that board runner leases it
     {"pool_machine": <name>}        only a pool bridge that lists that machine leases it, and pins the
                                     pool job there (resources.machine, gymhub/runner/pooled.py)
-    {"cloud": "T4"}                 the board's cloud GPU (gymhub/gpufallback.py), within the member's allowance
+    {"cloud": "T4" or "CPU"}                 the board's cloud GPU (gymhub/gpufallback.py), within the member's allowance
 
 The choices are the machines that could lease the job anyway, by the same rules as leasing
 (gymhub/jobqueue.py, gymhub/board/workers.py `_lease_rules`, gymhub/routing.py): whose jobs a
@@ -58,6 +58,10 @@ def _direct_may_take(job: dict) -> bool:
     uid = job.get("uid")
     if pools_enabled() or not uid:
         return True
+    # gymhub-board's localhost admin is created per request, with no users document.
+    # Match DirectBackend.lease for workspace submissions on this single-user board.
+    if auth.mode() == "dev" and uid == "local-dev":
+        return not job.get("isolated") or routing.trusts_jobs()
     doc = auth.load_user(uid) or {}
     return doc.get("role") == "admin" or doc.get("email") in auth.admin_emails()
 
@@ -108,6 +112,7 @@ def choices(store, job: dict) -> list[dict]:
             machines[machine["name"]] = {"target": pinned["target"], "name": machine["name"], "kind": "pool",
                                          "hardware": _gpu(machine.get("gpus") or []), "via": name}
     cloud = gpufallback.choice(store, job)
+    found.extend(gpufallback.native_choices(store, job))
     return found + sorted(machines.values(), key=lambda item: item["name"]) + ([cloud] if cloud else [])
 
 
@@ -122,9 +127,12 @@ def check(store, job: dict) -> str | None:
     if kind not in ("runner", "pool_machine", "cloud") or not isinstance(name, str) or not 0 < len(name) <= 80:
         return "Run on: pick a machine or Auto."
     if kind == "cloud":
+        for option in gpufallback.native_choices(store, job):
+            if option["target"] == target:
+                return option["blocked"] or None
         cloud = gpufallback.choice(store, job)
         if cloud is None or cloud["target"] != target:
-            return "The cloud GPU cannot run this. Choose one of your workers or Auto."
+            return "Cloud grading is unavailable for this target. Choose one of your workers or Auto."
         return cloud["blocked"] or None
     job = {**job, "gym_public": gymaccess.public(store.get("gyms", job.get("gym", "")))}
     from gymhub.board.workers import legacy_runner, pools_enabled

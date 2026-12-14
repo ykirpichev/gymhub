@@ -132,7 +132,7 @@ function revealHtml(shown) {
 
 async function renderQuestion(gymId, slug, data) {
   const { problem, gym } = data;
-  setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [gymId === flashCourse.id ? flashCourse.title : gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const progress = data.progress || {};
   const solved = Object.values(progress.langs || {}).some((entry) => entry.first_solved);
   const tried = Object.values(progress.langs || {}).some((entry) => entry.attempts);
@@ -141,30 +141,38 @@ async function renderQuestion(gymId, slug, data) {
   const changed = Object.keys(data.tests_changed || {}).length;
   // One column: the question reads top to bottom, then the answer; hints and past runs fold below.
   view.innerHTML = `
-    <div class="question-page">
+    <div class="question-page course-reading">
       <section class="panel q-panel">
-        <div class="q-head"><span class="badge">${esc(KIND_LABEL[problem.kind] || problem.kind)}</span>
-          ${problem.difficulty ? `<span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty)}</span>` : ""}
+        <div class="q-head">${activityLabel(gym, problem)}
           ${solved ? `<span class="mark good">✓</span> <span class="muted small">solved</span>` : ""}
           ${changed && solved ? `<span class="tests-changed small">· the answer key changed since you solved it</span>` : ""}
           ${exerciseMeta(problem)}</div>
         <div class="markdown q-statement">${md(problem.statement)}</div>
-        <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug }, problem.last_answer, progress)}
+        <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug },
+          location.hash.startsWith("#/ml100/weekly/") ? null : problem.last_answer, progress)}
           <div class="q-actions"><button class="primary" id="q-submit" ${state.me ? "" : "disabled"}>${
             { checklist: "Save progress", lesson: solved ? "Read ✓" : "Mark as read" }[problem.kind] || "Submit"
           }</button></div>
         </form>
         <div id="q-result">${revealButton(problem.kind, tried && !solved)}</div>
       </section>
-      ${!hints.length ? "" : `<details class="panel fold"><summary><h3>Hints</h3> <span class="muted">${hints.length}</span></summary><div id="q-tab-hints"></div></details>`}
-      ${problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3></summary><div id="q-tab-history"></div></details>`}
+      ${!hints.length ? "" : `<details class="panel fold"><summary><h3>Hints</h3> <span class="muted">${hints.length}</span>${studioIcon("chevron")}</summary><div id="q-tab-hints"></div></details>`}
+      ${problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3>${studioIcon("chevron")}</summary><div id="q-tab-history"></div></details>`}
     </div>`;
   const $ = (id) => document.getElementById(id);
   if (problem.kind === "lesson") {
     const statement = view.querySelector(".q-statement");
-    await studyPlans.lessonTools(statement, problem, gymId);
+    if (gymId === "pytorch-numpy") {
+      const links = Object.entries(studySkills.topics).filter(([,topic])=>topic[2] === slug)
+        .map(([id,[title]])=>`<a href="#/plans/practice/${id}">${title} →</a>`);
+      if (links.length) statement.before(Object.assign(document.createElement("nav"), {
+        className:"tensor-links tensor-lesson", innerHTML:"<strong>Try a prediction</strong>"+links.join("")
+      }));
+    }
+    await studyPlans.lessonTools(statement, problem, gymId, Boolean(gym.levels));
     if (!statement.isConnected) return;
   }
+  if (gym.levels) studyPlans.problemChat(view.querySelector(".q-panel"), problem, gymId, state.selectionScope?.pad);
   setupOrdering($("q-order"));
   view.querySelectorAll(".q-blank").forEach((input) => {
     input.addEventListener("input", () => input.classList.remove("invalid"));
@@ -177,6 +185,7 @@ async function renderQuestion(gymId, slug, data) {
         (hintsShown < hints.length ? `<button id="q-more-hint">${hintsShown ? "Next hint" : "Show the first hint"}</button>` : "")
       : `<p class="muted">No hints for this exercise.</p>`;
     $("q-more-hint")?.addEventListener("click", async () => {
+      studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
       hintsShown += 1;
       renderHints();
       api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug, lang: "", action: "hint", options: { count: hintsShown } }) }).catch(() => {});
@@ -220,7 +229,21 @@ async function renderQuestion(gymId, slug, data) {
       });
       if (!button.isConnected) return;
       $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml({ ...result, kind: problem.kind });
-      mistakeBook.answer(problem, response, result, $("q-result"));
+      if (roundReview.supports(gymId) && ["choice", "answer"].includes(problem.kind)) {
+        roundReview.record(gymId, {...problem, slug}, result.ok, result.job, "question", $("q-result"));
+      } else mistakeBook.answer(problem, response, result, $("q-result"));
+      if (gymId === "pytorch-numpy" && result.ok === false && hints.length) {
+        const retry = document.createElement("button");
+        retry.textContent = hintsShown ? "Review hints" : "Get a hint";
+        retry.onclick = () => {
+          const panel = $("q-tab-hints").closest("details");
+          panel.open = true;
+          if (!hintsShown) $("q-more-hint")?.click();
+          panel.querySelector("summary").focus();
+          panel.scrollIntoView({block:"center"});
+        };
+        $("q-result").querySelector(".q-reveal-ask")?.prepend(retry);
+      }
       wireReveal();
       if (problem.kind === "lesson" && result.ok) $("q-submit").textContent = "Read ✓";
       if (result.ok) interviewPrep.passed(gymId, slug);

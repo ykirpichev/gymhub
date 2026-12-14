@@ -362,7 +362,7 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
         # host's wake link, so only an admin's machine may give one.
         # Likewise the cloud GPU fallback (gymhub/gpufallback.py): it grades other members' runs.
         fields["capabilities"] = {k: v for k, v in fields["capabilities"].items()
-                                  if k not in ("remote_sessions", "wake_url", "tool_url", "gpu_fallback")}
+                                  if k not in ("remote_sessions", "wake_url", "tool_url", "gpu_fallback", "python_fallback", "flash_gpus")}
         body.capabilities = fields["capabilities"]
     # Only an admin's machine may tell everyone which pool machines grade their jobs.
     report = poolview.clean_report(body.pool_report) if worker.owner_is_admin else None
@@ -592,11 +592,12 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # with them (may_run_for).
         if job.get("action") == "validate" and not worker.owner_is_admin:
             return True
-        # The cloud GPU fallback (an admin's Modal host): anyone's GPU run, test or bench, each in its own
+        # The cloud GPU fallback (an admin's Modal host): eligible GPU and Python runs, each in its own
         # fresh sandbox (that is the isolation), only while the submitter has no worker of their own
         # online for it and is within today's allowance (gymhub/gpufallback.py). Nothing else.
         if fallback:
-            return not gpufallback.takes(store, job, worker.id, own_cache)
+            return not gpufallback.takes(store, job, worker.id, own_cache, cpu=capabilities.get("python_fallback") is True,
+                                         devices=capabilities.get("flash_gpus", []))
         # Workers only: a pool bridge or dispatcher gets nothing, so every run is graded by a worker.
         if not pools_enabled() and is_bridge(capabilities):
             return True

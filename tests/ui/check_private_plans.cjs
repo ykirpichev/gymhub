@@ -46,6 +46,19 @@ async function check(browser, base, width) {
   assert((await notes.inputValue()).includes("def solve"));
   await notes.fill("private note");
   await notes.press("Control+Shift+Enter");
+  const stepURL = page.url();
+  await page.locator('[data-nav="home"]').click();
+  const resumeStep = page.locator(".plan-focus .button");
+  assert.match(await resumeStep.innerText(), /Resume step/);
+  assert.equal(await resumeStep.getAttribute("href"), new URL(stepURL).hash);
+  await fits();
+  await resumeStep.click();
+  assert.equal(await notes.inputValue(), "private note");
+  await page.goto(base + "/#/plans");
+  const resume = page.getByRole("link", {name:"Resume", exact:true});
+  assert.equal(await resume.getAttribute("href"), new URL(stepURL).hash);
+  await resume.click();
+  assert.equal(await notes.inputValue(), "private note");
   await page.locator("#plan-done").click();
   await page.reload();
   assert.equal(await notes.inputValue(), "private note");
@@ -59,6 +72,10 @@ async function check(browser, base, width) {
   await page.getByText("1 of 2 complete").waitFor();
   await page.locator(".prep header a").click();
   const input = page.locator("#plan-source");
+  const openImport = page.locator(".plan-import summary");
+  await openImport.waitFor();
+  assert(!await input.isVisible());
+  await openImport.click();
   for (const bad of ["not JSON", '{"title":"bad","days":[{"title":"Day","steps":["missing/nope"]}]}',
      '{"title":"bad","days":[{"title":"Day","steps":[{"script":"bad"}]}]}']) {
     await input.fill(bad);
@@ -164,7 +181,10 @@ async function check(browser, base, width) {
   await page.locator("#plan-error").waitFor();
   assert.equal(await page.locator(".plan-row").count(), 2);
   page.once("dialog", dialog => dialog.accept());
-  await page.locator("[data-delete]").last().click();
+  const remove = page.locator("[data-delete]").last();
+  assert(!await remove.isVisible());
+  await page.locator(".plan-row summary").last().click();
+  await remove.click();
   await page.waitForFunction(() => document.querySelectorAll(".plan-row").length === 1);
   assert(!await page.evaluate(() => Object.values(localStorage).includes("private note")));
   await page.goto(base + "/#/plans/copy/week");
@@ -188,7 +208,7 @@ async function check(browser, base, width) {
   await page.getByRole("heading", {name:"Friday prep"}).waitFor();
   await page.reload();
   await page.locator(".prep header a").click();
-  await page.locator(".plan-row a", {hasText:"Friday prep"}).waitFor();
+  await page.locator(".plan-row h2", {hasText:"Friday prep"}).waitFor();
   await fits();
   // Private checks use the real board grader but never submit or save progress.
   const checks = [];
@@ -257,7 +277,7 @@ async function check(browser, base, width) {
     await review.getByText("Remembered").click();
     assert.equal((await progress())[0],stage+1);
   }
-  await notebook.getByText(/Mastered · 1/).click();
+  await notebook.getByText(/Review cycle complete · 1/).click();
   await review.getByText(/4\/4 reviews/).waitFor();
   await review.getByText("Remove").click();
   assert.equal(await review.count(),0);
@@ -286,6 +306,11 @@ async function check(browser, base, width) {
   await feedback.getByText(/Correct/).waitFor();
   await drillField.press("Enter");
   await page.locator("[data-another]").filter({hasText:"Level 1"}).waitFor();
+  await page.goto(base + "/#/plans/map/indexing");
+  await page.locator(".skill-evidence").filter({hasText:"0 of 1 correct on the first try · 1 corrected on retry"}).waitFor();
+  await page.reload();
+  await page.locator(".skill-reason").filter({hasText:"Try a new example"}).waitFor();
+  await fits();
   await page.goto(base + "/#/plans/practice/indexing/1/12345");
   await page.locator(".drill pre").filter({hasText:"arange(6)"}).waitFor();
   await drillField.fill("1");
@@ -345,6 +370,7 @@ async function check(browser, base, width) {
     return route.fulfill({json:{text}});
   });
   await page.goto(base + "/#/plans");
+  await openImport.click();
   await input.fill(JSON.stringify({title:"Arrays", days:[{title:"Indexing", steps:[{...card,
     lesson:"Read the shape.\n```python\n" + example + "\n```"}]}]}));
   await page.locator("#plan-import").click();
@@ -497,7 +523,7 @@ async function check(browser, base, width) {
   await tutor.getByText("Clarify").click();
   await tutor.getByText("Send", {exact:true}).click();
   await tutor.locator(".chat-message pre").waitFor();
-  assert.deepEqual(questions.at(-1), {gym:"ml-coding", selection:true, context:"Subtract the mean before dividing.",
+  assert.deepEqual(questions.at(-1), {gym:"ml-coding", exercise:"standardize_features", selection:true, context:"Subtract the mean before dividing.",
     question:"Explain this in simple terms.", history:[]});
   assert.equal(await tutor.locator("img").count(), 0);
   await close.click();

@@ -8,7 +8,7 @@ const origin = "http://gymhub.test";
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 900}});
   page.setDefaultTimeout(5000);
-  let signedIn = false, pilot = false, uid = "first";
+  let signedIn = false, pilot = false;
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const slugs = ["overload_lesson", "retry_amplification", "stop_retry_storm", "tail_lesson", "latency_report", "serving_lesson", "kv_cache_size"];
@@ -17,21 +17,32 @@ async function check(browser, width) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
     const key = url.pathname;
-    if (key === "/" || key.startsWith("/static/"))
-      return route.fulfill({path: path.join(dir, key === "/" ? "index.html" : path.basename(key))});
+    if (key === "/" || key === "/guest" || key.startsWith("/static/"))
+      return route.fulfill({path: path.join(dir, key === "/" || key === "/guest" ? "index.html" : path.basename(key))});
     if (key === "/api/me" && !signedIn) return route.fulfill({status: 401, json: {detail: "Sign in"}});
     if (key.startsWith("/api/env/") && !pilot) errors.push(key);
     const fixtures = {
       "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: []},
-      "/api/me": {user: {name: "Engineer", uid}, env_tasks: pilot, auth: "local"},
+      "/api/me": {user: {name: "Engineer", uid: "engineer"}, env_tasks: pilot, auth: "local"},
       "/api/runners": {runners: []}, "/api/home": {gyms: [slo]},
       "/api/env/team/needs": {count: 1, sessions: [{gym: "teams", slug: "gateway_retry_storm"}]},
-      "/api/env/tasks": {tasks: [{gym: "terminal", slug: "retry_storm", title: "Repair <client>", passed: true},
+      "/api/env/tasks": {tasks: [{gym: "terminal", slug: "retry_storm", title: "Repair <client>"},
         {gym: "teams", slug: "gateway_retry_storm", title: "Repair gateway"}]},
     };
     return route.fulfill({json: fixtures[key] || {}});
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.goto(origin);
+  await page.locator('.welcome-intro a[href="/guest#/arena"]').click();
+  await page.locator('.open-arena nav a[href="#/arena/canary/1"]').click();
+  await page.locator('.bench-brief h2').filter({hasText:"Save the live premiere"}).waitFor();
+  await page.locator(".arena-row").first().waitFor();
+  assert.match(await page.locator(".bench-brief h2").innerText(), /Save the live premiere/);
+  assert.equal(await page.locator(".arena-row").count(), 2);
+  assert.match(await page.locator(".arena-table").innerText(), /Qwen/);
+  await page.locator(".arena-row summary").first().click();
+  await page.locator(".arena-row li").first().waitFor();
+  await fits();
   await page.goto(origin);
   await page.locator(".try-link").click();
   const status = page.locator("#status");
@@ -50,42 +61,73 @@ async function check(browser, width) {
   assert.equal(await status.innerText(), "Retry storm");
   if (process.env.GYMHUB_PRACTICE_SHOTS) await page.screenshot({path: process.env.GYMHUB_PRACTICE_SHOTS + "/try-" + width + ".png", fullPage: true});
   await page.locator("#verdict a").click();
-  await page.getByRole("heading", {name: "Continue in Practice"}).waitFor();
+  await page.locator('.guest-library a[href="#/tasks/drill/double-charge"]').click();
+  await page.locator(".drill-choice").first().waitFor();
   await fits();
   signedIn = true;
-  await page.reload();
+  await page.goto(origin + "/#/tasks");
   await page.locator(".practice-paths").waitFor();
   assert.equal(await page.locator(".practice-paths article").count(), 3);
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
-  assert(await page.locator("#nav-challenge").isHidden());
+  assert(await page.locator("#nav-challenge").isVisible());
+  await page.locator("#nav-challenge").click();
+  await page.locator(".arena-row").first().waitFor();
+  await page.locator('.arena-seeds a[href="#/arena/reward/3"]').click();
+  await page.locator('.arena-seeds a[aria-current="page"][href="#/arena/reward/3"]').waitFor();
+  await page.locator('nav a[href="#/arena/flash/3"]').click();
+  await page.locator('.arena-seeds a[aria-current="page"][href="#/arena/flash/3"]').waitFor();
+  await page.locator('.arena-mission summary').press("Enter");
+  await page.locator('.arena-mission code').first().waitFor();
   await fits();
+  await page.locator('[data-nav="tasks"]').click();
+  await page.locator(".practice-paths").waitFor();
+  await fits();
+  await page.locator('[data-topic="Code review"]').click();
+  assert.equal(await page.locator(".task-card").count(), 1);
+  await page.locator("#task-search").fill("missing");
+  await page.getByRole("button", {name: "Clear filters"}).click();
+  await page.locator("#task-format").selectOption("Agent simulation");
+  assert.equal(await page.locator(".task-card").count(), 6);
+  const drills = await page.locator(".task-card").evaluateAll(cards => cards.map(a => a.hash));
+  for (const href of drills) {
+    await page.locator(`.task-card[href="${href}"]`).click();
+    const answers = await page.evaluate(() => agentDrills.find(d => location.hash.endsWith("/" + d.id)).steps.map(s => s.answer));
+    for (const [index, answer] of answers.entries()) {
+      if (!index) {
+        await page.locator(`[data-choice="${1-answer}"]`).click();
+        assert(await page.locator("#drill-turn .primary").isHidden());
+        assert.match(await page.locator("#drill-feedback").innerText(), /Try the other approach/);
+      }
+      await page.locator(`[data-choice="${answer}"]`).press("Enter");
+      await fits();
+      await page.locator("#drill-turn .primary").click();
+    }
+    assert.match(await page.locator(".drill-result h2").innerText(), /2 of 3/);
+    await page.locator(".agent-drill header a").click();
+    await page.locator(".task-card").first().waitFor();
+    assert.equal(await page.locator("#task-format").inputValue(), "Agent simulation");
+    assert.match(await page.locator(`.task-card[href="${href}"]`).innerText(), /Best 2\/3/);
+  }
+  assert.equal(await page.locator("#pair-repos").count(), 0);
   pilot = true;
   await page.reload();
   await page.locator(".practice-paths").waitFor();
   assert(await page.locator("#nav-challenge").isVisible());
   assert.equal(await page.locator("#nav-needs").getAttribute("href"), "#/task/teams/gateway_retry_storm");
   assert.equal(await page.locator("#nav-tasks").getAttribute("href"), "#/tasks");
+  await page.locator("#pair-repos").click();
+  assert.equal(await page.locator("#task-format").inputValue(), "workspaces");
+  assert.equal(await page.locator(".task-card").count(), 2);
+  await page.locator("#task-format").selectOption("Team workspace");
+  assert.equal(await page.locator(".task-card").count(), 1);
+  await page.locator("#task-format").selectOption("Repository");
+  assert.match(await page.locator(".task-card").innerText(), /Repair <client>/);
+  assert.equal(await page.locator(".task-card client").count(), 0);
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 2);
   assert.equal(await page.locator(".practice-paths client").count(), 0);
   assert.match(await page.locator(".practice-paths").innerText(), /Fix the inference client/);
   assert.match(await page.evaluate(() => practiceNext("#/gym/slo/stop_retry_storm")), /#\/task\/terminal\/retry_storm/);
   await fits();
-  await page.reload();
-  const resume = page.locator(".practice-resume");
-  assert.equal(await resume.getAttribute("href"), "#/gym/slo/stop_retry_storm");
-  assert.equal(await page.locator(".practice-paths progress").first().getAttribute("value"), "1");
-  await fits();
-  uid = "second";
-  await page.reload();
-  await page.locator(".practice-paths").waitFor();
-  assert.equal(await resume.count(), 0);
-  uid = "first";
-  pilot = false;
-  await page.evaluate(() => localStorage.setItem("gymhub:practice:first", JSON.stringify({href: "#/task/teams/gateway_retry_storm"})));
-  await page.reload();
-  await page.locator(".practice-paths").waitFor();
-  assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
-  assert.equal(await resume.count(), 0);
   await page.evaluate(() => {
     const latest = {task_version_id: "v2", entrant: {view: "human+agent"}, result: {tier: "trusted_worker", status: "failed", reward: .2,
       components: {part_money: 1, part_fees: 0, system: 0}, elapsed_ms: 65000, usage: {cost_usd: null}}};

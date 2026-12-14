@@ -14,7 +14,8 @@ What a participant gets, set up for them (SETTINGS, written as the editor's user
   - git, with the workdir committed as "Task start" when it opens (history kept outside the workdir), so
     Source Control shows every change made since; a task's own repository is left as it is
   - C and C++: clangd with a background index (kept out of the saved workspace: modalhost.save_workspace)
-  - no telemetry, no update checks, no welcome page, no AI features, no workspace-trust prompt
+  - no telemetry, no update checks, no welcome page, no built-in AI providers, no workspace-trust prompt
+  - GymHub commands for discussing a selection, file or project layout in board chat
 
 How it is reached: code-server listens on 127.0.0.1 only. A small proxy (PROXY_JS, run by code-server's own
 node) is the sandbox's IDE port behind the Modal tunnel and answers only under a 128-bit secret path, which it
@@ -120,6 +121,67 @@ SETTINGS = {
     "clangd.onConfigChanged": "restart",
 }
 
+# These commands run in the workspace extension host. Only a user-invoked command supplies
+# text. The board offers it for review and never submits it on receipt.
+ASSIST_MANIFEST = {
+    "name": "workspace-help", "publisher": "gymhub", "version": "1.0.0",
+    "engines": {"vscode": "^1.90.0"}, "main": "./extension.js",
+    "contributes": {
+        "commands": [
+            {"command": "gymhub.explain", "title": "GymHub: Explain Selection or File", "icon": "$(comment-discussion)"},
+            {"command": "gymhub.structure", "title": "GymHub: Explain Project Structure"},
+        ],
+        "menus": {
+            "editor/title": [{"command": "gymhub.explain", "group": "navigation"}],
+            "editor/context": [{"command": "gymhub.explain", "group": "1_modification@1"},
+                               {"command": "gymhub.structure", "group": "1_modification@2"}],
+            "explorer/context": [{"command": "gymhub.structure", "group": "navigation"}],
+        },
+    },
+}
+
+ASSIST_JS = r"""
+const vscode = require('vscode'), http = require('http');
+const {window, workspace, commands} = vscode;
+async function context(kind) {
+  if (kind === 'structure') {
+    const files = await workspace.findFiles('**/*',
+      '**/{.*,node_modules,__pycache__,target,dist,build}/**', 81);
+    const names = files.map(f => workspace.asRelativePath(f)).filter(s => !s.split('/').some(component => component.startsWith('.'))).sort();
+    if (!names.length) throw Error('No project files found.');
+    const listing = names.slice(0,80).join('\n');
+    return 'Project files' + (files.length > 80 || listing.length > 3600 ? ' (partial)' : '') + '\n' + listing.slice(0,3600);
+  }
+  const editor = window.activeTextEditor;
+  if (!editor || !workspace.getWorkspaceFolder(editor.document.uri)) throw Error('Open a workspace file first.');
+  const {document, selection} = editor;
+  const start = selection.isEmpty ? new vscode.Position(0,0) : selection.start;
+  const limit = document.positionAt(document.offsetAt(start) + 3500);
+  const end = selection.isEmpty || limit.isBefore(selection.end) ? limit : selection.end;
+  const text = document.getText(new vscode.Range(start,end));
+  if (!text.trim()) throw Error('Select some code first.');
+  const partial = selection.isEmpty ? end.isBefore(document.lineAt(document.lineCount-1).range.end) : end.isBefore(selection.end);
+  return workspace.asRelativePath(document.uri) + ':' + (start.line+1) + (partial ? ' (excerpt)' : '') + '\n' + text;
+}
+async function explain(kind) {
+  try {
+    const text = await context(kind);
+    const req = http.request({socketPath:'/tmp/.gymhub-ide/help.sock', method:'POST'}, res => {
+      res.resume();
+      if (res.statusCode === 204) window.setStatusBarMessage('Review your question in GymHub agent chat', 5000);
+      else window.showWarningMessage('Open this single-task workspace in GymHub to use agent chat.');
+    });
+    req.on('error', () => window.showWarningMessage('GymHub chat is unavailable. Paste your code into chat.'));
+    req.setTimeout(3000, () => req.destroy(Error('Timeout')));
+    req.end(JSON.stringify({kind, text:text.slice(0,3700)}));
+  } catch (err) { window.showWarningMessage(err.message); }
+}
+exports.activate = ctx => {
+  ctx.subscriptions.push(commands.registerCommand('gymhub.explain', () => explain('code')),
+                         commands.registerCommand('gymhub.structure', () => explain('structure')));
+};
+"""
+
 # The IDE port: only "/<secret>/..." reaches code-server, with the secret taken off the path.
 PROXY_JS = r"""
 const http = require('http'), net = require('net');
@@ -130,10 +192,36 @@ function inner(url) {  // the path for code-server, null for a redirect, undefin
   if (url.startsWith(pre + '/')) return url.slice(pre.length);
   return undefined;
 }
+// Local extension commands fan out only to boards holding this workspace's secret link.
+// No board credentials, model API or return channel enter the sandbox.
+const clients = new Set();
+http.createServer((req,res) => {
+  let body = '';
+  req.setEncoding('utf8');
+  req.on('data', s => { body += s; if (body.length > 24000) req.destroy(); });
+  req.on('end', () => {
+    if (!clients.size) { res.writeHead(409); return res.end(); }
+    let item;
+    try { item = JSON.parse(body); } catch { res.writeHead(400); return res.end(); }
+    const event = 'data: ' + JSON.stringify(item) + '\n\n';
+    for (const client of clients) if (!client.writableNeedDrain) client.write(event);
+    res.writeHead(204);
+    res.end();
+  });
+}).on('error', err => console.warn('Editor help unavailable:', err.code)).listen('/tmp/.gymhub-ide/help.sock');
 const server = http.createServer((req, res) => {
   const path = inner(req.url);
   if (path === null) { res.writeHead(302, {Location: pre + '/' + req.url.slice(pre.length)}); return res.end(); }
   if (path === undefined) { res.writeHead(404, {'Content-Type': 'text/plain'}); return res.end('not found\n'); }
+  if (path === '/gymhub/help' && req.method === 'GET') {
+    res.writeHead(200, {'Content-Type':'text/event-stream', 'Cache-Control':'no-store',
+      'Access-Control-Allow-Origin':'*', 'X-Accel-Buffering':'no'});
+    res.write(': ready\n\n');
+    clients.add(res);
+    const timer = setInterval(() => res.write(': ping\n\n'), 25000);
+    res.on('close', () => { clearInterval(timer); clients.delete(res); });
+    return;
+  }
   const up = http.request({host: '127.0.0.1', port: +target, method: req.method, path, headers: req.headers}, (r) => {
     res.writeHead(r.statusCode, r.statusMessage, r.headers); r.pipe(res);
   });
@@ -230,10 +318,13 @@ def script(secret: str, workdir: str) -> str:
     settings and starts code-server and the proxy. Exits quietly when the mount is not there."""
     data = "/tmp/.gymhub-ide"
     settings = json.dumps(SETTINGS, indent=1)
+    help_dir = f"{data}/ext/gymhub.workspace-help-1.0.0"
     return (
         f"D=''\nfor c in {MOUNT}{ROOT} {MOUNT}; do [ -x \"$c/bin/code-server\" ] && D=$c && break; done\n"
         "[ -n \"$D\" ] || exit 0\n"
-        f"mkdir -p {data}/User {data}/ext\n"
+        f"mkdir -p {data}/User {help_dir}\n"
+        f"cat > {help_dir}/package.json <<'GYMHUB_MANIFEST'\n{json.dumps(ASSIST_MANIFEST)}\nGYMHUB_MANIFEST\n"
+        f"cat > {help_dir}/extension.js <<'GYMHUB_HELP'\n{ASSIST_JS}\nGYMHUB_HELP\n"
         f"cat > {data}/User/settings.json.in <<'GYMHUB_SETTINGS'\n{settings}\nGYMHUB_SETTINGS\n"
         f"sed \"s#@IDE@#$D#g\" {data}/User/settings.json.in > {data}/User/settings.json\n"
         f"\"$D/lib/node\" /opt/gymhub/ide-proxy.js {PORT} {SERVER_PORT} {shlex.quote(secret)} &\n"

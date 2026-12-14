@@ -1,9 +1,7 @@
 """The repository's courses on a local board: `python -m gymhub.cli gym seed`.
 
-The courses in gyms/ marked "publish": "upload" (ml-coding, ml-fundamentals, llm-fundamentals,
-gpu-interview, pytorch-numpy, ml-system-design, slo, consensus) reach a board only as uploaded versions, never from a runner's local files. On a hosted board you
-push them (gyms/README.md). On a local board (GYMHUB_STORE=sqlite:...) nobody would, so a direct
-runner seeds them at start, and this module is what it calls:
+Gym Markdown courses in gymhub/curricula/ and packages marked "publish": "upload" in gyms/ reach
+a board as uploaded versions. A direct runner seeds them at startup on local SQLite boards.
 
     pack      the course folder, deterministically (the same files give the same hash)
     upload    as an ordinary new version (gymversions.upload), marked source "repo"
@@ -16,7 +14,8 @@ repository and its files changed since (after a `git pull`). A gym of that id up
 else, or edited on the board, is left alone.
 
 A hosted board (deploy/gcp.sh) follows the repository too, at every deploy, for every gym in it (the
-machine-published ones too: algo, gpu, triton, llm): the deploy packs the gyms at the commit gyms.lock pins (`python -m gymhub.courses pack DIR`), the image carries them
+machine-published ones too: algo, gpu, triton, llm). The deploy packs the built-in courses and the gyms
+at the commit gyms.lock pins (`python -m gymhub.courses pack DIR`), the image carries them
 (GYMHUB_COURSES_DIR), and the board uploads each one that changed when it starts (`seed_bundles`).
 Those uploads are validated by a machine, like any upload: the board never runs gym code. A gym that a
 machine published from its own files is taken over by the repository's bundle (so a deploy, not a new
@@ -30,6 +29,7 @@ import os
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -42,9 +42,47 @@ OWNER_UID = "local-dev"  # GYMHUB_AUTH=dev's user (gymhub/board/auth.py), so it 
 OWNER_EMAIL = "local-dev"
 
 
-def courses(gyms_dir: Path = packages.GYMS, only: list[str] | None = None) -> list[packages.Package]:
-    found = [package for package in packages.discover(gyms_dir, include_uploads=True) if package.upload_only]
-    return [package for package in found if not only or package.id in only]
+@dataclass(frozen=True)
+class MarkdownCourse:
+    path: Path
+
+    @property
+    def id(self) -> str:
+        return self.path.name.removesuffix(".gym.md")
+
+
+Course = packages.Package | MarkdownCourse
+
+
+def _discover(gyms_dir: Path, *, uploads_only: bool) -> list[Course]:
+    found = packages.discover(gyms_dir, include_uploads=True)
+    # Keep custom --gyms directories self-contained. A course moved to the gyms
+    # repository takes precedence over its original Markdown source.
+    sources: list[Course] = []
+    if gyms_dir == packages.GYMS:
+        ids = {package.id for package in found}
+        for path in sorted(Path(__file__).with_name("curricula").glob("*.gym.md")):
+            course = MarkdownCourse(path)
+            if course.id not in ids:
+                sources.append(course)
+    sources.extend(package for package in found if not uploads_only or package.upload_only)
+    return sources
+
+
+def _pack(course: Course) -> bytes:
+    if isinstance(course, packages.Package):
+        return packages.pack(course.root)
+    from gymhub import gymmd
+
+    with tempfile.TemporaryDirectory(prefix="course-") as tmp:
+        package = gymmd.build(course.path.read_text(encoding="utf-8"), Path(tmp))
+        if package.id != course.id:
+            raise ValueError(f"{course.path.name} must declare id: {course.id}")
+        return packages.pack(package.root)
+
+
+def courses(gyms_dir: Path = packages.GYMS, only: list[str] | None = None) -> list[Course]:
+    return [course for course in _discover(gyms_dir, uploads_only=True) if not only or course.id in only]
 
 
 def _live_version(store: Store, gym_id: str, live: dict) -> dict | None:
@@ -52,7 +90,7 @@ def _live_version(store: Store, gym_id: str, live: dict) -> dict | None:
     return store.get("gym_versions", gymversions.version_id(gym_id, number)) if number else None
 
 
-def needs_seed(store: Store, package: packages.Package, sha: str) -> str | None:
+def needs_seed(store: Store, package: Course, sha: str) -> str | None:
     """Why the course should be (re)seeded, or None to leave the store as it is."""
     live = store.get("gyms", package.id)
     if live is None:
@@ -85,10 +123,10 @@ def _validate(data: bytes, timeout: int) -> dict:
                 "output": output[-jobqueue.MAX_OUTPUT:], "result": result}
 
 
-def seed_one(store: Store, blobs, package: packages.Package, log: Callable[[str], None] = print,
+def seed_one(store: Store, blobs, package: Course, log: Callable[[str], None] = print,
              timeout: int = gymversions.VALIDATE_TIMEOUT) -> str:
     """Seed one course. Returns "published", "failed" or "skipped"."""
-    data = packages.pack(package.root)
+    data = _pack(package)
     reason = needs_seed(store, package, packages.bundle_hash(data))
     if reason is None:
         return "skipped"
@@ -121,9 +159,24 @@ def seed_one(store: Store, blobs, package: packages.Package, log: Callable[[str]
 def seed(store: Store, blobs, only: list[str] | None = None, log: Callable[[str], None] = print,
          gyms_dir: Path = packages.GYMS) -> dict[str, str]:
     """Seed every course (or those in `only`). Returns gym id -> outcome; one course failing does not stop the rest."""
+    import importlib
+
+    from gymhub import gymmd
+
+    # Only local seeding probes hardware. Cloud Run ships the board without runner modules.
+    capabilities = importlib.import_module("gymhub.runner.capabilities")
+
     outcomes = {}
     for package in courses(gyms_dir, only):
         try:
+            # Automatic local seeding validates in this process's environment. Don't create
+            # another failed upload on every CPU-only startup. Explicit requests still validate.
+            if not only and isinstance(package, MarkdownCourse) and not capabilities.probe()["gpus"]:
+                manifest = gymmd.compile_text(package.path.read_text(encoding="utf-8")).manifest
+                if manifest["requires"]["gpu"]:
+                    log(f"skipping {package.id}: local validation needs a GPU")
+                    outcomes[package.id] = "skipped"
+                    continue
             outcomes[package.id] = seed_one(store, blobs, package, log)
         except Exception as exc:  # noqa: BLE001 - reported, and the next course still gets its turn
             log(f"could not seed course {package.id}: {type(exc).__name__}: {exc}")
@@ -140,9 +193,9 @@ CLAIM_SECONDS = 600
 MANIFEST = "courses.json"
 
 
-def hosted_gyms(gyms_dir: Path = packages.GYMS) -> list[packages.Package]:
+def hosted_gyms(gyms_dir: Path = packages.GYMS) -> list[Course]:
     """Every gym a hosted board ships: the upload-only courses and the gyms machines used to publish."""
-    return packages.discover(gyms_dir, include_uploads=True)
+    return _discover(gyms_dir, uploads_only=False)
 
 
 def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = None) -> list[str]:
@@ -153,10 +206,13 @@ def pack_all(out: Path, gyms_dir: Path = packages.GYMS, commit: dict | None = No
     entries = []
     browse = {}
     for package in hosted_gyms(gyms_dir):
-        data = packages.pack(package.root)
+        data = _pack(package)
         (out / f"{package.id}.tar.gz").write_bytes(data)
         sha = packages.bundle_hash(data)
-        entries.append({"id": package.id, "sha": sha, "file": f"{package.id}.tar.gz"})
+        entry = {"id": package.id, "sha": sha, "file": f"{package.id}.tar.gz"}
+        if isinstance(package, MarkdownCourse):
+            entry["source"] = "markdown"
+        entries.append(entry)
         # Build from the exact bytes that will be published. No code or answer keys in the index.
         with tempfile.TemporaryDirectory() as tmp:
             packed = packages.unpack(data, Path(tmp) / "course")
@@ -183,14 +239,13 @@ def _retry_failed(tried: list[dict], deploy: str) -> bool:
 def hosted_needs_seed(store: Store, gym_id: str, sha: str, admins: set[str], deploy: str = "") -> str | None:
     """Why a hosted board should upload the repository's bundle `sha` of this course, or None.
     `deploy`: this board's revision (K_REVISION on Cloud Run); a failed upload is tried again once per deploy."""
-    # Most starts have no changes. The live hash alone can rule out an upload.
-    live = store.get("gyms", gym_id)
-    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
-        return None
     if store.get("gym_tombstones", gym_id) is not None:
         return None  # deleted on this board: stays deleted
     if store.get("gym_sources", gym_id) is not None:
         return None  # publishes from its own GitHub connection
+    live = store.get("gyms", gym_id)
+    if live is not None and gymversions.is_bundle_gym(live) and live.get("bundle", {}).get("sha") == sha:
+        return None
     tried = [doc for doc in gymversions.versions(store, gym_id) if doc.get("sha") == sha]
     if tried and not _retry_failed(tried, deploy):
         return None  # uploaded already (validating, published, or failed under this deploy)
@@ -254,7 +309,7 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
             live = store.get("gyms", gym_id)
             uid, email = _owner(store, live, admins)
             extra = {"source": HOSTED_SOURCE, "initial_visibility": "public", "deploy": deploy}
-            if commit:
+            if commit and entry.get("source") != "markdown":
                 extra["commit"] = commit
             version = gymversions.upload(store, blobs, data, uid, email, may_publish=lambda _existing, _gym: None,
                                          extra=extra, take_over=True)

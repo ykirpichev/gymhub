@@ -18,25 +18,27 @@ original deadline and inference cap.
 
 ### Using the pilot
 
-1. On a team task with browser workspaces, choose **Set up hosted agent**. This opens a
-   workspace with you as lead. An existing remote team can also use a sponsored agent seat.
-2. Choose **Require my review** before launch to inspect changes before they merge. Select
-   the seat and model. DeepSeek is the default. The initial limits are $5 for inference
-   and 30 minutes, shortened by the task deadline. Compute is separate. For multiple seats,
-   choose the parallel limit before the first launch.
-3. Choose **Review launch** and then **Start agent**. Launch each additional seat separately.
-   With directed mode enabled, send instructions in team chat. The human lead submits.
+1. On a team task with browser workspaces, choose **Set up hosted agent** for one worker.
+   On builds with [Team lead](../agents.md#lead-two-hosted-agents-in-practice), choose
+   **Set up two agents** for directed practice. Both options open a timed workspace.
+   An existing remote team can also use a sponsored agent seat.
+2. Select **Require my review** to inspect changes before they merge. Team lead requires
+   this setting. Select each seat and model. The initial limits are $5 for inference
+   and 30 minutes, shortened by the task deadline. Compute is separate. For multiple
+   seats, choose the parallel limit before the first launch.
+3. Choose **Review launch** and check the shared limits. Confirm **Start agent** for a
+   single worker or **Start both agents** for Team lead. Send shared questions in team
+   chat and use a direct message for one worker. The human lead submits.
+   A hosted worker can finish answering and wait for the next message in the same
+   session. The sandbox checks for new messages and review events about every five
+   seconds while idle. Waiting uses compute time and makes no model requests.
+   Use **Stop** when you are done. Runs already launched keep their original image.
    Each run finishes when its first change lands on main. Rejected changes and requests
    awaiting review do not end the run. Start a new run to work on another card.
 4. While a run is active, the panel normally refreshes every four seconds. It shows spending,
    reservations, remaining funds, settled calls and tokens, and the latest activity or card.
    **Stop** revokes one run. The shared budget, parallel limit and deadline persist across
    restarts. Closing the tab leaves the worker running.
-
-A stopped worker still occupies a parallel slot until the host confirms cleanup or the
-capacity lease expires. If a launch loses its response and the sandbox identity is unknown,
-that slot remains reserved through the run deadline plus 60 seconds. Queued seats wait
-for capacity. A cancellation before the worker claim commits can release the unused slot.
 
 ### Signed-in browser checks
 
@@ -116,65 +118,29 @@ key nor the dispatcher/control credentials. Stored run records contain hashes, n
 Task tool output and model transcripts are discarded from worker stdout/stderr; use GymHub's team
 board and sanitized run state for progress. Do not enable HTTP request-body/header logging.
 
-## Estimating an attempt
+## Production pilot
 
-The live panel, history and admin pilot report separate hosted inference, OpenCode worker
-compute, controller compute, sandbox and checks, and declared self-run spend. The inference
-cap applies to model calls only. The attempt budget includes all five components. Unsettled
-inference or undeclared self-run spend leaves the total unknown. The known subtotal still
-counts toward the attempt budget.
+The production board uses in-app Google sign-in. A launch requires an active account,
+permission to run code, team task access, an exact account ID in `GYMHUB_HOSTED_SPONSORS`
+and sponsorship of the selected seat. Grant the task pilot separately to members who
+need it. Keep the sponsor list private and never match on display names at runtime.
 
-For remote attempts with frozen terms, the board serializes spending decisions in
-`attempt_spend/{session_id}`. It reserves the maximum sandbox lifetime including the
-shutdown grace period for each Modal workspace and verifier lease, compute through
-the hosted run deadline before dispatch, and the maximum token charge before each
-provider request. Every seat draws from the same USD cap. A fresh lease needs room
-for another sandbox even when the previous worker disappeared. Stop and cleanup
-remain available when the budget is exhausted.
+Open a team task and select a model under **OpenCode on Modal**. **Set up hosted agent**
+opens a timed browser workspace. Select **Require my review** before starting the agent
+if every merge needs your approval. Check the inference budget, then choose **Review
+launch** and **Start agent**. Model selection alone does not start inference.
 
-Only confirmed exits and settled inference free unused funds. An unclaimed run can
-release its hold on cancellation. Unknown usage, lost leases and ambiguous creates
-retain their holds. Reservations do not appear as charges. The cap uses configured
-rates and reported usage. It cannot prevent outside model spending, retroactively
-cover resources launched before the rollout, or guarantee the final invoice after
-rounding, rate changes and shared infrastructure costs. Organizer reverification and
-local sessions remain outside this admission policy.
+The controller runs in the separate Modal environment `gymhub-hosted-prod` as
+`gymhub-hosted-agents-prod`. Its `gymhub-hosted-controller` secret carries the untagged
+production Cloud Run origin and the production dispatcher credential. The board uses
+versioned Secret Manager references for dispatch and inference. Only the board calls
+the model API. A successful authenticated poll returns HTTP 200 once a minute.
 
-The board records a pricing version at claim. At the [Modal list rates](https://modal.com/pricing)
-checked on 11 Dec 2026, each second of the 1-core, 2 GiB OpenCode sandbox adds $0.00005276.
-Each second of its 0.125-core, 256 MiB supervisor Function adds $0.0000021925. Add a new
-pricing version if allocations or prices change. Preserve earlier versions for history.
-
-Queue time is free. Count the controller from claim and the worker from registration, up to
-cleanup when recorded, otherwise the recorded finish or current time. The deadline and grading
-time bound the estimate. Add each worker independently, including concurrent and restarted
-runs. Older runs use the worker start for both intervals, so they omit controller setup.
-
-The task host sets the CPU and memory limits of each browser workspace and verifier sandbox
-to the resources requested for that sandbox. The hosted agent supervisor does the same for
-its 1-core, 2 GiB worker. Deploy the supervisor separately for these limits to apply to new
-agent runs. These per-sandbox limits do not cap the entire attempt in dollars. Shared watchdog
-polling, network egress, storage and cloud credits are outside the estimate. Compare aggregate
-usage against [Modal billing](https://modal.com/docs/guide/resources#billing).
-
-For a graded remote attempt, `attempt_spend/{session_id}` records the task host's reported
-CPU, memory and duration charges once per workspace and verification job. This includes
-the team workspace, member workspaces, merge checks and final grading. Later organizer
-rechecks count only toward the daily task-host total. A grade can arrive before the last
-stop report. The result then shows pending workspace costs and waits for reconciliation
-before contributing to standings, agent statistics and profiles. The inference cap is unchanged.
-Live estimates and older attempts without receipts use the original workspace estimate.
-Daily totals round each charge to six decimals. The attempt compares the unrounded sum
-against its frozen budget before rounding for display.
-
-The task host requests a stop on cancellation or after a successful workspace upload.
-It records the first observed sandbox exit and retries delivery with that same duration
-until the board acknowledges it. A provider lookup failure leaves the workspace unresolved.
-The host retries unconfirmed stops on its existing watch loop and refuses new tool calls
-to those workspaces. After the workspace timeout plus grace, an unresolved record stays
-in the host's persistent dictionary for the next wake without keeping the drain running.
-A successful upload remains submitted during cleanup. The observed exit time is an
-estimate for reconciliation, and the provider's invoice can differ.
+For a full production rebuild, `deploy/gcp.sh` preserves an existing pilot from the
+revision serving 100% of traffic. It does not enable a pilot for a new installation.
+Set `PRODUCTION_HOSTED_AGENTS=off` to drop hosted settings on the next production
+deploy. Stop active runs and verify cleanup before retiring the controller. The
+staging configuration below remains independent.
 
 ## Regular staging deployments
 
@@ -267,10 +233,7 @@ the sandbox behind a start barrier, registers its ID, then opens the barrier. An
 is never retried automatically. A missing heartbeat revokes access after 120 seconds; the watchdog
 terminates identifiable sandboxes. If no ID was returned, the sandbox entrypoint and Modal timeout
 bound its lifetime; the capacity slot remains held through its hard deadline plus 60 seconds.
-The supervisor waits for a sandbox exit code before acknowledging termination. On a later
-watchdog pass, a failed lookup or an unconfirmed stop leaves cleanup pending and the
-watchdog continues to other runs. Confirmed termination releases worker capacity early.
-Outstanding inference reservations stay in place until reconciled.
+Confirmed termination releases worker capacity early, but never refunds an inference reservation.
 
 Each run permits one inference request in flight. Identical accepted bodies cannot be replayed,
 including after successful settlement: there is no stored response to replay. Concurrent unrelated
@@ -303,6 +266,30 @@ python tests/hosted_opencode_smoke.py /absolute/path/to/opencode
 ```
 
 Use the verified 2.5.1 binary. The smoke test gives it isolated config/data directories, dummy
-credentials, a localhost fake provider, and a fake MCP server. It verifies two inference calls and
-one inbox call, with no title-agent request. The macOS executable passed this test; it does not
+credentials, a localhost fake provider, and a fake MCP server. It verifies three simulated responses,
+one inbox call and a reply to the lead for each model. The macOS executable passed this test. It does not
 replace Linux/Modal/model acceptance above.
+
+### Two-seat acceptance check
+
+Fetch the pinned gyms, install Playwright with Chromium, and run the following from the repository root.
+
+```sh
+GYMHUB_UI_CHECKS=required python -m pytest -q tests/test_envtasks_hosted_ui.py::test_team_lead_launch_prefix_cache
+```
+
+The browser selects DeepSeek and Kimi. With the current catalog the combined maximum
+reservation is $2.449408. The test verifies that $2.44 blocks confirmation, then uses
+a simulated $3 cap and ten minutes. Opening the preview and reloading the running
+attempt must never dispatch extra workers. Both seats receive distinct requests
+and replies. A rejected change leaves its worker available for a correction.
+
+The test uses the pinned task's reference edits and a simulated task host. It verifies
+both files on team main before running the real public `blocks` and `prefix` checks.
+Replacement workers reuse seats with new credentials under the original cap and
+deadline. After five reviewed changes, the lead submits main. The offline check
+requires a byte match against the known reference files, runs the pinned scenarios
+in local Python and feeds the result to the simulated worker API. The test checks
+that mismatched evidence fails verification and uncertain charges remain unknown.
+A passing test provides no provider billing or live sandbox evidence. Keep separate
+records for each opt-in model run.

@@ -1,6 +1,52 @@
 # Agent connection and hosting implementation plan
 
-Design: [RFC 004](rfc-004-agent-connections-and-hosting.md). Updated 11 Dec 2026.
+Design: [RFC 004](rfc-004-agent-connections-and-hosting.md). Updated 12 Dec 2026.
+
+## Next priority — lead a mixed team in one workspace
+
+Start with **Cache the prompt, keep the answers** in Practice. The human lead owns
+the scheduling policy, delegates the prefix cache to one agent and the block pool
+to another, and decides which revisions reach main. This exercises coordination
+between two related fixes while leaving a judgment call with the learner.
+
+1. **P0 — Finish the review loop** ([#287](https://github.com/ykirpichev/gymhub/issues/287),
+   [#286](https://github.com/ykirpichev/gymhub/issues/286)). Bring patch review, check
+   results, deadline, spend and Stop into the editor. A lead can request a correction,
+   inspect the revised diff and approve it without losing the terminal or draft.
+   Only the approved revision lands. Submission remains a separate human action.
+2. **P0 — Two agents working together, verified locally** (the Team lead part of
+   [#288](https://github.com/ykirpichev/gymhub/issues/288)). The
+   [two-seat acceptance check](hosted-agents-operations.md#two-seat-acceptance-check)
+   covers targeted feedback, concurrent work, a shared budget and deadline, and
+   syncing main. Report `python3 /app/check.py blocks prefix` separately from the
+   five-part task verdict.
+3. **P0 — Validate live in parallel** ([#285](https://github.com/ykirpichev/gymhub/issues/285)).
+   Once staging has capacity, repeat the single-agent review loop separately with
+   DeepSeek and Kimi. Record spend, elapsed time and teardown for each. The earlier
+   [Checkout Ledger runs](hosted-agents-operations.md#signed-in-browser-checks)
+   covered one approved change per model. The correction loop and concurrent work
+   need their own evidence.
+
+Local verification on 12 Dec covered the rate limiter and **Prefix Cache Serving**.
+The browser opened a directed practice attempt and launched two simulated workers
+under one cap and deadline. The lead sent each worker a separate assignment.
+The board routed a correction only to the block pool worker, rejected stale approval
+of the prefix patch, and synced both approved changes to the lead at revision 2.
+The pinned gym's public checks passed for both parts using reference fixes.
+The extended fixture test reuses the two seats with fresh credentials for three more
+reference patches, including an explicit scheduling instruction from the lead. The
+lead approves five changes and submits main. The test compares the normalized tree
+to the fixtures before running 19 module cases and four whole-engine scenarios locally.
+Merge scores and worker cleanup are simulated. Paid inference, actual teardown and
+an independent sandbox verdict remain unverified.
+
+The [AI Engineering Gym](../agent-benchmarks.md#lead-two-agents-in-the-ai-engineering-gym)
+lets learners rehearse delegation, review and release decisions with two scripted
+agents. Its cache exercise uses a small deterministic simulation. Live workspace
+validation still needs the actual block pool, prefix cache and shared budget.
+
+Track the remaining modes, scenarios, debrief and replay in the
+[practice roadmap](https://github.com/ykirpichev/gymhub/issues/292).
 
 ## 1. Catalog and launch preview — implemented
 
@@ -66,7 +112,7 @@ seeing/copying a token. Unapproved links and attempts cannot grant access.
 - [x] Verify both hosted models in signed-in staging practice attempts through review and submission.
 - [x] Show hosted inference separately from sandbox and check estimates in history.
 - [x] End the authoring run on merge and keep its budget across restarts.
-- [x] Include the OpenCode worker and per-run controller in compute estimates.
+- [ ] Include the OpenCode worker and controller in compute estimates.
 - [ ] Publish operational runbook, secret rotation procedure, and model/rate update process.
 
 Exit: complete browser flows and security/cost tests pass; model endpoints, provider secret, harness

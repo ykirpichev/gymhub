@@ -1,0 +1,89 @@
+.bo { --bo-mint: #89f7bf; font-size: 14px; line-height: 1.5; }
+.bo .panel { margin: 0; padding: 20px; min-width: 0; }
+.bo button { white-space: normal; min-height: 35px; }
+.bo a { font-weight: 600; color: var(--good); text-decoration: none; }
+.bo :is(button,a):focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+.bo small { color: var(--muted); font-size: 12px; }
+.bo-line, .bo-actions, .bo-stats, .bo-select nav, .bo-who { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bo-line { justify-content: space-between; }
+.bo h3 { font-size: 17px; }
+.bo .bo-actions { margin: 14px 0; }
+.bo-select, .bo-week { margin-bottom: 16px; }
+.bo-select nav { padding: 4px; background: var(--code-bg); border-radius: 12px; gap: 3px; }
+.bo-select a { font-size: 13px; padding: 7px 13px; color: var(--muted); border-radius: 8px; }
+.bo-select a:is(:hover,[aria-current]) { background: var(--panel); color: var(--good); box-shadow: var(--shadow); }
+.bo-banner { color: white; display: flex; justify-content: space-between; align-items: center; gap: 24px; border-radius: 17px;
+  padding: 22px 30px; background: radial-gradient(ellipse at top right,#185c50,transparent 62%), #10212b; }
+.bo-kicker { color: var(--bo-mint); font-weight: 680; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+.bo-banner h2 { color: white; font-size: clamp(22px,2.4vw,29px); margin: 5px 0; }
+.bo-banner p { margin: 0; color: #d6e5e5; }
+.bo-stats { margin: 18px 0 0; gap: 8px 24px; color: #cbdbdf; font-size: 13px; }
+.bo-stats b { font-size: 19px; color: white; padding-right: 3px; font-variant-numeric: tabular-nums; }
+.bo-excess, .bo-excess b { color: #ffae85; }
+.bo-inventory { text-align: center; font: 12px var(--mono); color: #b5dfd2; flex-shrink: 0; }
+.bo-seats { display: grid; grid-template-columns: repeat(20, 8px); gap: 5px; margin-bottom: 12px; }
+.bo-seats i { border-radius: 4px 4px 2px 2px; background: #b7d9d02e; height: 10px; border-bottom: 2px solid #afdfd57d; }
+.bo-seats i.sold { background: var(--bo-mint); border-color: #39ae79; }
+.bo-work, .bo-results, .bo-boards { display: grid; grid-template-columns: minmax(0,1.12fr) minmax(0,1fr); gap: 16px; margin: 16px 0; align-items: start; }
+.bo-nodes { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 18px; }
+.bo-nodes button { display: grid; text-align: left; gap: 5px; align-content: start; padding: 12px; border-radius: 12px; min-width: 0; font-size: 12px; font-weight: 450; }
+.bo-nodes strong { font-size: 15px; }
+.bo-who { margin-bottom: 6px; font-weight: 600; }
+.bo-queue { --bo-color: #4471c6; }
+.bo-holds { --bo-color: #9a49b8; }
+.bo-checkout { --bo-color: #077f72; }
+.bo-avatar { display: inline-grid; place-items: center; height: 26px; width: 26px; flex: 0 0 auto; font-weight: 650;
+  font-size: 13px; color: white; background: var(--bo-color,#526178); border-radius: 50%; }
+.bo-map svg { display: block; width: 100%; height: 30px; stroke: var(--muted); fill: none; }
+.bo-map svg path { vector-effect: non-scaling-stroke; stroke-width: 1.4; }
+.bo-join { width: 100%; border-radius: 10px; padding: 12px; font-size: 14px; }
+.bo-map [aria-pressed=true], .bo .bo-choices [aria-pressed=true] { border-color: var(--good); background: color-mix(in srgb,var(--good) 8%,var(--panel)); opacity: 1; color: var(--text); }
+.bo-chart { display: flex; gap: 6px; margin-top: 10px; }
+.bo-chart span { flex: 1; display: grid; place-items: center; height: 54px; border-radius: 4px; font: 12px var(--mono);
+  background: linear-gradient(0deg,color-mix(in srgb,var(--good) 26%,transparent) var(--fill),var(--code-bg) var(--fill)); }
+.bo-lock { padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.bo-map .bo-actions button { flex: 1; }
+.bo summary { color: var(--good); font-weight: 600; cursor: pointer; }
+.bo details { margin-top: 12px; }
+.bo-warn { color: var(--bad); font-weight: 600; }
+.bo-log { max-height: 235px; overflow-y: auto; margin-top: 14px; }
+.bo-msg { display: flex; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+.bo-msg small { margin-left: 5px; }
+.bo-msg p { margin: 4px 0 0; padding: 9px 12px; border-radius: 3px 10px 10px; background: var(--code-bg); }
+.bo-controls { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.bo-controls p, .bo-stand p { margin: 7px 0; font-size: 13px; }
+.bo-choices { display: grid; margin-top: 6px; gap: 6px; }
+.bo-choices button { display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; text-align: left; }
+.bo-choices small { flex-shrink: 0; }
+.bo [data-result] { margin-top: 24px; outline: none; }
+.bo-results { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.bo [aria-busy=true] button, .bo[aria-busy=true] button { cursor: progress; }
+.bo .bo-lobby { background: radial-gradient(ellipse at top right,#19574f,transparent 60%),#10212b; padding: 30px; color: #e1edec; }
+.bo-lobby :is(a,.bo-kicker) { color: var(--bo-mint); }
+.bo-lobby h2 { color: white; margin-top: 10px; font-size: 26px; }
+.bo-lobby p { max-width: 78ch; }
+.bo .bo-stand { margin-top: 20px; }
+.bo-boards { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; margin-bottom: 0; }
+.bo-boards .bo-line { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px; }
+.bo [role=status]:not(:empty) { margin: 10px 0; color: var(--muted); }
+@media(max-width: 960px) { .bo-seats { grid-template-columns: repeat(10,7px); gap: 3px; } .bo-seats i { height: 7px; } }
+@media(max-width: 800px) {
+  .bo-work, .bo-boards, .bo-results { grid-template-columns: minmax(0,1fr); }
+  .bo .panel { padding: 14px; }
+  .bo-banner { padding: 17px; }
+  .bo-inventory { display: none; }
+  .bo-stats { gap: 8px 14px; font-size: 12px; }
+  .bo-stats b { font-size: 16px; }
+  .bo-nodes button { padding: 9px 6px; gap: 3px; }
+  .bo-nodes strong { font-size: 13px; }
+  .bo-select a { padding: 7px 9px; }
+  .bo-nodes small { font-size: 11px; }
+  .bo .bo-stand { overflow-wrap: anywhere; }
+}
+.bo-lane { display: grid; grid-template-columns: 96px minmax(0,1fr) 26px; align-items: center; gap: 8px; font-size: 13px; }
+.bo-lane meter { width: 100%; height: 18px; }
+.bo-lane meter::-webkit-meter-optimum-value { background: var(--accent); }
+.bo-lane + .bo-lane meter::-webkit-meter-optimum-value { background: var(--run); }
+.bo-results label { font-size: 12px; color: var(--muted); margin-top: 8px; }
+.bo-results input[type=range] { flex: 1; min-width: 100px; accent-color: var(--good); }
+.bo-stand code { overflow-wrap: anywhere; }

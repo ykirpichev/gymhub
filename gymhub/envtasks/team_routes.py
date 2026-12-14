@@ -9,7 +9,7 @@ nobody else learns the session exists (404).
     POST /api/env/sessions/{id}/team/merges              body: a workspace tar; Idempotency-Key; X-Part;
                                                          X-From-Rev (the main revision it started from);
                                                          X-Agent-Cost-Usd (this member's model spend so far)  lead or worker
-    POST /api/env/sessions/{id}/team/merges/{mid}/review {approve, comment}  reviewer (not the author)
+    POST /api/env/sessions/{id}/team/merges/{mid}/review {approve, comment, base_rev}  Team lead requires base_rev
     GET  /api/env/sessions/{id}/team/merges/{mid}/diff   what it changes on main (for the reviewer)
     POST /api/env/sessions/{id}/team/merges/{mid}/force  lead: take a merge that lowers a part
     GET  /api/env/sessions/{id}/team/main[?rev=N]        main's snapshot (tar; X-Main-Rev), for `task sync`
@@ -91,6 +91,36 @@ def workspace_start(session_id: str, who: Principal = Depends(principal)):
         return {"workspace": teamwork.start_workspace(store, session, mid, who.user.uid)}
     except teamwork.TeamError as exc:
         _fail(exc)
+
+
+@router.post("/api/env/sessions/{session_id}/team/workspace/check")
+def workspace_check(session_id: str, who: Principal = Depends(principal)):
+    """Run only the public Prefix checks inside this person's already open sandbox."""
+    from gymhub.board.auth import can_run
+    from gymhub.envtasks import remote
+    from gymhub.store import now
+
+    if who.agent or not can_run(who.user):
+        raise HTTPException(403, "Only a member with run access can check their own workspace")
+    store, session, mid = _ctx(session_id, who, write=True)
+    if (session.get("gym"), session.get("slug"), session.get("mode")) != ("teams", "prefix_cache_serving", "practice"):
+        raise HTTPException(404, "No public check for this attempt")
+    ws = session["team"].get("workspaces", {}).get(mid) or {}
+    if (session.get("where") != "remote" or session.get("state") not in ("ready", "running")
+            or ws.get("state") != "ready" or not ws.get("sandbox_id") or ws.get("saving") or ws.get("syncing")):
+        raise HTTPException(409, "Open your own workspace and finish syncing before checking")
+    remaining = int((session.get("deadline") or 0) - now())
+    if remaining < 1:
+        raise HTTPException(409, "This attempt has ended")
+    seconds = min(remaining, 45)
+    try:
+        result = remote.tool_call(store, ws["sandbox_id"], "run",
+                                  {"command": "python3 /app/check.py", "timeout": seconds}, "/app", seconds + 10)
+    except remote.ToolError:
+        raise HTTPException(503, "Workspace unavailable. Check your connection and retry.") from None
+    if not result.get("ok"):
+        raise HTTPException(409, "Workspace unavailable. Reopen your editor before checking.")
+    return {"exit": result.get("exit"), "output": str(result.get("output") or "")[-16000:]}
 
 
 @router.post("/api/env/sessions/{session_id}/team/workspace/save")
@@ -198,7 +228,8 @@ async def review(session_id: str, merge_id: str, request: Request, who: Principa
     store, session, mid = _ctx(session_id, who, write=True)
     body = await request.json()
     try:
-        doc = teamwork.review(store, _blobs(), session, mid, merge_id, bool(body.get("approve")), str(body.get("comment") or ""))
+        doc = teamwork.review(store, _blobs(), session, mid, merge_id, bool(body.get("approve")),
+                              str(body.get("comment") or ""), base_rev=body.get("base_rev"))
     except teamwork.TeamError as exc:
         _fail(exc)
     return {"merge": {k: doc.get(k) for k in ("merge_id", "seq", "state")}}

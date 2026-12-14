@@ -29,10 +29,11 @@ from gymhub.store import Store, now
 DELETED = "deleted account"
 
 # Collections whose documents carry the member's uid in a "uid" field and belong to nobody else.
+# review_attempts: historical records kept in scope for account export and deletion only.
 # passwords: a local account's password hash (GYMHUB_AUTH=local; "hash" is never exported).
 # gym_reports: reports this member filed about gyms (moderation, PR #178), with their email.
-OWN_BY_UID = ("user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
-              "gym_reports", "editorial_views", "passwords")
+OWN_BY_UID = ("mock_history", "round_viewers", "round_shares", "user_progress", "workspaces", "jobs", "solves", "bests", "medals", "reviews", "leaderboard", "api_tokens", "tutor_usage",
+              "gym_reports", "editorial_views", "ml_solutions", "ml_solution_reports", "arena_scores", "review_attempts", "boxoffice_entries", "passwords")
 SECRET_FIELDS = {"token_hash", "hash"}
 
 
@@ -51,6 +52,9 @@ def export(store: Store, uid: str) -> dict:
     data: dict = {"exported_at": now(), "uid": uid, "account": _strip(user)}
     for collection in OWN_BY_UID:
         data[collection] = {doc_id: _strip(doc) for doc_id, doc in store.where(collection, "uid", uid)}
+    for attempt in data["review_attempts"].values():
+        for field in ("receipt", "previous", "fingerprint"):
+            attempt.pop(field, None)
     data["usage"] = {uid: store.get("usage", uid)} if store.get("usage", uid) else {}
     data["gyms_owned"] = {gym_id: _strip(doc) for gym_id, doc in owned_gyms(store, uid)}
     data["gym_roles"] = {}
@@ -133,6 +137,9 @@ def delete(store: Store, uid: str, blobs=None) -> dict:
         gone("usage", uid)
     from gymhub.envtasks import accountdata
 
+    from hashlib import sha256
+    for doc_id, _ in store.where("round_shares", "viewer", sha256(uid.encode()).hexdigest()):
+        gone("round_shares", doc_id)
     accountdata.delete(store, uid, gone, blobs)
     gone("users", uid)
     return counts

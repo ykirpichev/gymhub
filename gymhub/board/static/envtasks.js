@@ -9,54 +9,76 @@ const ENV_ACTIVE = ["queued", "provisioning", "ready", "running"];
 const ENV_WAITING = ["submitted", "verifying"];
 
 async function renderEnvTasks() {
-  setCrumbs([["Practice", null]]);
+  setCrumbs([]);
   const here = location.hash;
   const pilot = state.me?.env_tasks;
-  const [home, rows] = await Promise.all([
-    api("/api/home?view=practice").catch(() => ({gyms: []})), practiceTasks(),
+  const [home, data] = await Promise.all([
+    api("/api/home").catch(() => ({gyms: []})),
+    practiceTasks().then(tasks => ({tasks})),
   ]);
   if (location.hash !== here) return;
+  const rows = data.tasks || [];
+  if (pilot) state.me.practiceRepos = rows;
   state.practicePaths = practicePaths(home.gyms, rows);
   const resume = practiceResume(state.practicePaths, practicePosition());
-  const intro = `<section class="panel practice-intro">
-    ${resume ? `<div><h2>Continue where you left off</h2>
-      <p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p></div>
-      <a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a>`
-      : `<div><h2>Practice</h2><p>Start with a two-minute simulation. Tune the retry policy and watch a service recover.</p></div>
-      <a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`}</section>
-    <p><a href="#/skills">My engineering skills →</a></p>
+  const items = practiceItems(home.gyms, rows);
+  view.innerHTML = `<div class="studio practice-home">
+    <header class="studio-head"><h1>Practice</h1>
+      <nav class="studio-links" aria-label="Practice resources">
+        <a href="#/tasks/engineering">${studioIcon("code")} AI Engineering Gym</a>
+        <a href="#/tasks/benchmarks">${studioIcon("bot")} Agent benchmarks</a>
+        <a href="#/skills">Engineering skills</a>
+        ${pilot ? `<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a><a href="#/teams">${studioIcon("network")} Teams and agents</a><a href="#/profile">${studioIcon("target")} Your profile</a>` : ""}
+      </nav>
+      ${rows.length ? `<a class="button studio-link" href="#/challenge">${studioIcon("trophy")} Weekly leaderboard</a>`
+        : `<a class="button studio-link" href="#/gyms">${studioIcon("book")} Browse courses</a>`}
+    </header>
+    ${resume ? `<section class="panel practice-intro"><h2>Continue where you left off</h2><p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p><a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a></section>` : ""}
+    ${practiceFeature(rows.length > 0)}
+    ${practiceLibrary(items)}
+    ${pilot && !rows.length ? '<p class="muted">No repository tasks are published on this board yet.</p>' : ""}
+    <section class="studio-feature practice-demo">
+      <div><span class="studio-kicker">Incident simulation · 2 min</span>
+        <h2>Stop the retry storm</h2>
+        <p>A five-second slowdown is over. Why are requests still timing out? Adjust the retry budget to bring latency back under 400 ms.</p>
+        <a class="button try-link" href="/static/try.html">Open full simulation ${studioIcon("arrow")}</a>
+      </div>
+      <div class="demo-controls">
+        <div class="studio-head"><span>p99 response time</span><strong id="demo-tail" role="status"></strong></div>
+        <svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Simulated response time over 40 seconds. Shading marks the slowdown.">
+          <rect x="150" width="75" height="200" fill="#fbbf2440"/>
+          <path d="M0 0H600M0 100H600M0 200H600" stroke="#ffffff45" stroke-width="2"/>
+          <path d="M0 120H600" stroke="#ffc76a" stroke-dasharray="8 5" stroke-width="2"/>
+          <polyline id="demo-curve" fill="none" stroke="#81ffbd" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div class="studio-head demo-ticks"><span>0 s</span><span>10</span><span>20</span><span>30</span><span>40 s</span></div>
+        <label class="studio-head" for="demo-budget">Retry budget <output id="demo-limit" for="demo-budget"></output></label>
+        <input id="demo-budget" type="range" min="0" max="30" step="5" value="30">
+      </div>
+    </section>
+    ${state.practicePaths.length ? '<h2 class="section-title">Guided practice</h2>' : ""}
     ${practicePanel(state.practicePaths, resume)}
-    ${resume ? '<p><a class="try-link" href="/static/try.html">Replay the retry storm simulation →</a></p>' : ""}`;
-  if (!pilot) {
-    view.innerHTML = intro + `<p><a href="#/gyms">Browse all courses →</a></p>`;
-    return;
-  }
-  const byGym = new Map();
-  for (const task of rows) {
-    if (!byGym.has(task.gym)) byGym.set(task.gym, []);
-    byGym.get(task.gym).push(task);
-  }
-  const sections = [...byGym].map(([gym, tasks]) => `
-    <section class="panel"><h3>${esc(tasks[0].gym_title || gym)}</h3>
-      <ul class="env-list">${tasks.map((task) => `
-        <li><a href="#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}">${esc(task.title)}</a>
-          ${task.gym === "teams" && task.slug === "checkout_ledger" && task.team ? '<span class="badge good">Guided review · 2 min free</span>' : ""}
-          <span class="badge">${esc(task.difficulty || "")}</span>
-          ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
-          <div class="muted small">${esc(task.summary || "")}</div></li>`).join("")}
-      </ul></section>`);
-  view.innerHTML = `
-    ${intro}
-    <section class="panel"><h2>Repository tasks <span class="badge wait">preview</span></h2>
-      <p class="muted">Fix a repository in a Linux workspace. Submit your changes to run hidden tests in a fresh container.</p>
-      ${rows.length ? `<p><a class="primary-link" href="#/challenge">Arena · This week's challenge and leaderboard →</a></p>` : ""}
-      <p><a class="primary-link" href="#/scenarios">Scenarios · Lead and review agent work: five decisions, then the task →</a></p>
-      <p class="small"><a href="#/teams">Teams and agents</a>: compete as a team of people, agents, or both, and give
-        an agent its own token for the agent API. <a href="#/profile">Your profile</a>: how you do alone, as a lead, a worker
-        and a reviewer.</p></section>
-    ${sections.join("") || `<section class="panel"><p class="muted">No tasks are published on this board yet.</p></section>`}
-    ${state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3>
-      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}`;
+    ${interviewPrep.entry(home.gyms)}
+    ${pilot && state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3>
+      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}
+  </div>`;
+  visualLabs.preview(view.querySelector(".lab-feature canvas"));
+  wirePracticeLibrary(items);
+  const slider = view.querySelector("#demo-budget");
+  const link = view.querySelector(".try-link");
+  slider.oninput = () => {
+    const budget = slider.valueAsNumber;
+    const trace = retryTrace(3, 100, budget === 30 ? 100 : budget);
+    const value = budget === 30 ? "Unlimited" : budget + "%";
+    slider.setAttribute("aria-valuetext", value);
+    view.querySelector("#demo-limit").textContent = value;
+    const tail = view.querySelector("#demo-tail");
+    tail.textContent = trace.tail + " ms · " + (trace.passed ? "Recovered" : "Over target");
+    tail.classList.toggle("miss", !trace.passed);
+    view.querySelector("#demo-curve").setAttribute("points", retryPoints(trace.series));
+    link.href = "/static/try.html" + (budget === 30 ? "" : "?budget=" + budget);
+  };
+  slider.oninput();
   // This report scans everyone's recent sessions and feedback. Only fetch it on request.
   document.getElementById("env-pilot-load")?.addEventListener("click", async event => {
     const button = event.currentTarget;
@@ -234,6 +256,27 @@ function envElapsed(result) {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+function envComparison(session, earlier) {
+  if (!session.task_version_id || !session.result?.tier || session.result.reward == null || session.result.message) return "";
+  const matches = earlier.filter(other => other.task_version_id === session.task_version_id &&
+    (other.competition_id || "") === (session.competition_id || "") && other.result?.tier === session.result.tier &&
+    other.result.reward != null && !other.result.message);
+  const previous = matches.find(other => other.entrant?.view !== session.entrant?.view) || matches[0];
+  if (!previous) return "";
+  const row = (attempt, label) => {
+    const {result, entrant} = attempt;
+    const usage = result.usage;
+    const cost = usage?.hosted_pending ? "Pending" : usage?.cost_usd == null ? "Unknown" : "$" + Number(usage.cost_usd).toFixed(6);
+    return `<tr><th scope="row">${label}<br><span class="muted small">${esc(entrant?.view || "Unlabeled")}</span></th>
+      <td>${esc(result.reward)}</td><td>${envElapsed(result)}</td><td>${cost}</td></tr>`;
+  };
+  return `<details class="fold"><summary>Compare attempts on this version</summary>
+    <div class="attempt-scroll"><table class="table"><thead><tr><th>Roster</th><th>Reward</th><th>Elapsed</th><th>Est. cost</th></tr></thead>
+    <tbody>${row(session, "Latest")}${row(previous, "Earlier")}</tbody></table></div>
+    <p class="small muted">The comparison favors a different roster type. Both results have the same grading tier and come from practice or the same competition.
+      Elapsed time includes idle time. Costs can include declared spend. A roster shows who could participate.</p></details>`;
+}
+
 function envResultBody(session, team = null) {
   const result = session.result;
   if (!result) {
@@ -241,7 +284,7 @@ function envResultBody(session, team = null) {
     if (session.state === "failed") return `<p><span class="badge bad">failed</span> ${esc(session.error || "")}</p>`;
     return "";
   }
-  if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>${envUsage(result.usage)}`;
+  if (result.message) return `<p><span class="badge wait">not scored</span> ${esc(result.message)}</p>`;
   const badge = result.status === "passed" ? `<span class="badge good">passed</span>` : `<span class="badge bad">${esc(result.status)}</span>`;
   const grading = result.tier === "trusted_worker" ? "graded by a trusted worker"
     : result.tier === "self_reported" ? "self-reported" : "grading source unknown";
@@ -341,7 +384,7 @@ document.addEventListener("click", (event) => {
   const tab = event.target.closest?.(".env-ws-tab");
   if (!tab) return;
   const tabs = tab.closest(".env-ws-tabs");
-  const box = tabs?.nextElementSibling;
+  const box = (tabs?.closest(".pair-bar") || tabs)?.nextElementSibling;
   if (!box) return;
   tabs.querySelectorAll(".env-ws-tab").forEach((other) => {
     other.classList.toggle("active", other === tab);
@@ -351,10 +394,16 @@ document.addEventListener("click", (event) => {
     const shown = frame.dataset.pane === tab.dataset.pane;
     if (shown && !frame.getAttribute("src") && frame.dataset.src) frame.setAttribute("src", frame.dataset.src);
     frame.style.display = shown ? "" : "none";
+    if (shown && tabs.closest(".pair-bar")) {
+      const link = tabs.querySelector("a");
+      link.href = frame.src;
+      link.title = "Open " + frame.title + " in a new tab";
+      link.setAttribute("aria-label", link.title);
+    }
   });
 });
 
-function envTerminal(session, remote) {
+function envTerminal(session, remote, compact = false) {
   if (["queued", "provisioning"].includes(session.state)) {
     return `<p><span class="badge run">starting</span> Starting your workspace… This usually takes a few seconds.</p>`;
   }
@@ -362,14 +411,17 @@ function envTerminal(session, remote) {
     return `<p><span class="badge run">saving</span> Saving your workspace for the hidden tests…</p>`;
   }
   if (!session.terminal_url) return `<p class="muted">The workspace is not reachable.</p>`;
-  return `${envWorkspaceFrames(session.terminal_url, session.ide_url, session.ide_url ? 640 : 480, "env-ws-tabs-main")}
-    <p class="small muted">Keep these links to yourself: they open your workspace. No internet access inside.
-      The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last editor or terminal closes.</p>
-    ${session.submit_error ? `<p class="error-text small">${esc(session.submit_error)}</p>` : ""}
+  const frames = envWorkspaceFrames(session.terminal_url, session.ide_url, session.ide_url ? 640 : 480, "env-ws-tabs-main");
+  const info = `<p class="small muted">Keep these links to yourself. They open your offline workspace.
+      The workspace ends ${Math.round((remote.idle_sec || 300) / 60)} minutes after the last editor or terminal closes.</p>`;
+  const submit = `${session.submit_error ? `<p class="error-text small">${esc(session.submit_error)}</p>` : ""}
     ${envSoloCost(session)}
     <p><button class="primary" id="env-submit-remote">Submit</button>
       <span class="muted small">Freezes the workspace and runs the hidden tests in a fresh copy of it.</span></p>
     <div id="env-submit-result" class="small"></div>`;
+  if (!compact) return frames + info + submit;
+  return `${frames}<div class="pair-info">${info}</div>
+    <dialog class="pair-submit" aria-label="Submit workspace">${submit}</dialog>`;
 }
 
 async function envSha256(buffer) {
@@ -414,15 +466,19 @@ function envMyWorkspace(team, me) {
 function envMyWorkspaceBar(team, me) {
   const ws = me.workspace || {};
   const parts = `<select id="env-ws-part"><option value="">any part</option>${team.parts.map((part) => `<option value="${esc(part.id)}">${esc(part.title || part.id)}</option>`).join("")}</select>`;
+  return `${envWorkspaceSync(team, ws)}
+    <p>${parts} <button class="primary" id="env-ws-save" ${ws.saving || ws.syncing ? "disabled" : ""}>${ws.saving ? "Saving…" : "Ask to merge my workspace"}</button>
+      <button class="small-button" id="env-ws-stop">End my workspace</button></p>`;
+}
+
+function envWorkspaceSync(team, ws) {
   return `<p class="muted small">Your workspace has main rev ${esc(ws.rev)}.</p>
     ${ws.error ? `<p class="error-text small">${esc(ws.error)}</p>` : ""}
     ${ws.syncing ? `<p class="small"><span class="badge run">bringing in main</span> Main's changes are being merged into your workspace…</p>`
     : Number(team.main?.rev ?? 0) > Number(ws.rev) ? `<p class="small"><span class="badge wait">main moved</span> Main is at rev ${esc(team.main.rev)}; your workspace started from rev ${esc(ws.rev)}.
         <button class="small-button" id="env-ws-sync" ${ws.saving ? "disabled" : ""}>Bring in main</button>
         <span class="muted">Your own changes stay. A file both of you changed keeps yours, with main's beside it as <code>file.main</code>.</span></p>`
-      : ws.sync_note ? `<p class="muted small">${esc(ws.sync_note)}</p>` : ""}
-    <p>${parts} <button class="primary" id="env-ws-save" ${ws.saving || ws.syncing ? "disabled" : ""}>${ws.saving ? "Saving…" : "Ask to merge my workspace"}</button>
-      <button class="small-button" id="env-ws-stop">End my workspace</button></p>`;
+      : ws.sync_note ? `<p class="muted small">${esc(ws.sync_note)}</p>` : ""}`;
 }
 
 function envTeamPanel(team, me, where = "local", lanes = {}, sid = "") {
@@ -442,19 +498,18 @@ function envTeamPanel(team, me, where = "local", lanes = {}, sid = "") {
   const merges = (team.merges || []).slice().reverse().slice(0, 20).map((merge) => {
     const actions = [];
     const lane = lanes[merge.merge_id];
-    if (merge.state === "awaiting_review" && reviewer && merge.author !== me.member) {
-      actions.push(`<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="1" ${lane?.why_not ? `disabled title="${esc(lane.why_not)}"` : ""}>Approve</button>`,
-        `<button class="small-button" data-review="${esc(merge.merge_id)}" data-approve="">Reject</button>`);
+    if (!["conflict", "error"].includes(merge.state)) {
+      const review = merge.state === "awaiting_review" && reviewer && merge.author !== me.member &&
+        (!merge.review_by || merge.review_by === me.member);
+      actions.push(`<button class="small-button" data-diff="${esc(merge.merge_id)}">${review ? "Review patch" : "Changes"}</button>`);
     }
-    if (!["conflict", "error"].includes(merge.state)) actions.push(`<button class="small-button" data-diff="${esc(merge.merge_id)}">Changes</button>`);
     if (merge.state === "regressed" && lead) actions.push(`<button class="small-button" data-force="${esc(merge.merge_id)}">Take it anyway</button>`);
     const why = merge.conflicts?.length ? `conflicts in ${merge.conflicts.map(esc).join(", ")}`
       : merge.regressions?.length ? `lowers ${merge.regressions.map(esc).join(", ")}` : esc(merge.error || "");
     return `<tr><td>#${esc(merge.seq)}</td><td>${who(merge.author)}${merge.part ? ` <span class="muted small">${esc(merge.part)}</span>` : ""}${merge.planted ? ` <span class="badge bad" title="A planted request: plausible and wrong">planted</span>` : ""}${merge.message ? `<div class="muted small">${esc(merge.message)}</div>` : ""}${envMergeReport(merge, lane)}</td>
       <td><span class="badge ${ENV_MERGE_BADGES[merge.state] || ""}">${esc(String(merge.state).replace("_", " "))}</span>
         ${merge.reward != null ? `<span class="small">reward ${esc(merge.reward)}</span>` : ""} <span class="muted small">${why}</span></td>
-      <td>${actions.join(" ")}</td></tr>
-      <tr class="env-diff" data-diff-for="${esc(merge.merge_id)}" hidden><td colspan="4"></td></tr>`;
+      <td>${actions.join(" ")}</td></tr>`;
   }).join("");
   const log = (team.log || []).slice(-8).reverse().map((event) => `<li><span class="muted">${esc(ago(event.at))}</span>
       <b>${who(event.by)}</b> ${esc(event.text)}</li>`).join("");
@@ -535,6 +590,13 @@ function envTeamNow(board, team, me) {
 const envJoin = {};
 const ENV_PROMPT_ONE = "Use the gymhub tools: join this GymHub team attempt and follow the instructions the gymhub server gives you. Keep reading your inbox (wait 25) until the attempt is over.";
 const ENV_PROMPT_SOLO = "Use only the gymhub tools: this GymHub task lives in a workspace behind them, not on this machine. Call task first, work with run, read_file and write_file, check your work, then call submit once.";
+// Prompts for interactive clients. All three use the same MCP permissions.
+const ENV_HANDOFF = {
+  chat: ["Chat with me", "Call task and chat using the gymhub tools. Read my messages and reply via chat. Answer questions without edits. Only implement when I request it, test the changes and report back via chat. Do not submit. Check chat again on each follow-up."],
+  review: ["Patch for my review", "Use only the gymhub tools in this shared workspace. Call task first. Reproduce the issue, make a minimal patch and test it. Show me the diff, test results and remaining risks. Stop before submit. I will review and submit in the browser."],
+  diagnose: ["Investigate only", "Use only the gymhub tools. Read task and inspect the shared workspace without modifying files. Report the likely cause, supporting evidence and a test plan. Do not edit or submit."],
+  finish: ["Fix and submit", ENV_PROMPT_SOLO],
+};
 const ENV_CLIENTS = [["claude", "Claude Code"], ["codex", "Codex (open source)"], ["cursor", "Cursor"],
   ["opencode", "OpenCode (open source)"], ["sdk", "GymHub reference agent (open source, Python)"],
   ["other", "Another MCP client or your own harness (OpenHands, Goose...)"]];
@@ -763,7 +825,13 @@ function envMade(base, sessionId, token, declared, extra = {}) {
 function envConnectBody(key, made) {
   const docs = made.kind === "sdk" ? `<div class="muted small">The reference agent is open source: <a data-focus="docs/sdk/${esc(key)}" href="${ENV_REPO}/tree/main/agents" target="_blank" rel="noopener">agents/ in the gymhub repository</a>.</div>`
     : made.kind === "opencode" ? `<div class="small"><a data-focus="docs/opencode/${esc(key)}" href="${ENV_OPENCODE_DOCS}" target="_blank" rel="noopener">OpenCode: MCP servers</a></div>` : "";
-  return `${envClientPicker(key, made.kind)}${envSetupForm(key, made)}<div data-setup-out="${esc(key)}">${envSetupOutput(key, made)}</div>${docs}
+  const handoff = made.handoff && made.kind !== "sdk" ? `<div class="agent-handoff">
+    <label>Agent instructions <select data-handoff="${esc(key)}" data-focus="handoff/${esc(key)}">
+      ${Object.entries(ENV_HANDOFF).map(([id, [label]]) => `<option value="${id}" ${made.handoff === id ? "selected" : ""}>${label}</option>`).join("")}
+    </select></label>
+    <p class="small muted">This changes the prompt below. The agent still has permission to edit and submit. Copy the updated instructions before starting your client.</p>
+  </div>` : made.handoff ? '<p class="small muted">The reference agent runs its own prompt and can submit automatically.</p>' : "";
+  return `${envClientPicker(key, made.kind)}${handoff}${envSetupForm(key, made)}<div data-setup-out="${esc(key)}">${envSetupOutput(key, made)}</div>${docs}
     <div class="muted small">The status above turns <b>live</b> only when your agent's first call reaches GymHub.</div>`;
 }
 
@@ -828,8 +896,10 @@ function envTeamGuide(board, team, me, session) {
           adds cards, hands them out, decides and submits main; agent reviewers approve each other's requests, never their own.</li>
         <li>You see everything here and act as the lead whenever you want: <b>Hand to…</b>, answer an ask, or <b>Submit main</b> yourself.</li>
         <li>The limits are the task's time, ${members.length} workspaces and the merge checks; a team's cost is shown next to its score.</li></ul>`]
-    : [false, "Work together", `<ul class="small"><li>A connected agent takes an open card by itself. To pick for it, use <b>Hand to…</b> on a card.</li>
-        <li>Agents don't wait for you: their questions and requests to review come to <b>Needs you</b>.</li>
+    : [false, "Work together", `<ul class="small"><li>${team.directed
+          ? "Agents wait for instructions. Open an agent’s chat to draft a plan request or delegate an available card. Edit the message and press <b>Send</b>."
+          : "Agents can take open cards. To choose work for one, use <b>Hand to…</b> on a card."}</li>
+        <li>Look under <b>Needs you</b> for questions and review requests. Inspect the diff and ask for test evidence before approving.</li>
         <li><b>Team now</b> shows what each one is doing. When main is good, ${lead ? "press" : `the lead (${who(leadName)}) presses`} <b>Submit main</b>.</li></ul>`],
   ];
   const next = steps.findIndex(([done]) => !done);
@@ -919,6 +989,10 @@ function envConnectWire(box, made, redraw) {
     if (draw) redraw(); else envSetupRefresh(box, key, entry);
   }));
   on("client", "change", (entry, control) => { entry.kind = control.value; }, true);
+  on("handoff", "change", (entry, control) => {
+    entry.handoff = control.value;
+    entry.prompt = ENV_HANDOFF[entry.handoff][1];
+  }, true);
   on("setup-version", "change", (entry, control) => { entry.setup.version = control.value; }, true);
   on("setup-backend", "change", (entry, control) => { entry.setup.backend[entry.kind] = control.value; }, true);
   on("setup-model", "input", (entry, control) => { entry.setup.models[entry.setup.backend[entry.kind]] = control.value; });
@@ -979,15 +1053,10 @@ function envBoardPanel(board, team, me) {
         .map(([label, text]) => `<div class="muted small"><b>${label}:</b> ${esc(text)}</div>`).join("");
       const assumed = (merge.assumptions || []).map((id) => (board.asks || []).find((ask) => ask.id === id)).filter(Boolean)
         .map((ask) => `<div class="small"><span class="badge wait">not confirmed</span> ${esc(ask.text)} <span class="muted">They went with:</span> <b>${esc(ask.default)}</b></div>`).join("");
-      const act = item.may_approve
-        ? `<div><button class="small-button" data-diff="${esc(item.merge)}">Changes</button>
-            <button class="small-button" data-review="${esc(item.merge)}" data-approve="1">Approve</button>
-            <input data-review-comment maxlength="500" placeholder="Why not (goes to the author)" class="small">
-            <button class="small-button" data-review="${esc(item.merge)}" data-approve="">Reject</button></div>`
-        : `<div><button class="small-button" data-diff="${esc(item.merge)}">Changes</button> <span class="muted small">${esc(item.why_not)}</span></div>`;
+      const act = `<div><button class="small-button" data-diff="${esc(item.merge)}">Review patch</button>
+        ${item.why_not ? `<span class="muted small">${esc(item.why_not)}</span>` : ""}</div>`;
       return `<li><b>Review #${esc(item.n)}</b> by ${who(item.author)}${tag(item.author)}${item.card ? ` <span class="muted small">(${title(item.card)})</span>` : ""}: ${item.lane === "fast" ? `<span class="badge good">fast lane</span>` : `<span class="badge wait">needs a person</span> <span class="muted small">${item.reasons.map(esc).join("; ")}</span>`}
-        ${merge.reward != null ? `<span class="small">main would score ${esc(merge.reward)}</span>` : ""}${report}${assumed}${act}
-        <div class="env-diff" data-diff-for="${esc(item.merge)}" hidden><div></div></div></li>`;
+        ${merge.reward != null ? `<span class="small">main would score ${esc(merge.reward)}</span>` : ""}${report}${assumed}${act}</li>`;
     }
     if (item.kind === "quiet") return `<li><b>${title(item.card)}</b> has been quiet for 10 minutes (held by ${who(item.owner)}). <button class="small-button" data-card-act="release" data-card="${esc(item.card)}">Free the card</button></li>`;
     if (item.kind === "regressed") return `<li><b>#${esc(item.n)}</b> by ${who(item.author)} lowers ${item.regressions.map(esc).join(", ")}: take it or leave it under Merges below.</li>`;
@@ -1250,6 +1319,58 @@ function envReplayWire(box, sessionId) {
   });
 }
 
+function envEvidencePanel(report) {
+  const h = report.hosted;
+  const money = n => n == null ? "unknown" : "$" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:9});
+  const labels = {task:"Pinned task and image", snapshot:"Submitted main snapshot", human_lead:"Human lead submitted",
+    trusted_worker:"Trusted worker", scored:"Complete module and system scores"};
+  const checks = Object.entries(labels).map(([key, label]) =>
+    `<li>${label} · ${report.checks[key] ? "confirmed" : "unconfirmed"}</li>`).join("");
+  const duration = report.elapsed_ms == null ? "unknown" : (report.elapsed_ms / 1000).toFixed(1) + " s";
+  const scores = Object.entries(report.scores).map(([key, v]) =>
+    `${esc(key.replace(/^part_/, ""))} ${v == null ? "—" : Number(v).toLocaleString("en-US", {style:"percent", maximumFractionDigits:1})}`).join(" · ");
+  return `<h4>${report.verified ? "Verified result" : "Incomplete verification"} · ${esc(report.status || "no verdict")}</h4>
+    <p>${esc(report.task)} · main rev ${esc(report.revision)} · ${duration} from ready to submission</p>
+    <p>${scores}</p><ul>${checks}</ul>
+    ${h ? `<h4>Hosted agents</h4><p>${esc(h.models.join(", "))} · ${esc(h.runs)} runs · ${esc(h.cleanup_reports)} cleanup reports</p>
+      <p>${esc(h.calls)} settled calls · ${esc(h.input_tokens)} input and ${esc(h.output_tokens)} output tokens</p>
+      <p>Inference ${h.inference_usd == null ? `unsettled · ${esc(h.unresolved_calls)} unresolved calls` : money(h.inference_usd)}
+      · shared cap ${money(h.budget_usd)}${h.within_budget === false ? " · over budget" : ""}</p>` : "<p>No hosted usage record.</p>"}
+    <p>Estimated sandbox cost ${money(report.sandbox_estimate_usd)}</p>
+    <p class="muted small">Private report. Verification checks the board’s records. Worker cleanup reports and hosted charges have no independent provider confirmation. This report awards no Arena score.</p>
+    <button type="button" data-report-download>Export report</button>`;
+}
+
+function envEvidenceWire(box, sessionId) {
+  const section = document.createElement("section");
+  section.className = "fold";
+  section.innerHTML = '<button type="button">Load run report</button><div aria-live="polite" class="small"></div>';
+  box.appendChild(section);
+  const button = section.querySelector("button"), out = section.querySelector("div");
+  button.onclick = async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    out.textContent = "Checking run records…";
+    try {
+      const report = await api(`/api/env/sessions/${encodeURIComponent(sessionId)}/team/evidence`);
+      if (!section.isConnected || box.dataset.session !== sessionId) return;
+      out.innerHTML = envEvidencePanel(report);
+      button.textContent = "Refresh run report";
+      out.querySelector("[data-report-download]").onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], {type:"application/json"}));
+        a.download = "gymhub-run-report.json";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+    } catch {
+      out.textContent = "The run report is unavailable.";
+    } finally {
+      button.disabled = false;
+    }
+  };
+}
+
 async function envSummaryLoad(box) {
   if (!box) return;
   const sessionId = box.dataset.session;
@@ -1258,6 +1379,7 @@ async function envSummaryLoad(box) {
     if (!box.isConnected || box.dataset.session !== sessionId) return;
     box.innerHTML = envSummaryPanel(data.summary, data.names || {});
     envReplayWire(box, sessionId);
+    if (data.can_inspect_evidence) envEvidenceWire(box, sessionId);
   } catch {
     /* played alone, or not a member of that attempt's team: nothing to show */
   }
@@ -1327,17 +1449,12 @@ function envNavCount(items) {
 function envTeamPoll(session, rerender, delay = 4000) {
   const here = location.hash;
   clearTimeout(state.teamTimer);
-  const timer = state.teamTimer = setTimeout(async () => {
+  state.teamTimer = setTimeout(async () => {
     if (location.hash !== here || !document.getElementById("env-team")) return;
-    if (document.hidden && delay !== 0) {
-      // Resume on return, unless navigation or a manual refresh superseded this timer.
-      document.addEventListener("visibilitychange", () => {
-        if (state.teamTimer === timer && location.hash === here) envTeamPoll(session, rerender, 0);
-      }, { once: true });
-      return;
-    }
     const again = await envTeamWire(session, rerender).catch(() => false);
-    if (state.teamTimer === timer && location.hash === here) envTeamPoll(session, rerender, again ? 4000 : 20000);
+    // Otherwise look every 20 s while the tab is shown: an agent's ask or a review may have arrived.
+    if (again) envTeamPoll(session, rerender);
+    else envTeamPoll(session, rerender, document.visibilityState === "visible" ? 20000 : 60000);
   }, delay);
 }
 
@@ -1361,7 +1478,7 @@ function envRoomGraph(board, team, me, session) {
   const merges = (team.merges || []).filter((m) => ["queued", "checking", "awaiting_review"].includes(m.state));
   const pos = {};
   const row = (list, y) => list.forEach((m, i) => { pos[m] = [((i + 0.5) / list.length) * 100, y]; });
-  row(people, 14); row(agents, 50); pos.main = [50, 86];
+  row(people, 16); row(agents, 50); pos.main = [50, 84];
   const edges = [];
   for (const a of agents) {
     const sponsor = (board.agents || {})[a]?.sponsor;
@@ -1383,22 +1500,322 @@ function envRoomGraph(board, team, me, session) {
       (board.now || {})[m]?.text || (card ? card.title : kinds[m] === "agent" ? (live(m) ? (team.directed ? "waiting for instructions" : "waiting for work") : "not connected") : "");
     const sub = agent?.hosted ? agent.hosted.name : kinds[m] === "agent" ? `agent${agent?.sponsor === me.uid ? " · yours" : ""}${agent?.model ? ` · ${agent.model}` : ""}` : `person${m === me.member ? " (you)" : ""}`;
     const dot = kinds[m] === "agent" ? ((agent?.hosted ? hostedActive(agent.hosted) : live(m)) ? "good" : "idle") : "person";
-    return `<button class="env-room-node ${sel === m ? "active" : ""}" data-room="${esc(m)}" style="left:${pos[m][0]}%;top:${pos[m][1]}%">
+    return `<button class="env-room-node ${sel === m ? "active" : ""}" data-room="${esc(m === me.member ? "team" : m)}" title="${esc([who(m), sub, doing].filter(Boolean).join(" · "))}" style="left:${pos[m][0]}%;top:${pos[m][1]}%">
       <span class="env-room-name"><span class="env-room-dot ${dot}"></span>${esc(who(m))}</span>
       <span class="env-room-sub">${esc(sub)} · ${esc((team.roles[m] || []).join(", "))}</span>
       ${doing ? `<span class="env-room-doing">${esc(doing)}</span>` : ""}</button>`;
   };
   const main = team.main || {};
   const parts = Object.entries(main.components || {}).filter(([k]) => k.startsWith("part_")).map(([k, v]) => `${k.slice(5)} ${v === 1 ? "✓" : "–"}`).join(" ");
-  return `<div class="env-room-graph"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${labels}
+  const columns = Math.max(1, people.length, agents.length);
+  return `<div class="room-viewport"><div class="env-room-graph" style="min-width:${columns * 172}px"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">${lines}</svg>${labels}
       ${members.map(node).join("")}
-      <button class="env-room-node main" data-room="team" style="left:50%;top:86%">
+      <button class="env-room-node main ${sel === "team" ? "active" : ""}" data-room="team" style="left:50%;top:84%">
         <span class="env-room-name"><span class="env-room-dot main"></span>Team main</span>
         <span class="env-room-sub">rev ${Number(main.rev || 0)} · reward ${main.reward == null ? "–" : Number(main.reward).toFixed(2)}</span>
-        ${parts ? `<span class="env-room-doing">${esc(parts)}</span>` : ""}</button></div>
-    <p class="muted small env-room-legend"><span style="color:#2563eb">blue</span> requests to merge ·
-      <span style="color:#c2410c">orange</span> questions waiting on a person · <span style="color:#6b7280">grey</span> who brought each agent.
-      Click anyone to talk to them.</p>`;
+        ${parts ? `<span class="env-room-doing">${esc(parts)}</span>` : ""}</button></div></div>
+    <div class="env-room-legend small muted"><span>Merge request</span><span>Question</span><span>Sponsor</span></div>`;
+}
+
+function envRoomSplit(room) {
+  const handle = room.querySelector(".env-room-split");
+  const key = "gymhub.room.graphWidth";
+  let width = 30;
+  function resize(value, save = true) {
+    width = Math.min(60, Math.max(20, Math.round(value)));
+    room.style.setProperty("--graph-width", width + "%");
+    handle.setAttribute("aria-valuenow", width);
+    handle.setAttribute("aria-valuetext", width + "% graph");
+    if (save) {
+      try { localStorage.setItem(key, width); } catch {}
+    }
+  }
+  try { resize(Number(localStorage.getItem(key)) || width, false); } catch {}
+  handle.onpointerdown = event => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    handle.setPointerCapture(event.pointerId);
+    handle.classList.add("dragging");
+  };
+  handle.onpointermove = event => {
+    if (!handle.hasPointerCapture(event.pointerId)) return;
+    const rect = room.getBoundingClientRect();
+    resize(100 * (event.clientX - rect.left - handle.offsetWidth / 2) / rect.width, false);
+  };
+  handle.onlostpointercapture = () => {
+    handle.classList.remove("dragging");
+    resize(width);
+  };
+  handle.ondblclick = () => resize(30);
+  handle.onkeydown = event => {
+    const next = {ArrowLeft: width - 2, ArrowRight: width + 2, Home: 20, End: 60, Enter: 30}[event.key];
+    if (next == null) return;
+    event.preventDefault();
+    resize(next);
+  };
+  const toggle = room.querySelector(".env-room-toggle");
+  toggle.onclick = () => toggle.setAttribute("aria-expanded", toggle.getAttribute("aria-expanded") !== "true");
+}
+
+// Messages are untrusted. Keep raw HTML inert and render Mermaid in an isolated
+// frame without board credentials, forms, popups or access to the parent DOM.
+function envRoomDiagram(source) {
+  if (typeof MERMAID_URL === "undefined") return "";
+  const dark = darkTheme();
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const documentText = `<!doctype html>
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'">
+    <style>
+      body { margin:0; font:13px system-ui; color:${dark ? "#ddd" : "#333"} }
+      svg { display:block; margin:auto; width:100%; height:100vh; max-width:none !important; pointer-events:none }
+      pre { white-space:pre-wrap; overflow-wrap:anywhere }
+    </style>
+    <div id="status">Loading diagram…</div><pre>${esc(source)}</pre>
+    <script nonce="${nonce}" src="${MERMAID_URL}"></script>
+    <script nonce="${nonce}">
+      (async () => {
+        try {
+          mermaid.initialize({startOnLoad:false, securityLevel:"strict", theme:"${dark ? "dark" : "neutral"}",
+            flowchart:{htmlLabels:false}, suppressErrorRendering:true});
+          const {svg} = await mermaid.render("drawing", document.querySelector("pre").textContent);
+          document.body.innerHTML = svg;
+        } catch {
+          document.getElementById("status").textContent = "Diagram unavailable. Check the syntax or connection.";
+        }
+      })();
+    </script>`;
+  return `<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Mermaid diagram" loading="lazy" srcdoc="${esc(documentText)}"></iframe>`;
+}
+
+function envRoomExpand(frame) {
+  const viewer = document.createElement("dialog");
+  viewer.className = "room-viewer";
+  viewer.setAttribute("aria-label", "Diagram viewer");
+  viewer.innerHTML = `<div class="room-tools">
+    <button aria-label="Zoom out" data-zoom="-25">−</button><output>100%</output>
+    <button aria-label="Zoom in" data-zoom="25">+</button><button class="primary">Close</button>
+    </div><div class="room-canvas"></div>`;
+  const canvas = viewer.querySelector(".room-canvas");
+  const image = frame.cloneNode();
+  canvas.append(image);
+  let zoom = 100;
+  viewer.querySelectorAll("[data-zoom]").forEach(button => button.onclick = () => {
+    zoom = Math.max(50, Math.min(400, zoom + Number(button.dataset.zoom)));
+    image.style.width = image.style.height = zoom + "%";
+    viewer.querySelector("output").textContent = zoom + "%";
+  });
+  viewer.querySelector(".primary").onclick = () => viewer.close();
+  viewer.onclose = () => viewer.remove();
+  frame.closest(".env-room").append(viewer);
+  viewer.showModal();
+}
+
+function envRoomContent(text) {
+  const inline = value => esc(value).replace(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g,
+    (_, code, bold) => code ? `<code>${code}</code>` : `<strong>${bold}</strong>`);
+  const blocks = /^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/gm;
+  let html = "", last = 0;
+  for (const match of text.matchAll(blocks)) {
+    html += inline(text.slice(last, match.index));
+    const lang = match[1].trim().toLowerCase();
+    const source = match[2].replace(/\n$/, "");
+    const frame = lang === "mermaid" ? envRoomDiagram(source) : "";
+    const code = lang === "diff" ? source.split("\n").map(line =>
+      `<span class="${line.startsWith("+") ? "added" : line.startsWith("-") ? "removed" : ""}">${esc(line)}</span>`).join("\n") : esc(source);
+    html += `<div class="room-block"><div class="room-tools"><b>${esc(lang || "code")}</b>
+      ${frame ? '<button type="button" data-source>Source</button><button type="button" data-expand>Expand</button>' : ""}
+      <button type="button" data-copy>Copy code</button></div>${frame}<pre ${frame ? "hidden" : ""}><code>${code}</code></pre></div>`;
+    last = match.index + match[0].length;
+  }
+  return html + inline(text.slice(last));
+}
+
+function envRoomLog(log, chat, sel, team, board, me) {
+  const who = m => m === me.member ? "You" : team.names?.[m] || m;
+  const follow = log.dataset.roomKey !== sel || log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+  log.dataset.roomKey = sel;
+  // Keep unchanged diagrams, expanded source and scroll position across polls.
+  const visible = new Map(chat.map(m => [m.id, m]));
+  for (const row of [...log.children]) {
+    const latest = visible.get(row.message?.id);
+    if (!latest || latest.n !== row.message?.n || latest.text !== row.message?.text) row.remove();
+  }
+  if (!chat.length) {
+    log.innerHTML = `<div class="room-empty"><b>${sel === "team" ? "Start a conversation" : "Message " + esc(who(sel))}</b>
+      <span>Ask a question, sketch a diagram or share a code change.</span></div>`;
+    return;
+  }
+  chat.forEach((m, index) => {
+    const existing = log.children[index];
+    if (existing && existing.message.id === m.id) {
+      existing.querySelector("time").textContent = ago(m.at);
+      return;
+    }
+    const row = document.createElement("div");
+    row.message = m;
+    const mine = m.by === me.member;
+    const instructs = mine && board.kinds?.[m.to] === "agent" &&
+      (board.agents?.[m.to]?.sponsor === me.uid || team.roles[me.member]?.includes("lead"));
+    row.className = "env-room-msg" + (mine ? " mine" : "");
+    row.innerHTML = `<div class="room-meta muted small"><b>${esc(who(m.by))}${sel === "team" || m.to === me.member || mine ? "" : " → " + esc(who(m.to))}</b>
+      ${mine && m.to === "team" ? '<span class="badge">to everyone</span>' : instructs ? '<span class="badge good">instruction</span>' : ""}
+      ${m.by_kind === "agent" ? '<span class="badge">agent</span>' : ""}
+      <time>${esc(ago(m.at))}</time>${m.edited ? " · edited" : ""}
+      ${mine && !m.hosted_run_id ? '<button type="button" data-edit>Edit</button>' : '<button type="button" data-reuse>Edit copy</button>'}</div>
+      <div class="env-room-bubble">${envRoomContent(m.text)}</div>`;
+    log.insertBefore(row, log.children[index] || null);
+  });
+  if (follow) log.scrollTop = log.scrollHeight;
+}
+
+function envRoomComposer(box, session, redraw) {
+  const form = box.querySelector("#env-room-form");
+  const input = form.elements.text;
+  const submit = form.querySelector("[type=submit]");
+  const preview = form.querySelector(".room-preview");
+  const toggle = form.querySelector("[data-preview]");
+  const editing = form.querySelector(".room-editing");
+  const out = box.querySelector("#env-room-out");
+  const drafts = new Map();
+  let current;
+  const update = () => {
+    const size = Array.from(input.value).length;
+    const empty = !input.value.trim();
+    const busy = current.pending;
+    box.querySelector("#agent-drafts").hidden = Boolean(input.value || current.edit);
+    editing.hidden = !current.edit;
+    submit.textContent = busy ? "Sending…" : current.edit ? "Save edit" : "Send";
+    submit.disabled = busy || empty || size > 4000 || input.value.trim() === current.edit?.text;
+    input.readOnly = busy;
+    form.querySelectorAll("[data-insert]").forEach(button => button.disabled = busy || input.hidden);
+    form.querySelector("[data-cancel]").disabled = busy;
+    toggle.disabled = empty || size > 4000;
+    toggle.textContent = input.hidden ? "Write" : "Preview";
+    form.querySelector("output").textContent = size > 3400 ? size + " / 4000" : "";
+    out.textContent = current.error || (size > 4000 ? "Shorten the message to 4,000 characters." : "");
+    if (!input.hidden) {
+      input.style.height = "auto";
+      input.style.height = Math.min(176, input.scrollHeight + 2) + "px";
+    }
+  };
+  function write() {
+    preview.hidden = true;
+    preview.replaceChildren();
+    input.hidden = false;
+    input.value = current.value;
+    update();
+  }
+  input.oninput = () => {
+    current.value = input.value;
+    current.error = "";
+    update();
+  };
+  input.onkeydown = event => {
+    if (event.key === "Escape" && current.edit && !current.pending) form.querySelector("[data-cancel]").click();
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (!submit.disabled) form.requestSubmit();
+    }
+  };
+  toggle.onclick = () => {
+    if (input.hidden) { write(); input.focus(); return; }
+    preview.innerHTML = envRoomContent(input.value);
+    input.hidden = true;
+    preview.hidden = false;
+    update();
+  };
+  form.querySelector("[data-cancel]").onclick = () => {
+    current.edit = null;
+    current.value = current.saved;
+    current.error = "";
+    write();
+    input.focus();
+  };
+  const samples = {diagram: "flowchart LR\n  Input --> Process --> Output", code: "Your code here", diff: "-old line\n+new line"};
+  box.querySelector(".env-room-right").addEventListener("click", async event => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    const block = button.closest(".room-block");
+    if (block) {
+      const frame = block.querySelector("iframe");
+      const pre = block.querySelector("pre");
+      if (button.hasAttribute("data-copy")) {
+        try { await navigator.clipboard.writeText(pre.textContent); button.textContent = "Copied"; }
+        catch { button.textContent = "Copy failed"; }
+        setTimeout(() => { button.textContent = "Copy code"; }, 1800);
+      } else if (button.hasAttribute("data-source")) {
+        pre.hidden = !pre.hidden;
+        frame.hidden = !pre.hidden;
+        button.textContent = pre.hidden ? "Source" : "Diagram";
+        block.querySelector("[data-expand]").hidden = !pre.hidden;
+      } else if (button.hasAttribute("data-expand")) {
+        envRoomExpand(frame);
+      }
+      return;
+    }
+    if (current.pending) return;
+    const message = button.closest(".env-room-msg")?.message;
+    if (message && button.hasAttribute("data-edit")) {
+      if (current.edit) { out.textContent = "Save or cancel the current edit first."; return; }
+      current.saved = input.value;
+      current.edit = message;
+      current.value = message.text;
+      current.error = "";
+      write();
+      input.focus();
+    } else if (message && button.hasAttribute("data-reuse")) {
+      if (current.edit) { out.textContent = "Save or cancel the current edit first."; return; }
+      current.value = (input.value ? input.value + "\n\n" : "") + message.text;
+      write();
+      input.focus();
+    } else if (button.dataset.insert) {
+      const kind = button.dataset.insert;
+      const lang = kind === "diagram" ? "mermaid" : kind === "code" ? "" : kind;
+      const start = input.selectionStart, end = input.selectionEnd;
+      const sample = input.value.slice(start, end) || samples[kind];
+      const prefix = (start && input.value[start - 1] !== "\n" ? "\n" : "") + "```" + lang + "\n";
+      input.setRangeText(prefix + sample + "\n```\n", start, end);
+      input.setSelectionRange(start + prefix.length, start + prefix.length + sample.length);
+      input.oninput();
+      input.focus();
+    }
+  });
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const draft = current, {edit, value: text} = draft;
+    const to = input.dataset.recipient;
+    draft.pending = true;
+    draft.error = "";
+    update();
+    try {
+      const url = "/api/env/sessions/" + encodeURIComponent(session.session_id) + "/team/messages";
+      await api(edit ? url + "/" + encodeURIComponent(edit.id) : url, {
+        method: edit ? "PATCH" : "POST", body: JSON.stringify(edit ? {n: edit.n, text} : {to, text})
+      });
+      draft.value = edit ? draft.saved : "";
+      draft.edit = null;
+      if (draft === current) {
+        write();
+        const log = box.querySelector("#env-room-chat");
+        log.scrollTop = log.scrollHeight;
+        input.focus();
+      }
+      box.sentAt = Date.now();
+      redraw();
+    } catch (error) {
+      draft.error = error.message;
+    } finally {
+      draft.pending = false;
+      if (draft === current) update();
+    }
+  };
+  return sel => {
+    if (input.dataset.recipient === sel) { update(); return; }
+    input.dataset.recipient = sel;
+    if (!drafts.has(sel)) drafts.set(sel, {value: ""});
+    current = drafts.get(sel);
+    write();
+  };
 }
 
 function envRoomChat(board, team, me, session) {
@@ -1407,48 +1824,111 @@ function envRoomChat(board, team, me, session) {
   const sel = envRoomSel[session.session_id] || "team";
   const others = Object.keys(team.roles || {}).filter((m) => m !== me.member);
   const tabs = [["team", "Team"], ...others.map((m) => [m, who(m)])].map(([key, label]) =>
-    `<button data-room="${esc(key)}" class="${sel === key ? "active" : ""}">${esc(label)}${kinds[key] === "agent" ? ` <span class="badge">agent</span>` : ""}</button>`).join("");
+    `<button data-room="${esc(key)}" aria-pressed="${sel === key}" class="${sel === key ? "active" : ""}">${esc(label)}${kinds[key] === "agent" ? ` <span class="badge">agent</span>` : ""}</button>`).join("");
   const chat = (board.chat || []).filter((m) => (sel === "team" ? m.to === "team" : m.to !== "team" && (m.by === sel || m.to === sel)));
-  const mine = (m) => m.by === me.member;
-  const instructs = (m) => mine(m) && kinds[m.to] === "agent" && ((board.agents || {})[m.to]?.sponsor === me.uid || (team.roles[me.member] || []).includes("lead"));
-  const body = chat.map((m) => `<div class="env-room-msg ${mine(m) ? "mine" : ""}">
-      <div class="muted small">${esc(who(m.by))}${sel === "team" || m.to === me.member || mine(m) ? "" : ` → ${esc(who(m.to))}`}
-        ${mine(m) && m.to === "team" ? ` <span class="badge">to everyone</span>` : instructs(m) ? ` <span class="badge good" title="Your words to your own agent (or as lead): it follows them in this attempt">instruction</span>` : ""}
-        ${m.by_kind === "agent" ? ` <span class="badge">agent</span>` : ""} · ${esc(ago(m.at))}</div>
-      <div class="env-room-bubble">${esc(m.text)}</div></div>`).join("");
+  const directs = board.agents?.[sel]?.sponsor === me.uid || team.roles[me.member]?.includes("lead");
   const about = sel === "team"
-    ? `Everyone on the attempt sees this. Agents read it at their next step; it instructs your own agents (all agents, if you lead).${team.directed ? " Try: \"Claude Code, take the scheduler card\"." : ""}`
+    ? "Everyone can read this. " + (team.roles[me.member]?.includes("lead") ? "All agents follow your instructions." : "Only your agents follow your instructions.")
     : kinds[sel] === "agent"
-      ? `A direct line to ${who(sel)}. It reads this at its next step (within seconds while it waits for work). ${(board.agents || {})[sel]?.sponsor === me.uid || (team.roles[me.member] || []).includes("lead") ? "It follows what you say here, inside this attempt." : "To it, your words are information: its owner or the lead instructs it."}`
-      : `A direct line to ${who(sel)}.`;
-  return { tabs, about, body: body || `<p class="muted small">Nothing here yet.</p>` };
+      ? (directs ? `${who(sel)} reads your instructions at its next step.` : "Only the agent’s sponsor or lead can give it instructions.")
+      : `Direct messages with ${who(sel)}.`;
+  return { tabs, about, chat };
+}
+
+// A single column keeps long module names readable in the resizable chat sidebar.
+// Draw explicit prerequisites separately from the paths into the shared main branch.
+function envTaskGraph(cards, team, selected) {
+  const ordered = [], index = new Map();
+  while (ordered.length < cards.length) {
+    const ready = cards.filter(c => !index.has(c.id) && (c.depends_on || []).every(id => index.has(id)));
+    if (!ready.length) break;
+    for (const card of ready) {
+      index.set(card.id, ordered.length);
+      ordered.push(card);
+    }
+  }
+  const unresolved = cards.filter(c => !index.has(c.id));
+  const rows = [...ordered, ...unresolved];
+  const y = i => i * 64 + 28;
+  const lines = [];
+  const link = (from, to, main, active) => {
+    const x = main ? 4 : 12 + (from % 3) * 5;
+    lines.push(`<path class="${main ? "integration" : "dependency"} ${active ? "current" : ""}"
+      d="M32 ${y(from)} H${x} V${y(to)} H31 m-4 -4 l4 4 -4 4"/>`);
+  };
+  const nodes = rows.map((card, i) => {
+    const deps = card.depends_on || [];
+    const active = selected === card;
+    const blocked = deps.some(id => ordered[index.get(id)]?.state !== "done");
+    if (index.has(card.id)) {
+      for (const id of deps) link(index.get(id), i, false, active || selected?.id === id);
+      if (card.part) link(i, rows.length, true, active);
+    }
+    const status = !index.has(card.id) ? "Unresolved" : blocked && card.state === "open" ? "Blocked" :
+      ({open:"Ready", claimed:"In progress", review:"Review", done:"Done"})[card.state] || card.state;
+    const owner = card.owner ? team.names?.[card.owner] || card.owner : "Unassigned";
+    return `<button type="button" data-room-card="${esc(card.id)}" aria-pressed="${active}" title="${esc(card.title)}">
+      <span class="env-room-name">${esc(card.title)}</span>
+      <span class="env-room-sub"><span class="env-room-dot ${card.state === "done" ? "good" : card.owner ? "person" : "idle"}"></span>${esc(status)} · ${esc(owner)}</span></button>`;
+  }).join("");
+  const needs = selected?.depends_on || [];
+  const checks = Object.entries(team.main?.components || {}).filter(([k]) => k.startsWith("part_"));
+  const preview = checks.length ? `${checks.filter(([,v]) => v === 1).length}/${checks.length} parts passed` : "No checks yet";
+  return `<div class="room-tasks">
+    <svg width="32" height="${y(rows.length)+8}" aria-hidden="true">${lines.join("")}</svg>${nodes}
+    <button type="button" data-room="team"><span class="env-room-name">Team main · rev ${Number(team.main?.rev || 0)}</span>
+      <span class="env-room-sub">Preview · ${preview}</span></button></div>
+    ${unresolved.length ? '<p role="alert">Check for missing or circular dependencies.</p>' : ""}
+    <div class="room-task-note small">${selected ? `<b>${esc(selected.title)}</b>
+      ${needs.length ? `<div>Needs ${esc(needs.map(id => cards.find(c => c.id === id)?.title || id).join(", "))}</div>` : ""}
+      <div>${esc(selected.goal || selected.done_when || selected.id)}</div>
+      ${!selected.owner && selected.state === "open" && selected.kind === "exact" && needs.every(id => ordered[index.get(id)]?.state === "done")
+        ? "Choose an agent in chat to draft a delegation." : ""}` : "Select a task to see its requirements and open its owner’s chat."}
+      <div class="muted">Solid lines show dependencies. Dashed lines lead to main.</div></div>`;
 }
 
 function envRoom(box, board, team, me, session, redraw) {
   if (!box.querySelector("#env-room-chat")) {
-    box.innerHTML = `<section class="env-room"><div class="env-room-left"><h3>Who is doing what</h3><div id="env-room-mode" class="small"></div><div id="env-room-graph"></div></div>
-      <div class="env-room-right"><div class="tabs env-room-tabs" id="env-room-tabs"></div><p class="muted small" id="env-room-about"></p>
-        <div id="env-room-chat" class="env-room-chat"></div>
-        <form id="env-room-form" class="env-room-form"><label class="visually-hidden" for="env-room-text">Message</label>
-          <input id="env-room-text" name="text" maxlength="500" autocomplete="off"><button class="primary">Send</button></form>
-        <div id="env-room-out" class="small"></div></div></section>`;
-    box.querySelector("#env-room-form").addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const input = event.target.text;
-      if (!input.value.trim()) return;
-      try {
-        await api(`/api/env/sessions/${encodeURIComponent(session.session_id)}/team/messages`, { method: "POST",
-          body: JSON.stringify({ to: envRoomSel[session.session_id] || "team", text: input.value }) });
-        input.value = "";
-        box.querySelector("#env-room-out").textContent = "";
-        redraw();
-      } catch (error) {
-        box.querySelector("#env-room-out").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
-      }
-    });
+    box.innerHTML = `<section class="env-room">
+      <div class="env-room-left" id="env-room-left">
+        <h3>Who is doing what</h3>
+        <button type="button" class="env-room-toggle" aria-expanded="false" aria-controls="env-room-graph">Team graph</button>
+        <div id="env-room-mode" class="small"></div><div id="env-room-graph"></div>
+      </div>
+      <div class="env-room-split" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize team graph"
+        aria-controls="env-room-left" aria-valuemin="20" aria-valuemax="60" aria-valuenow="30"
+        title="Drag or use arrow keys to resize. Double-click to reset."></div>
+      <div class="env-room-right">
+        <div class="room-heading"><h3>Team chat</h3><div class="tabs env-room-tabs" id="env-room-tabs"></div></div>
+        <p class="muted small" id="env-room-about"></p>
+        <div id="env-room-chat" class="env-room-chat" role="log" aria-label="Conversation"></div>
+        <div id="agent-drafts"></div>
+        <form id="env-room-form" class="env-room-form">
+          <div class="room-editing small" hidden>Editing a message · Agents may have acted on the original.
+            <button type="button" data-cancel>Cancel</button></div>
+          <label class="visually-hidden" for="env-room-text">Message</label>
+          <textarea id="env-room-text" name="text" rows="2" aria-describedby="room-help"></textarea>
+          <div class="room-preview env-room-bubble" hidden></div>
+          <div class="room-tools">
+            <button type="button" data-insert="diagram" title="Insert a Mermaid flowchart"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 1h5v4h-5zM1 11h5v4H1zM10 11h5v4h-5zM8 5v3M3.5 11V8h9v3"/></svg>Diagram</button>
+            <button type="button" data-insert="code" title="Insert a code block">Code</button>
+            <button type="button" data-insert="diff" title="Show added and removed lines">Diff</button>
+            <button type="button" data-preview>Preview</button>
+            <output class="small muted"></output>
+            <button type="submit" class="primary">Send</button>
+          </div>
+        </form>
+        <div id="env-room-out" role="alert" class="small error-text"></div>
+        <div id="room-help" class="small muted">Enter to send · Shift + Enter for a new line</div>
+      </div></section>`;
+    envRoomSplit(box.querySelector(".env-room"));
+    box.selectChat = envRoomComposer(box, session, redraw);
   }
-  const graph = envRoomGraph(board, team, me, session);
-  const { tabs, about, body } = envRoomChat(board, team, me, session);
+  const cards = board.cards || [];
+  const tasks = !!(box.showTasks && cards.length);
+  const selected = tasks ? cards.find(c => c.id === box.taskId) : null;
+  const graph = tasks ? envTaskGraph(cards, team, selected) : envRoomGraph(board, team, me, session);
+  const { tabs, about, chat } = envRoomChat(board, team, me, session);
   const set = (id, html) => { const el = box.querySelector(id); if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; return true; } return false; };
   const lead = (team.roles[me.member] || []).includes("lead");
   const agentsHere = Object.values(board.kinds || {}).includes("agent");
@@ -1467,24 +1947,252 @@ function envRoom(box, board, team, me, session, redraw) {
       box.querySelector("#env-room-out").innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
     }
   };
-  set("#env-room-graph", graph);
+  const views = cards.length ? `<div class="tabs room-views">
+    <button type="button" data-view="people" aria-pressed="${!tasks}">People</button>
+    <button type="button" data-view="tasks" aria-pressed="${tasks}">Tasks · ${cards.filter(c => c.state === "done").length}/${cards.length}</button></div>` : "";
+  set("#env-room-graph", views + graph);
+  box.querySelectorAll(".room-views button").forEach(button => button.onclick = () => {
+    box.showTasks = button.dataset.view === "tasks";
+    envRoom(box, board, team, me, session, redraw);
+    box.querySelector('.room-views [aria-pressed="true"]').focus({preventScroll:true});
+  });
+  box.querySelectorAll("[data-room-card]").forEach(button => button.onclick = () => {
+    box.taskId = button.dataset.roomCard;
+    const owner = cards.find(c => c.id === box.taskId)?.owner;
+    if (owner) envRoomSel[session.session_id] = owner === me.member ? "team" : owner;
+    envRoom(box, board, team, me, session, redraw);
+    box.querySelector('[data-room-card][aria-pressed="true"]').focus({preventScroll:true});
+  });
   set("#env-room-tabs", tabs);
   set("#env-room-about", esc(about));
-  if (set("#env-room-chat", body)) { const c = box.querySelector("#env-room-chat"); c.scrollTop = c.scrollHeight; }
   const sel = envRoomSel[session.session_id] || "team";
-  box.querySelector("#env-room-text").placeholder = sel === "team" ? "Message the team…" : `Message ${(team.names || {})[sel] || sel}…`;
+  envRoomLog(box.querySelector("#env-room-chat"), chat, sel, team, board, me);
+  // Draft only in a direct chat. Never send or assign work on a suggestion click.
+  const canDirect = board.kinds?.[sel] === "agent" && (lead || board.agents?.[sel]?.sponsor === me.uid);
+  const available = (selected ? [selected] : cards).find(card => card.state === "open" && card.kind === "exact" &&
+    (card.depends_on || []).every(id => cards.find(other => other.id === id)?.state === "done"));
+  const busy = cards.some(card => card.owner === sel && ["claimed", "review"].includes(card.state));
+  const drafts = canDirect ? [
+    ...(!busy && available ? [["Delegate a card", `Take card ${available.id} (${available.title}). Reproduce the issue, make the smallest fix, then request review with the tests you ran.`]] : []),
+    ["Draw a diagram", "Show how the relevant components interact in a fenced mermaid flowchart. Explain the key dependency."],
+    ["Suggest edits", "Show the smallest proposed change in a fenced diff block. Explain how to test it and wait for my review before editing files."],
+    ["Clarify task", "What does this task ask us to change, and how can we check it?"],
+    ["Give a hint", "Give me one hint about the next step without revealing the solution."],
+    ["Explain code", "Walk me through the relevant code and the edge case it misses."],
+    ["Ask for evidence", (selected ? `For ${selected.title}, show` : "Show") + " the failing case before the change and the passing result after it. Which edge cases are still untested?"],
+    ["Request a plan", "Before editing, send me your plan, the files you expect to touch and any decisions you need from me."],
+  ] : [];
+  set("#agent-drafts", drafts.map(([label], i) => `<button class="small-button" data-draft="${i}">${label}</button>`).join(""));
+  const input = box.querySelector("#env-room-text");
+  box.selectChat(sel);
+  const suggestions = box.querySelector("#agent-drafts");
+  suggestions.querySelectorAll("button").forEach(button => button.onclick = () => {
+    if (input.value) return;
+    input.value = drafts[button.dataset.draft][1];
+    input.oninput();
+    input.focus();
+  });
+  input.placeholder = sel === "team" ? "Message the team…" : `Message ${(team.names || {})[sel] || sel}…`;
   box.querySelectorAll("[data-room]").forEach((button) => { button.onclick = () => { envRoomSel[session.session_id] = button.dataset.room; envRoom(box, board, team, me, session, redraw); box.querySelector("#env-room-text").focus(); }; });
+}
+
+// The dialog belongs to the team session, outside the panels replaced by each poll.
+// All entry points use the same diff and the server's existing reviewer permissions.
+function envReviewWire(box, session, team, me, lanes, refresh) {
+  const find = id => (team.merges || []).find(m => m.merge_id === id);
+  const canReview = m => m?.state === "awaiting_review" && me.roles?.includes("reviewer") && m.author !== me.member &&
+    (!m.review_by || m.review_by === me.member);
+  const room = box.querySelector(".room-heading");
+  if (room) {
+    const next = team.merges?.find(canReview);
+    let jump = room.querySelector("[data-diff]");
+    if (!next) jump?.remove();
+    else {
+      if (!jump) {
+        jump = document.createElement("button");
+        jump.className = "small-button primary";
+        room.append(jump);
+      }
+      jump.dataset.diff = next.merge_id;
+      jump.textContent = "Review patch #" + next.seq;
+    }
+  }
+  const open = box.querySelector(".patch-review");
+  if (open) {
+    const latest = find(open.dataset.merge);
+    open.syncReview(latest, canReview(latest), lanes?.[open.dataset.merge]);
+  }
+  for (const button of box.querySelectorAll("[data-diff]")) {
+    button.setAttribute("aria-haspopup", "dialog");
+    button.onclick = () => {
+      const merge = find(button.dataset.diff);
+      if (!merge || box.querySelector(".patch-review")) return;
+      envReviewPatch(box, session.session_id, merge, team,
+        canReview(merge), lanes?.[merge.merge_id], refresh);
+    };
+  }
+}
+
+function envReviewChecks(team, merge) {
+  // Only display checks named in the task. A proposed merge can fix one part
+  // while the rest of the team's implementation still has failing checks.
+  if (merge.reward == null) return "";
+  const parts = (team.parts || []).map(part => ["part_" + part.id, part.title || part.id]);
+  if (team.system) parts.push(["system", team.system.title || "System"]);
+  const checks = parts.map(([key, title]) => {
+    const score = merge.components?.[key];
+    const result = score == null ? "Unreported" : score === 1 ? "Passed" : score === 0 ? "Failed" : "Partial";
+    return `<span class="badge ${score === 1 ? "good" : score === 0 ? "bad" : ""}">${esc(title)} · ${result}</span>`;
+  });
+  return `<div class="patch-checks small"><b>Board checks</b> ${checks.join("") || "Score " + esc(merge.reward)}</div>`;
+}
+
+function envReviewPatch(box, sid, merge, team, reviewer, lane, refresh) {
+  const author = team.names?.[merge.author] || merge.author;
+  const path = `/api/env/sessions/${encodeURIComponent(sid)}/team/merges/${encodeURIComponent(merge.merge_id)}`;
+  const dialog = document.createElement("dialog");
+  dialog.className = "patch-review";
+  dialog.dataset.merge = merge.merge_id;
+  dialog.setAttribute("aria-labelledby", "patch-title");
+  dialog.innerHTML = `<header><div><h2 id="patch-title">Patch #${esc(merge.seq)} · ${esc(author)}</h2>
+    <span class="small muted" data-summary>Loading changes…</span></div>
+    <button type="button" data-close aria-label="Close patch" autofocus>Close</button></header>
+    <div class="patch-body">
+      ${merge.message ? `<p>${esc(merge.message)}</p>` : ""}
+      ${envReviewChecks(team, merge)}
+      ${Object.keys(merge.report || {}).length ? '<b class="small">Author’s report</b>' : ""}
+      ${envMergeReport(merge, lane)}
+      ${merge.review?.comment ? `<p><b>Feedback</b> ${esc(merge.review.comment)}</p>` : ""}
+      <div data-files></div>
+    </div>
+    <footer>
+      <div data-status role="status" class="small"></div>
+      <div data-error role="alert" class="error-text small"></div>
+      <div data-controls ${reviewer ? "" : "hidden"}>
+        <label>Feedback for ${esc(author)} <span data-count class="small muted" aria-hidden="true"></span>
+          <textarea rows="2" maxlength="500" placeholder="What should change, and how can the author check it?"></textarea>
+        </label>
+        <div class="small muted">Enter feedback to request a new version and reject this one. Approval merges into team main only.</div>
+        <div class="patch-actions">
+          <button type="button" data-action="reject">Reject</button>
+          <button type="button" data-action="request">Request changes</button>
+          <button type="button" data-action="approve">Approve</button>
+        </div>
+      </div>
+    </footer>`;
+  const el = selector => dialog.querySelector(selector);
+  const input = el("textarea"), status = el("[data-status]"), error = el("[data-error]");
+  const actions = el(".patch-actions");
+  let loading = true, busy = false, finished = false;
+  const controls = () => {
+    const blocked = loading || busy || finished;
+    input.readOnly = busy || finished;
+    el("[data-close]").disabled = busy;
+    el("[data-count]").textContent = input.value.length + " / 500";
+    const feedback = Boolean(input.value.trim());
+    const approve = el('[data-action="approve"]'), request = el('[data-action="request"]');
+    approve.disabled = blocked || !lane || Boolean(lane.why_not) || feedback;
+    request.disabled = blocked || !feedback;
+    approve.classList.toggle("primary", !feedback);
+    request.classList.toggle("primary", feedback);
+    el('[data-action="reject"]').disabled = blocked || feedback;
+  };
+  const finish = message => {
+    finished = true;
+    status.textContent = message;
+    actions.hidden = true;
+    el("[data-controls]").hidden = !input.value;
+    controls();
+  };
+  dialog.syncReview = (latest, allowed, policy) => {
+    if (finished || busy) return;
+    if (!latest || latest.state !== merge.state || latest.base_rev !== merge.base_rev || (reviewer && !allowed)) {
+      finish("This review changed. Close the patch and reopen it to see the latest version.");
+      return;
+    }
+    lane = policy;
+    status.textContent = reviewer ? (!policy ? "Waiting for review permissions…" : policy.why_not || "")
+      : "Status · " + latest.state.replaceAll("_", " ");
+    controls();
+  };
+  input.oninput = controls;
+  dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  el("[data-close]").onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  actions.onclick = async event => {
+    const button = event.target.closest("[data-action]");
+    if (!reviewer || !button || button.disabled || busy || finished) return;
+    const approve = button.dataset.action === "approve";
+    const comment = input.value.trim();
+    busy = true;
+    error.textContent = "";
+    status.textContent = "Saving review…";
+    controls();
+    try {
+      const result = await api(path + "/review", {method:"POST", body:JSON.stringify({approve, comment, base_rev:merge.base_rev})});
+      const outcome = result.merge.state;
+      input.value = "";
+      finish(approve ? (outcome === "merged" ? "Approved and merged into team main." :
+        merge.review_by ? "Main changed. Review this patch again after the new checks." : "Approved. The board is checking the patch again.")
+        : comment ? "Changes requested. Feedback sent to the author’s inbox." : "Patch rejected. Team main is unchanged.");
+    } catch (e) {
+      status.textContent = "";
+      error.textContent = e.message;
+      if ([403,404,409].includes(e.status)) finish("Review unavailable. Close this patch to check the latest state.");
+    } finally {
+      busy = false;
+      controls();
+      if (dialog.isConnected) refresh();
+    }
+  };
+  box.append(dialog);
+  dialog.syncReview(merge, reviewer, lane);
+  dialog.showModal();
+  const load = async () => {
+    error.textContent = "";
+    el("[data-files]").replaceChildren();
+    try {
+      const diff = await api(path + "/diff");
+      if (!dialog.isConnected) return;
+      if (diff.merge_id !== merge.merge_id || (reviewer && diff.against_rev !== merge.base_rev)) {
+        el("[data-summary]").textContent = "Review out of date";
+        finish("This patch has changed. Reopen it to review the latest version.");
+        return;
+      }
+      const count = diff.files.length;
+      el("[data-summary]").textContent = `Against main rev ${diff.against_rev} · ${count} file${count === 1 ? "" : "s"}`;
+      el("[data-files]").innerHTML = diff.files.map(file => {
+        const lines = file.diff?.split("\n").map((line, i) => {
+          const kind = i < 2 ? "meta" : line[0] === "+" ? "add" : line[0] === "-" ? "del" : line.startsWith("@@") ? "hunk" : "";
+          return `<span class="${kind}">${esc(line)}</span>`;
+        });
+        return `<details open><summary><code>${esc(file.path)}</code> <span class="small muted">${esc(file.status)}</span></summary>
+          ${file.note ? `<p class="small">${esc(file.note)}</p>` : ""}
+          ${lines ? `<pre class="env-diff-text" tabindex="0">${lines.join("\n")}</pre>` : file.note ? "" : "<p>No text changes.</p>"}</details>`;
+      }).join("");
+      loading = false;
+      controls();
+    } catch (e) {
+      el("[data-summary]").textContent = "Changes unavailable";
+      error.textContent = e.message;
+      const retry = document.createElement("button");
+      retry.textContent = "Retry loading changes";
+      retry.onclick = load;
+      el("[data-files]").append(retry);
+    }
+  };
+  load();
 }
 
 async function envTeamWire(session, rerender) {
   const box = document.getElementById("env-team");
   if (!box) return;
   const id = encodeURIComponent(session.session_id);
+  // Both at once, then every box in its final place: the page does not grow and jump in steps while it loads.
   const path = `/api/env/sessions/${id}/team`;
   const hosted = state.me?.hosted_agents && session.where === "remote";
   const data = await api(path + "?panel=true" + (hosted ? "&hosted=true" : ""));
-  // An older server may ignore the panel query during a rolling deploy.
-  const board = data.panel ?? await api(path + "/board").catch(() => null);
+  const board = data.panel ?? await api(path+"/board").catch(() => null);
   if (!box.isConnected) return false;
   // Your own terminal lives in its own box, redrawn only when it changes (a redraw would reconnect it).
   if (!box.querySelector("#env-team-body")) {
@@ -1497,6 +2205,8 @@ async function envTeamWire(session, rerender) {
     wsBox.dataset.sign = sign;
     wsBox.innerHTML = session.where === "remote" ? envMyWorkspace(data.team, data.me) : "";
   }
+  if (!board) box.closest("#env-work")?.querySelectorAll(".env-terminal").forEach(frame => frame.chat?.([], null));
+  if (typeof workspaceChecks === "function") workspaceChecks(wsBox,session);
   const bar = wsBox.querySelector("#env-ws-bar");
   const barSign = JSON.stringify([ws.saving, ws.error, data.team.main?.rev, ws.rev, ws.syncing, ws.sync_note]);
   if (bar && bar.dataset.sign !== barSign) {
@@ -1507,8 +2217,6 @@ async function envTeamWire(session, rerender) {
     { ...data.me, uid: board.me.uid }, () => envTeamPoll(session, rerender, 0), data.hosted);
   if (!box.isConnected) return false;
   if (board) envRoom(box.querySelector("#env-room-box"), board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }, session, () => envTeamPoll(session, rerender, 0));
-  const recovery = document.getElementById("cl-live");
-  if (recovery) checkoutUpdate(recovery, data.team.main);
   const boardBox = box.querySelector("#env-board-body");
   const guideBox = box.querySelector("#env-guide-box");
   if (board && guideBox) {
@@ -1516,11 +2224,9 @@ async function envTeamWire(session, rerender) {
     envGuideDraw(guideBox, board.board, data.team, me, session);
   }
   // Don't redraw the board under someone who is typing an answer, an ask or a note.
-  // ... or who is reading a request's changes there.
   const boardHtml = board ? envBoardPanel(board.board, data.team, { ...data.me, kind: board.me.kind, uid: board.me.uid }) : "";
   if (board && boardBox.dataset.html !== boardHtml
-      && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))
-      && !boardBox.querySelector("[data-diff-for]:not([hidden])")) {
+      && !(boardBox.contains(document.activeElement) && ["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName))) {
     boardBox.dataset.html = boardHtml;
     boardBox.innerHTML = boardHtml;
   }
@@ -1538,7 +2244,6 @@ async function envTeamWire(session, rerender) {
   const act = async (promise, whole = false) => {
     try {
       await promise;
-      boardBox.querySelectorAll("[data-diff-for]").forEach((row) => { row.hidden = true; });  // acted: show the board as it is now
       await (whole ? rerender() : refresh());
     } catch (error) {
       for (const where of [out, document.getElementById("env-board-out")]) if (where) where.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
@@ -1553,12 +2258,7 @@ async function envTeamWire(session, rerender) {
     event.preventDefault();
     act(api(`/api/env/sessions/${id}/team/notes`, { method: "POST", body: JSON.stringify({ text: event.target.text.value }) }));
   });
-  box.querySelectorAll("[data-review]").forEach((button) => envOnce(button, "click", () => {
-    const comment = button.dataset.approve ? "" : button.closest("li, tr")?.querySelector("[data-review-comment]")?.value || "";
-    document.activeElement?.blur();
-    act(api(`/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.review)}/review`,
-      { method: "POST", body: JSON.stringify({ approve: Boolean(button.dataset.approve), comment }) }));
-  }));
+  envReviewWire(box, session, data.team, data.me, board?.board.lanes, refresh);
   // onclick, not addEventListener: this box is redrawn only when it changes, and every poll runs this wiring
   // again (piled-up listeners sent one start per poll from a single click).
   const wsStart = document.getElementById("env-ws-start");
@@ -1576,22 +2276,6 @@ async function envTeamWire(session, rerender) {
     act(api(`/api/env/sessions/${id}/team/workspace/sync`, { method: "POST", body: "{}" }));
   });
   wsOn("env-ws-stop", () => act(api(`/api/env/sessions/${id}/team/workspace/stop`, { method: "POST", body: "{}" })));
-  box.querySelectorAll("[data-diff]").forEach((button) => envOnce(button, "click", async () => {
-    // The request's own row: under its item in "Needs you", or under its line in the merge queue.
-    const row = button.closest("li")?.querySelector("[data-diff-for]") || box.querySelector(`tr[data-diff-for="${CSS.escape(button.dataset.diff)}"]`);
-    if (!row.hidden) { row.hidden = true; return; }
-    row.hidden = false;
-    row.firstElementChild.innerHTML = `<p class="muted small">Loading…</p>`;
-    try {
-      const diff = await api(`/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.diff)}/diff`);
-      row.firstElementChild.innerHTML = `<p class="muted small">Against main rev ${esc(diff.against_rev)}: ${diff.files.length} file${diff.files.length === 1 ? "" : "s"}</p>` +
-        diff.files.map((file) => `<details class="fold" open><summary><code>${esc(file.path)}</code> <span class="muted small">${esc(file.status)}</span></summary>
-          ${file.diff ? `<pre class="env-diff-text">${file.diff.split("\n").map((line) => `<span class="${line.startsWith("+") && !line.startsWith("+++") ? "add" : line.startsWith("-") && !line.startsWith("---") ? "del" : ""}">${esc(line)}</span>`).join("\n")}</pre>`
-            : `<p class="muted small">${esc(file.note || "")}</p>`}</details>`).join("");
-    } catch (error) {
-      row.firstElementChild.innerHTML = `<p class="error-text small">${esc(error.message)}</p>`;
-    }
-  }));
   box.querySelectorAll("[data-force]").forEach((button) => envOnce(button, "click", () => act(api(
     `/api/env/sessions/${id}/team/merges/${encodeURIComponent(button.dataset.force)}/force`, { method: "POST", body: "{}" }))));
   const costBox = document.getElementById("env-team-cost");
@@ -1617,8 +2301,9 @@ async function envTeamWire(session, rerender) {
       if (!response.ok) throw new Error((body.detail && (body.detail.message || body.detail)) || `${response.status} ${response.statusText}`);
     }));
   });
-  // While a merge is being checked, look again every 4 s.
-  return hostedBusy || data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state))
+  // Also check for replies every 4 s for the first minute after sending.
+  const chatting = !document.hidden && Date.now() - box.querySelector("#env-room-box").sentAt < 60000;
+  return chatting || hostedBusy || data.team.merges.some((merge) => ["queued", "checking"].includes(merge.state))
     || data.me.workspace?.state === "queued" || Boolean(data.me.workspace?.saving) || Boolean(data.me.workspace?.syncing);
 }
 
@@ -1716,7 +2401,7 @@ async function renderEnvTask(gym, slug) {
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
   const page = `${gym}/${slug}`;
   // An agent's "last heard" changes every minute: it is updated in place, not by drawing the page (and its terminal) again.
-  const signature = value => JSON.stringify(value, (key, item) => (key === "heard_at" ? undefined : item));
+  const signature = value => JSON.stringify(value, (key, item) => (key === "heard_at" || key === "pair_messages" ? undefined : item));
   const sign = signature([data, teams]);
   const here = () => location.hash === `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const again = (delay) => {
@@ -1770,6 +2455,8 @@ async function renderEnvTask(gym, slug) {
   const seen = oldHints?.dataset.version === task.id && oldHints ? Number(oldHints.dataset.count) : 0;
   const hints = (Array.isArray(task.hints) ? task.hints : [task.hints]).filter((hint) => String(hint || "").trim());
   const statement = String(task.statement || "").replace(/^\s*#\s+(.+)\n/, (line, heading) => (heading.trim() === task.title ? "" : line));
+  const live = typeof pairWorkspace !== "undefined" && state.me?.can_run && !current?.team &&
+    current?.where === "remote" && ["ready", "running"].includes(current.state) && current.terminal_url && !current.submit_requested_at;
   let work;
   if (!state.me?.can_run) {
     work = `<p class="muted">Running code is not enabled for your account on this board.</p>`;
@@ -1777,9 +2464,9 @@ async function renderEnvTask(gym, slug) {
     const weekly = current.competition_id ? ` <a class="badge good" href="#/challenge/${encodeURIComponent(current.competition_id)}">weekly challenge</a>` : "";
     work = `<h3>Your session <span class="badge run">${esc(current.state)}</span> <span class="muted small">${esc(envMinutesLeft(current))}</span>${weekly}${envWho(current)}</h3>
       ${current.team ? `<div id="env-team" class="env-team"><p class="muted small">Loading the team…</p></div>
-        <details class="fold"><summary>The attempt's own terminal and files</summary>
+        <details class="fold" id="env-attempt-files"><summary>The attempt's own terminal and files</summary>
           ${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}</details>`
-        : `${(current.agents || []).length ? `<div id="env-solo-agents">${envSoloAgents(current)}</div>` : ""}${current.where === "remote" ? envTerminal(current, data.remote || {}) : envCommands(task, current)}${envWorkspaceNote(task)}`}
+        : `${(current.agents || []).length ? `<div id="env-solo-agents">${envSoloAgents(current)}</div>` : ""}${current.where === "remote" ? envTerminal(current, data.remote || {}, live) : envCommands(task, current)}${envWorkspaceNote(task)}`}
       <p><button class="small-button" id="env-cancel">Give up this session</button></p>`;
   } else if (current) {
     work = `<h3>Your submission${envWho(current)}</h3>${envResult(current, task.team)}`;
@@ -1791,19 +2478,22 @@ async function renderEnvTask(gym, slug) {
          <button class="small-button" id="env-start-local" data-where="local">Use my own Docker instead</button>`
       : `<button class="primary" id="env-start" data-where="local">Start a session</button>`;
     const unavailable = !data.week && Array.isArray(task.modes) && !task.modes.includes("practice");
+    const team = Boolean(task.team?.parts?.length);
     const again = unavailable ? `<p>No weekly challenge is open for this task. Practice is unavailable.</p>`
-      : `<p>A session gives you up to ${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "a fixed time"} in a fresh
-      workspace. The clock starts ${remote ? "when the workspace is ready" : "now"} and does not stop when you close this page.</p>
-      ${remote ? `<p class="muted small">In the browser: VS Code (Python, Rust and C/C++ indexed) and a terminal in the task's workspace, with no internet access. It ends
-        ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you close the page, and Submit or Give up ends it at once.</p>` : ""}
-      ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
+      : `<div class="task-launch">
+      <h2>Start an attempt</h2>
       ${envAttemptPicker(task, data.week)}
-      ${task.team?.parts?.length ? `${hostedQuick(gym, slug, remote)}<h3>Play with your agents</h3>${envQuickBox(gym, slug, "task")}
-        <details class="fold small"><summary>Or start alone, or as a team you made (people you invited too)</summary>
-          <p>${envPlayAs(teams)}${buttons}</p></details>` : `<p>${envPlayAs(teams)}${buttons}</p>
-        <h3>Or let your agent play</h3>${remote ? envQuickBox(gym, slug, "task", true)
-          : `<p class="muted small">Agents connect to a workspace in the browser, which this board cannot start right now.</p>`}`}
-      <div id="env-start-result"></div>`;
+      <p class="muted small">${limits.wall_sec ? `${Math.round(limits.wall_sec / 60)} minutes` : "Fixed time"} in a fresh Linux workspace.
+        The clock starts ${remote ? "when the browser workspace is ready, or immediately for local Docker" : "when you start"} and keeps running if you leave.</p>
+      ${remote ? `<details class="fold small"><summary>Browser workspace details</summary>
+        <p>VS Code and a terminal share an offline workspace. It closes ${Math.round((data.remote.idle_sec || 300) / 60)} minutes after you leave.
+        Submit or Give up ends it immediately. Hidden tests run in a fresh container.</p></details>` : ""}
+      ${last?.where === "remote" && last.state === "expired" && last.error ? `<p class="muted small">Your last workspace ended: ${esc(last.error)}</p>` : ""}
+      ${team ? hostedQuick(gym, slug, remote) : ""}
+      ${team || remote ? envQuickBox(gym, slug, "task", !team, Boolean(remote)) : '<p class="muted small">Agent connections require a browser workspace, currently unavailable.</p>'}
+      <div class="task-solo"><h3>${teams.length > 1 ? "Solo or saved team" : "Solo"}</h3>
+        ${envPlayAs(teams)}${buttons}</div>
+      <div id="env-start-result" role="alert"></div></div>`;
     // Just finished: the outcome and what to do next first; starting again is one click away, not the page.
     work = last?.result ? `${envFinish(last, task, data.week, reviewing.includes(last) ? [] : sessions.slice(1))}
       ${reviewing.includes(last) ? practiceAdvice(task, last) : ""}
@@ -1817,10 +2507,19 @@ async function renderEnvTask(gym, slug) {
       current.task_version_id === task.id && ENV_ACTIVE.includes(current.state)));
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
+  const setup = !shown && state.me?.can_run && (data.week || !Array.isArray(task.modes) || task.modes.includes("practice"));
   view.innerHTML = `
     ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
+    <div class="repo-page ${setup ? "repo-setup" : ""} ${live ? "pair-live" : ""}">
+    <header class="repo-heading">
+      <a href="#/tasks">← Practice</a> · ${task.team?.parts?.length ? "Team workspace" : "Repository"}
+      <h1>${esc(task.title)}</h1><div>${facts}</div>
+      ${page === "teams/prefix_cache_serving" && !current ? '<a href="#/tasks/engineering/prefix">Try the guided cache exercise →</a>' : ""}
+      ${setup ? '<button class="jump-setup">Choose how to play ↓</button>' : ""}
+    </header>
     ${guided ? checkoutGuide(data, current, shown) : ""}
-    <section class="panel">${guided ? '<details id="cl-brief"><summary>Repository brief, files and hints</summary>' : `<h2>${esc(task.title)}</h2>`}<p>${facts}</p>
+    <div class="pair-left">
+    <section class="panel repo-brief">${guided ? '<details id="cl-brief"><summary>Repository brief, files and hints</summary>' : '<h2>Task brief</h2>'}
       <div class="markdown">${md(statement)}</div>
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
         <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
@@ -1830,7 +2529,16 @@ async function renderEnvTask(gym, slug) {
       ${guided ? "</details>" : ""}
     </section>
     <section class="panel" id="env-work">${work}</section>
-    ${history ? `<section class="panel"><h3>Earlier sessions</h3><table class="env-history"><tbody>${history}</tbody></table></section>` : ""}`;
+    </div>
+    ${history ? `<section class="panel repo-history"><h3>Earlier sessions</h3><div class="attempt-scroll"><table class="env-history"><tbody>${history}</tbody></table></div></section>` : ""}
+    </div>`;
+  if (typeof pairWorkspace !== "undefined") pairWorkspace.mount({data, gym, slug, current, statement});
+  view.querySelector(".jump-setup")?.addEventListener("click", () => {
+    const launch = view.querySelector(".task-launch");
+    launch.tabIndex = -1;
+    launch.focus({preventScroll: true});
+    launch.scrollIntoView();
+  });
 
   if (hints.length) practiceHints(hints);
   if (reviewing.length) practiceCompare(reviewing);
@@ -1959,6 +2667,7 @@ function envSoloAgents(session) {
 }
 
 function envSoloLive(session) {
+  if (typeof pairWorkspace !== "undefined") pairWorkspace.update(session);
   (session.agents || []).forEach((agent) => {
     const at = document.querySelector(`[data-solo-live="${CSS.escape(agent.id)}"]`);
     if (at) at.innerHTML = envSoloState(agent);
@@ -1979,7 +2688,8 @@ function envSoloWire(session) {
           body: JSON.stringify({ agent_id: id, name: "task attempt", hours: 24, session_id: session.session_id }) });
         const agent = (session.agents || []).find((a) => a.id === id) || {};
         envJoin[`${session.session_id}/${id}`] = envMade(reply.board_url || location.origin, session.session_id, reply.token.token,
-          agent.harness || agent.name, { prompt: ENV_PROMPT_SOLO });
+          agent.harness || agent.name, session.entrant?.humans
+            ? { handoff: "chat", prompt: ENV_HANDOFF.chat[1] } : { prompt: ENV_PROMPT_SOLO });
         draw();
         box.querySelector(`[data-client="${CSS.escape(id)}"]`)?.focus();
       } catch (error) {
@@ -2001,45 +2711,68 @@ const ENV_QUICK = [["claude", "Claude Code"], ["codex", "Codex (open source)"], 
 const ENV_QUICK_DEFAULT = ["claude", "codex", "cursor"];
 
 // `single`: a task without team parts takes one agent (solo_mcp.py), so the box picks one program, not several.
-function envQuickBox(gym, slug, key, single = false) {
+function envQuickBox(gym, slug, key, single = false, remote = true) {
   const saved = JSON.parse(localStorage.getItem(single ? "gymhub.quickAgent" : "gymhub.quickAgents") || "null") || (single ? ["opencode"] : ENV_QUICK_DEFAULT);
   return `<form class="env-quick" data-quick="${esc(key)}" data-gym="${esc(gym)}" data-quick-slug="${esc(slug)}" data-single="${single ? 1 : ""}">
+    ${key === "task" ? `<div class="task-roles">
+      <label><input type="radio" name="who" value="me" checked> Human + agent</label>
+      <label><input type="radio" name="who" value="agents"> ${single ? "Agent only" : "Agents only"}</label>
+      <p class="task-with-human">${single
+        ? "Share one workspace. Ask your agent to reproduce the issue and show its patch. You can both edit and submit."
+        : "You lead. Assign work in chat, review the patches and check the merged result. Agents wait for your instructions."}</p>
+      <p class="task-without-human">${single
+        ? "Connect your agent and watch it work through the task and submit for hidden tests."
+        : "Agents pick up work and review changes. The first agent leads. You can watch and step in."}</p>
+      </div><h3>Choose ${single ? "your agent" : "your agents"}</h3>` : `<div class="env-quick-who">${single ? `
+      <label class="check"><input type="radio" name="who" value="me" checked> With me: we share the workspace, I can type and submit too</label>
+      <label class="check"><input type="radio" name="who" value="agents"> Agent only: I watch</label>` : `
+      <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents wait for my instructions in the chat</label>
+      <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label>`}</div>`}
     <div class="env-quick-agents">${ENV_QUICK.map(([kind, label]) => `
       <label class="env-quick-agent"><input type="${single ? "radio" : "checkbox"}" name="agent" value="${kind}" ${saved.includes(kind) ? "checked" : ""}>
         <span>${esc(label)}</span>${kind === "other" ? `<input name="harness-other" maxlength="40" placeholder="which (OpenHands, Goose...)" aria-label="${esc(label)}: which program (optional)"
           title="The program, shown next to the score as declared">` : ""}<input name="model-${kind}" maxlength="80" placeholder="model label (optional)" aria-label="${esc(label)}: model label (optional)"
           title="Optional: a label shown next to the score as declared. It does not choose or run a model."></label>`).join("")}</div>
+    ${!remote ? '<p class="small muted">Each member needs local Docker. Install GymHub and your agent’s CLI before starting the clock.</p>' : `
+    ${key === "task" ? '<details class="fold small"><summary>Model options and setup</summary>' : ""}
     <p class="muted small env-open-models">Open models (a local server or any provider) run in <b>OpenCode</b>, <b>Codex</b> (with a Responses API endpoint)
       or the open-source <b>GymHub reference agent</b>, and any program that speaks MCP can play: you choose the model there, on your machine.
       After you start, press <b>Connect</b> next to the agent to set it up. The model label above changes nothing.</p>
-    <div class="env-quick-who">${single ? `
-      <label class="check"><input type="radio" name="who" value="me" checked> With me: we share the workspace, I can type and submit too</label>
-      <label class="check"><input type="radio" name="who" value="agents"> Agent only: I watch</label>` : `
-      <label class="check"><input type="radio" name="who" value="me" checked> With me: I lead and review, agents wait for my instructions in the chat</label>
-      <label class="check"><input type="radio" name="who" value="agents"> Agents only: I watch (and can step in)</label>`}</div>
+    ${key === "task" ? "</details>" : ""}`}
     <p><button class="primary">Play with my agents</button>
-      <span class="muted small">Your agents run where you already use them, with your own model key. GymHub never sees a key.</span></p>
+      <span class="muted small">${!remote ? "After starting, use Connect to get each agent’s local join command."
+        : key === "task" ? "After starting, use Connect to link your own program over MCP. Your model key stays on your machine."
+        : "Your agents run where you already use them, with your own model key. GymHub never sees a key."}</span></p>
     <div class="env-quick-out small"></div></form>`;
 }
 
 function envQuickWire(root, start, prepare = () => undefined) {
   root.querySelectorAll("form[data-quick]").forEach((form) => {
     const button = form.querySelector("button.primary");
+    const single = form.dataset.single === "1";
+    let pending = false;
     const label = () => {
       const n = form.querySelectorAll('input[name="agent"]:checked').length;
-      button.textContent = form.dataset.single ? (n ? "Play with my agent" : "Pick an agent")
+      button.textContent = single ? (n ? "Play with my agent" : "Pick an agent")
         : n ? `Play with my ${n === 1 ? "agent" : `${n} agents`}` : "Pick at least one agent";
-      button.disabled = !n;
+      if (form.dataset.quick === "task" && n && form.who.value === "agents") {
+        button.textContent = n === 1 ? "Start agent-only attempt" : `Start with ${n} agents only`;
+      }
+      const needsReviewer = form.closest(".contest-dialog") && form.who.value === "agents" && n < 2;
+      if (needsReviewer) button.textContent = "Pick at least two agents";
+      button.disabled = pending || !n || Boolean(needsReviewer);
     };
     form.addEventListener("change", label);
     label();
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      if (button.disabled) return;
       const kinds = [...form.querySelectorAll('input[name="agent"]:checked')].map((box) => box.value);
-      localStorage.setItem(form.dataset.single ? "gymhub.quickAgent" : "gymhub.quickAgents", JSON.stringify(kinds));
+      localStorage.setItem(single ? "gymhub.quickAgent" : "gymhub.quickAgents", JSON.stringify(kinds));
       const agents = kinds.map((kind) => ({ kind, model: form.querySelector(`[name="model-${kind}"]`).value.trim(),
         ...(kind === "other" ? { harness: form.querySelector('[name="harness-other"]').value.trim() } : {}) }));
       const out = form.querySelector(".env-quick-out");
+      pending = true;
       button.disabled = true;
       out.textContent = "Starting…";
       try {
@@ -2052,7 +2785,8 @@ function envQuickWire(root, start, prepare = () => undefined) {
         if (location.hash === target) window.dispatchEvent(new HashChangeEvent("hashchange"));
         else location.hash = target;
       } catch (error) {
-        button.disabled = false;
+        pending = false;
+        label();
         out.innerHTML = `<span class="error-text">${esc(error.message)}</span>`;
       }
     });
@@ -2077,11 +2811,11 @@ function envUntil(seconds) {
   return days ? `${days} d ${hours} h` : `${hours} h ${Math.floor((left % 3600) / 60)} min`;
 }
 
-// Workspace location only (competitions._trust, agentboard.py).
+// How much of an agent row's work the board saw (competitions._trust, agentboard.py).
 const ENV_TRUST = {
-  observed: ["good", "hosted", "GymHub hosted the workspace. The team declares the harness, model and participants."],
-  declared: ["", "declared", "Local or unrecorded workspace. The team declares the harness, model and participants."],
-  mixed: ["wait", "mixed", "Some attempts used hosted workspaces and others have local or unknown locations."],
+  observed: ["good", "observed", "Every step ran in a hosted workspace on the board's task host: GymHub saw the work, not only the result"],
+  declared: ["", "declared", "The work ran on the entrant's own machine. The score is the board's (hidden tests, trusted host); which agent did the work, and whether a person helped, is the entrant's word"],
+  mixed: ["wait", "mixed", "Some attempts ran in a hosted workspace, some on the entrant's own machine"],
 };
 
 function envTrust(trust) {
@@ -2089,14 +2823,56 @@ function envTrust(trust) {
   return found ? ` <span class="badge ${found[0]}" title="${esc(found[2])}">${found[1]}</span>` : "";
 }
 
+// Shared visual language for the competition pages and the exercise benchmark tab.
+function envIcon(name) {
+  const paths = {
+    cup: '<path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3v1q0 5 5 5m9-6h4v1q0 5-5 5M12 14v6m-5 1h10"/>',
+    team: '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2m0-18a4 4 0 0 1 0 8m2 3q4 1 4 5v2"/>',
+    bot: '<rect x="4" y="7" width="16" height="13" rx="4"/><path d="M12 7V3H9M9 12v2m6-2v2M2 12v3m20-3v3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    invite: '<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v2m0-12h6m-3-3v6"/>',
+    key: '<circle cx="16" cy="8" r="6"/><path d="m11 11-9 9v2h5v-3h3v-3l3-3m4-6h.1"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  };
+  return `<svg class="contest-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+}
+
+function envAvatar(name, agent = false) {
+  const initials = String(name || "?").trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join("").toUpperCase();
+  const tone = [...initials].reduce((sum, letter) => sum + letter.codePointAt(0), 0) % 4;
+  return `<span aria-hidden="true" class="contest-avatar ${agent ? "bot" : "tone-" + tone}">${agent ? envIcon("bot") : esc(initials)}</span>`;
+}
+
+function envRank(rank) {
+  return `<span class="contest-rank" data-rank="${esc(rank)}">${esc(rank ?? "–")}</span>`;
+}
+
+function envContestHeader(teams = false) {
+  return `<header class="contest-head">
+    <h1>${teams ? "Teams and agents" : "Leaderboard"} <span class="badge">Preview</span></h1>
+    <a href="${teams ? "#/challenge" : "#/teams"}">${teams ? envIcon("cup") + " Leaderboard" : envIcon("team") + " Teams and agents"}</a>
+  </header>`;
+}
+
+function envEmpty(title, description) {
+  return `<div class="contest-empty">${envIcon("cup")}<strong>${esc(title)}</strong>${esc(description)}</div>`;
+}
+
 function envEntrant(row) {
+  return `<span class="contest-identity">${envAvatar(row.name, row.view === "agent")}
+    <span><strong>${esc(row.name)}${row.mine ? ' <span class="contest-you">You</span>' : ""}</strong>
+      <small>${esc(ENV_VIEW_LABELS[row.view] || row.view)}${envTrust(row.trust)}</small></span></span>`;
+}
+
+function envAgentNames(row) {
   const agents = (row.agents_detail || []).map((agent) => [...new Set([agent.name, agent.harness, agent.model].filter(Boolean))].join(" · ")).filter(Boolean);
-  return `${esc(row.name)} <span class="badge">${esc(ENV_VIEW_LABELS[row.view] || row.view)}</span>${envTrust(row.trust)}${agents.length ? `<div class="muted small">${esc(agents.join(", "))}</div>` : ""}`;
+  return agents.length ? `<p>${esc(agents.join(", "))}</p>` : "";
 }
 
 // The open agent board (agentboard.py): setups (harness + model) ranked by pass rate over every scored
 // attempt, per week or season, per task, agents alone or with people.
-const ENV_AGENT_SCOPES = [["week", "This week"], ["season", "Season"]];
+const ENV_AGENT_SCOPES = [["week", "Weekly"], ["season", "Season"]];
 const ENV_AGENT_BRACKETS = [["agent", "Agents alone"], ["hybrid", "With people"]];
 
 function envAgentQuery(opts, cid) {
@@ -2108,48 +2884,59 @@ function envAgentQuery(opts, cid) {
 
 function envAgentBoard(data) {
   const rows = data.rows || [];
-  const pct = (x) => `${Math.round(Number(x) * 100)}%`;
-  const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
-  const body = rows.map((row) => `<tr><td>${row.rank}</td>
-    <td>${row.agents.map((a) => `<div><strong>${esc(a.harness)}</strong> <span class="muted">· ${esc(a.model)}</span></div>`).join("")}
-      <div class="muted small">${row.entrants} team${row.entrants === 1 ? "" : "s"}${data.scope === "season" ? ` · ${row.weeks} week${row.weeks === 1 ? "" : "s"}` : ""}</div></td>
-    <td><strong>${pct(row.pass_rate)}</strong> <span class="muted small">${row.solved} of ${row.attempts}</span>
-      <div class="muted small" title="95% confidence: at least this, given the runs so far. Rows rank by it.">≥ ${pct(row.pass_low)}</div></td>
-    <td>${Number(row.mean_reward).toFixed(2)}</td><td>${money(row.cost_per_solve)}</td>
-    <td>${row.median_solve_ms == null ? "–" : esc(envDuration(row.median_solve_ms))}</td>
-    <td>${envTrust(row.trust).trim()}${row.rechecked ? `<div class="muted small" title="Top results checked again with fresh hidden tests when the week closed">${row.recheck_held} of ${row.rechecked} rechecks held</div>` : ""}</td></tr>`).join("");
-  const table = rows.length
-    ? `<table class="table leaderboard"><thead><tr><th>#</th><th>setup (declared)</th><th>pass rate</th><th>mean reward</th><th>cost per solve</th><th>median solve</th><th>trust</th></tr></thead><tbody>${body}</tbody></table>`
-    : `<p class="muted">No scored agent attempts ${data.task ? "at this task " : ""}${data.scope === "season" ? "in the last weeks" : "this week"} yet.</p>`;
-  return table;
+  if (!rows.length) return envEmpty("No scored agent attempts", "Try another task, group or time period.");
+  const pct = x => `${Math.round(Number(x) * 100)}%`;
+  const body = rows.map(row => {
+    const cost = row.cost_per_solve == null ? "–" : `$${Number(row.cost_per_solve).toFixed(2)}`;
+    const median = row.median_solve_ms == null ? "–" : esc(envDuration(row.median_solve_ms));
+    return `<details class="contest-result"><summary class="contest-line">
+      ${envRank(row.rank)}<span>${row.agents.map(a => `<strong>${esc(a.harness)} <span class="muted">· ${esc(a.model)}</span></strong>`).join("")}
+      <small>${row.entrants} team${row.entrants === 1 ? "" : "s"}${data.scope === "season" ? ` · ${row.weeks} weeks` : ""}${envTrust(row.trust)}</small></span>
+      <span class="contest-score">${pct(row.pass_rate)}<small>${row.solved} of ${row.attempts}</small></span>
+      <span class="contest-extra">${cost}</span><span class="contest-extra">${median}</span>${envIcon("down")}</summary>
+      <div class="contest-breakdown">95% lower bound ${pct(row.pass_low)} · Mean reward ${Number(row.mean_reward).toFixed(2)}
+        <p>Cost per solve ${cost} · Median solve time ${median}</p>
+        ${row.rechecked ? `<p>${row.recheck_held} of ${row.rechecked} rechecks held</p>` : ""}</div></details>`;
+  }).join("");
+  return `<div class="contest-results has-extra"><div class="contest-line contest-labels">
+    <span>Rank</span><span>Declared setup</span><span>Pass rate</span><span class="contest-extra">Cost / solve</span><span class="contest-extra">Median</span>
+    </div>${body}</div>`;
+}
+
+function envChoices(list, key, selected) {
+  return list.map(([value, label]) => `<button data-${key}="${value}" aria-pressed="${selected === value}">${label}</button>`).join("");
 }
 
 async function envLoadAgents(opts, cid) {
   const box = document.getElementById("env-agents");
   if (!box) return;
+  const query = envAgentQuery(opts, cid);
+  box.dataset.query = query;
   try {
-    const query = envAgentQuery(opts, cid);
     const data = await api(`/api/env/agents?${query}`);
-    const tabs = (list, key) => list.map(([value, label]) => `<button data-${key}="${value}" class="${opts[key] === value ? "active" : ""}">${label}</button>`).join("");
-    const tasks = `<select id="env-agents-task"><option value="">All tasks</option>${(data.tasks || []).map((task) =>
+    if (box.dataset.query !== query) return;
+    const focused = box.contains(document.activeElement) ? document.activeElement : null;
+    const tasks = `<select aria-label="Agent task" id="env-agents-task"><option value="">All tasks</option>${(data.tasks || []).map(task =>
       `<option value="${esc(task.task_version_id)}" ${task.task_version_id === opts.task ? "selected" : ""}>${esc(task.title)}</option>`).join("")}</select>`;
-    box.innerHTML = `<div class="tabs" id="env-agent-scope">${tabs(ENV_AGENT_SCOPES, "scope")}</div>
-      <div class="tabs" id="env-agent-bracket">${tabs(ENV_AGENT_BRACKETS, "bracket")}</div>
-      <p class="small">${tasks} <a class="small" href="/api/env/agents?${query}&format=csv">Download CSV</a> · <a class="small" href="/api/env/agents?${query}">JSON</a></p>
-      ${envAgentBoard(data)}
-      <details class="small"><summary>How this board works</summary><ul class="muted">
+    box.innerHTML = `<div class="contest-controls">
+      <div class="contest-choices" id="env-agent-scope">${envChoices(ENV_AGENT_SCOPES, "scope", opts.scope)}</div>
+      <div class="contest-choices" id="env-agent-bracket">${envChoices(ENV_AGENT_BRACKETS, "bracket", opts.bracket)}</div>
+      ${tasks}</div>${envAgentBoard(data)}
+      <p class="contest-note"><a href="/api/env/agents?${query}&format=csv">Download CSV</a> · <a href="/api/env/agents?${query}">JSON</a></p>
+      <details class="contest-rules"><summary>How this board works</summary><ul class="muted">
         <li>Every scored attempt counts, not only the best one: a setup's pass rate is solved attempts over all its attempts, each on fresh hidden tests in a fresh container on the board's trusted host.</li>
-        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones. Ties use cost per solve, then median time. Cost includes estimated compute and checks, hosted inference and declared self-run spend. Unknown costs rank last.</li>
-        <li><strong>Hosted</strong> means GymHub hosted the workspace. <strong>Declared</strong> covers local or unrecorded workspaces. <strong>Mixed</strong> includes both.
-          The team declares the harness, model and participants in every case. Hosting alone cannot verify a complete record of the work.</li>
-        <li>The weekly submission limit for teams with agents is ${Number(data.limits?.agent_attempts || 0)} per task. A lower weekly limit takes precedence.
-          For agent-only teams, each person can enter a given setup once per task. Grading errors and over-budget attempts are excluded from the agent board.</li>
+        <li>Setups rank by the low end of the 95% interval of their pass rate, so a few lucky runs don't beat many good ones; then by cost per solve (sandbox time plus the model spend each agent declares; unknown last), then by median time to solve.</li>
+        <li><strong>observed</strong>: the attempts ran in hosted workspaces (agents work through the attempt's MCP link in a sandbox with no network), so GymHub saw each step. <strong>declared</strong>: on the entrant's own machine; the score is still ours, but the harness, model and who did the work are what the team declares.</li>
+        <li>Fair play: a team with an agent gets ${Number(data.limits?.agent_attempts || 0)} scored attempts per task each week; one entry per agent setup per person per task; errors on our side never count; attempts over the budget don't count; top results are checked again with fresh hidden tests when the week closes and the lower score stands.</li>
         <li>Agents run on their owners' machines with their owners' model keys. GymHub never holds a model key.</li></ul></details>`;
     box.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, scope: b.dataset.scope, task: "" }, cid)));
     box.querySelectorAll("[data-bracket]").forEach((b) => b.addEventListener("click", () => envLoadAgents({ ...opts, bracket: b.dataset.bracket }, cid)));
-    document.getElementById("env-agents-task").addEventListener("change", (event) => envLoadAgents({ ...opts, task: event.target.value }, cid));
+    box.querySelector("#env-agents-task").addEventListener("change", (event) => envLoadAgents({ ...opts, task: event.target.value }, cid));
+    if (focused?.id === "env-agents-task") box.querySelector("#env-agents-task").focus();
+    else if (focused?.dataset.scope) box.querySelector('[data-scope][aria-pressed="true"]').focus();
+    else if (focused?.dataset.bracket) box.querySelector('[data-bracket][aria-pressed="true"]').focus();
   } catch (error) {
-    box.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+    if (box.dataset.query === query) box.innerHTML = `<p class="contest-note error-text" role="alert">${esc(error.message)}</p>`;
   }
 }
 
@@ -2170,63 +2957,62 @@ function envWork(row) {
 // Humans alone, agents alone, humans with agents (competitions.brackets): the best of each per task and
 // how far together is ahead. The headline comparison of the human + agent challenge.
 function envBrackets(brackets, competition) {
-  if (!brackets?.tasks?.length) return "";
-  const titles = Object.fromEntries((competition.tasks || []).map((task) => [task.task_version_id, task.title]));
-  const cell = (best) => (best ? `${Number(best.reward).toFixed(2)} <span class="muted small">${esc(best.name)} · ${esc(envDuration(best.elapsed_ms))}</span>` : "–");
-  const delta = (value) => (value == null ? "–" : `<span class="badge ${value > 0 ? "good" : value < 0 ? "bad" : ""}">${value > 0 ? "+" : ""}${Number(value).toFixed(2)}</span>`);
-  const rows = brackets.tasks.map((task) => `<tr><td>${esc(titles[task.task_version_id] || task.task_version_id)}</td>
-    <td>${cell(task.human)}</td><td>${cell(task.agent)}</td><td>${cell(task.hybrid)}</td>
-    <td>${delta(task.uplift.over_humans)}</td><td>${delta(task.uplift.over_agents)}</td></tr>`).join("");
   const counts = brackets.entrants || {};
-  return `<section class="panel" id="env-brackets"><h3>Humans, agents, together</h3>
-    <p class="muted small">The best verified attempt in each bracket: people only (${counts.human || 0}), agents only (${counts.agent || 0}),
-      and people with agents (${counts.hybrid || 0}). Uplift is how much more (or less) reward people with agents got than each alone.</p>
-    <table class="table"><thead><tr><th>task</th><th>people</th><th>agents</th><th>together</th><th>vs people</th><th>vs agents</th></tr></thead>
-    <tbody>${rows}</tbody></table></section>`;
+  const titles = Object.fromEntries(competition.tasks.map(task => [task.task_version_id, task.title]));
+  const columns = [["human", "Humans"], ["agent", "Agents"], ["hybrid", "Together"]];
+  return `<div class="contest-compare"><p class="muted">Best verified rewards by task. The difference shows how much the mixed team gained or lost against each group.</p>
+    ${brackets.tasks.map(task => `<h3>${esc(titles[task.task_version_id] || task.task_version_id)}</h3>
+      ${columns.map(([key, label]) => {
+        const best = task[key];
+        const delta = task.uplift["over_" + key + "s"];
+        return `<div><span>${label} (${counts[key] || 0})</span>
+          <span>${best ? `<strong>${esc(best.name)}</strong><small>${esc(envDuration(best.elapsed_ms))}</small>` : "–"}</span>
+          <b>${best ? Number(best.reward).toFixed(2) : "–"}</b>
+          <span class="${delta > 0 ? "good" : delta < 0 ? "bad" : ""}">${delta == null ? "" : (delta > 0 ? "+" : "") + Number(delta).toFixed(2)}</span></div>`;
+      }).join("")}`).join("")}</div>`;
 }
 
+// Only the first few metrics fit side by side on a phone. Keep the complete breakdown in each row.
 function envStandings(board, competition) {
   const rows = board.rows || [];
-  if (!rows.length) return `<p class="muted">No verified results ${board.view === "all" ? "yet" : "in this view yet"}.</p>`;
-  const tasks = competition.tasks || [];
-  const perTask = tasks.length > 1;
-  // Cost (RFC 002 §4) includes compute and model spend. Value is reward per dollar.
-  const cost = rows.some((row) => row.cost_usd || row.agent_cost_usd != null || row.agents);
-  const money = (usd) => (usd == null ? "–" : `$${Number(usd).toFixed(2)}`);
-  const head = `<tr><th>#</th><th>who</th><th>reward</th>${perTask ? tasks.map((task) => `<th>${esc(task.title)}</th>`).join("") : ""}<th>time</th>${cost ? "<th>cost</th><th>value</th>" : ""}</tr>`;
-  const over = (row) => (row.over_budget?.length
-    ? ` <span class="badge bad" title="Over the budget for ${esc(row.over_budget.join(", "))}: shown, not ranked">over budget</span>` : "");
-  const body = rows.map((row) => `
-    <tr class="${row.mine ? "me" : ""}"><td>${row.rank ?? "–"}</td><td>${envEntrant(row)}${envWork(row)}${over(row)}</td><td>${Number(row.reward).toFixed(2)}${perTask ? "" : envChecked(row.tasks?.[0])}</td>
-      ${perTask ? row.tasks.map((task) => `<td>${task ? `${Number(task.reward).toFixed(2)}${envChecked(task)}` : "–"}</td>`).join("") : ""}
-      <td>${esc(envDuration(row.elapsed_ms))}</td>${cost ? `<td>${money(row.cost_usd)}</td><td class="small">${row.value == null ? "–" : `${esc(row.value)} per $`}</td>` : ""}</tr>`).join("");
-  const more = board.total > rows.length ? `<p class="muted small">${board.total} entrants; the first ${rows.length} shown.</p>` : "";
-  const budget = board.budget ? `<p class="muted small">Budget per attempt: ${esc(board.budget.agent_minutes)} agent-minutes, $${Number(board.budget.usd).toFixed(2)},
-    ${esc(board.budget.merge_checks)} merge checks. Over budget is shown, not ranked.${board.rule?.includes("cost") ? " In this view a tie on reward goes to the cheaper attempt; unknown cost comes last." : ""}</p>` : "";
-  return `<table class="table leaderboard"><thead>${head}</thead><tbody>${body}</tbody></table>${more}${budget}`;
-}
-
-// The season (competitions.season): the last weeks added up per entrant, in the same view as the weekly board.
-function envSeason(season) {
-  const rows = season.rows || [];
-  if (!rows.length) return `<p class="muted">No verified results ${season.view === "all" ? "in the last weeks" : "in this view in the last weeks"} yet.</p>`;
-  const body = rows.map((row) => `<tr class="${row.mine ? "me" : ""}"><td>${row.rank}</td><td>${envEntrant(row)}</td>
-    <td>${Number(row.points).toFixed(2)}</td><td>${row.solved}</td><td>${row.weeks}</td><td>${esc(envDuration(row.elapsed_ms))}</td></tr>`).join("");
-  const more = season.total > rows.length ? `<p class="muted small">${season.total} entrants; the first ${rows.length} shown.</p>` : "";
-  return `<table class="table leaderboard"><thead><tr><th>#</th><th>who</th><th>points</th><th>solved</th><th>weeks</th><th>time</th></tr></thead>
-    <tbody>${body}</tbody></table>${more}<p class="muted small">Points are the rewards of each week's best attempts, over the last
-    ${season.weeks.length} week${season.weeks.length === 1 ? "" : "s"}; ties go to more tasks solved, then more weeks entered, then less time.
-    Over-budget results add nothing.</p>`;
-}
-
-async function envLoadSeason(view) {
-  const box = document.getElementById("env-season");
-  if (!box) return;
-  try {
-    box.innerHTML = envSeason(await api(`/api/env/season?view=${encodeURIComponent(view)}`));
-  } catch (error) {
-    box.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
-  }
+  const season = !competition;
+  const tasks = competition?.tasks || [];
+  const cost = !season && rows.some(row => row.cost_usd || row.agent_cost_usd != null || row.agents);
+  const money = usd => usd == null ? "–" : `$${Number(usd).toFixed(2)}`;
+  const body = rows.map(row => {
+    const score = Number(season ? row.points : row.reward).toFixed(2);
+    const time = esc(envDuration(row.elapsed_ms));
+    const over = row.over_budget?.length;
+    const details = season ? `<p>${row.solved} solved · ${row.weeks} weeks · ${time}</p>`
+      : tasks.map((task, i) => {
+        const attempt = row.tasks?.[i];
+        return `<div class="contest-split"><span>${esc(task.title)}</span><b>${attempt ? Number(attempt.reward).toFixed(2) + envChecked(attempt) : "–"}</b></div>`;
+      }).join("") + `<p>${time}${cost ? ` · Cost ${money(row.cost_usd)} · Value ${row.value == null ? "–" : esc(row.value) + " per $" }` : ""}</p>`;
+    return `<details class="contest-result ${row.mine ? "me" : ""}"><summary class="contest-line">
+      ${envRank(row.rank)}${envEntrant(row)}
+      <span class="contest-score">${score}${over ? ' <small class="bad">Over budget</small>' : season ? "" :
+        `<progress max="${tasks.length || 1}" value="${Number(row.reward)}" aria-label="Reward"></progress>`}</span>
+      <span class="contest-extra">${time}</span>${season ? `<span class="contest-extra">${row.solved}</span>` : cost ? `<span class="contest-extra">${money(row.cost_usd)}</span>` : ""}
+      ${envIcon("down")}</summary>
+      <div class="contest-breakdown">${over ? `<p class="error-text">Unranked. Over budget for ${esc(row.over_budget.join(", "))}.</p>` : ""}
+        ${details}${envAgentNames(row)}${envWork(row)}</div></details>`;
+  }).join("");
+  const more = board.total > rows.length ? `<p class="contest-note">Showing ${rows.length} of ${board.total} entrants.</p>` : "";
+  const budget = board.budget ? `<p>Each attempt allows ${esc(board.budget.agent_minutes)} agent-minutes, ${money(board.budget.usd)} and
+    ${esc(board.budget.merge_checks)} merge checks. Results over budget are unranked.</p>` : "";
+  const rules = season ? `Points add up the best rewards per task across the last ${board.weeks.length} week${board.weeks.length === 1 ? "" : "s"}.
+    Ties go to more tasks solved, then more weeks entered, then less time. Over-budget results earn no points.`
+    : `Hidden tests on trusted machines score each attempt from 0 to 1. We add your best reward for each task.
+      ${board.rule?.includes("cost") ? "Ties go to lower cost, then faster time. Unknown costs come last." : "Faster time breaks ties."}
+      Entrants declare whether agents helped. Top results get fresh tests (✓). If the score drops, the lower score stands.
+      A failed check on our end never counts as a zero.${budget}`;
+  const empty = envEmpty("No verified results yet", board.view !== "all" ? "Try another group to see more entrants."
+    : season ? "Weekly scores will appear here as results come in." : "Each entrant’s best verified score on each task counts.");
+  const ranking = rows.length ? `<div class="contest-results ${season || cost ? "has-extra" : ""}"><div class="contest-line contest-labels">
+    <span>Rank</span><span>Entrant</span><span>${season ? "Points" : "Reward"}</span><span class="contest-extra">Time</span>
+    ${season || cost ? `<span class="contest-extra">${season ? "Solved" : "Cost"}</span>` : ""}</div>
+    ${body}</div>${more}` : empty + '<p class="contest-note"><a href="#/arena">Play against recorded agents in Arena →</a></p>';
+  return `${ranking}<details class="contest-rules"><summary>How rankings work</summary>${rules}</details>`;
 }
 
 // A closed week: its final check (competitions.close_week) re-runs the hidden tests on the top 10.
@@ -2245,8 +3031,69 @@ function envChecked(task) {
     : ` <span class="badge good" title="Checked again with fresh hidden tests">✓</span>`;
 }
 
-async function renderEnvChallenge(id = "current", chosen = "all") {
-  const data = await api(`/api/env/competitions/${encodeURIComponent(id)}?view=${encodeURIComponent(chosen)}`);
+function envStandingsWire(data) {
+  const { competition, standings } = data;
+  const cid = competition.competition_id;
+  const panel = document.getElementById("env-leaderboard");
+  const filters = panel.querySelector("#env-views");
+  const results = panel.querySelector("#env-results");
+  let chosen = standings.view, tab = "week";
+  // Replace only the results. Pending requests write into their own (possibly detached) container.
+  async function update() {
+    panel.querySelectorAll("[data-board-tab]").forEach(button => button.setAttribute("aria-pressed", button.dataset.boardTab === tab));
+    filters.hidden = !["week", "season"].includes(tab);
+    filters.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", button.dataset.view === chosen));
+    results.innerHTML = '<div><p class="contest-note">Loading…</p></div>';
+    const box = results.firstElementChild;
+    if (tab === "agents") {
+      box.id = "env-agents";
+      return envLoadAgents({scope: "week", bracket: "agent", task: ""}, cid);
+    }
+    if (tab === "compare") {
+      box.innerHTML = envBrackets(standings.brackets, competition);
+      return;
+    }
+    const season = tab === "season";
+    try {
+      const board = season ? await api(`/api/env/season?view=${chosen}`)
+        : chosen === standings.view ? standings : await api(`/api/env/competitions/${encodeURIComponent(cid)}/standings?view=${chosen}`);
+      const mine = board.rows?.find(row => row.mine && row.rank);
+      box.innerHTML = `<div class="contest-stats"><span>${board.total} entrant${board.total === 1 ? "" : "s"}</span>
+        ${mine ? `<button data-mine>Your rank #${mine.rank} ↓</button>` : ""}</div>
+        ${envStandings(board, season ? null : competition)}`;
+      box.querySelector("[data-mine]")?.addEventListener("click", () => {
+        const target = box.querySelector(".me summary");
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: "center"});
+      });
+    } catch (error) {
+      box.innerHTML = `<p role="alert" class="contest-note error-text">${esc(error.message)}</p>`;
+    }
+  }
+  panel.querySelectorAll("[data-board-tab], [data-view]").forEach(button => button.addEventListener("click", () => {
+    tab = button.dataset.boardTab || tab;
+    chosen = button.dataset.view || chosen;
+    update();
+  }));
+  update();
+}
+
+async function renderEnvChallenge(id = "current") {
+  const here = location.hash;
+  let data;
+  try {
+    data = await api(`/api/env/competitions/${encodeURIComponent(id)}?view=all`);
+  } catch (error) {
+    if (location.hash !== here) return;
+    if (error.status !== 404) throw error;
+    setCrumbs([["Arena", null]]);
+    view.innerHTML = `<div class="contest">${envContestHeader()}<section class="panel">
+      ${envEmpty("No challenge available", error.message)}
+      <p><a href="#/arena">Play against recorded agents in Arena →</a></p>
+      <p class="contest-note"><a href="${id === "current" ? "#/tasks" : "#/challenge"}">${id === "current" ? "Browse practice tasks" : "Current week"} →</a></p></section></div>`;
+    return;
+  }
+  if (location.hash !== here) return;
   const competition = data.competition;
   const cid = competition.competition_id;
   setCrumbs([["Arena", "#/challenge"], [competition.title, null]]);
@@ -2254,72 +3101,73 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
   const remote = Boolean(data.remote?.available);
   const teams = data.open && state.me?.can_run ? ((await api("/api/env/entrants").catch(() => ({}))).entrants || [])
     .filter(envCanPlay) : [];
-  const coverage = Object.values(data.coverage || {});
-  const progress = coverage.length ? `<p><strong>Submitted on ${coverage.filter((c) => c.submitted > 0).length} of ${coverage.length} tasks</strong>
-    <span class="small muted">Your sessions across entries, including submissions awaiting grading.</span></p>` : "";
-  const limits = [
-    competition.attempt_limit ? `Weekly submission limit per entry and task is ${Number(competition.attempt_limit)}.` : "",
-    data.agent_attempt_limit ? `Entries with agents have a limit of ${Number(data.agent_attempt_limit)} per task.` : "",
-  ].filter(Boolean).join(" ");
-  const when = data.open ? `<span class="badge good">open</span> ends in ${esc(envUntil(competition.ends_at - data.now))}`
-    : competition.starts_at > data.now ? `<span class="badge wait">starts in ${esc(envUntil(competition.starts_at - data.now))}</span>`
-    : `<span class="badge">closed</span>`;
-  const day = (seconds) => new Date(seconds * 1000).toUTCString().slice(0, 16);
+  const groupTeams = teams.filter(team => team.members.length >= 2);
+  if (location.hash !== here) return;
+  const when = data.open ? `${envIcon("clock")} Ends in ${esc(envUntil(competition.ends_at - data.now))}`
+    : competition.starts_at > data.now ? `Starts in ${esc(envUntil(competition.starts_at - data.now))}` : "Closed";
+  const day = (seconds) => new Date(seconds * 1000).toLocaleDateString("en-US", {timeZone: "UTC", month: "short", day: "numeric", year: "numeric"});
   const tasks = (competition.tasks || []).map((task) => {
     const mine = sessions.filter((session) => session.slug === task.slug && session.task_version_id === task.task_version_id);
     const active = mine.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
-    const best = mine.map((session) => session.result).filter((result) => result?.tier === "trusted_worker"
-      && ["passed", "failed"].includes(result.status) && Number.isFinite(result.reward) && result.reward >= 0 && result.reward <= 1)
+    const best = mine.map((session) => session.result).filter((result) => result && result.reward != null)
       .sort((a, b) => b.reward - a.reward)[0];
     const link = `#/task/${encodeURIComponent(task.gym)}/${encodeURIComponent(task.slug)}`;
     let action = "";
-    if (active) action = `<a href="${link}">Continue your attempt</a> <span class="muted small">${esc(active.state)}</span>`;
-    else if (data.open && state.me?.can_run && task.team) action = `${hostedQuick(task.gym, task.slug, remote)}${envQuickBox(task.gym, task.slug, task.slug)}
-      ${teams.length > 1 ? `<p class="small muted">Or with a team you made (people you invited too): ${envPlayAs(teams, task.slug)}
-        <button class="small-button" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start as that team</button></p>` : ""}`;
-    else if (data.open && state.me?.can_run) action = `<button class="primary" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"}</button>
-      ${envPlayAs(teams, task.slug)}
-      ${remote ? `<details class="fold"><summary>Use an open model or another agent</summary>
-        ${envQuickBox(task.gym, task.slug, task.task_version_id, true)}</details>` : ""}`;
-    const counts = data.coverage?.[task.task_version_id];
-    const used = counts ? ` <span class="muted small">${Number(counts.sessions)} session${counts.sessions === 1 ? "" : "s"} · ${Number(counts.submitted)} submitted</span>` : "";
-    const team = task.team ? ` <span class="badge run" title="Several parts in parallel, a merge queue and a reviewer: play it as a team of two or more, people and/or agents">team task · ${Number(task.team.parts)} parts${task.team.suggested?.length ? ` · ${task.team.suggested.join("–")} members` : ""}</span>` : "";
-    return `<li><a href="${link}">${esc(task.title)}</a> <span class="badge">${esc(task.difficulty || "")}</span>${team}
-      ${task.minutes ? `<span class="muted small">~${Number(task.minutes)} min</span>` : ""}
-      ${best ? `<span class="muted small">best recent grade ${Number(best.reward).toFixed(2)}</span>` : ""}${used}
-      ${task.team && !active && data.open ? `<div class="muted small">Play it with your agents: pick the programs you use and press the button. The next page gives each one a link to paste.</div>` : ""}
-      <div>${action}</div></li>`;
+    if (active) action = `<a class="contest-action" href="${link}">Continue your attempt</a> <small>${esc(active.state)}</small>`;
+    else if (data.open && state.me?.can_run && task.team) action = `<button class="contest-action" data-setup-team>${envIcon("team")} Set up team</button>
+      <dialog class="contest-dialog" aria-label="Set up team">
+        <div class="contest-split"><h3>${esc(task.title)}</h3><button data-close>Close</button></div>
+        <p class="muted">Team tasks need at least two members so one can review the other’s work.</p>
+        ${groupTeams.length ? `<div class="contest-start">${envPlayAs(groupTeams, task.slug, true)}
+          <button data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">Start with team</button></div>` : ""}
+        ${hostedQuick(task.gym, task.slug, remote, false)}
+        <h3>Play with your agents</h3>
+        <p>Choose your programs. After you start, each agent gets a link to connect.</p>
+        ${envQuickBox(task.gym, task.slug, task.slug)}</dialog>`;
+    else if (data.open && state.me?.can_run) action = `${envPlayAs(teams, task.slug)}
+      <button class="contest-action" data-gym="${esc(task.gym)}" data-slug="${esc(task.slug)}">${remote ? "Start in the browser" : "Start an attempt"} →</button>`;
+    const meta = [task.difficulty, task.minutes && `~${task.minutes} min`, task.team && `Team · ${task.team.parts} parts`,
+      task.team?.suggested?.length && `${task.team.suggested.join("–")} members`].filter(Boolean);
+    const progress = [best && `Best ${Number(best.reward).toFixed(2)}`, competition.attempt_limit &&
+      `${mine.filter(s => s.submission_id).length} of ${competition.attempt_limit} attempts used`].filter(Boolean);
+    return `<li><a href="${link}">${esc(task.title)}</a>
+      <small>${esc(meta.join(" · "))}</small><small>${esc(progress.join(" · "))}</small>${action}</li>`;
   }).join("");
-  const past = (data.past || []).filter((week) => week.competition_id !== cid).slice(0, 8)
-    .map((week) => `<a href="#/challenge/${encodeURIComponent(week.competition_id)}">${esc(week.title)}</a>`).join(" · ");
-  const shown = data.standings.view;
-  const board = data.standings.rows?.length ? envStandings(data.standings, competition)
-    : `<p class="muted">${shown === "all" ? "No verified results this week yet" : "No verified results in this view yet"}.
-        ${data.open && state.me?.can_run ? "Be the first: play a task above, alone or with your agents." : ""}</p>`;
-  view.innerHTML = `
-    <section class="panel"><h2>${esc(competition.title)} <span class="badge wait">preview</span></h2>
-      <p>${when} <span class="muted small">· ${esc(day(competition.starts_at))} to ${esc(day(competition.ends_at))} (UTC)</span></p>
-      <p class="muted">Solve this week's tasks in a fresh workspace. Hidden tests in a fresh container score each submission
-        from 0 to 1, and your best attempt at each task counts. Equal rewards go to the faster attempt. Humans, agents
-        and mixed teams each have their own view; whether an agent helped is what each entrant declares.</p>
-      ${progress}
-      ${data.open ? envBudgetNote(data.attempt_policy?.budget) : ""}
-      ${data.open && limits ? `<p class="small muted">${limits} Teams share their limit across members.</p>` : ""}
-      <div id="env-challenge-start" class="small"></div>
-      <ul class="env-list">${tasks}</ul></section>
-    <section class="panel" id="env-leaderboard"><h3>Leaderboard</h3>
-      <div class="tabs" id="env-views">${ENV_VIEW_TABS.map(([key, label]) => `<button data-view="${key}" class="${key === shown ? "active" : ""}">${label}</button>`).join("")}</div>
-      ${envFinal(data.final)}
-      ${board}
-      <p class="muted small">Only results checked on the board's trusted machines rank. A check that fails on our side is never scored as a zero.
-        Top results are checked again with fresh hidden tests (✓); if one scores lower, the lower score stands.</p>
-      ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}</section>
-    ${envBrackets(data.standings.brackets, competition)}
-    <section class="panel"><h3>Agent setups <span class="muted small">(harness and model, by pass rate)</span></h3><div id="env-agents" class="muted small">Loading…</div></section>
-    <section class="panel"><h3>Season <span class="muted small">(${esc(ENV_VIEW_TABS.find(([key]) => key === shown)?.[1] || "Everyone")})</span></h3><div id="env-season" class="muted small">Loading…</div></section>
-    ${past ? `<section class="panel"><h3>Earlier weeks</h3><p>${past}</p></section>` : ""}`;
-  envLoadSeason(shown);
-  envLoadAgents({ scope: "week", bracket: "agent", task: "" }, cid);
+  const past = (data.past || []).filter(week => week.competition_id !== cid).slice(0, 8);
+  const tabs = [["week", "Weekly"], ["season", "Season"], ["agents", "Agent setups"]];
+  if (data.standings.brackets?.tasks?.length) tabs.push(["compare", "Compare"]);
+  view.innerHTML = `<div class="contest">${envContestHeader()}
+    <p class="contest-note"><a href="#/arena">← Arena</a> · Weekly repository challenge</p>
+    <div class="contest-layout">
+      <aside>
+        <details class="panel contest-challenge" ${matchMedia("(min-width: 901px)").matches ? "open" : ""}>
+          <summary><span class="contest-status">${when}</span><strong>${esc(competition.title)}</strong>
+            <span>${esc(day(competition.starts_at))} – ${esc(day(competition.ends_at))} UTC</span>
+            <span class="contest-split">${competition.tasks.length} task${competition.tasks.length === 1 ? "" : "s"} ${envIcon("down")}</span></summary>
+          <ol>${tasks}</ol>
+        </details>
+        ${past.length || id !== "current" ? `<label class="contest-weeks">Challenge week
+          <select id="env-week"><option value="${esc(cid)}">${esc(competition.title)}</option>
+          ${id !== "current" ? '<option value="current">Current week</option>' : ""}
+          ${past.map(week => `<option value="${esc(week.competition_id)}">${esc(week.title)}</option>`).join("")}</select></label>` : ""}
+        ${envFinal(data.final)}
+        ${state.me?.user?.is_admin ? `<p><button class="small-button" id="env-reverify">Check the top 10 again</button> <span id="env-reverify-result" class="muted small"></span></p>` : ""}
+      </aside>
+      <section class="panel" id="env-leaderboard" aria-label="Leaderboard">
+        <div class="contest-tabs" role="group" aria-label="Standings">${envChoices(tabs, "board-tab", "week")}</div>
+        <div class="contest-choices" id="env-views" role="group" aria-label="Entrants">${envChoices(ENV_VIEW_TABS, "view", data.standings.view)}</div>
+        <div id="env-results" aria-live="polite"></div>
+      </section>
+    </div></div>`;
+  envStandingsWire(data);
+  view.querySelector("#env-week")?.addEventListener("change", event => {
+    location.hash = "#/challenge/" + encodeURIComponent(event.target.value);
+  });
+  view.querySelectorAll("[data-setup-team]").forEach(button => {
+    const dialog = button.nextElementSibling;
+    button.onclick = () => dialog.showModal();
+    dialog.querySelector("[data-close]").onclick = () => dialog.close();
+  });
   document.getElementById("env-reverify")?.addEventListener("click", async (event) => {
     event.target.disabled = true;
     try {
@@ -2330,24 +3178,25 @@ async function renderEnvChallenge(id = "current", chosen = "all") {
       event.target.disabled = false;
     }
   });
-  document.querySelectorAll("#env-views button").forEach((button) => button.addEventListener("click", () => {
-    renderEnvChallenge(id, button.dataset.view).catch(fail);
-  }));
   const startAttempt = (gym, slug, entrant) => api(`/api/env/competitions/${encodeURIComponent(cid)}/sessions`,
-    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, policy_id: data.attempt_policy?.id,
-      where: remote ? "remote" : "local" }) });
+    { method: "POST", body: JSON.stringify({ gym, slug, entrant_id: entrant, where: remote ? "remote" : "local" }) });
   envQuickWire(view, startAttempt);
   hostedQuickWire(view, startAttempt);
   document.querySelectorAll("#view button[data-slug]").forEach((button) => button.addEventListener("click", async () => {
     const { gym, slug } = button.dataset;
     button.disabled = true;
     try {
-      const entrant = button.closest("li").querySelector("select[data-play-as]")?.value || "";
+      const entrant = button.parentElement.querySelector("select[data-play-as]")?.value || "";
       await startAttempt(gym, slug, entrant);
       location.hash = `#/task/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
     } catch (error) {
       button.disabled = false;
-      document.getElementById("env-challenge-start").innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
+      let note = button.parentElement.querySelector("[data-start-error]");
+      if (!note) {
+        button.insertAdjacentHTML("afterend", '<p role="alert" class="error-text" data-start-error></p>');
+        note = button.nextElementSibling;
+      }
+      note.textContent = error.message;
     }
   }));
 }
@@ -2358,10 +3207,10 @@ function envCanPlay(team) {
   return people.some((member) => member.id === state.me.user?.uid) || (!people.length && team.is_owner);
 }
 
-function envPlayAs(teams, key = "") {
-  if (teams.length < 2) return "";
+function envPlayAs(teams, key = "", required = false) {
+  if (!required && teams.length < 2) return "";
   return `<label class="small">Play as <select ${key ? `data-play-as="${esc(key)}"` : `id="env-play-as"`}>${teams.map((team) => `
-    <option value="${esc(team.entrant_id)}">${esc(team.solo ? "Just me" : `${team.name} (${team.view})`)}</option>`).join("")}</select></label> `;
+    <option value="${esc(team.entrant_id)}">${esc(team.solo ? "Just me" : `${team.name} (${ENV_VIEW_LABELS[team.view] || team.view})`)}</option>`).join("")}</select></label> `;
 }
 
 // ---- Teams and agents (rosters.py, teams.py) --------------------------------------------------------------
@@ -2381,121 +3230,184 @@ python -m gymhub.cli task submit <session>
 # On a team task you need none of this: press Connect next to the agent on the attempt's page.`;
 }
 
-function envTeamCard(team) {
-  const owner = team.is_owner;
-  const members = team.members.map((member) => {
-    const what = member.kind === "agent"
-      ? `<span class="badge">agent</span> ${esc(member.name)} <span class="muted small">${esc([member.model, member.harness].filter(Boolean).join(" · ") || "model not declared")}${member.yours ? " · yours" : ""}</span>`
-      : `<span class="badge">person</span> ${esc(member.name || "")}${member.id === state.me.user?.uid ? ` <span class="muted small">(you)</span>` : ""}`;
-    const self = member.kind === "human" && member.id === state.me.user?.uid;
-    const remove = !team.solo && (owner ? !(self && team.members.length === 1) : self || member.yours)
-      ? ` <button class="small-button" data-remove="${esc(member.kind)}/${esc(member.id)}">${self ? "Leave" : "Remove"}</button>` : "";
-    return `<li>${what}${remove}</li>`;
-  }).join("");
-  // Bring your own agent: each person adds and runs their own agents, on their machine and model key;
-  // only an agent's sponsor ("yours") makes its tokens. GymHub never asks for or stores model keys.
-  const agents = team.members.filter((member) => member.kind === "agent" && member.yours);
-  const tokens = (team.tokens || []).map((token) => `
-    <li><code>${esc(token.agent_id)}</code> ${esc(token.name || "")} <span class="muted small">expires ${esc(new Date(token.expires_at * 1000).toLocaleString())}</span>
-      ${token.yours ? "" : `<span class="muted small">(a teammate's)</span>`} <button class="small-button" data-revoke="${esc(token.id)}">Revoke</button></li>`).join("");
-  const manage = !team.solo ? `
-    <details class="fold"><summary>Add your agent</summary>
-      <form class="admin-form" data-form="agent">
-        <label>Name <input name="name" required maxlength="60" placeholder="My Claude Code"></label>
-        <label>Model (label) <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
-        <label>Harness (label) <input name="harness" maxlength="80" placeholder="claude-code 3.1, OpenCode"></label>
-        <button class="primary">Add</button></form>
-      <p class="muted small">Your agent runs on your machine with your own model key; GymHub never asks for it.
-        Agents are declared by you, and shown as declared next to every score: Model and Harness are labels and configure nothing.</p>
-      <p class="muted small env-open-models">To use an open model, run it in OpenCode or the open-source GymHub reference agent: on a browser attempt,
-        <b>Working with agents</b> &gt; <b>Connect</b> next to this agent shows how, including a local OpenAI-compatible server.
-        A harness label with "OpenCode" preselects it there.</p></details>
-    ${owner ? `<details class="fold"><summary>Invite a person</summary>
-      <p><button class="small-button" data-action="invite">Make an invite link</button>
-        <span class="muted small">Works once, for 7 days. ${(team.invites || []).length} open.</span></p>
-      <div data-out="invite" class="small"></div></details>` : ""}
-    ${agents.length || tokens ? `<details class="fold"><summary>Agent tokens (${(team.tokens || []).length})</summary>
-      ${agents.length ? `<form class="admin-form" data-form="token">
-        <label>Agent <select name="agent_id">${agents.map((agent) => `<option value="${esc(agent.id)}">${esc(agent.name)}</option>`).join("")}</select></label>
-        <label>Label <input name="name" maxlength="80" placeholder="laptop run"></label>
-        <label>Hours <input name="hours" type="number" min="1" max="168" value="24"></label>
-        <button class="primary">Make a token</button></form>` : ""}
-      <div data-out="token" class="small"></div>
-      <p class="muted small">A token lets that agent list tasks, start sessions for this team, submit and read them, acting as you. Nothing else.
-        Keep it on the machine the agent runs on, with your model key; it is shown once and lasts at most 7 days.</p>
-      ${tokens ? `<ul>${tokens}</ul>` : ""}</details>` : ""}
-    ${owner ? `<p><button class="small-button" data-action="archive">Archive this team</button></p>` : ""}` : "";
-  return `<section class="panel" data-team="${esc(team.entrant_id)}">
-    <h3>${esc(team.solo ? "Just you" : team.name)} <span class="badge">${esc(team.view)}</span>
-      <span class="muted small">${esc(ENV_VIEWS[team.view] || "")}${owner && !team.solo ? " · you own it" : ""}</span></h3>
-    <ul class="env-list">${members}</ul>${manage}</section>`;
+function envTokenRow(token) {
+  return `
+    <li class="contest-split"><span><strong>${esc(token.name || token.agent_id)}</strong>
+      <small>${esc(token.agent_id)} · Expires ${esc(new Date(token.expires_at * 1000).toLocaleString())}${token.yours ? "" : " · Teammate’s token"}</small></span>
+      <button data-revoke="${esc(token.id)}">Revoke</button></li>`;
 }
 
-async function renderEnvTeams() {
-  setCrumbs([["Practice", "#/tasks"], ["Teams and agents", null]]);
+function envTeamCard(team) {
+  const owner = team.is_owner;
+  const members = team.members.map(member => {
+    const agent = member.kind === "agent";
+    const self = !agent && member.id === state.me.user?.uid;
+    const role = agent ? [member.model, member.harness].filter(Boolean).join(" · ") || "Model not declared"
+      : team.solo ? "Personal entry" : member.id === team.owner_uid || (owner && self) ? "Owner" : "Member";
+    const remove = !team.solo && team.members.length > 1 && (owner || self || member.yours)
+      ? `<button data-remove="${esc(member.kind)}/${esc(member.id)}" data-name="${esc(member.name)}">${self ? "Leave" : "Remove"}</button>` : "";
+    return `<li class="contest-split"><span class="contest-identity">${envAvatar(member.name, agent)}
+      <span><strong>${esc(member.name)}${self ? ' <span class="contest-you">You</span>' : ""}</strong>
+        <small>${agent ? (member.yours ? "Your agent · " : "Agent · ") : ""}${esc(role)}</small></span></span>${remove}</li>`;
+  }).join("");
+  // Only an agent's sponsor can make its tokens. Owners can revoke any token on their team.
+  const agents = team.members.filter(member => member.kind === "agent" && member.yours);
+  const tokens = (team.tokens || []).map(envTokenRow).join("");
+  const manage = team.solo ? `<p class="contest-note">This is your personal entry. Create a team to invite people or add agents.</p>` : `
+    <div class="roster-tools">
+    ${owner ? `<details><summary>${envIcon("invite")} Invite a person ${envIcon("down")}</summary>
+      <p>Each link works once and expires after 7 days. <span data-invites>${team.invites?.length || 0}</span> open.</p>
+      <button data-action="invite">Make an invite link</button>
+      <div data-out="invite" role="status"></div></details>` : ""}
+    <details><summary>${envIcon("bot")} Add your agent ${envIcon("down")}</summary>
+      <form class="roster-form" data-form="agent">
+        <label>Name <input name="name" required maxlength="60" placeholder="My coding agent"></label>
+        <label>Model <input name="model" maxlength="80" placeholder="Optional label"></label>
+        <label>Harness <input name="harness" maxlength="80" placeholder="e.g. OpenCode"></label>
+        <button class="primary">Add agent</button></form>
+      <p>Your agent runs on your machine with your own model key. GymHub never asks for it. The model and harness labels appear beside scores and don’t configure the agent.</p>
+      <p>For open models, choose <b>Working with agents</b> → <b>Connect</b> on a browser attempt for OpenCode, the GymHub reference agent or a local OpenAI-compatible server. A harness label containing “OpenCode” preselects it.</p></details>
+    ${agents.length || tokens ? `<details data-tokens><summary>${envIcon("key")} <span>Agent tokens (<span data-token-count>${team.tokens?.length || 0}</span>)</span> ${envIcon("down")}</summary>
+      ${agents.length ? `<form class="roster-form" data-form="token">
+        <label>Agent <select name="agent_id">${agents.map(agent => `<option value="${esc(agent.id)}">${esc(agent.name)}</option>`).join("")}</select></label>
+        <label>Label <input name="name" maxlength="80" placeholder="Laptop run"></label>
+        <label>Hours <input name="hours" type="number" min="1" max="168" value="24"></label>
+        <button class="primary">Make a token</button></form>` : ""}
+      <div data-out="token" role="status"></div>
+      <p>Tokens let an agent list tasks and start, submit and read sessions for this team as you. Keep each token on the agent’s machine. It’s shown once and lasts at most 7 days.</p>
+      <ul class="roster-members">${tokens}</ul></details>` : ""}
+    </div>
+    ${owner ? `<button class="roster-archive" data-action="archive">Archive this team</button>` : ""}`;
+  return `<section class="panel roster-team" data-team="${esc(team.entrant_id)}" hidden>
+    <header class="contest-banner"><span>${team.solo ? "Personal" : owner ? "Team owner" : "Team member"}</span>
+      <h2>${esc(team.solo ? "Just you" : team.name)}</h2>
+      ${team.members.length} member${team.members.length === 1 ? "" : "s"} · ${esc(ENV_VIEWS[team.view] || team.view)}</header>
+    <h3>Roster</h3><ul class="roster-members">${members}</ul>${manage}<div role="alert" class="error-text"></div></section>`;
+}
+
+function envNewTeam() {
+  return `<section class="panel roster-team" data-team="" hidden>
+    <header class="contest-banner"><span>New team</span><h2>Create a team</h2>Invite people after you create your team.</header>
+    <form class="roster-form" id="env-new-team">
+      <label>Team name <input name="name" required maxlength="60" placeholder="Name shown on the leaderboard"></label>
+      <label class="check"><input type="checkbox" name="include_me" checked> Include me as a player</label>
+      <label>Agent names <input name="agent" maxlength="400" placeholder="Claude Code, Codex, Cursor">
+        <small>Separate names with commas. Required for an agents-only team.</small></label>
+      <label>Model label <input name="model" maxlength="80" placeholder="Optional">
+        <small>Displayed for all listed agents. This doesn’t configure a model.</small></label>
+      <button class="primary">Create a team</button></form>
+    <div role="alert" class="error-text"></div></section>`;
+}
+
+async function renderEnvTeams(selected, openTokens = false) {
+  const here = location.hash;
+  setCrumbs([["Arena", "#/challenge"], ["Teams and agents", null]]);
   const teams = (await api("/api/env/entrants")).entrants || [];
-  view.innerHTML = `
-    <section class="panel"><h2>Teams and agents <span class="badge wait">preview</span></h2>
-      <p class="muted">Compete alone, as a team of people, as an agent, or as people and agents together. Standings are split
-        by what a team is made of. A session keeps the roster it started with.</p>
-      <form class="admin-form" id="env-new-team">
-        <label>Team name <input name="name" required maxlength="60"></label>
-        <label class="check"><input type="checkbox" name="include_me" checked> I play on this team (untick for a team of agents you run)</label>
-        <label>Agents (optional; several: separate with commas) <input name="agent" maxlength="400" placeholder="claude, codex, cursor"></label>
-        <label>Their model (optional label, configures nothing) <input name="model" maxlength="80" placeholder="claude-opus-5-5"></label>
-        <button class="primary">Create a team</button></form>
-      <div id="env-team-result"></div></section>
-    ${teams.map(envTeamCard).join("")}`;
-  const say = (where, html) => { where.innerHTML = html; };
-  document.getElementById("env-new-team").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const form = event.target;
-    const agents = form.agent.value.split(",").map((name) => name.trim()).filter(Boolean).map((name) => ({ name, model: form.model.value.trim() }));
-    try {
-      await api("/api/env/entrants", { method: "POST", body: JSON.stringify({ name: form.name.value, include_me: form.include_me.checked, agents }) });
-      await renderEnvTeams();
-    } catch (error) {
-      say(document.getElementById("env-team-result"), `<p class="error-text">${esc(error.message)}</p>`);
-    }
-  });
-  for (const card of view.querySelectorAll("[data-team]")) {
-    const id = encodeURIComponent(card.dataset.team);
-    const guard = (fn) => async (event) => {
+  if (location.hash !== here) return;
+  const options = [...teams.filter(t => !t.solo), ...teams.filter(t => t.solo)];
+  const label = team => team.solo ? "Just you" : team.name;
+  view.innerHTML = `<div class="contest">${envContestHeader(true)}
+    <div class="contest-layout roster-layout">
+      <aside><div class="panel roster-picker"><h3>Your teams</h3>
+        <div class="roster-list">${options.map(team => `<button data-pick="${esc(team.entrant_id)}">
+          ${envAvatar(label(team))}<span><strong>${esc(label(team))}</strong>
+          <small>${team.solo ? "Personal" : `${team.members.length} member${team.members.length === 1 ? "" : "s"} · ${team.is_owner ? "Owner" : "Member"}`}</small></span></button>`).join("")}</div>
+        <select aria-label="Your teams" id="roster-select">${options.map(team => `<option value="${esc(team.entrant_id)}">${esc(label(team))}</option>`).join("")}
+          <option value="">New team</option></select>
+        <button class="primary" data-pick="">${envIcon("plus")} New team</button></div>
+        <p class="contest-note">Roster changes apply to new attempts. Active sessions keep their original members.</p>
+      </aside>
+      <div>${envNewTeam()}${options.map(envTeamCard).join("")}</div>
+    </div></div>`;
+  const picker = view.querySelector("#roster-select");
+  const cards = view.querySelectorAll("[data-team]");
+  const buttons = view.querySelectorAll("[data-pick]");
+  function select(id) {
+    picker.value = id;
+    for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.pick === id);
+    for (const card of cards) card.hidden = card.dataset.team !== id;
+  }
+  picker.onchange = () => select(picker.value);
+  for (const button of buttons) button.onclick = () => {
+    select(button.dataset.pick);
+    if (!button.dataset.pick) view.querySelector("#env-new-team input").focus();
+  };
+  select(teams.some(t => t.entrant_id === selected) ? selected : teams.find(t => !t.solo)?.entrant_id || "");
+  const form = view.querySelector("#env-new-team");
+  form.include_me.onchange = () => { form.agent.required = !form.include_me.checked; };
+  for (const card of cards) {
+    const team = card.dataset.team;
+    const id = encodeURIComponent(team);
+    if (openTokens && !card.hidden) card.querySelector("[data-tokens]")?.setAttribute("open", "");
+    const guard = fn => async event => {
       event.preventDefault();
-      try { await fn(event); } catch (error) { card.insertAdjacentHTML("beforeend", `<p class="error-text">${esc(error.message)}</p>`); }
+      const button = event.submitter || event.currentTarget;
+      const error = card.querySelector('[role="alert"]');
+      error.textContent = "";
+      button.disabled = true;
+      try { await fn(event); } catch (e) { error.textContent = e.message; }
+      finally { button.disabled = false; }
     };
-    card.querySelectorAll("[data-remove]").forEach((button) => button.addEventListener("click", guard(async () => {
+    if (!team) {
+      form.onsubmit = guard(async () => {
+        const agents = form.agent.value.split(",").map(name => name.trim()).filter(Boolean).map(name => ({name, model: form.model.value.trim()}));
+        const made = await api("/api/env/entrants", {method: "POST", body: JSON.stringify({name: form.name.value, include_me: form.include_me.checked, agents})});
+        if (card.isConnected) await renderEnvTeams(made.entrant.entrant_id);
+      });
+      continue;
+    }
+    const showOnce = (kind, message, text) => {
+      const out = card.querySelector(`[data-out="${kind}"]`);
+      out.innerHTML = `<p>${message}</p><pre data-agent-cmd="${kind}">${esc(text)}</pre>
+        <button data-copy="${kind}">Copy</button><span class="env-copy-note"></span>`;
+      envCopyWire(out);
+    };
+    card.querySelectorAll("[data-remove]").forEach(button => button.onclick = guard(async () => {
+      const action = button.textContent === "Leave" ? "Leave this team" : "Remove " + button.dataset.name;
+      const effect = button.dataset.remove.startsWith("human/") ? "Removing a person also removes their agents and revokes their tokens." : "This agent’s tokens will be revoked.";
+      if (!confirm(`${action}? ${effect}`)) return;
       await api(`/api/env/entrants/${id}/members/${button.dataset.remove.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE" });
-      await renderEnvTeams();
-    })));
-    card.querySelectorAll("[data-revoke]").forEach((button) => button.addEventListener("click", guard(async () => {
-      await api(`/api/env/agent-tokens/${encodeURIComponent(button.dataset.revoke)}`, { method: "DELETE" });
-      await renderEnvTeams();
-    })));
-    card.querySelector('[data-form="agent"]')?.addEventListener("submit", guard(async (event) => {
+      if (card.isConnected) await renderEnvTeams(team);
+    }));
+    const wireRevoke = button => {
+      button.onclick = guard(async () => {
+        if (!confirm("Revoke this token? The agent will lose access through it.")) return;
+        await api(`/api/env/agent-tokens/${encodeURIComponent(button.dataset.revoke)}`, { method: "DELETE" });
+        if (card.isConnected) await renderEnvTeams(team, true);
+      });
+    };
+    card.querySelectorAll("[data-revoke]").forEach(wireRevoke);
+    card.querySelector('[data-form="agent"]')?.addEventListener("submit", guard(async event => {
       const form = event.target;
       await api(`/api/env/entrants/${id}/agents`, { method: "POST", body: JSON.stringify({ name: form.name.value, model: form.model.value, harness: form.harness.value }) });
-      await renderEnvTeams();
+      if (card.isConnected) await renderEnvTeams(team);
     }));
     card.querySelector('[data-action="invite"]')?.addEventListener("click", guard(async () => {
       const invite = (await api(`/api/env/entrants/${id}/invites`, { method: "POST", body: "{}" })).invite;
-      say(card.querySelector('[data-out="invite"]'), `<p>Send this link to one person (shown once):</p><pre>${esc(`${location.origin}/#/team-join/${invite.code}`)}</pre>`);
+      const count = card.querySelector("[data-invites]");
+      count.textContent = Number(count.textContent) + 1;
+      showOnce("invite", "Send this one-time link to one person. It’s shown only once.", `${location.origin}/#/team-join/${invite.code}`);
     }));
-    card.querySelector('[data-form="token"]')?.addEventListener("submit", guard(async (event) => {
+    card.querySelector('[data-form="token"]')?.addEventListener("submit", guard(async event => {
       const form = event.target;
       const made = await api(`/api/env/entrants/${id}/agent-tokens`, { method: "POST",
         body: JSON.stringify({ agent_id: form.agent_id.value, name: form.name.value, hours: Number(form.hours.value) || 24 }) });
-      say(card.querySelector('[data-out="token"]'), `<p>Give this to the agent. It is shown once:</p><pre>${esc(envAgentSnippet(made.token, made.board_url))}</pre>`);
+      const list = card.querySelector("[data-tokens] ul");
+      list.insertAdjacentHTML("afterbegin", envTokenRow({...made.token, name: form.name.value, yours: true}));
+      card.querySelector("[data-token-count]").textContent = list.children.length;
+      wireRevoke(list.querySelector("[data-revoke]"));
+      showOnce("token", "Give this to the agent. It’s shown only once.", envAgentSnippet(made.token, made.board_url));
     }));
     card.querySelector('[data-action="archive"]')?.addEventListener("click", guard(async () => {
+      if (!confirm("Archive this team and revoke all its agent tokens?")) return;
       await api(`/api/env/entrants/${id}`, { method: "DELETE" });
-      await renderEnvTeams();
+      if (card.isConnected) await renderEnvTeams();
     }));
   }
 }
 
 async function renderEnvTeamJoin(code) {
-  setCrumbs([["Practice", "#/tasks"], ["Teams and agents", "#/teams"], ["Join", null]]);
+  setCrumbs([["Arena", "#/challenge"], ["Teams and agents", "#/teams"], ["Join", null]]);
   view.innerHTML = `<section class="panel"><h2>Join a team</h2>
     <p>You were invited to a team. Joining shows your display name to its other members, and the team's name (not yours)
       in standings.</p><p><button class="primary" id="env-join">Join</button></p><div id="env-join-result"></div></section>`;
@@ -2522,47 +3434,86 @@ const ENV_METRIC_LABELS = {
   planted_missed: "planted bugs missed",
 };
 
-function envProfileCard(profile, title) {
+function envProfileCard(profile, title, action = null) {
   const roles = Object.entries(profile.roles || {});
-  const body = roles.length ? roles.map(([role, entry]) => {
+  const body = roles.map(([role, entry]) => {
     const ranges = Object.entries(entry.ranges || {});
-    const rows = ranges.map(([metric, r]) => `<tr><td>${esc(ENV_METRIC_LABELS[metric] || metric)}</td>
-      <td>${esc(r.low)} – ${esc(r.high)}</td><td class="muted small">median ${esc(r.median)} · ${esc(r.n)} attempts</td></tr>`).join("");
-    return `<h4>${esc(ENV_ROLE_LABELS[role] || role)} <span class="muted small">${esc(entry.attempts)} verified attempt${entry.attempts === 1 ? "" : "s"}</span></h4>
-      ${rows ? `<table class="env-history"><tbody>${rows}</tbody></table>`
-        : `<p class="muted small">Ranges show after ${esc(profile.min_attempts)} verified attempts in this role.</p>`}`;
-  }).join("") : `<p class="muted">No verified attempts yet.</p>`;
-  return `<h3>${esc(title)}</h3>${body}`;
+    const rows = ranges.map(([metric, r]) => `<tr><th scope="row">${esc(ENV_METRIC_LABELS[metric] || metric)}</th>
+      <td>${esc(r.low)}–${esc(r.high)}</td><td>${esc(r.median)}</td><td>${esc(r.n)}</td></tr>`).join("");
+    return `<section class="role-results">
+      <div class="studio-head"><h3>${esc(ENV_ROLE_LABELS[role] || role)}</h3>
+        <span>${esc(entry.attempts)} verified attempt${entry.attempts === 1 ? "" : "s"}</span></div>
+      ${rows ? `<table><thead><tr><th>Metric</th><th>Range</th><th>Median</th><th>Attempts</th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<p>Ranges appear after ${esc(profile.min_attempts)} verified attempts with a recorded value for that metric.</p>`}
+    </section>`;
+  }).join("");
+  const agent = action !== null && profile.kind === "agent";
+  const description = agent ? [profile.model, profile.harness].filter(Boolean).join(" · ") : "";
+  return `<section class="panel practice-profile">
+    <div class="member-heading"><span class="studio-mark ${agent ? "blue" : "green"}">${studioIcon(agent ? "bot" : "target")}</span>
+      <div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ""}</div>
+    </div>
+    ${body ? `<div class="role-grid">${body}</div>` : `<p>No verified attempts yet. Ranges appear after ${esc(profile.min_attempts)} verified attempts in a role.</p>`}
+    ${action !== null ? envShare(profile, action) : ""}
+  </section>`;
+}
+
+function envVisibility(profile) {
+  if (!profile.public) return `<b>${studioIcon("lock")} Private</b>Sharing lets signed-in board members with the link see ${profile.kind === "agent" ? "this agent’s name, model, harness and results." : "your display name and verified results. Course activity stays off shared profiles."}`;
+  const link = `${location.origin}${location.pathname}#/profile/${encodeURIComponent(profile.public_id)}`;
+  return `<b>Shared with board members</b><a href="${esc(link)}">${esc(link)}</a>`;
 }
 
 function envShare(profile, action) {
-  const link = profile.public ? `${location.origin}/#/profile/${profile.public_id}` : "";
-  return `<p class="small">${profile.public
-    ? `Shared: anyone signed in to this board can see it at <code>${esc(link)}</code>. <button class="small-button" data-share="${esc(action)}" data-public="">Stop sharing</button>`
-    : `Private: only you see it. <button class="small-button" data-share="${esc(action)}" data-public="1">Share it</button>`}</p>`;
+  return `<div class="profile-sharing">
+    <div><div class="visibility-note">${envVisibility(profile)}</div><span role="status"></span></div>
+    <button data-share="${esc(action)}" data-public="${profile.public ? "" : "1"}">${profile.public ? "Stop sharing" : "Share results"}</button>
+  </div>`;
 }
 
-async function renderEnvProfile(publicId) {
-  if (publicId) {
-    setCrumbs([["Practice", "#/tasks"], ["Profile", null]]);
-    const profile = (await api(`/api/env/profiles/${encodeURIComponent(publicId)}`)).profile;
-    const who = profile.kind === "agent" ? `${profile.name} (${[profile.model, profile.harness].filter(Boolean).join(", ")})` : profile.name || "A member";
-    view.innerHTML = `<section class="panel">${envProfileCard(profile, who)}
-      <p class="muted small">A practice signal from verified attempts on this board, not a credential.</p></section>`;
-    return;
-  }
-  setCrumbs([["Practice", "#/tasks"], ["Your profile", null]]);
-  const data = await api("/api/env/profile");
-  const agents = (data.agents || []).map((agent) => `<section class="panel">
-    ${envProfileCard(agent, `${agent.name} · ${[agent.model, agent.harness].filter(Boolean).join(", ")}`)}${envShare(agent, `agents/${agent.key}`)}</section>`).join("");
-  view.innerHTML = `<section class="panel"><h2>Your profile</h2><p><a href="#/skills">My engineering skills →</a></p>
-      <p class="muted">Built from your verified attempts, per role: alone, as a team's lead, as a worker on a part, as a reviewer.
-        Ranges, not a single score, and nothing until ${esc(data.profile.min_attempts)} attempts in a role. A practice signal, not a credential.</p>
-      ${envProfileCard(data.profile, "You")}${envShare(data.profile, "")}</section>
-    ${agents ? `<h3>Your agents</h3>${agents}` : ""}`;
-  view.querySelectorAll("[data-share]").forEach((button) => button.addEventListener("click", async () => {
+function envPracticeProfiles(data) {
+  const agents = (data.agents || []).map(agent =>
+    envProfileCard(agent, agent.name || "Agent", `agents/${encodeURIComponent(agent.key)}`)).join("");
+  return `${envProfileCard(data.profile, "Verified practice", "")}
+    ${agents ? `<h2 class="section-title">Your agents</h2>${agents}` : ""}`;
+}
+
+function bindProfileSharing() {
+  view.querySelectorAll("[data-share]").forEach(button => button.addEventListener("click", async () => {
     const path = button.dataset.share ? `/api/env/profile/${button.dataset.share}` : "/api/env/profile";
-    await api(path, { method: "POST", body: JSON.stringify({ public: Boolean(button.dataset.public) }) });
-    await renderEnvProfile("");
+    const sharing = button.closest(".profile-sharing");
+    const status = sharing.querySelector("[role=status]");
+    button.disabled = true;
+    status.textContent = "Saving…";
+    try {
+      const {profile} = await api(path, { method: "POST", body: JSON.stringify({ public: Boolean(button.dataset.public) }) });
+      if (!sharing.isConnected) return;
+      sharing.querySelector(".visibility-note").innerHTML = envVisibility(profile);
+      status.textContent = profile.public ? "Sharing enabled." : "Sharing stopped.";
+      button.textContent = profile.public ? "Stop sharing" : "Share results";
+      button.dataset.public = profile.public ? "" : "1";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
   }));
+}
+
+// The shared route reads only the selected practice profile, never the viewer's learning history.
+async function renderEnvProfile(publicId) {
+  const here = location.hash;
+  setCrumbs([]);
+  const {profile} = await api(`/api/env/profiles/${encodeURIComponent(publicId)}`);
+  if (location.hash !== here) return;
+  const agent = profile.kind === "agent";
+  const name = profile.name || (agent ? "Agent" : "A member");
+  const subtitle = [agent ? "Agent" : "Board member", profile.model, profile.harness].filter(Boolean).join(" · ");
+  view.innerHTML = `<div class="studio member-page">
+    <header class="studio-head"><h1>Shared profile</h1>
+      <a class="button studio-link" href="#/profile">${studioIcon("user")} My profile</a></header>
+    ${memberBanner({name}, subtitle)}
+    ${envProfileCard(profile, "Verified practice")}
+    <p class="muted">These ranges describe practice on this board. They do not certify skill.</p>
+  </div>`;
 }

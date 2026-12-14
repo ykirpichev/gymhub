@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 320" fill="none">
+  <defs>
+    <pattern id="grid" width="56" height="28" patternUnits="userSpaceOnUse">
+      <path d="M0 0l56 28m0-28L0 28" stroke="#8bffd0" stroke-opacity=".15" stroke-width=".7"/>
+    </pattern>
+    <radialGradient id="glow">
+      <stop stop-color="#00ed93" stop-opacity=".42"/><stop offset="1" stop-color="#13b77d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#88ffd6"/><stop offset=".62" stop-color="#28df9b"/><stop offset="1" stop-color="#02ad70"/>
+    </linearGradient>
+    <linearGradient id="base" x2="0" y2="1">
+      <stop stop-color="#085442"/><stop offset="1" stop-color="#0a271f"/>
+    </linearGradient>
+    <linearGradient id="left">
+      <stop stop-color="#0e9c74"/><stop offset="1" stop-color="#35df95"/>
+    </linearGradient>
+    <g id="plate" stroke="#5ef6bf" stroke-linejoin="round">
+      <path d="M-103 0v12L0 64l103-52V0" fill="#092d25"/>
+      <path d="M-103 0 0-52 103 0 0 52Z" fill="url(#base)"/>
+      <path d="M-94 0 0-47 94 0 0 47Z" stroke-opacity=".4"/>
+      <path d="M0 52v12M10 52v4m5-7v4m5-7v4m5-7v4" stroke-width="1.5"/>
+    </g>
+    <g id="cube" stroke="#b9ffe1" stroke-width=".8" stroke-linejoin="round">
+      <path d="M-25 0v29L0 42V13Z" fill="url(#left)"/>
+      <path d="M25 0v29L0 42V13Z" fill="#087452"/>
+      <path d="M-25 0 0-13 25 0 0 13Z" fill="url(#top)"/>
+    </g>
+    <g id="spark" stroke="#c6ffe3" stroke-width="1.6"><path d="M-5 0H5M0-5V5"/></g>
+  </defs>
+  <ellipse cx="185" cy="169" rx="170" ry="147" fill="url(#glow)"/>
+  <path fill="url(#grid)" d="M0 0h360v320H0z"/>
+  <g stroke="#6ff9bc" stroke-opacity=".6">
+    <path d="m0 224 56-28 42 21 42-21m75-85 51-26 42 21 52-26M36 120l48 24v38M224 224l56 28 80-40M140 84 84 56 0 98"/>
+    <path stroke-dasharray="3 4" d="M76 137v72m208-72v72M180 36v227m-85-82v-80m170 0v80"/>
+    <g fill="#8bffcb"><circle cx="56" cy="196" r="3"/><circle cx="308" cy="106" r="3"/><circle cx="84" cy="56" r="3"/><circle cx="280" cy="252" r="3"/></g>
+  </g>
+  <g transform="translate(180 201)">
+    <use href="#plate"/>
+    <use href="#plate" y="-33"/>
+    <path d="m-80-33 80-40 80 40L0 7z" fill="url(#grid)" stroke="#44cc9f"/>
+    <use href="#plate" y="-66"/>
+    <path d="m-80-66 80-40 80 40L0-26z" fill="url(#glow)" stroke="#44cc9f"/>
+    <g transform="translate(0 -91)">
+      <use href="#cube" y="-28"/>
+      <use href="#cube" x="-27" y="-14"/><use href="#cube" x="27" y="-14"/>
+      <use href="#cube" x="-54"/><use href="#cube"/><use href="#cube" x="54"/>
+      <use href="#cube" x="-27" y="14"/><use href="#cube" x="27" y="14"/>
+      <use href="#cube" y="28"/>
+      <use href="#cube" y="-39"/>
+      <path d="m-12-39 12-6 12 6-12 6z" fill="white"/>
+    </g>
+  </g>
+  <use href="#cube" transform="translate(53 122) scale(.58)"/>
+  <use href="#cube" transform="translate(286 63) scale(.47)"/>
+  <use href="#cube" transform="translate(301 194) scale(.36)"/>
+  <use href="#spark" x="109" y="89"/><use href="#spark" x="230" y="45"/><use href="#spark" x="245" y="248"/>
+  <use href="#spark" x="86" y="252"/><use href="#spark" x="309" y="152"/>
+</svg>

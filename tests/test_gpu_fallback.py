@@ -366,3 +366,153 @@ def test_admins_have_no_daily_allowance(gpu_board, monkeypatch):
 def test_the_default_allowance_is_ten_cents(monkeypatch):
     monkeypatch.delenv("GYMHUB_GPU_FALLBACK_USER_USD", raising=False)
     assert gpufallback.user_daily_usd() == 0.10
+
+
+@pytest.fixture
+def python_board(gpu_board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_PYTHON_FALLBACK", "1")
+    gpu_board.store.set("gyms", "algo", {"title": "Algorithms", "source": "bundle", "visibility": "public",
+        "bundle": {"sha": "a" * 64, "key": "k"}, "requires": {"gpu": False}, "langs": [{"id": "python"}],
+        "order": 1, "updated_at": time.time()})
+    gpu_board.store.set("problems", "algo__p", {"gym": "algo", "slug": "p", "title": "P", "langs": ["python", "cpp"], "order": 0})
+    return gpu_board
+
+
+PY_JOB = {"gym": "algo", "slug": "p", "lang": "python", "action": "test", "code": "pass"}
+PY_TARGETS = "/api/run-targets?gym=algo&slug=p&lang=python"
+
+
+@pytest.mark.parametrize("action", ["run", "test", "bench"])
+def test_python_auto_and_charge(python_board, action):
+    owner, ann = _people(python_board)
+    host = _host(python_board, owner)
+    assert next(g for g in ann.get("/api/home").json()["gyms"] if g["id"] == "algo")["gradable"]
+    [choice] = ann.get(PY_TARGETS).json()["choices"]
+    assert choice["target"] == {"cloud": "CPU"}
+    job = ann.post("/api/jobs", json={**PY_JOB, "action": action}, headers=H).json()
+    assert "cloud CPU" in job["warning"] and python_board.pings
+    leased = _lease(host)
+    assert leased["id"] == job["id"] and leased["hardware"] == "CPU (Modal)"
+    usage = {"kind": "cpu", "seconds": 10, "cpu": 1, "memory_mb": 4096}
+    final = {"status": "done", "ok": True, "output": "ok", "usage": usage}
+    assert host.post(f"/v1/worker/jobs/{job['id']}/complete", json={"final": final, "lease_id": leased["lease_id"]}).is_success
+    assert gpufallback.spent_today(python_board.store, "g_2") == pytest.approx(0.000661)
+    assert spend.days(python_board.store, 1)[0]["by_kind"]["cpu"]["count"] == 1
+
+
+def test_python_own_worker_and_explicit_target(python_board, monkeypatch):
+    owner, ann = _people(python_board)
+    host = _host(python_board, owner)
+    mine = _machine(python_board, ann, "own", {"bundles": True, "arch": "arm64"})
+    auto = ann.post("/api/jobs", json=PY_JOB, headers=H).json()
+    assert "warning" not in auto and not python_board.pings
+    assert _lease(host) is None and _lease(mine)["id"] == auto["id"]
+    pinned = {**PY_JOB, "target": {"cloud": "CPU"}}
+    job = ann.post("/api/jobs", json=pinned, headers=H).json()
+    assert "cloud CPU" in job["warning"] and python_board.pings
+    assert _lease(mine) is None and _lease(host)["id"] == job["id"]
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
+    assert ann.post("/api/jobs", json=pinned, headers=H).status_code == 403
+    assert ann.get(PY_TARGETS).json()["choices"][-1]["blocked"]
+
+
+def test_python_requires_new_host_and_enabled_board(python_board, monkeypatch):
+    owner, ann = _people(python_board)
+    old_caps = modalgpu.capabilities()
+    old_caps.pop("python_fallback")
+    old = _machine(python_board, owner, "old", {**old_caps, "wake_url": WAKE})
+    assert not ann.get(PY_TARGETS).json()["choices"]
+    job = ann.post("/api/jobs", json=PY_JOB, headers=H).json()
+    assert not python_board.pings and _lease(old) is None
+    current = _host(python_board, owner)
+    assert _lease(old) is None and _lease(current)["id"] == job["id"]
+    assert not ann.get(PY_TARGETS.replace("python", "cpp")).json()["choices"]
+    monkeypatch.delenv("GYMHUB_PYTHON_FALLBACK")
+    assert not ann.get(PY_TARGETS).json()["choices"]
+    ann.post("/api/jobs", json=PY_JOB, headers=H)
+    assert not python_board.pings and _lease(current) is None
+
+
+def test_python_sandbox_uses_no_gpu(fake_modal, tmp_path):
+    gym = tmp_path / "gym"
+    (gym / "gym.json").write_text(json.dumps({"id": "algo", "runtime": "gymkit", "langs": [{"id": "python", "file": "solution.py"}]}))
+    final = modalgpu.grade({**JOB, **PY_JOB, "slug": "k", "requires": {"gpu": False}}, Backend())
+    [box] = Box.made
+    assert "gpu" not in box.kwargs and box.kwargs["block_network"] and box.terminated
+    assert "gymkit gyms/algo test k --lang python" in box.execs[-1][0][2]
+    assert final["hardware"] == "CPU (Modal)" and final["ok"]
+    assert final["usage"]["kind"] == "cpu" and "gpu" not in final["usage"]
+    assert final["user_progress"]["exercises"]["k"]["solved"]
+
+
+def test_native_labs_require_an_explicit_compatible_card_and_reserve_before_leasing(gpu_board):
+    from gymhub import flashgpu
+
+    store = gpu_board.store
+    store.set("gyms", "flash-kernels", {"title": "Flash", "source": "bundle", "visibility": "public",
+              "bundle": JOB["bundle"], "requires": {"gpu": True}, "langs": [{"id": "triton"}],
+              "order": 1, "updated_at": time.time()})
+    for slug in flashgpu.LABS:
+        store.set("problems", "flash-kernels__" + slug, {"gym": "flash-kernels", "slug": slug,
+                  "title": slug, "langs": ["triton"], "order": 1})
+    owner, ann = _people(gpu_board)
+    host = _host(gpu_board, owner)
+    url = "/api/run-targets?gym=flash-kernels&lang=triton&slug="
+    assert [x["target"]["cloud"] for x in ann.get(url + "hopper").json()["choices"]] == ["H100", "B200"]
+    assert [x["target"]["cloud"] for x in ann.get(url + "blackwell").json()["choices"]] == ["B200"]
+    job = {"gym": "flash-kernels", "slug": "blackwell", "lang": "triton", "action": "bench", "code": "pass"}
+    assert ann.post("/api/jobs", json=job, headers=H).status_code == 400
+    for gpu in ["T4", "H100"]:
+        assert ann.post("/api/jobs", json=dict(job, target={"cloud": gpu}), headers=H).status_code == 403
+    job["target"] = {"cloud": "B200"}
+    first, second = [ann.post("/api/jobs", json=job, headers=H).json()["id"] for _ in range(2)]
+    assert gpu_board.pings
+    lease = _lease(host)
+    assert lease["id"] == first and lease["hardware"] == "NVIDIA B200 (Modal)"
+    assert _lease(host) is None
+    assert "allowance" in store.get("jobs", second)["output"]
+    usage = {"kind": "gpu", "gpu": "B200", "seconds": 6, "cpu": 1, "memory_mb": 4096}
+    reply = host.post(f"/v1/worker/jobs/{first}/complete", json={"lease_id": lease["lease_id"],
+                      "final": {"status": "done", "ok": False, "usage": usage}})
+    assert reply.status_code == 200
+    assert store.get("modal_spend", spend.day())["holds"] == {}
+    assert gpufallback.spent_today(store, "g_2") == pytest.approx(spend.price(usage), abs=1e-6)
+
+
+@pytest.mark.parametrize("gpu,request_name", [("H100", "H100!"), ("B200", "B200")])
+def test_exact_modal_gpu_no_silent_upgrades(fake_modal, gpu, request_name, tmp_path):
+    from gymhub import flashgpu
+
+    gym = tmp_path / "gym"
+    (gym / "problems" / "k").rename(gym / "problems" / "hopper")
+    (gym / "gym.json").write_text(json.dumps({"id": "flash-kernels", "runtime": "gpu_gym",
+                                             "langs": [{"id": "triton", "file": "solution.py"}]}))
+    job = dict(JOB, gym="flash-kernels", slug="hopper", lang="triton", target={"cloud": gpu})
+    assert not modalgpu.grade(dict(job, slug="fa2"), Backend())["ok"]
+    assert not Box.made
+    result = modalgpu.grade(job, Backend())
+    assert Box.made[0].kwargs["gpu"] == request_name
+    assert Box.made[0].kwargs["timeout"] == flashgpu.MAX_SECONDS
+    assert result["hardware"] == f"NVIDIA {gpu} (Modal)" and result["usage"]["gpu"] == gpu
+
+
+def test_native_worker_capability_and_shared_board_limit(gpu_board, monkeypatch):
+    owner, ann = _people(gpu_board)
+    old = {key: value for key, value in modalgpu.capabilities().items() if key != "flash_gpus"}
+    _machine(gpu_board, owner, "older-host", old)
+    store = gpu_board.store
+    job = dict(JOB, gym="flash-kernels", slug="hopper", lang="triton", requires={"gpu": True},
+               uid="g_2", target={"cloud": "H100"}, lease_id="one", started_at=time.time())
+    assert not gpufallback.native_choices(store, job)
+    assert not gpufallback.takes(store, job, "older-host")
+    _host(gpu_board, owner)
+    monkeypatch.setenv("GYMHUB_DAILY_MODAL_USD", "0.05")
+    choices = gpufallback.native_choices(store, job)
+    assert not choices[0]["blocked"] and choices[1]["blocked"]
+    assert not gpufallback.reserve_native(store, job)
+    other = dict(job, uid="other", lease_id="two")
+    assert gpufallback.reserve_native(store, other)
+    gpufallback.release_native(store, other)
+    assert list(store.get("modal_spend", spend.day())["holds"]) == ["one"]
+    gpufallback.release_native(store, job)
+    assert not gpufallback.reserve_native(store, other)

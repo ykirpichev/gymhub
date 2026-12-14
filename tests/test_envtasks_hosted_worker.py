@@ -148,3 +148,40 @@ def test_managed_config_only_allows_gymhub_tools_and_provider():
     assert decision("mcp.use", "another") == "deny"
     assert config["mcp"]["servers"]["gymhub"]["codemode"] is False
     assert config["update"] == "disable"
+
+
+def test_serve_resumes_same_run_only_on_fresh_input(monkeypatch):
+    calls = []
+    signals = iter([(0, 1), (0, 0), (0, 2), (0, 2), (3, 0), (3, 0)])
+    clock = [0]
+    def wake(timeout):
+        event, message = next(signals)
+        return {"event": event, "message": message, "latest": message}
+    monkeypatch.setattr(worker, "wake", wake)
+    monkeypatch.setattr(worker, "turn", lambda deadline, resume: calls.append((clock[0], resume)) or 0)
+    monkeypatch.setattr(worker, "time", SimpleNamespace(time=lambda: clock[0], sleep=lambda n: clock.__setitem__(0, clock[0]+n)))
+    assert worker.serve(14) == 0
+    assert calls == [(0, False), (5, True), (10, True)]
+
+
+def test_failed_turn_does_not_restart(monkeypatch):
+    monkeypatch.setattr(worker, "wake", lambda timeout: {"event": 0, "message": 1, "latest": 1})
+    monkeypatch.setattr(worker, "turn", lambda deadline, resume: 7)
+    assert worker.serve(worker.time.time()+30) == 7
+
+
+def test_worker_catches_mid_turn_chat_and_stops_on_revocation(monkeypatch):
+    turns = []
+    signals = iter([(0, 0), (1, 1), (1, 2), (2, 2), (0, 0)])
+    def wake(timeout):
+        try:
+            first, latest = next(signals)
+        except StopIteration:
+            raise ValueError("Run unavailable") from None
+        return {"event": 0, "message": first, "latest": latest}
+
+    monkeypatch.setattr(worker, "wake", wake)
+    monkeypatch.setattr(worker, "turn", lambda deadline, resume: turns.append(resume) or 0)
+    monkeypatch.setattr(worker, "time", SimpleNamespace(time=lambda: 0, sleep=lambda _: None))
+    assert worker.serve(60) == 1
+    assert turns == [False, True, True, True]

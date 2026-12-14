@@ -1,0 +1,72 @@
+"""The read-only reader on a paused production board."""
+
+import gzip
+import json
+import os
+import subprocess
+
+import pytest
+
+from gymhub import courses
+from gymhub.board import build_study, study
+from tests.test_guard import H, REPO, _member, board, client  # noqa: F401
+from tests.test_ui import _playwright_ready
+
+
+@pytest.fixture()
+def reader(tmp_path):
+    for name in build_study.PUBLIC:
+        course, = courses.courses(only=[name])
+        (tmp_path / f"{name}.tar.gz").write_bytes(courses._pack(course))
+    return build_study.build(tmp_path, REPO / "gymhub/board/static")
+
+
+def test_only_public_chapters_in_reader(reader):
+    pages = json.loads(reader.split('id="pages" type="application/json">')[1].split("</script>")[0])
+    assert len(pages) == 11
+    assert sum("language-widget" in body for _, body in pages.values()) == 6
+    assert not any("### Answer" in body or "### Solution" in body for _, body in pages.values())
+
+
+def test_reader_during_database_pause(board, monkeypatch):
+    owner, ann = _member(board)
+    monkeypatch.setattr(study, "PAGE", b"Study")
+    monkeypatch.setattr(study, "COMPRESSED", gzip.compress(study.PAGE))
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "1")
+    board.fuse.flush()
+    assert board.fuse.resting
+    assert study.PATH in ann.get("/").text
+    assert ann.get("/api/home").json()["study"]
+    assert ann.post("/api/jobs", headers=H, json={}).status_code == 503
+    assert ann.get("/static/app.js").status_code == 503
+    assert ann.get(study.PATH + "/extra").status_code == 503
+    assert ann.post(study.PATH, headers=H).status_code == 503
+    assert owner.get("/api/me").status_code == 200
+    monkeypatch.setattr(board, "_is_admin_request", lambda *_: pytest.fail("unexpected account lookup"))
+    pending = board.fuse.pending.copy()
+    for caller in (ann, client(board)):
+        page = caller.get(study.PATH, headers={"Accept-Encoding": "gzip"})
+        assert page.status_code == 200 and page.content == study.PAGE
+        assert page.headers["content-encoding"] == "gzip"
+        assert caller.get(study.PATH, headers={"If-None-Match": page.headers["etag"]}).status_code == 304
+    assert board.fuse.pending["reads"] == pending["reads"]
+    assert board.fuse.pending["writes"] == pending["writes"]
+    assert board.fuse.pending["requests"] == pending["requests"] + 4
+    assert board.fuse.pending["egress"] == pending["egress"] + 2 * len(study.COMPRESSED)
+    monkeypatch.setattr(board, "_is_admin_request", lambda *_: False)
+    monkeypatch.setenv("GYMHUB_DAILY_EGRESS_MB", "1")
+    board.fuse.add("egress", 1_000_001)
+    assert ann.get(study.PATH).status_code == 503
+    assert study.PATH not in ann.get("/").text
+
+
+def test_reader_offline(tmp_path, reader):
+    reason = _playwright_ready()
+    if reason:
+        if os.environ.get("GYMHUB_UI_CHECKS") == "required":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    path = tmp_path / "reader.html"
+    path.write_text(reader)
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_reader.cjs"), path.as_uri() + "#tile_bounds"],
+                   cwd=REPO, check=True, timeout=60)

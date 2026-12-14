@@ -94,7 +94,8 @@ const interviewPrep = (() => {
         next: steps.find(step => !step.done), isMock: session === mock};
     }).filter(day => day.steps.length);
     const steps = sessions.flatMap(day => day.steps);
-    return {sessions, steps, incomplete: steps.length < targets.size, done: steps.filter(step => step.done).length,
+    return {sessions, steps, flashCourse: gyms.some(gym => gym.id === "flash-attention"),
+      incomplete: steps.length < targets.size, done: steps.filter(step => step.done).length,
       next: sessions.find(day => day.next), root: "#/prep/" + mode};
   }
 
@@ -102,12 +103,21 @@ const interviewPrep = (() => {
     return gyms.some(gym => gym.id === "ml-coding" && gym.problem_list?.some(p => p.slug === "standardize_features"));
   }
 
-  function entry(gyms) {
+  function currentPlan(gyms) {
+    let mode;
+    try { mode = localStorage.getItem(preference()); } catch { return null; }
+    if (!["week", "short"].includes(mode)) return null;
+    const data = plan(gyms, mode);
+    return data.steps.length ? {...data, title: "ML interview prep"} : null;
+  }
+
+  function entry(gyms, compact = false) {
     if (!available(gyms)) return "";
     const {sessions, steps, next, done, root} = plan(gyms, pace());
     const subtitle = done ? (next ? `Up next · ${esc(next.next.title)}` : "Plan complete · Revisit any session")
       : `Python & NumPy${sessions.some(day => day.keys.includes("gpu-interview/flash_attention_tiles")) ? " · LLMs · CUDA · FlashAttention" : ""}${sessions.some(day => day.isMock) ? " · 45-minute mock" : ""}`;
     return `<section class="panel prep-entry">
+      ${compact ? `<span class="studio-mark blue">${studioIcon("layers")}</span>` : ""}
       <div><h2>ML interview prep</h2><p>${subtitle}</p></div>
       <a class="button" href="${root}">${done === steps.length ? "Review" : done ? "Resume" : "Open"} ${sessions.length}-day plan →</a>
     </section>`;
@@ -164,6 +174,8 @@ const interviewPrep = (() => {
           ${offline ? '<p class="notice">Coding submissions need an available CPU runner. Lessons and questions are ready. <a href="#/compute">Compute</a></p>' : ""}
           ${day.steps.some(s => s.key === "gpu-interview/flash_attention_tiles") ? flashLab() : ""}
           ${day.steps.map(s => stepLink(s, day.next)).join("")}
+          ${data.flashCourse && day.steps.some(s => s.key === "gpu-interview/flash_attention_tiles")
+            ? '<p class="prep-note">Optional lab · <a href="#/gym/flash-attention">Practice FA1–FA4 in Python and Triton →</a></p>' : ""}
           ${day.ask ? `<details class="prep-prompt"><summary><small>Practice aloud</small>${esc(day.ask)}</summary><p>${esc(day.check)}</p></details>` : ""}
         </section>
       </div>
@@ -173,12 +185,13 @@ const interviewPrep = (() => {
     const picker = view.querySelector(".prep select");
     picker.onchange = () => { location.hash = picker.value; };
     wireFlashLab();
+    return selected;
   }
 
   async function render(parts) {
     const hash = location.hash;
     const mode = ["week", "short"].includes(parts[1]) ? parts[1] : pace();
-    const {gyms} = await api("/api/home?view=learn");
+    const {gyms} = await api("/api/home");
     if (location.hash !== hash) return;
     const data = plan(gyms, mode);
     try { localStorage.setItem(preference(), mode); } catch {}
@@ -190,6 +203,7 @@ const interviewPrep = (() => {
       return;
     }
     const step = data.steps.find(s => s.href === hash);
+    studyPlans.rememberPlan(data.root, step ? data.steps.indexOf(step) : undefined);
     if (!step) {
       overview(data, mode, parts[2] === "day" ? Number(parts[3]) - 1 : -1);
       return;
@@ -329,5 +343,5 @@ const interviewPrep = (() => {
     }
   }
 
-  return {available, entry, render, passed, template, focus, overview, flashLab, wireFlashLab};
+  return {available, entry, render, passed, template, focus, overview, flashLab, wireFlashLab, currentPlan};
 })();

@@ -25,8 +25,6 @@ const MATH = /(```[\s\S]*?```|`[^`\n]*`)|\$\$([\s\S]+?)\$\$|\$(?![\s\d])([^$\n]+
 const CALLOUT = /<blockquote>\s*<p>\[!(NOTE|TIP|WARNING)\]\s*(?:<br>)?/g;
 
 function md(text) {
-  // Keep task instructions readable if either CDN library is unavailable.
-  if (!window.marked?.parse || !window.DOMPurify?.sanitize) return esc(String(text || "")).replace(/\n/g, "<br>");
   const formulas = [];
   // Math is cut out before Markdown sees it (so _ and * stay math) and put back after sanitizing,
   // as KaTeX's own escaped output. Code spans and blocks keep their dollars.
@@ -126,6 +124,7 @@ function renderEditorial(host, gymId, slug, problem) {
     event.target.disabled = true;
     try {
       const reply = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/editorial`, { method: "POST", body: "{}" });
+      studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
       problem.editorial = reply.editorial;
       problem.editorial_locked = false;
       renderEditorial(host, gymId, slug, problem);
@@ -174,6 +173,7 @@ async function api(path, options = {}, raw = false) {
     const detail = body.detail && typeof body.detail === "object" ? body.detail : { message: body.detail, errors: body.errors };
     const error = new Error(detail.message || `${response.status} ${response.statusText}`);
     error.status = response.status;
+    if (response.status === 503 && body.resting && body.study) error.study = true;
     error.errors = detail.errors || [];
     if (detail.saved) error.saved = true;
     throw error;
@@ -276,15 +276,31 @@ function clearTimers() {
 }
 
 function fail(error) {
+  const chapter = location.hash.match(/^#\/gym\/flash-attention\/study(?:\/(\w+))?$/);
+  if (error.study && chapter) {
+    location.replace("/study/flash-attention#" + (chapter[1] || "attention_basics"));
+    return;
+  }
   view.innerHTML = `<section class="panel error"><h2>Something went wrong</h2><p>${esc(error.message || error)}</p></section>`;
 }
 
 // ---------- gym -----------------------------------------------------------------------------------
 
 // "~5 min" and the concepts an exercise practices, when its author said so (problem.json).
+function activityIcon(kind) {
+  return studioIcon(kind === "lesson" ? "book" : !kind || kind === "code" ? "code" : "target");
+}
+
+function activityLabel(gym, problem) {
+  const level = problem.difficulty;
+  const showLevel = level && !problem.statement?.includes(`**Level:** ${level}`);
+  return `<span class="activity-type">${activityIcon(problem.kind)} ${esc(courseKind(problem) || "Code")}</span>
+    ${showLevel ? `<span class="level ${esc(level)}">${esc(levelLabel(gym, level))}</span>` : ""}`;
+}
+
 function exerciseMeta(problem) {
   const parts = [];
-  if (problem.minutes) parts.push(`<span class="muted small">~${Number(problem.minutes)} min</span>`);
+  if (problem.minutes) parts.push(`<span class="ex-duration">${studioIcon("clock")}${Number(problem.minutes)} min</span>`);
   for (const concept of problem.concepts || []) parts.push(`<span class="concept">${esc(concept)}</span>`);
   return parts.length ? `<span class="ex-meta">${parts.join("")}</span>` : "";
 }
@@ -325,6 +341,16 @@ function writePhoneFilter(on) {
   try {
     localStorage.setItem("gymhub:phone-filter", on ? "1" : "0");
   } catch {}
+}
+
+function levelLabel(gym, difficulty) {
+  return gym?.levels?.[LEVEL_ORDER[difficulty]] || difficulty;
+}
+
+function matchesActivity(problem, activity) {
+  if (activity === "questions") return ["answer", "choice"].includes(problem.kind);
+  if (activity === "coding") return !problem.kind || problem.kind === "code";
+  return true;
 }
 
 function readGymFilters(gymId) {
@@ -422,12 +448,24 @@ function runChart(runs, targets, next) {
 
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
 async function renderGym(gymId) {
-  const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
+  const data = await flashCourse.load(gymId);
+  if (data.packages && gymId !== data.gym.id) {
+    gymId = data.gym.id;
+    history.replaceState(null, "", `#/gym/${gymId}`);
+  }
   const gym = data.gym;
   rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
   setCrumbs([["Learn", "#/gyms"], [gym.title, null]]);
-  const problems = data.problems.map((problem) => ({ ...problem, status: exerciseState(data.progress, data.tests_changed, problem) }));
+  const problems = data.problems.map(problem => {
+    const status = exerciseState(data.progress, data.tests_changed, problem);
+    // A scratch check never writes the owner's local progress file.
+    if (!status.solved && data.mastery?.[problem.slug]?.independent_at) {
+      Object.assign(status, {mark:"✓", cls:"good", solved:true, title:"Passed an independent check"});
+    }
+    return {...problem, status};
+  });
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
+  if (data.packages) return flashCourse.render(data, problems);
   const path = problems.filter((problem) => !problem.warmup);
   const practice = path.filter((problem) => problem.kind !== "lesson");
   const solved = practice.filter((problem) => problem.status.solved).length;
@@ -439,8 +477,10 @@ async function renderGym(gymId) {
   const medalOf = (problem) => (gym.medals && (!problem.kind || problem.kind === "code") ? (data.medals?.[problem.slug]?.medal || (problem.status.solved ? "bronze" : "")) : "");
   const tracks = [...new Set(problems.map((problem) => problem.track || ""))];
   const levels = ["easy", "medium", "hard"].filter((level) => problems.some((problem) => problem.difficulty === level));
-  const filters = { track: "", level: "", unsolved: false, ...readGymFilters(gym.id) };
+  const filters = { track: "", level: gym.levels ? levels[0] : "", unsolved: false, ...readGymFilters(gym.id) };
+  if (!gym.levels || !["questions", "coding"].includes(filters.activity)) filters.activity = "";
   if (!tracks.includes(filters.track)) filters.track = "";
+  if (!levels.includes(filters.level)) filters.level = "";
   // Offered on small screens, when it would leave some exercises out but not all of them.
   const phoneCount = problems.filter(goodOnPhone).length;
   const offerPhone = smallScreen() && phoneCount > 0 && phoneCount < problems.length;
@@ -453,31 +493,71 @@ async function renderGym(gymId) {
   // Shared and unlisted gyms stay on your Gyms page until you leave; public ones are listed for everyone.
   const leaveButton = gym.role !== "owner" && gym.visibility !== "public" ? `<button class="small-button ghost" id="leave-gym">Leave</button>` : "";
   const reportButton = !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
-  const percent = practice.length ? Math.round((100 * solved) / practice.length) : 0;
+  const description = (gym.description || "").trim();
+  const intro = gymId === "pytorch-numpy" ? "Build tensor fluency with short predictions, guided lessons and coding exercises."
+    : description.length <= 180 ? description : description.match(/^.{1,180}?[.!?](?=\s|$)/s)?.[0];
+  const details = [
+    description && description !== intro ? `<p>${esc(description)}</p>` : "",
+    gymPathLine(data.path), sourcesList(gym.sources),
+    gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : "",
+  ].join("");
+  const time = gymTime(path);
+  const stats = [
+    tracks.length > 1 ? tracks.length + " tracks" : "",
+    path.length > practice.length ? (path.length - practice.length) + (path.length - practice.length === 1 ? " lesson" : " lessons") : "",
+    time, gym.requires?.gpu ? "GPU required" : "",
+  ].filter(Boolean);
   view.innerHTML = `
-    <section class="panel gym-intro">
-      <div class="gym-intro-text"><h2>${esc(gym.title)} ${visibilityBadge(gym)}</h2><p>${esc(gym.description)}</p>
-        ${gymPathLine(data.path)}
-        ${sourcesList(gym.sources)}
-        ${gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : ""}
-        ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}</div>
-      <div class="gym-intro-side">
-        <div class="gym-row-progress"><div class="bar"><span style="width:${percent}%"></span></div><span class="small"><b>${solved}</b> of ${practice.length} solved</span></div>
-        ${Object.keys(bosses).length ? `<div class="small gym-badges" title="Beat a track's boss to earn its badge">🏆 <b>${badges.length}</b> of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
-        ${data.calibration ? `<div class="small gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">🎯 your bets land within <b>${data.calibration.within}%</b> <span class="muted">(${data.calibration.bets} bets)</span></div>` : ""}
-        ${gymTime(path) ? `<div class="muted small gym-time" title="The sum of every exercise's and lesson's rough time">${gymTime(path)} in all</div>` : ""}
-        <div class="gym-intro-actions">${reportButton}${leaveButton}${forkButton}${next ? `<a class="button primary" href="${href(next)}" title="${esc(next.title)}">${solved ? "Continue" : "Start"} →</a>` : `<span class="badge good">all solved</span>`}</div>
+    <div class="studio course-page">
+    <section class="gym-intro">
+      <div class="studio-head">
+        <a href="#/gyms" class="course-back">${studioIcon("arrow")} All courses</a>
+        <div class="gym-intro-actions">${visibilityBadge(gym)}${reportButton}${leaveButton}${forkButton}</div>
       </div>
+      <div class="studio-feature studio-banner">
+        <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
+        <h2>${esc(gym.title)}</h2>
+        ${intro ? `<p>${esc(intro)}</p>` : ""}
+        <div class="studio-actions">
+          <span id="gym-next"></span>
+          ${practice.length ? `<span class="studio-progress">
+            <progress aria-label="Course progress" value="${solved}" max="${practice.length}"></progress>
+            ${solved} of ${practice.length} solved</span>` : ""}
+        </div>
+      </div>
+      <div class="course-info">
+        ${details ? `<details class="course-details"><summary>Course details and requirements ${studioIcon("chevron")}</summary>${details}</details>` : ""}
+        ${Object.keys(bosses).length ? `<div class="gym-badges" title="Beat a track's boss to earn its badge">${studioIcon("trophy")} ${badges.length} of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
+        ${exerciseCoach.overview(gymId, practice, data.mastery)}
+        ${data.calibration ? `<div class="gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">${studioIcon("target")} Your bets land within ${data.calibration.within}% (${data.calibration.bets} bets)</div>` : ""}
+      </div>
+      ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}
+      ${data.diagnostic ? courseDiagnostic.entry(gymId, data.diagnostic) : ""}
     </section>
+    ${gymId === "pytorch-numpy" ? '<section class="panel tensor-entry" aria-label="Adaptive practice"><a href="#/plans/map">Explore interactive drills →</a></section>' : ""}
+    <div class="studio-head catalog-count"><h2>Course outline</h2><span id="f-count" role="status"></span>
+      <button id="clear-course" hidden>Clear filters</button></div>
     <div class="gym-filters" role="group" aria-label="Filter exercises">
       ${tracks.length > 1 ? `<select id="f-track" aria-label="Track"><option value="">All tracks</option>${tracks.map((track) => `<option value="${esc(track)}">${esc(track)}</option>`).join("")}</select>` : ""}
-      <div class="chips">${["", ...levels].map((level) => `<button class="tag" data-level="${level}">${level || "any level"}</button>`).join("")}</div>
+      <div class="chips">${["", ...levels].map((level) => `<button class="tag" data-level="${level}">${esc(levelLabel(gym, level) || "All levels")}</button>`).join("")}</div>
+      ${gym.levels ? `<select id="f-activity" aria-label="Activity type">
+        <option value="">All activities</option><option value="questions">Questions</option><option value="coding">Coding</option>
+      </select><button class="small-button" id="random-challenge" title="Try a random unsolved exercise in this selection">${studioIcon("shuffle")} Surprise me</button>` : ""}
       <label class="check"><input type="checkbox" id="f-unsolved"> Unsolved only</label>
       ${offerPhone ? `<label class="check" title="Questions to answer, choose, order, match or fill in, and short code exercises: little typing"><input type="checkbox" id="f-phone"> Good on a phone</label>` : ""}
-      <span class="spacer"></span><span id="f-count" class="muted small"></span>
     </div>
-    <section class="panel ex-list" id="ex-list"></section>
+    ${gym.levels ? '<p id="level-progress" class="muted small" aria-live="polite"></p>' : ""}
+    <div class="ex-list" id="ex-list"></div>
+    </div>
     <div id="manage-host"></div>`;
+
+  const tensorEntry = view.querySelector(".tensor-entry");
+  if (tensorEntry) {
+    import("./study-practice.js").then(({mountCoursePractice}) => {
+      if (tensorEntry.isConnected) mountCoursePractice(tensorEntry,
+        {...gym, problem_list:problems, progress:data.progress}, studySkills, mistakeBook);
+    });
+  }
 
   const $ = (id) => document.getElementById(id);
   function showList() {
@@ -487,42 +567,84 @@ async function renderGym(gymId) {
     } catch {}
     if ($("f-phone")) $("f-phone").checked = filters.phone;
     if ($("f-track")) $("f-track").value = filters.track;
+    if ($("f-activity")) $("f-activity").value = filters.activity;
     $("f-unsolved").checked = filters.unsolved;
-    view.querySelectorAll("[data-level]").forEach((chip) => chip.classList.toggle("on", chip.dataset.level === filters.level));
+    $("clear-course").hidden = !(filters.track || filters.level || filters.activity || filters.unsolved || filters.phone);
+    view.querySelectorAll("[data-level]").forEach((chip) => {
+      const selected = chip.dataset.level === filters.level;
+      chip.classList.toggle("on", selected);
+      chip.setAttribute("aria-pressed", String(selected));
+    });
     const shown = problems.filter(
       (problem) =>
         (!filters.track || (problem.track || "") === filters.track) &&
         (!filters.level || problem.difficulty === filters.level) &&
+        matchesActivity(problem, filters.activity) &&
         (!filters.unsolved || !problem.status.solved) &&
         (!filters.phone || goodOnPhone(problem))
     );
-    const row = (problem) => `<a class="ex-row${problem === next ? " next" : ""}" href="${href(problem)}">
-        <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}">${problem.status.mark}${problem.status.changed ? "*" : ""}</span>
-        <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === next ? ` <span class="badge run">next</span>` : ""}</span>
-        <span class="ex-kind muted small">${[problem.kind && problem.kind !== "code" ? esc(KIND_LABEL[problem.kind] || problem.kind) : "", problem.minutes ? `~${Number(problem.minutes)} min` : ""].filter(Boolean).join(" · ")}</span>
-        <span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty)}</span></a>`;
+    const levelPractice = gym.levels && filters.level ? practice.filter(p => p.difficulty === filters.level) : practice;
+    const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
+    const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
+    const started = gym.levels ? shown.some(p => p.status.solved) : solved;
+    $("gym-next").innerHTML = target
+      ? `<a class="button" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} ${studioIcon("arrow")}</a>`
+      : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
+    if (gym.levels) {
+      const pool = shown.filter(p => !p.warmup && p.kind !== "lesson" && !p.status.solved && !p.slug.startsWith("transfer_"));
+      $("random-challenge").disabled = !pool.length;
+      $("random-challenge").onclick = () => {
+        if (pool.length) location.hash = href(pool[Math.floor(Math.random() * pool.length)]);
+      };
+      $("level-progress").hidden = !label;
+      $("level-progress").textContent = label
+        ? `${label} · ${levelPractice.filter(p => p.status.solved).length} of ${levelPractice.length} solved across all topics`
+        : "";
+    }
+    const row = (problem) => `<a class="ex-row${problem === target ? " next" : ""}" href="${href(problem)}">
+        <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}" aria-label="${esc(problem.status.title)}">${problem.status.cls === "none" ? activityIcon(problem.kind) : problem.status.mark}${problem.status.changed ? "*" : ""}</span>
+        <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${exerciseCoach.level(data.mastery?.[problem.slug]) ? ` <span class="badge good">${exerciseCoach.level(data.mastery[problem.slug])}</span>` : ""}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === target ? ` <span class="badge run">Up next</span>` : ""}</span>
+        <span class="ex-kind">${esc(courseKind(problem) || "Code")}</span>
+        <span class="ex-duration">${problem.minutes ? studioIcon("clock") + Number(problem.minutes) + " min" : ""}</span>
+        <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(gym, problem.difficulty))}</span>
+        ${studioIcon("arrow")}</a>`;
     const groups = filters.track ? [[filters.track, shown]] : tracks.map((track) => [track, shown.filter((problem) => (problem.track || "") === track)]);
     const trackHead = (track) => {
-      const counted = practice.filter((problem) => (problem.track || "") === track);
+      const counted = levelPractice.filter((problem) => (problem.track || "") === track);
       const beaten = badges.includes(track);
       const done = beaten ? counted.length : counted.filter((problem) => problem.status.solved).length;
       const boss = bosses[track];
       const bossLine = boss ? (beaten
         ? `<span class="track-badge" title="You beat this track's boss">🏆 badge earned</span>`
         : `<a class="muted small" href="${href(boss)}" title="Already know this? Solve the boss and the whole track counts as done">Know it already? Try the boss →</a>`) : "";
-      return `<div class="track-head"><h3 class="track">${esc(track)}</h3><span class="muted small">${done} / ${counted.length}</span>${bossLine}
-        ${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}</div>`;
+      return `<header class="track-head">
+        <span class="path-step"><span class="visually-hidden">Track </span>${tracks.indexOf(track) + 1}</span>
+        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}</div>
+        ${counted.length ? `<span class="studio-progress"><progress aria-label="Track progress" value="${done}" max="${counted.length}"></progress>
+          ${done} / ${counted.length}</span>` : ""}</header>`;
     };
     $("ex-list").innerHTML =
       groups
         .filter(([, items]) => items.length)
-        .map(([track, items]) => `${track && (tracks.length > 1 || summaries[track]) ? trackHead(track) : ""}${items.map(row).join("")}`)
-        .join("") || `<p class="muted">${problems.length ? "No exercise matches these filters." : "No exercises."}</p>`;
-    $("f-count").textContent = shown.length === problems.length ? `${problems.length} exercises` : `${shown.length} of ${problems.length} exercises`;
+        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${items.map(row).join("")}</section>`)
+        .join("") || `<p class="panel muted">${problems.length ? "No activities match these filters." : "No exercises."}</p>`;
+    const minutes = shown.reduce((sum, p) => sum + (Number(p.minutes) || 0), 0);
+    const count = shown.length === problems.length ? shown.length : `${shown.length} of ${problems.length}`;
+    $("f-count").textContent = `${count} ${problems.length === 1 ? "activity" : "activities"}${gym.levels && minutes ? " · ~" + minutes + " min" : ""}`;
   }
   showList();
+  $("clear-course").onclick = () => {
+    if (filters.phone) writePhoneFilter(false);
+    Object.assign(filters, {track:"", level:"", activity:"", unsolved:false, phone:false});
+    showList();
+    view.querySelector("#f-track, [data-level]")?.focus();
+  };
   $("f-track")?.addEventListener("change", (event) => {
     filters.track = event.target.value;
+    showList();
+  });
+  $("f-activity")?.addEventListener("change", (event) => {
+    filters.activity = event.target.value;
     showList();
   });
   $("f-unsolved").addEventListener("change", (event) => {
@@ -537,6 +659,7 @@ async function renderGym(gymId) {
   view.querySelectorAll("[data-level]").forEach((chip) =>
     chip.addEventListener("click", () => {
       filters.level = chip.dataset.level;
+      filters.activity = "";
       showList();
     })
   );
@@ -710,6 +833,95 @@ function writeDraft(gym, slug, lang, draft) {
   }
 }
 
+const flashHardware = {fp16_tiles:"FP16", hopper:"TMA", blackwell:"Warp split"};
+
+// Each group shares one grader and workload. Use the signed-in
+// learner's existing best medians, never a time from a different language or GPU.
+function flashComparison(root, gym, slug, lang, data) {
+  // Seven timed iterations of each bundled reference on Modal T4, 2026-12-13.
+  const example = {triton: [14.6847, 4.5222, 5.5632, 5.5150], cuda: [82.7703, 7.7669, 7.7763, 7.8247]};
+  const native = Object.hasOwn(flashHardware, slug);
+  const stages = native ? Object.keys(flashHardware) : ["fa1", "fa2", "fa3", "fa4"];
+  const label = key => native ? flashHardware[key] : key.toUpperCase();
+  if (gym !== "flash-kernels" || !stages.includes(slug) || !root || !data) return;
+  const previous = root.querySelector(".fa-compare");
+  if (previous?.records === data.bests && previous?.dataset.lang === lang) return;
+  const panel = document.createElement("section");
+  panel.className = "fa-compare";
+  panel.dataset.lang = lang;
+  panel.records = data.bests;
+  panel.setAttribute("aria-label", "FlashAttention benchmark comparison");
+  panel.innerHTML = `<strong>Benchmarks · ${lang === "cuda" ? "CUDA" : "Triton"}</strong>
+    <div class="small muted">${native ? "Full FP16 · 8 × 4096 × 64 · FP32 accumulation" : "Full FP32 · 8 × 1024 × 64"}</div>
+    ${native ? '<div class="small">Pick a card in Run on, then Bench. Warp split requires B200.</div>' :
+      '<details class="small"><summary>Why can FA2 win?</summary>The T4 examples use FP32 teaching kernels. FA3 keeps an extra score tile live and FA4 adds a branch. On T4 that work can cost more than it saves. The CUDA medians for FA2–FA4 differ by less than 1%. <a href="#/gym/flash-attention/fp16_tiles">Try Hopper and Blackwell →</a></details>'}
+    <div class="fa-options">
+      <label>Results <select class="fa-device"></select></label>
+      <label>Compare to <select class="fa-reference">${stages.map(s => `<option value="${s}">${label(s)}</option>`).join("")}</select></label>
+    </div>
+    <div class="fa-results" aria-live="polite">Loading results…</div>`;
+  const device = panel.querySelector(".fa-device");
+  const reference = panel.querySelector(".fa-reference");
+  const results = panel.querySelector(".fa-results");
+  const oldSelection = previous?.querySelector(".fa-device")?.selectedOptions[0];
+  const lastDevice = oldSelection?.dataset.example ? null : oldSelection?.value;
+  reference.value = previous?.querySelector(".fa-reference")?.value || stages[0];
+  if (previous) previous.replaceWith(panel);
+  else root.prepend(panel);
+
+  async function load() {
+    try {
+      const records = await Promise.all(stages.map(s => s === slug ? data :
+        api(`/api/gyms/flash-kernels/problems/${s}`)));
+      if (!panel.isConnected) return;
+      if (records.some(r => !r.problem.tests_hash || r.problem.tests_hash !== data.problem.tests_hash)) {
+        results.textContent = "The workloads differ. Refresh to check for a course update.";
+        return;
+      }
+      const rows = records.map(r => r.bests?.[lang] || {});
+      const devices = [...new Set(rows.flatMap(row => Object.keys(row)))];
+      const latest = gpu => Math.max(...rows.map(row => row[gpu]?.at || 0));
+      devices.sort((a, b) => latest(b) - latest(a));
+      device.replaceChildren(...devices.map(gpu => new Option(gpu, gpu)));
+      if (!devices.length) device.add(new Option("Your runs", ""));
+      const sample = new Option("Example · T4", "");
+      sample.dataset.example = "true";
+      if (!native) device.add(sample);
+      if (devices.includes(lastDevice)) device.value = lastDevice;
+      function draw() {
+        const demo = !native && sample.selected;
+        const times = demo ? example[lang] : rows.map(row => row[device.value]?.ms);
+        const valid = t => Number.isFinite(t) && t > 0;
+        const base = times[stages.indexOf(reference.value)];
+        const slowest = Math.max(0, ...times.filter(valid));
+        const fastest = Math.min(...times.filter(valid));
+        const count = times.filter(valid).length;
+        const lines = stages.map((s, i) => {
+          const ms = times[i];
+          const unavailable = native && s === "blackwell" && device.value.includes("H100");
+          const ratio = valid(ms) && valid(base) ? (base / ms).toFixed(2) + "×" : "—";
+          return `<a class="fa-result${count > 1 && ms === fastest ? " fa-fast" : ""}" href="#/gym/flash-attention/${s}"
+            ${slug === s ? 'aria-current="step"' : ""}>
+            <b>${label(s)}</b>
+            <span>${valid(ms) ? ms.toFixed(4) + " ms" : unavailable ? "B200 only" : "Awaiting bench"}</span><b>${ratio}</b>
+            <span class="fa-track"><span style="width:${valid(ms) ? 100 * ms / slowest : 0}%"></span></span>
+          </a>`;
+        });
+        const hint = !valid(base) ? `Bench ${label(reference.value)} on this GPU to unlock speedups.` :
+          `Shorter is faster. Above 1× beats ${label(reference.value)}.`;
+        const source = demo ? "Example · reference kernels on Modal T4 · median of 7 runs" : "Your best median per stage";
+        results.innerHTML = `<div class="small muted">${source}</div>` + lines.join("") + `<div class="small muted">${count}/${stages.length} measured · ${hint}</div>`;
+      }
+      device.onchange = reference.onchange = draw;
+      draw();
+    } catch {
+      results.innerHTML = 'Could not load benchmarks. <button type="button">Retry</button>';
+      results.querySelector("button").onclick = load;
+    }
+  }
+  load();
+}
+
 function preferredLang(gym, problem) {
   try {
     const saved = localStorage.getItem(`gymhub:lang:${gym}`);
@@ -720,14 +932,23 @@ function preferredLang(gym, problem) {
 
 async function renderProblem(gymId, slug, review = false, prep = false) {
   const scope = state.selectionScope;
-  const data = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`);
+  const origin = slug;
+  const url = `/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`;
+  const scratchKey = "gymhub:check:" + JSON.stringify([state.me.user.uid, gymId, origin]);
+  let saved;
+  if (review) {
+    try { saved = JSON.parse(sessionStorage.getItem(scratchKey)); } catch {}
+  }
+  const data = review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
+    {method:"POST", body:"{}"}) : await api(url);
   if (state.selectionScope !== scope) return;
   const { problem, gym } = data;
-  Object.assign(scope, {gym:gymId, reading:problem});
+  if (review) slug = problem.slug;
+  else Object.assign(scope, {gym:gymId, reading:problem, coding:!problem.kind || problem.kind === "code"});
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
   if (viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
-  setCrumbs([["Learn", "#/gyms"], [gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [flashCourse.canonical(gymId) === flashCourse.id ? flashCourse.title : gym.title || gymId, `#/gym/${flashCourse.canonical(gymId)}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
@@ -736,64 +957,98 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   const raced = Boolean(data.medals?.thresholds && problem.benchable);
   // Review: solve again from the starter. Drafts are kept apart and the saved solution is never touched.
   if (review) current = { ...(problem.starters || {}) };
-  const draftGym = review ? `review:${gymId}` : gymId;
+  let checkPassed = false, refreshCoach;
+  // Preserve a scratch attempt across reloads and editor changes in this tab.
+  // Leaving the check or passing it retires the scratch copy, never the practice draft.
+  let scratch = new Map();
+  function clearScratch() {
+    try { sessionStorage.removeItem(scratchKey); } catch {}
+  }
+  if (review) {
+    if (saved?.id === data.check_id && Array.isArray(saved.drafts)) scratch = new Map(saved.drafts);
+    state.disposers.push(() => { if (location.hash !== exerciseCoach.path(gymId, origin)) clearScratch(); });
+  }
   let hintsShown = Math.max(0, data.progress?.hints_seen || 0);
 
   view.innerHTML = `
     <div class="workspace${plain ? " plain" : ""}">
-      <section class="left panel">
+      <section class="left panel" id="problem-pane">
         <div class="tabs" id="tabs">
           <button data-tab="statement" class="active">Problem</button>
+          ${review ? "" : `<button data-tab="tutor">Coach</button>
           <button data-tab="hints">Hints <span class="muted">${problem.hints?.length || 0}</span></button>
           ${problem.editorial || problem.editorial_locked ? `<button data-tab="editorial">Editorial</button>` : ""}
-          <button data-tab="history">Runs</button>
-          ${gym.tutor ? `<button data-tab="tutor">Tutor</button>` : ""}
-          ${gym.leaderboard && problem.benchable ? `<button data-tab="leaderboard">Leaderboard</button>` : ""}
+          <button data-tab="history">Runs</button>`}
+          ${!review && gym.leaderboard && problem.benchable ? `<button data-tab="leaderboard">Leaderboard</button>` : ""}
         </div>
-        <div id="tab-statement" class="tab markdown"><div id="ladder-host"></div>${exerciseMeta(problem) ? `<p class="ex-meta-line">${exerciseMeta(problem)}</p>` : ""}${md(problem.statement)}</div>
+        <div id="tab-statement" class="tab markdown"><div id="ladder-host"></div>
+          <div class="q-head">${activityLabel(gym, problem)}${exerciseMeta(problem)}</div>${md(problem.statement)}</div>
         <div id="tab-hints" class="tab hidden"></div>
         <div id="tab-editorial" class="tab hidden"></div>
         <div id="tab-history" class="tab hidden"></div>
-        <div id="tab-tutor" class="tab hidden markdown"></div>
+        <div id="tab-tutor" class="tab hidden"></div>
         <div id="tab-leaderboard" class="tab hidden"></div>
       </section>
+      <div class="pane-grip" id="problem-grip"></div>
       <section class="right">
         <div class="toolbar">
-          <select id="lang">${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
+          <select id="lang" aria-label="Programming language">${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
           <span id="lang-status" class="muted small"></span>
           <div class="spacer"></div>
           <select id="run-on" class="run-on hidden" aria-label="Run on"></select>
-          <button id="btn-run" title="Ctrl/Cmd+Enter: run every case on the code in the editor and show each output. Nothing is saved or recorded.">Run</button>
+          <button id="btn-run" title="Ctrl/Cmd+Enter: run every case on the code in the editor and show each output. Nothing is saved or recorded.">${studioIcon("play")}Run</button>
           <button id="btn-try" class="hidden">${smallScreen() ? "Try" : "Try in browser"}</button>
           ${raced ? `<label class="bet" title="Optional: before you bench, guess your speed as a multiple of the baseline's (1 = as fast). The result shows your guess beside the measurement."><span>bet</span><input id="bet" type="number" inputmode="decimal" min="0.01" max="100" step="0.05" placeholder="0.8"><span>x</span></label>
           <button id="btn-bench" title="Time your kernel against ${esc(data.medals.mine?.baseline || "the baseline")} on the same machine: silver and gold medals">Bench</button>` : ""}
-          <button id="btn-test" class="primary" title="Ctrl/Cmd+Shift+Enter: save the file, run the full tests, record progress">Submit</button>
+          <button id="btn-test" class="primary" title="Ctrl/Cmd+Shift+Enter: save the file, run the full tests, record progress">Submit ${studioIcon("arrow")}</button>
           <details class="menu" id="more-menu"><summary title="More actions" aria-label="More actions">⋯</summary><div>
             ${raced ? "" : `<button id="btn-bench" ${problem.benchable ? "" : "disabled"} title="Time the solution against the reference">Bench</button>`}
             ${gym.runtime === "gpu_gym" && problem.benchable ? `<label class="profile-toggle menu-check" title="After the benchmark, profile one call with Nsight Compute: occupancy, memory and SM load, the main warp stall. Slow."><input type="checkbox" id="bench-profile"> Profile the bench with Nsight Compute</label>` : ""}
             <button id="btn-save" title="Ctrl/Cmd+S: write the file on your machine without running it">Save <span class="muted small">Ctrl/Cmd+S</span></button>
             <button id="btn-cases" title="Your own test cases for Run">Custom cases <span id="cases-count" class="muted"></span></button>
+            ${plain ? "" : vimMenuButton}
             <button id="btn-editor-kind" title="Remembered in this browser">${plain ? "Use the full editor" : "Use the plain editor"}</button>
-            ${smallScreen() || prep ? "" : `<button id="btn-ide" title="Switch to the VS Code-style workspace (remembered in this browser)">Open in IDE view</button>`}
+            ${smallScreen() || prep || review ? "" : `<button id="btn-ide" title="Switch to the VS Code-style workspace (remembered in this browser)">Open in IDE view</button>`}
             <hr>
             <button id="btn-machine">Load the file from my machine</button>
             <button id="btn-starter">Reset to starter</button>
           </div></details>
+          <div id="banner" class="pass-banner" role="status"></div>
         </div>
-        <div id="banner" class="banner hidden"></div>
+        <div id="draft-notice" class="banner hidden"></div>
         <div id="editor" class="editor" aria-label="Your solution"></div>
+        <div class="pane-grip" id="output-grip"></div>
         <div id="cases-host" class="cases hidden"></div>
-        <div class="output-head"><span id="job-status" class="muted">Output</span><div class="spacer"></div>
+        <div class="output-head">${studioIcon("terminal")}<span id="job-status" class="muted">Output</span><div class="spacer"></div>
           <button id="btn-cancel" class="ghost hidden">Cancel</button></div>
         <pre id="output" class="output"></pre>
       </section>
     </div>`;
 
   const $ = (id) => document.getElementById(id);
+  bindPaneGrip($("problem-grip"), $("problem-pane"), "Problem", 240, 440);
+  if (!plain) bindPaneGrip($("output-grip"), $("output"), "Output", 80, 160, $("editor"));
+  function setOutputVisible(show) {
+    $("output").classList.toggle("hidden", !show);
+    $("output-grip").classList.toggle("hidden", !show);
+  }
   if (review) {
-    setCrumbs([["Home", "#/"], [`Review: ${problem.title}`, null]]);
-    $("editor").insertAdjacentHTML("beforebegin", `<div class="review-note">Review: solve it again from the starter. Submit checks it in a scratch copy; your saved solution stays as it is.
-      <a href="#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(slug)}">Open my solution</a></div>`);
+    const title = data.mastery_check ? "Mastery check" : "Independent check";
+    setCrumbs([["Home", "#/"], [title, null]]);
+    $("btn-test").title = "Check in a scratch copy without changing your saved solution";
+    $("editor").insertAdjacentHTML("beforebegin", `<div class="review-note"><span id="check-instructions"><b>${title} · ${esc(data.origin_title)}</b>
+      ${origin !== slug ? `Apply what you learned to ${esc(problem.title)}. ` : ""}
+      Work from the starter without hints or AI. Submit keeps your saved solution intact.</span>
+      <a href="#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(slug)}">Return to practice</a>
+      <button class="ghost small-button" id="copy-check">Copy attempt</button></div>`);
+    $("copy-check").onclick = async event => {
+      const button = event.currentTarget;
+      try {
+        await navigator.clipboard.writeText(editor.getValue());
+        button.textContent = "Copied";
+        setTimeout(() => button.textContent = "Copy attempt", 2000);
+      } catch { button.textContent = "Select and copy manually"; }
+    };
     for (const id of ["btn-save", "btn-bench", "btn-machine", "btn-starter", "bench-profile"]) $(id)?.closest("label, button")?.classList.add("hidden");
   }
   $("lang").value = lang;
@@ -808,11 +1063,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   // Tabs
+  if (!review && gym.levels) studyPlans.problemChat($("tab-statement"), problem, gymId);
   $("tabs").addEventListener("click", (event) => {
     const button = event.target.closest("button");
     if (!button) return;
     $("tabs").querySelectorAll("button").forEach((b) => b.classList.toggle("active", b === button));
     ["statement", "hints", "editorial", "history", "tutor", "leaderboard"].forEach((tab) => $(`tab-${tab}`)?.classList.toggle("hidden", tab !== button.dataset.tab));
+    if (button.dataset.tab === "tutor") refreshCoach?.();
     if (button.dataset.tab === "leaderboard") renderLeaderboard();
     if (button.dataset.tab === "editorial") refreshEditorial($("tab-editorial"), gymId, slug, problem);
   });
@@ -830,18 +1087,19 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const more =
       hintsShown < hints.length
         ? `<button id="btn-hint">Reveal hint ${hintsShown + 1}</button>`
-        : `<p class="muted">That was the last hint.</p>${gym.tutor ? `<button id="btn-tutor-hint">Ask the tutor for another hint</button>` : ""}`;
+        : `<p class="muted">That was the last hint.</p>${gym.tutor ? `<button id="btn-tutor-hint">Open Coach for another hint</button>` : ""}`;
     $("tab-hints").innerHTML = shown + more;
-    $("btn-tutor-hint")?.addEventListener("click", () => askTutor("hint"));
+    $("btn-tutor-hint")?.addEventListener("click", () => showTab("tutor"));
     const button = $("btn-hint");
     if (button)
       button.addEventListener("click", () => {
+        studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
         hintsShown++;
         renderHints();
         api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug, action: "hint", options: { count: hintsShown } }) }).catch(() => {});
       });
   }
-  renderHints();
+  if (!review) renderHints();
 
   let submissions = data.jobs;
 
@@ -850,74 +1108,32 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const host = $("tab-leaderboard");
     if (!host) return;
     const params = new URLSearchParams({ lang: choice.lang ?? lang, ...(choice.hardware ? { hardware: choice.hardware } : {}) });
+    host.dataset.query = params.toString();
     try {
       const board = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/leaderboard?${params}`);
-      const select = (name, values, current) =>
-        `<select data-board="${name}">${values.map((v) => `<option ${v === current ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>`;
-      host.innerHTML = board.total
-        ? `<div class="board-filters">${select("lang", board.langs, board.lang)} ${select("hardware", board.hardwares, board.hardware)}
-            <span class="muted small">${board.total} ${board.total === 1 ? "person" : "people"}${board.me ? ` · you are #${board.me.rank}` : ""}</span></div>
-          <table class="table leaderboard"><thead><tr><th>#</th><th>who</th><th>median</th><th>when</th></tr></thead><tbody>${board.entries
-            .map((e) => `<tr class="${e.me ? "me" : ""}"><td>${e.rank}</td><td>${esc(e.name)}${e.me ? " (you)" : ""}</td><td class="mono">${formatMs(e.ms, 4)}</td><td class="muted small">${ago(e.at)}</td></tr>`)
-            .join("")}</tbody></table>
-          <p class="muted small">Only benchmarks run on trusted machines count, and times are compared on the same GPU only.</p>`
-        : `<p class="muted">No results yet. Bench a passing solution on one of the board's machines to get on the board.</p>`;
-      host.querySelectorAll("[data-board]").forEach((s) =>
-        s.addEventListener("change", () => renderLeaderboard({ lang: host.querySelector('[data-board="lang"]').value, hardware: host.querySelector('[data-board="hardware"]').value }))
+      if (host.dataset.query !== params.toString()) return;
+      const select = (name, values, current, label) =>
+        `<label>${label}<select data-board="${name}">${values.map(v => `<option ${v === current ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>`;
+      const filters = board.langs.length && board.hardwares.length
+        ? `<div class="board-filters">${select("lang", board.langs, board.lang, "Language")}${select("hardware", board.hardwares, board.hardware, "Hardware")}</div>` : "";
+      const rows = board.entries.map(e => `<tr class="${e.me ? "me" : ""}"><td>${envRank(e.rank)}</td>
+        <td><strong>${esc(e.name)}</strong>${e.me ? ' <span class="contest-you">You</span>' : ""}<small>${ago(e.at)}</small></td>
+        <td class="mono">${formatMs(e.ms, 4)}</td></tr>`).join("");
+      host.innerHTML = filters + (board.total
+        ? `<div class="contest-stats">${board.total} ${board.total === 1 ? "person" : "people"}${board.me ? `<b class="contest-you">Your rank #${board.me.rank}</b>` : ""}</div>
+          <table class="table leaderboard"><thead><tr><th>Rank</th><th>Entrant</th><th>Median time</th></tr></thead><tbody>${rows}</tbody></table>
+          <p class="muted small">Fastest median per person on the same GPU. Only trusted machines count.</p>`
+        : envEmpty("No benchmark results yet", filters ? "Try another language or hardware combination." : "Benchmark a passing solution on a trusted machine to enter the leaderboard."));
+      host.querySelectorAll("[data-board]").forEach(s =>
+        s.addEventListener("change", () => renderLeaderboard({ focus: s.dataset.board, lang: host.querySelector('[data-board="lang"]').value, hardware: host.querySelector('[data-board="hardware"]').value }))
       );
+      if (choice.focus) host.querySelector(`[data-board="${choice.focus}"]`)?.focus();
     } catch (error) {
-      host.innerHTML = `<p class="error">${esc(error.message)}</p>`;
+      if (host.dataset.query === params.toString()) host.innerHTML = `<p class="error-text">${esc(error.message)}</p>`;
     }
   }
-  // Tutor (gymhub/tutor.py): explain the last failure, review the code, one more hint.
-  let tutorUsage = null;
-  function showTab(name) {
-    $("tabs").querySelector(`[data-tab="${name}"]`)?.click();
-  }
-  function lastFailure() {
-    return (submissions || []).find((job) => ["test", "bench"].includes(job.action) && job.finished_at && !job.ok);
-  }
-  function renderTutor(content = "") {
-    if (!gym.tutor) return;
-    const failed = lastFailure();
-    const budget = tutorUsage?.paused
-      ? "The board has used this month's AI budget, so the tutor is paused until the 1st."
-      : tutorUsage && tutorUsage.budget != null ? `$${tutorUsage.usage.usd.toFixed(2)} of $${tutorUsage.budget.toFixed(2)} used this month.` : "";
-    $("tab-tutor").innerHTML = `<div class="tutor-actions">
-        <button data-tutor="explain" ${failed ? "" : "disabled title='No failed submission yet'"}>Explain my last failure</button>
-        <button data-tutor="review">Review my code</button>
-        <button data-tutor="hint">Another hint</button></div>
-      <p class="muted small">The tutor sees the statement, the hints and your code${failed ? ", and the output of your last failed submission" : ""}. It teaches rather than solves. ${esc(budget)}</p>
-      <div id="tutor-answer">${content}</div>`;
-    $("tab-tutor").querySelectorAll("[data-tutor]").forEach((button) => button.addEventListener("click", () => askTutor(button.dataset.tutor)));
-  }
-  async function askTutor(action) {
-    showTab("tutor");
-    let code = "";
-    try {
-      code = editor.getValue();
-    } catch {}
-    const failed = lastFailure();
-    renderTutor(`<p class="muted">Thinking...</p>`);
-    $("tab-tutor").querySelectorAll("[data-tutor]").forEach((b) => (b.disabled = true));
-    try {
-      const reply = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/tutor`, {
-        method: "POST", body: JSON.stringify({ action, lang, code, job_id: action === "explain" ? failed?.id : null }),
-      });
-      if (tutorUsage) tutorUsage.usage = reply.usage;
-      renderTutor(`<div class="tutor-reply">${md(reply.text)}</div>`);
-    } catch (error) {
-      renderTutor(`<p class="error">${esc(error.message)}</p>`);
-    }
-  }
-  if (gym.tutor) {
-    renderTutor();
-    api("/api/my/tutor")
-      .then((info) => {
-        tutorUsage = info;
-        renderTutor($("tutor-answer")?.innerHTML || "");
-      })
-      .catch(() => {});
+  function showTab(tab) {
+    $("tabs").querySelector(`[data-tab="${tab}"]`)?.click();
   }
 
   function renderHistory(jobs) {
@@ -950,18 +1166,27 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       return;
     }
     const row = event.target.closest("tr[data-job]");
-    if (row) showJob(row.dataset.job);
+    if (row) {
+      setOutputVisible(true);
+      showJob(row.dataset.job);
+    }
   });
-  renderHistory(data.jobs);
+  if (!review) renderHistory(data.jobs);
 
   function updateLangStatus() {
+    if (review) {
+      $("lang-status").textContent = checkPassed ? "Check finished" : "Scratch attempt";
+      return;
+    }
     const s = langState({ exercises: { [slug]: data.progress } }, slug, lang);
+    if (!review) flashComparison($("tab-statement"), gymId, slug, lang, data);
     const bests = Object.entries(data.bests?.[lang] || {})
       .sort((a, b) => a[1].ms - b[1].ms)
       .map(([hardware, best]) => `${formatMs(best.ms)} on ${hardware}`);
-    const title = bests.length && s.cls === "good" ? "solved" : s.title;
+    const title = exerciseCoach.level(data.mastery) || (bests.length && s.cls === "good" ? "solved" : s.title);
     const changed = s.cls === "good" ? data.tests_changed?.[lang] : null;
-    $("lang-status").innerHTML = `<span class="mark ${s.cls}">${s.mark}</span> ${esc(title)}` +
+    $("lang-status").innerHTML = (data.mastery?.independent_at ? `<span class="mark good">✓</span> ${esc(title)}`
+      : `<span class="mark ${s.cls}">${s.mark}</span> ${esc(title)}`) +
       (changed ? ` <span class="tests-changed" title="Your passing submission ran against older tests">· tests changed since you solved${changed.version ? ` (on v${changed.version})` : ""}</span>` : "") +
       (bests.length ? ` <span class="muted" title="Best bench median per hardware">· ${esc(bests.join(" · "))}</span>` : "") +
       medalLine(data.medals, s.cls === "good");
@@ -980,6 +1205,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   // Editor: Monaco, or on phones a plain textarea (Monaco is not loaded at all then).
   const monaco = plain ? null : await loadMonaco();
+  if (state.selectionScope !== scope) return;
   if (monaco) registerCompletions(monaco);
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const editor = plain
@@ -1000,6 +1226,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     fontFamily: 'Menlo, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace',
     fontSize: 14,
     lineHeight: 21,
+    padding: { top: 12, bottom: 12 },
     suggestFontSize: 13,
     suggestLineHeight: 24,
     scrollBeyondLastLine: false,
@@ -1009,7 +1236,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     quickSuggestions: { other: true, comments: false, strings: false },
     wordBasedSuggestions: "currentDocument",
     acceptSuggestionOnEnter: "smart",
-    suggest: { showWords: true, preview: true },
+    suggest: { showWords: true, preview: true, showSnippets: !review },
   });
   state.editor = editor;
   // Fonts can finish loading after the editor measured them; measure again so popups line up.
@@ -1038,7 +1265,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   });
 
   function showBanner(html, actions = []) {
-    const banner = $("banner");
+    const banner = $("draft-notice");
     if (!html) {
       banner.classList.add("hidden");
       return;
@@ -1055,8 +1282,9 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   function loadLang() {
+    if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
-    const draft = readDraft(draftGym, slug, lang);
+    const draft = review ? null : readDraft(gymId, slug, lang);
     // Nothing from a machine yet: begin from the starter (usually one solve(...) function).
     const start = machine || problem.starters?.[lang] || "";
     if (monaco) monaco.editor.setModelLanguage(editor.getModel(), langMeta[lang]?.editor || "python");
@@ -1064,48 +1292,148 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       setCode(draft.code);
       if (draft.base !== machine) {
         showBanner("The file on your machine changed since you started this draft.", [
-          { label: "Use the machine's version", run: () => { writeDraft(draftGym, slug, lang, null); loadLang(); } },
-          { label: "Keep my draft", run: () => { writeDraft(draftGym, slug, lang, { code: editor.getValue(), base: machine }); showBanner(null); } },
+          { label: "Use the machine's version", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
+          { label: "Keep my draft", run: () => { writeDraft(gymId, slug, lang, { code: editor.getValue(), base: machine }); showBanner(null); } },
         ]);
       } else {
         showBanner("Unsaved draft from this browser.", [
-          { label: "Discard draft", run: () => { writeDraft(draftGym, slug, lang, null); loadLang(); } },
+          { label: "Discard draft", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
         ]);
       }
     } else {
-      writeDraft(draftGym, slug, lang, null);
-      setCode(start);
+      if (!review) writeDraft(gymId, slug, lang, null);
+      setCode(scratch.get(lang) ?? start);
       showBanner(null);
     }
     updateLangStatus();
   }
   loadLang();
+  if (!review) {
+    refreshCoach = exerciseCoach.mount($("tab-tutor"), gym, () => ({data, lang, code:editor.getValue(), shown:hintsShown}),
+      () => { showTab("hints"); if (!hintsShown) $("btn-hint")?.click(); });
+  }
 
   editor.onDidChangeModelContent(() => {
     if (suppress) return;
+    if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
     const code = editor.getValue();
-    const existing = readDraft(draftGym, slug, lang);
-    writeDraft(draftGym, slug, lang, code === machine ? null : { code, base: existing?.base ?? machine });
+    if (review) {
+      scratch.set(lang, code);
+      if (!checkPassed) {
+        try { sessionStorage.setItem(scratchKey, JSON.stringify({id:data.check_id, drafts:[...scratch]})); } catch {}
+      }
+      return;
+    }
+    const existing = readDraft(gymId, slug, lang);
+    writeDraft(gymId, slug, lang, code === machine ? null : { code, base: existing?.base ?? machine });
   });
 
   $("lang").addEventListener("change", () => {
     lang = $("lang").value;
     try { localStorage.setItem(`gymhub:lang:${gymId}`, lang); } catch {}
     loadLang();
+    refreshCoach?.();
     tryButton.refresh();
     if (state.me?.can_run) fillRunOn($("run-on"), gymId, slug, lang);
   });
   if (state.me?.can_run) fillRunOn($("run-on"), gymId, slug, lang);
   $("run-on").addEventListener("change", () => writeRunOn(gymId, runOnTarget($("run-on"))));
 
+  // The optional lab shares the causal_attention grader and its benchmark history.
+  if (!review && slug === "causal_attention" && (gymId === "gpu" || gymId === "triton")) {
+    const file = gymId === "gpu" ? "flash_attention.cu" : "flash_attention.py";
+    const panel = document.createElement("div");
+    panel.className = "callout";
+    panel.innerHTML = `<a href="#/gym/flash-attention/kernel_lab">FlashAttention lab</a>
+      <p>Repair the running softmax, then compare your kernel with the baseline.
+      Choose a GPU in <b>Run on</b> and use <b>Bench</b> after the tests pass.</p>
+      <button type="button">Load lab starter</button> <span role="status"></span>`;
+    $("tab-statement").prepend(panel);
+    const load = panel.querySelector("button");
+    load.onclick = async () => {
+      const status = panel.querySelector("span");
+      load.disabled = true;
+      status.textContent = "Loading…";
+      try {
+        const response = await fetch("/static/" + file);
+        if (!response.ok) throw new Error();
+        const source = await response.text();
+        if (!panel.isConnected) return;
+        if (!source.includes("solve(")) throw new Error();
+        const currentText = editor.getValue().trim();
+        if (currentText && currentText !== problem.starters?.[lang]?.trim() && currentText !== source.trim()
+            && !confirm("Replace the current editor draft with the lab starter? Copy any work you want to keep first.")) {
+          status.textContent = "Draft kept.";
+          return;
+        }
+        editor.pushUndoStop();
+        editor.executeEdits("flash-attention", [{range: editor.getModel().getFullModelRange(), text: source}]);
+        editor.pushUndoStop();
+        status.textContent = "Starter loaded. Find the TODO.";
+      } catch {
+        status.textContent = "Could not load the starter. Try again.";
+      } finally {
+        load.disabled = false;
+      }
+    };
+  }
+
   // Jobs
   let activeJob = null;
+  let latestAttempt;
+
+  async function showNext(job, attempt) {
+    const banner = $("banner");
+    const unchanged = () => lang === attempt.lang && editor.getValue() === attempt.code;
+    if (job.action === "run") {
+      if (checkPassed || !unchanged() || attempt.options?.only_custom) return;
+      banner.innerHTML = `<span><b>Run passed.</b> Submit for credit.</span>
+        <button class="primary">Submit &amp; next →</button>`;
+      banner.querySelector("button").onclick = () => submit("test", true);
+      return;
+    }
+
+    if (review) {
+      checkPassed = true;
+      clearScratch();
+      $("btn-test").disabled = true;
+      $("check-instructions").textContent = "Your saved solution is unchanged.";
+      updateLangStatus();
+      const level = exerciseCoach.level(job.mastery);
+      if (!level) {
+        banner.innerHTML = `<span>Tests passed, but this check expired.</span><button>Start a new check</button>`;
+        banner.querySelector("button").onclick = () => route();
+        return;
+      }
+      const due = job.mastery.due_at;
+      banner.innerHTML = `<span><b>${level} · ${esc(data.origin_title)}</b> Check passed.${due ? ` Review again on ${new Date(due * 1000).toLocaleDateString()}.` : ""}</span>`;
+    } else {
+      if (!unchanged()) return;
+      banner.innerHTML = "<span><b>Problem solved.</b></span>";
+      if (!problem.warmup && !data.mastery?.independent_at) {
+        banner.insertAdjacentHTML("beforeend", `<a href="${exerciseCoach.path(gymId, slug)}">Start independent check</a>`);
+      }
+    }
+
+    const next = await nextAfterPass(gymId, slug, review ? origin : null)
+      .catch(() => ({label: "Back to gym", href: `#/gym/${encodeURIComponent(gymId)}`}));
+    if (!banner.isConnected || !banner.hasChildNodes() || (!review && latestAttempt !== attempt)) return;
+    if (attempt.advance && latestAttempt === attempt && unchanged() && next.slug) {
+      location.hash = next.href;
+      return;
+    }
+    banner.insertAdjacentHTML("beforeend", `<a class="button primary" href="${esc(next.href)}" title="${esc(next.title || next.label)}">${next.label} →</a>`);
+  }
 
   async function refreshProblem() {
     const fresh = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`);
+    if (state.selectionScope !== scope) return;
     if (!review) current = fresh.problem.current || {};
     data.progress = fresh.progress;
+    data.jobs = fresh.jobs;
+    data.mastery = fresh.mastery;
+    refreshCoach?.();
     data.bests = fresh.bests;
     data.medals = fresh.medals;
     renderLadder();
@@ -1123,44 +1451,50 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     const live = job.status === "queued" || job.status === "running";
     $("btn-cancel").classList.toggle("hidden", !live);
     ["btn-run", "btn-test", "btn-bench", "btn-save"].forEach(
-      (id) => ($(id).disabled = live || (id !== "btn-save" && !state.me?.can_run) || (id === "btn-bench" && !problem.benchable))
+      (id) => ($(id).disabled = live || (id === "btn-test" && checkPassed) || (id !== "btn-save" && !state.me?.can_run) || (id === "btn-bench" && !problem.benchable))
     );
   }
 
-  async function poll(jobId) {
+  async function poll(jobId, attempt) {
     try {
-      const job = await followJob(jobId, renderJob);
+      const job = await followJob(jobId, update => { if (state.selectionScope === scope) renderJob(update); });
       activeJob = null;
-      if (review && job.action === "test" && job.ok) {
-        showBanner("Review passed. It comes back later at a longer interval; your saved solution was not changed.", [
-          { label: "Back to Home", run: () => (location.hash = "#/") },
-        ]);
+      if (state.selectionScope !== scope) return;
+      if (!review) studySkills.graded(gymId,slug,job);
+      const passed = job.status === "done" && job.ok;
+      if (review) {
+        if (passed) await showNext(job, attempt);
+        return;
       }
       const savedCode = current[job.lang];
       await refreshProblem();
+      if (state.selectionScope !== scope || latestAttempt !== attempt) return;
       if (prep && job.action === "test" && job.ok) interviewPrep.passed(gymId, slug);
       if (job.lang === lang && current[lang] !== savedCode) {
         // The runner wrote our code (or restored the starter): it is no longer a draft.
         if (job.action === "reset") setCode(current[lang]);
       }
       if (current[lang] === editor.getValue()) {
-        writeDraft(draftGym, slug, lang, null);
+        writeDraft(gymId, slug, lang, null);
         showBanner(null);
       }
+      if (passed && !prep && ["run", "test"].includes(job.action)) await showNext(job, attempt);
     } catch (error) {
+      if (state.selectionScope !== scope || latestAttempt !== attempt) return;
       $("job-status").textContent = `Lost track of the job: ${error.message}`;
-      state.pollTimer = setTimeout(() => poll(jobId), 3000);
+      state.pollTimer = setTimeout(() => poll(jobId, attempt), 3000);
     }
   }
 
-  async function submit(action, extra = {}) {
-    if (activeJob) return;
-    const body = { gym: gymId, slug, lang, action, ...extra };
+  async function submit(action, advance = false) {
+    if (activeJob || (review && ((action === "test" && checkPassed) || !["run","test"].includes(action)))) return;
+    if (action !== "save") setOutputVisible(true);
+    const body = { gym: gymId, slug, lang, action };
     if (["run", "test", "bench", "save"].includes(action)) body.code = editor.getValue();
     if (action === "bench" && $("bench-profile")?.checked) body.options = { ...(body.options || {}), profile: true };
     const bet = action === "bench" ? Number($("bet")?.value) : NaN;
     if (bet > 0) body.options = { ...(body.options || {}), bet };
-    if (review && action === "test") body.options = { ...(body.options || {}), review: true };
+    if (review && action === "test") body.options = { ...(body.options || {}), review: true, check_id: data.check_id };
     const target = ["run", "test", "bench"].includes(action) && runOnTarget($("run-on"));
     if (target) body.target = target;
     if (action === "run" && cases) {
@@ -1176,13 +1510,20 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
         return;
       }
     }
+    if (!checkPassed) $("banner").replaceChildren();
+    latestAttempt = { ...body, advance };
+    activeJob = "pending";
     try {
       const { id, warning } = await api("/api/jobs", { method: "POST", body: JSON.stringify(body) });
+      if (state.selectionScope !== scope) return;
       activeJob = id;
       queueWarning = warning || "";
       renderJob({ status: "queued", action, lang, output: "" });
-      poll(id);
+      poll(id, latestAttempt);
     } catch (error) {
+      activeJob = null;
+      if (state.selectionScope !== scope) return;
+      setOutputVisible(true);
       $("output").textContent = error.message;
     }
   }
@@ -1194,7 +1535,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   // The ⋯ menu closes once one of its actions is chosen.
   $("more-menu").addEventListener("click", (event) => {
-    if (event.target.closest("button")) $("more-menu").removeAttribute("open");
+    if (event.target.closest("button")) event.currentTarget.removeAttribute("open");
   });
   $("btn-editor-kind").addEventListener("click", () => {
     setEditorKind(plain ? "full" : "plain");
@@ -1211,12 +1552,12 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   $("btn-cancel").addEventListener("click", () => activeJob && api(`/api/jobs/${activeJob}/cancel`, { method: "POST" }));
   $("btn-machine").addEventListener("click", async () => {
     await refreshProblem();
-    writeDraft(draftGym, slug, lang, null);
+    writeDraft(gymId, slug, lang, null);
     loadLang();
   });
   $("btn-starter").addEventListener("click", () => {
     if (confirm("Replace your file with the blank starter? The old file is backed up on your machine.")) {
-      writeDraft(draftGym, slug, lang, null);
+      writeDraft(gymId, slug, lang, null);
       submit("reset");
     }
   });
@@ -1224,17 +1565,30 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => submit("run"));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => submit("test"));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => submit("save"));
+    mountVim(editor, () => submit("save"));
+    $("btn-try").addEventListener("click", () => setOutputVisible(true));
+    mountEditorLayout(editor, monaco, $("more-menu"), {
+      problem: {node: $("problem-pane"), set(show) {
+        $("problem-pane").classList.toggle("hidden", !show);
+        $("problem-grip").classList.toggle("hidden", !show);
+      }},
+      output: {node: $("output"), set: setOutputVisible},
+      extras: [{node: $("cases-host"), set(show) {
+        $("cases-host").classList.toggle("hidden", !show);
+        if (show) cases.layout();
+      }}],
+    });
   }
 
   // Pick up edits made in a local editor (the board owner's own machine). A member's code lives only on
   // the board, so there is nothing to pick up; the runner pill has its own, cheaper refresh.
-  state.refreshTimer = setInterval(async () => {
+  if (!review) state.refreshTimer = setInterval(async () => {
     if (activeJob || document.hidden || !data.owner) return;
     try {
       const before = current[lang];
       await refreshProblem();
       if (current[lang] !== before) {
-        const draft = readDraft(draftGym, slug, lang);
+        const draft = readDraft(gymId, slug, lang);
         if (!draft) setCode(current[lang]);
         else if (draft.base !== current[lang]) loadLang();
       }
@@ -1257,6 +1611,7 @@ function readRunOn(gymId) {
 }
 
 function writeRunOn(gymId, target) {
+  if (["B200", "H100"].includes(target?.cloud)) return; // never persist a paid lab target
   try {
     if (target) localStorage.setItem(`gymhub:run-on:${gymId}`, JSON.stringify(target));
     else localStorage.removeItem(`gymhub:run-on:${gymId}`);
@@ -1277,13 +1632,16 @@ async function fillRunOn(select, gymId, slug, lang) {
     const params = new URLSearchParams({ gym: gymId, slug, lang });
     choices = (await api(`/api/run-targets?${params}`)).choices || [];
   } catch {}
-  const saved = readRunOn(gymId);
+  const native = gymId === "flash-kernels" && Object.hasOwn(flashHardware, slug);
+  const preference = native ? null : readRunOn(gymId);
+  // Preferences are per course. A Python CPU target cannot run its C++ or Rust variants.
+  const saved = preference?.cloud === "CPU" && lang !== "python" ? null : preference;
   const key = (target) => JSON.stringify(target);
-  const options = [`<option value="">Run on: Auto</option>`];
+  const options = [native ? '<option value="">Run on: Select GPU</option>' : '<option value="">Run on: Auto</option>'];
   for (const choice of choices) {
     const label = `${choice.name} · ${choice.hardware}`;
     const title = choice.kind === "cloud"
-      ? choice.blocked || "The board's cloud GPU on Modal: a fresh sandbox per run, from your daily allowance"
+      ? choice.blocked || "Each cloud run uses a fresh Modal sandbox and counts toward your daily allowance"
       : choice.via ? `Pool machine, via ${choice.via}` : "Your worker";
     options.push(`<option value="${esc(key(choice.target))}" title="${esc(title)}"${choice.blocked ? " disabled" : ""}>${esc(label)}</option>`);
   }
@@ -1292,8 +1650,12 @@ async function fillRunOn(select, gymId, slug, lang) {
   select.innerHTML = options.join("");
   select.value = saved ? key(saved) : "";
   select.classList.toggle("hidden", !choices.length && !saved);
+  if (native) {
+    select.title = "Choose a GPU explicitly. Each Modal run uses your cloud allowance.";
+    return;
+  }
   select.title = choices.some((choice) => choice.kind === "cloud")
-    ? "Run on: Auto uses your own worker when one is online, else the cloud GPU (Modal)"
+    ? "Run on: Auto uses your own worker when one is online, else the cloud grader (Modal)"
     : "Run on: Auto picks any machine that can run it";
 }
 
@@ -1341,6 +1703,7 @@ function followJob(jobId, onUpdate) {
       done = true;
       source?.close();
       if (sawActive && terminal(final)) notifyJobFinished(final);
+      roundReview.code(final);
       resolve(final);
     };
     const poll = async () => {
@@ -1632,32 +1995,59 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["gym", "gyms", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : parts[0] === "challenge" ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "replay", "skills", "teams", "team-join", "profile"].includes(parts[0]) ? "tasks" : "home";
-    document.querySelectorAll("[data-nav]").forEach((link) => link.classList.toggle("active", link.dataset.nav === section));
+    const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
+    document.querySelectorAll("[data-nav]").forEach(link => {
+      const active = link.dataset.nav === section;
+      link.classList.toggle("active", active);
+      if (active) {
+        link.setAttribute("aria-current", "page");
+        const nav = link.parentElement;
+        if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
+      } else link.removeAttribute("aria-current");
+    });
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
-    else if (parts[0] === "account") await renderAccount();
+    else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
+    else if (parts[0] === "profile" && !parts[1]) await renderProfile();
     else if (parts[0] === "review" && parts.length === 3) await renderProblem(parts[1], parts[2], true);
     else if (parts[0] === "new-gym") await renderEditor(null);
     else if (parts[0] === "edit-gym" && parts.length === 2) await renderEditor(parts[1]);
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
     else if (parts[0] === "gyms") await renderGyms();
+    else if (parts[0] === "ml100") await ml100.render(parts);
     else if (parts[0] === "prep") await interviewPrep.render(parts);
     else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "compute") await renderCompute();
+    else if (["tasks","arena"].includes(parts[0]) && parts[1] === "review") await collaborationGym.render(parts);
+    else if (["tasks","arena"].includes(parts[0]) && parts[1] === "boxoffice") await boxOffice.render(parts);
+    else if (parts[0] === "tasks" && parts[1] === "engineering") await engineeringGym.render(parts[2], parts[3]);
+    else if (parts[0] === "tasks" && parts[1] === "benchmarks") await agentBench.render(parts[2]);
+    else if (parts[0] === "tasks" && parts[1] === "lab") visualLabs.render(parts[2]);
+    else if (parts[0] === "tasks" && parts[1] === "drill") renderDrill(parts[2]);
     else if (parts[0] === "tasks") await renderEnvTasks();
-    else if (parts[0] === "skills") await renderSkills();
+    else if (parts[0] === "workspace" && (parts.length === 2 || parts[2] === "attempt") && state.me.env_tasks && state.me.hosted_agents)
+      await renderHostedWorkspace(parts[1], parts[2] === "attempt");
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
+    else if (parts[0] === "skills") await renderSkills();
     else if (parts[0] === "scenarios" && state.me.env_tasks) await renderScenarios();
     else if (parts[0] === "scenario" && parts.length === 2 && state.me.env_tasks) await renderScenario(parts[1]);
     else if (parts[0] === "replay" && parts.length === 2 && state.me.env_tasks) await renderSharedReplay(parts[1]);
     else if (parts[0] === "challenge" && state.me.env_tasks) await renderEnvChallenge(parts[1] || "current");
+    else if (parts[0] === "arena" || parts[0] === "challenge") await agentBench.arena(parts[1], parts[2]);
     else if (parts[0] === "teams" && state.me.env_tasks) await renderEnvTeams();
     else if (parts[0] === "profile" && state.me.env_tasks) await renderEnvProfile(parts[1] || "");
     else if (parts[0] === "team-join" && parts.length === 2 && state.me.env_tasks) await renderEnvTeamJoin(parts[1]);
     else if (parts[0] === "gym" && parts.length === 2) await renderGym(parts[1]);
+    else if (parts[0] === "gym" && parts[1] === flashCourse.id && parts[2] === "study") await flashCourse.renderStudy(parts[3]);
+    else if (parts[0] === "gym" && parts[2] === "diagnostic" && parts.length === 4) {
+      await courseDiagnostic.render(parts[1], parts[3]);
+    }
     else if (parts[0] === "gym" && parts.length >= 3) {
-      await renderProblem(parts[1], parts[2]); // hands code exercises to the IDE view when that is chosen
+      if (parts[1] === "flash-kernels") {
+        parts[1] = flashCourse.id;
+        history.replaceState(null, "", courseHref(parts[1], parts[2]));
+      }
+      await renderProblem(flashCourse.runtime(parts[1], parts[2]), parts[2]); // hands code exercises to the IDE view when that is chosen
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
@@ -1727,8 +2117,8 @@ async function boot() {
   }
   state.me = me;
   state.practicePaths = [];
+  state.taskFilters = null;
   document.getElementById("nav-needs")?.remove();
-  document.getElementById("nav-challenge")?.classList.toggle("hidden", !me.env_tasks);
   if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds(true);
   renderUserMenu(me);
   watchMachines();
@@ -1759,18 +2149,20 @@ async function renderSignIn(message = "") {
   const invite = pendingInvite();
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
   view.innerHTML = `
-    <section class="signin landing-hero">
-      ${invite ? "" : landingIntro()}
+    <section class="signin landing-hero ${invite ? "joining" : ""}">
+      ${goalIntro(true, invite)}
       <div class="signin-card">
-        ${invite ? '<h1>GymHub</h1>' : signInHeading()}
+        <h2>Sign in to GymHub</h2>
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
-        <p class="signin-error" id="signin-error">${esc(message)}</p>
+        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
+    ${invite ? "" : agentStory(true)}
     ${landingSections(config)}`;
+  bindGoal();
   renderShowcase();
   if (!config.google_client_id) {
     document.getElementById("signin-error").textContent = "Sign-in is not configured on this board.";
@@ -1825,16 +2217,18 @@ async function renderLocalSignIn(config, invite, message = "") {
            <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
            <button class="primary">Create account</button></form>`;
   view.innerHTML = `
-    <section class="signin landing-hero">
-      ${joining ? "" : landingIntro()}
+    <section class="signin landing-hero ${joining ? "joining" : ""}">
+      ${goalIntro(true, joining)}
       <div class="signin-card">
-        ${joining ? '<h1>GymHub</h1>' : signInHeading()}
+        <h2>${joining ? info.reset ? "Reset your password" : "Create your account" : "Sign in to GymHub"}</h2>
         ${form}
-        <p class="signin-error" id="signin-error">${esc(message)}</p>
+        <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
+    ${joining ? "" : agentStory(true)}
     ${landingSections(config)}`;
+  bindGoal();
   renderShowcase();
   document.getElementById("local-form").addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -1857,47 +2251,20 @@ async function renderLocalSignIn(config, invite, message = "") {
   });
 }
 
+// What a signed-out visitor sees below the sign-in card: what is here and how it works.
 function tryChallengeLink() {
-  return `<a class="button primary try-link" href="/static/try.html">Stop the retry storm →</a>`;
-}
-
-function signInHeading() {
-  return location.hash === "#/tasks"
-    ? "<h1>Continue in Practice</h1><p>Sign in to open the guided paths and save your progress.</p><a href='/static/try.html'>Try the simulation again</a>"
-    : "<h2>Sign in to GymHub</h2>";
-}
-
-function landingIntro() {
-  if (location.hash === "#/tasks") return "";
-  const trace = retryTrace(3, 100, 100);
-  return `<div class="landing-intro">
-    <h1>Practice real engineering.</h1>
-    <p>Debug a service, tune a GPU kernel or build an LLM scheduler. Test your changes and see what improved.</p>
-    <section class="landing-lab">
-      <div class="eyebrow">Incident simulation · 2 min</div>
-      <h2>The slowdown is over. Why are requests still timing out?</h2>
-      <svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="Simulated p99 latency reaches one second during the slowdown and stays high.">
-        <rect x="150" width="75" height="120" fill="var(--warn)" opacity=".14"/>
-        <path d="M0 1H600M0 60H600M0 119H600" stroke="var(--line)"/>
-        <polyline points="${retryPoints(trace.series)}" transform="scale(1 .6)" fill="none" stroke="var(--bad)" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-      </svg>
-      <div class="lab-key small muted"><span>p99 latency · 40 seconds</span><span>Slowdown at 10–15 s</span></div>
-      <div class="lab-start">${tryChallengeLink()}<span class="small">No sign-in needed</span></div>
-    </section>
-  </div>`;
+  return `<a class="button primary guest-start" href="/guest">Practice as a guest →</a>`;
 }
 
 function landingSections(config) {
   const source = config.source_url || "";
-  return `
-    <section class="landing">
-      <h2>What you can practice</h2>
-      <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading the gyms on this board…</p></div>
-    </section>
-    <section class="landing landing-foot">
-      <p class="muted small">GymHub is open source (MIT). You can run your own board on your own machines, or write a gym in one Markdown file.
-        ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}</p>
-    </section>`;
+  return `<section class="landing">
+    <details class="fold"><summary>Explore the course catalog</summary>
+      <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
+    </details>
+    <a class="try-link" href="/static/try.html?guest=1">Try a 2-minute simulation</a>
+    ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
+  </section>`;
 }
 
 async function renderShowcase() {
@@ -1909,10 +2276,10 @@ async function renderShowcase() {
     slot.innerHTML = `<p class="muted">GPU kernels in CUDA, Triton and PyTorch; LLM internals in PyTorch; algorithms in Python and C++; ML and LLM fundamentals.</p>`;
     return;
   }
-  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} gyms.</p>` : "";
+  const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
-      <div class="landing-gym-head"><b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
+      <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
       ${gym.description ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
       <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
@@ -1926,7 +2293,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Practice real engineering.</p>
+        <p class="landing-tagline">Learn faster. Remember longer. Solve hard problems with AI agents.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
@@ -1948,19 +2315,23 @@ function loadScript(src) {
   });
 }
 
+function userAvatar(user) {
+  return user.picture
+    ? `<img class="avatar" src="${esc(user.picture)}" alt="" referrerpolicy="no-referrer">`
+    : `<span class="avatar letter">${esc((user.name || user.email || "?")[0].toUpperCase())}</span>`;
+}
+
 function renderUserMenu(me) {
   const user = me.user;
   const slot = document.getElementById("user");
-  const avatar = user.picture
-    ? `<img class="avatar" src="${esc(user.picture)}" alt="" referrerpolicy="no-referrer">`
-    : `<span class="avatar letter">${esc((user.name || user.email || "?")[0].toUpperCase())}</span>`;
-  slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}">${avatar}</summary><div>
+  slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}" aria-label="Account menu">${userAvatar(user)}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
-      <a href="#/compute">Compute</a>
-      ${user.is_admin ? `<a href="#/admin">Admin</a>` : ""}
-      ${me.auth !== "dev" ? `<a href="#/account">Your data</a>` : ""}
-      ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">Sign out</button>` : ""}
-      ${me.auth === "iap" ? `<a href="/_gcp_iap/clear_login_cookie">Switch Google account</a>` : ""}
+      <a href="#/profile">${studioIcon("user")} Profile</a>
+      <a href="#/settings">${studioIcon("settings")} Settings</a>
+      <a href="#/compute">${studioIcon("chip")} Compute</a>
+      ${user.is_admin ? `<a href="#/admin">${studioIcon("shield")} Admin</a>` : ""}
+      ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">${studioIcon("logout")} Sign out</button>` : ""}
+      ${me.auth === "iap" ? `<a href="/_gcp_iap/clear_login_cookie">${studioIcon("logout")} Switch Google account</a>` : ""}
     </div></details>`;
   const out = document.getElementById("sign-out");
   if (out)
@@ -1968,6 +2339,7 @@ function renderUserMenu(me) {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.me = null;
       state.practicePaths = [];
+      state.taskFilters = null;
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
       renderSignIn("You are signed out.");
@@ -2019,52 +2391,134 @@ function reportsPanel(gymReports) {
     </tbody></table></section>`;
 }
 
-// ---------- your data: export and account deletion ------------------------------------------------
+// Private learning history stays separate from shareable practice results.
+function memberBanner(user, subtitle, actions = "") {
+  return `<section class="studio-feature studio-banner member-banner">
+    <div class="member-identity">${userAvatar(user)}
+      <div><h2>${esc(user.name || user.email || "Member")}</h2><p>${esc(subtitle)}</p></div>
+    </div>${actions ? `<div class="studio-actions">${actions}</div>` : ""}
+  </section>`;
+}
+
+function profileActivity(gyms) {
+  const summary = summarize(gyms);
+  const courses = gyms.filter(gym => Object.keys(gym.progress?.exercises || {}).length);
+  const rows = courses.map(gym => {
+    const exercises = practiceProblems(gym);
+    const done = exercises.filter(problem => isSolved(gym, problem.slug)).length;
+    return `<a class="member-course" href="#/gym/${encodeURIComponent(gym.id)}">
+      ${courseMark(gym)}<div><h3>${esc(gym.title)}</h3>
+        ${exercises.length ? `<span class="studio-progress"><progress value="${done}" max="${exercises.length}" aria-label="Exercises solved"></progress>
+          ${done} / ${exercises.length} solved</span>` : ""}
+      </div>${studioIcon("arrow")}</a>`;
+  });
+  return `<div class="member-grid">
+    <section class="panel member-activity">
+      <div class="member-heading"><span class="studio-mark green">${studioIcon("pulse")}</span><h2>Learning activity</h2></div>
+      <div class="stat-row">
+        <div><b>${summary.solved}</b><span>Exercises solved</span></div>
+        <div><b>${summary.solvedThisWeek}</b><span>Solved in 7 days</span></div>
+        <div><b>${summary.streak}</b><span>Day streak</span></div>
+      </div>
+      ${heatmap(summary.days)}
+      <p class="muted">Course activity over the last 16 weeks</p>
+    </section>
+    <section class="panel member-courses">
+      <div class="member-heading"><span class="studio-mark blue">${studioIcon("book")}</span><h2>My courses</h2>
+        ${rows.length ? '<a href="#/gyms">Browse all</a>' : ""}</div>
+      ${rows.length ? rows.slice(0, 3).join("") : `<p>Start a lesson or try an exercise to see your course progress here.</p>
+        <a class="button" href="#/gyms">Explore courses ${studioIcon("arrow")}</a>`}
+      ${rows.length > 3 ? `<details><summary>More courses (${rows.length - 3})</summary>${rows.slice(3).join("")}</details>` : ""}
+    </section>
+  </div>`;
+}
+
+async function renderProfile() {
+  const here = location.hash;
+  setCrumbs([]);
+  const {user, env_tasks} = state.me;
+  const [home, practice] = await Promise.all([
+    api("/api/home").catch(() => null),
+    env_tasks ? api("/api/env/profile").catch(() => null) : null,
+  ]);
+  if (location.hash !== here || !state.me) return;
+  const access = user.is_admin ? "Board admin" : "Member";
+  view.innerHTML = `<div class="studio member-page">
+    <header class="studio-head"><h1>Profile</h1>
+      <a class="button studio-link" href="#/settings">${studioIcon("settings")} Settings</a></header>
+    ${memberBanner(user, access + " · Personal learning overview",
+      `<a href="#/tasks" class="button">Go to practice ${studioIcon("arrow")}</a>`)}
+    ${home ? profileActivity(flashCourse.catalog(home.gyms)) : '<p class="panel">Course activity is unavailable. Reload to retry.</p>'}
+    ${practice ? envPracticeProfiles(practice) : env_tasks ? '<p class="panel">Practice results are unavailable. Reload to retry.</p>' : ""}
+  </div>`;
+  if (practice) bindProfileSharing();
+}
 
 async function renderAccount() {
-  setCrumbs([["Your data"]]);
-  const info = await api("/api/me/deletion");
-  const gyms = info.gyms.map((gym) => {
+  const here = location.hash;
+  setCrumbs([]);
+  const {user, auth} = state.me;
+  const hasAccount = auth !== "dev";
+  const info = hasAccount ? await api("/api/me/deletion").catch(() => null) : null;
+  if (location.hash !== here || !state.me) return;
+  const gyms = (info?.gyms || []).map((gym) => {
     const people = gym.learners + gym.editors;
     return `<li><b>${esc(gym.title)}</b> <span class="muted small">${esc(gym.id)} · ${esc(gym.visibility)}${people ? ` · ${people} other ${people === 1 ? "person" : "people"}` : ""}</span></li>`;
   }).join("");
-  const machines = info.machines.map((machine) => `<li>${esc(machine.name)}</li>`).join("");
-  view.innerHTML = `
-    <section class="panel account">
-      <h2>Your data</h2>
-      <p class="muted">What the board keeps about you, and why, is in the <a href="/privacy">privacy policy</a>.</p>
-      <h3>Download a copy</h3>
-      <p>One JSON file with your profile, progress, saved code, submissions and their output, the gyms you own or were invited to, your machines and tokens (without their secrets), and your usage.</p>
-      <p><a class="button" id="export-data" href="/api/me/export" download>Download my data</a></p>
-    </section>
-    ${state.me?.auth === "local" ? `<section class="panel account">
-      <h3>Change your password</h3>
-      <form id="password-form" class="admin-form">
-        <label>Current password <input name="old" type="password" autocomplete="current-password" required></label>
-        <label>New password <input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
-        <button class="primary">Change password</button> <span id="password-saved" class="muted small"></span>
-      </form>
-    </section>` : ""}
-    <section class="panel account danger-zone">
-      <h3>Delete your account</h3>
-      <p>This deletes your profile, progress, saved code, submissions, API tokens and usage records now. It cannot be undone. You can sign in again later only with a new invite, as a new member.</p>
-      ${gyms ? `<p><b>Gyms you own are deleted for everyone</b>, including their versions. To keep one, transfer it to someone else first (on the gym's page):</p><ul>${gyms}</ul>` : ""}
-      ${machines ? `<p><b>Machines you added are disconnected</b> and stop running jobs:</p><ul>${machines}</ul>` : ""}
-      ${info.blocked
-        ? `<p class="signin-error">${esc(info.blocked)}</p>`
-        : `<label class="wide">Type your ${state.me?.auth === "local" ? "name" : "email"} (${esc(info.email)}) to confirm
+  const machines = (info?.machines || []).map((machine) => `<li>${esc(machine.name)}</li>`).join("");
+  const identity = [user.email !== user.name ? user.email : "", user.is_admin ? "Board admin" : "Member"].filter(Boolean).join(" · ");
+  view.innerHTML = `<div class="studio member-page account">
+    <header class="studio-head"><h1>Settings</h1>
+      <a class="button studio-link" href="#/profile">${studioIcon("user")} Profile</a></header>
+    ${memberBanner(user, identity, `<a class="button" href="#/compute">${studioIcon("chip")} Manage compute</a>
+      <a class="privacy-link" href="/privacy">Privacy policy</a>`)}
+    <div class="member-grid">
+      <section class="panel member-alerts">
+        <div class="member-heading"><span class="studio-mark green">${studioIcon("bell")}</span><h2>Notifications</h2></div>
+        ${notificationsPanel(true)}
+      </section>
+      ${auth === "local" ? `<section class="panel">
+        <div class="member-heading"><span class="studio-mark blue">${studioIcon("lock")}</span><h2>Password</h2></div>
+        <form id="password-form">
+          <label>Current password <input name="old" type="password" autocomplete="current-password" required></label>
+          <label>New password <input name="new" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required></label>
+          <div class="member-actions"><button class="primary">Change password</button>
+            <span id="password-saved" role="status" class="muted"></span></div>
+        </form>
+      </section>` : ""}
+      ${hasAccount ? `<section class="panel member-data">
+        <div class="member-heading"><span class="studio-mark blue">${studioIcon("download")}</span><h2>Your data</h2></div>
+        <p>Download your profile, progress, saved code, submissions and output as JSON. The file also includes courses, machines, token details and usage. Token secrets are excluded.</p>
+        <a class="button" id="export-data" href="/api/me/export" download>${studioIcon("download")} Download my data</a>
+      </section>` : ""}
+    </div>
+    ${info ? `<details class="panel danger-zone">
+      <summary class="member-heading"><span class="studio-mark">${studioIcon("trash")}</span><h2>Delete your account</h2>${studioIcon("chevron")}</summary>
+      <p>This immediately deletes your profile, progress, saved code, submissions, API tokens and usage records. <b>This cannot be undone.</b> To return, you’ll need a new invite and a new account.</p>
+      ${gyms ? `<p><b>Gyms you own are deleted for everyone</b>, including all versions. To keep a gym, transfer it to another owner on its course page first.</p><ul>${gyms}</ul>` : ""}
+      ${machines ? `<p><b>Machines you added will disconnect</b> and stop running jobs.</p><ul>${machines}</ul>` : ""}
+      ${info.blocked ? `<p class="signin-error">${esc(info.blocked)}</p>`
+        : `<label class="wide">Type your ${auth === "local" ? "name" : "email"} (${esc(info.email)}) to confirm
              <input id="delete-confirm" autocomplete="off" spellcheck="false"></label>
-           <p><button class="danger" id="delete-account" disabled>Delete my account</button> <span id="delete-error" class="signin-error"></span></p>`}
-    </section>`;
+           <div class="member-actions"><button class="danger" id="delete-account" disabled>Delete my account</button>
+             <span id="delete-error" role="alert" class="signin-error"></span></div>`}
+    </details>` : hasAccount ? '<p class="panel" role="status">Account deletion details are unavailable. Reload to retry.</p>' : ""}
+  </div>`;
+  setupNotificationsPanel();
   document.getElementById("password-form")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const saved = document.getElementById("password-saved");
+    const submit = event.target.querySelector("button");
+    submit.disabled = true;
+    saved.textContent = "Saving…";
     try {
       await api("/api/me/password", { method: "POST", body: JSON.stringify(Object.fromEntries(new FormData(event.target))) });
       event.target.reset();
-      saved.textContent = "Changed.";
+      saved.textContent = "Password changed.";
     } catch (error) {
       saved.textContent = error.message;
+    } finally {
+      submit.disabled = false;
     }
   });
   const input = document.getElementById("delete-confirm");
@@ -2074,14 +2528,17 @@ async function renderAccount() {
     button.disabled = input.value.trim().toLowerCase() !== info.email.toLowerCase();
   });
   button.addEventListener("click", async () => {
-    button.disabled = true;
+    input.disabled = button.disabled = true;
     try {
       await api("/api/me", { method: "DELETE", body: JSON.stringify({ confirm: input.value }) });
     } catch (error) {
+      if (!button.isConnected) return;
       document.getElementById("delete-error").textContent = error.message;
-      button.disabled = false;
+      input.disabled = button.disabled = false;
       return;
     }
+    studySkills.clearHistory();
+    dailyPractice.clear();
     state.me = null;
     document.getElementById("user").innerHTML = "";
     try { google.accounts.id.disableAutoSelect(); } catch {}
@@ -2098,8 +2555,6 @@ function guardPanel(guard) {
   const show = (kind, value) => kind === "egress" ? `${(value / 1e6).toFixed(1)} MB` : Number(value).toLocaleString();
   const rows = Object.keys(names).map((kind) => `<tr><td>${names[kind]}</td><td>${show(kind, guard.used[kind] || 0)}</td>
       <td class="muted">${guard.limits[kind] ? show(kind, guard.limits[kind]) : "no limit"}</td></tr>`).join("");
-  const routes = Object.entries(guard.by_route || {}).map(([route, counts]) =>
-    `<tr><td style="overflow-wrap:anywhere">${esc(route)}</td><td>${show("reads", counts.reads)}</td><td>${show("writes", counts.writes)}</td></tr>`).join("");
   return `<section class="panel"><h3>Daily limits</h3>
     <p class="muted small">So that nobody can run up your bill, the board rests for the rest of the UTC day when it passes a limit:
       only admins and their machines are served. ${guard.closing ? "Far too many requests also close it with the kill switch (deploy/gcp.sh reopen opens it). " : ""}
@@ -2107,10 +2562,6 @@ function guardPanel(guard) {
     ${guard.resting ? `<p class="invite-note">Resting until 00:00 UTC: ${esc(guard.reason)}.
       <button class="small-button" id="guard-resume">Resume: allow another day's worth today</button></p>` : ""}
     <table class="table"><thead><tr><th>today</th><th>used</th><th>limit</th></tr></thead><tbody>${rows}</tbody></table>
-    ${routes ? `<details><summary>Firestore usage by endpoint</summary>
-      <p class="muted small">Estimated document operations today, sorted by reads. Updates about once a minute.</p>
-      <table class="table"><thead><tr><th>Endpoint</th><th>Reads</th><th>Writes</th></tr></thead><tbody>${routes}</tbody></table>
-    </details>` : ""}
   </section>`;
 }
 
@@ -2155,6 +2606,7 @@ async function renderAdmin() {
     .join("");
   view.innerHTML = `
     <h2 class="page-title">Admin</h2>
+    <p><a href="#/ml100/reports">Review reported ML 100 solutions</a></p>
     ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
@@ -2610,5 +3062,9 @@ function setupGymUploads() {
     }
   });
 }
-
-boot();
+// A separate URL keeps guest navigation away from account bootstrap, polling,
+// invite redemption and the member router, even when this browser has a cookie.
+if (location.pathname.replace(/\/$/, "") === "/guest") {
+  state.guest = true;
+  guestPractice.start();
+} else boot();

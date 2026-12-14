@@ -143,7 +143,11 @@ def test_seed_records_a_course_that_fails_validation(tmp_path, local):
 
 
 def test_the_repository_has_courses_to_seed():
-    assert sorted(package.id for package in courses.courses()) == ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals", "ml-system-design", "pytorch-numpy", "slo"]
+    pinned = ["consensus", "cuda", "gpu-interview", "llm-fundamentals", "ml-coding", "ml-fundamentals",
+              "ml-system-design", "pytorch-numpy", "slo"]
+    curricula = Path(__file__).resolve().parents[1] / "gymhub" / "curricula"
+    built_in = [path.name.removesuffix(".gym.md") for path in curricula.glob("*.gym.md")]
+    assert sorted(package.id for package in courses.courses()) == sorted(set(pinned + built_in))
 
 
 @pytest.mark.parametrize(
