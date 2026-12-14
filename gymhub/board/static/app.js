@@ -749,7 +749,37 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
       if (host.contains(area)) suggestions = mountSuggestions(area, language, insert, runtime);
     }).catch(error => console.warn("Code suggestions unavailable", error));
   }
-  const lineStart = (position) => area.value.lastIndexOf("\n", position - 1) + 1;
+  const lineStart = (position) => position === 0 ? 0 : area.value.lastIndexOf("\n", position - 1) + 1;
+
+  function toggleComments(marker) {
+    const {value, selectionStart: start, selectionEnd: end, selectionDirection} = area;
+    const first = lineStart(start);
+    // A selection ending at column zero leaves that last line untouched.
+    const newline = value.indexOf("\n", Math.max(start, end - 1));
+    const last = newline < 0 ? value.length : newline;
+    const lines = value.slice(first, last).split("\n");
+    const nonblank = lines.filter(line => line.trim());
+    if (!nonblank.length && lines.length > 1) return;
+    const remove = nonblank.length && nonblank.every(line => line.trimStart().startsWith(marker));
+    let offset = first, from = start, to = end;
+    const updated = lines.map(line => {
+      const body = line.trimStart();
+      const indent = line.length - body.length;
+      const at = offset + indent;
+      offset += line.length + 1;
+      if (!body && lines.length > 1) return line;
+      const cut = remove ? marker.length + Number(body[marker.length] === " ") : 0;
+      const prefix = remove ? "" : marker + " ";
+      // Map both ends through the edit, including a caret inside a removed prefix.
+      const shift = pos => pos < at ? 0 : prefix.length - Math.min(cut, pos - at);
+      from += shift(start);
+      to += shift(end);
+      return line.slice(0, indent) + prefix + body.slice(cut);
+    });
+    area.setSelectionRange(first, last);
+    insert(updated.join("\n"));
+    area.setSelectionRange(from, to, selectionDirection);
+  }
 
   area.addEventListener("input", changed);
   area.addEventListener("keydown", (event) => {
@@ -758,7 +788,11 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
       escaped = true;
       return;
     }
-    if (mod && event.key === "Enter") {
+    if (mod && language && !event.altKey && !event.isComposing &&
+        (event.key === "/" || (event.code === "Slash" && !event.shiftKey))) {
+      event.preventDefault();
+      toggleComments(["cpp", "cuda", "rust"].includes(language()) ? "//" : "#");
+    } else if (mod && event.key === "Enter") {
       event.preventDefault();
       (event.shiftKey ? commands.test : commands.run)?.();
     } else if (mod && event.key.toLowerCase() === "s" && commands.save) {
