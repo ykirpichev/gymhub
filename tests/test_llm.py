@@ -97,7 +97,7 @@ def test_modal_models_are_built_in_and_answer_without_thinking(monkeypatch):
     monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([{"id": "qwen4", "base_url": "https://x.example/v1", "model": "m",
                                                             "key_env": "GYMHUB_QWEN_KEY"}]))
     assert llm.get("qwen4").base_url == "https://x.example/v1"
-    assert [p.id for p in llm.providers()][:7] == ["claude", "claude-opus", "claude-haiku", "openai", "qwen4", "deepseek", "kimi"]
+    assert [p.id for p in llm.providers()][:7] == ["claude", "claude-opus", "claude-haiku", "openai", "openai-astra", "openai-luna", "qwen4"]
 
 
 def test_chat_gate_serves_several_learners_but_one_reply_each():
@@ -164,14 +164,14 @@ def test_admin_picks_the_tutor_model_and_anyone_can_pick_per_request(board, peop
     owner, eve = people["owner"], people["eve"]
     ai = owner.get("/api/admin/users").json()["ai"]
     assert ai["tutor_provider"] == "claude"
-    assert [p["id"] for p in ai["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai"]
+    assert [p["id"] for p in ai["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai", "openai-astra", "openai-luna"]
     assert ai["chat_provider"] == "planner"
     # Members get Claude at Fast by default, with what the answer cost and how fast it came.
     reply = _ask(eve)
     assert reply.status_code == 200 and reply.json()["model"]["provider"] == "claude" and len(claude.calls) == 1
     assert claude.calls[-1]["output_config"] == {"effort": "low"} and claude.calls[-1]["model"] == "claude-sonnet-5-5"
     assert eve.get("/api/my/tutor").json()["provider_label"] == "Claude Sonnet 5.5"
-    assert [p["id"] for p in eve.get("/api/my/tutor").json()["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai"]
+    assert [p["id"] for p in eve.get("/api/my/tutor").json()["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai", "openai-astra", "openai-luna"]
     # They pick another model and a deeper effort per request, paid from their own budget.
     spent = eve.get("/api/my/tutor").json()["usage"]["usd"]
     assert _ask(eve, provider="claude-opus", effort="deep").status_code == 200
@@ -270,7 +270,7 @@ def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypa
     monkeypatch.setattr(planner, "BINARY", tmp_path)
     eve = people["eve"]
     found = eve.get("/api/ai/models").json()
-    assert [m["id"] for m in found["models"]] == ["openai"] and found["defaults"] == {"chat": "openai", "tutor": "claude"}
+    assert [m["id"] for m in found["models"]] == ["openai", "openai-astra", "openai-luna"] and found["defaults"] == {"chat": "openai", "tutor": "claude"}
     assert found["budget"] == tutor.monthly_budget() and [e["id"] for e in found["efforts"]] == ["fast", "balanced", "deep"]
     assert people["owner"].get("/api/ai/models").json()["budget"] is None
     # With the planner's endpoint, DeepSeek answers the chat (free to members) and the per-token DeepSeek is tutor-only.
@@ -367,3 +367,27 @@ def test_a_model_that_refuses_says_so_in_the_chat(monkeypatch, tmp_path, board):
 
     [event] = asyncio.run(lines())
     assert "Pick another model" in event["error"] and "HTTP 404" in event["error"]
+
+
+def test_gpt_models_the_key_can_use_appear_by_themselves(monkeypatch):
+    """GPT-6.3 Astra and GPT-6 Luna are built in next to the default GPT-6.2 Sol; any other current GPT model the
+    key lists (GET /v1/models) joins them without a code change, priced when the table knows it."""
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert {"openai", "openai-astra", "openai-luna"} <= {p.id for p in llm.available()}
+    assert llm.get("openai-astra").label == "GPT-6.3 Astra" and llm.get("openai-astra").model == "gpt-6.3-astra"
+    assert llm.get("openai-astra").describe()["usd_per_answer"]["fast"] == pytest.approx(0.052)
+    listed = ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6.4-sol", "gpt-6.2-astra-law", "gpt-6.1-terra-2026-10-01",
+              "gpt-4.1-mini", "text-embedding-4", "gpt-7-nova"]
+    calls = []
+    monkeypatch.setattr(llm, "_openai_models", lambda key: calls.append(key) or listed)
+    monkeypatch.setattr(llm, "_DISCOVERED", {})
+    monkeypatch.setenv("GYMHUB_OPENAI_DISCOVER", "1")
+    extra = [p for p in llm.available() if p.id not in ("openai", "openai-astra", "openai-luna") and p.base_url == llm.OPENAI_URL]
+    assert [(p.id, p.label) for p in extra] == [("openai-7-nova", "GPT-7 Nova"), ("openai-6-4-sol", "GPT-6.4 Sol"),
+                                               ("openai-6-1-terra", "GPT-6.1 Terra")]
+    assert llm.get("openai-6-1-terra").describe()["usd_per_answer"]["fast"] == pytest.approx(0.0065)
+    assert llm.get("openai-6-4-sol").describe()["usd_per_answer"]["fast"] is None  # not priced yet: no hint
+    assert calls == ["sk-test"]  # one listing an hour, whatever the number of pages asking
+    monkeypatch.setattr(llm, "_openai_models", lambda key: (_ for _ in ()).throw(httpx.ConnectError("down")))
+    monkeypatch.setattr(llm, "_DISCOVERED", {})
+    assert [p.id for p in llm.available() if p.base_url == llm.OPENAI_URL] == ["openai", "openai-astra", "openai-luna"]
