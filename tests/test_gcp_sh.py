@@ -173,6 +173,9 @@ def test_hosted_configuration_is_staging_only_and_secrets_stay_on_workers(gcp):
         assert "GYMHUB_HOSTED_BOARD_URL=https://gymhub-board-staging-workers-test.run.app" in call
         assert "GYMHUB_HOSTED_SPONSORS=pilot-user" in call
     assert "GYMHUB_WORKER_URL=https://gymhub-board-staging-workers-test.run.app" in web
+    # ...and serves it, even if traffic was once pinned to a named revision.
+    for service in ("gymhub-board-staging", "gymhub-board-staging-workers"):
+        assert any(c.startswith(f"run services update-traffic {service} ") and "--to-latest" in c for c in calls)
     for secret in ("GYMHUB_HOSTED_DISPATCH_KEY", "GYMHUB_MODAL_PROXY_TOKEN"):
         assert secret in worker and secret not in web
     result, calls = gcp("deploy", **env)

@@ -99,6 +99,15 @@ revision_suffix() {
   printf 'g%s-%s' "$sha" "$(date -u +%m%d%H%M%S)"
 }
 
+# Send all traffic to the revision just deployed. A service whose traffic was once pinned to a named
+# revision (gcloud run services update-traffic --to-revisions) keeps serving that one after every deploy,
+# and gcloud's "deployed and serving 100 percent" line then names the pinned revision, not the new one.
+serve_latest() {
+  gcloud run services update-traffic "$1" --project "$PROJECT_ID" --region "$REGION" --to-latest --quiet > /dev/null
+  echo "$1 now serves $(gcloud run services describe "$1" --project "$PROJECT_ID" --region "$REGION" \
+    --format='value(status.latestReadyRevisionName)')"
+}
+
 retry() {
   # A new service account can take a minute to be visible to IAM: retry what fails for that.
   local try
@@ -338,6 +347,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --set-env-vars "^|^GYMHUB_AUTH=app|$env|GYMHUB_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL" \
       --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}$planner_secret${hosted_secrets:+,$hosted_secrets}" \
       --quiet
+    serve_latest "$service"
   else
     echo "Building and deploying $service behind IAP (Cloud Build, a few minutes)"
     gcloud run deploy "$service" \
@@ -352,6 +362,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --set-env-vars "^|^GYMHUB_AUTH=iap|$env${worker_url:+|GYMHUB_WORKER_URL=$worker_url}|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
       ${claude_secret:+--set-secrets "$claude_secret"} \
       --quiet
+    serve_latest "$service"
     # Machines cannot pass IAP without a Google login, so they get the same image a second time,
     # serving only the worker API (GYMHUB_SURFACE=workers) and authenticated by worker tokens.
     deploy_workers "$service" "$sa" "$max" "$env" "$number" "$hosted_secrets"
@@ -402,6 +413,7 @@ deploy_workers() {
     --set-env-vars "^|^GYMHUB_AUTH=iap|GYMHUB_SURFACE=workers|$env|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL|GYMHUB_IAP_AUDIENCE=/projects/$number/locations/$REGION/services/$service" \
     ${hosted_secrets:+--update-secrets "$hosted_secrets"} \
     --quiet
+  serve_latest "$workers"
   url="$(gcloud run services describe "$workers" --project "$PROJECT_ID" --region "$REGION" --format='value(status.url)')"
   # The board shows machines this URL in the install command (Compute page).
   gcloud run services update "$service" --project "$PROJECT_ID" --region "$REGION" \
