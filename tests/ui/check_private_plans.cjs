@@ -14,6 +14,12 @@ async function checkStudySplit(page, notes) {
   }
   await page.setViewportSize({width:2052, height:1167});
   const initial = await editorWidth();
+  const lesson = await page.locator(".study-lesson").boundingBox();
+  const scratch = await page.locator(".study-scratch").boundingBox();
+  assert.equal(lesson.y, scratch.y);
+  assert.equal(lesson.height, scratch.height);
+  assert(lesson.y < 100 && lesson.y + lesson.height <= page.viewportSize().height);
+  assert.equal(await page.locator(".study > .prep-bar").count(), 0);
   assert(initial > 1100);
   assert((await notes.boundingBox()).height > 680);
   assert(await page.locator(".study-scratch").evaluate(el => el.scrollHeight <= el.clientHeight + 1));
@@ -198,6 +204,7 @@ async function check(browser, base, width) {
   await notes.waitFor();
   await checkStudySplit(page, notes);
   assert.equal(await page.locator(".excerpt-launch").count(), 0);
+  assert(await page.locator(".study-select").isHidden());
   await notes.waitFor();
   assert((await notes.inputValue()).includes("def solve"));
   await checkScratchControls(page, notes);
@@ -313,6 +320,7 @@ async function check(browser, base, width) {
   await prediction.locator("textarea").fill("4,16");
   await prediction.getByText("Run & check").click();
   await page.locator(".prediction-feedback.correct").waitFor();
+  await notes.scrollIntoViewIfNeeded();
   await notes.fill("b.");
   await notes.pressSequentially("resh");
   await page.locator(".code-suggestions [role=option]").filter({hasText:"reshape"}).waitFor();
@@ -578,6 +586,24 @@ async function check(browser, base, width) {
   const tutor = page.locator(".excerpt-panel");
   const quote = tutor.locator("blockquote");
   const close = tutor.getByLabel("Close tutor");
+  const select = page.getByRole("button", {name:"Select for tutor"});
+  const formula = "x^2 + y^2";
+  await page.locator(".study-lesson h1").evaluate((el,tex) => el.insertAdjacentHTML("afterend", md("$"+tex+"$")), formula);
+  const math = page.locator(".study-lesson .katex");
+  await math.scrollIntoViewIfNeeded();
+  await select.click();
+  const bounds = await math.boundingBox();
+  await page.mouse.click(bounds.x + 4, bounds.y + bounds.height / 2);
+  assert.equal(await quote.innerText(), formula);
+  await close.click();
+  await select.click();
+  await page.mouse.move(bounds.x - 2, bounds.y - 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width + 2, bounds.y + bounds.height + 2);
+  await page.mouse.up();
+  assert.equal(await quote.innerText(), formula);
+  await close.click();
+  assert.equal(questions.length, 0);
   await actions.getByText("Ask about code").click();
   assert.equal(await quote.innerText(), example);
   await close.click();
@@ -592,7 +618,10 @@ async function check(browser, base, width) {
     const height = parseFloat(style.lineHeight);
     return {x:rect.left+4, y:rect.top+parseFloat(style.paddingTop)+height, height};
   });
+  // The fixed header can start a selection without scrolling the code away
+  // when the lesson and the scratchpad are stacked on a phone.
   await page.locator(".excerpt-launch").click();
+  await page.locator(".excerpt-new").click();
   await page.mouse.move(row.x,row.y);
   await page.mouse.down();
   await page.mouse.move(row.x+110,row.y+row.height);

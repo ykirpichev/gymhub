@@ -1408,11 +1408,19 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     }
     setCrumbs([["Plans", "#/plans"], [data.title, data.root], [day.title, back]]);
     view.innerHTML = `<div class="plans study">
-      <nav class="prep-bar course-nav"><a href="${back}">← Day ${dayIndex+1} plan</a>
-        <span class="spacer"></span><a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></nav>
       <div class="study-grid">
       <section class="panel study-lesson" id="study-lesson">
-        <span class="eyebrow">Private study · ${step.minutes} min · Step ${step.index+1} of ${data.steps.length}</span>
+        <nav class="study-nav" aria-label="Private study">
+          <a href="${back}" aria-label="Day ${dayIndex+1} plan">← Day ${dayIndex+1}<span> plan</span></a>
+          <span class="muted">Step ${step.index+1} of ${data.steps.length}<span> · ${step.minutes} min</span></span>
+          <a href="${next?.href || data.root}" aria-label="${next ? "Next step" : "View plan"}">${next ? "Next<span> step</span>" : "View plan"} →</a>
+          <button type="button" class="study-select" hidden aria-label="Select for tutor" title="Pick a formula or drag over text to ask the tutor">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+              <rect x="3" y="3" width="16" height="16" rx="3" stroke-dasharray="4 3"/>
+              <path fill="var(--panel)" d="m10 10 11 4-5 2-2 5z"/>
+            </svg><span>Select for tutor</span>
+          </button>
+        </nav>
         <h1>${esc(step.title)}</h1>${body}
         <div class="study-actions"><button id="plan-done" type="button" class="primary">${step.done ? "Undo completion" : "Mark complete"}</button>
           <a class="button" href="${next?.href || data.root}">${next ? "Next step" : "View plan"} →</a></div>

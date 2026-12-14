@@ -264,10 +264,10 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   function refresh() {
     const ready = topics.some(topic => topic.unread);
     const count = topics.length;
-    const text = count ? `Tutors (${count})` : nodes.length ? "Tutor history" : "Select area";
+    const text = count ? `Tutors (${count})` : nodes.length || studySelect ? "Tutor history" : "Select area";
     launcher.title = launcher.ariaLabel = ready ? "Reply ready" : text;
     launcher.lastElementChild.textContent = ready ? "Reply ready" : text;
-    launcher.classList.toggle("resume", !!count || !!nodes.length);
+    launcher.classList.toggle("resume", !!count || !!nodes.length || !!studySelect);
     launcher.classList.toggle("ready", ready);
     clear.disabled = !nodes.length || topics.some(topic => topic.request);
     if (history.open) drawTree();
@@ -335,6 +335,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
   };
   history.querySelector("header button").onclick = () => history.close();
   history.querySelector(".excerpt-new").onclick = startPick;
+  const studySelect = view.querySelector(".study-nav .study-select");
+  if (studySelect) {
+    studySelect.hidden = false;
+    studySelect.addEventListener("click", startPick, {signal});
+  }
   clear.onclick = () => {
     if (!confirm("Clear all saved branches and close their tutor windows?")) return;
     history.close();
@@ -572,6 +577,11 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const target = tap ? document.elementFromPoint(rect.x, rect.y) : view;
     if (!view.contains(target) || target.closest(excluded)) return "";
     if (tap && target.matches("img[alt]")) return target.alt;
+    // KaTeX splits one expression into many positioned symbols. Quote the
+    // original TeX once, even when the user taps a single exponent or fraction.
+    const formulaSource = el => el?.querySelector('.katex-mathml annotation[encoding="application/x-tex"]')?.textContent;
+    const tappedFormula = tap && formulaSource(target.closest(".katex"));
+    if (tappedFormula) return tappedFormula;
     if (tap) rect = target.getBoundingClientRect();
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     const range = document.createRange();
@@ -610,10 +620,26 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
       read(0, node.length);
       if (text.trim()) parts.push(text.trim());
     }
+    const formulas = new Set();
     for (let node; (node = walker.nextNode());) {
       const parent = node.parentElement;
       if (tap && parent !== target && !target.matches("button, label, p, th, td, pre, code, a")) continue;
       if (!node.data.trim() || parent.closest(excluded + ", script, style, textarea, select, .katex-mathml, .scratch-highlight, .scratch-lines")) continue;
+      const formula = parent.closest(".katex");
+      if (formula) {
+        if (formulas.has(formula)) continue;
+        const source = formulaSource(formula);
+        if (source) {
+          formulas.add(formula);
+          const bounds = formula.getBoundingClientRect();
+          if (intersects(bounds)) {
+            const x = (Math.max(bounds.left, rect.left) + Math.min(bounds.right, rect.right)) / 2;
+            const y = (Math.max(bounds.top, rect.top) + Math.min(bounds.bottom, rect.bottom)) / 2;
+            if (formula.contains(document.elementFromPoint(x, y))) parts.push(source);
+          }
+          continue;
+        }
+      }
       readText(node, parent);
     }
     // Plain editors keep their value outside the text tree. Measure it in an
@@ -644,14 +670,14 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     windows.hidden = true;
     button.hidden = true;
     launcher.style.visibility = "hidden";
-    picker.firstElementChild.firstChild.textContent = "Tap a label or drag over text ";
+    picker.firstElementChild.firstChild.textContent = "Tap a formula or label, or drag over text ";
     picker.hidden = false;
     cancel.focus({preventScroll:true});
   }
   launcher.onclick = () => {
     const ready = topics.filter(t => t.unread);
     if (ready.length === 1) show(ready[0]);
-    else if (topics.length || nodes.length) browse();
+    else if (topics.length || nodes.length || studySelect) browse();
     else startPick();
   };
   cancel.onclick = cancelPick;

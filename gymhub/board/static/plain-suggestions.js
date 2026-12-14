@@ -32,7 +32,7 @@ export function mountSuggestions(area, language, insert, runtime) {
   area.setAttribute("aria-autocomplete", "list");
   const controller = new AbortController();
   const {signal} = controller;
-  let choices = [], selected, start, end;
+  let choices = [], selected, start, end, anchor;
 
   function close() {
     popup.remove();
@@ -88,6 +88,7 @@ export function mountSuggestions(area, language, insert, runtime) {
     popup.replaceChildren();
     appendOptions(40);
     const caret = caretRect(area);
+    anchor = caret;
     document.body.append(popup);
     area.setAttribute("aria-controls", popup.id);
     const top = caret.bottom + 5;
@@ -115,7 +116,11 @@ export function mountSuggestions(area, language, insert, runtime) {
   for (const type of ["blur","pointerdown","compositionstart"]) area.addEventListener(type, close, {signal});
   window.addEventListener("resize", close, {signal});
   document.addEventListener("scroll", event => {
-    if (choices.length && event.target !== popup) close();
+    if (!choices.length || event.target === popup) return;
+    // Focusing a scrolled editor can deliver a queued scroll event after
+    // the popup has already been positioned at the new caret location.
+    const caret = caretRect(area);
+    if (caret.x !== anchor.x || caret.y !== anchor.y) close();
   }, {signal,capture:true});
   return () => { close(); controller.abort(); };
 }
