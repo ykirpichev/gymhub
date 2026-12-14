@@ -1,7 +1,9 @@
 """Study planner and course-scoped chat. OpenCode sees a one-request local provider, never the Modal key.
 
 The chat's model is the planner's endpoint unless Admin > AI spend picks another configured provider
-(settings/ai.chat_provider, gymhub/llm.py); the access checks, lock and cooldown are the same either way."""
+(settings/ai.chat_provider, gymhub/llm.py), or the learner picks one (and an effort) in the assistant's model
+picker; the access checks, lock and cooldown are the same either way. A reply from a provider other than the
+planner's endpoint is charged to the board's monthly cap and to the member's own monthly AI budget."""
 
 import json
 import logging
@@ -78,13 +80,50 @@ def chat_provider_id(store) -> str:
     return saved or os.environ.get("GYMHUB_CHAT_PROVIDER") or PLANNER_PROVIDER
 
 
-def chat_provider(store):
-    """The study chat's model when it is not the planner's endpoint, if that provider is set up."""
-    chosen = chat_provider_id(store)
+def chat_provider(store, requested: str | None = None):
+    """The study chat's model when it is not the planner's endpoint, if that provider is set up.
+    requested: the learner's pick; one that is not set up here is refused rather than replaced."""
+    chosen = requested or chat_provider_id(store)
     if chosen == PLANNER_PROVIDER:
         return None
     found = llm.get(chosen)
-    return found if found is not None and found.configured() else None
+    if found is not None and found.configured():
+        return found
+    if requested:
+        raise HTTPException(400, f"{requested} is not available on this board. Pick another model.")
+    return None
+
+
+PLANNER_LABEL = "DeepSeek V4.1 Flash"
+
+
+def planner_ready(request) -> bool:
+    """Whether the planner's endpoint can answer the study chat on this board (access checks come later)."""
+    return _production_ready(request) or (auth.mode() == "dev" and CONFIG.is_file())
+
+
+def picker(request, store) -> dict:
+    """The assistant's model picker: every configured model with its efforts and a cost hint, which surfaces can
+    use it (the study chat and the exercise tutor), and each surface's board default (Admin > AI spend)."""
+    planner_ok = planner_ready(request)
+    models = []
+    if planner_ok:
+        models.append({**planner_choice(), "surfaces": ["chat"]})
+    for p in llm.available():
+        # The planner's endpoint already is DeepSeek for the chat (free to members), so the per-token one is tutor-only.
+        surfaces = ["tutor"] if planner_ok and p.id == "deepseek" else ["chat", "tutor"]
+        models.append({**p.describe(), "surfaces": surfaces})
+    chat_default = chat_provider_id(store)
+    if not any(m["id"] == chat_default and "chat" in m["surfaces"] for m in models):
+        chat_default = next((m["id"] for m in models if "chat" in m["surfaces"]), None)
+    return {"models": models, "defaults": {"chat": chat_default, "tutor": tutor.provider_id(store)},
+            "efforts": [{"id": e, "label": label, "hint": llm.EFFORT_HINTS[e]} for e, label in llm.EFFORTS.items()]}
+
+
+def planner_choice() -> dict:
+    """The planner's endpoint as a choice in the model picker (it is free to members: no per-token charge here)."""
+    return {"id": PLANNER_PROVIDER, "label": PLANNER_LABEL, "model": MODEL, "efforts": ["fast", "deep"],
+            "usd_per_answer": {"fast": None, "deep": None}}
 
 
 class Goal(BaseModel):
@@ -108,6 +147,8 @@ class Question(BaseModel):
     practice_task: str | None = Field(default=None, pattern=r"^[\w-]+$", max_length=300)
     history: list[Turn] = Field(default_factory=list, max_length=4)
     gym: str | None = Field(default=None, pattern=r"^[\w-]{1,120}$")
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")  # the assistant's model picker
+    effort: str | None = Field(default=None, pattern=r"^(fast|balanced|deep)$")
 
 
 def _production_ready(request: Request) -> bool:
@@ -487,7 +528,8 @@ the result follows. Show expected output separately in a fenced text block when 
 """ + MATH_STYLE
     else:
         prompt += "Use plain text. Use a tiny fenced python example if useful.\n"
-    material = json.dumps(body.model_dump(exclude={"gym", "selection", "practice_task", "exercise", "coach_action"}), ensure_ascii=False)
+    material = json.dumps(body.model_dump(exclude={"gym", "selection", "practice_task", "exercise", "coach_action", "provider", "effort"}),
+                          ensure_ascii=False)
     return prompt, material, action
 
 
@@ -505,13 +547,16 @@ def chat(request, body: Question, store, user):
     with ExitStack() as stack:
         gym = None if body.practice_task else body.gym
         config = stack.enter_context(connection(request, store, user, chat_gym=gym))
-        other = chat_provider(store)
+        other = chat_provider(store, body.provider)
         if other is not None:
             return _provider_chat(request, body, store, user, other, rules, material, stack, action)
-        # Thinking off: the reply starts at once instead of after the model's hidden reasoning, and the
-        # affinity key keeps this conversation on one replica so its prompt prefix stays cached (llm.py).
-        payload = {**CHAT_FAST, "model": config["endpoint"], "messages": [{"role": "user", "content": prompt}],
-                   "stream": True, "max_tokens": 4096}
+        # Fast (the default): thinking off, so the reply starts at once instead of after the model's hidden
+        # reasoning; Deep turns it on and leaves room for it. The affinity key keeps this conversation on one
+        # replica so its prompt prefix stays cached (llm.py).
+        deep = body.effort == "deep"
+        payload = {**(llm.THINKING if deep else CHAT_FAST), "model": config["endpoint"],
+                   "messages": [{"role": "user", "content": prompt}], "stream": True,
+                   "max_tokens": OUTPUT_TOKENS if deep else 4096}
         headers = {"Authorization": "Bearer " + token(config),
                    **llm.affinity("chat", getattr(user, "uid", ""), body.gym, body.exercise or body.practice_task or body.context[:200])}
         try:
@@ -535,22 +580,36 @@ def chat(request, body: Question, store, user):
 
 
 def _provider_chat(request, body, store, user, chosen, rules, material, stack, action):
-    """The same chat on another configured model. Its cost counts toward the board's monthly AI cap."""
-    if tutor.board_cap_reached(store):
-        raise HTTPException(429, tutor.BOARD_CAP_MESSAGE)
+    """The same chat on another configured model. Its cost counts toward the board's monthly AI cap and, for a
+    member, toward their own monthly AI budget (gymhub/tutor.py)."""
+    uid = getattr(user, "uid", "") or ""
+    unlimited = user is None or getattr(user, "is_admin", False)
+    try:
+        tutor.check_budget(store, uid, unlimited)
+    except tutor.BudgetExceeded as exc:
+        hint = "" if isinstance(exc, tutor.BoardBudgetExceeded) else " Switch to DeepSeek in the model picker to keep going."
+        raise HTTPException(429, str(exc) + hint) from None
+    effort = body.effort
+
+    def charge(reply):
+        if unlimited:
+            tutor.charge_board(store, reply.usd)
+        else:
+            tutor.charge(store, uid, reply)
+
     client = tutor._client() if chosen.kind == "anthropic" else None
     conversation = f"chat:{getattr(user, 'uid', '')}:{body.gym}:{body.exercise or body.practice_task or body.context[:200]}"
     try:
         if body.exercise or "application/x-ndjson" not in request.headers.get("accept", ""):
-            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
-            tutor.charge_board(store, reply.usd)
+            reply = llm.complete(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation, effort=effort)
+            charge(reply)
             if reply.stop == "refusal" or not reply.text:
                 raise ValueError("no answer")
             if body.exercise:
                 text = tutor.coaching_reply(reply.text, action=action)
                 reviews.assisted(store, user.uid, body.gym, body.exercise)
-                return {"text": text}
-            return {"text": reply.text}
+                return {"text": text, "model": reply.stats()}
+            return {"text": reply.text, "model": reply.stats()}
     except (ValueError, llm.ProviderError, httpx.HTTPError, OSError):
         raise HTTPException(502, "The tutor could not finish the reply. Please try again.") from None
     except Exception as exc:  # the provider's SDK failed
@@ -558,13 +617,13 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
-        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation)
+        gen = llm.stream(chosen, rules, material, max_tokens=4096, client=client, conversation=conversation, effort=effort)
         try:
             while True:
                 yield json.dumps({"text": next(gen)}) + "\n"
         except StopIteration as done:
-            tutor.charge_board(store, done.value.usd)
-            yield '{"done":true}\n'
+            charge(done.value)
+            yield json.dumps({"done": True, "model": done.value.stats()}) + "\n"
         except Exception:  # noqa: BLE001  never forward provider errors
             yield '{"error":"The reply was interrupted. Please try again."}\n'
         finally:

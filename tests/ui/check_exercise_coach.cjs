@@ -16,6 +16,13 @@ async function check(browser, base, ide) {
     const response = await route.fetch();
     await route.fulfill({response, json:{...await response.json(),plan_agent:true}});
   });
+  await page.route("**/api/ai/models", route => route.fulfill({json:{
+    models:[{id:"planner", label:"DeepSeek V4.1 Flash", model:"deepseek", efforts:["fast","deep"], usd_per_answer:{}, surfaces:["chat"]},
+            {id:"claude", label:"Claude Sonnet 5.5", model:"claude-sonnet-5-5", efforts:["fast","balanced","deep"],
+             usd_per_answer:{fast:0.013, balanced:0.02, deep:0.034}, surfaces:["chat","tutor"]}],
+    defaults:{chat:"planner", tutor:"claude"}, budget:null, usage:{usd:0},
+    efforts:[{id:"fast", label:"Fast", hint:"Answers at once"}, {id:"balanced", label:"Balanced", hint:"Thinks briefly first"},
+             {id:"deep", label:"Deep", hint:"Thinks it through"}]}}));
   await page.route("**/api/plans/chat", async route => {
     requests.push(route.request().postDataJSON());
     const replies = {interview:"What is your invariant?", feedback:"Try a tiny input.",
@@ -34,6 +41,9 @@ async function check(browser, base, ide) {
     await coach.getByText("Interview me").click();
     await coach.getByText("What is your invariant?").waitFor();
     assert.equal(requests[0].exercise, "merge_intervals");
+    // The coach answers with the model picked in its composer (ai-picker.js); the board's default until then.
+    assert.deepEqual([requests[0].provider, requests[0].effort], ["planner", "fast"]);
+    await coach.locator(".ai-pick").getByText("DeepSeek V4.1 Flash").waitFor();
     assert(requests[0].context.includes("my draft"));
     await coach.locator("textarea").fill("I keep the intervals ordered.");
     await coach.getByText("Check my reasoning").click();
@@ -45,6 +55,12 @@ async function check(browser, base, ide) {
     assert.equal(requests[2].coach_action, "review");
     assert.equal(await page.evaluate(() => state.editor.getValue()), code);
     if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-ide.png" : "-phone.png")});
+    if (process.env.COACH_SHOTS) {
+      await coach.locator(".ai-pick").click();
+      await coach.locator("form").scrollIntoViewIfNeeded();
+      await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-picker.png" : "-picker-phone.png")});
+      await page.keyboard.press("Escape");
+    }
     await coach.locator("[data-hints]").click();
     await page.locator(ide ? "#ide-preview .hint" : "#tab-hints .hint").first().waitFor();
     if (!ide) await toggle.click();

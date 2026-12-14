@@ -621,6 +621,16 @@ def generate_plan(request: Request, body: planner.Goal, user: User = Depends(cur
     return planner.generate(request, body, store, user)
 
 
+@app.get("/api/ai/models")
+def ai_models(request: Request, user: User = Depends(current_user)):
+    """The assistant's model and effort picker. Members pay for models other than the planner's from their own
+    monthly AI budget (gymhub/tutor.py), so they see it here too."""
+    found = planner.picker(request, store)
+    found["budget"] = None if user.is_admin else tutor.monthly_budget()
+    found["usage"] = tutor.usage(store, user.uid)
+    return found
+
+
 @app.post("/api/plans/chat")
 def study_chat(request: Request, body: planner.Question, user: User = Depends(current_user)):
     if not user.is_admin and (body.practice_task or not body.gym or body.gym not in planner.chat_gyms(request, store, user)):

@@ -837,3 +837,38 @@ button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); 
 .retention button,.retention-due button { margin:5px 0; min-height:40px; }
 .retention-due { border-left:4px solid var(--good); }
 .retention [hidden] { display:none !important; }
+
+/* The assistant's model and effort picker (ai-picker.js), in every assistant composer.
+   Button selectors start at .ai-picker so they win over each composer's own button styles; the menu is on <body>. */
+.ai-picker { position: relative; display: inline-flex; min-width: 0; }
+.ai-picker.off, .ai-picker[hidden] { display: none; }
+.ai-picker .ai-pick { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; min-height: 30px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 400;
+  cursor: pointer; white-space: nowrap; box-shadow: none; }
+.ai-picker .ai-pick > span:first-child { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.ai-picker .ai-pick .ai-effort { color: var(--muted); }
+.ai-picker .ai-pick .ai-effort::before { content: "·"; margin-right: 6px; }
+.ai-picker .ai-pick:hover, .ai-picker .ai-pick[aria-expanded=true] { border-color: var(--accent); }
+.ai-menu { position: fixed; z-index: 1000; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); color: var(--text); box-shadow: 0 12px 32px rgba(16, 24, 40, .18); font-size: 13px; text-align: left; }
+.ai-menu[hidden] { display: none; }
+.ai-menu .ai-head { margin: 4px 6px 6px; color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.ai-menu .ai-models { display: grid; gap: 2px; margin-bottom: 8px; }
+.ai-menu .ai-models button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; padding: 7px 8px;
+  border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; font-size: 13px; min-height: 0; min-width: 0; }
+.ai-menu .ai-models button:hover, .ai-menu .ai-models button:focus-visible { background: var(--code-bg); }
+.ai-menu .ai-models button[aria-checked=true] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ai-menu .ai-models button[aria-checked=true] b::before { content: "✓ "; color: var(--accent); }
+.ai-menu .ai-models b { font-weight: 600; }
+.ai-menu .ai-models small { color: var(--muted); font-size: 11.5px; white-space: nowrap; margin: 0; display: inline; }
+.ai-menu .ai-efforts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border-radius: 9px; background: var(--code-bg); }
+.ai-menu .ai-efforts button { display: block; padding: 6px 4px; border: 0; border-radius: 7px; background: none; color: inherit; font-size: 12.5px;
+  cursor: pointer; min-height: 0; min-width: 0; }
+.ai-menu .ai-efforts button[aria-checked=true] { background: var(--panel); box-shadow: 0 1px 2px rgba(16, 24, 40, .15); font-weight: 600; }
+.ai-menu .ai-efforts button:disabled { color: var(--muted); opacity: .5; cursor: not-allowed; }
+.ai-menu .ai-hint, .ai-menu .ai-budget { margin: 8px 6px 2px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.excerpt-input { flex-wrap: wrap; }
+.excerpt-input textarea { flex-basis: 100%; }
+.excerpt-input .ai-picker { align-self: center; margin-right: auto; }
+.coach-picker { display: inline-flex; margin-right: auto; min-width: 0; }
+.pair-composer .ai-picker { margin-left: auto; margin-right: 6px; }

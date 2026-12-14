@@ -240,7 +240,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           <button class="primary" type="submit">Send</button>
         </div>
         <div role="status"></div>
-        <small>Paid DeepSeek chat. Sending shares this selection, your question and up to four exchanges on this branch. History stays in this tab.</small>
+        <small>Sending shares this selection, your question and up to four exchanges on this branch with the model you pick. History stays in this tab.</small>
       </form>
     </aside></template>`;
   document.body.append(root);
@@ -433,7 +433,9 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const [toggle, pick] = panel.querySelectorAll(".excerpt-nav button");
     wireTutorWindow(panel);
     const title = panel.querySelector("header strong");
+    const picker = aiPicker.mount(form.querySelector(".excerpt-input"), "chat", {before:send});
     const topic = {panel, input, title, context, active:id, request:null, unread:false, close:() => {
+      picker.forget();
       topic.request?.abort();
       panel.remove();
       topics.splice(topics.indexOf(topic), 1);
@@ -545,6 +547,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
           frame = requestAnimationFrame(() => renderFollowing(() => renderSelectionAnswer(answer, partial, false)));
         }, current.signal);
         if (current.signal.aborted) return;
+        aiPicker.answered("chat");
         if (parent < 0) nodes.push({context});
         const id = nodes.length;
         nodes.push({parent:parent < 0 ? id - 1 : parent, question, answer:text});

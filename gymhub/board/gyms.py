@@ -781,7 +781,8 @@ class TutorRequest(BaseModel):
     lang: str = Field(default="", max_length=20)
     code: str | None = Field(default=None, max_length=200_000)
     job_id: str | None = Field(default=None, max_length=80)
-    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")  # admins only: compare models
+    provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")  # the assistant's model picker
+    effort: str | None = Field(default=None, pattern=r"^(fast|balanced|deep)$")
 
 
 @router.get("/api/my/tutor")
@@ -792,9 +793,9 @@ def my_tutor(user: User = Depends(current_user)):
     chosen = tutor.provider(store)
     if chosen is not None:  # learners see whose model reads their code
         reply["provider_label"] = chosen.label
-    if user.is_admin:  # admins can ask any configured model, to compare them on real exercises
-        reply["providers"] = [p.public() for p in llm.available()]
-        reply["provider"] = tutor.provider_id(store)
+    # Everyone can pick any configured model and effort; members pay from their monthly budget.
+    reply["providers"] = [p.public() for p in llm.available()]
+    reply["provider"] = tutor.provider_id(store)
     return reply
 
 
@@ -827,16 +828,12 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
         body.action, gym_title=gym_doc.get("title", gym), lang=lang or "", statement=problem.get("statement", ""),
         hints=problem.get("hints") or [], code=code, output=output,
     )
-    if body.provider and not user.is_admin:
-        raise HTTPException(403, "Only admins can choose the tutor's model")
     if body.previous:
         prompt += f"\n<previous_response>{body.previous}</previous_response>"
     if body.question:
         prompt += f"\n<learner_message>{body.question}</learner_message>"
     try:
-        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider)
-        if not user.is_admin:
-            reply.pop("model", None)
+        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider, effort=body.effort)
         reviews.assisted(store, user.uid, gym, slug)
         return reply
     except tutor.TutorUnavailable as exc:

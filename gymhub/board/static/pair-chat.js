@@ -326,6 +326,7 @@ const pairWorkspace = (() => {
     const log = el(".pair-log"), input = el("textarea"), form = el("form");
     const send = el("[type=submit]"), clear = el(".pair-clear"), error = el(".pair-error");
     const starters = el(".pair-starters");
+    const picker = tutor ? aiPicker.mount(el(".pair-composer > div"), "chat", {before:send}) : null;
     const preview = el(".pair-preview");
     const add = preview.querySelector("button");
     preview.lastElementChild.onclick = () => { preview.hidden = true; };
@@ -422,6 +423,7 @@ const pairWorkspace = (() => {
       send.disabled = pending || !input.value.trim() || input.value.length > input.maxLength;
       clear.disabled = pending;
       clear.hidden = direct || (!history.length && !input.value);
+      if (picker) picker.root.classList.toggle("off", direct);
       input.style.height = "auto";
       input.style.height = Math.min(164,input.scrollHeight + 3) + "px";
     }
@@ -578,6 +580,7 @@ const pairWorkspace = (() => {
               if (near) log.scrollTop = log.scrollHeight;
             }, controller.signal);
           if (!text?.trim()) throw new Error("No reply received. Please try again.");
+          aiPicker.answered("chat");
           history.push({question,answer:text});
           desk?.notify();
         }

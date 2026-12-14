@@ -1131,6 +1131,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   async function tutorReply(body, update, signal) {
+    body = {...aiPicker.choice("chat"), ...body};  // the assistant's model and effort picker (ai-picker.js)
     const scope = state.selectionScope;
     if (scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
     const response = await api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
@@ -1192,7 +1193,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <span role="status" class="small muted"></span>
           <button type="button" hidden>Clear chat</button>
         </div>
-        <p class="small muted">Send shares this ${topic}, your message and up to four recent exchanges with DeepSeek. Only code or output you add to the message is shared. Uses paid Modal inference.</p>
+        <p class="small muted">Send shares this ${topic}, your message and up to four recent exchanges with the model you pick. Only code or output you add to the message is shared.</p>
       </form>`;
     host.prepend(panel);
     const form = panel.querySelector("form");
@@ -1201,6 +1202,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const status = form.querySelector("[role=status]");
     const send = form.querySelector("[type=submit]");
     const clear = form.querySelector("[type=button]");
+    aiPicker.mount(form.querySelector(".scratch-bar"), "chat", {before:status});
     const coach = ["problem", "lesson"].includes(topic) && roundReview.supports(gym)
       ? roundCoach.mount(form, input) : null;
     const history = [];
@@ -1240,14 +1242,15 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       try {
         const text = await tutorReply({gym, context:context().slice(0, 16000), history, question}, partial => {
           if (!reply) {
-            reply = message("DeepSeek", "");
+            reply = message(aiPicker.label("chat") || "Tutor", "");
             status.textContent = "Replying…";
           }
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 28;
           reply.lastElementChild.textContent = partial;
           if (follow) log.scrollTop = log.scrollHeight;
         }, signal);
-        reply ||= message("DeepSeek", "");
+        reply ||= message(aiPicker.label("chat") || "Tutor", "");
+        aiPicker.answered("chat");
         reply.lastElementChild.innerHTML = cardText(text);
         if (pad) exampleButtons(reply, pad);
         history.push({question, answer:text.slice(0, 4000)});
