@@ -853,3 +853,36 @@ def test_weekly_agent_stats_concurrent_delivery_counts_each_submission_once(back
     config, = backend.get("agent_stats", CID)["configs"].values()
     assert config["tasks"]["v"]["attempts"] == config["tasks"]["v"]["solved"] == 2
     assert not agentboard.record(backend, ORIGINAL, SESSION)
+
+
+def test_hosted_recovery_racing_with_late_usage_keeps_each_receipt_once(backend):
+    from gymhub.envtasks import hosted_runs as hosted, spend
+
+    sid = "attempt"
+    session = {"session_id": sid, "where": "remote",
+               "attempt_budget": {"agent_minutes": 20, "usd": 1, "merge_checks": 1}}
+    for key in ("run_worker", "model_late", "model_unknown"):
+        spend.reserve(backend, session, key, 100)
+    backend.set("hosted_capacity", "pilot", {"slots": {"worker": {}, "unrelated": {"until": 500}}})
+    older = {"open": True, "max_parallel": 1, "pending_spend": {"run_worker": 42},
+             "runs": {"worker": {"state": "completed", "sandbox_id": "box", "cleaned": True}}}
+    latest = {**older, "pending_spend": {"run_worker": 42, "model_late": 11}}
+    backend.set(hosted.COLLECTION, sid, latest)
+
+    # The first poll missed a late response. Its acknowledgement may remove
+    # only the entry it actually processed, including after a retry.
+    hosted._flush_charges(backend, sid, older)
+    saved = backend.get(hosted.COLLECTION, sid)
+    assert saved["open"] and saved["pending_spend"] == {"model_late": 11}
+    race_then_retry_aborted([lambda: hosted._flush_charges(backend, sid, older),
+                             lambda: hosted._flush_charges(backend, sid, latest),
+                             lambda: hosted.sweep(backend)])
+    final = backend.get(hosted.COLLECTION, sid)
+    assert not final["open"] and "pending_spend" not in final
+    assert backend.get("hosted_capacity", "pilot") == {"slots": {"unrelated": {"until": 500}}}
+    meter = backend.get("attempt_spend", sid)
+    assert meter["hosted_nano"] == 53
+    assert meter["holds"] == {"model_unknown": 100}
+    with pytest.raises(spend.LimitReached):
+        spend.reserve(backend, session, "run_worker", 100)
+    assert backend.get("attempt_spend", sid) == meter
