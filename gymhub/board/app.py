@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, medals, metrics, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
 from gymhub.board import boxoffice, bench_runner, diagnostics
@@ -733,7 +733,9 @@ def admin_users(_admin: User = Depends(require_admin)):
     for user in users:
         user["usage"] = quotas.usage(store, user["uid"])
     return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
-            "ai": {"enabled": tutor.enabled(), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store)},
+            "ai": {"enabled": tutor.enabled(store), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
+                   "claude": tutor.claude_enabled(), "providers": [p.public() for p in llm.available()],
+                   "tutor_provider": tutor.provider_id(store), "chat_provider": planner.chat_provider_id(store)},
             "guard": fuse.report(), "env_tasks": _env_tasks_mode()}
 
 
@@ -868,12 +870,20 @@ def admin_limits(body: Limits, _admin: User = Depends(require_admin)):
 
 class AiSettings(BaseModel):
     monthly_usd: float = Field(ge=0, le=100_000)
+    tutor_provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
+    chat_provider: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,40}$")
 
 
 @app.put("/api/admin/ai")
 def admin_ai(body: AiSettings, _admin: User = Depends(require_admin)):
-    """The board-wide monthly cap on Claude spend (tutor and essay grading). 0 means no cap."""
-    store.set("settings", "ai", body.model_dump())
+    """The board-wide monthly cap on AI spend (tutor, study chat and essay grading; 0 means no cap), and which
+    configured model the tutor and the study chat use (gymhub/llm.py; "planner" is the study planner's endpoint)."""
+    choices = {p.id for p in llm.available()}
+    for name in ("tutor_provider", "chat_provider"):
+        chosen = getattr(body, name)
+        if chosen and chosen not in choices and not (name == "chat_provider" and chosen == planner.PLANNER_PROVIDER):
+            raise HTTPException(400, f"{chosen} is not set up on this board")
+    store.set("settings", "ai", {key: value for key, value in body.model_dump().items() if value is not None or key == "monthly_usd"}, merge=True)
     return {"ok": True}
 
 
@@ -1204,7 +1214,7 @@ def _public_gym(doc: dict, user: User) -> dict:
     shown.update({
         "role": current, "visibility": gymaccess.visibility(doc), "can_fork": gymaccess.can_fork(current, doc),
         "tags": doc.get("tags") or [],
-        "tutor": bool(doc.get("tutor", True)) and tutor.enabled(),
+        "tutor": bool(doc.get("tutor", True)) and tutor.enabled(store),
     })
     return shown
 

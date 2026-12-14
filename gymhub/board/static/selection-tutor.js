@@ -2,6 +2,31 @@
 
 // Use the board's Markdown parser, with a smaller vocabulary for model replies.
 // Escape raw HTML and suppress images before parsing the result into a DOM.
+// Math in model answers: $$…$$ and \[…\] on their own, $…$ and \(…\) inline, and a line that is only
+// "[ \command … ]" (models whose backslash before the bracket was lost). Cut out before Markdown sees it,
+// so \[ is not unescaped to [ and _ stays math, then put back as KaTeX's own output. Code keeps its text.
+const ANSWER_MATH = /(```[\s\S]*?```|`[^`\n]*`)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|^[ \t]*\[[ \t]+(\\[a-zA-Z][^\n]*?)[ \t]+\][ \t]*$|\\\(([\s\S]+?)\\\)|\$(?![\s\d])([^$\n]+?)(?<!\s)\$/gm;
+
+function cutAnswerMath(text) {
+  const formulas = [];
+  const source = String(text || "").replace(ANSWER_MATH, (whole, code, dollars, brackets, bare, parens, inline) => {
+    if (code) return code;
+    const display = dollars ?? brackets ?? bare;
+    formulas.push({tex: (display ?? parens ?? inline).trim(), display: display != null});
+    return display != null ? `\n\n@@MATH${formulas.length - 1}@@\n\n` : `@@MATH${formulas.length - 1}@@`;
+  });
+  return {source, formulas};
+}
+
+function putAnswerMath(html, formulas) {
+  return html.replace(/@@MATH(\d+)@@/g, (whole, index) => {
+    const formula = formulas[Number(index)];
+    if (!formula) return whole;
+    if (!window.katex) return `<code>${esc(formula.tex)}</code>`;  // KaTeX did not load: show the source
+    return katex.renderToString(formula.tex, {displayMode: formula.display, throwOnError: false, output: "htmlAndMathml"});
+  });
+}
+
 function renderSelectionAnswer(host, text, complete) {
   if (!window.marked || !window.DOMPurify) {
     host.textContent = text;
@@ -10,11 +35,13 @@ function renderSelectionAnswer(host, text, complete) {
   const renderer = new marked.Renderer();
   renderer.html = token => esc(token.text);
   renderer.image = token => esc(token.text);
-  host.innerHTML = DOMPurify.sanitize(marked.parse(text, {renderer}), {
+  const {source, formulas} = cutAnswerMath(text);
+  // KaTeX output goes in after sanitizing: it is built from the formula text, never from model HTML.
+  host.innerHTML = putAnswerMath(DOMPurify.sanitize(marked.parse(source, {renderer}), {
     ALLOWED_TAGS:["p","br","em","strong","del","ul","ol","li","h1","h2","h3","h4","h5","h6",
       "pre","code","blockquote","table","thead","tbody","tr","th","td","hr"],
     ALLOWED_ATTR:["class","start"], ALLOW_DATA_ATTR:false, ALLOW_ARIA_ATTR:false
-  });
+  }), formulas);
   host.classList.add("markdown");
   for (const code of host.querySelectorAll("pre > code")) {
     const language = code.className.replace(/^language-/, "").toLowerCase();

@@ -2593,6 +2593,12 @@ async function renderAccount() {
 
 // The board's daily limits (gymhub/guard.py): what it used today, and a way out when an attack (or a busy
 // day) made it rest.
+function aiChoices(providers, chosen) {
+  const list = providers.some(p => p.id === chosen) || !chosen ? providers : [{id: chosen, label: chosen + " (no key on this board)"}, ...providers];
+  if (!list.length) return `<option value="">No model has a key yet</option>`;
+  return list.map(p => `<option value="${esc(p.id)}"${p.id === chosen ? " selected" : ""}>${esc(p.label)}${p.model ? " · " + esc(p.model) : ""}</option>`).join("");
+}
+
 function guardPanel(guard) {
   if (!guard) return "";
   const names = { reads: "Firestore reads", writes: "Firestore writes", egress: "data sent", requests: "requests" };
@@ -2687,10 +2693,12 @@ async function renderAdmin() {
       </form>
     </section>
     <section class="panel"><h3>AI spend</h3>
-      <p class="muted small">${users.ai.enabled ? "" : "No Anthropic API key is set, so the tutor and essay grading are off. "}Everything the board spends on Claude this month (tutor and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
+      <p class="muted small">${users.ai.enabled ? "" : "The tutor's model has no key on this board, so the tutor is off. "}${users.ai.claude ? "" : "Essay grading needs an Anthropic API key. "}Everything the board spends on AI this month (tutor, study chat and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
       <form id="ai-form" class="admin-form">
         <label>Monthly cap (USD) <input name="monthly_usd" type="number" min="0" max="100000" step="0.01" value="${users.ai.monthly_usd}"></label>
-        <button class="primary">Save cap</button> <span id="ai-saved" class="muted small"></span>
+        <label>Tutor model <select name="tutor_provider">${aiChoices(users.ai.providers, users.ai.tutor_provider)}</select></label>
+        <label>Study chat model <select name="chat_provider">${aiChoices([{id: "planner", label: "Study planner endpoint"}, ...users.ai.providers], users.ai.chat_provider)}</select></label>
+        <button class="primary">Save</button> <span id="ai-saved" class="muted small"></span>
       </form>
     </section>
     ${guardPanel(users.guard)}
@@ -2836,7 +2844,9 @@ async function renderAdmin() {
     event.preventDefault();
     const form = new FormData(event.target);
     try {
-      await api("/api/admin/ai", { method: "PUT", body: JSON.stringify({ monthly_usd: Number(form.get("monthly_usd")) }) });
+      const body = { monthly_usd: Number(form.get("monthly_usd")) };
+      for (const name of ["tutor_provider", "chat_provider"]) if (form.get(name)) body[name] = form.get(name);
+      await api("/api/admin/ai", { method: "PUT", body: JSON.stringify(body) });
       document.getElementById("ai-saved").textContent = "Saved.";
     } catch (error) {
       alert(error.message);

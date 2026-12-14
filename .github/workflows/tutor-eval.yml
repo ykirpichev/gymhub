@@ -1,0 +1,81 @@
+name: Tutor eval
+# Compare tutor models (Claude, OpenAI, open models on Modal's hosted API such as Qwen4-35B-A3B) on quality,
+# speed and cost: examples/tutor-eval/run.py. On demand only: a dispatch, or a claude/** push that changes
+# examples/tutor-eval/RUN. Nothing is scheduled and nothing is kept running: Modal's hosted models bill per
+# token. Keys (models without one are skipped): ANTHROPIC_API_KEY, OPENAI_API_KEY, MODAL_DIRECT_TOKEN (a Modal
+# proxy token "id.secret", the same kind the study planner uses). MODAL_TOKEN_ID/SECRET find the Qwen4
+# endpoint (examples/tutor-eval/modal_endpoints.py); MODAL_DIRECT_ENDPOINTS ("deepseek=<host>,kimi=<host>")
+# adds more Modal models.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models (provider[:model], comma-separated)"
+        default: "claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi"
+      judges:
+        description: "Judges (one per model family)"
+        default: "claude:claude-opus-5-5,openai:gpt-6.3-astra"
+      create_qwen4:
+        description: "Create a Shared (per-token) Qwen4-35B-A3B endpoint on Modal if none exists"
+        type: boolean
+        default: false
+      only:
+        description: "Only these case ids (comma-separated; empty = all)"
+        default: ""
+  push:
+    branches: ["claude/**"]
+    paths: ["examples/tutor-eval/RUN"]
+permissions:
+  contents: read
+concurrency:
+  group: tutor-eval
+  cancel-in-progress: false
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GYMHUB_MODAL_DIRECT_TOKEN: ${{ secrets.MODAL_DIRECT_TOKEN }}
+      MODAL_DIRECT_ENDPOINTS: ${{ secrets.MODAL_DIRECT_ENDPOINTS }}
+      MODELS: ${{ inputs.models || 'claude,claude:claude-haiku-5-5,claude:claude-opus-5-5,openai,openai:gpt-6-luna,openai:gpt-6.3-astra,qwen4,qwen4-fast,deepseek,kimi' }}
+      JUDGES: ${{ inputs.judges || 'claude:claude-opus-5-5,openai:gpt-6.3-astra' }}
+      CREATE_QWEN4: ${{ inputs.create_qwen4 && '--create' || '' }}
+      ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for keys
+        id: keys
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ] && [ -z "$GYMHUB_MODAL_DIRECT_TOKEN" ]; then
+            echo "No ANTHROPIC_API_KEY, OPENAI_API_KEY or MODAL_DIRECT_TOKEN secret, so no model can answer; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.keys.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Install
+        if: steps.keys.outputs.have == '1'
+        run: |
+          pip install -q -r deploy/requirements-board.txt "modal==1.7.0"
+          pip install -q -e .
+          python -m gymhub.gymsfetch
+      - name: Run
+        if: steps.keys.outputs.have == '1'
+        run: |
+          export GYMHUB_LLM_PROVIDERS="$(python examples/tutor-eval/modal_endpoints.py $CREATE_QWEN4)"
+          models="$(python -c 'import json,os; known={"claude","openai"}|{p["id"] for p in json.loads(os.environ["GYMHUB_LLM_PROVIDERS"])}; print(",".join(m for m in os.environ["MODELS"].split(",") if m.split(":")[0] in known))')"
+          python examples/tutor-eval/run.py --gyms gyms --out tutor-eval-out --models "$models" --judges "$JUDGES" --only "$ONLY"
+          cat tutor-eval-out/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.keys.outputs.have == '1'
+        with:
+          name: tutor-eval
+          path: tutor-eval-out
+          if-no-files-found: ignore
