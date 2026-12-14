@@ -55,8 +55,8 @@ const aiPicker = (() => {
   }
   function price(model, effort) {
     const usd = model.usd_per_answer?.[effort];
-    if (usd == null) return model.id === "planner" ? "Included" : "";
-    return usd < 0.001 ? "< $0.001 an answer" : `~$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)} an answer`;
+    const cost = usd == null ? "" : usd < 0.001 ? "< $0.001 an answer" : `~$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)} an answer`;
+    return model.included ? (cost ? cost + " · included" : "Included") : cost;
   }
   function budget() {
     if (!info || info.budget == null) return "";
@@ -66,7 +66,7 @@ const aiPicker = (() => {
   // After an answer from a paid model, show the member's budget as it now stands.
   function answered(surface) {
     const picked = current(surface);
-    if (info?.budget != null && picked?.model.usd_per_answer?.[picked.effort] != null) load(true);
+    if (info?.budget != null && !picked?.model.included && picked?.model.usd_per_answer?.[picked.effort] != null) load(true);
   }
 
   function redraw() {

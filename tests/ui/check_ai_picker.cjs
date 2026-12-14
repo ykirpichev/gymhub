@@ -5,7 +5,7 @@ const {chromium} = require("playwright");
 
 const MODELS = {
   models: [
-    {id:"planner", label:"DeepSeek V4.1 Flash", model:"deepseek", efforts:["fast","deep"], usd_per_answer:{fast:null, deep:null}, surfaces:["chat"]},
+    {id:"planner", label:"DeepSeek V4.1 Flash", model:"deepseek", efforts:["fast","deep"], included:true, usd_per_answer:{fast:0.0017, deep:0.0043}, surfaces:["chat"]},
     {id:"claude", label:"Claude Sonnet 5.5", model:"claude-sonnet-5-5", efforts:["fast","balanced","deep"],
      usd_per_answer:{fast:0.013, balanced:0.02, deep:0.034}, surfaces:["chat","tutor"]},
     {id:"claude-haiku", label:"Claude Haiku 5.5", model:"claude-haiku-5-5", efforts:["fast","balanced","deep"],
@@ -34,6 +34,9 @@ async function check(browser, base, width) {
         json:{detail:{message:"The assistant is ready again in 1 second.", retry_after:1}}});
     }
     requests.push(route.request().postDataJSON());
+    if (route.request().postDataJSON().question === "Fail?") {  // the model fails before its first word
+      return route.fulfill({contentType:"application/x-ndjson", body:'{"error":"Qwen4 answered HTTP 404. Pick another model."}\n'});
+    }
     await route.fulfill({contentType:"application/x-ndjson", body:[{text:"An answer."}, {done:true}].map(x => JSON.stringify(x) + "\n").join("")});
   });
   await page.goto(base + "/#/tasks/drill/double-charge");
@@ -58,7 +61,7 @@ async function check(browser, base, width) {
   const menu = page.locator(".ai-menu:visible");
   await menu.waitFor();
   assert.equal(await menu.locator(".ai-models button").count(), 3);
-  assert.match(await menu.locator("[data-id=planner]").innerText(), /Included/);
+  assert.match(await menu.locator("[data-id=planner]").innerText(), /~\$0\.002 an answer · included/);
   assert(await menu.locator("[data-effort=balanced]").isDisabled());
   assert.match(await menu.locator(".ai-budget").innerText(), /\$0\.12 of your \$2\.00/);
   await menu.locator("[data-id=claude-haiku]").click();
@@ -74,6 +77,12 @@ async function check(browser, base, width) {
   await panel.locator("textarea").press("Enter");
   await panel.getByText("An answer.").nth(1).waitFor();
   assert.deepEqual([requests[1].provider, requests[1].effort], ["claude-haiku", "deep"]);
+  // A failed reply says why, and the question comes back for another try.
+  await panel.locator("textarea").fill("Fail?");
+  await panel.locator("textarea").press("Enter");
+  await panel.locator("[role=status]").getByText("Qwen4 answered HTTP 404. Pick another model.").waitFor();
+  assert.equal(await panel.locator("textarea").inputValue(), "Fail?");
+  await panel.locator("textarea").fill("");
 
   // Escape closes the menu; the choice is kept for the next visit.
   await pick.click();
