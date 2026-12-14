@@ -20,6 +20,7 @@ MODAL_DIRECT_ENDPOINTS ("deepseek=<host>,qwen4=<host>"); hosts and tokens are ne
 import argparse
 import json
 import os
+import re
 import statistics
 import sys
 import time
@@ -50,13 +51,22 @@ def hosts(create_qwen4: bool) -> dict:
     named = dict(p.strip().split("=", 1) for p in os.environ.get("MODAL_DIRECT_ENDPOINTS", "").split(",") if "=" in p)
     if os.environ.get("MODAL_TOKEN_ID"):
         listing = json.loads(modal_endpoints._modal("list", "--json") or "[]")
+        print("Endpoint models:", sorted(set(re.findall(r"[\w.-]+/[\w.-]+", json.dumps(listing)))), file=sys.stderr)
+        try:
+            library = modal_endpoints._modal("library")
+            print("Library (qwen/deepseek):", [l.strip() for l in library.splitlines() if re.search("qwen4|deepseek", l, re.I)][:30], file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001
+            print("library failed:", exc, getattr(exc, "stderr", ""), file=sys.stderr)
         for name, models in MODELS.items():
             for model in models:
                 found = modal_endpoints._hosts_for(model, listing)
                 if found and name not in named:
                     named[name] = found[0]
         if create_qwen4 and "qwen4" not in named:
-            named["qwen4"] = modal_endpoints.qwen4_host(True)
+            try:
+                named["qwen4"] = modal_endpoints.qwen4_host(True)
+            except Exception as exc:  # noqa: BLE001
+                print("Qwen4 create failed:", exc, (getattr(exc, "stderr", "") or "")[-800:], file=sys.stderr)
         print("Endpoints listed:", ", ".join(sorted(named)) or "none", file=sys.stderr)
     return {k: v for k, v in named.items() if v}
 
