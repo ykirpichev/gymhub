@@ -28,6 +28,7 @@ never be able to steer another's (the agent guide tells harnesses to treat it as
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
 
@@ -266,6 +267,15 @@ def edit_card(store: Store, session: dict, mid: str, card_id: str, fields: dict)
             depends = [str(d) for d in fields["depends_on"] or []]
             if any(d not in doc["cards"] or d == card_id for d in depends):
                 raise BoardError(400, "depends_on names other cards of this board")
+            # Only the edited card can introduce a new cycle. Allow repairing old boards.
+            pending, seen = list(depends), set()
+            while pending:
+                dep = pending.pop()
+                if dep == card_id:
+                    raise BoardError(409, "This dependency would create a cycle")
+                if dep not in seen:
+                    seen.add(dep)
+                    pending.extend(doc["cards"].get(dep, {}).get("depends_on") or [])
             card["depends_on"] = depends
         card["touched_at"] = now()
         out["card"] = card
@@ -285,19 +295,21 @@ DIRECTED_NOTE = ("Directed mode: do not take cards, start work or review on your
                  "whoever asked, then wait again.")
 
 
-def _instructed(session: dict, doc: dict, mid: str) -> bool:
+def _instructed(session: dict, doc: dict, mid: str, hosted_run_id: str = "") -> bool:
     """Has this agent's sponsor or the lead told it anything yet (an instruction to it, or to the team)?"""
-    return any(e["to"] in (mid, TEAM) and _instruction(session, e["by"], mid) for e in doc.get("chat") or [])
+    return any(e["to"] in (mid, TEAM) and _instruction(session, e["by"], mid)
+               and e.get("hosted_run_id", hosted_run_id) == hosted_run_id for e in doc.get("chat") or [])
 
 
-def claim(store: Store, session: dict, mid: str, card_id: str) -> dict:
+def claim(store: Store, session: dict, mid: str, card_id: str, *, hosted_run_id: str = "") -> dict:
     from gymhub.envtasks import practice_modes
 
     practice_modes.require(session, mid, "claim", BoardError)
     _member(session, mid)
     _open(session)
     out = {}
-    if directed(session) and member_kind(session, mid) == "agent" and not _instructed(session, load(store, session), mid):
+    if (directed(session) and member_kind(session, mid) == "agent"
+            and not _instructed(session, load(store, session), mid, hosted_run_id)):
         raise BoardError(409, "Wait for instructions: your sponsor or the lead tells you which card to take. " + DIRECTED_NOTE)
 
     def apply(doc):
@@ -833,6 +845,10 @@ def say(store: Store, session: dict, mid: str, text: str, card_id: str = "") -> 
 # stays information (DATA_NOTE). Agents read their messages in the inbox (rank 0), once each.
 
 MAX_CHAT = 300
+MAX_MESSAGE = 4000
+MAX_CHAT_BYTES = MAX_CHAT * MAX_TEXT  # Keep long code blocks within the board document's text budget.
+INBOX_MESSAGE_BUDGET = 50_000  # Leave room in MCP's 60,000-character result for the rest of the inbox.
+MAX_TODO = 30
 TEAM = "team"
 
 
@@ -861,13 +877,16 @@ def set_directed(store: Store, session: dict, mid: str, on: bool) -> dict:
     return {"directed": bool(on)}
 
 
-def message(store: Store, session: dict, mid: str, to: str, text: str) -> dict:
-    """Post to the team ("team") or to one member (a person or an agent)."""
+def message(store: Store, session: dict, mid: str, to: str, text: str, *, hosted_run_id: str = "",
+            edit_id: str | None = None, expected_n: int | None = None) -> dict:
+    """Post a message or replace one's own version, giving the revision a fresh inbox sequence."""
     _member(session, mid)
     _open(session)
-    text = _text(text)
+    text = text.strip() if isinstance(text, str) else ""
     if not text:
         raise BoardError(400, "An empty message")
+    if len(text) > MAX_MESSAGE:
+        raise BoardError(400, f"Shorten your message to {MAX_MESSAGE} characters")
     to = str(to or TEAM)
     if to == "lead":
         to = _lead(session)
@@ -878,11 +897,32 @@ def message(store: Store, session: dict, mid: str, to: str, text: str) -> dict:
     out = {}
 
     def apply(doc):
+        history = list(doc.get("chat") or [])
+        target = to
+        if edit_id is not None:
+            previous = next((m for m in history if m["id"] == edit_id and m["by"] == mid), None)
+            if not previous or previous.get("hosted_run_id"):
+                raise BoardError(404, "No editable message found")
+            if previous["n"] != expected_n:
+                raise BoardError(409, "This message changed. Copy your draft and reopen the latest version.")
+            if previous["text"] == text:
+                out["message"] = previous
+                return
+            target = previous["to"]
+            history.remove(previous)
         doc["mseq"] = int(doc.get("mseq") or 0) + 1
-        entry = {"id": "m_" + secrets.token_hex(4), "n": doc["mseq"], "at": now(), "by": mid, "by_kind": member_kind(session, mid),
-                 "to": to, "text": text}
-        doc["chat"] = (list(doc.get("chat") or []) + [entry])[-MAX_CHAT:]
-        _event(doc, "message", ["*"] if to == TEAM else [to], mid, message=entry["id"])
+        entry = {"id": edit_id or "m_" + secrets.token_hex(4), "n": doc["mseq"], "at": now(), "by": mid,
+                 "by_kind": member_kind(session, mid), "to": target, "text": text}
+        if edit_id is not None:
+            entry["edited"] = True
+        if hosted_run_id:
+            entry["hosted_run_id"] = hosted_run_id
+        history = (history + [entry])[-MAX_CHAT:]
+        size = sum(len(item["text"].encode("utf-8")) for item in history)
+        while size > MAX_CHAT_BYTES:
+            size -= len(history.pop(0)["text"].encode("utf-8"))
+        doc["chat"] = history
+        _event(doc, "message", ["*"] if target == TEAM else [target], mid, message=entry["id"])
         out["message"] = entry
 
     _change(store, session, apply)
@@ -903,10 +943,25 @@ def chat(session: dict, doc: dict, mid: str, limit: int = 100) -> list[dict]:
             for entry in (doc.get("chat") or []) if _can_see(session, entry, mid)][-limit:]
 
 
-def _unread(session: dict, doc: dict, mid: str) -> list[dict]:
-    seen = int((doc.get("read") or {}).get(mid) or 0)
-    return [entry for entry in doc.get("chat") or [] if entry["n"] > seen and entry["by"] != mid
+def _unread(doc: dict, mid: str, hosted_run_id: str = "", *, cursor: str = "") -> list[dict]:
+    seen = int((doc.get("read") or {}).get(cursor or ("run:" + hosted_run_id if hosted_run_id else mid)) or 0)
+    return [entry for entry in doc.get("chat") or [] if entry.get("hosted_run_id", "") == hosted_run_id
+            and entry["n"] > seen and entry["by"] != mid
             and (entry["to"] == mid or entry["to"] == TEAM)]
+
+
+def hosted_wake(store: Store, session: dict, mid: str, run_id: str) -> dict:
+    """Non-consuming signal. Chat and board events have independent sequence numbers."""
+    doc = _renew(store, session, load(store, session), mid)
+    unread = _unread(doc, mid, cursor="hosted:" + mid) + _unread(doc, mid, run_id)
+    kinds = {"ask", "handed", "answered", "overturned", "rejected", "conflict", "regressed", "autonomous"}
+    if not directed(session):
+        kinds.update(("review_needed", "card_added", "released"))
+    event = max((e["seq"] for e in doc.get("events", []) if e["kind"] in kinds and e["by"] != mid
+                 and (mid in e["to"] or "*" in e["to"])), default=0)
+    # The oldest unread item changes when a bounded inbox batch is drained.
+    return {"event": event, "message": min((e["n"] for e in unread), default=0),
+            "latest": max((e["n"] for e in unread), default=0)}
 
 
 def _mark_read(store: Store, session: dict, mid: str, upto: int) -> None:
@@ -932,7 +987,7 @@ def sandboxes(session: dict, version: dict | None = None) -> dict:
 
 
 def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[dict] | None = None,
-          version: dict | None = None, messages: bool = True, *, doc: dict | None = None) -> dict:
+          version: dict | None = None, messages: bool = True, *, doc: dict | None = None, hosted_run_id: str = "") -> dict:
     """What needs this member now (`todo`, ranked) and what happened since `after` (`events`). One call
     per poll: an agent's whole loop is "read the inbox, act on the top item, else go on with your card"."""
     _member(session, mid)
@@ -978,23 +1033,40 @@ def inbox(store: Store, session: dict, mid: str, after: int = 0, merges: list[di
             if card["state"] == "open" and ready:
                 todo.append({"rank": 7, "kind": "open_card", "card": card["id"], "title": card["title"], "card_kind": card["kind"],
                              "at": card.get("touched_at")})
-    unread = _unread(session, doc, mid) if messages and member_kind(session, mid) == "agent" else []
-    for entry in unread:  # an agent reads each message once, here, at the top of its inbox
-        todo.append({"rank": 0, "kind": "message", "message": entry["id"], "by": entry["by"], "by_kind": entry["by_kind"],
-                     "to": entry["to"], "text": entry["text"], "instruction": _instruction(session, entry["by"], mid), "at": entry["at"]})
-    if unread:
-        _mark_read(store, session, mid, max(entry["n"] for entry in unread))
+    # A browser or external client reading the same seat must not drain a hosted inbox.
+    public_cursor = "hosted:" + mid if hosted_run_id else mid
+    unread = _unread(doc, mid, cursor=public_cursor) if messages and member_kind(session, mid) == "agent" else []
+    # Separate cursor so a different client polling the seat cannot consume editor messages.
+    editor = _unread(doc, mid, hosted_run_id) if messages and hosted_run_id else []
+    # Advance each cursor only through complete messages that will fit in this reply.
+    cursors = {}
+    remaining = INBOX_MESSAGE_BUDGET
+    for entry in sorted(unread + editor, key=lambda e: e["n"])[:MAX_TODO]:
+        item = {"rank": 0, "kind": "message", "message": entry["id"], "by": entry["by"], "by_kind": entry["by_kind"],
+                "to": entry["to"], "text": entry["text"], "instruction": _instruction(session, entry["by"], mid), "at": entry["at"]}
+        if entry.get("edited"):
+            item["edited"] = True
+        remaining -= len(json.dumps(item, indent=1))
+        if remaining < 0 and cursors:
+            break
+        todo.append(item)
+        cursors["run:" + hosted_run_id if entry.get("hosted_run_id") else public_cursor] = entry["n"]
+    for cursor, upto in cursors.items():
+        _mark_read(store, session, cursor, upto)
     todo.sort(key=lambda item: (item["rank"], item.get("at") or 0))
     events = [e for e in doc.get("events") or [] if e["seq"] > int(after or 0) and (mid in e["to"] or "*" in e["to"]) and e["by"] != mid]
-    return {"seq": int(doc.get("seq") or 0), "todo": todo[:30], "events": events[-50:],
-            "note": DATA_NOTE + (" " + DIRECTED_NOTE if waits else ""), "directed": directed(session)}
+    directed_note = ("Directed mode: only do work requested by a message marked instruction. "
+                     "When idle, yield the turn. The worker monitors chat." if hosted_run_id else DIRECTED_NOTE)
+    return {"seq": int(doc.get("seq") or 0), "todo": todo[:MAX_TODO], "events": events[-50:],
+            "note": DATA_NOTE + (" " + directed_note if waits else ""), "directed": directed(session)}
 
 
 WAIT_MAX = 25  # seconds an agent's inbox call may wait for something new
 WAIT_STEP = 5  # one small read per step while it waits
 
 
-def wait_inbox(store: Store, session_id: str, mid: str, after: int, seconds: float, load_session, sleep=None) -> dict:
+def wait_inbox(store: Store, session_id: str, mid: str, after: int, seconds: float, load_session, sleep=None, *,
+               hosted_run_id: str = "") -> dict:
     """The inbox, but when nothing needs `mid` yet, look again every WAIT_STEP seconds for up to `seconds`
     (at most WAIT_MAX): a message, an ask or a review reaches a waiting agent within seconds, for a few
     reads instead of one model call per poll. `load_session()` reads the session again (it may end)."""
@@ -1004,12 +1076,12 @@ def wait_inbox(store: Store, session_id: str, mid: str, after: int, seconds: flo
     deadline = time.monotonic() + max(0.0, min(float(seconds or 0), WAIT_MAX))
     while True:
         session = load_session()
-        out = inbox(store, session, mid, after)
+        out = inbox(store, session, mid, after, hosted_run_id=hosted_run_id)
         worth = [item for item in out["todo"] if item["kind"] not in ("card", "open_card")]
         fresh = [e for e in out["events"] if e["seq"] > int(after or 0)]
         if worth or fresh or session.get("state") not in ("ready", "running") or time.monotonic() >= deadline:
             return out
-        seq = int((store.get(COLLECTION, session_id) or {}).get("seq") or 0)
+        seq = out["seq"]
         while time.monotonic() < deadline:
             sleep(WAIT_STEP)
             if int((store.get(COLLECTION, session_id) or {}).get("seq") or 0) != seq:
@@ -1044,8 +1116,6 @@ def brief(store: Store, session: dict, mid: str, card_id: str, merges: list[dict
     """What a member needs to work one card, capped at about BRIEF_BYTES: the card, main's score, the
     team's decisions, findings and the last handoff on it, the member's own asks, and what the merge
     queue said about this card's requests."""
-    import json
-
     _member(session, mid)
     doc = load(store, session, version)
     card = _card(doc, card_id)

@@ -36,7 +36,7 @@ const vm = require("node:vm");
       await page.evaluate(() => {
         window.esc = (x) => String(x ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         window.calls = [];
-        window.responses = [{ summary: { members: [], cards: [], asks: [], notes: [], attention: {}, decisions: [] } }];
+        window.responses = [{ can_inspect_evidence: true, summary: { members: [], cards: [], asks: [], notes: [], attention: {}, decisions: [] } }];
         window.api = async (url) => {
           window.calls.push(url);
           const next = window.responses.shift();
@@ -107,6 +107,24 @@ const vm = require("node:vm");
       assert.equal(await page.locator("[data-replay-load]").isVisible(), false);
       assert.equal(await page.getByRole("status").evaluate((el) => el === document.activeElement), true);
       assert.doesNotMatch(await page.locator("#summary").innerText(), /Try again|PRIVATE-server-detail/);
+      await page.evaluate(() => responses.push({task:"teams/example", revision:3, status:"passed", checks:{snapshot:true},
+        verified:false, scores:{part_prefix:1, system:null}, elapsed_ms:2000, hosted:{runs:2, calls:1, cleanup_reports:1,
+        models:["<b>example</b>"], input_tokens:42, output_tokens:20, unresolved_calls:1, inference_usd:null, budget_usd:3}}));
+      await page.getByRole("button",{name:"Load run report"}).click();
+      assert.equal(await page.evaluate(() => calls.at(-1)), "/api/env/sessions/ses_example/team/evidence");
+      const report = page.locator("section:has([data-report-download])");
+      assert.match(await report.innerText(), /Incomplete verification · passed/);
+      assert.match(await report.innerText(), /Inference unsettled · 1 unresolved/);
+      assert.match(await report.innerText(), /<b>example<\/b>/);
+      const download = page.waitForEvent("download");
+      await report.getByRole("button",{name:"Export report"}).click();
+      assert.equal(JSON.parse(fs.readFileSync(await (await download).path(),"utf8")).elapsed_ms,2000);
+      const graph = await page.evaluate(() => envTaskGraph([
+        {id:"b",title:"Deploy",depends_on:["a"],state:"open"}, {id:"a",title:"Tests",state:"open"},
+        {id:"c",title:"Legacy",depends_on:["d"]}, {id:"d",title:"Cycle",depends_on:["c"]}], {}, null));
+      assert(graph.indexOf("Tests") < graph.indexOf("Deploy"));
+      assert.match(graph, /Blocked/);
+      assert.match(graph, /circular dependencies/);
       assert.deepEqual(errors, []);
       checked.push(width);
       await page.close();

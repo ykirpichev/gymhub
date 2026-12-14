@@ -8,6 +8,7 @@ const FILE_ICONS = { cuda: "CU", cpp: "C++", rust: "RS", pytorch: "PY", python: 
 
 async function renderIde(gymId, slug) {
   document.body.classList.add("ide-mode");
+  const scope = state.selectionScope;
   const ide = {
     gymId,
     slug,
@@ -33,17 +34,19 @@ async function renderIde(gymId, slug) {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
     window.removeEventListener("keydown", onKey, true);
+    state.editor?.setModel(null);
     for (const model of ide.models.values()) model.dispose();
     ide.cases?.dispose();
   };
 
-  const overview = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
+  const overview = await flashCourse.load(gymId);
   ide.gym = overview.gym;
   ide.problems = overview.problems;
+  ide.mastery = overview.mastery || {};
   ide.progress = overview.progress || { exercises: {} };
   let gyms = [];
   try {
-    gyms = (await api("/api/overview?view=gyms")).gyms;
+    gyms = flashCourse.catalog((await api("/api/overview")).gyms);
   } catch {}
   const langMeta = Object.fromEntries((ide.gym.langs || []).map((lang) => [lang.id, lang]));
 
@@ -52,6 +55,7 @@ async function renderIde(gymId, slug) {
       <div class="ide-title">
         <a href="#/" class="ide-home" title="Control board">◆ GymHub</a>
         <div class="ide-title-center" id="ide-title"></div>
+        <button id="ide-coach-toggle" class="ide-switch" aria-controls="ide-coach" aria-expanded="false">Coach</button>
         <button id="ide-simple" class="ide-switch" title="Back to the simple editor (remembered in this browser)">Simple view</button>
         <span id="ide-runner" class="ide-title-right"></span>
       </div>
@@ -59,7 +63,7 @@ async function renderIde(gymId, slug) {
         <nav class="ide-activity">
           ${gyms
             .map(
-              (gym) => `<a href="#/gym/${esc(gym.id)}" class="ide-act ${gym.id === gymId ? "active" : ""}" data-gym="${esc(gym.id)}" title="${esc(gym.title)}">${esc(IDE_GYM_ICONS[gym.id] || gym.id.slice(0, 3).toUpperCase())}</a>`
+              (gym) => `<a href="#/gym/${esc(gym.id)}" class="ide-act ${gym.id === ide.gym.id ? "active" : ""}" data-gym="${esc(gym.id)}" title="${esc(gym.title)}">${esc(IDE_GYM_ICONS[gym.id] || gym.id.slice(0, 3).toUpperCase())}</a>`
             )
             .join("")}
           <div class="spacer"></div>
@@ -69,6 +73,7 @@ async function renderIde(gymId, slug) {
         <aside class="ide-sidebar" id="ide-sidebar">
           <div class="ide-side-head">EXPLORER</div>
           <div class="ide-side-section">${esc((ide.gym.title || gymId).toUpperCase())}</div>
+          <div id="ide-mastery"></div>
           <div class="ide-tree" id="ide-tree"></div>
         </aside>
         <div class="ide-resizer v" data-resize="sidebar"></div>
@@ -92,6 +97,7 @@ async function renderIde(gymId, slug) {
                     <button id="ide-save">Save to machine (Ctrl+S)</button>
                     <button id="ide-reload">Load the file from my machine</button>
                     <button id="ide-starter">Reset to starter</button>
+                    ${vimMenuButton}
                     <button id="ide-toggle-preview">Toggle problem pane</button>
                   </div></details>
                 </div>
@@ -117,6 +123,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
             <div class="ide-cases cases hidden" id="ide-cases"></div>
           </div>
         </section>
+        <aside id="ide-coach" class="ide-coach hidden" aria-label="Exercise coach">
+          <header><strong>Coach</strong><button aria-label="Close coach" id="ide-coach-close">×</button></header>
+          <div class="ide-coach-body" id="ide-coach-body"></div>
+        </aside>
       </div>
       <footer class="ide-status">
         <span id="st-gym"></span>
@@ -143,6 +153,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (!force && ide.cache.has(target)) return ide.cache.get(target);
     const data = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(target)}`);
     ide.cache.set(target, data);
+    ide.mastery[target] = data.mastery || {};
     if (data.progress) ide.progress.exercises[target] = data.progress;
     if (!ide.hintsShown.has(target)) ide.hintsShown.set(target, data.progress?.hints_seen || 0);
     return data;
@@ -154,7 +165,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
 
   // ---------- explorer ------------------------------------------------------------------------
 
+  // Open other runtimes through the router. Monaco models, drafts and submissions
+  // belong to this editor's grading package.
+  const externalStep = p => overview.packages && (p.kind !== "code" || flashCourse.runtime(ide.gym.id, p.slug) !== gymId);
+
   function renderTree() {
+    $("ide-mastery").innerHTML = exerciseCoach.overview(gymId, ide.problems, ide.mastery);
     const tracks = new Map();
     for (const problem of ide.problems) {
       if (!tracks.has(problem.track)) tracks.set(problem.track, []);
@@ -164,13 +180,20 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     for (const [track, problems] of tracks) {
       html += `<div class="ide-tree-track">${esc(track)}</div>`;
       for (const problem of problems) {
+        if (externalStep(problem)) {
+          const mark = exerciseState(ide.progress, overview.tests_changed, problem);
+          html += `<a class="ide-node" href="${courseHref(ide.gym.id, problem.slug)}">
+            <span class="${mark.cls}">${mark.mark}</span><span class="name">${esc(problem.title)}</span> ↗</a>`;
+          continue;
+        }
         const solved = (problem.langs || []).some((lang) => langState(ide.progress, problem.slug, lang).cls === "good");
         const tried = (problem.langs || []).some((lang) => langState(ide.progress, problem.slug, lang).cls === "bad");
-        const mark = solved ? `<span class="good">✓</span>` : tried ? `<span class="bad">✗</span>` : `<span class="none">·</span>`;
+        const level = exerciseCoach.level(ide.mastery[problem.slug]);
+        const mark = level ? `<span class="good" title="${level}" aria-label="${level}">${level === "Mastered" ? "★" : "◆"}</span>` : solved ? `<span class="good">✓</span>` : tried ? `<span class="bad">✗</span>` : `<span class="none">·</span>`;
         const open = ide.expanded.has(problem.slug);
         html += `<div class="ide-node exercise ${problem.slug === ide.slug ? "current" : ""}" tabindex="0" role="button" data-slug="${esc(problem.slug)}">
           <span class="twisty">${open ? "▾" : "▸"}</span>${mark}<span class="name">${esc(problem.slug)}</span>
-          <span class="level ${esc(problem.difficulty)}">${esc(problem.difficulty[0].toUpperCase())}</span></div>`;
+          <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(ide.gym, problem.difficulty)[0].toUpperCase())}</span></div>`;
         if (open) {
           const files = [
             { kind: "problem", name: "PROBLEM.md", icon: FILE_ICONS.md },
@@ -200,7 +223,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   }
 
   $("ide-tree").addEventListener("click", async (event) => {
-    const node = event.target.closest(".ide-node");
+    const node = event.target.closest(".ide-node[data-slug]");
     if (!node) return;
     const target = node.dataset.slug;
     if (node.classList.contains("exercise")) {
@@ -254,6 +277,8 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (ide.preview === "problem") {
       // A ladder (app.js ladderHtml) sits above the statement here too: its rungs open as the benches climb.
       $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`) + md(problem.statement);
+      if (gymId === "flash-kernels") flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, problem), data);
+      if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
         ladderPeek.add(`${gymId}/${ide.slug}`);
         renderPreview();
@@ -274,7 +299,9 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       if (button)
         button.addEventListener("click", () => {
           const count = (ide.hintsShown.get(ide.slug) || 0) + 1;
+          studySkills.noteHelp("answer/#/gym/"+gymId+"/"+ide.slug,location.hash,"hint");
           ide.hintsShown.set(ide.slug, count);
+          refreshCoach?.();
           renderPreview();
           api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug: ide.slug, action: "hint", options: { count } }) }).catch(() => {});
         });
@@ -283,6 +310,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   }
 
   function showPreview(kind) {
+    if (innerWidth <= 1050) toggleCoach(false);
     ide.preview = kind;
     setPreviewVisible(true);
     renderPreview();
@@ -316,6 +344,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     theme: dark ? "vs-dark" : "vs",
     automaticLayout: true,
     fixedOverflowWidgets: true,
+    occurrencesHighlight: "off", // Monaco 0.52 cancels pending highlights when switching files.
     fontFamily: 'Menlo, "SF Mono", "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace',
     fontSize: 14,
     lineHeight: 21,
@@ -337,6 +366,27 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     acceptSuggestionOnEnter: "smart",
   });
   state.editor = editor;
+  let refreshCoach;
+  function toggleCoach(open) {
+    $("ide-coach").classList.toggle("hidden", !open);
+    $("ide-coach-toggle").setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    if (refreshCoach) return refreshCoach();
+    refreshCoach = exerciseCoach.mount($("ide-coach-body"), ide.gym, () => {
+      const tab = activeTab();
+      if (!tab || ide.disposed) return null;
+      return {data:ide.cache.get(tab.slug), lang:tab.lang, code:ide.models.get(tab.id).getValue(), shown:ide.hintsShown.get(tab.slug)};
+    }, async () => {
+      const tab = activeTab();
+      if (!tab) return;
+      await selectExercise(tab.slug);
+      if (ide.disposed || activeTab() !== tab) return;
+      showPreview("hints");
+      if (!ide.hintsShown.get(tab.slug)) $("ide-hint-next")?.click();
+    });
+  }
+  $("ide-coach-toggle").onclick = () => toggleCoach($("ide-coach").classList.contains("hidden"));
+  $("ide-coach-close").onclick = () => { toggleCoach(false); editor.focus(); };
   document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
 
   function dirty(tab) {
@@ -380,6 +430,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (index < 0) return;
     ide.codeTabs.splice(index, 1);
     // The draft stays in this browser; closing a tab never loses work.
+    if (ide.active === id) {
+      ide.passNotice?.remove();
+      editor.setModel(null);
+    }
     ide.models.get(id)?.dispose();
     ide.models.delete(id);
     ide.viewStates.delete(id);
@@ -387,7 +441,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       const next = ide.codeTabs[Math.min(index, ide.codeTabs.length - 1)];
       ide.active = null;
       if (next) activate(next.id);
-      else editor.setModel(null);
+      else { editor.setModel(null); refreshCoach?.(); }
     }
     renderCodeTabs();
     renderTree();
@@ -403,6 +457,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const uri = monaco.Uri.parse(`file:///${gymId}/${tab.slug}/${tab.name}`);
     const model = monaco.editor.createModel(value, langMeta[tab.lang]?.editor || "python", uri);
     model.onDidChangeContent(() => {
+      if (ide.active === tab.id) ide.passNotice?.remove();
       if (model.__programmatic) return;
       const machineNow = current(tab.slug)[tab.lang] ?? "";
       const code = model.getValue();
@@ -436,9 +491,11 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   function activate(id) {
     const tab = tabOf(id);
     if (!tab) return;
+    if (id !== ide.active) ide.passNotice?.remove();
     if (ide.active && editor.getModel()) ide.viewStates.set(ide.active, editor.saveViewState());
     ide.active = id;
     editor.setModel(modelFor(tab));
+    refreshCoach?.();
     const view = ide.viewStates.get(id);
     if (view) editor.restoreViewState(view);
     editor.focus();
@@ -476,9 +533,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     await loadProblem(target);
     if (ide.slug !== target || !ide.cases) {
       ide.slug = target;
+      scope.reading = ide.cache.get(target).problem;
+      ide.preview = "problem";
+      scope.coding = (scope.reading.kind || "code") === "code";
       mountExerciseCases();
       ide.expanded.add(target);
-      history.replaceState(null, "", `#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(target)}`);
+      history.replaceState(null, "", courseHref(ide.gym.id, target));
       renderPreview();
       renderRuns();
     }
@@ -487,6 +547,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   }
 
   async function openExercise(target) {
+    if (overview.packages && flashCourse.runtime(ide.gym.id, target) !== gymId) {
+      location.hash = courseHref(ide.gym.id, target);
+      return;
+    }
     await selectExercise(target);
     const data = ide.cache.get(target);
     const langs = data.problem.langs || [];
@@ -515,28 +579,50 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     $("st-job").innerHTML = live ? `<span class="spin">◌</span> ${esc(actionLabel(job.action))}…` : job.status ? `${job.ok ? "✓" : "✗"} ${esc(actionLabel(job.action))}` : "";
   }
 
-  async function poll(jobId, tab) {
+  async function poll(jobId, tab, attempt) {
     if (ide.disposed) return;
     try {
       const job = await followJob(jobId, (update) => !ide.disposed && renderJob(update));
       if (ide.disposed) return;
       ide.activeJob = null;
       await refreshExercise(tab.slug, job.action === "reset" ? tab : null);
+      if (ide.disposed) return;
       if (job.action !== "run") {
-        const fresh = await api(`/api/gyms/${encodeURIComponent(gymId)}`).catch(() => null);
+        const fresh = await flashCourse.load(gymId).catch(() => null);
+        if (ide.disposed) return;
         if (fresh) {
           ide.progress = fresh.progress;
+          ide.mastery = fresh.mastery || {};
           ide.problems = fresh.problems;
           renderTree();
         }
       }
+      studySkills.graded(gymId,tab.slug,job);
+      if (!job.ok || job.status !== "done" || ide.latestAttempt !== attempt ||
+          activeTab() !== tab || ide.slug !== tab.slug || editor.getValue() !== attempt.code) return;
+      if (job.action === "run" && !attempt.options?.only_custom) {
+        ide.passNotice = toast("Run passed. Submit to record your progress.", [
+          {label: "Submit & next →", run: () => submit("test", true)}
+        ]);
+      } else if (job.action === "test") {
+        const next = nextProblem(gymId, tab.slug, rememberOutline(gymId, ide));
+        const go = () => next.slug ? openExercise(next.slug) : location.hash = next.href;
+        if (attempt.advance && next.slug) return go();
+        const actions = [];
+        if (!ide.cache.get(tab.slug)?.problem.warmup && !ide.mastery[tab.slug]?.independent_at) {
+          actions.push({label:"Start independent check", run:() => location.hash = exerciseCoach.path(gymId, tab.slug)});
+        }
+        actions.push({label: next.label + " →", run: go});
+        ide.passNotice = toast(next.title ? `Solved. Up next · ${next.title}` : "Problem solved.", actions);
+      }
     } catch (error) {
+      if (ide.disposed || ide.latestAttempt !== attempt) return;
       $("ide-job").textContent = `Lost track of the job: ${error.message}`;
-      state.pollTimer = setTimeout(() => poll(jobId, tab), 3000);
+      state.pollTimer = setTimeout(() => poll(jobId, tab, attempt), 3000);
     }
   }
 
-  async function submit(action) {
+  async function submit(action, advance = false) {
     const tab = activeTab();
     if (!tab || ide.activeJob) {
       if (!tab) toast("Open a solution file first.");
@@ -559,15 +645,22 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         return;
       }
     }
-    showPanel("output");
+    if (action !== "save" || ide.panel) showPanel("output");
+    ide.passNotice?.remove();
+    ide.latestAttempt = {...body, advance};
+    ide.activeJob = "pending";
     try {
       const { id, warning } = await api("/api/jobs", { method: "POST", body: JSON.stringify(body) });
+      if (ide.disposed) return;
       ide.activeJob = id;
       ide.queueWarning = warning || "";
       if (warning) toast(warning);
       renderJob({ status: "queued", action, lang: tab.lang, slug: tab.slug, output: "" });
-      poll(id, tab);
+      poll(id, tab, ide.latestAttempt);
     } catch (error) {
+      ide.activeJob = null;
+      if (ide.disposed) return;
+      showPanel("output");
       $("ide-output").textContent = error.message;
     }
   }
@@ -583,12 +676,16 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       else if (!readDraft(gymId, tab.slug, tab.lang)) setModelValue(model, machine); // edited locally, no draft here
     }
     renderCodeTabs();
+    refreshCoach?.();
     renderRuns();
     updateStatus();
   }
 
   function renderRuns() {
     const data = ide.cache.get(ide.slug);
+    if (gymId === "flash-kernels" && ide.preview === "problem" && data) {
+      flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, data.problem), data);
+    }
     const jobs = data?.jobs || [];
     $("ide-runs").innerHTML = jobs.length
       ? `<table class="table"><tbody>${historyRows(jobs)}</tbody></table>`
@@ -640,7 +737,15 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   }
 
   function toggleSidebar() {
-    ide.sidebar = !ide.sidebar;
+    if (innerWidth <= 1380 && !$("ide-coach").classList.contains("hidden")) {
+      toggleCoach(false);
+      if (ide.sidebar) return;
+    }
+    setSidebar(!ide.sidebar);
+  }
+
+  function setSidebar(show) {
+    ide.sidebar = show;
     $("ide-sidebar").classList.toggle("hidden", !ide.sidebar);
     document.querySelector('[data-resize="sidebar"]').classList.toggle("hidden", !ide.sidebar);
   }
@@ -652,33 +757,16 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   $("ide-panel-close").addEventListener("click", togglePanel);
   $("ide-toggle-sidebar").addEventListener("click", toggleSidebar);
 
-  document.querySelectorAll(".ide-resizer").forEach((handle) => {
-    handle.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      handle.setPointerCapture(event.pointerId);
-      const kind = handle.dataset.resize;
-      const target = { sidebar: $("ide-sidebar"), preview: $("ide-preview-group"), panel: $("ide-panel") }[kind];
-      const start = kind === "panel" ? event.clientY : event.clientX;
-      const size = kind === "panel" ? target.offsetHeight : target.offsetWidth;
-      const move = (e) => {
-        const delta = (kind === "panel" ? start - e.clientY : e.clientX - start);
-        const value = Math.max(kind === "panel" ? 60 : 160, size + delta);
-        target.style.flexBasis = `${value}px`;
-      };
-      const up = () => {
-        handle.removeEventListener("pointermove", move);
-        handle.removeEventListener("pointerup", up);
-      };
-      handle.addEventListener("pointermove", move);
-      handle.addEventListener("pointerup", up);
-    });
-  });
+  const grip = kind => document.querySelector(`[data-resize="${kind}"]`);
+  bindPaneGrip(grip("sidebar"), $("ide-sidebar"), "Explorer", 160, 660);
+  bindPaneGrip(grip("preview"), $("ide-preview-group"), "Problem", 180, 480);
+  bindPaneGrip(grip("panel"), $("ide-panel"), "Output", 60, 220, $("ide-groups"));
 
   // ---------- status bar, toasts, quick open ----------------------------------------------------
 
   function updateStatus() {
     const tab = activeTab();
-    $("st-gym").textContent = `⎇ ${gymId}`;
+    $("st-gym").textContent = `⎇ ${ide.gym.id}`;
     const runners = state.runners || [];
     const runner = runners.find((r) => r.online);
     $("st-runner").innerHTML = runner ? `● ${esc(runner.name)}${gpuLabel(runner) ? ` · ${esc(gpuLabel(runner))}` : ""}${runner.busy ? " · busy" : ""}` : `<span class="warn">● ${state.me?.pools ? "runner offline" : "no worker online"}</span>`;
@@ -688,7 +776,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       $("st-pos").textContent = position ? `Ln ${position.lineNumber}, Col ${position.column}` : "";
       $("st-lang").textContent = langMeta[tab.lang]?.label || tab.lang;
       const s = langState(ide.progress, tab.slug, tab.lang);
-      $("st-solved").textContent = `${s.mark} ${s.title}`;
+      $("st-solved").textContent = exerciseCoach.level(ide.mastery[tab.slug]) || `${s.mark} ${s.title}`;
     } else {
       $("st-pos").textContent = $("st-lang").textContent = $("st-solved").textContent = "";
     }
@@ -710,11 +798,16 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     });
     $("ide-toasts").appendChild(element);
     if (!actions.length) setTimeout(() => element.remove(), 5000);
+    return element;
   }
 
   function quickOpen() {
     const items = [];
     for (const problem of ide.problems) {
+      if (externalStep(problem)) {
+        items.push({label: problem.title, detail: problem.track, run: () => location.hash = courseHref(ide.gym.id, problem.slug)});
+        continue;
+      }
       for (const lang of problem.langs || []) items.push({ label: `${problem.slug}/${langMeta[lang]?.file || lang}`, detail: problem.title, run: () => openCode(problem.slug, lang) });
       items.push({ label: `${problem.slug}/PROBLEM.md`, detail: problem.title, run: async () => { await selectExercise(problem.slug); showPreview("problem"); } });
     }
@@ -806,7 +899,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyJ, togglePanel);
 
   function onKey(event) {
-    if (editor.hasTextFocus() || !(event.ctrlKey || event.metaKey)) return;
+    if (event.target.closest?.("#ide-coach")) {
+      if (event.key === "Escape") $("ide-coach-close").click();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();
+      return;
+    }
+    if (editor.hasTextFocus() || event.altKey || !(event.ctrlKey || event.metaKey)) return;
     const key = event.key.toLowerCase();
     const actions = {
       enter: () => submit(event.shiftKey ? "test" : "run"),
@@ -855,6 +953,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const last = ide.cache.get(slug)?.jobs?.[0];
     if (last) api(`/api/jobs/${last.id}`).then((job) => !ide.activeJob && renderJob(job)).catch(() => {});
   }
+  if (ide.disposed) return;
+  mountVim(editor, () => submit("save"));
+  mountEditorLayout(editor, monaco, $("ide-simple"), {
+    problem: {node: $("ide-preview-group"), set(show) { setPreviewVisible(show); renderTree(); }},
+    output: {node: $("ide-panel"), set(show) { if (show !== ide.panel) togglePanel(); }},
+    extras: [{node: $("ide-sidebar"), set: setSidebar}, {node: $("ide-coach"), set: toggleCoach}],
+  });
   renderTree();
   renderCodeTabs();
   updateStatus();

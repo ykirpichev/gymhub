@@ -1,0 +1,20 @@
+.daily { margin: 16px 0 22px; border-left: 4px solid var(--good); }
+.daily h2,.daily p { margin: 0; }
+.daily p,.daily small { font-size: 14px; color: var(--muted); line-height:1.5; }
+.daily p:empty { display:none; }
+.daily-top,.daily li,.daily-foot,.daily-actions { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.daily-top,.daily li,.daily-foot { justify-content:space-between; }
+.daily ol { list-style:none; padding:0; margin:14px 0; border-bottom:1px solid var(--line); }
+.daily li { border-top:1px solid var(--line); padding:12px 0; overflow-wrap:anywhere; }
+.daily li span { display:block; font-size:12px; color:var(--muted); font-weight:600; }
+.daily a { font-weight:650; text-decoration:none; }
+.daily li a { font-size:17px; }
+.daily li.daily-done a { text-decoration:line-through; }
+.daily-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr)); gap:16px; margin:16px 0; }
+.daily-fields input,.daily-fields select { display:block; box-sizing:border-box; width:100%; margin-top:5px; min-height:40px; }
+.daily button,.daily label { min-height:36px; cursor:pointer; }
+.daily details { margin: 14px 0; }
+.daily fieldset { margin:12px 0; border:1px solid var(--line); border-radius:10px; min-width:0; }
+.daily fieldset label { display:flex; align-items:center; gap:8px; }
+.daily fieldset input,.daily input[type=checkbox] { width:auto; }
+.daily [role=status] { margin-top:10px; }

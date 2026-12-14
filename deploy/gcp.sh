@@ -214,11 +214,12 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   mkdir -p "$stage/gymhub"
   cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
   cp "$HERE/requirements-board.txt" "$stage/"
-  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$stage/gymhub/"
+  cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
   (cd "$REPO" && "$PYTHON" -m gymhub.gymsfetch)  # the courses come from gyms/ at the commit gyms.lock pins
   (cd "$REPO" && "$PYTHON" -m gymhub.bundle "$stage/worker-bundle.tar.gz")
   (cd "$REPO" && "$PYTHON" -m gymhub.courses pack "$stage/courses")  # uploaded by the board when it starts
   rsync -a --exclude __pycache__ "$REPO/gymhub/board" "$stage/gymhub/"
+  (cd "$stage" && "$PYTHON" gymhub/board/build_study.py)  # public, read-only FlashAttention edition
   rsync -a --exclude __pycache__ "$REPO/gymhub/envtasks" "$stage/gymhub/"  # packages.py validates environment tasks
   mkdir -p "$stage/pool" && cp "$REPO/pool/__init__.py" "$REPO/pool/client.py" "$stage/pool/"  # the Compute page reads the pool server
   mkdir -p "$stage/gymkit" && cp "$REPO/gymkit/compare.py" "$REPO/gymkit/examples.py" "$stage/gymkit/"  # served to browsers (/browser/)
@@ -252,7 +253,13 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   # GYMHUB_GPU_FALLBACK_USER_USD (per member per day, default 0.10; admins have none) is a board setting.
   local gpu_fallback
   if [[ "$target" == staging ]]; then gpu_fallback="${STAGING_GPU_FALLBACK:-1}"; else gpu_fallback="${PRODUCTION_GPU_FALLBACK:-1}"; fi
-  [[ "$gpu_fallback" != 1 ]] || env="$env|GYMHUB_GPU_FALLBACK=1"
+  if [[ "$gpu_fallback" == 1 ]]; then
+    env="$env|GYMHUB_GPU_FALLBACK=1"
+    # Reuse the same admin host and daily budget. Only upgraded hosts can lease CPU jobs.
+    local python_fallback="${PRODUCTION_PYTHON_FALLBACK:-1}"
+    if [[ "$target" == staging ]]; then python_fallback="${STAGING_PYTHON_FALLBACK:-1}"; fi
+    [[ "$python_fallback" != 1 ]] || env="$env|GYMHUB_PYTHON_FALLBACK=1"
+  fi
   # Production at your own domain (deploy/gcp.sh domain): the links the board hands out (install.sh) use it.
   if [[ "$target" == production && -n "${DOMAIN:-}" && -z "${GYMHUB_PUBLIC_URL:-}" ]]; then
     env="$env|GYMHUB_PUBLIC_URL=https://$DOMAIN"
@@ -278,6 +285,16 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       echo "Set GOOGLE_CLIENT_ID in deploy/gcp.env (the OAuth client's ID; see docs/self-hosting.md 'Sign-in')." >&2
       exit 1
     fi
+    # --set-env-vars and --set-secrets replace the entire configuration. Carry forward
+    # the serving production pilot only, never a tagged candidate or staging settings.
+    if [[ "$target" == production && ( "$env_tasks" == pilot || "$env_tasks" == 1 ) && "${PRODUCTION_HOSTED_AGENTS:-preserve}" == preserve ]]; then
+      local hosted_config
+      hosted_config="$("$PYTHON" "$HERE/hosted_production.py" "$PROJECT_ID" "$REGION")"
+      if [[ -n "$hosted_config" ]]; then
+        env="$env${hosted_config%%$'\n'*}"
+        hosted_secrets="${hosted_config#*$'\n'}"
+      fi
+    fi
     [[ -n "$DEPLOY_CI" ]] || ensure_session_secret "$sa"
     echo "Building and deploying $service with in-app Google sign-in (Cloud Build, a few minutes)"
     gcloud run deploy "$service" \
@@ -289,7 +306,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
       --min-instances 0 --max-instances "$max" \
       --cpu 1 --memory "$web_memory" --concurrency 40 --timeout 3600 \
       --set-env-vars "^|^GYMHUB_AUTH=app|$env|GYMHUB_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID|GYMHUB_ADMIN_EMAILS=$OWNER_EMAIL" \
-      --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}$planner_secret" \
+      --set-secrets "GYMHUB_SESSION_KEY=gymhub-session-key:latest${claude_secret:+,$claude_secret}$planner_secret${hosted_secrets:+,$hosted_secrets}" \
       --quiet
   else
     echo "Building and deploying $service behind IAP (Cloud Build, a few minutes)"
@@ -574,8 +591,8 @@ cmd_ttl() {
 }
 
 cmd_indexes() {
-  # Composite indexes the board's queries need (gymhub/store.py recent_where): a member's newest jobs.
-  # Without one the board still works, reading every job of that member instead. Creating an index
+  # Composite indexes for recent_where: a member's newest jobs and an exercise's shared solutions.
+  # Without one the board still works, reading every matching document instead. Creating an index
   # takes a few minutes on the server side; --async returns at once. Safe to re-run.
   need_project
   local prefix
@@ -583,6 +600,9 @@ cmd_indexes() {
     gcloud firestore indexes composite create --project "$PROJECT_ID" --collection-group="${prefix}jobs" \
       --field-config=field-path=uid,order=ascending --field-config=field-path=created_at,order=descending \
       --async --quiet > /dev/null 2>&1 || true  # already there
+    gcloud firestore indexes composite create --project "$PROJECT_ID" --collection-group="${prefix}ml_solutions" \
+      --field-config=field-path=feed,order=ascending --field-config=field-path=published,order=descending \
+      --async --quiet > /dev/null 2>&1 || true
   done
 }
 

@@ -16,8 +16,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gymhub.envtasks import hosted, hosted_gateway, hosted_worker  # noqa: E402
 
 
-def main(binary):
+def check_model(binary, model):
     calls, failures, bodies = [], [], []
+    answer = {"to": "lead", "text": "I will check the cache boundary."}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args): pass
@@ -37,11 +38,18 @@ def main(binary):
                     result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                               "serverInfo": {"name": "gymhub", "version": "test"}}
                 elif method == "tools/list":
-                    result = {"tools": [{"name": "inbox", "description": "Get your task", "inputSchema": {
-                        "type": "object", "properties": {}, "additionalProperties": False}}]}
+                    result = {"tools": [
+                        {"name": "inbox", "description": "Get your task", "inputSchema": {
+                            "type": "object", "properties": {}, "additionalProperties": False}},
+                        {"name": "message", "description": "Reply to a teammate", "inputSchema": {
+                            "type": "object", "properties": {k: {"type": "string"} for k in answer},
+                            "required": list(answer), "additionalProperties": False}},
+                    ]}
                 elif method == "tools/call":
-                    calls.append(body["params"]["name"])
-                    result = {"content": [{"type": "text", "text": "The attempt is over. Stop now."}], "isError": False}
+                    name = body["params"]["name"]
+                    calls.append((name, body["params"].get("arguments", {})))
+                    text = "Tell the lead what you will check." if name == "inbox" else "Message sent. Stop now."
+                    result = {"content": [{"type": "text", "text": text}], "isError": False}
                 payload = json.dumps({"jsonrpc": "2.0", "id": body["id"], "result": result}).encode()
                 self.send_response(200); self.send_header("Content-Type", "application/json")
                 self.end_headers(); self.wfile.write(payload); return
@@ -49,24 +57,26 @@ def main(binary):
                 self.send_error(404); return
             bodies.append(body)
             try:
-                hosted_gateway.prepare({"model": hosted.DEFAULT_MODEL, "endpoint": "fake.us-west.modal.direct",
+                hosted_gateway.prepare({"model": model, "endpoint": "fake.us-west.modal.direct",
                                         "output_tokens": 8192}, body)
             except Exception as exc:
                 failures.append(str(exc))
                 self.send_error(400); return
-            tool = next((t["function"]["name"] for t in body.get("tools", [])
-                         if t["function"]["name"] == "gymhub_inbox"), None)
-            done = any(m["role"] == "tool" for m in body["messages"])
+            available = {t["function"]["name"] for t in body.get("tools", [])}
             delta = {"role": "assistant", "content": "Done."}
             reason = "stop"
-            if tool and not done:
-                delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_test", "type": "function",
-                                                               "function": {"name": tool, "arguments": "{}"}}]}
+            if len(calls) < 2:
+                tool, args = ("gymhub_inbox", {}) if not calls else ("gymhub_message", answer)
+                if tool not in available:
+                    failures.append("Missing tool " + tool)
+                    self.send_error(400); return
+                delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": f"call_{len(calls)}", "type": "function",
+                         "function": {"name": tool, "arguments": json.dumps(args)}}]}
                 reason = "tool_calls"
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
-            for value in ({"id": "fake", "object": "chat.completion.chunk", "model": hosted.DEFAULT_MODEL,
+            for value in ({"id": "fake", "object": "chat.completion.chunk", "model": model,
                            "choices": [{"index": 0, "delta": delta, "finish_reason": None}]},
-                          {"id": "fake", "object": "chat.completion.chunk", "model": hosted.DEFAULT_MODEL,
+                          {"id": "fake", "object": "chat.completion.chunk", "model": model,
                            "choices": [{"index": 0, "delta": {}, "finish_reason": reason}]},
                           {"id": "fake", "choices": [], "usage": {"prompt_tokens": 32, "completion_tokens": 8}}):
                 self.wfile.write(("data: " + json.dumps(value) + "\n\n").encode())
@@ -83,21 +93,24 @@ def main(binary):
             # Explicit environment: no inherited provider credentials, user plugins, or project config.
             env = {"PATH": "/usr/bin:/bin", "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"),
                    "XDG_CACHE_HOME": str(root / "cache"), "XDG_STATE_HOME": str(root / "state"),
-                   "OPENCODE_CONFIG": str(root / "config.json"), "GYMHUB_MODEL": hosted.DEFAULT_MODEL,
+                   "OPENCODE_CONFIG": str(root / "config.json"), "GYMHUB_MODEL": model,
                    "GYMHUB_MCP_URL": base + "/mcp", "GYMHUB_INFERENCE_URL": base + "/v1",
                    "GYMHUB_MCP_TOKEN": "fake-mcp", "GYMHUB_INFERENCE_TOKEN": "fake-inference"}
-            result = subprocess.run([binary, "run", "--standalone", "--model", "gymhub/" + hosted.DEFAULT_MODEL,
-                                     "Call gymhub_inbox once and then stop."], cwd=root / "work", env=env,
+            result = subprocess.run([binary, "run", "--standalone", "--model", "gymhub/" + model,
+                                     "Check your inbox, reply to the lead and then stop."], cwd=root / "work", env=env,
                                     text=True, capture_output=True, timeout=60)
             assert result.returncode == 0, result.stderr[-2000:]
             assert not failures, failures
-            assert calls == ["inbox"], {"tools_called": calls, "requests": len(bodies), "stderr": result.stderr[-2000:]}
-            assert len(bodies) == 2, "No background title generation or provider retries"
-            print(f"Pinned OpenCode smoke passed: {len(bodies)} fake inference requests; inbox called once.")
+            assert calls == [("inbox", {}), ("message", answer)], {"tools_called": calls, "requests": len(bodies), "stderr": result.stderr[-2000:]}
+            assert len(bodies) == 3, "No background title generation or provider retries"
+            print(f"{model} passed with {len(bodies)} simulated responses, one inbox check and one reply.")
     finally:
         server.shutdown()
         server.server_close()
 
 
 if __name__ == "__main__":
-    main(str(Path(sys.argv[1]).resolve()))
+    binary = str(Path(sys.argv[1]).resolve())
+    assert subprocess.check_output([binary, "--version"], text=True).strip() == "opencode v" + hosted_worker.VERSION
+    for entry in hosted.MODELS:
+        check_model(binary, entry.id)

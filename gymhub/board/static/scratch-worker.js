@@ -37,7 +37,7 @@ self.studyPause = (state, live) => {
   if (live) return new Promise(resolve => { resume = resolve; });
 };
 
-self.onmessage = async ({data: {source, helper, debug, action, lookup}}) => {
+self.onmessage = async ({data: {source, helper, debug, action, lookup, examples, modules}}) => {
   if (action) {
     resume?.(action);
     resume = null;
@@ -48,6 +48,15 @@ self.onmessage = async ({data: {source, helper, debug, action, lookup}}) => {
       importScripts(PYODIDE + "pyodide.js");
       python = await loadPyodide({indexURL: PYODIDE, packages: ["numpy"]});
       python.runPython(helper);
+      for (const [name, text] of modules || []) python.FS.writeFile(name, text);
+    }
+    if (examples) {
+      await python.loadPackagesFromImports(source);
+      self.postMessage({stage: "Running…"});
+      const report = python.pyimport("examples").run_text(source, examples);
+      try { self.postMessage({report: report.toJs({dict_converter: Object.fromEntries})}); }
+      finally { report.destroy(); }
+      return;
     }
     python.globals.set("source", source || "");
     if (!torchReady && (lookup?.startsWith("torch.") || python.runPython("needs_torch(source)"))) {

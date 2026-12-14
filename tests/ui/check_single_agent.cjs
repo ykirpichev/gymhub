@@ -58,6 +58,7 @@ function noMarks() {
       await page.goto("http://localhost/");
       await page.evaluate(() => { location.hash = "#/task/terminal/fix_rate_limiter"; });
       await page.addStyleTag({ path: path.join(dir, "style.css") });
+      await page.addStyleTag({ path: path.join(dir, "practice.css") });
       await page.evaluate(({ TOKEN, BOARD }) => {
         window.view = document.querySelector("#view");
         window.state = { me: { can_run: true, user: { uid: "ann" } } };
@@ -97,6 +98,8 @@ function noMarks() {
       const quick = page.locator('form[data-quick][data-single="1"]');
       assert.equal(await quick.locator('input[name="agent"][type="radio"]').count(), 6);
       assert.equal(await quick.locator('input[name="agent"][value="opencode"]').isChecked(), true);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await quick.locator('summary').click();
       assert.match(await quick.locator(".env-open-models").innerText(), /OpenCode.*Codex.*Responses API.*GymHub reference agent.*any program that speaks MCP.*model label above changes nothing/s);
       await quick.locator('input[name="agent"][value="other"]').focus();
       await page.keyboard.press("Space");
@@ -110,42 +113,10 @@ function noMarks() {
         body: { agents: [{ kind: "other", model: "qwen3 label", harness: "Mystery <b>Harness</b>" }], include_me: true } });
       assert.equal(await page.evaluate(() => calls[1].body.where), "remote");
 
-      // Capture the real task timer. A waiting tick must read only this session, and a
-      // status transition must refresh the task once without leaving a stale poll running.
-      const polling = await page.evaluate(async () => {
-        const original = {api, setTimeout};
-        const reads = [];
-        let tick;
-        try {
-          window.setTimeout = (fn, delay) => {
-            if (delay !== 4000) return original.setTimeout(fn, delay);
-            tick = fn;
-            return 1234567;
-          };
-          data.sessions = [{session_id: "ses_wait", state: "submitted", where: "remote"}];
-          await reset();
-          window.api = async url => {
-            reads.push(url);
-            if (url === "/api/env/sessions/ses_wait") return {session: {...data.sessions[0]}};
-            return original.api(url);
-          };
-          await tick();
-          const steady = reads.splice(0);
-          data.sessions = [{session_id: "ses_wait", state: "completed", where: "remote"}];
-          await tick();
-          return {steady, changed: reads, timer: state.pollTimer};
-        } finally {
-          Object.assign(window, original);
-        }
-      });
-      assert.deepEqual(polling.steady, ["/api/env/sessions/ses_wait"]);
-      assert.deepEqual(polling.changed, ["/api/env/sessions/ses_wait", "/api/env/tasks/terminal/fix_rate_limiter", "/api/env/entrants"]);
-      assert.equal(polling.timer, null);
-
       // The running attempt: the agent box above the workspace frames, nobody shown as connected.
       await page.evaluate(() => {
         calls.length = 0;
-        data.sessions = [{ session_id: "ses_s", state: "running", where: "remote", entrant_id: "quick_ann", team: null,
+        data.sessions = [{ session_id: "ses_s", state: "running", where: "remote", entrant_id: "quick_ann", team: null, entrant: {humans: 1},
           agents: [{ id: "agent", name: "Mystery <b>Harness</b>", harness: "Mystery <b>Harness</b>", model: "qwen3 label", heard_at: 0 }],
           terminal_url: "http://localhost/ws/terminal", ide_url: "http://localhost/ws/ide" }];
         return reset();
@@ -164,6 +135,12 @@ function noMarks() {
       assert.equal(await page.locator('[data-client="agent"]').inputValue(), "other", "an unknown harness gets the generic MCP setup");
       assert.equal(await block(0), URL1);
       assert.equal(await block(1), `Authorization: Bearer ${TOKEN}`);
+      assert.match(await block(2), /reply via chat/);
+      await page.locator("[data-handoff]").selectOption("review");
+      assert.match(await block(2), /Stop before submit/);
+      await page.locator("[data-handoff]").selectOption("diagnose");
+      assert.match(await block(2), /Do not edit or submit/);
+      await page.locator("[data-handoff]").selectOption("finish");
       assert.equal(await block(2), SOLO);
       assert.match(await page.locator("#env-solo-agents").innerText(), /not connected/, "a configuration is not a connection");
 

@@ -84,17 +84,71 @@ def live_board(tmp_path, request):
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
-    if getattr(request, "param", None) == "prep":
-        for gym in ("ml-coding", "llm-fundamentals", "cuda", "gpu-interview", "pytorch-numpy"):
+    built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
+                "kernels": "flash-kernels"}
+    if getattr(request, "param", None) in built_in:
+        from gymhub import courses
+
+        gym_id = built_in[request.param]
+        ids = ["flash-attention", "flash-kernels"] if request.param in ("kernels", "prep") else [gym_id]
+        for course in courses.courses(only=ids):
+            package = packages.unpack(courses._pack(course), tmp_path / course.id)
+            data = packages.public_catalog(package)
+            for slug, key in packages.answer_keys(package).items():
+                store.set("answer_keys", problem_id(package.id, slug), {"key": key})
+            store.set("gyms", package.id, {**data["gym"], "source": "bundle", "visibility": "public"})
+            for item in data["problems"]:
+                if package.id == "flash-kernels":
+                    item["benchable"] = True
+                    if item["slug"] in ("fa1", "fa2", "fa3", "fa4"):
+                        i = int(item["slug"][-1]) - 1
+                        times = {"T4": {"ms": [8, 2, 4, 3][i], "at": 2}}
+                        if i == 1:
+                            times["A100"] = {"ms": 0.5, "at": 1}
+                        store.set("bests", f"local-dev__flash-kernels__{item['slug']}__triton", {"by_hardware": times})
+                store.set("problems", problem_id(package.id, item["slug"]), {**item, "gym": package.id})
+    if getattr(request, "param", None) == "kernels":
+        for gym, slug, lang in [("flash-attention", "normalized_row", "python"), ("flash-kernels", "fa2", "cuda")]:
+            record = {"langs": {lang: {"first_solved": "2026-11-10T12:34:56"}}}
+            store.set("user_progress", f"local-dev__{gym}", {
+                "uid": "local-dev", "gym": gym, "data": {"version": 1, "exercises": {slug: record}},
+            })
+    if getattr(request, "param", None) == "guest":
+        from tests.test_guest import guest_course
+        guest_course(store)
+        env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
+    if getattr(request, "param", None) == "flash":
+        for gym in ("triton", "gpu"):
+            _seed(store, gym)
+            store.set("gyms", gym, {"source": "bundle", "visibility": "public"}, merge=True)
+            store.set("problems", problem_id(gym, "causal_attention"), {"benchable": True}, merge=True)
+    if getattr(request, "param", None) in ("prep", "ml100", "solutions"):
+        extra = ("cuda", "gpu-interview") if request.param == "prep" else ("ml-fundamentals",)
+        for gym in ("ml-coding", "llm-fundamentals", "pytorch-numpy", *extra):
             _seed(store, gym)
             store.set("gyms", gym, {"source": "bundle", "visibility": "public"}, merge=True)
             for slug, key in packages.answer_keys(packages.load(gym)).items():
                 store.set("answer_keys", problem_id(gym, slug), {"key": key})
+    if getattr(request, "param", None) == "solutions":
+        from gymhub import jobqueue
+        from gymhub.board import ml_solutions
+
+        gym, slug = "pytorch-numpy", "segment_sum"
+        pid = problem_id(gym, slug)
+        tests = store.get("problems", pid)["tests_hash"]
+        for uid in ("local-dev", "peer"):
+            job = {"gym": gym, "slug": slug, "problem": pid, "lang": "python", "action": "test",
+                   "uid": uid, "tests_hash": tests, "code": f"# {uid} <script>throw 1</script>",
+                   "status": "done", "ok": True, "created_at": now(), "isolated": True}
+            store.set("jobs", uid, job)
+            jobqueue.record_solve(store, {**job, "id": uid})
+        store.set("ml_solutions", ml_solutions._key("peer", gym, slug), {
+            "uid": "peer", "gym": gym, "slug": slug, "job": "peer", "published": now(),
+            "feed": pid + ":" + tests, "note": "Accumulate <b>by group</b>", "publication": "a" * 32,
+        })
     if getattr(request, "param", None) == "practice":
         from gymhub.envtasks import catalog
         _seed(store, "slo")
-        # Match the hosted course so the dev owner can record lesson progress.
-        store.set("gyms", "slo", {"source": "bundle"}, merge=True)
         for gym in ("terminal", "teams"):
             catalog.publish(store, packages.load(gym))
         env["GYMHUB_ENV_TASKS"] = "1"
@@ -185,6 +239,212 @@ def test_selection_tutor(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_interview_prep(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_interview_prep.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["kernels"], indirect=True)
+def test_flash_course(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_course.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["kernels"], indirect=True)
+def test_flash_compare(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_compare.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["kernels"], indirect=True)
+def test_flash_kernels(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_kernels.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["flash"], indirect=True)
+def test_flash_attention_editor(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_attention.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+def test_ml100_curriculum(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml100.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+def test_ml100_adaptive_review(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml100_review.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["ml100"], indirect=True)
+def test_ml100_weekly(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml100_weekly.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["solutions"], indirect=True)
+def test_ml100_solutions(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml100_solutions.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["solutions"], indirect=True)
+@pytest.mark.parametrize("width", [1200, 390])
+def test_ml100_reports(live_board, width):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_ml100_reports.cjs"), base, str(width)],
+                   cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
 def test_private_plans_never_submit(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_private_plans.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_numpy_lab(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_numpy_lab.cjs"), base], cwd=REPO, check=True, timeout=240)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_tensor_practice(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_tensor_practice.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_daily_recall(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_daily_recall.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_tensor_cases(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_tensor_cases.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_teams_and_leaderboards(live_board):
+    base, _ = live_board
+    problems = packages.public_catalog(packages.load("algo"))["problems"]
+    exercise = "#/gym/algo/" + next(problem["slug"] for problem in problems if problem["kind"] == "code")
+    subprocess.run(["node", str(REPO / "tests/ui/check_competition.cjs"), base, exercise],
+                   cwd=REPO, check=True, timeout=150)
+
+
+def _check_static_ui(script):
+    reason = _playwright_ready()
+    if reason:
+        if os.environ.get("GYMHUB_UI_CHECKS") == "required":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    subprocess.run(["node", str(REPO / "tests/ui" / script), str(REPO / "gymhub/board/static")],
+                   cwd=REPO, check=True, timeout=120)
+
+
+def test_home_recommendations_goals_and_search():
+    _check_static_ui("check_home.cjs")
+
+
+def test_profile_and_settings():
+    _check_static_ui("check_member_pages.cjs")
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_course_search(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_course_search.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["guest"], indirect=True)
+def test_guest_practice(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_guest.cjs"), base], cwd=REPO, check=True, timeout=240)
+
+
+@pytest.mark.parametrize("live_board", ["guest"], indirect=True)
+def test_learner_history(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_learner_history.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_pair_chat(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_pair_chat.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_visual_labs(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_visual_labs.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_agent_benchmark_explorer(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_agent_bench.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_engineering_team_missions(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_engineering.cjs"), base], cwd=REPO, check=True, timeout=150)
+
+
+def test_guided_cache_mission(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_prefix.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_leadership_practice(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_leadership.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+def test_sunset_mission(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_sunset.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+def test_agent_intervention(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_premiere.cjs"), base], cwd=REPO, check=True, timeout=150)
+
+
+def test_workspace_resize_and_vim(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_workspace.cjs"), base], cwd=REPO, check=True, timeout=100)
+
+
+def test_boxoffice_competition(live_board):
+    import json
+
+    from gymhub import boxoffice
+
+    base, _ = live_board
+    out = subprocess.run(["node", str(REPO / "tests/ui/check_boxoffice.cjs"), base], cwd=REPO,
+                         check=True, timeout=120, stdout=subprocess.PIPE, text=True)
+    run = json.loads(out.stdout)
+    result = boxoffice.replay(run["seed"], run["mode"], run["commands"])
+    assert result.done and result.snapshot()["points"] == run["points"]
+
+
+@pytest.mark.parametrize("live_board", ["practice"], indirect=True)
+def test_daily_practice(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_daily.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["prep"], indirect=True)
+def test_retention_pilot(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_retention.cjs"), base], cwd=REPO, check=True, timeout=150)

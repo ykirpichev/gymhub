@@ -1,0 +1,133 @@
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+async function check(browser,guest) {
+  const page=await browser.newPage({viewport:{width:guest?390:1240,height:890}});
+  page.setDefaultTimeout(12000);
+  const errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.route("**/*",r=>{
+    if (["GET","HEAD"].includes(r.request().method())) return r.continue();
+    errors.push(r.request().url());
+    return r.abort();
+  });
+  const base=process.argv[2]+(guest?"/guest":"/");
+  const at=days=>page.clock.setFixedTime(new Date(Date.UTC(2026,0,1,12)+days*86400000));
+  const go=route=>page.goto(base+"#/"+route);
+  const el=s=>page.locator(".retention "+s);
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const fit=async()=>assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const answer=async(n,answers)=>{
+    await el("[name=predict]").fill(n);
+    for (const [i,v] of answers.entries()) await el(`[name=q${i}][value="${v}"]`).check();
+    await button("Check all four parts").click();
+  };
+  await at(0);
+  await go("plans/retention");
+  await el('a[href*="practice/broadcast"]').click();
+  const input=page.locator("#skill-answer");
+  await input.fill("1,1");
+  await input.press("Enter");
+  await page.locator(".plan-feedback a[href='#/plans/retention']").click();
+  await el("[data-compare]").check();
+  await el("[data-enroll]").click();
+  await el("[data-visit]").click();
+  await el("[data-guide]").click();
+  await el("[name=count]").fill("5");
+  await button("Check prediction").click();
+  await button("Back to results").click();
+  await at(1);
+  await page.reload();
+  await el("[data-visit]").click();
+  await el("[data-pass]").click();
+  await button("Back to results").click();
+  assert(await page.evaluate(()=>{
+    const d=studySkills.retention();
+    return ["same","spaced"].includes(d.arm) && d.visits[0].help && d.visits[1].skip;
+  }));
+  assert.equal(await el("[data-start]").count(),0);
+  await at(6.99);
+  await page.reload();
+  await el(".retention-grid").waitFor();
+  assert.equal(await el("[data-start]").count(),0);
+  await at(7);
+  await go("");
+  await page.locator(".retention-due a").click();
+  await el("[data-start]").click();
+  await el("form").waitFor();
+  await fit();
+  await el("[data-pause]").click();
+  assert(await el("form").isHidden());
+  await button("Resume").click();
+  await answer("invalid",[1,0,2]);
+  assert(await el("form").isVisible());
+  if (guest) {
+    await page.reload();
+    await button("Continue as practice").click();
+  }
+  await answer("35",[1,0,2]);
+  assert.match(await el(".retention-grid").innerText(),guest?/Previously seen/:/Independent first pass/);
+  await at(14);
+  await page.evaluate(()=>studySkills.track({topic:"broadcast",id:"other"},true));
+  await at(30);
+  await page.reload();
+  await el("[data-start]").click();
+  assert.match(await el("h2").innerText(),/video/);
+  if (!guest) await el("[data-help]").click();
+  await answer(guest?"0":"9",[2,1,0]);
+  const grid=await el(".retention-grid").innerText();
+  assert.match(grid,guest?/3 of 4/:/With hint/);
+  assert.match(grid,/30.0 days since initial practice · 16.0 days since last practice/);
+  const [file]=await Promise.all([page.waitForEvent("download"),el("[data-export]").click()]);
+  const summary=JSON.parse(require("node:fs").readFileSync(await file.path(),"utf8"));
+  assert.deepEqual(summary.checks.map(x=>x.status),guest?["seen","miss"]:["pass","assisted"]);
+  assert.equal(summary.checks[1].sincePractice,16);
+  assert.equal(summary.returned,true);
+  assert.doesNotMatch(JSON.stringify(summary),/token|uid|plan|answer|code|predict|opened/);
+  await fit();
+  await page.reload();
+  await el(".retention-grid").waitFor();
+  assert.equal(await el("[data-start]").count(),0);
+  assert(await page.evaluate(()=>{
+    const original=state.guest;
+    const user=state.me;
+    const data=studySkills.retention();
+    state.guest=false;
+    state.me={user:{uid:"other-account"}};
+    const separate=studySkills.retention()===null;
+    state.guest=original;
+    state.me=user;
+    return separate && data.checks.length===2 && data.checks.every(x=>!x.answer && !x.code && !x.predict);
+  }));
+  page.on("dialog",d=>d.accept());
+  await el("[data-remove]").click();
+  assert.equal(await page.evaluate(()=>studySkills.retention()),null);
+  await el("[data-enroll]").click();
+  assert.match(await el(".retention-grid").innerText(),/Missed follow-up/);
+  await el("[data-skip]").click();
+  assert.match(await el(".retention-grid").innerText(),/Skipped/);
+  assert(await page.evaluate(()=>{
+    let now=0;
+    const timer=studySkills.activeClock(()=>now);
+    now=3000;
+    timer.pause(true);
+    now=50000;
+    timer.pause(false);
+    now=140000;
+    const t=timer.read();
+    timer.stop();
+    const data=studySkills.retention();
+    data.plan=studySkills.fingerprint("gone");
+    studySkills.putRetention(data);
+    studySkills.removePlan("gone");
+    return t.seconds===63 && t.idle && !studySkills.retention();
+  }));
+  assert.deepEqual(errors,[]);
+  await page.close();
+}
+(async()=>{
+  const browser=await chromium.launch();
+  try {
+    if(!process.env.GYMHUB_GUEST_ONLY) await check(browser,false);
+    await check(browser,true);
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

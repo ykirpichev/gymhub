@@ -414,6 +414,12 @@ def request_merge(store: Store, blobs, session: dict, mid: str, data: bytes, key
              # RFC 003: the card it is for, the author's report, and the author's defaults nobody confirmed yet
              "card": card, "report": report, "assumptions": [] if planted else teamboard.assumptions_for(board, mid, card)}
     if hosted_run_id:
+        from gymhub.envtasks import hosted_runs
+
+        ledger = store.get(hosted_runs.COLLECTION, session["session_id"]) or {}
+        run = ledger.get("runs", {}).get(hosted_run_id, {})
+        if run.get("review_by"):
+            merge["review_by"] = run["review_by"]
         merge["hosted_run_id"] = hosted_run_id
     store.set("merges", doc_id, merge)
     teamboard.on_merge(store, merge, "asked")
@@ -566,9 +572,11 @@ def checked(store: Store, job: dict, final: dict, blobs=None) -> dict | None:
     elif _regressions(team["main"].get("components"), components) and not merge.get("forced"):
         fields["state"] = "regressed"
         fields["regressions"] = _regressions(team["main"].get("components"), components)
-    elif ((any("reviewer" in r for r in team.get("roles", {}).values()) or _pair_review(session, merge))
+    elif merge.get("review_by") or ((any("reviewer" in r for r in team.get("roles", {}).values()) or _pair_review(session, merge))
           and not (merge.get("review") or {}).get("approve")):
         fields["state"] = "awaiting_review"
+        if merge.get("review_by"):
+            fields["review"] = None  # A recheck on a different main needs a fresh decision.
     store.set("merges", merge["merge_id"], fields, merge=True)
     merge = {**merge, **fields}
     if "state" not in fields:
@@ -590,13 +598,19 @@ def _pair_review(session: dict, merge: dict) -> bool:
 def _land(store: Store, merge: dict) -> None:
     def apply(doc):
         team = doc["team"]
+        # Two tabs can approve different candidates while both still see the same main.
+        if merge.get("review_by") and team["main"]["rev"] != merge["base_rev"]:
+            return doc
         main = {"rev": int(team["main"]["rev"]) + 1, "snapshot_key": merge["candidate_key"],
                 "components": merge.get("components") or {}, "reward": merge.get("reward"), "merge_id": merge["merge_id"],
                 "at": now()}
         revs = {**(team.get("revs") or {}), str(main["rev"]): merge["candidate_key"]}
         return {**doc, "team": {**team, "main": main, "revs": revs}}
 
-    store.transact("sessions", merge["session_id"], apply)
+    session = store.transact("sessions", merge["session_id"], apply)
+    if session["team"]["main"]["merge_id"] != merge["merge_id"]:
+        store.set("merges", merge["merge_id"], {"state": "queued", "review": None}, merge=True)
+        return
     store.set("merges", merge["merge_id"], {"state": "merged", "merged_at": now()}, merge=True)
     if merge.get("hosted_run_id"):
         from gymhub.envtasks import hosted_runs
@@ -659,7 +673,8 @@ def _plant(store: Store, session_id: str) -> None:
         pass
 
 
-def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve: bool, comment: str = "") -> dict:
+def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve: bool, comment: str = "",
+           *, base_rev: int | None = None) -> dict:
     _team(session)
     _open(session)
     _need(session, mid, "reviewer")
@@ -669,6 +684,8 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
         raise TeamError(404, "No such merge")
     if merge["author"] == mid:
         raise TeamError(403, "Nobody reviews their own merge")
+    if merge.get("review_by") and merge["review_by"] != mid:
+        raise TeamError(403, "Only the sponsoring human lead can review this patch")
     if merge["state"] != "awaiting_review":
         raise TeamError(409, f"This merge is {merge['state'].replace('_', ' ')}")
     from gymhub.envtasks import teamboard
@@ -683,6 +700,10 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
             raise TeamError(403, why_not)
     rev = {"by": mid, "approve": bool(approve), "comment": str(comment or "")[:MAX_NOTE], "at": now(),
            "lane": teamboard.lane(session, board, merge, version)["lane"]}
+    if merge.get("review_by"):
+        expected = {"state": "awaiting_review", "base_rev": base_rev, "review": None}
+        if type(base_rev) is not int or not store.claim("merges", merge_id, expected, {"review": rev}):
+            raise TeamError(409, "This review changed. Reopen the patch to review the latest version.")
     if not approve:
         store.set("merges", merge_id, {"state": "rejected", "review": rev}, merge=True)
         _board(store, {**merge, "review": rev}, "rejected")
@@ -690,7 +711,7 @@ def review(store: Store, blobs, session: dict, mid: str, merge_id: str, approve:
         return store.get("merges", merge_id)
     current = store.get("sessions", session["session_id"])["team"]["main"]["rev"]
     if current != merge.get("base_rev"):
-        store.set("merges", merge_id, {"state": "queued", "review": rev}, merge=True)  # main moved: check again
+        store.set("merges", merge_id, {"state": "queued", "review": None if merge.get("review_by") else rev}, merge=True)
     else:
         store.set("merges", merge_id, {"review": rev}, merge=True)
         _land(store, {**merge, "review": rev})
@@ -888,7 +909,13 @@ def diff(store: Store, blobs, session: dict, merge_id: str) -> dict:
         elif size < MAX_DIFF:
             lines = difflib.unified_diff(texts[0].splitlines(keepends=True), texts[1].splitlines(keepends=True),
                                          f"a/{path}", f"b/{path}", n=3)
-            entry["diff"] = "".join(lines)[: MAX_DIFF - size]
+            # difflib leaves unterminated source lines adjacent. Keep the removal
+            # and addition distinct when either file lacks a final newline.
+            patch = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                            for line in lines)
+            entry["diff"] = patch[: MAX_DIFF - size]
+            if len(entry["diff"]) < len(patch):
+                entry["note"] = "Partial diff. The rest of this file exceeds the preview limit."
             size += len(entry["diff"])
         else:
             entry["note"] = "diff too long: not shown"
@@ -903,7 +930,7 @@ def view(store: Store, session: dict, version: dict | None, *, merges: list[dict
         merges = merges_of(store, session["session_id"])
     merges = [m for m in merges if m.get("state") != "withdrawn"]
     keep = ("merge_id", "seq", "author", "part", "from_rev", "state", "created_at", "components", "reward", "conflicts", "files",
-            "review", "forced", "regressions", "error", "base_rev", "message", "card", "report", "assumptions")
+            "review", "forced", "regressions", "error", "base_rev", "message", "card", "report", "assumptions", "hosted_run_id", "review_by")
     if session.get("state") not in ("ready", "running"):  # the attempt is over: show which were planted
         keep = keep + ("planted",)
     log_doc = store.get("session_log", session["session_id"]) or {}

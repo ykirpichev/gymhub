@@ -19,7 +19,7 @@ Start with the two-minute retry simulation. For the paired exercise, use two dif
 | 3 | A with one agent | B solo |
 | 4 | B with one agent | A solo |
 
-Choose **Practice** in the attempt picker when a task also belongs to the weekly Arena. Use **Start in the browser** for solo and **With me** for assisted runs. The participant starts and submits both sessions. Encourage them to inspect the change and explain a test that could disprove it. Ask for an optional reflection after each submission.
+Choose **Practice** in the attempt picker when a task also belongs to the weekly Arena. Use **Start in the browser** for solo and **Human + agent** with **Patch for my review** for assisted runs. The participant starts and submits both sessions. Encourage them to inspect the change and explain a test that could disprove it. Ask for an optional reflection after each submission.
 
 ### Invitation draft
 

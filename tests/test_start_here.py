@@ -48,6 +48,18 @@ def test_no_machine_up_grades_nothing(board):
     assert _gradable(owner) == {"algo": False}
 
 
+def test_local_interview_course_on_a_direct_cpu_runner(board, monkeypatch):
+    monkeypatch.delenv("GYMHUB_POOLS", raising=False)
+    monkeypatch.setenv("GYMHUB_AUTH", "dev")
+    monkeypatch.setenv("GYMHUB_TRUST_JOBS", "1")
+    _gym(board.store, "ml-coding", 1, requires={"gpu": False}, source="bundle", bundle={"sha": "a" * 64})
+    _runner(board.store, [], bundles=True)
+    local = client(board)
+    assert _gradable(local)["ml-coding"]
+    monkeypatch.delenv("GYMHUB_TRUST_JOBS")
+    assert not _gradable(local)["ml-coding"]
+
+
 def test_the_catalog_says_whether_its_machine_can_grade_it(tmp_path):
     import shutil
 

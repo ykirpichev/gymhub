@@ -78,7 +78,7 @@ deploy/install-runner.sh                    # runner as a systemd user service, 
 
 **Cost.** At personal or small-group scale this stays within Google Cloud's free tiers:
 - The board scales to zero.
-- Active workers check the queue every 2–8 seconds. A check costs at least one read, even if the queue is empty.
+- Every machine costs about one Firestore read per poll: every 15 s when idle, every second while someone uses the board.
 
 ## Sign-in and inviting people
 
@@ -143,10 +143,10 @@ size. What the board does to stay inside it:
 - **A member's pages read only their own things**: their jobs (a composite index on `jobs`
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
   progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.
-- **Worker polling slows down when the queue is empty.** During the 10-minute activity window,
-  the board asks a worker to wait 2, 2, 4, 6 then 8 seconds between empty polls. Getting a job
-  resets the delay. In workers-only mode, idle workers check in every 30 seconds and usually
-  skip the queue read except for a check every 10 minutes. A heartbeat comes every 2 minutes and is
+- **Machines cost almost nothing while their owner is away.** With workers only, a worker polls every
+  2 s only while its owner has used the board in the last 10 minutes (opening the board wakes it, so it
+  is usually polling fast before the first test), and every 30 s otherwise, without reading the
+  database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
   written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
   minutes after the last one written.
 - **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
@@ -173,43 +173,16 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
 - **Per-caller limits that read nothing.** Each signed-in user, or caller address when not signed in,
   gets `GYMHUB_REQUESTS_PER_MINUTE` requests a minute (300) per instance, and a caller who is not signed
   in `GYMHUB_ANON_WRITES_PER_MINUTE` writes (30). Over it the answer is 429 before the database is touched.
-  A hosted run's first successful POST for a given token and path each minute uses the anonymous
-  allowance. Further MCP and inference POSTs on that instance share the run's
-  `GYMHUB_WRITES_PER_MINUTE` allowance (120). Controller heartbeats have a separate allowance
-  so the worker can still stop. Every request still checks its scoped credential and the overall
-  caller limit. Only a digest of the token and path stays in memory for rate accounting.
 - **A daily fuse.** The board counts its Firestore reads and writes, the bytes it sends and the requests it
   answers, in one document a day shared by every instance (`board_usage/<day>`). Past a limit it *rests*
-  until 00:00 UTC. On production, admins and their machines can continue working. Other members
-  get a short "come back later" response (503). Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day
+  until 00:00 UTC: admins and their machines are served, everyone else gets a short "come back later"
+  (503). When the database hits its limit, the production pause page links to
+  FlashAttention Study at `/study/flash-attention`. Its public chapters and interactive diagrams ship
+  as one compressed file. Reading needs no sign-in and saves no account progress. Request and
+  bandwidth caps still apply. Production's defaults: 40,000 reads, 15,000 writes, 500 MB and 300,000 requests a day
   (`GYMHUB_DAILY_READS`, `_WRITES`, `_EGRESS_MB`, `_REQUESTS`; 0 turns one off); staging's are lower, so
   the two stay inside Firestore's free tier together. **Admin → Daily limits** shows today's usage and,
   while resting, *Resume* gives the board another day's allowance for today.
-  Expand **Firestore usage by endpoint** to see estimated reads and writes by HTTP method and route
-  template. Requests share the daily counter update, roughly once a minute. IDs and query parameters
-  stay out of the report. Background includes startup work and Middleware covers operations before
-  routing. The breakdown starts when the feature is deployed, so the first day may be partial.
-  During a restart the board checks the shared limit before accepting member traffic.
-  On staging (`GYMHUB_STORE_PREFIX=staging-`), a pause also blocks ordinary admin browsing,
-  signups and new jobs. Worker polls return an idle response without touching Firestore.
-  Authenticated completion and cleanup requests can still run. Course imports and runner pruning
-  wait for the first web request after recovery. A paused instance checks the shared counter
-  on traffic about every 15 minutes, sooner during bursts, and immediately on UTC rollover.
-  An authorized admin can still use the existing authenticated `POST /api/admin/guard/resume`
-  endpoint. Other instances may take up to 15 minutes to see a manual resume.
-  While active, staging also checks the counter after 100 reads, 100 writes or 500 requests.
-  These limits allow some overshoot from concurrent requests, cleanup and the counter itself.
-- **Board navigation** uses an exercise index packed alongside hosted courses. The server checks
-  visibility and the published bundle hash first. Changed or custom courses fall back to the
-  database. Progress stays per account. The full Home API still returns recent jobs, while the
-  browser omits that query. In Practice, admins can load pilot costs and feedback on demand.
-  A pending workspace or submission polls its own session until it changes. Hidden tabs pause
-  those polls.
-- **Team refreshes** share the current session, task version, board and merges within one request.
-  Hidden tabs pause automatic team panel refreshes. Modal task hosts with an open workspace and no
-  work slow down to one queue check every 6 seconds. The separate hosted-agent watchdog still checks
-  every minute for dispatch, expiry and cleanup. Each empty check costs one query. A still-open
-  attempt no longer needs a write just to confirm that it is open.
 - **A sign-up gate.** With open sign-up, the first `signups_per_day` new accounts a day (100, Admin →
   Access settings) join at once; later ones wait, and get in by signing in again on a later day or when
   an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
@@ -315,7 +288,7 @@ Every machine is private by default: it runs only its owner's jobs, a machine or
 
 ## Runner modes
 
-- **Worker token** (default; the worker container and the pool bridge's container both use it): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page (*Add a worker*, or *Create bridge token* in the pool's step 2). `deploy/install-runner.sh`, which installs the runner from a checkout as a systemd unit, is deprecated: the board marks such a worker "old install". The machine holds no cloud credentials. The board tells each runner when to poll again, up to 8 seconds during activity and 30 seconds when idle.
+- **Worker token** (default; the worker container and the pool bridge's container both use it): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page (*Add a worker*, or *Create bridge token* in the pool's step 2). `deploy/install-runner.sh`, which installs the runner from a checkout as a systemd unit, is deprecated: the board marks such a worker "old install". The machine holds no cloud credentials. The runner polls about every second while someone has used the board in the last 15 minutes, and every 10 s otherwise.
   ```bash
   install -D -m 600 /dev/stdin ~/.config/gymhub/worker-token   # paste the token, then Ctrl+D
   echo 'RUNNER_API=https://<worker-url>' >> deploy/gcp.env && deploy/install-runner.sh

@@ -113,7 +113,25 @@ def eligible(store, session_id: str, run: dict) -> tuple[dict, dict]:
         raise Error(409, "The attempt deadline has passed")
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
     hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]})
+    if run.get("review_by"):
+        hosted.require_team_lead(session, uid, [run["seat"]])
     return session, user
+
+
+def check_team_capacity(plan: dict, doc: dict) -> None:
+    """Check both requests together at preview and again inside launch's ledger transaction."""
+    if not plan["agents"][0].get("review_by"):
+        return
+    busy = {r["seat"] for r in doc.get("runs", {}).values() if r["state"] in ACTIVE}
+    slots = doc.get("max_parallel", plan["limits"]["max_parallel"])
+    if busy.intersection(a["seat"] for a in plan["agents"]) or len(busy) + 2 > slots:
+        raise Error(409, "Team lead needs two available seats and two free slots")
+    cap = doc.get("budget_nano", nano(plan["limits"]["inference_budget_usd"]))
+    available = cap - doc.get("spent_nano", 0) - doc.get("reserved_nano", 0)
+    needed = sum(nano(hosted.estimate_usd(a["model"]["id"], input_tokens=CONTEXT_TOKENS, output_tokens=OUTPUT_TOKENS))
+                 for a in plan["agents"])
+    if needed > available:
+        raise Error(402, "Insufficient available budget for both agents to make a request in parallel")
 
 
 def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
@@ -124,7 +142,8 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
     plan = hosted.preview(session, entrant, uid, body)
     for agent in plan["agents"]:
-        eligible(store, session_id, {"sponsor": uid, "seat": agent["seat"], "model": agent["model"]["id"]})
+        eligible(store, session_id, {"sponsor": uid, "seat": agent["seat"], "model": agent["model"]["id"],
+                                     "review_by": agent.get("review_by")})
     identity = digest(uid + ":" + key)
     fingerprint = digest(canonical({"agents": plan["agents"], "limits": plan["limits"]}))
     at = now()
@@ -146,6 +165,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
             raise Error(409, "The attempt's original shared budget and concurrency cannot be changed")
         if len(doc["runs"]) + len(plan["agents"]) > MAX_RUNS:
             raise Error(429, "This attempt has reached its hosted-run limit")
+        check_team_capacity(plan, doc)
         busy = {r["seat"] for r in doc["runs"].values() if r["state"] in ACTIVE}
         if busy & {a["seat"] for a in plan["agents"]}:
             raise Error(409, "An agent seat already has an active hosted run")
@@ -154,6 +174,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
             rid = "r" + digest(session_id + identity + str(index))[:24]
             model_id = agent["model"]["id"]
             doc["runs"][rid] = {"id": rid, "sponsor": uid, "seat": agent["seat"], "model": model_id,
+                                **({"review_by": uid} if agent.get("review_by") else {}),
                                 "state": "queued", "created_at": at, "deadline": min(deadline, doc["deadline"]),
                                 "catalog_revision": hosted.CATALOG_REVISION,
                                 "rates": agent["model"]["usd_per_million_tokens"],
@@ -170,7 +191,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
     return view(result, result["launches"][identity]["runs"])
 
 
-PUBLIC_RUN = ("id", "seat", "sponsor", "model", "state", "created_at", "deadline", "started_at",
+PUBLIC_RUN = ("id", "seat", "sponsor", "model", "review_by", "state", "created_at", "deadline", "started_at",
               "finished_at", "reason", "billing_state", "catalog_revision", "harness_version", "spent_nano", "reserved_nano")
 
 

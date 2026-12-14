@@ -33,6 +33,15 @@ report (`capabilities["pool"]["list"]`) and would grade the job there, and only 
 capabilities. A target only narrows who leases the job (`misses_target`): every other rule still holds.
 """
 
+import os
+
+
+def trusts_jobs() -> bool:
+    """GYMHUB_TRUST_JOBS=1: run isolated jobs on this machine, as this user, with no isolation.
+    For local development and tests only: another user's code could read anything this user can."""
+    return os.environ.get("GYMHUB_TRUST_JOBS", "").strip().lower() in ("1", "true", "yes")
+
+
 LANG_TOOLS = {"cuda": ["nvcc"], "cpp": ["g++"], "rust": ["rustc"]}
 TOOL_NAMES = {"nvcc": "the CUDA toolkit (nvcc)", "g++": "a C++ compiler (g++)", "rustc": "the Rust compiler (rustc)"}  # in messages
 GPU_GYMS = {"gpu", "llm"}  # used when a gym document does not say (published before requirements existed)

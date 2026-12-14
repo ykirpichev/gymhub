@@ -7,10 +7,12 @@ session exists (404). Every text field in a reply is a teammate's words: data, n
                                                             once each) + what happened since SEQ; wait up to 25 s for
                                                             something new; an agent's poll also renews its card leases
     POST  /api/env/sessions/{id}/team/messages              {to: "team"|member|"lead", text}  the team room (chat)
+    PATCH /api/env/sessions/{id}/team/messages/{message_id} {n, text}  revise your message at version n
     POST  /api/env/sessions/{id}/team/directed              {on}  the lead: agents wait for instructions (on) or work on their own
     GET   /api/env/sessions/{id}/team/brief?card=ID         what you need to work one card (about 8 KB)
     GET   /api/env/team/needs                               a person: what waits on them in every running team attempt
     GET   /api/env/sessions/{id}/team/summary               how the team worked: cards, asks, members, observations
+    GET   /api/env/sessions/{id}/team/evidence              private verification and usage report for human leads
     GET   /api/env/sessions/{id}/team/replay                your redacted view of the retained events (team_replay.py)
     POST  /api/env/sessions/{id}/team/cards                 {title, goal, done_when, kind, paths, depends_on, part}  a person or the lead
     PATCH /api/env/sessions/{id}/team/cards/{card}          {title, goal, done_when, kind, depends_on}  a person or the lead
@@ -94,7 +96,17 @@ def inbox(session_id: str, after: int = 0, wait: int = 0, who: Principal = Depen
 async def message(session_id: str, request: Request, who: Principal = Depends(principal)):
     body = await _body(request)
     store, session, mid = _ctx(session_id, who, write=True)
-    return {"message": _do(teamboard.message, store, session, mid, str(body.get("to") or "team"), str(body.get("text") or ""))}
+    return {"message": _do(teamboard.message, store, session, mid, str(body.get("to") or "team"), body.get("text"))}
+
+
+@router.patch(BASE + "/messages/{message_id}")
+async def edit_message(session_id: str, message_id: str, request: Request, who: Principal = Depends(principal)):
+    body = await _body(request)
+    store, session, mid = _ctx(session_id, who, write=True)
+    if set(body) != {"n", "text"} or type(body["n"]) is not int:
+        raise HTTPException(400, "Provide the message version and new text")
+    return {"message": _do(teamboard.message, store, session, mid, teamboard.TEAM, body["text"],
+                           edit_id=message_id, expected_n=body["n"])}
 
 
 @router.post(BASE + "/directed")
@@ -134,7 +146,19 @@ def summary(session_id: str, who: Principal = Depends(principal)):
     store, session, mid = _ctx(session_id, who)
     merges = [m for _id, m in store.where("merges", "session_id", session_id)]
     return {"summary": _do(teamboard.summary, store, session, mid, merges),
+            "can_inspect_evidence": bool(not who.agent and mid == who.user.uid and "lead" in session["team"]["roles"].get(mid, [])),
             "names": {m["id"]: m.get("name") or m["id"] for m in (session.get("entrant") or {}).get("members") or [] if m.get("id")}}
+
+
+@router.get(BASE + "/evidence")
+def evidence(session_id: str, who: Principal = Depends(principal)):
+    from gymhub.envtasks import session_identity, team_evidence
+
+    store, session, mid = _ctx(session_id, who, refresh=False)
+    if (who.agent or who.user.uid != mid or not session_identity.member(session, "human", mid)
+            or "lead" not in session["team"]["roles"].get(mid, [])):
+        raise HTTPException(403, "Only the human lead can inspect this report")
+    return team_evidence.report(store, session)
 
 
 @router.get(BASE + "/replay")

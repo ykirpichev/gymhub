@@ -9,18 +9,20 @@ const OUTLINE_SECONDS = 10; // how long a gym's outline (with its marks) is reus
 // The gym's exercises in course order, with each one's status. Cached briefly per gym: moving to the
 // next exercise right after the last should not wait on the network.
 async function courseOutline(gymId, fresh = false) {
+  gymId = flashCourse.canonical(gymId);
   state.outlines = state.outlines || {};
   const cached = state.outlines[gymId];
   if (cached && !fresh && Date.now() - cached.at < OUTLINE_SECONDS * 1000) return cached;
-  const data = await api(`/api/gyms/${encodeURIComponent(gymId)}`);
+  const data = await flashCourse.load(gymId);
   return rememberOutline(gymId, data);
 }
 
 // renderGym already has the outline: keep it, so the first exercise opened from the list is instant.
 function rememberOutline(gymId, data) {
+  gymId = flashCourse.canonical(gymId);
   state.outlines = state.outlines || {};
   const problems = (data.problems || []).map((problem) => ({
-    slug: problem.slug, title: problem.title, track: problem.track || "", kind: problem.kind || "code",
+    slug: problem.slug, title: problem.title, difficulty: problem.difficulty, track: problem.track || "", kind: problem.kind || "code",
     warmup: Boolean(problem.warmup), status: exerciseState(data.progress, data.tests_changed, problem),
   }));
   const summaries = Object.fromEntries((data.gym?.tracks || []).map((track) => [track.name, track.summary]));
@@ -28,11 +30,44 @@ function rememberOutline(gymId, data) {
 }
 
 function forgetOutline(gymId) {
+  gymId = flashCourse.canonical(gymId);
   if (state.outlines) delete state.outlines[gymId];
 }
 
 function courseHref(gymId, slug) {
+  gymId = flashCourse.canonical(gymId);
   return `#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(slug)}`;
+}
+
+function courseSelection(gymId, slug, gym, problems) {
+  if (!gym.levels) return flashCourse.path(gymId, slug, problems);
+  const { level, activity } = readGymFilters(gymId);
+  const filtered = problems.filter(item =>
+    (!level || item.difficulty === level) && matchesActivity(item, activity));
+  return filtered.some(item => item.slug === slug) ? filtered : problems;
+}
+
+// Continue in course order, wrapping once to pick up skipped problems. A mastery
+// check can use a different problem from the one that was due. Skip both.
+function nextProblem(gymId, slug, {gym, problems}, origin = slug) {
+  const items = courseSelection(gymId, slug, gym, problems);
+  const start = items.findIndex(p => p.slug === slug) + 1;
+  const next = [...items.slice(start), ...items.slice(0, start)].find(p =>
+    p.slug !== slug && p.slug !== origin && !p.warmup && (p.kind || "code") === "code" && !p.status.solved);
+  return next
+    ? {label: "Next problem", title: next.title, href: courseHref(gymId, next.slug), slug: next.slug}
+    : {label: "Back to gym", href: `#/gym/${encodeURIComponent(gymId)}`};
+}
+
+async function nextAfterPass(gymId, slug, origin) {
+  if (!origin) return nextProblem(gymId, slug, await courseOutline(gymId, true));
+  const {reviews, gyms} = await api("/api/home");
+  const due = reviews?.due?.find(item => item.gym !== gymId || (item.slug !== origin && item.slug !== slug));
+  if (due) return {label: "Next review", title: due.title, slug: due.slug, href: exerciseCoach.path(due.gym, due.slug)};
+  const gym = gyms?.find(item => item.id === gymId);
+  if (!gym) return {label: "Back to Home", href: "#/"};
+  const problems = gym.problem_list.map(p => ({...p, status: exerciseState(gym.progress, null, p)}));
+  return nextProblem(gymId, slug, {gym, problems}, origin);
 }
 
 function courseKind(item) {
@@ -73,27 +108,41 @@ async function mountCourseNav(gymId, slug) {
     return; // the page itself works without it
   }
   if (location.hash !== hash || document.body.classList.contains("ide-mode")) return;
+  // Keep the cached outline complete. A link outside the selected level
+  // still opens with its neighbors and the full contents.
+  outline = { ...outline, problems: courseSelection(gymId, slug, outline.gym, outline.problems) };
   const items = outline.problems;
   const index = items.findIndex((item) => item.slug === slug);
   if (index < 0 || items.length < 2) return;
   const prev = items[index - 1];
   const next = items[index + 1];
   const here = items[index];
-  const link = (item, dir) =>
-    item
-      ? `<a class="cn-link cn-${dir}" href="${courseHref(gymId, item.slug)}" rel="${dir}" aria-label="${dir === "prev" ? "Previous" : "Next"}: ${esc(item.title)}" title="${dir === "prev" ? "Previous" : "Next"}: ${esc(item.title)} ( ${dir === "prev" ? "[" : "]"} )">
-          ${dir === "prev" ? `<span aria-hidden="true">←</span>` : ""}<span class="cn-label"><span class="muted small">${dir === "prev" ? "Previous" : "Next"}</span><span class="cn-title">${esc(item.title)}</span></span>${dir === "next" ? `<span aria-hidden="true">→</span>` : ""}</a>`
-      : `<span class="cn-link cn-${dir} cn-none"></span>`;
-  const position = `<span class="cn-where muted small">${here.track ? `${esc(here.track)} · ` : ""}${index + 1} of ${items.length}</span>`;
-  const bar = (where) => `<nav class="course-nav cn-${where}" aria-label="Course navigation">
-      ${where === "top" ? `<button type="button" class="small-button cn-toc-button" aria-controls="course-toc" aria-expanded="false" title="Contents (t)"><span aria-hidden="true">☰</span> Contents</button>` : ""}
-      ${link(prev, "prev")}${where === "top" ? position : ""}${link(next, "next")}</nav>`;
+  const link = (item, dir, showTitle = false) => {
+    if (!item) return "";
+    const direction = dir === "prev" ? "Previous" : "Next";
+    const title = `${direction}: ${esc(item.title)}`;
+    return `<a class="cn-link cn-${dir}" href="${courseHref(gymId, item.slug)}" rel="${dir}"
+        aria-label="${title}" title="${title} (${dir === "prev" ? "[" : "]"})">
+      ${dir === "prev" ? studioIcon("arrow") : ""}
+      <span class="cn-label">${direction}${showTitle ? `<span class="cn-title">${esc(item.title)}</span>` : ""}</span>
+      ${dir === "next" ? studioIcon("arrow") : ""}</a>`;
+  };
+  const label = outline.gym.levels ? levelLabel(outline.gym, here.difficulty) : "";
+  const locationName = [label, here.track || outline.gym.title].filter(Boolean).join(" · ");
+  const top = `<nav class="course-nav cn-top studio-feature studio-banner" aria-label="Course navigation">
+      <button type="button" class="button cn-toc-button" aria-controls="course-toc" aria-expanded="false" title="Contents (t)">
+        ${studioIcon("book")} Contents</button>
+      <span class="cn-where"><span class="cn-track">${esc(locationName)}</span>
+        <span class="studio-progress"><progress value="${index + 1}" max="${items.length}" aria-label="Course position"></progress>
+        ${index + 1} of ${items.length}</span></span>
+      ${link(prev, "prev")}${link(next, "next")}</nav>`;
 
   // A question or lesson reads in one centred column: the bars go in it, above and under the content
   // (where a reader finishes a lesson). The code workspace fills the screen, so it gets only the top bar.
   const page = view.querySelector(".question-page");
-  (page || view).insertAdjacentHTML("afterbegin", bar("top"));
-  if (page) page.insertAdjacentHTML("beforeend", bar("bottom"));
+  (page || view).insertAdjacentHTML("afterbegin", top);
+  if (page) page.insertAdjacentHTML("beforeend", `<nav class="course-nav cn-bottom" aria-label="Course navigation">
+    ${link(prev, "prev", true)}${link(next, "next", true)}</nav>`);
   view.insertAdjacentHTML(
     "beforeend",
     `<div class="course-toc-backdrop hidden" data-toc-close></div>
@@ -113,7 +162,7 @@ async function mountCourseNav(gymId, slug) {
     if (open) {
       toc.querySelector(".toc-item.current")?.scrollIntoView({ block: "center" });
       toc.focus({ preventScroll: true });
-    }
+    } else button.focus({preventScroll:true});
   };
   button.addEventListener("click", () => setOpen(toc.classList.contains("hidden")));
   view.querySelectorAll("[data-toc-close]").forEach((el) => el.addEventListener("click", () => setOpen(false)));
@@ -130,3 +179,290 @@ async function mountCourseNav(gymId, slug) {
   };
   document.addEventListener("keydown", onKey);
 }
+
+// One learning path across two execution runtimes. The package IDs stay stable for
+// drafts, submissions, runner routing, review history and per-device bests.
+const flashCourse = (() => {
+  const id = "flash-attention", gpu = "flash-kernels";
+  const title = "FlashAttention";
+  const stages = [
+    ["Start", "What is FlashAttention?", "attention_basics", "memory_traffic", "memory_check"],
+    ["FA1", "Keep a running answer", "version_map", "normalized_row", "fa1"],
+    ["FA2", "Give each program its own queries", "tile_bounds", "query_tile", "triton_update", "cuda_warp_rows", "fa2"],
+    ["FA3", "Overlap independent work", "overlap_dependency", "overlap_tiles", "fa3"],
+    ["FA4", "Choose when to rescale", "scale_boundary", "conditional_rescale", "fa4"],
+    ["GPU", "Hopper & Blackwell on Modal", "fp16_tiles", "hopper", "blackwell"],
+    ["Lab", "Build the complete kernel", "kernel_lab", "forward", "backward"],
+  ];
+  const kernels = new Set(["fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "forward", "backward"]);
+  const canonical = gym => gym === gpu ? id : gym;
+  const runtime = (gym, slug) => canonical(gym) === id && kernels.has(slug) ? gpu : gym;
+  const href = slug => courseHref(id, slug);
+  const key = "gymhub:flash-path";
+  const sections = ["All", "No GPU", "GPU kernels"];
+  const mode = p => kernels.has(p.slug) ? 2 : 1;
+  function selection() {
+    try {
+      const index = Number(sessionStorage.getItem(key));
+      if (sections[index]) return index;
+    } catch {}
+    return 0;
+  }
+  function path(gym, slug, problems) {
+    if (canonical(gym) !== id) return problems;
+    const selected = selection();
+    const subset = problems.filter(p => mode(p) === selected);
+    return subset.some(p => p.slug === slug) ? subset : problems;
+  }
+  const mergeProgress = (a, b) => ({...a, exercises:{...a?.exercises, ...b?.exercises}});
+
+  function join(a, b) {
+    const all = [...(a.problem_list || []), ...(b.problem_list || [])];
+    const items = new Map(all.map(p => [p.slug, p]));
+    const ordered = [], tracks = [];
+    for (const [label, name, ...slugs] of stages) {
+      const track = label + " · " + name;
+      const exercises = slugs.filter(slug => items.has(slug));
+      if (exercises.length) tracks.push({name:track, exercises});
+      for (const slug of exercises) {
+        ordered.push({...items.get(slug), track});
+        items.delete(slug);
+      }
+    }
+    // Keep future additions discoverable until they have a place in the path.
+    for (const p of items.values()) ordered.push(p);
+    return {...a, title, tracks, problem_list:ordered, problems:all.length || a.problems + b.problems,
+      description:"Explore FA1–FA4, write Python, Triton and CUDA kernels, and compare their speed on a GPU.",
+      langs:[...(a.langs || []), ...(b.langs || [])], tags:[...new Set([...(a.tags || []), ...(b.tags || [])])],
+      solved:(a.solved || 0) + (b.solved || 0), progress:mergeProgress(a.progress, b.progress),
+      next:(a.next || []).filter(key => key !== gpu)};
+  }
+
+  function catalog(gyms) {
+    const a = gyms.find(g => g.id === id), b = gyms.find(g => g.id === gpu);
+    if (!a || !b) return gyms;
+    return gyms.filter(g => g !== b).map(g => g === a ? join(a, b) : g);
+  }
+
+  async function load(gym) {
+    const get = key => api(`/api/gyms/${encodeURIComponent(key)}`);
+    if (canonical(gym) !== id) return get(gym);
+    // A local CPU-only board can have just the Python package. Respect each
+    // package's access checks and never include an unavailable part.
+    const other = gym === id ? gpu : id;
+    const available = name => get(name).catch(error => {
+      if (error.status !== 403 && error.status !== 404) throw error;
+      return null;
+    });
+    const [own, companion] = await Promise.all([available(gym), available(other)]);
+    if (!own) return companion || get(gym);
+    if (!companion) return own;
+    const [a, b] = gym === id ? [own, companion] : [companion, own];
+    const part = d => ({...d.gym, problem_list:d.problems, progress:d.progress});
+    const gymData = join(part(a), part(b));
+    return {...a, gym:gymData, problems:gymData.problem_list, progress:gymData.progress,
+      tests_changed:{...a.tests_changed, ...b.tests_changed}, mastery:{...a.mastery, ...b.mastery},
+      medals:{...a.medals, ...b.medals}, packages:[a.gym,b.gym],
+      path:{...a.path, after:(a.path?.after || []).filter(g => g.id !== gpu)}};
+  }
+
+  // Tiny exact example. Reveal two more keys at a time and recompute each
+  // row's probabilities over the visible prefix. The readout follows Q5.
+  function trace(host) {
+    const keys = [1,-1,0,3,1,2,5,0], values = [2,6,-2,4,8,1,3,5];
+    const queries = [-1,1,2,-2,0.5,1,-0.5,2];
+    let tile = 2;
+    const matrix = host.querySelector(".ft-matrix");
+    const causal = host.querySelector("input");
+    const next = host.querySelector(".ft-step");
+    const output = host.querySelector("output");
+    const caption = host.querySelector(".ft-caption");
+    function draw() {
+      let html = "";
+      queries.forEach((q,i) => {
+        const scores = keys.map(k => q * k);
+        const end = Math.min(2 * tile, causal.checked ? i + 1 : 8);
+        const peak = Math.max(...scores.slice(0,end));
+        const w = scores.map((x,j) => j < end ? Math.exp(x - peak) : 0);
+        const z = w.reduce((s,x) => s + x, 0);
+        const o = w.reduce((s,x,j) => s + x * values[j], 0) / z;
+        if (i === 5) output.textContent = `Q5 · max ${peak} · O = ${o.toFixed(3)}`;
+        html += `<div class="ft-pixels${i === 5 ? " ft-query" : ""}">` + w.map((x,j) => {
+          const masked = causal.checked && j > i;
+          const hint = masked ? "masked" : j >= end ? "unread" : (100*x/z).toFixed(1)+"%";
+          return `<i title="Q${i} · K${j} · ${hint}" class="${masked ? "ft-mask" : ""}" style="--p:${Math.sqrt(x/z)}"></i>`;
+        }).join("") + "</div>";
+      });
+      matrix.innerHTML = html;
+      host.querySelector(".ft-counter").textContent = `Tile ${tile} / 4`;
+      caption.textContent = causal.checked && tile === 4 ? "Q5 cannot see keys 6 and 7. Its output stays fixed." :
+        tile === 4 ? "Key 6 takes most of the weight. Mask future keys to see Q5 change." :
+        "Each step reveals two keys. Brightness shows weight within a row.";
+      next.textContent = tile === 4 ? "Replay ↺" : "Next tile →";
+    }
+    next.onclick = () => { tile = tile % 4 + 1; draw(); };
+    causal.onchange = draw;
+    draw();
+  }
+
+  const chapters = flashStudy.chapters;
+  const studyKey = () => "gymhub:flash-study:" + state.me.user?.uid;
+  const studyHref = slug => href("study") + "/" + encodeURIComponent(slug);
+
+  function modeBar(problems, current) {
+    let last;
+    try { last = sessionStorage.getItem(studyKey()); } catch {}
+    const available = chapters.filter(([slug]) => problems.some(p => p.slug === slug));
+    if (!available.length) return "";
+    const chapter = current || available.find(([slug]) => slug === last)?.[0] || available[0][0];
+    return `<div class="ft-modebar"><a href="#/gyms">← All courses</a>
+      <nav aria-label="Course mode">
+        <a href="${studyHref(chapter)}" ${current ? 'aria-current="page"' : ""}>Study</a>
+        <a href="#/gym/${id}" ${current ? "" : 'aria-current="page"'}>Practice</a>
+      </nav></div>`;
+  }
+
+  async function renderStudy(requested) {
+    const scope = state.selectionScope;
+    const {problems} = await courseOutline(id);
+    if (state.selectionScope !== scope) return;
+    const items = new Map(problems.map(p => [p.slug, p]));
+    const list = chapters.filter(([slug]) => items.has(slug));
+    if (!list.length) return location.replace("#/gym/" + id);
+    const index = Math.max(0, list.findIndex(([slug]) => slug === requested));
+    const [slug, , target = slug] = list[index];
+    const gym = runtime(id, slug);
+    const url = `/api/gyms/${gym}/problems/${slug}`;
+    const {problem} = await api(url);
+    if (state.selectionScope !== scope) return;
+    if (requested !== slug) history.replaceState(null, "", studyHref(slug));
+    try { sessionStorage.setItem(studyKey(), slug); } catch {}
+    setCrumbs([["Learn", "#/gyms"], [title, "#/gym/" + id], ["Study", null]]);
+    const practice = problems.filter(p => p.kind !== "lesson");
+    const done = practice.filter(p => p.status.solved).length;
+    const read = items.get(slug).status.solved;
+    const exercise = items.get(target);
+    flashStudy.render(view, {
+      list, index, heading:problem.title, content:md(problem.statement.replace(/^# [^\n]+\n+/, "")),
+      bar:modeBar(problems, slug), status:`${done} / ${practice.length} exercises solved`,
+      studyHref, end:`<a href="#/gym/${id}">All exercises →</a>`,
+      actions:`${problem.kind === "lesson" ? `<button type="button" class="ft-read" ${read ? "disabled" : ""}>${read ? "Read ✓" : "Mark as read"}</button>` : ""}
+        ${exercise ? `<a href="${href(target)}">Practice · ${esc(exercise.title)} →</a>` : ""}`,
+    });
+    const host = view.querySelector(".ft-study");
+    const button = host.querySelector(".ft-study-actions > .ft-read");
+    if (problem.kind === "lesson" && button) button.onclick = async () => {
+      const status = host.querySelector(".ft-study-actions + [role=status]");
+      status.textContent = "";
+      button.disabled = true;
+      try {
+        const result = await api(url + "/answer", {method:"POST", body:JSON.stringify({response:true})});
+        if (!result.ok) throw new Error("Could not save reading progress. Please try again.");
+        forgetOutline(id);
+        button.textContent = "Read ✓";
+        interviewPrep.passed(gym, slug);
+      } catch (error) {
+        status.textContent = error.message;
+        button.disabled = false;
+      }
+    };
+  }
+
+  function render(data, problems) {
+    const practice = problems.filter(p => p.kind !== "lesson");
+    const done = list => list.filter(p => p.status.solved).length;
+    const count = done(practice);
+    const tracks = [...new Set(problems.map(p => p.track))];
+    let selected = selection();
+    const sources = [...new Map(data.packages.flatMap(g => g.sources || []).map(s => [s.url,s])).values()];
+    view.innerHTML = `<div class="studio ft-course">
+      ${modeBar(problems)}
+      <section class="gym-intro ft-hero studio-feature">
+        <div class="ft-copy">
+          <div class="ft-eyebrow">Python &nbsp; / &nbsp; Triton &nbsp; / &nbsp; CUDA</div>
+          <h1>FlashAttention</h1>
+          <p>Trace one row by hand, then build an attention kernel that never stores the full score matrix. Explore FA1–FA4 in Python or benchmark your own Triton and CUDA kernels.</p>
+          <div class="ft-progress"><progress max="${practice.length}" value="${count}" aria-label="Exercises solved"></progress>
+            <span>${count} / ${practice.length} exercises solved</span></div>
+          <div class="ft-links"><span id="gym-next"></span><a href="${studyHref("attention_basics")}">How it works</a><a href="${href("fa4")}">Try FA4 ↗</a><a href="${href("fp16_tiles")}">H100 &amp; B200 lab ↗</a></div>
+        </div>
+        <section class="ft-trace" aria-label="Interactive attention matrix">
+          <div class="ft-matrix" role="img" aria-label="Eight attention rows. Brighter cells have more weight. Query five is outlined."></div>
+          <div class="ft-controls"><b class="ft-counter"></b>
+            <span class="ft-caption"></span>
+            <output aria-live="polite"></output>
+            <label><input type="checkbox"> Causal mask</label>
+            <button class="ft-step" type="button"></button></div>
+        </section>
+      </section>
+      <div class="ft-toolbar">
+        <div role="group" aria-label="Learning path">${sections.map((label,i) =>
+          `<button data-mode="${i}">${label} <span>${problems.filter(p => !i || mode(p) === i).length}</span></button>`).join("")}</div>
+        <label><input id="f-unsolved" type="checkbox"> Unsolved only</label>
+      </div>
+      <section id="ex-list" aria-label="FlashAttention activities"></section>
+      <div class="ft-footer">${sourcesList(sources)}${gymPathLine(data.path)}
+        <div class="ft-actions"></div><div id="manage-host"></div></div></div>`;
+    const host = view.querySelector(".ft-course");
+    trace(host);
+    const unsolved = host.querySelector("#f-unsolved");
+    function show() {
+      const path = problems.filter(p => !selected || mode(p) === selected);
+      const next = path.find(p => !p.status.solved);
+      host.querySelector("#gym-next").innerHTML = next ?
+        `<a class="ft-go" href="${href(next.slug)}">${done(path) ? "Continue" : "Start"} · ${esc(next.title)} →</a>` :
+        `<a class="ft-go" href="${href(path[0].slug)}">Practice again →</a>`;
+      host.querySelectorAll("[data-mode]").forEach(el => el.setAttribute("aria-pressed", String(Number(el.dataset.mode) === selected)));
+      const list = host.querySelector("#ex-list");
+      list.innerHTML = tracks.map((track,index) => {
+        const group = path.filter(p => p.track === track);
+        const items = group.filter(p => !unsolved.checked || !p.status.solved);
+        if (!items.length) return "";
+        const [label, name] = track.split(" · ");
+        const rows = items.map(p => {
+          const type = kernels.has(p.slug) ? (p.langs?.length === 1 ? "Triton" : "Triton / CUDA") : p.kind === "code" ? "Python" : KIND_LABEL[p.kind] || p.kind;
+          const medal = data.medals?.[p.slug]?.medal;
+          return `<a class="ft-row${p === next ? " ft-next" : ""}" href="${href(p.slug)}">
+            <span class="ft-dot ${p.status.cls}" title="${esc(p.status.title)}">${p.status.solved ? "✓" : p === next ? "▶" : ""}</span>
+            <b>${esc(p.title)}${medal ? medalTag(medal) : ""}</b>
+            <span class="ft-type${kernels.has(p.slug) ? " ft-gpu" : ""}">${esc(type)}</span>
+            <span class="ft-min">${Number(p.minutes) || "–"} min</span><span aria-hidden="true">→</span></a>`;
+        }).join("");
+        return `<section class="ft-stage" data-index="${index}">
+          <header><span>${esc(label)}</span><h2>${esc(name || label)}</h2><small>${done(group)} / ${group.length}</small></header>
+          ${rows}</section>`;
+      }).join("") || '<p class="panel">You have finished this selection. Clear the filter to practice again.</p>';
+    }
+    host.querySelectorAll("[data-mode]").forEach(el => el.onclick = () => {
+      selected = Number(el.dataset.mode);
+      try { sessionStorage.setItem(key, selected); } catch {}
+      show();
+    });
+    unsolved.onchange = show;
+    show();
+
+    // Management and reporting still apply to the specific grading package.
+    const actions = host.querySelector(".ft-actions");
+    data.packages.forEach((gym,i) => {
+      const manages = ["owner","editor"].includes(gym.role);
+      const button = document.createElement("button");
+      button.className = "small-button ghost";
+      button.textContent = (manages ? "Manage " : "Report ") + (i ? "GPU exercises" : "foundations");
+      button.onclick = () => {
+        if (!manages) return reportGym(gym, button);
+        const target = document.createElement("div");
+        host.querySelector("#manage-host").replaceChildren(target);
+        renderManage(gym, target).catch(error => { target.textContent = error.message; });
+      };
+      actions.append(button);
+      if (gym.can_fork && state.me?.can_run && !manages) {
+        const fork = document.createElement("button");
+        fork.className = "small-button ghost";
+        fork.textContent = i ? "Fork GPU exercises" : "Fork foundations";
+        fork.onclick = () => forkGym(gym.id, gym.title);
+        actions.append(fork);
+      }
+    });
+  }
+  return {id, title, canonical, runtime, catalog, load, render, renderStudy, path};
+})();

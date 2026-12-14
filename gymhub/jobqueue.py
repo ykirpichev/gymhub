@@ -8,7 +8,7 @@ unplugged machine never leaves a job stuck in "running".
 import os
 import re
 
-from gymhub import gymaccess, health, routing
+from gymhub import flashgpu, gpufallback, gymaccess, health, routing
 from gymhub.store import EXPIRING, Store, expires_in, new_id, now
 
 LEASE_SECONDS = int(os.environ.get("GYMHUB_LEASE_SECONDS", "90"))
@@ -131,6 +131,10 @@ def lease(
         # Graded on the pool: the pool machine's hardware class arrives with the result (complete), so
         # a best time is never filed under the leasing runner's own GPU.
         hardware = None if routing.on_pool(capabilities, doc) else routing.hardware(capabilities)
+        if native := flashgpu.selected(doc):
+            hardware = f"NVIDIA {native} (Modal)"
+        if (capabilities or {}).get("python_fallback") and doc.get("lang") == "python" and not (doc.get("requires") or {}).get("gpu"):
+            hardware = "CPU (Modal)"
         claimed = store.claim(
             "jobs", doc_id, {"status": "queued"},
             {"status": "running", "runner": worker, "host": name or worker, "via": None, "started_at": now(), "hardware": hardware,
@@ -151,6 +155,9 @@ def lease(
                 complete(store, doc_id, worker, {"status": "error", "ok": False, "output": str(exc) + "\n"},
                          lease_id=job["lease_id"])
                 continue
+        if reason := gpufallback.reserve_native(store, job):
+            complete(store, doc_id, worker, {"status": "error", "ok": False, "output": reason}, lease_id=job["lease_id"])
+            continue
         if job.get("isolated") and job.get("action") not in {"run", "validate"}:
             key = f"{job['uid']}__{job['gym']}"
             job["user_progress"] = (store.get("user_progress", key) or {}).get("data") or empty_progress()
@@ -238,10 +245,10 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         from gymhub.envtasks import remote
 
         remote.job_done(store, {**doc, "id": job_id}, final)
-    if isinstance(final.get("usage"), dict) and final["usage"].get("kind") == "gpu" and doc.get("action") in {"run", "test", "bench"}:
-        from gymhub import gpufallback  # a run graded on the cloud GPU: the board's day and the submitter's
-
+    if isinstance(final.get("usage"), dict) and final["usage"].get("kind") in ("gpu", "cpu") and doc.get("action") in {"run", "test", "bench"}:
         gpufallback.charge(store, str(doc.get("uid") or ""), final["usage"], str(doc.get("gym") or ""), str(doc.get("slug") or ""))
+    if flashgpu.selected(doc):
+        gpufallback.release_native(store, doc)
     allowed = {"status", "ok", "exit_code", "output"}
     fields = {key: value for key, value in final.items() if key in allowed}
     # Graded on the compute pool (gymhub/runner/pooled.py): the hardware class of the pool machine that
@@ -259,6 +266,10 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
     fields["lease_expires_at"] = None
     if doc.get("action") == "run":
         fields["code"] = None  # run mode keeps nothing
+    if doc.get("check") and doc.get("action") == "test" and fields["status"] == "done" and fields.get("ok"):
+        from gymhub import reviews
+
+        fields["mastery"] = reviews.finish_check(store, {**doc, "id": job_id}, fields["finished_at"])
     store.set("jobs", job_id, fields, merge=True)
     health.log_finished(job_id, doc, fields)
     if doc.get("isolated") and doc.get("started_at"):
@@ -269,7 +280,7 @@ def complete(store: Store, job_id: str, worker: str, final: dict, user_progress:
         record_best(store, {**doc, "id": job_id, "hardware": fields.get("hardware", doc.get("hardware"))}, fields["output"])
     if doc.get("action") == "test" and fields.get("ok"):
         record_solve(store, {**doc, "id": job_id})
-        if (doc.get("options") or {}).get("review") and doc.get("uid"):
+        if (doc.get("options") or {}).get("review") and doc.get("uid") and not doc.get("check"):
             from gymhub import reviews
 
             reviews.advance(store, doc["uid"], doc["gym"], doc["slug"])

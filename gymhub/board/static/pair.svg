@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 270" fill="none">
+  <defs>
+    <pattern id="dots" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a1fbd8" opacity=".23"/></pattern>
+    <linearGradient id="desk" x2="0" y2="1"><stop stop-color="#4aaf8d"/><stop offset="1" stop-color="#1a6656"/></linearGradient>
+    <linearGradient id="shell" x2=".25" y2="1"><stop stop-color="#fbffec"/><stop offset="1" stop-color="#9bdfc2"/></linearGradient>
+    <linearGradient id="coat" x2=".9" y2=".5"><stop stop-color="#ffa16c"/><stop offset="1" stop-color="#ffcd79"/></linearGradient>
+    <path id="star" fill="#94ffd0" d="M0-9Q1-1 8 0Q1 1 0 9Q-1 1-8 0Q-1-1 0-9Z"/>
+  </defs>
+  <path fill="url(#dots)" d="M0 0h520v270H0z"/>
+  <g stroke="#71efb5" opacity=".33">
+    <path d="M38 201h28V78h32m325 96h49v-48h42M23 108h18V51h157m132 27h114V24h44" stroke-dasharray="4 5"/>
+    <circle cx="41" cy="51" r="4"/><circle cx="472" cy="126" r="4"/>
+  </g>
+  <use href="#star" x="69" y="93"/><use href="#star" x="440" y="56"/><use href="#star" x="186" y="38"/>
+  <use href="#star" transform="translate(472 153) scale(.65)"/><use href="#star" transform="translate(31 184) scale(.6)"/>
+  <g stroke="#062e29" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Shared workbench -->
+    <path fill="url(#desk)" d="M29 227l91-58h279l95 58v13H29z"/>
+    <path d="M29 227h465M53 240v28m413-28v28"/>
+    <!-- Engineer -->
+    <path fill="#113f38" d="M93 128c-30-16-4-68 28-65 15-17 65-4 65 29l-19 52z"/>
+    <path fill="#f6ab78" d="M110 118v44l43 4-1-19q26 3 26-28l9-4-11-19-11-17q-16 22-44 21v14q-14-14-18 0-1 9 7 12"/>
+    <path fill="#ce7048" stroke="none" d="M132 139q6 13 19 16l-1-7z"/>
+    <path d="M151 147q-13-2-19-9m40-7q-7 1-10-4m0-19v5"/>
+    <path stroke="#072722" d="M144 103h32v9q-2 12-16 10t-13-17l-22 3"/>
+    <path fill="#53d9a8" d="M95 107q-3-53 48-54l12 5q-48-3-48 51z"/>
+    <rect x="89" y="99" width="29" height="35" rx="13" fill="#57ecb1"/>
+    <rect x="98" y="106" width="11" height="21" rx="5" fill="#208766"/>
+    <path fill="url(#coat)" d="M61 214q2-43 37-63l11-12q21 20 44 16l16 12 11 47z"/>
+    <path fill="#ff905d" d="M113 171q-40-5-33-24 6-12 25-9 6 16 32 20l16 11"/>
+    <path fill="#f6ab78" d="M151 194l28-2q9-9 19-9l18 12-2 14h-61z"/>
+    <path fill="url(#coat)" d="M101 187l14 27h53l-7-24-30 1-7-14"/>
+    <path d="M147 191l7 22"/>
+    <!-- Agent -->
+    <path fill="url(#shell)" d="M341 215l5-47q2-17 25-20h34q36 8 39 67z"/>
+    <path fill="#2b836d" d="M363 145h39v20q-18 10-39 0z"/>
+    <path d="M388 95l6-23"/><circle cx="395" cy="67" r="8" fill="#ffca6e"/>
+    <g transform="rotate(-7 382 125)">
+      <rect x="322" y="86" width="118" height="72" rx="27" fill="url(#shell)"/>
+      <rect x="330" y="96" width="89" height="51" rx="19" fill="#083d38"/>
+      <rect x="432" y="109" width="15" height="30" rx="7" fill="#50cf9f"/>
+      <path d="M351 116v9m36-9v9" stroke="#8affc9" stroke-width="7"/>
+      <path d="M362 130q7 7 14 0" stroke="#8affc9" stroke-width="3"/>
+    </g>
+    <circle cx="424" cy="185" r="16" fill="#55cda0"/>
+    <path fill="url(#shell)" d="M407 182q12-13 26 2l9 14q7 18-11 18h-54v-22h29z"/>
+    <path fill="#59d9ae" d="M380 215h-31q-8-13 4-21 9-7 25-2z"/>
+    <!-- Laptop -->
+    <path fill="#78dbaf" d="M194 211h162v7H194z"/>
+    <path fill="#2e806c" d="M193 216l-14-69q-1-7 6-7h124l15 76z"/>
+    <path fill="#99e2bf" d="M199 216l-13-70q-1-6 6-6h119q6 0 7 6l14 70z"/>
+    <path d="M242 172l-7 7 10 6m19-13 10 7-7 6m-14 4 4-20"/>
+    <!-- Patch under review -->
+    <path fill="#082f2b" stroke="#6ce2aa" stroke-width="2" d="M220 31h95q10 0 10 10v47q0 10-10 10h-35l-16 13V98h-44q-10 0-10-10V41q0-10 10-10Z"/>
+    <path stroke="#ffaf81" d="M226 51h8m10 0h41"/>
+    <path stroke="#8bffc1" d="M226 68h8m-4-4v8m14-4h61m-61 13h31"/>
+    <circle cx="317" cy="94" r="16" fill="#72f3a9"/>
+    <path d="M310 94l5 5 9-11"/>
+  </g>
+</svg>

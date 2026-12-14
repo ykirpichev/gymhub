@@ -1,0 +1,168 @@
+"""Exercise coaching and independent checks. No real model, runner or paid requests."""
+import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+from gymhub import jobqueue, reviews
+from gymhub.store import SqliteStore
+from tests.test_board_auth import H, board  # noqa: F401
+from tests.test_gym_access import UIDS, _gym, people  # noqa: F401
+from tests.test_ui import REPO, live_board  # noqa: F401
+
+
+def test_exercise_coach_ui(live_board, tmp_path):
+    base, _ = live_board
+    store = SqliteStore(tmp_path / "board.sqlite")
+    stop = threading.Event()
+
+    def worker():
+        while not stop.wait(0.1):
+            for key, job in store.where("jobs", "status", "queued"):
+                if job["action"] not in ("test", "run"):
+                    continue
+                if job["action"] == "test":
+                    if "my draft" in job["code"]:
+                        assert not job.get("check") and not job["options"].get("review")
+                    else:
+                        assert job["isolated"] and job["check"] and job["code"] in ("a scratch attempt", "try again")
+                ok = job["action"] == "run" or job["code"] != "try again"
+                store.set("jobs", key, {"status": "running", "runner": "box"}, merge=True)
+                assert jobqueue.complete(store, key, "box", {"status": "done", "ok": ok, "output": "Passed" if ok else "Failed"})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(worker)
+        try:
+            subprocess.run(["node", str(REPO / "tests/ui/check_exercise_coach.cjs"), base], cwd=REPO, check=True, timeout=100)
+        finally:
+            stop.set()
+            future.result()
+
+
+def start(c, slug="p"):
+    response = c.post(f"/api/gyms/g1/problems/{slug}/independent-check", headers=H, json={})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def submit(c, data):
+    return c.post("/api/jobs", headers=H, json={
+        "gym": "g1", "slug": data["problem"]["slug"], "lang": "python", "action": "test", "code": "scratch",
+        "options": {"review": True, "check_id": data["check_id"], "mastery": True},
+    })
+
+
+def grade(board, c, data, ok=True):
+    response = submit(c, data)
+    assert response.status_code == 200, response.text
+    job_id = response.json()["id"]
+    job = board.store.get("jobs", job_id)
+    assert job["isolated"] and job["options"] == {"review": True}
+    board.store.set("jobs", job_id, {"status": "running", "runner": "w"}, merge=True)
+    assert jobqueue.complete(board.store, job_id, "w", {"status": "done", "ok": ok})
+    return c.get("/api/jobs/" + job_id).json().get("mastery")
+
+
+def test_independent_then_mastery(board, people):
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    store = board.store
+    store.set("problems", "g1__p", {"hints": ["hint"], "track": "Sorting", "editorial": "solution",
+                                    "current": {"python": "other code"}}, merge=True)
+    store.set("problems", "g1__q", {"gym": "g1", "slug": "q", "order": 1, "track": "Sorting", "langs": ["python"]})
+    key = f"{UIDS['eve']}__g1__p"
+    store.set("workspaces", key + "__python", {"code": "saved"})
+    check = start(eve)
+    assert not check["mastery_check"] and not check["jobs"]
+    assert not ({"hints", "editorial", "current"} & check["problem"].keys())
+    assert not check["gym"]["tutor"] and "starters" in check["problem"]
+    assert submit(people["bob"], check).status_code == 409
+    assert grade(board, eve, check, ok=False) is None
+    assert not eve.get("/api/gyms/g1").json()["mastery"]
+    first = grade(board, eve, check)
+    assert first["independent_at"] and not first["ready"] and not first["mastered_at"]
+    assert submit(eve, check).status_code == 409
+    assert grade(board, eve, start(eve)) == first
+    assert store.get("workspaces", key + "__python")["code"] == "saved"
+    assert eve.get("/api/home").json()["reviews"]["upcoming"] == 1
+    store.set("reviews", key, {"independent_at": first["independent_at"] - 2 * reviews.DAY,
+                               "due_at": first["due_at"] - 2 * reviews.DAY}, merge=True)
+    assert eve.get("/api/home").json()["reviews"]["due"][0]["mastery_check"]
+    challenge = start(eve)
+    assert challenge["mastery_check"] and challenge["problem"]["slug"] == "q"
+    final = grade(board, eve, challenge)
+    assert final["mastered_at"] and final["challenge"] == "q" and not final["ready"]
+    assert store.get("reviews", key)["stage"] == 1
+    records = eve.get("/api/gyms/g1").json()["mastery"]
+    assert records["p"] == final and not records["q"]["mastered_at"]
+    assert people["bob"].get("/api/gyms/g1").json()["mastery"] == {}
+
+
+def test_guidance_and_fresh_retry(board, people):
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    key = f"{UIDS['eve']}__g1__p"
+    first = start(eve)
+    second = start(eve)
+    assert submit(eve, first).status_code == 409
+    assert eve.post("/api/jobs", headers=H, json={"gym": "g1", "slug": "p", "action": "hint", "options": {"count": 1}}).is_success
+    assert submit(eve, second).status_code == 409
+    assert grade(board, eve, start(eve))["independent_at"]
+    board.store.set("reviews", key, {"independent_at": 1, "due_at": 2}, merge=True)
+    retry = start(eve)
+    assert retry["mastery_check"] and retry["problem"]["slug"] == "p"
+    assert grade(board, eve, retry)["mastered_at"]
+    assert board.store.get("reviews", key)["stage"] == 1
+    assert grade(board, eve, start(eve))["mastered_at"]
+    assert board.store.get("reviews", key)["stage"] == 1
+
+
+def test_coach_interview_and_guard(board, people, monkeypatch):
+    from gymhub import tutor
+    from tests.test_tutor import FakeClaude, _ask
+
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    model = FakeClaude(text="What is the smallest input that reaches the last branch?")
+    monkeypatch.setattr(tutor, "_client", lambda: model)
+    check = start(eve)
+    assert _ask(eve, "interview", code="my attempt").json()["text"].startswith("What")
+    assert submit(eve, check).status_code == 409
+    model.reply.content[0].text = "Here is the fix.\n```python\ndef solve(): return 42\n```"
+    reply = _ask(eve, "feedback", previous="Why?", code="my attempt", question="Because the array is empty.")
+    assert "42" not in reply.json()["text"] and reply.json()["usage"]["requests"] == 2
+    prompt = model.calls[-1]["messages"][0]["content"]
+    assert "Why?" in prompt and "array is empty" in prompt and "Evaluate" in prompt
+    assert _ask(eve, "ask", question="How does coalescing work?").is_success
+    assert _ask(eve, "ask", question="   ").status_code == 400
+    assert "solve" not in tutor.coaching_reply("def solve(a): return a")
+    assert "solve" not in tutor.coaching_reply("void solve(int i) { out[i] = i; }")
+    assert "threads" in tutor.coaching_reply("Which threads read the same value?")
+
+
+def test_coding_selection_filters_before_streaming(board, people, monkeypatch):
+    import contextlib
+    import json
+
+    from gymhub.board import planner
+
+    _gym(board, visibility="public")
+    c = people["owner"]
+    check = start(c)
+
+    class Reply:
+        status_code = 200
+
+        def iter_lines(self):
+            for text in ("Try this.\n``", "`python\n", "return answer\n```"):
+                yield "data: " + json.dumps({"choices": [{"delta": {"content": text}}]})
+            yield "data: [DONE]"
+
+    monkeypatch.setattr(planner, "connection", lambda *a, **k: contextlib.nullcontext({"endpoint": "test"}))
+    monkeypatch.setattr(planner, "token", lambda config: "test")
+    monkeypatch.setattr(planner.httpx, "stream", lambda *a, **k: contextlib.nullcontext(Reply()))
+    response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"},
+                      json={"gym": "g1", "exercise": "p", "selection": True, "context": "my code", "question": "solve it"})
+    assert response.is_success and "implementation yours" in response.json()["text"]
+    assert "return answer" not in response.text
+    assert submit(c, check).status_code == 409

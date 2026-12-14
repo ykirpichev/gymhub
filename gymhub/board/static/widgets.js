@@ -623,7 +623,251 @@ const gymWidgets = (() => {
     });
   }
 
+  function flashMerge(root) {
+    root.classList.add("fa-merge");
+    frame(root, "Merge the last key", {
+      mass: {label:"Last score", options:[[1,"0"],[2,"log(2)"],[4,"log(4)"],[8,"log(8)"]], value:2},
+      fix: {label:"Rescale old sums", options:[["both","Both"],["none","Neither"],["z","Only z"],["a","Only a"]], value:"both"},
+    }, ({mass, fix}, picture, readout) => {
+      // The first two scores are zero. Shift the old state to log(mass).
+      const alpha = 1 / mass;
+      const z = 2 * (fix === "both" || fix === "z" ? alpha : 1);
+      const a = 8 * (fix === "both" || fix === "a" ? alpha : 1);
+      const output = (a + 10) / (z + 1);
+      const dense = (8 + 10 * mass) / (2 + mass);
+      const grid = el("div", {class:"fa-merge-grid"});
+      for (const row of [["State","Old","Scaled","+ Key","Total"],["Mass z",2,z,"+1",z+1],["Sum a",8,a,"+10",a+10]]) {
+        row.forEach((text, i) => grid.append(el(i ? "span" : "b", {text})));
+      }
+      picture.append(el("div", {class:"w-cap", text:"Required multiplier α = " + alpha + " · last value = 10"}), grid);
+      const feedback = mass === 1 ? "The maximum stays at zero. Multiplying by 1 hides every rescaling bug. Raise the last score to reveal it." :
+        fix === "both" ? "Both sums use the same scale. The output matches the full row." :
+        fix === "none" ? "The old keys still carry their original weights. Shrink both sums before adding the last key." :
+        fix === "z" ? "The denominator shrank while the old numerator stayed at 8. The output gives too much credit to the first two keys." :
+        "The numerator shrank while the old mass stayed at 2. The denominator is too large.";
+      readout.setAttribute("aria-live", "polite");
+      readout.append(stat("Your a / z", output.toFixed(3), output === dense ? "good" : "bad"),
+        stat("Dense result", dense.toFixed(3)), stat("Absolute error", Math.abs(output - dense).toFixed(3)), note(feedback));
+    });
+  }
+
+  function flashSchedule(root) {
+    root.classList.add("fa-schedule");
+    const ticks = values => values.map(n => [n, n + " ticks"]);
+    frame(root, "FA3 · Find the idle ticks", {
+      tiles: {label:"Tiles", options:[1,2,3,4].map(n => [n,n]), value:2},
+      qk: {label:"QK", options:ticks([2,4,6]), value:4},
+      soft: {label:"Softmax", options:ticks([2,3,4,6]), value:3},
+    }, ({tiles, qk, soft}, picture, readout) => {
+      const pv = 2;
+      const serial = tiles * (qk + soft + pv);
+      const starts = [];
+      const lane = label => {
+        const bar = el("div", {class:"fa-lane"});
+        bar.style.gridTemplateColumns = "repeat(" + serial + ", 1fr)";
+        picture.append(el("div", {class:"fa-lane-row"}, el("b", {text:label}), bar));
+        return (op, i, start, length) => {
+          const text = op + i + " · ticks " + start + "–" + (start + length);
+          const block = el("span", {class:"fa-op-" + op, title:text, "aria-label":text});
+          block.style.gridColumn = (start + 1) + " / span " + length;
+          bar.append(block);
+        };
+      };
+      picture.append(el("div", {class:"w-cap", text:"Each PV takes 2 ticks. Gray marks idle time."}));
+      const sequential = lane("Serial"), matrix = lane("Matrix"), scalar = lane("Softmax");
+      let time = qk;
+      matrix("QK", 0, 0, qk);
+      for (let i = 0; i < tiles; i++) {
+        const base = i * (qk + soft + pv);
+        sequential("QK", i, base, qk);
+        sequential("S", i, base + qk, soft);
+        sequential("PV", i, base + qk + soft, pv);
+        scalar("S", i, time, soft);
+        const ahead = i + 1 < tiles;
+        if (ahead) matrix("QK", i + 1, time, qk);
+        time += ahead ? Math.max(soft, qk) : soft;
+        starts.push(time);
+        matrix("PV", i, time, pv);
+        time += pv;
+      }
+      picture.append(el("div", {class:"fa-key"}, ...[["QK","Scores"],["S","Softmax"],["PV","Values"]].map(
+        ([op,text]) => el("span", {}, el("i", {class:"fa-op-" + op}), text))));
+      const why = tiles === 1 ? "There is no next score tile. All three operations run in sequence." :
+        soft === qk ? "The next scores and the current softmax finish together." :
+        soft > qk ? "The matrix unit waits for the current softmax to produce weights." :
+        "The weights are ready first. PV waits for the matrix unit to finish the next scores.";
+      readout.setAttribute("aria-live", "polite");
+      readout.append(stat("Serial", serial), stat("Pipelined", time), stat("Ticks saved", serial-time, "good"),
+        note("PV starts at " + starts.join(", ") + ". " + why));
+    });
+  }
+
+  function flashMemory(root) {
+    root.classList.add("fa-memory");
+    frame(root, "How much room do scores take?", {
+      n: {label:"Tokens", options:[512,1024,2048,4096,8192,16384].map(n => [n, n.toLocaleString("en-US")]), value:4096},
+      tile: {label:"Keys per tile", options:[16,32,64,128].map(n => [n, String(n)]), value:64},
+      bytes: {label:"Score format", options:[[2,"FP16"],[4,"FP32"]], value:2},
+    }, ({n, tile, bytes}, picture, readout) => {
+      const mib = elements => (elements * bytes / 2**20) + " MiB";
+      picture.append(el("div", {class:"w-cap", text:"One head · storage for a full score matrix"}));
+      for (const length of [n/2, n]) {
+        const bar = el("div", {class:"fa-meter"});
+        bar.style.setProperty("--fill", (100 * (length/n)**2) + "%");
+        picture.append(el("div", {class:"fa-memory-row"},
+          el("span", {text:length.toLocaleString("en-US")}), bar, el("b", {text:mib(length**2)})));
+      }
+      readout.append(stat("Full scores", mib(n*n)), stat("One 64 × " + tile + " tile", (64*tile*bytes/1024) + " KiB", "good"),
+        stat("Tiles in full matrix", (n*n / (64*tile)).toLocaleString("en-US")),
+        note("Doubling the context takes four times as many scores. Each tile still has 64 query rows. This counts score storage alone."));
+    });
+  }
+
+  function flashRescale(root) {
+    root.classList.add("fa-rescale");
+    frame(root, "FA4 · When does the shift move?", {
+      tau: {label:"Rescale threshold τ", min:0, max:5, step:0.5, value:2},
+    }, ({tau}, picture, readout) => {
+      // One key per tile. Use the stored shift throughout, even on a skipped update.
+      const scores = [6, 8, 9, 9.5, 10, 12], values = [2, 6, 10, 4, -1, 3];
+      let shift = scores[0], z = 0, a = 0, changes = 0;
+      const shifted = [], actions = [];
+      scores.forEach((score, i) => {
+        const move = score - shift > tau;
+        if (move) {
+          const alpha = Math.exp(shift - score);
+          a *= alpha;
+          z *= alpha;
+          shift = score;
+          changes++;
+        }
+        const w = Math.exp(score - shift);
+        a += w * values[i];
+        z += w;
+        shifted.push(shift);
+        actions.push(i === 0 ? "Init" : move ? "Move" : "Keep");
+      });
+      const grid = el("div", {class:"fa-grid fa-shifts"});
+      for (const [label, cells] of [["Peak", scores], ["Value", values], ["Shift", shifted], ["Action", actions]]) {
+        grid.append(el("b", {text:label}), ...cells.map((text,i) =>
+          el("span", {class:actions[i] === "Move" ? "fa-active" : "", text})));
+      }
+      picture.append(el("div", {class:"w-cap", text:"One key per tile · outlined columns rescale the previous sums"}), grid);
+      readout.append(stat("Rescales", changes + " of 5"), stat("Output a / z", (a / z).toFixed(4), "good"),
+        stat("Log-sum-exp", (shift + Math.log(z)).toFixed(4)),
+        note("The first key initializes the state. Each later peak must beat the stored shift by more than " + tau +
+          " to move it. Change τ and check which results stay fixed."));
+    });
+  }
+
+  // A single row with scalar values. Only the comparison target sees every key at once.
+  function flashAttention(root, params) {
+    if (params.mode === "merge") return flashMerge(root);
+    if (params.mode === "schedule") return flashSchedule(root);
+    if (params.mode === "memory") return flashMemory(root);
+    if (params.mode === "rescale") return flashRescale(root);
+    const backward = params.mode === "backward";
+    const keys = [1, -2, 0, 5, 2, -1];
+    const values = [2, 6, -2, 4, 8, 1];
+    const queries = [-1, 0, 1, -1, 1, 2];
+    let step = 0;
+    const mask = control({label: "Attention", options: [["full", "Full"], ["causal", "Causal"]], value: "full"}, reset);
+    const row = control({label: "Query", options: queries.map((_, i) => [i, "Q" + i]), value: 4}, reset);
+    const width = control({label: "Tile width", options: [1, 2, 3].map(n => [n, n]), value: 2}, reset);
+    const picture = el("div", {class: "w-picture fa-grid"});
+    const stats = el("div", {class: "w-readout"});
+    const caption = el("div", {class: "w-cap"});
+    const feedback = el("div", {class: "fa-response", role: "status"});
+    const button = (text, onclick) => el("button", {type: "button", text, onclick});
+    const previous = button("Previous", () => move(-1));
+    const next = button(backward ? "Next key" : "Next tile", () => move(1));
+    const choices = backward ? ["Positive", "Negative", "Zero"] : ["Raise max", "Keep max", "Skip tile"];
+    const answers = choices.map((label, i) => button(label, () => draw(i)));
+    root.append(el("div", {class: "w-title", text: backward ? "Rebuild a gradient" : "Stream one query row"}),
+      el("div", {class: "w-controls"}, mask.wrap, row.wrap, backward ? null : width.wrap),
+      caption, picture, stats,
+      note(backward ? "Predict the sign of dS for the outlined key. Use dO = 1." : "What will the next outlined tile do?"),
+      el("div", {class: "fa-actions"}, answers), feedback,
+      el("div", {class: "fa-actions"}, previous, next, button("Reset", reset)));
+    function reset() { step = 0; draw(); }
+    function move(delta) { step += delta; draw(); }
+    function draw(guess) {
+      const q = row.read();
+      const s = keys.map((k, j) => mask.read() === "causal" && j > q ? -Infinity : queries[q] * k);
+      const peak = Math.max(...s);
+      const sum = xs => xs.reduce((a, b) => a + b, 0);
+      const lse = peak + Math.log(sum(s.map(x => Math.exp(x - peak))));
+      const p = s.map(x => Math.exp(x - lse));
+      const target = sum(p.map((w, j) => w * values[j]));
+      const size = backward ? 1 : width.read();
+      const start = step * size;
+      const end = start + size;
+      const total = keys.length / size;
+      const done = step === total;
+      const fixed = x => x.toFixed(3);
+      previous.disabled = step === 0;
+      next.disabled = step >= total - (backward ? 1 : 0);
+      answers.forEach(b => { b.disabled = done; });
+      let correct, why, weights;
+      caption.textContent = backward ? `Key K${step} of K0–K5 · × is masked` :
+        `${step} of ${total} tiles read · × is masked`;
+      if (backward) {
+        weights = p;
+        const ds = p.map((w, j) => w * (values[j] - target));
+        correct = ds[step] === 0 ? 2 : ds[step] > 0 ? 0 : 1;
+        why = s[step] === -Infinity ? "Masked keys get zero probability and zero gradient." :
+          `dS = P × (V − O) = ${fixed(p[step])} × (${values[step]} − ${fixed(target)}) = ${fixed(ds[step])}.`;
+        stats.replaceChildren(stat("Saved LSE", fixed(lse)), stat("Output O", fixed(target)),
+          stat("Σ dS", fixed(Math.abs(sum(ds))), "good"));
+      } else {
+        let m = -Infinity, z = 0, a = 0;
+        for (let i = 0; i < start; i += size) {
+          const t = Math.max(m, ...s.slice(i, i + size));
+          const scale = Math.exp(m - t);
+          z *= scale;
+          a *= scale;
+          for (let j = i; j < i + size; j++) {
+            const w = Math.exp(s[j] - t);
+            z += w;
+            a += w * values[j];
+          }
+          m = t;
+        }
+        weights = s.map((x, j) => j < start ? Math.exp(x - m) / z : 0);
+        const t = Math.max(...s.slice(start, end));
+        correct = t === -Infinity ? 2 : t > m ? 0 : 1;
+        why = correct === 2 ? "All its keys are masked. Leave the state alone." :
+          correct === 1 ? `Tile max ${t} ≤ ${m}. Add the new weights at the current scale.` :
+          start === 0 ? `Initialize the maximum to ${t}.` :
+          `Max moves from ${m} to ${t}. Multiply both old sums by ${fixed(Math.exp(m - t))}.`;
+        stats.replaceChildren(stat("Max m", z ? m : "−∞"), stat("Sum z", fixed(z)), stat("Numerator", fixed(a)),
+          stat("Output", z ? fixed(a / z) : "—", done ? "good" : ""), stat("Dense", fixed(target)));
+      }
+      picture.replaceChildren();
+      function line(label, xs, bars = false) {
+        picture.append(el("b", {text: label}));
+        xs.forEach((x, j) => {
+          const cell = el("span", {text: x, class: j >= start && j < end ? "fa-active" : ""});
+          if (bars) cell.style.setProperty("--weight", (100 * weights[j]) + "%");
+          picture.append(cell);
+        });
+      }
+      line("Key", keys.map((_, j) => "K" + j));
+      line("Score", s.map(x => x === -Infinity ? "×" : x));
+      line("V", values);
+      line("P", weights.map((w, j) => !backward && j >= start ? "·" : Math.round(100 * w) + "%"), true);
+      feedback.classList.toggle("good", done || guess === correct);
+      feedback.textContent = done ? `Matched dense attention. LSE = m + log(z) = ${fixed(lse)}. Change the tile width and try again.` :
+        guess == null ? (backward ? "Compare V with the row output." : "P shows the normalized weights so far.") :
+        guess === correct ? "Correct. " + why :
+        backward ? "Try again. A masked key contributes nothing. Otherwise use the sign of V − O." :
+        "Try again. Compare the largest visible score in the outline with m. Skip only if all are masked.";
+    }
+    draw();
+  }
+
   const WIDGETS = {
+    "flash-attention": flashAttention,
     "thread-index": threadIndex,
     coalescing,
     "bank-conflicts": bankConflicts,

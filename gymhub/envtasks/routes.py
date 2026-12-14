@@ -177,6 +177,8 @@ def _session_view(store, session: dict, *, review=False) -> dict:
         heard = session.get("agents_heard") or {}
         out["agents"] = [{**{k: m.get(k) for k in ("id", "name", "model", "harness")}, "heard_at": heard.get(m.get("id"), 0)}
                          for m in (session.get("entrant") or {}).get("members") or [] if m.get("kind") == "agent"]
+    if session.get("pair_messages") and session.get("state") in ("queued", "provisioning", "ready", "running"):
+        out["pair_messages"] = session["pair_messages"]
     out["feedback_given"] = bool(session.get("feedback_at"))
     result = store.get("results", session["submission_id"]) if session.get("submission_id") else None
     out["result"] = {key: result.get(key) for key in RESULT_FIELDS} if result else None
@@ -394,6 +396,23 @@ async def submit(session_id: str, request: Request, who: Principal = Depends(_ru
     workers.record_activity(who.user)  # and the submitter's own (an agent's: its team owner's)
     return {"submission_id": submission["submission_id"], "snapshot": submission["snapshot"],
             "session": _session_view(store, store.get("sessions", session_id))}
+
+
+@router.post("/api/env/sessions/{session_id}/chat")
+async def pair_chat(session_id: str, request: Request, who: Principal = Depends(_runner)):
+    from gymhub.envtasks import solo_mcp
+
+    store = _store()
+    session = _own_session(store, session_id, who)
+    if who.agent or not solo_mcp.paired(session) or not any(
+            m["kind"] == "human" and m["id"] == who.user.uid for m in session["entrant"]["members"]):
+        raise HTTPException(403, "Only the human partner can send messages here.")
+    body = await request.json()
+    try:
+        messages = solo_mcp.message(store, session_id, who.user.uid, "human", body.get("text") if isinstance(body, dict) else None)
+    except solo_mcp.SoloError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"messages": messages}
 
 
 @router.post("/api/env/sessions/{session_id}/cancel")

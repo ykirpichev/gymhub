@@ -268,6 +268,8 @@ def public_catalog(package: Package) -> dict:
     # Track names and summaries for the gym page (which exercise is in which track is on each exercise).
     gym["tracks"] = [{"name": t.get("name", ""), "summary": t.get("summary", ""), **({"boss": t["boss"]} if t.get("boss") else {})}
                      for t in package.manifest.get("tracks", [])]
+    if "levels" in package.manifest:
+        gym["levels"] = package.manifest["levels"]
     if package.manifest.get("medals"):
         gym["medals"] = package.manifest["medals"]
     return {"gym": gym, "problems": problems}
@@ -359,6 +361,12 @@ def validate(package: Package) -> list[str]:
         errors.append(f"{where}: runtime must be one of {sorted(RUNTIMES | ENV_RUNTIMES)}")
     if not isinstance(manifest.get("requires", {}), dict):
         errors.append(f"{where}: requires must be an object like {{\"gpu\": true}}")
+    if "levels" in manifest:
+        levels = manifest["levels"]
+        if (not isinstance(levels, list) or len(levels) != 3
+                or any(not isinstance(label, str) or not 1 <= len(label.strip()) <= 20 or "," in label for label in levels)
+                or len({label.strip().casefold() for label in levels}) != 3):
+            errors.append(f"{where}: levels must contain three distinct names of 1 to 20 characters each")
     listed = manifest.get("sources", [])
     if not isinstance(listed, list) or len(listed) > MAX_SOURCES:
         errors.append(f"{where}: sources is a list of at most {MAX_SOURCES} {{\"title\", \"url\", \"note\"}}")

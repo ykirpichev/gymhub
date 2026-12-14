@@ -43,6 +43,9 @@ The statement, in Markdown.
   `gpu: true` when exercises need an NVIDIA GPU, `order` (a number; lists sort by it), `medals` (see Races below), and the learning path: `prerequisites` (gym ids to take
   first, comma-separated) and `next` (gym ids to take after this one). The board links them on the gym's page and
   lays every gym out as steps on the Gyms page; ids of gyms a board does not have are ignored.
+- **Named levels.** Add `levels: Basics, Advanced, Expert` to the front matter to name the easy, medium and hard
+  paths, in that order. The board remembers the selected level and keeps course navigation within it. Set
+  `difficulty` on lessons too if they belong to a later level.
 - **Sources:** lines `- [Title](https://...): note` between the front matter and the first heading list what the gym
   is based on and further reading. The board shows them on the gym's page. The note is optional.
 - **`# Track`** starts a track. The paragraph under it is its one-sentence summary (240 characters at most).
@@ -123,6 +126,7 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `roofline` | attainable FLOP/s for a kernel on a GPU and number format | `gpu=a100\|rtx4090\|h100\|h200\|b200`, `precision`, `kernel`, `n` |
 | `streams` | copy/compute overlap on a stream timeline | `chunks`, `engines`, `h2d`, `kernel`, `d2h` |
 | `formats` | a value stored in FP32, TF32, BF16, FP16, FP8 and FP4 | `value` |
+| `flash-attention` | Explore online softmax, score gradients, score memory or FA4 conditional rescaling | `mode=forward\|backward\|memory\|rescale` |
 | `block-scale` | FP4 quantization with per-tensor, MXFP4 and NVFP4 scales | `outlier`, `scheme=tensor\|mxfp4\|nvfp4` |
 
 A list item (a hint, choice, step...) runs over several lines when the lines after it are indented to its text: 2

@@ -9,6 +9,23 @@ Each exercise is a `solve` function. A PyTorch reference checks the result, a be
 
 The exercises have the same shape as [LeetGPU](https://leetgpu.com) (fill in `solve`, write outputs in place), but they are an original set. Nothing here contacts LeetGPU.
 
+## FlashAttention on GymHub
+
+[FlashAttention](https://gymhub.dev/#/gym/flash-attention) combines the FA1–FA4 lessons, Python exercises, kernel benchmarks and full forward and backward implementations. Choose **No GPU** or **GPU kernels** to narrow the path. New to attention? [Work through three tokens](https://gymhub.dev/#/gym/flash-attention/attention_basics), then [calculate score memory](https://gymhub.dev/#/gym/flash-attention/memory_traffic). Both activities run in your browser.
+
+Choose Triton or CUDA in [forward](https://gymhub.dev/#/gym/flash-attention/forward) or [backward](https://gymhub.dev/#/gym/flash-attention/backward). Start with the interactive row trace. It runs in the browser for free. The exercises share a contiguous FP32 interface for full and causal self-attention. Backward supplies the correct output and log-sum-exp, so you can solve it independently.
+
+Select **Cloud T4 (Modal)** under **Run on** if available. Check your remaining allowance first. **Submit** records correctness and **Bench** compares your kernel with dense PyTorch. For a shorter exercise, [repair a starter](https://gymhub.dev/#/gym/flash-attention/kernel_lab).
+
+### Compare four forward kernels
+
+1. [FA1](https://gymhub.dev/#/gym/flash-attention/fa1) updates a normalized output after each tile.
+2. [FA2](https://gymhub.dev/#/gym/flash-attention/fa2) splits the query rows and divides once.
+3. [FA3](https://gymhub.dev/#/gym/flash-attention/fa3) adds one tile of lookahead. This is a portable scheduling exercise. The full Hopper design also uses specialized asynchronous hardware.
+4. [FA4](https://gymhub.dev/#/gym/flash-attention/fa4) keeps that schedule and skips rescaling small changes in the maximum. Use the threshold slider before coding. The full Blackwell kernel includes other hardware-specific optimizations.
+
+Use **Bench** in each exercise with the same GPU and language. Each uses full FP32 attention on [8, 1024, 64]. The comparison panel groups your fastest passing median per stage by GPU and language. Select a reference to compare its time with each stage’s time. A 1.25× speedup means your kernel took 80% of the reference time. Changing the reference never starts a job. Check Runs for timing variation and the exact code you measured.
+
 ## Setup (once)
 
 ```bash
@@ -35,6 +52,26 @@ gpu-gym progress              # what you've solved, best times
 Commands work on the CUDA kernels lab. For the Triton gym, set `GPU_GYM_ROOT=gyms/triton` (its solutions are `triton_solution.py`); the default `--lang` is the gym's own language.
 
 In the editor, open a file in `gyms/gpu/solutions/<exercise>/` and press **Ctrl+Shift+B** to test that exercise. Use **Terminal → Run Task** to watch, bench, or get a hint.
+
+## FlashAttention practice
+
+On a local board, [FlashAttention](http://localhost:8080/#/gym/flash-attention) shows the activities available on your machine. The [Python and quiz package](../gymhub/curricula/flash-attention.gym.md) can run on CPU. The [Triton and CUDA package](../gymhub/curricula/flash-kernels.gym.md) needs a GPU to validate locally. GymHub presents both as one course and keeps the original grading IDs for saved work and benchmark history.
+
+For remote practice, sign in to [the production kernel lab](https://gymhub.dev/#/gym/flash-attention/kernel_lab). Open [Triton](https://gymhub.dev/#/gym/triton/causal_attention) or [CUDA](https://gymhub.dev/#/gym/gpu/causal_attention) and choose **Load lab starter** in the Problem tab. In IDE view, copy the [Triton](../gymhub/board/static/flash_attention.py) or [CUDA](../gymhub/board/static/flash_attention.cu) file. Save a separate copy of your existing work first.
+
+Select **Cloud T4 (Modal)** under **Run on** and check the daily allowance. **Run** shows where the starter mixes different softmax scales. Repair the two updates marked TODO. **Submit** records correctness and **Bench** checks correctness before timing your kernel against the baseline. Each cloud job consumes part of the allowance. Keep the GPU and language fixed for comparisons because the Triton and CUDA graders use different baselines.
+
+With your own GPU, use a separate file from the checkout.
+
+```bash
+mkdir -p .cache
+cp -n gymhub/board/static/flash_attention.py .cache/my_attention.py
+GPU_GYM_ROOT=gyms/triton gpu-gym test causal_attention --file .cache/my_attention.py
+# Fix both running sums, then benchmark the passing kernel.
+GPU_GYM_ROOT=gyms/triton gpu-gym bench causal_attention --file .cache/my_attention.py
+```
+
+Compare normalizing after each tile with dividing once at the end. Keep the same input, GPU, dtype and tile sizes. For CUDA, copy `gymhub/board/static/flash_attention.cu` and use `gpu-gym test causal_attention --file .cache/my_attention.cu` with the default gym. The [kernel lab](http://localhost:8080/#/gym/flash-attention/kernel_lab) has follow-ups on shifts and pipelining.
 
 ## Reading an exercise
 

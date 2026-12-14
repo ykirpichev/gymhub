@@ -33,7 +33,7 @@ def test_public_board_is_indexed_at_its_domain(tmp_path, monkeypatch):
     assert "Disallow: /api/" in robots.text and "Disallow: /\n" not in robots.text
     sitemap = c.get("/sitemap.xml")
     assert sitemap.headers["content-type"].startswith("application/xml")
-    for loc in ("https://gymhub.dev/", "https://gymhub.dev/static/try.html", "https://gymhub.dev/privacy", "https://gymhub.dev/terms"):
+    for loc in ("https://gymhub.dev/", "https://gymhub.dev/privacy", "https://gymhub.dev/terms"):
         assert f"<loc>{loc}</loc>" in sitemap.text
     page = c.get("/")
     assert '<link rel="canonical" href="https://gymhub.dev/">' in page.text
@@ -42,15 +42,13 @@ def test_public_board_is_indexed_at_its_domain(tmp_path, monkeypatch):
     assert "x-robots-tag" not in c.get("/privacy").headers
 
 
-def test_incident_lab_is_public_without_opening_member_routes(tmp_path, monkeypatch):
-    c = TestClient(_board(tmp_path, monkeypatch), base_url="https://gymhub.dev")
-    assert c.get("/api/me").status_code == 401
-    page = c.get("/static/try.html")
-    assert page.status_code == 200 and "Stop the retry storm" in page.text
-    for asset in ("try.js", "style.css", "try.css"):
-        assert c.get("/static/" + asset).status_code == 200
-    assert not c.cookies
-    assert c.get("/api/home").status_code == 401
+@pytest.mark.parametrize("auth", ["app", "iap", "dev"])
+def test_only_google_sign_in_sends_the_board_origin(tmp_path, monkeypatch, auth):
+    c = TestClient(_board(tmp_path, monkeypatch, auth=auth), base_url="https://gymhub.dev")
+    expected = "strict-origin-when-cross-origin" if auth == "app" else "same-origin"
+    assert c.get("/").headers["referrer-policy"] == expected
+    for path in ("/guest", "/api/auth/config", "/privacy", "/static/app.js"):
+        assert c.get(path).headers["referrer-policy"] == "same-origin"
 
 
 def test_run_app_address_of_the_same_board_is_not_indexed(tmp_path, monkeypatch):

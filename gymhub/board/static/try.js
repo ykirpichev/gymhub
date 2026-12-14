@@ -48,7 +48,16 @@ function mountRetryLab() {
     const link = document.querySelector("#verdict a");
     link.replaceWith("Open Practice on a GymHub board to continue.");
   }
+  const guest = location.protocol !== "file:" && new URLSearchParams(location.search).get("guest") === "1";
+  if (guest) {
+    document.querySelector(".brand").href = "/guest";
+    const back = document.querySelector("#verdict a");
+    back.href = "/guest#/tasks";
+    back.textContent = "More guest challenges →";
+  }
   const baseline = retryTrace(3, 100, 100);
+  const initial = new URLSearchParams(location.search).get("budget");
+  if (/^(0|5|10|15|20|25)$/.test(initial)) byId("budget").value = initial;
   const review = byId("policy-review");
   const example = retryTrace(1, 300, 5);
   byId("original").setAttribute("points", retryPoints(baseline.series));
@@ -71,6 +80,9 @@ function mountRetryLab() {
     metric("tail", tail + " ms", tail <= 400);
     metric("attempts", (attempts / 4000).toFixed(4).replace(/0+$/, "").replace(/\.$/, ".00"), attempts <= 4400);
     byId("verdict").classList.toggle("solved", passed);
+    if (guest && passed) {
+      try { localStorage.setItem("gymhub:guest:v1:retry", "1"); } catch {}
+    }
     if (passed) review.hidden = false;
     if (!review.hidden) {
       const rows = [

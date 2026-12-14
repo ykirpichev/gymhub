@@ -169,7 +169,10 @@ def quick(store: Store, uid: str, user_name: str, picks: list, include_me: bool 
         seen.add(kind)
         # "other": any MCP-speaking harness (OpenHands, Goose, aider via MCP...), named by the person (declared)
         label = (_clean(str(pick.get("harness") or ""), 40) if kind == "other" else "") or QUICK_AGENTS[kind]
-        agents.append({"name": label, "harness": label, "model": _clean(str(pick.get("model") or ""))})
+        if kind == "opencode" and pick.get("seats") == 2 and include_me:
+            agents.extend({"name": f"{label} {n}", "harness": label, "model": ""} for n in (1, 2))
+        else:
+            agents.append({"name": label, "harness": label, "model": _clean(str(pick.get("model") or ""))})
     want = (tuple([uid] if include_me else []), tuple(sorted((a["harness"], a["model"]) for a in agents)))
     for _id, doc in store.where("entrants", "owner_uid", uid):
         if not doc.get("archived") and _setup(doc.get("members") or []) == want:

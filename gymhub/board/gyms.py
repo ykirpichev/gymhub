@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field
 
 from typing import Any
 
-from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, tutor
+from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, packages, quotas, reviews, tutor
 from gymhub.blobs import BlobMissing, open_blobs
 from gymhub.board import auth
 from gymhub.board.auth import User, can_run, current_user, require_admin
@@ -105,6 +105,104 @@ def showcase():
     _showcase_cache.clear()  # one store per process in production; tests make a new one each time
     _showcase_cache[id(store)] = (time.monotonic(), reply)
     return reply
+
+
+@router.get("/guest")
+@router.get("/guest/", include_in_schema=False)
+def guest_page():
+    from fastapi.responses import HTMLResponse
+    html = _board().INDEX_HTML
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+_GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
+
+
+def _guest_course(store, gym: str, doc: dict | None) -> bool:
+    # "Public" community uploads are public to members. Only the board's own
+    # repository bundles may opt in through the course seeder (source=repo).
+    if not doc or doc.get("visibility") != "public" or doc.get("hidden") or not gymversions.is_bundle_gym(doc):
+        return False
+    version = doc.get("version")
+    sha = (doc.get("bundle") or {}).get("sha")
+    if not isinstance(version, int) or not sha:
+        return False
+    # Cache immutable provenance, never an access decision. A replacement
+    # bundle at the same course URL needs its own provenance check.
+    cache = getattr(store, "catalog_cache", {}).setdefault("guest_versions", {})
+    if cache.get(gym, ())[:2] == (version, sha):
+        return cache[gym][2]
+    record = store.get("gym_versions", gymversions.version_id(gym, version)) or {}
+    if record.get("status") != "published" or record.get("sha") != sha:
+        return False
+    trusted = record.get("source") == "repo"
+    cache[gym] = (version, sha, trusted)
+    return trusted
+
+
+def _guest_activity(problem: dict, version: int) -> bool:
+    if problem.get("version") != version or not problem.get("slug"):
+        return False
+    kind = problem.get("kind")
+    if kind in ("lesson", "checklist"):
+        return True
+    if kind != "code" or not (problem.get("starters") or {}).get("python"):
+        return False
+    try:
+        cases = json.loads(problem.get("examples") or "{}").get("cases")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return isinstance(cases, list) and bool(cases)
+
+
+@router.get("/api/guest/courses")
+def guest_courses():
+    store = _board().store
+    courses = []
+    for gym, doc in catalog.gyms(store):
+        if not _guest_course(store, gym, doc):
+            continue
+        packed = _GUEST_INDEX.get(gym)
+        if packed and packed["sha"] == doc["bundle"]["sha"]:
+            steps = packed["steps"]
+        else:
+            steps = [{k: p[k] for k in ("slug", "title", "kind", "minutes", "difficulty", "track", "order") if k in p}
+                 for _, p in catalog.problems(store, gym) if _guest_activity(p, doc["version"])]
+        if steps:
+            steps = sorted(steps, key=lambda p: p.get("order", 0))
+            courses.append({"id": gym, "title": doc.get("title", gym), "steps": steps})
+    return {"courses": sorted(courses, key=lambda c: c["title"])}
+
+
+@router.get("/api/guest/courses/{gym}/{slug}")
+def guest_step(gym: str, slug: str):
+    store = _board().store
+    missing = HTTPException(404, "This activity is unavailable for guest practice.")
+    # Look up candidates in the bounded public index, not arbitrary document IDs.
+    doc = next((d for key, d in catalog.gyms(store) if key == gym), None)
+    if not _guest_course(store, gym, doc):
+        raise missing
+    packed = _GUEST_INDEX.get(gym)
+    if packed and packed["sha"] == doc["bundle"]["sha"]:
+        if not any(s["slug"] == slug for s in packed["steps"]):
+            raise missing
+        problem = store.get("problems", problem_id(gym, slug))
+        if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
+            raise missing
+    else:
+        problem = next((p for _, p in catalog.problems(store, gym) if p.get("slug") == slug), None)
+    if not problem or not _guest_activity(problem, doc["version"]):
+        raise missing
+    # Another board instance may have changed visibility since the index was built.
+    live = store.get("gyms", gym)
+    if not _guest_course(store, gym, live) or live["bundle"]["sha"] != doc["bundle"]["sha"]:
+        raise missing
+    result = {k: problem[k] for k in ("slug", "title", "kind", "statement", "hints") if k in problem}
+    if problem["kind"] == "code":
+        result.update(starter=problem["starters"]["python"], examples=problem["examples"])
+    elif problem["kind"] == "checklist":
+        result["items"] = problem["items"]
+    return result
 
 
 @router.get("/api/explore")
@@ -677,6 +775,8 @@ def reveal_answer(gym: str, slug: str, user: User = Depends(current_user)):
 
 
 class TutorRequest(BaseModel):
+    question: str = Field(default="", max_length=2000)
+    previous: str = Field(default="", max_length=4000)
     action: str
     lang: str = Field(default="", max_length=20)
     code: str | None = Field(default=None, max_length=200_000)
@@ -711,14 +811,22 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
             raise HTTPException(400, "That submission passed; ask for a review instead")
         output, lang = job.get("output") or "", job.get("lang") or lang
         code = job.get("code") or code
-    if body.action != "hint" and not code.strip():
+    if body.action in {"ask", "feedback"} and not body.question.strip():
+        raise HTTPException(400, "Write a question or an explanation first.")
+    if body.action not in {"hint", "ask"} and not code.strip():
         raise HTTPException(400, "There is no code to look at yet")
     prompt = tutor.build_prompt(
         body.action, gym_title=gym_doc.get("title", gym), lang=lang or "", statement=problem.get("statement", ""),
         hints=problem.get("hints") or [], code=code, output=output,
     )
+    if body.previous:
+        prompt += f"\n<previous_response>{body.previous}</previous_response>"
+    if body.question:
+        prompt += f"\n<learner_message>{body.question}</learner_message>"
     try:
-        return tutor.ask(store, user.uid, user.is_admin, body.action, prompt)
+        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt)
+        reviews.assisted(store, user.uid, gym, slug)
+        return reply
     except tutor.TutorUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except tutor.BudgetExceeded as exc:
