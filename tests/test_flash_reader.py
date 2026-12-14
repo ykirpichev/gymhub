@@ -26,6 +26,21 @@ def test_only_public_chapters_in_reader(reader):
     assert len(pages) == 11
     assert sum("language-widget" in body for _, body in pages.values()) == 6
     assert not any("### Answer" in body or "### Solution" in body for _, body in pages.values())
+    # Diagrams survive as SVG; any other HTML in a chapter stays escaped.
+    assert pages["attention_basics"][1].count('<figure class="diagram">') == 2
+    assert "<svg" in pages["version_map"][1] and 'id="d-arrow"' in reader
+
+
+def test_reader_rejects_unsafe_diagram():
+    from markdown_it import MarkdownIt
+    md = MarkdownIt("commonmark", {"html": False})
+    safe = '<figure class="diagram">\n<svg role="img" viewBox="0 0 10 10"><rect x="1" y="1" width="2" height="2" class="d-a"/></svg>\n</figure>'
+    assert build_study.render(md, "Hi\n\n" + safe).count("<rect") == 1
+    assert "&lt;script" in build_study.render(md, "<script>x</script>")
+    for bad in ('<svg><script>alert(1)</script></svg>', '<svg onload="x()"></svg>',
+                '<svg><a href="javascript:x">y</a></svg>'):
+        with pytest.raises(ValueError):
+            build_study.render(md, f'<figure class="diagram">\n{bad}\n</figure>')
 
 
 def test_reader_during_database_pause(board, monkeypatch):
