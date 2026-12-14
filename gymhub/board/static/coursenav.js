@@ -335,6 +335,7 @@ const flashCourse = (() => {
     const url = `/api/gyms/${gym}/problems/${slug}`;
     const {problem} = await api(url);
     if (state.selectionScope !== scope) return;
+    Object.assign(scope, {gym, reading:problem, coding:false});  // the selection tutor reads this lesson (app.js)
     if (requested !== slug) history.replaceState(null, "", studyHref(slug));
     try { sessionStorage.setItem(studyKey(), slug); } catch {}
     setCrumbs([["Learn", "#/gyms"], [title, "#/gym/" + id], ["Study", null]]);
