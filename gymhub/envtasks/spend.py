@@ -155,9 +155,17 @@ def reserve(store: Store, session: dict, key: str, amount: int) -> None:
 
 def settle_hosted(store: Store, sid: str, key: str, charged: int, *, blocked: bool = False) -> None:
     """Exchange one hold for the durable hosted receipt, once, even after cancellation."""
+    # A queued team can cancel before even the workspace has taken its
+    # first lease. Fence that run without creating ledgers for deleted or
+    # legacy attempts. Read outside the spend transaction.
+    session = (store.get("sessions", sid) or {}) if key.startswith("run_") and charged == 0 else {}
+    can_initialize = session.get("where") == "remote" and "attempt_budget" in session
+
     def finish(doc):
         if not doc:
-            raise _AlreadyCharged
+            if not can_initialize:
+                raise _AlreadyCharged
+            doc = _meter(None)
         if key.startswith("run_"):
             # A stale dispatcher can arrive after a stop, including before the
             # very first hold. Close the single-use key in this same transaction.

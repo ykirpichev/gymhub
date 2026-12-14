@@ -1195,3 +1195,27 @@ def test_sweep_replays_identified_cleanup_but_never_invents_usage(live, monkeypa
     assert _meter(t) == final
     assert "run_" + rid not in final["holds"] and final["holds"]["model_" + request] == held
     assert "pending_spend" not in runs.view(stale)
+
+
+def test_stop_before_first_budget_record_fences_a_stale_poll(live):
+    t = live
+    # A team may launch while the workspace itself is still queued.
+    t.store.transact("sessions", t.sid, lambda session: {**session, "state": "queued"})
+    t.store.delete("attempt_spend", t.sid)
+    rid = _single_run(t)
+    session = t.store.get("sessions", t.sid)
+    stale = t.store.get(runs.COLLECTION, t.sid)["runs"][rid]
+    runs.stop(t.store, t.sid, rid)
+    with pytest.raises(runs.Error) as error:
+        runs._reserve_compute(t.store, session, stale)
+    assert error.value.status == 402
+    assert not _meter(t).get("holds") and not _meter(t).get("hosted_nano")
+
+
+def test_cleanup_does_not_recreate_deleted_attempt_spend(live):
+    t = live
+    rid = _single_run(t)
+    t.store.delete("sessions", t.sid)
+    t.store.delete("attempt_spend", t.sid)
+    runs.stop(t.store, t.sid, rid)
+    assert _meter(t) is None
