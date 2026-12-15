@@ -1294,6 +1294,8 @@ select[data-play-as], #env-play-as { max-width: 100%; }
   font: 12px var(--mono); margin-top: 10px; }
 .fa-merge-grid span { padding: 6px 0; text-align: center; border-radius: 4px; background: var(--code-bg); }
 .fa-merge-grid span:nth-child(5n) { color: var(--accent); font-weight: bold; }
+.fa-shards .fa-merge-grid { grid-template-columns: 1fr 1fr 1fr 1.6fr 1fr; }
+.widget.fa-shards .w-control { flex-basis: 130px; min-width: 0; }
 .fa-lane-row { display: grid; grid-template-columns: 7ch 1fr; align-items: center; gap: 8px;
   margin: 8px 0; font: 12px var(--mono); }
 .fa-lane-row:first-of-type { margin-bottom: 14px; }

@@ -651,6 +651,52 @@ const gymWidgets = (() => {
     });
   }
 
+  // Summarize each worker independently. Only the dense check sees the joined keys.
+  function flashShards(root) {
+    root.classList.add("fa-merge","fa-shards");
+    const sum = xs => xs.reduce((a,b) => a+b, 0);
+    function summarize(keys) {
+      if (!keys.length) return {logZ:-Infinity, output:0};
+      const peak = Math.max(...keys.map(([score]) => score));
+      const weights = keys.map(([score]) => Math.exp(score-peak));
+      const z = sum(weights);
+      return {logZ:peak+Math.log(z), output:sum(keys.map(([,v],i) => v*weights[i]))/z};
+    }
+    frame(root, "Two shards · one query", {
+      example: {label:"Shard inputs", options:[["tie","Equal scores"],["peak","B has 3× weight"],
+        ["count","Three keys on B"],["mask","Mask B"],["empty","Mask all"]], value:"tie"},
+      method: {label:"Merge rule", options:[["mean","Equal votes"],["size","Key count"],["lse","Log weights"]], value:"mean"},
+      shift: {label:"Shift all scores", options:[[0,"None"],[1000,"+1,000"],[-1000,"−1,000"]], value:0},
+    }, ({example,method,shift},picture,readout) => {
+      const a = example === "empty" ? [] : [[shift,2]];
+      const b = example === "mask" || example === "empty" ? [] : example === "count" ?
+        [[shift,6],[shift,10],[shift,14]] : [[shift+(example==="peak" ? Math.log(3) : 0),10]];
+      const shards = [a,b].map(keys => ({...summarize(keys), count:keys.length}));
+      const peak = Math.max(...shards.map(s=>s.logZ));
+      const weights = shards.map(s => !s.count ? 0 : method === "size" ? s.count :
+        method === "lse" ? Math.exp(s.logZ-peak) : 1);
+      const shares = weights.map(w => w/(sum(weights) || 1));
+      const merged = sum(shards.map((s,i) => shares[i]*s.output));
+      const dense = summarize([...a,...b]).output;
+      const ok = Math.abs(merged-dense)<1e-9;
+      const grid = el("div", {class:"fa-merge-grid"});
+      const row = cells => cells.forEach((text,i) => grid.append(el(i ? "span" : "b",{text})));
+      row(["Shard","Keys","Local","LSE","Share"]);
+      shards.forEach((s,i)=>row([i?"B":"A",s.count,s.count?s.output:"–",
+        s.count?Number(s.logZ.toFixed(2)):"−∞",pct(shares[i])]));
+      picture.append(grid);
+      const feedback = !a.length ? "Both shards are empty. Return zero without subtracting two infinities." :
+        !b.length ? "B has no visible keys. Only A contributes." :
+        !ok ? "Both local answers are correct. Which statistic measures how much weight each shard represents?" :
+        example === "tie" ? "Equal weights hide the bug. Try giving B three times the weight." :
+        method === "size" ? "Key count works for equal scores. Now try B with a higher score." :
+        "A contributes 25% and B contributes 75%. A common score shift leaves these proportions unchanged.";
+      readout.setAttribute("aria-live","polite");
+      readout.append(stat("Your merge",merged.toFixed(3),ok?"good":"bad"),stat("Dense",dense.toFixed(3)),
+        stat("Absolute error",Math.abs(merged-dense).toFixed(3)),note(feedback));
+    });
+  }
+
   function flashSchedule(root) {
     root.classList.add("fa-schedule");
     const ticks = values => values.map(n => [n, n + " ticks"]);
@@ -762,6 +808,7 @@ const gymWidgets = (() => {
 
   // A single row with scalar values. Only the comparison target sees every key at once.
   function flashAttention(root, params) {
+    if (params.mode === "shards") return flashShards(root);
     if (params.mode === "merge") return flashMerge(root);
     if (params.mode === "schedule") return flashSchedule(root);
     if (params.mode === "memory") return flashMemory(root);

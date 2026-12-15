@@ -17,16 +17,16 @@ async function check(browser, base, width) {
   const course = page.locator('.gym-row[href="#/gym/flash-attention"]');
   await course.waitFor();
   assert.equal(await page.locator('.gym-row[href="#/gym/flash-kernels"]').count(), 0);
-  assert.match(await course.innerText(), /19 exercises/);
+  assert.match(await course.innerText(), /20 exercises/);
   await course.click();
   const rows = page.locator(".ft-row");
   await rows.first().waitFor();
-  assert.equal(await rows.count(), 23);
-  assert.match(await page.locator(".ft-progress").innerText(), /2 \/ 19 exercises solved/);
+  assert.equal(await rows.count(), 24);
+  assert.match(await page.locator(".ft-progress").innerText(), /2 \/ 20 exercises solved/);
   await page.getByLabel("Unsolved only").check();
-  assert.equal(await rows.count(), 21);
+  assert.equal(await rows.count(), 22);
   await page.getByLabel("Unsolved only").uncheck();
-  assert.equal(await page.locator(".ft-stage").count(), 7);
+  assert.equal(await page.locator(".ft-stage").count(), 8);
   assert.equal(await page.locator(".ft-pixels i").count(), 64);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   const output = page.locator(".ft-trace output");
@@ -110,7 +110,34 @@ async function check(browser, base, width) {
   await page.locator(".ft-course").waitFor();
   assert.equal(await rows.count(), 14);
   await page.locator('[data-mode="2"]').click();
-  assert.equal(await rows.count(), 9);
+  assert.equal(await rows.count(), 10);
+  await page.locator('.ft-row[href="#/gym/flash-attention/shard_merge"]').click();
+  const shards = page.locator(".fa-shards");
+  await shards.waitFor();
+  await page.waitForFunction(() => state.editor?.getValue().includes("TODO 1: Replace equal votes"));
+  assert.equal(await page.locator("#lang option").count(), 1);
+  assert.equal(await page.locator("#lang").inputValue(), "triton");
+  assert.deepEqual(await values(shards), ["6.000", "6.000", "0.000"]);
+  const scenario = shards.getByLabel("Shard inputs");
+  const rule = shards.getByLabel("Merge rule");
+  await scenario.selectOption("peak");
+  assert.deepEqual(await values(shards), ["6.000", "8.000", "2.000"]);
+  await rule.selectOption("size");
+  assert.deepEqual(await values(shards), ["6.000", "8.000", "2.000"]);
+  await rule.selectOption("lse");
+  for (const shift of ["1000", "-1000"]) {
+    await shards.getByLabel("Shift all scores").selectOption(shift);
+    assert.deepEqual(await values(shards), ["8.000", "8.000", "0.000"]);
+    assert.ok(await shards.evaluate(w => w.scrollWidth <= w.clientWidth + 1));
+  }
+  await scenario.selectOption("count");
+  assert.deepEqual(await values(shards), ["8.000", "8.000", "0.000"]);
+  await scenario.selectOption("mask");
+  assert.deepEqual(await values(shards), ["2.000", "2.000", "0.000"]);
+  await scenario.selectOption("empty");
+  assert.deepEqual(await values(shards), ["0.000", "0.000", "0.000"]);
+  await page.goto(base + "/#/gym/flash-attention");
+  await page.locator(".ft-course").waitFor();
   await page.locator('[data-mode="0"]').click();
   await page.locator('.ft-row[href$="/normalized_row"]').click();
   await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/fa1"]').click();
@@ -119,7 +146,7 @@ async function check(browser, base, width) {
   await page.waitForFunction(() => state.editor?.getValue().includes("@triton.jit"));
   await page.evaluate(() => state.editor.setValue("# my draft"));
   await page.locator(".cn-toc-button").click();
-  assert.equal(await page.locator(".toc-item").count(), 23);
+  assert.equal(await page.locator(".toc-item").count(), 24);
   await page.locator(".toc-gym").click();
   await page.locator(".ft-course").waitFor();
   await page.goto(base + "/#/gym/flash-kernels");
@@ -156,7 +183,7 @@ async function check(browser, base, width) {
   await study.click();
   await page.locator(".ft-study .fa-grid").waitFor();
   assert.equal(await study.getAttribute("aria-current"), "page");
-  assert.match(await page.locator(".ft-study header").innerText(), /2 \/ 19 exercises solved/);
+  assert.match(await page.locator(".ft-study header").innerText(), /2 \/ 20 exercises solved/);
   const chapters = page.locator(".ft-chapters a");
   assert.equal(await chapters.count(), 11);
   const order = ["attention_basics","memory_traffic","version_map","tile_bounds","overlap_tiles",
@@ -200,7 +227,7 @@ async function check(browser, base, width) {
   await practice.click();
   await rows.first().waitFor();
   assert.equal(await practice.getAttribute("aria-current"), "page");
-  assert.equal(await rows.count(), 23);
+  assert.equal(await rows.count(), 24);
   await study.click();
   await page.locator('.ft-study-actions a[href="#/gym/flash-attention/hopper"]').click();
   await page.waitForFunction(() => state.editor?.getValue().includes("TensorDescriptor"));

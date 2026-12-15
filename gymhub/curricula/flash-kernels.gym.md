@@ -2419,3 +2419,175 @@ def build():
 
 ### Editorial
 Triton decides how to partition eligible loops. A flag alone cannot prove that the compiler split the work. Inspect the GPU IR and PTX together. TMEM is distinct from shared memory, where TMA deposits operands. The dot product still needs a correctly rescaled accumulator at each step. Benchmark against the TMA-only kernel on B200 before changing the number of stages.
+
+# Distributed inference
+Combine independent attention results for one query without transferring every key and value.
+
+## Merge attention across shards
+id: shard_merge
+difficulty: medium
+minutes: 20
+summary: Finish a Triton kernel that combines partial attention outputs from a partitioned KV cache.
+concepts: FlashAttention, distributed inference, log-sum-exp, KV cache, Triton
+
+**Two workers, one query.** Each worker holds part of the KV cache. Worker A returns 2 and worker B returns 10. Would you return 6? Try the same two outputs with different scores. Which information was missing?
+
+```widget
+flash-attention mode=shards
+```
+
+**Try it without a GPU.** Start with equal scores. Give B three times the weight of A, then mask B. Make a prediction before changing the merge rule. The browser compares your choice with attention over all visible keys. The trace follows one feature.
+
+#### What crosses the network?
+
+For each query, shard s sends its local attention output vector and **one scalar** LSE[s], the natural logarithm of the sum of exponentiated scores over its visible keys. A larger sum means the shard has more influence. The output vector alone loses that information.
+
+Reuse the idea from [merging two tiles](#/gym/flash-attention/version_map). Each shard has already normalized its output. Combine the local averages in proportion to their original weight sums. Adding the same constant to every finite LSE must leave the result unchanged.
+
+#### Your kernel
+
+Complete the two TODOs in the Triton starter. One program handles a single row. The provided code loads the summaries, pads both dimensions, finds a safe shift and stores the result. The starter gives every nonempty shard one vote.
+
+`solve(Local, LSE, O, R, S, D)` receives contiguous FP32 tensors. Write O in place.
+
+| Tensor | Shape | Contents |
+|---|---|---|
+| Local | [R, S, D] | Local normalized outputs. Empty shards may contain arbitrary finite values. |
+| LSE | [R, S] | Finite log weight sum or negative infinity for an empty shard |
+| O | [R, D] | One merged output vector per row |
+
+R is the number of independent query rows, S is 1–32 shards and D is 1–128 features. Ignore empty shards. If all shards are empty, write zeros. Handle partial blocks and large positive or negative log weights without overflow.
+
+**Test your reasoning.** A has a single value 2, B a single value 10. With scores 0 and ln(3), the weights are 1/4 and 3/4. The result is 8. Would your answer change if both scores increased by 1,000?
+
+**Submit** checks the merge on a single GPU using simulated shard summaries. The absolute and relative tolerances are 0.0002. **Bench** compares just this reduction with PyTorch for 4,096 rows, 8 shards and 64 features. Neither run measures communication or launches a distributed cluster. Check the selected GPU and allowance before submitting.
+
+### Hints
+- Use the maximum finite log weight as the common shift before calling tl.exp. The starter substitutes zero for the maximum on empty rows.
+- Multiply each shard vector by its shifted weight. Reduce the shard dimension and divide by the sum of shifted weights. Keep the safe denominator for a fully masked row.
+
+### Starter
+```triton
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def merge(Local, LSE, O, S, D, BS: tl.constexpr, BD: tl.constexpr):
+    row = tl.program_id(0)
+    s = tl.arange(0, BS)
+    d = tl.arange(0, BD)
+    index = row * S + s
+    log_z = tl.load(LSE + index, mask=s < S, other=-float("inf"))
+    values = tl.load(Local + index[:, None] * D + d[None, :],
+                     mask=(s[:, None] < S) & (d[None, :] < D), other=0.0)
+    peak = tl.max(log_z, axis=0)
+    shift = tl.where(peak == -float("inf"), 0.0, peak)
+    # TODO 1: Replace equal votes with stable weights based on log_z and shift.
+    weights = tl.where(log_z == -float("inf"), 0.0, 1.0)
+    total = tl.sum(weights, axis=0)
+    # TODO 2: Weight each shard vector before reducing over shards.
+    acc = tl.sum(tl.where(weights[:, None] > 0, values, 0.0), axis=0)
+    result = acc / tl.where(total > 0, total, 1.0)
+    tl.store(O + row * D + d, result, mask=d < D)
+
+
+def solve(Local, LSE, O, R, S, D):
+    merge[(R,)](Local, LSE, O, S, D, triton.next_power_of_2(S), triton.next_power_of_2(D))
+```
+
+### Solution
+```triton
+import triton
+import triton.language as tl
+
+
+@triton.jit
+def merge(Local, LSE, O, S, D, BS: tl.constexpr, BD: tl.constexpr):
+    row = tl.program_id(0)
+    s = tl.arange(0, BS)
+    d = tl.arange(0, BD)
+    index = row * S + s
+    log_z = tl.load(LSE + index, mask=s < S, other=-float("inf"))
+    values = tl.load(Local + index[:, None] * D + d[None, :],
+                     mask=(s[:, None] < S) & (d[None, :] < D), other=0.0)
+    peak = tl.max(log_z, axis=0)
+    shift = tl.where(peak == -float("inf"), 0.0, peak)
+    weights = tl.exp(log_z - shift)
+    total = tl.sum(weights, axis=0)
+    acc = tl.sum(weights[:, None] * values, axis=0)
+    result = acc / tl.where(total > 0, total, 1.0)
+    tl.store(O + row * D + d, result, mask=d < D)
+
+
+def solve(Local, LSE, O, R, S, D):
+    merge[(R,)](Local, LSE, O, S, D, triton.next_power_of_2(S), triton.next_power_of_2(D))
+```
+
+### Files
+```python file=problem.py
+import torch
+
+from gpu_gym.inputs import cuda_empty, cuda_rand
+from gpu_gym.spec import Param, Problem
+
+
+def reference(Local, LSE, O, R, S, D):
+    # An all-masked row has no probability distribution. Its output is defined as zero.
+    weights = torch.softmax(LSE.double(), dim=1).nan_to_num(nan=0.0)
+    O.copy_((weights.unsqueeze(-1) * Local.double()).sum(dim=1))
+
+
+def baseline(Local, LSE, O, R, S, D):
+    weights = torch.softmax(LSE, dim=1).nan_to_num(nan=0.0)
+    O.copy_((weights.unsqueeze(-1) * Local).sum(dim=1))
+
+
+def case(name, rows, shards, width, seed):
+    local = cuda_rand(rows, shards, width, seed=seed, low=-4, high=4)
+    logs = cuda_rand(rows, shards, seed=seed+1, low=-6, high=6)
+    if name == "equal weights":
+        logs.zero_()
+    elif name == "unequal weights":
+        logs[:, 0] = 0
+        logs[:, 1] = 1.38629436
+        local[:, 0] = 3
+        local[:, 1] = -2
+    elif name == "uneven partitions":
+        # Equal scores within each shard. Distinct key counts determine the log weights.
+        logs = logs.abs().floor().add_(1).log_()
+    elif name == "empty and masked":
+        logs[:, 1::2] = -torch.inf
+        logs[0] = -torch.inf
+        logs[1, :-1] = -torch.inf
+        local[logs.isneginf()] = 97
+    elif name == "late maximum":
+        logs[:, -1] = 1000
+    elif name == "common offsets":
+        logs[::2] += 1000
+        logs[1::2] -= 1000
+    return dict(_name=name, Local=local, LSE=logs, O=cuda_empty(rows, width), R=rows, S=shards, D=width)
+
+
+def cases():
+    return [case("one shard", 3, 1, 1, 10), case("equal weights", 5, 4, 32, 11),
+            case("unequal weights", 1, 2, 3, 12), case("uneven partitions", 7, 5, 17, 13),
+            case("empty and masked", 13, 7, 63, 14), case("late maximum", 9, 3, 64, 15),
+            case("common offsets", 11, 13, 95, 16), case("full block", 33, 32, 128, 17)]
+
+
+def build():
+    return Problem(slug="shard_merge", title="Merge attention across shards", difficulty="medium",
+                   summary="Reduce normalized shard outputs using their log weight sums.",
+                   atol=2e-4, rtol=2e-4,
+                   params=[Param("Local", "tensor"), Param("LSE", "tensor"), Param("O", "tensor", output=True),
+                           Param("R", "int"), Param("S", "int"), Param("D", "int")],
+                   reference=reference, baseline=baseline, baseline_name="PyTorch shard merge",
+                   functional_cases=cases, performance_case=lambda seed: case("bench", 4096, 8, 64, seed),
+                   traffic_bytes=lambda c: 4*c["R"]*(c["S"]*(c["D"]+1)+c["D"]))
+```
+
+### Editorial
+Let Zs be the sum of exponentiated scores for shard s. Multiplying its local output by Zs reconstructs its contribution to the global numerator. Divide their sum by the sum of all Zs. A plain mean silently assumes equal Zs, even when the shards contain different numbers of keys.
+
+In FP32, reconstructing Zs directly can overflow. Subtract the largest log weight before exponentiating. This scales both numerator and denominator by the same factor. Empty shards receive zero weight. If the entire row is empty, shifting by zero avoids subtracting two infinities and dividing by one leaves the zero numerator unchanged.

@@ -18,10 +18,11 @@ def test_two_passes_in_both_languages(kernels):
     assert kernels.runtime == "gpu_gym" and kernels.manifest["requires"]["gpu"]
     assert not packages.validate_upload(kernels)
     catalog = packages.public_catalog(kernels)
-    assert [p["slug"] for p in catalog["problems"]] == ["forward", "backward", "fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell"]
+    assert [p["slug"] for p in catalog["problems"]] == [
+        "forward", "backward", "fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "shard_merge"]
     for item in catalog["problems"]:
-        native = item["slug"] in ("fp16_tiles", "hopper", "blackwell")
-        assert item["langs"] == (["triton"] if native else ["triton", "cuda"])
+        triton_only = item["slug"] in ("fp16_tiles", "hopper", "blackwell", "shard_merge")
+        assert item["langs"] == (["triton"] if triton_only else ["triton", "cuda"])
         if item["slug"] in ("forward", "backward", "fa1", "fa4"):
             assert "flash-attention" in item["statement"]
         assert item["hints"] and item["editorial"]
@@ -125,3 +126,89 @@ def test_hardware_lab(kernels, monkeypatch):
         want = case["O"].clone()
         problem.baseline(**case)
         torch.testing.assert_close(case["O"], want, atol=problem.atol, rtol=problem.rtol)
+
+
+def _partitioned_attention(torch, sizes, seed):
+    """Build the workers from actual keys. The dense target never uses shard summaries."""
+    rng = torch.Generator().manual_seed(seed)
+    rows, width = 9, 19
+    q = torch.randn(rows, width, generator=rng, dtype=torch.float64)
+    k = torch.randn(sum(sizes), width, generator=rng, dtype=torch.float64)
+    v = torch.randn(sum(sizes), width, generator=rng, dtype=torch.float64)
+    scores = (q @ k.T) / width**0.5
+    visible = torch.rand(scores.shape, generator=rng) > 0.3
+    visible[0] = False
+    visible[1] = True
+    scores[1, -1] += 1000
+    scores[2] -= 1000
+    scores.masked_fill_(~visible, -torch.inf)
+    expected = scores.softmax(-1).nan_to_num() @ v
+    parts, logs = [], []
+    for logits, values in zip(scores.split(sizes, dim=1), v.split(sizes)):
+        # Deliberately leave finite garbage in the output of a fully masked worker.
+        z = logits.logsumexp(-1)
+        local = logits.softmax(-1) @ values
+        local[z.isneginf()] = 73
+        parts.append(local)
+        logs.append(z)
+    return dict(Local=torch.stack(parts, dim=1).float(), LSE=torch.stack(logs, dim=1).float(),
+                O=torch.empty_like(expected, dtype=torch.float32), R=rows, S=len(sizes), D=width), expected.float()
+
+
+def test_shard_merge_against_dense_attention(kernels, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from gpu_gym import inputs
+    from gpu_gym.catalog import load_problem
+
+    monkeypatch.setattr(inputs, "DEVICE", "cpu")
+    problem = load_problem(kernels.problem_dir("shard_merge"))
+    compile(kernels.starters(problem.slug)["triton"], "starter", "exec")
+    compile(kernels.references(problem.slug)["triton"].read_text(), "solution", "exec")
+    for sizes in ([17], [1, 16], [2, 0, 5, 9, 1], [1]*17):
+        case, target = _partitioned_attention(torch, sizes, 357)
+        for fn in (problem.reference, problem.baseline):
+            case["O"].fill_(torch.nan)
+            fn(**case)
+            torch.testing.assert_close(case["O"], target, atol=problem.atol, rtol=problem.rtol)
+
+    cases = problem.functional_cases()
+    assert len(cases) == 8
+    for c in [*cases, problem.performance_case(99)]:
+        name = c.pop("_name")
+        assert all(c[key].is_contiguous() for key in ["Local", "LSE", "O"])
+        assert problem.traffic_bytes(c) == sum(c[key].nbytes for key in ["Local", "LSE", "O"])
+        problem.reference(**c)
+        expected = c["O"].clone()
+        assert expected.isfinite().all()
+        if name == "unequal weights":
+            assert not torch.allclose(expected, c["Local"].mean(dim=1))
+            torch.testing.assert_close(expected, torch.full_like(expected, -1))
+        if name == "empty and masked":
+            assert not expected[0].any()
+            torch.testing.assert_close(expected[1], c["Local"][1, -1])
+        c["O"].fill_(torch.nan)
+        problem.baseline(**c)
+        torch.testing.assert_close(c["O"], expected, atol=problem.atol, rtol=problem.rtol)
+
+
+def test_shard_merge_triton(kernels):
+    torch = pytest.importorskip("torch")
+    if not torch.cuda.is_available():
+        pytest.skip("Triton kernel needs CUDA")
+    pytest.importorskip("triton")
+    from gpu_gym import runner
+    from gpu_gym.catalog import load_problem
+
+    p = load_problem(kernels.problem_dir("shard_merge"))
+    solve = runner.load_solution(p, "triton", False, kernels.references(p.slug)["triton"])
+    starter = runner.load_solution(p, "triton", False, runner.starter_path(p, "triton"))
+    for c in [*p.functional_cases(), p.performance_case(42)]:
+        name = c.pop("_name")
+        p.reference(**c)
+        expected = c["O"].clone()
+        if name == "unequal weights":
+            starter(c)
+            assert not torch.allclose(c["O"], expected)
+        c["O"].fill_(torch.nan)
+        solve(c)
+        torch.testing.assert_close(c["O"], expected, atol=p.atol, rtol=p.rtol)

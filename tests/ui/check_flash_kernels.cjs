@@ -20,7 +20,7 @@ async function check(browser, base, slug, width) {
   await widget.waitFor();
   const press = name => widget.getByRole("button", {name, exact:true}).click();
   const feedback = () => widget.getByRole("status").filter({hasText:/./}).last().textContent();
-  assert.ok(await widget.evaluate(w => [w, w.querySelector(".fa-grid")].every(el => el.scrollWidth <= el.clientWidth + 1)));
+  assert.ok(await widget.evaluate(w => [w, w.querySelector(".fa-grid, .fa-merge-grid")].every(el => el.scrollWidth <= el.clientWidth + 1)));
   if (slug === "forward") {
     await press("Keep max");
     assert.match(await feedback(), /Try again/);
@@ -46,7 +46,7 @@ async function check(browser, base, slug, width) {
     assert.match(await feedback(), /Correct.*masked/);
     await press("Next tile");
     assert.equal(await output.nth(3).textContent(), "2.000");
-  } else {
+  } else if (slug === "backward") {
     await press("Negative");
     assert.match(await feedback(), /Correct/);
     await press("Next key");
@@ -59,7 +59,7 @@ async function check(browser, base, slug, width) {
     assert.match(await feedback(), /Correct.*Masked/);
   }
   assert.equal(posts.length, 0);
-  for (const lang of ["triton", "cuda"]) {
+  for (const lang of slug === "shard_merge" ? ["triton"] : ["triton", "cuda"]) {
     await page.locator("#lang").selectOption(lang);
     await page.waitForFunction(lang => state.editor?.getValue().includes(lang === "triton" ? "@triton.jit" : 'extern "C"'), lang);
     const code = await page.evaluate(() => state.editor.getValue());
@@ -72,6 +72,7 @@ async function check(browser, base, slug, width) {
       const sent = page.waitForRequest(req => req.url().endsWith("/api/jobs") && req.method()==="POST");
       await page.locator("#btn-" + action).click();
       const job = (await sent).postDataJSON();
+      assert.equal(job.gym, "flash-kernels");
       assert.deepEqual(job.target, target);
       assert.equal(job.lang, lang);
       assert.equal(job.code, code);
@@ -88,5 +89,6 @@ async function check(browser, base, slug, width) {
   try {
     await check(browser, process.argv[2], "forward", 1280);
     await check(browser, process.argv[2], "backward", 390);
+    await check(browser, process.argv[2], "shard_merge", 390);
   } finally { await browser.close(); }
 })();
