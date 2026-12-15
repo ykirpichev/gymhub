@@ -358,7 +358,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       slot.innerHTML = '<p role="alert">The paper library could not load. <button class="small-button">Retry</button></p>';
       slot.querySelector("button").onclick = list;
     } else if (slot?.isConnected && cards.length) {
-      const topics = [...new Set(cards.map(c => c.topic).filter(Boolean))].sort();
+      const topics = [...new Set(cards.flatMap(paperTopics))].sort();
       slot.innerHTML = `<h2 class="papers-section">New papers</h2>
         <div class="paper-filters">
           <input type="search" placeholder="Find a paper or arXiv ID" aria-label="Search papers">
@@ -369,8 +369,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       const search = slot.querySelector("input"), topic = slot.querySelector("select");
       const update = () => {
         const query = search.value.trim().toLowerCase();
-        const matches = cards.filter(c => (!topic.value || c.topic === topic.value) &&
-          [c.full, c.title, c.arxiv, c.blurb].join(" ").toLowerCase().includes(query));
+        const matches = cards.filter(c => (!topic.value || paperTopics(c).includes(topic.value)) &&
+          [c.full, c.title, c.arxiv, c.blurb, ...paperTopics(c).map(topicLabel)].join(" ").toLowerCase().includes(query));
         slot.querySelector("[role=status]").textContent = matches.length ? `${matches.length} of ${cards.length}` : "No papers match";
         slot.querySelector("[data-cards]").innerHTML = matches.map(libraryCard).join("");
       };
@@ -418,13 +418,15 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const done = data.done.length;
     return `<a class="panel paper-card" href="${base()}${pathHref(card.id)}">
       <span class="studio-mark">${studioIcon("book")}</span>
-      <span class="paper-card-body"><small>${card.submitted ? esc(card.submitted) : "Paper"} · arXiv ${esc(card.arxiv || "")}${card.prediction ? " · Predict the result" : ""}${card.topic ? " · " + esc(topicLabel(card.topic)) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
+      <span class="paper-card-body"><small>${card.submitted ? esc(card.submitted) : "Paper"} · arXiv ${esc(card.arxiv || "")}${card.prediction ? " · Predict the result" : ""}${card.topic ? " · " + esc(paperTopics(card).map(topicLabel).join(" · ")) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
         <span class="muted">${esc(card.blurb || "")}</span>
         <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : `${card.steps} steps · about ${card.minutes} min`}</span></span>
       ${studioIcon("arrow")}</a>`;
   }
 
-  const TOPICS = {"ai-infra": "AI infra", llm: "LLMs", agents: "Agents", robotics: "Robotics", vision: "Vision", audio: "Audio",
+  const paperTopics = card => [card.topic, ...(card.tags || [])].filter(Boolean);
+  const TOPICS = {rsi: "Recursive self-improvement (RSI)", harnesses: "Agent harnesses", reports: "Model training reports",
+    "ai-infra": "AI infra", llm: "LLMs", agents: "Agents", robotics: "Robotics", vision: "Vision", audio: "Audio",
     medical: "Medical AI", evaluation: "Evaluation", other: "Research"};
   const topicLabel = topic => TOPICS[topic] || topic;
 

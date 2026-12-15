@@ -1,0 +1,201 @@
+{
+  "id": "colorgui",
+  "title": "ColorGUI",
+  "full": "ColorGUI Technical Report: A Robust Real-Device Mobile GUI Agent Built on Model-Harness Co-Evolution",
+  "authors": "Teng Wang, Qiqiang Lin et al. · 2026",
+  "arxiv": "2612.18323",
+  "pdf": "https://arxiv.org/pdf/2612.18323",
+  "topic": "reports",
+  "blurb": "Post-training a 27B mobile agent. Trace which changes update the model, which change the harness, and how the team measures each one.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Follow the action and memory",
+      "minutes": 3,
+      "read": [
+        [
+          "Training configuration",
+          26
+        ],
+        [
+          "Memory update",
+          22
+        ]
+      ],
+      "claims": [
+        [
+          "The 27B configuration builds on an existing checkpoint.",
+          26,
+          "which adopts Qwen3.8-27B"
+        ]
+      ],
+      "aid": "ColorGUI starts from Qwen3.8-27B. An Operator picks the next action, while a Compressor records what happened so later steps can use it. A successful tap can still lead to failure if the memory says the wrong item was selected.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which component should preserve the result of a completed tap?",
+        "why": "The Compressor carries evidence of the current result into later decisions.",
+        "choices": [
+          [
+            "The Compressor.",
+            true
+          ],
+          [
+            "The benchmark scorer.",
+            false
+          ],
+          [
+            "The next application.",
+            false
+          ]
+        ],
+        "hint": "Separate choosing an action from recording it."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Train decisions, then trajectories",
+      "minutes": 5,
+      "read": [
+        [
+          "Offline reinforcement learning",
+          19
+        ],
+        [
+          "Joint optimization",
+          22
+        ]
+      ],
+      "claims": [
+        [
+          "Only the action policy is optimized during the offline phase.",
+          19,
+          "we optimize only the Operator"
+        ]
+      ],
+      "aid": "Offline reinforcement learning uses over 150,000 recorded decision examples to improve the Operator. The online phase runs tasks in real and simulated apps, training the Operator and Compressor together. A delayed failure can then supply feedback about an earlier memory update.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which phase can update the Compressor using the eventual task outcome?",
+        "why": "The online phase evaluates sequences of actions and memory updates together.",
+        "choices": [
+          [
+            "Offline Operator training alone.",
+            false
+          ],
+          [
+            "Online reinforcement learning.",
+            true
+          ],
+          [
+            "Retrieval of a saved procedure.",
+            false
+          ]
+        ],
+        "hint": "Look for joint optimization."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On tasks flagged as possible failures, does adding a written procedure change the human-assessed success count?",
+        "options": [
+          "It increases.",
+          "It stays flat or falls."
+        ],
+        "correct": 0,
+        "why": "The human assessment records ten more successes in aggregate."
+      },
+      "id": "results",
+      "title": "Test a written procedure",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 4",
+          28
+        ]
+      ],
+      "claims": [
+        [
+          "The reported gain on the selected tasks was 4.85 percentage points.",
+          28,
+          "improvement of 4.85 percentage points"
+        ]
+      ],
+      "aid": "An automated judge flagged 206 possible failures among 1,000 tasks. In a human-assessed comparison on those 206, the agent completed 84 without a standard operating procedure and 94 with one. That is a net gain of ten successes, or about 4.85 percentage points. The judge’s selection makes this a targeted recovery experiment.",
+      "check": {
+        "kind": "number",
+        "prompt": "Which denominator belongs in the reported percentage-point calculation?",
+        "why": "Both conditions were compared on the same 206 selected tasks.",
+        "answer": 206.0,
+        "tolerance": 0.001,
+        "hint": "Use the tasks assessed in both conditions."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Distinguish knowledge from weights",
+      "minutes": 4,
+      "read": [
+        [
+          "System overview",
+          1
+        ],
+        [
+          "Procedure validation",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The procedure library can change behavior while weights stay fixed.",
+          1,
+          "without updating model parameters"
+        ]
+      ],
+      "aid": "A verified procedure can enter the harness’s knowledge base between training runs. A later plan can draw on those instructions even when the checkpoint stays fixed. To estimate the effect on routine use, compare with and without guidance on a fresh representative sample.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which experiment isolates the effect of access to the library?",
+        "why": "The last comparison varies the information available to the planner.",
+        "choices": [
+          [
+            "Compare different tasks on different phones.",
+            false
+          ],
+          [
+            "Compare two unrelated checkpoints.",
+            false
+          ],
+          [
+            "Use the same model and tasks, toggling only library access.",
+            true
+          ]
+        ],
+        "hint": "Keep the policy and tasks identical."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A new guide helps on 12 of 80 flagged tasks and hurts on four. What is the net change in success rate on that subset, in percentage points?",
+        "why": "Eight net gains divided by 80 is 0.10, or 10 percentage points.",
+        "answer": 10.0,
+        "tolerance": 0.001,
+        "hint": "Subtract regressions before dividing."
+      }
+    }
+  ],
+  "submitted": "2026-12-11",
+  "tags": [
+    "harnesses",
+    "agents"
+  ],
+  "drafted": {
+    "model": "Codex"
+  }
+}

@@ -1,0 +1,192 @@
+{
+  "id": "endless-harness",
+  "title": "Endless-Harness",
+  "full": "Endless-Harness: Parallel Context Management and On-Demand Skill Routing for Long-Horizon Agents",
+  "authors": "Yan Wang, Guo Chen et al. · 2026",
+  "arxiv": "2612.22220",
+  "pdf": "https://arxiv.org/pdf/2612.22220",
+  "topic": "harnesses",
+  "blurb": "A fact discarded early can decide a proof much later. What happens when a second agent keeps track of evidence while the first works?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Save evidence before it matters",
+      "minutes": 3,
+      "read": [
+        [
+          "Figure 1",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The memory process follows the session over many steps.",
+          2,
+          "long-lived Context Manager"
+        ]
+      ],
+      "aid": "A solver may discard an exception that later breaks its proof. A persistent Context Manager follows the session in parallel, records claims and supporting evidence, and can send advice while the main agent continues working.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which detail is most useful to keep with a proposed theorem?",
+        "why": "Evidence lets the solver narrow or reject a claim later.",
+        "choices": [
+          [
+            "A counterexample and the assumptions under which it appears.",
+            true
+          ],
+          [
+            "The time the draft was written.",
+            false
+          ],
+          [
+            "The current token count.",
+            false
+          ]
+        ],
+        "hint": "Think about what could change the conclusion."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Make a summary reversible",
+      "minutes": 5,
+      "read": [
+        [
+          "Selective pruning",
+          3
+        ],
+        [
+          "Skill cards",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The harness keeps a copy of a passage before replacing it.",
+          3,
+          "archives the originals"
+        ]
+      ],
+      "aid": "The manager nominates a span for compression. The harness checks that the messages still fit together, preserves selected evidence in view and keeps a way back to the full text. A separate skill router can offer procedures as the task changes.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A compressed derivation omits a sign. Where should the solver check?",
+        "why": "The original preserves details a summary may omit.",
+        "choices": [
+          [
+            "The archived derivation.",
+            true
+          ],
+          [
+            "A new summary of the shortened text.",
+            false
+          ],
+          [
+            "The skill catalog alone.",
+            false
+          ]
+        ],
+        "hint": "Find the least lossy record."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Memory adds 11.6% and skills add 8.9% when tested separately. Is their combined mean relative gain closer to 12% or 20%?",
+        "options": [
+          "Closer to 12%.",
+          "Closer to 20%."
+        ],
+        "correct": 0,
+        "why": "Two interventions can help the same examples and interfere on others."
+      },
+      "id": "results",
+      "title": "Do the gains add up?",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 2",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The two additions together yield an 11.8% mean relative gain.",
+          6,
+          "and 11.8% for Ours-Mem & Skill"
+        ]
+      ],
+      "aid": "The authors compute each benchmark’s relative change from the DeepSeek Harness baseline, then give all four changes equal weight. Memory alone gained 11.6%, skills alone 8.9%, and the combination 11.8%. On ArxivMath the combined configuration tied the baseline at 45.28%, while memory alone reached 54.0%.",
+      "check": {
+        "kind": "number",
+        "prompt": "What is the gap between the combined and memory-only mean relative gains, in percentage points?",
+        "why": "11.8 minus 11.6 is 0.2 points. The raw benchmark scores use different scales.",
+        "answer": 0.2,
+        "tolerance": 0.001,
+        "hint": "Subtract the two mean gains."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Isolate the routing decision",
+      "minutes": 4,
+      "read": [
+        [
+          "Limits of the comparison",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "The paper proposes comparing selection rules under identical advice.",
+          7,
+          "with advice held constant"
+        ]
+      ],
+      "aid": "The team fixed the skill choice in advance for PRL-Bench. A useful follow-up would keep the cards and advice identical and vary only how the agent selects a card. Otherwise the content and selection rule change together.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which control tests whether adaptive routing helps?",
+        "why": "The comparison isolates when and how a skill is chosen.",
+        "choices": [
+          [
+            "Fixed selection from the same cards with the same advice.",
+            true
+          ],
+          [
+            "A run with no skills or memory.",
+            false
+          ],
+          [
+            "A different model with a larger skill set.",
+            false
+          ]
+        ],
+        "hint": "Hold the available procedures fixed."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A planner scores 40 then 50 on one suite and 80 then 88 on another. What is its equally weighted mean relative gain in percent?",
+        "why": "The relative gains are 10/40 and 8/80, or 25% and 10%. Their mean is 17.5%.",
+        "answer": 17.5,
+        "tolerance": 0.001,
+        "hint": "Normalize by each starting score before averaging."
+      }
+    }
+  ],
+  "submitted": "2026-12-14",
+  "tags": [
+    "agents"
+  ],
+  "drafted": {
+    "model": "Codex"
+  }
+}

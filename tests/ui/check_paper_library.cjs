@@ -43,7 +43,7 @@ async function check(browser, width, admin) {
     const fixtures = {
       "/api/me": {user: {name: "Maya", uid: "maya", is_admin: admin}, can_run: true, env_tasks: false, auth: "local"},
       "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
-      "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", blurb: PATH.blurb, steps: 3, minutes: 17}]},
+      "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", tags: ["harnesses"], blurb: PATH.blurb, steps: 3, minutes: 17}]},
       "/api/guest/papers/lento": PATH,
       "/api/admin/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", status: "published", report: {claims_kept: 1, claims_dropped: [{step: "problem", text: "x", page: 2, why: "quote not found on page 2"}], usd: 0.2}}],
         model: {id: "claude", label: "Claude Sonnet 5.5"}, daily_limit: 40, drafted_today: 1},
@@ -56,6 +56,9 @@ async function check(browser, width, admin) {
   await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).waitFor();
   assert.match(await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).innerText(), /Robotics/);
   const search = page.getByRole("searchbox", {name: "Search papers"});
+  await search.fill("harnesses");
+  await page.getByLabel("Filter by topic").selectOption("harnesses");
+  assert.equal(await page.locator("[data-cards] a").count(), 1);
   await search.fill("unknown");
   assert.equal(await page.locator("[data-cards] a").count(), 0);
   await search.fill("2612.18");
