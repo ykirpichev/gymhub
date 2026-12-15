@@ -151,7 +151,7 @@ function huddle(s,draft,meeting,p) {
 }
 
 export function renderSunset(tabs) {
-  setCrumbs([["Practice","#/tasks"],["AI Engineering Gym",null]]);
+  setCrumbs([activityCrumb(),["AI Engineering Gym",null]]);
   const key=(state.guest?"gymhub:guest:v1:":"gymhub:"+state.me.user.uid+":")+"sunset:v1";
   let history=[], states=[start(1)], selected=0, draft, previous=null, stored=true;
   let meeting=null, decisions=[], guided=false;
@@ -177,7 +177,7 @@ export function renderSunset(tabs) {
   } catch { stored=false; }
   draft=current().team.map(t=>t.order);
   view.innerHTML=`<div class="studio eng sun">
-    <header class="studio-head"><h1>AI Engineering Gym</h1><a href="#/tasks">← Practice</a></header>
+    <header class="studio-head"><h1>AI Engineering Gym</h1>${activityBack()}</header>
     <nav aria-label="Missions">${tabs}</nav>
     <div data-field></div>
     <footer>Free browser simulation · Two rule-based agents · No model calls <span data-save></span></footer></div>`;

@@ -272,9 +272,9 @@ const engineeringGym = (() => {
     }
     try { lab=localStorage.getItem(key+":mode")==="lab"; } catch { stored=false; }
     loadCase();
-    setCrumbs([["Practice","#/tasks"],["AI Engineering Gym",null]]);
+    setCrumbs([activityCrumb(),["AI Engineering Gym",null]]);
     view.innerHTML = `<div class="studio eng">
-      <header class="studio-head"><h1>AI Engineering Gym</h1>${task==="prefix"?'<a href="#/tasks/engineering/prefix">Guided walkthrough →</a>':""}<a href="#/tasks/review/${task}">Compare solo and team runs →</a><a href="#/tasks">← Practice</a></header>
+      <header class="studio-head"><h1>AI Engineering Gym</h1>${task==="prefix"?'<a href="#/tasks/engineering/prefix">Guided walkthrough →</a>':""}${activityBack()}</header>
       <nav aria-label="Missions"></nav>
       <section class="eng-brief">
         <div class="studio-kicker">Mission 0${ids.indexOf(task)+1} · ${esc(spec.track)}</div>

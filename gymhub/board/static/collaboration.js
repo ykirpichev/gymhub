@@ -114,7 +114,7 @@ const collaborationGym = (() => {
       task:["buzzer","forecast","prefix"][(block+i)%3],
       mode:["solo","pair","team"][(slot+(block%2?-i:i)+3)%3]
     }));
-    setCrumbs([["Practice","#/tasks"],["Review study",null]]);
+    setCrumbs([activityCrumb(),["Review study",null]]);
     view.innerHTML=`<div class="studio cr"><header class="studio-head"><h1>Review study</h1>
       <a href="#/tasks/review">Back to practice</a></header><section class="panel" data-study></section></div>`;
     const panel=view.querySelector("[data-study]");

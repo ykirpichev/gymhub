@@ -603,7 +603,7 @@ async function renderHostedWorkspace(sid, attempt) {
   const {session} = await api(base);
   if (location.hash !== here) return;
   const task = "#/task/" + encodeURIComponent(session.gym) + "/" + encodeURIComponent(session.slug);
-  setCrumbs([["Practice", "#/tasks"], [session.slug, task], ["Workspace", null]]);
+  setCrumbs([["Learn", "#/gyms"], [session.slug, task], ["Workspace", null]]);
   view.innerHTML = `<section class="hosted-workspace"><a href="${esc(task)}">← Return to task and run controls</a>
     <div data-sync></div><div data-workspace></div><div role="status"></div></section>`;
   const root = view.querySelector("[data-workspace]");

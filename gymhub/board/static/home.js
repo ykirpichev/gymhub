@@ -343,8 +343,8 @@ function practiceNext(hash) {
     try { localStorage.setItem("gymhub:practice:" + uid, JSON.stringify({href: hash, at: Date.now()})); }
     catch {} // Private browsing may disable storage.
   }
-  return `<div class="practice-next small"><a href="#/tasks">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
-    ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/tasks">Choose another path →</a>`}</div>`;
+  return `<div class="practice-next small"><a href="#/gyms/paths">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
+    ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/gyms/paths">Choose another path →</a>`}</div>`;
 }
 
 async function practiceTasks(progress = true) {
@@ -567,7 +567,7 @@ function goalMatches(goal, gyms, visitor, lab) {
   }
   add("Last 100 Seats · Pair up with Theo", "Human + agent collaboration",
       base + "#/tasks/boxoffice/1/pair", "solve hard problems with AI agents teamwork pair human collaboration", "systems engineering");
-  for (const item of practiceItems([], [])) {
+  for (const item of practiceItems()) {
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
     const context = item.format === "Agent simulation" ? "AI agent simulation collaboration delegation" : item.format;
     add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, context, item.minutes);

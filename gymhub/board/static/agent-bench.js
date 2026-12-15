@@ -266,7 +266,7 @@ const agentBench = (() => {
       <header class="studio-head"><h1>Arena</h1><a href="#/tasks/review">Human + AI Engineering →</a>
         <div class="studio-links">
           ${state.me?.env_tasks ? `<a href="#/challenge">${studioIcon("code")} Weekly repository challenge</a>` :
-            state.guest ? `<a href="#/">${studioIcon("book")} Guest practice</a>` : `<a href="#/tasks">${studioIcon("target")} Practice</a>`}
+            state.guest ? `<a href="#/">${studioIcon("book")} Guest practice</a>` : `<a href="#/gyms">${studioIcon("book")} Learn</a>`}
         </div>
         <a class="button studio-link" href="#/arena/boxoffice" aria-label="Last 100 Seats · Weekly cup">${studioIcon("trophy")} <span><span class="cup-name">Last 100 Seats · </span>Weekly cup</span></a>
       </header>
@@ -349,12 +349,12 @@ const agentBench = (() => {
     if (!Object.hasOwn(tasks,id)) id = "reward";
     const spec = tasks[id];
     const here = location.hash;
-    setCrumbs([["Practice","#/tasks"],["Agent benchmarks",null]]);
+    setCrumbs([activityCrumb(),["Agent benchmarks",null]]);
     await recordings();
     if (here !== location.hash) return;
     const live = !!state.me?.plan_agent && !state.guest;
     view.innerHTML = `<div class="studio bench">
-      <header class="studio-head"><h1>Agent benchmarks</h1><a href="#/tasks/boxoffice">Last 100 Seats →</a><a href="#/tasks">← Practice</a></header>
+      <header class="studio-head"><h1>Agent benchmarks</h1><a href="#/tasks/boxoffice">Last 100 Seats →</a>${activityBack()}</header>
       <nav aria-label="Benchmark tasks">${Object.keys(tasks).map((key, i) => `<a href="#/tasks/benchmarks/${key}" ${key===id?'aria-current="page"':""}><b>0${i+1}</b> ${labels[key]}</a>`).join("")}</nav>
       <div class="bench-modes"><button id="bench-play" aria-pressed="true">Play yourself</button>
         <button id="bench-watch" aria-pressed="false">Inspect or run agents</button></div>

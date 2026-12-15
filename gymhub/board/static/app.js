@@ -555,6 +555,7 @@ async function renderGym(gymId) {
       ${data.diagnostic ? courseDiagnostic.entry(gymId, data.diagnostic) : ""}
     </section>
     ${gymId === "pytorch-numpy" ? '<section class="panel tensor-entry" aria-label="Adaptive practice"><a href="#/plans/map">Explore interactive drills →</a></section>' : ""}
+    ${relatedActivities(gymId)}
     <div class="studio-head catalog-count"><h2>Course outline</h2><span id="f-count" role="status"></span>
       <button id="clear-course" hidden>Clear filters</button></div>
     <div class="gym-filters" role="group" aria-label="Filter exercises">
@@ -2056,8 +2057,8 @@ async function route() {
   const parts = routeParts[0] === "plans" ? routeParts : routeParts.map(decodeURIComponent);
   view.innerHTML = `<p class="muted loading">Loading…</p>`;
   try {
-    if (parts[0] === "explore") {
-      // Explore is part of the Learn page now; old links land there.
+    if (parts[0] === "explore" || (parts[0] === "tasks" && !parts[1])) {
+      // Keep old catalog bookmarks without adding a second history entry.
       location.replace("#/gyms");
       return;
     }
@@ -2070,8 +2071,8 @@ async function route() {
     }
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
-    if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
+    if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
+    const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
     highlightNav(section);
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
@@ -2093,7 +2094,7 @@ async function route() {
     else if (parts[0] === "tasks" && parts[1] === "benchmarks") await agentBench.render(parts[2]);
     else if (parts[0] === "tasks" && parts[1] === "lab") visualLabs.render(parts[2]);
     else if (parts[0] === "tasks" && parts[1] === "drill") renderDrill(parts[2]);
-    else if (parts[0] === "tasks") await renderEnvTasks();
+    else if (parts[0] === "tasks") location.replace("#/gyms");
     else if (parts[0] === "workspace" && (parts.length === 2 || parts[2] === "attempt") && state.me.env_tasks && state.me.hosted_agents)
       await renderHostedWorkspace(parts[1], parts[2] === "attempt");
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
@@ -2186,7 +2187,7 @@ async function boot() {
   }
   state.me = me;
   state.practicePaths = [];
-  state.taskFilters = null;
+  state.learnFilters = null;
   document.getElementById("nav-needs")?.remove();
   if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds(true);
   renderUserMenu(me);
@@ -2408,7 +2409,7 @@ function renderUserMenu(me) {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.me = null;
       state.practicePaths = [];
-      state.taskFilters = null;
+      state.learnFilters = null;
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
       renderSignIn("You are signed out.");
@@ -2537,7 +2538,7 @@ async function renderProfile() {
     <header class="studio-head"><h1>Profile</h1>
       <a class="button studio-link" href="#/settings">${studioIcon("settings")} Settings</a></header>
     ${memberBanner(user, access + " · Personal learning overview",
-      `<a href="#/tasks" class="button">Go to practice ${studioIcon("arrow")}</a>`)}
+      `<a href="#/gyms" class="button">Browse activities ${studioIcon("arrow")}</a>`)}
     ${home ? profileActivity(flashCourse.catalog(home.gyms)) : '<p class="panel">Course activity is unavailable. Reload to retry.</p>'}
     ${practice ? envPracticeProfiles(practice) : env_tasks ? '<p class="panel">Practice results are unavailable. Reload to retry.</p>' : ""}
   </div>`;
@@ -2718,6 +2719,8 @@ async function renderAdmin() {
     <p><a href="#/ml100/reports">Review reported ML 100 solutions</a></p>
     ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
+    ${state.me.env_tasks && state.me.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Workspace pilot</h3>
+      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
     <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Learn</a> page.</p>
     <section class="panel"><h3>Invite someone</h3>
@@ -2797,6 +2800,7 @@ async function renderAdmin() {
       </tbody></table></section>` : ""}
     ${reportsPanel(gymReports)}
     ${contentCommentsPanel(contentComments)}`;
+  bindPilotReport();
   view.querySelectorAll("[data-feedback]").forEach((button) =>
     button.addEventListener("click", async () => {
       const id = button.closest("tr")?.dataset.comment;

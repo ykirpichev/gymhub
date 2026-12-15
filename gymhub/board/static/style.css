@@ -371,7 +371,6 @@ a.button-link { display: inline-block; padding: 6px 12px; border: 1px solid var(
 /* Visibility is information, not a warning: neutral for private, the run colour for shared. */
 .badge.vis-private { color: var(--muted); border: 1px solid var(--line); background: transparent; }
 .badge.vis-shared, .badge.vis-unlisted { color: var(--run); }
-.explore-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .tag { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 .tag.on { background: var(--good); color: white; border-color: var(--good); }
 details.manage > summary { cursor: pointer; display: flex; align-items: baseline; gap: 12px; list-style: none; }

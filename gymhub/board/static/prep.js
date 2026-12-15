@@ -148,7 +148,7 @@ const interviewPrep = (() => {
     else if (day.steps.some(step => step.done)) action = "Resume session";
     const offline = day.steps.some(s => s.kind === "code" && s.offline);
     const privatePlan = Boolean(data.title);
-    setCrumbs(privatePlan ? [["Plans", "#/plans"], [data.title, null]] : [["Practice", "#/tasks"], ["ML interview prep", null]]);
+    setCrumbs(privatePlan ? [["Plans", "#/plans"], [data.title, null]] : [["Learn", "#/gyms"], ["ML interview prep", null]]);
     view.innerHTML = `<div class="prep">
       <header><div><h1>${esc(data.title || "ML interview prep")}</h1>
         <p>${privatePlan ? "Private study · Saved in this browser · No submissions" : 'One session a day. No GPU needed. <a class="private-copy" href="#/plans/copy/' + mode + '">Study without submitting →</a>'}</p></div>
@@ -196,7 +196,7 @@ const interviewPrep = (() => {
     const data = plan(gyms, mode);
     try { localStorage.setItem(preference(), mode); } catch {}
     if (!data.steps.length) {
-      setCrumbs([["Practice", "#/tasks"], ["ML interview prep", null]]);
+      setCrumbs([["Learn", "#/gyms"], ["ML interview prep", null]]);
       view.innerHTML = `<section class="panel"><h2>ML interview prep</h2><p>The interview courses aren’t available yet. On a new local board the runner takes a few minutes to publish them.</p>
         <button type="button">Check again</button> <a class="button" href="#/gyms">Browse courses</a></section>`;
       view.querySelector("button").onclick = route;

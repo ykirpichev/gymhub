@@ -64,7 +64,7 @@ const guestPractice = (() => {
     const focus = studyPlans.homePlan(planGyms(courses));
     const course = last && !focus?.step && courses.find(c => encodeURIComponent(c.id) === last.split("/")[0]);
     const step = course && course.steps.find(s => keyFor(course,s) === last && !done(course,s));
-    const drills = practiceItems([], []);
+    const drills = practiceItems();
     const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
     const total = drills.length + 1;
     view.innerHTML = `<div class="studio goal-home guest-library">
@@ -101,6 +101,10 @@ const guestPractice = (() => {
     view.innerHTML = `<div class="studio guest-library">
       <section class="guest-catalog"><div class="studio-head"><h1>Learn</h1>
         <div class="task-tools"><label>${studioIcon("search")}<input type="search" aria-label="Search courses and activities" placeholder="Find a course or activity"></label></div></div>
+        <nav class="practice-links" aria-label="Learning activities">
+          <a href="#/tasks">Simulations and labs</a><a href="#/tasks/engineering">AI Engineering Gym</a>
+          <a href="#/tasks/benchmarks">Agent benchmarks</a>
+        </nav>
         <div id="guest-list"><p class="muted" role="status">Loading courses…</p></div></section>
       ${footer()}
     </div>`;
@@ -112,7 +116,7 @@ const guestPractice = (() => {
         const {courses} = await catalog();
         if (!list.isConnected) return;
         if (!courses.length) {
-          list.innerHTML = '<p>No browser courses yet. <a href="#/plans/map">Try adaptive drills</a> or <a href="#/tasks">explore simulations</a>.</p>';
+          list.innerHTML = '<p>No browser courses yet. <a href="#/plans/map">Try adaptive drills</a> or explore simulations above.</p>';
           return;
         }
         const show = () => {
@@ -160,7 +164,7 @@ const guestPractice = (() => {
   }
 
   function simulations() {
-    const items = practiceItems([], []);
+    const items = practiceItems();
     view.innerHTML = `<div class="studio guest-library">
       ${nav()}<h1>Simulations</h1>
       <p><a href="#/tasks/engineering">AI Engineering Gym →</a> Lead two simulated agents through a release.</p>
@@ -307,7 +311,7 @@ const guestPractice = (() => {
       const raw = here.slice(2).split("/");
       const parts = raw[0] === "plans" ? raw : raw.map(decodeURIComponent);
       const [area,section,id] = parts;
-      highlightNav(["gym","gyms"].includes(area) ? "gyms" : ["plans","papers","tasks"].includes(area) ? area : "home");
+      highlightNav(["gym","gyms","tasks"].includes(area) ? "gyms" : ["plans","papers"].includes(area) ? area : "home");
       if (area === "gyms") return library();
       if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
       if (["tasks","arena"].includes(area) && section === "boxoffice") return await boxOffice.render(parts);

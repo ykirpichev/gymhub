@@ -109,9 +109,9 @@ function debrief(result,run,auto,info) {
 }
 
 export async function renderPremiere(nav, handoff) {
-  setCrumbs([["Practice","#/tasks"],["AI Engineering Gym",null]]);
+  setCrumbs([activityCrumb(),["AI Engineering Gym",null]]);
   view.innerHTML=`<div class="studio eng air">
-    <header class="studio-head"><h1>AI Engineering Gym</h1><a href="#/tasks">← Practice</a></header>
+    <header class="studio-head"><h1>AI Engineering Gym</h1>${activityBack()}</header>
     <nav aria-label="Missions">${nav}</nav>
     <div role="status" class="eng-status">Opening the recording…</div><div data-desk></div>
     <footer>Free simulation · No model calls · <a href="#/tasks/benchmarks/canary">Try the benchmark from scratch →</a></footer>

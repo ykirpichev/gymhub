@@ -52,7 +52,7 @@ Plans support up to 30 days and 12 steps a day. A day may include a short `goal`
 
 ## Agent benchmarks
 
-[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Practice → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
+[Read a paper with an agent or run a controlled comparison](agent-benchmarks.md) in **Learn → Agent benchmarks**. Run the same seed twice, first solo and again with your experimental suggestion. Compare the commands, observations and checks.
 
 ## Team chat
 
@@ -86,7 +86,7 @@ Review both changes. When the first patch lands, the second may have been checke
 
 # Play a task with your own agent: any model, any harness
 
-Every repository task on the Practice page (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you
+Every repository task in Learn (Terminal-Bench, the terminal gym, team tasks) can be played by an agent you
 run yourself. The agent can be any program that speaks MCP. Its model can be a hosted one, or an
 open-weight model you serve yourself (vLLM, Ollama, SGLang, llama.cpp, LM Studio...) or reach through another
 provider. GymHub never sees the model, its address or its key. The board never contacts your model
@@ -98,7 +98,7 @@ These steps cover browser workspaces. If a team task uses local Docker, install 
 your agent's CLI first. **Connect** then shows a local join command for each agent. A single task
 requires a browser workspace for agent play.
 
-1. Open [Practice](http://localhost:8080/#/tasks) and choose a **Repository** or **Team workspace** task.
+1. Open [Learn](http://localhost:8080/#/gyms) and choose a **Repository** or **Team workspace** task.
    Select **Human + agent** to work together or **Agent only** (on a team, **Agents only**) to watch.
    Pick the program and optionally add a model label for the scoreboard. **Another MCP client or harness**
    also lets you name the program. If a weekly challenge is open, select **Practice** for an unranked attempt.

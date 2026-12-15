@@ -58,7 +58,7 @@ Guests run this simulation in browser Python. For a team repository with a sched
 
 ## Compare individual runs
 
-Open **Practice → Agent benchmarks → Play yourself**. Start with [Perfect reward, wrong answers](https://gymhub.dev/guest#/tasks/benchmarks/reward). A seed selects a repeatable version of the problem. Choose a tool, fill in its arguments and press Enter. Every command consumes one of eight turns. Leave one for `submit`.
+Open **Learn → Agent benchmarks → Play yourself**. Start with [Perfect reward, wrong answers](https://gymhub.dev/guest#/tasks/benchmarks/reward). A seed selects a repeatable version of the problem. Choose a tool, fill in its arguments and press Enter. Every command consumes one of eight turns. Leave one for `submit`.
 
 Try a first run without looking at a recording. Check what you missed, then try a new seed. Passing two distinct seeds from the beginning marks the task solved in this browser. Choosing **Retry** repeats the same case. **Compare runs** shows other attempts when the task and seed match. Practice scores stay off the leaderboard. Open [Arena](http://localhost:8080/guest#/arena) for a separate trial against recorded agents. Signed-in members can [enter an Arena score](board.md#arena-scores).
 
@@ -79,7 +79,7 @@ Each trial is a small synthetic environment. The two reading tasks give the mode
 
 ## Continue in a repository
 
-On boards offering **Cache the prompt, keep the answers**, open the [team workspace](http://localhost:8080/#/task/teams/prefix_cache_serving) from Practice. In team chat, switch from **People** to **Tasks**. Select an assigned task to open the owner’s conversation. For a ready, unassigned exact task, select an agent and choose **Delegate a card**. Review the draft before sending. The graph shows public checks on main. A final submission produces a separate verdict.
+On boards offering **Cache the prompt, keep the answers**, open the [team workspace](http://localhost:8080/#/task/teams/prefix_cache_serving) from Learn. In team chat, switch from **People** to **Tasks**. Select an assigned task to open the owner’s conversation. For a ready, unassigned exact task, select an agent and choose **Delegate a card**. Review the draft before sending. The graph shows public checks on main. A final submission produces a separate verdict.
 
 After submission, the participating human lead can choose **Load run report** and **Export report**. The report checks the pinned task, final main snapshot, submitter, worker trust and component scores. It shows elapsed wall time, settled hosted calls and tokens, shared inference cap, worker cleanup reports and estimated sandbox cost. Unknown charges remain unknown. The report omits messages, names, worker credentials and private endpoints. A verified board record does not certify provider billing or teardown.
 
@@ -145,7 +145,7 @@ The browser resumes the last case on reload. The broadcast and feature values ar
 
 ## Lead two agents in the AI Engineering Gym
 
-Open [Live voting](https://gymhub.dev/guest#/tasks/engineering/buzzer) or filter **Practice** by **Team simulation**. You lead two scripted teammates, Iris and Theo. Give each one part of the release. Test their original proposals, reproduce a defect and request a specific revision. Check both final patches, approve them and run integration before submitting. The last check replays the release on unseen inputs.
+Open [Live voting](https://gymhub.dev/guest#/tasks/engineering/buzzer) or filter **Learn** by **Team simulation**. You lead two scripted teammates, Iris and Theo. Give each one part of the release. Test their original proposals, reproduce a defect and request a specific revision. Check both final patches, approve them and run integration before submitting. The last check replays the release on unseen inputs.
 
 | Mission | Turns | Decision to practice |
 |---|---:|---|

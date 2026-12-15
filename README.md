@@ -20,8 +20,7 @@ This free guest simulation uses two rule-based agents. [Race the sunset](http://
 ## Ways to practice
 
 - **[GymHub ML 100](http://localhost:8080/#/ml100)** takes you from NumPy to production inference in 100 graded exercises. Start with a [placement check](http://localhost:8080/#/ml100/check) or open any of the [ten modules](docs/board.md#gymhub-ml-100).
-- **Learn** the concepts through guided courses, exercises and benchmarks.
-- **Practice** by topic, from debugging an emoji stream to rescuing a training run after half the GPUs disappear.
+- **[Learn](http://localhost:8080/#/gyms)** brings courses, papers, exercises, labs and benchmarks together. Search by topic or choose a format.
 - **[Last 100 Seats](docs/agent-benchmarks.md#last-100-seats)** gives you 15 decisions to run two ticket sales. Direct three specialists, test their combined plan and enter the weekly simulation cup.
 - **AI Engineering Gym** lets you [lead two simulated agents](docs/agent-benchmarks.md#lead-two-agents-in-the-ai-engineering-gym) through a live voting incident, a forecast audit and a cache repair. Replay a decision and see how it changes the release.
 - **Human + agent** puts you in charge of the fix. [Stop a double charge](http://localhost:8080/#/tasks/drill/double-charge) with a simulated agent or [bring your own agent](docs/agents.md#play-a-task-with-your-own-agent-any-model-any-harness) to a pilot workspace and review its patch against hidden tests.
@@ -33,7 +32,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
 
-**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Practice.
+**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Learn.
 
 ## What's inside
 
