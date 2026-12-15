@@ -1,0 +1,131 @@
+{
+  "short": "LingSante-3.1-flash (E-MOPD)",
+  "topic": "medical",
+  "blurb": "A 560B-parameter open-weight mixture-of-experts model trained for medical reasoning and clinical agent workflows, whose specialist RL teachers are merged into one student with multi-teacher on-policy distillation. Read it for the E-MOPD trick (do not punish tokens of successful rollouts) and for an honest look at where a domain model still trails frontier models.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "One model for medical judgment and agent work",
+      "minutes": 8,
+      "read": [
+        {"label": "Section 1, Introduction", "page": 4, "find": "A central challenge is enabling the model to flexibly and effectively apply general and medical capabil-"},
+        {"label": "Section 2, Overview of Model and Training", "page": 5, "find": "Figure 2 Overview of the training pipeline."}
+      ],
+      "aid": "The target is not exam-style medical QA but workflows: a model must search a patient record, decide what evidence it still needs, call tools, and deliver a result. The authors want medical judgment and general agent skills (search, coding, tool use) to live in **one** model instead of separate specialists.\n\nThe recipe is a staged pipeline on a hybrid-linear MoE backbone (560B total, 25B active, 1M context, from the Ling-3.1-flash family):\n\n1. **Pretraining and midtraining** on general data plus a curated 2.4T-token medical corpus, ending with diagnostic reasoning paths, case reports and agent trajectories.\n2. **SFT** as a cold start.\n3. **Domain-specialized RL**: separate specialists for clinical judgment, healthcare workflows and general agent tasks, each trained on verifiable tasks.\n4. **Multi-teacher on-policy distillation (MOPD)**: the specialists become teachers for one student.\n\nMost of the report describes data and environment engineering for each specialist. The piece with a clear, testable idea is step 4, and that is where this path focuses.",
+      "claims": [
+        {"text": "The backbone has 560B total parameters, activates 25B per token and supports a 1M-token context.", "page": 5, "quote": "The hybrid-linear mixture-of-experts backbone has 560B total parameters, activates 25B per token, and supports a 1M-token context window."},
+        {"text": "The pretraining mixture includes a curated 2.4T-token medical corpus.", "page": 5, "quote": "we curate a 2.4T-token medical corpus from diverse sources, including web text, books, medical textbooks, clinical guidelines, drug references"},
+        {"text": "The paper frames the goal as learning reasoning, search and execution together within one task rather than separately.", "page": 4, "quote": "How can we formulate tasks and feedback so that the model learns to integrate reasoning, search, and execution within a single task, rather than acquiring them in isolation?"}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do the authors train several RL specialists and then distill them, instead of running one RL job on all tasks from the start?",
+        "choices": [
+          ["Each capability can be trained with its own environments and rewards, and distillation then merges them into a single deployable checkpoint", true],
+          ["Distillation removes the need for verifiable rewards in the specialist stage", false],
+          ["A single RL job cannot run on a mixture-of-experts model", false],
+          ["The specialists are smaller models, so distillation compresses them into the 560B model", false]
+        ],
+        "why": "The specialists are trained independently on their own task families (clinical, workflow, general agent); MOPD is the step that puts their capabilities into one student."
+      }
+    },
+    {
+      "id": "method",
+      "title": "MOPD and the E-MOPD success gate",
+      "minutes": 12,
+      "read": [
+        {"label": "Section 7, Integrating Capabilities from Domain-Specialized Teachers", "page": 25, "find": "We use multi-teacher on-policy distillation (MOPD) to train a single student from independently"},
+        {"label": "Section 7.1, Equations 10 and 11 and Figure 20", "page": 26, "find": "A negative dt means the teacher assigned the sampled token lower probability than the student did."},
+        {"label": "Section 7.2, Balancing Supervision Across Tasks", "page": 26, "find": "Because the domain-specialized teachers are trained independently, they differ widely from one another."}
+      ],
+      "aid": "In MOPD the **student** samples its own rollout, and the teacher assigned to that task scores every sampled token. The per-token signal is a log-probability gap, scaled by a per-task weight $\\lambda_k$:\n\n$$d_t = \\log \\pi_T(y_t \\mid x, y_{<t}) - \\log \\pi_{roll}(y_t \\mid x, y_{<t}), \\qquad A_t = \\lambda_k d_t$$\n\nPositive $d_t$ pushes the token up, negative pushes it down. Problem: on a rollout that **succeeded**, a token the teacher simply would not have chosen still gets pushed down, so valid alternative solutions are suppressed.\n\n**E-MOPD** adds an outcome gate on selected tasks: if the task is gated and the rollout succeeded ($r=1$), use $\\lambda_k \\max(d_t, 0)$; otherwise keep the standard $\\lambda_k d_t$. Failed rollouts and ungated tasks are unchanged. Supervision is averaged per sample, then across samples.\n\nThe second lever is **balancing**: teachers differ in how large their corrections are, so tasks progress at different speeds and peak at different checkpoints. The authors track each task's share of total absolute token coefficients, plus KL and validation curves, and adjust sampling ratios and $\\lambda_k$ during training, moving weight from plateaued tasks to ones still improving. This is manual schedule tuning, not an automatic algorithm.",
+      "claims": [
+        {"text": "A negative token coefficient means the teacher gave the sampled token lower probability than the student did.", "page": 26, "quote": "A negative dt means the teacher assigned the sampled token lower probability than the student did."},
+        {"text": "Success is a trajectory-level signal and does not say which tokens caused it.", "page": 26, "quote": "Success is observed for the whole trajectory and does not identify which tokens contributed to it."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "On a gated task, a rollout FAILS and token y_t has d_t < 0. What does E-MOPD do with that token compared with standard MOPD?",
+        "choices": [
+          ["Exactly the same as standard MOPD: the negative coefficient λ_k·d_t is kept", true],
+          ["Clips it to zero, because negative coefficients are always removed on gated tasks", false],
+          ["Doubles it, to punish tokens from failed rollouts harder", false],
+          ["Drops the whole rollout from the batch", false]
+        ],
+        "why": "The gate only changes successful rollouts on gated tasks; everywhere else the signed MOPD coefficient is used unchanged."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What the numbers show, and what they do not",
+      "minutes": 12,
+      "read": [
+        {"label": "Section 2.3, Overall Evaluation", "page": 6, "find": "Among the models in Table 1, LingSante-3.1-flash ranks first on EHR-Complex"},
+        {"label": "Table 1, 34 benchmarks", "page": 7, "find": "Performance comparison across 34 benchmarks."},
+        {"label": "Section 7.2 results, Figure 21(b)", "page": 27, "find": "Figure 21(b) shows how this schedule change aligns peak performance across training stages."},
+        {"label": "Section 7.3, E-MOPD vs MOPD", "page": 28, "find": "Across the 15 reported evaluations at this matched training stage"}
+      ],
+      "aid": "There are two different kinds of evidence; keep them apart.\n\n**Release comparison (Table 1).** The final model against other vendors' models on 34 benchmarks. It leads on some medical agent and search benchmarks (e.g. EHR-Complex, HealthBench Professional, HLE with tools), but read the whole table: on Terminal-Bench 4.0 it scores 26.5 while several models are near or above 57, on SWE-Bench Pro 65.25 vs 89.90 for the best, and on MedQA and MedXpertQA-Text it trails frontier closed models. Several rows are internal (AFUMED, MedEthicAlign, MedSCE), and for DeepSearchQA and tool-enabled HLE the ranking uses the multi-agent score.\n\n**Distillation ablation (Section 7).** Same training stage, one checkpoint per run. The full E-MOPD configuration beats standard MOPD on 11 of 15 evaluations, ties 1, loses 3. The schedule change lifts MCP-Atlas, HB-Pro and HLE at the middle stage, but sampling ratios and weights changed together, and the \"full configuration\" bundles the gate with the rebalanced schedule, so the gate's own contribution is not isolated. The student beats its teacher on some tasks (DeepSearchQA, MCP-Atlas, TeleMedBench) and stays below on others (HealthBench Professional, SWE-Bench Pro).",
+      "claims": [
+        {"text": "Among the compared models, LingSante-3.1-flash has the highest reported HealthBench Professional score.", "page": 6, "quote": "It also has the highest reported scores on HealthBench Professional"},
+        {"text": "At the matched stage, the full E-MOPD configuration beats standard MOPD on 11 of 15 evaluations, ties on 1 and loses on 3.", "page": 28, "quote": "the full E-MOPD configuration scores higher than standard MOPD on 11, ties on 1, and scores lower on 3"},
+        {"text": "The distilled student surpasses its teacher on TeleMedBench, DeepSearchQA and MCP-Atlas but stays below it on HealthBench Professional and SWE-Bench Pro.", "page": 28, "quote": "it surpasses the corresponding specialist teacher on TeleMedBench, DeepSearchQA, and MCP-Atlas, while remaining below it on HealthBench Professional and SWE-Bench Pro."},
+        {"text": "In the schedule comparison, sampling ratios and distillation weights were changed at the same time.", "page": 27, "quote": "Sampling ratios and distillation weights changed jointly in this comparison."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A colleague says: \"Section 7 proves the success gate is what improved 11 of 15 benchmarks.\" What is the best objection?",
+        "choices": [
+          ["The compared configuration also changed sampling ratios and distillation weights, so the gate's own effect is not isolated", true],
+          ["The comparison used different base models for MOPD and E-MOPD", false],
+          ["E-MOPD was evaluated on different benchmarks than MOPD", false],
+          ["The results come from Table 1, which compares against other vendors' models", false]
+        ],
+        "why": "Section 7 compares standard MOPD with the full E-MOPD configuration (gate plus rebalanced schedule), and the paper notes the gate-enabling runs also differed in teachers and sampling."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new and what is incremental",
+      "minutes": 8,
+      "read": [
+        {"label": "Section 7.1, related work on outcome-conditioned distillation", "page": 25, "find": "7.1 Outcome-Conditioned Supervision in E-MOPD"},
+        {"label": "Section 3.1.1, MEDPAR guidance ablation", "page": 9, "find": "Guidance ablations on MedXpertQA-Text."},
+        {"label": "Section 3.1.2, RA-Toggle", "page": 10, "find": "Across the evaluation checkpoints in Figure 6(b), mean output length on the internal reasoning dataset"}
+      ],
+      "aid": "This is an industrial technical report: many components, each a modest step on known methods.\n\n- **MOPD** itself is prior work (cited as [2]); outcome-conditioned on-policy distillation and answer-verified teacher selection are also cited. **E-MOPD** is a small, concrete change: clip negative token coefficients to zero on successful rollouts of selected tasks. The paper admits the early runs that enabled the gate for different tasks also differed in teachers and sampling.\n- **Supervision balancing** is careful monitoring (coefficient share, KL, validation curves) driving manual schedule changes.\n- **MEDPAR** data synthesis: with source material and item count fixed, guidance families raise MedXpertQA-Text accuracy from 52.16% to 59.59% in a controlled ablation, one of the cleaner experiments in the report.\n- **RA-Toggle** extends an existing length-control method (Toggle) with a centered repetition penalty; it shortens outputs on an internal dataset.\n\nWhat is genuinely useful is the combination and the open weights of a large medical agent model, plus several clearly labelled ablations. What is not shown: an isolated gate-only ablation, or independent verification of the internal benchmarks.",
+      "claims": [
+        {"text": "In the E-MOPD design, teacher routing is task-specific and the success gate only changes negative token coefficients on selected tasks.", "page": 26, "quote": "Here, teacher routing is task-specific, and the success gate changes only negative token"},
+        {"text": "The early gate experiments do not isolate the effect of enabling the gate for Automation, because teachers and sampling also differed.", "page": 26, "quote": "The teacher ensembles and sampling configurations also differed, so these runs do not isolate the effect of enabling the gate for Automation."},
+        {"text": "With fixed source material and item count, MEDPAR guidance raised MedXpertQA-Text accuracy from 52.16% to 59.59%.", "page": 9, "quote": "MedXpertQA-Text accuracy was 59.59% with all six MEDPAR guidance families and 52.16% without guidance"},
+        {"text": "RA-Toggle lowered mean output length on the internal reasoning dataset by 21.28%.", "page": 10, "quote": "mean output length on the internal reasoning dataset was 21.28% lower with RA-Toggle than without it"}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which part of the paper is closest to a new algorithmic idea rather than data or schedule engineering?",
+        "choices": [
+          ["Zeroing negative distillation coefficients on successful rollouts of selected tasks (E-MOPD)", true],
+          ["Using a mixture-of-experts backbone with 25B active parameters", false],
+          ["Curating a large medical pretraining corpus", false],
+          ["Reporting both single-agent and multi-agent scores", false]
+        ],
+        "why": "The backbone comes from the Ling-3.1-flash family and corpus curation is data work; the outcome-conditioned gate is the specific change to the distillation objective."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: compute an E-MOPD coefficient",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without notes. Recall how the token coefficient depends on the task weight, the log-probability gap, whether the task is gated, and the rollout outcome.",
+      "check": {
+        "kind": "number",
+        "prompt": "A task has distillation weight λ_k = 1.5 and uses the E-MOPD gate. On a rollout that SUCCEEDED, the teacher's log-probability for a sampled token is -2.3 and the student's (rolling) log-probability is -1.1. What coefficient does E-MOPD assign to this token? (one decimal)",
+        "answer": 0.0,
+        "tolerance": 0.05,
+        "why": "d_t = -2.3 - (-1.1) = -1.2 is negative; on a gated task with r = 1 the coefficient is λ_k·max(d_t, 0) = 0. Standard MOPD would have given 1.5 × -1.2 = -1.8.",
+        "hint": "Check the sign of d_t and whether the rollout succeeded on a gated task."
+      }
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+  "id": "streamjit",
+  "title": "StreamJIT",
+  "full": "StreamJIT: Duplex inference for Timely Proactive Video Interaction",
+  "authors": "Xuyi Yang, Xiaohan Wang et al.",
+  "arxiv": "2612.15490",
+  "pdf": "https://arxiv.org/pdf/2612.15490",
+  "topic": "vision",
+  "blurb": "StreamJIT is a streaming video assistant that prepares candidate answers continuously while a separate notification head decides when to deliver them, trained with a sequence loss that rewards only alert sequences that fulfil the whole monitoring request. It also introduces JIT-Respond, a small benchmark whose metric fails a request on any missed, late or extra alert.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Alert on time, the right number of times",
+      "minutes": 6,
+      "read": [
+        [
+          "Figure 1",
+          1
+        ],
+        [
+          "Section 1, Introduction",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "Asynchronous methods such as Dispider keep observing but defer answer generation until after triggering.",
+          2,
+          "Asynchronous methods such as Dispider [11, 24, 36, 37]preserve continuous observation, but defer answer generation until after triggering"
+        ],
+        [
+          "Coverage-based evaluations ignore false-positive notifications, so frequent alerting can inflate coverage.",
+          2,
+          "Frequent notification can therefore provide a shortcut to higher event coverage, even when the resulting notification sequence fails to fulfill the monitoring request"
+        ]
+      ],
+      "aid": "The task: a user gives one standing request to a video assistant, such as \"alert me once each time a piece of sandwich is dipped into the egg\", and the assistant watches the stream and speaks up only when needed.\n\nTwo failure modes:\n\n- **Latency.** A serial model stops watching while it writes the answer. An asynchronous design like Dispider keeps watching but only starts generating the answer after the trigger, so the generation time sits on the critical path between event and alert.\n- **Notification accuracy.** Most benchmarks score whether events were detected (coverage). A model can raise coverage by alerting all the time, which breaks the request: duplicate alerts while the bread is still soaking, or alerts when nothing happened.\n\nStreamJIT attacks both. A duplex design keeps generating candidate answers alongside perception, so when the trigger fires much of the answer is ready. A notification head is trained to produce the right *sequence* of alerts per request. A new metric, RFR, counts a request as done only if every target got one timely alert and nothing extra was sent.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A model alerts every second whenever the egg dish is visible. Why might it score well on a coverage metric but fail the user's request?",
+        "why": "The paper argues coverage alone ignores false positives, so alerting more is a shortcut to higher coverage without fulfilling the request.",
+        "choices": [
+          [
+            "Coverage only asks whether each event got some alert; it does not penalize the duplicate and unsupported alerts the user asked not to get.",
+            true
+          ],
+          [
+            "Alerting every second means the model stops observing the stream.",
+            false
+          ],
+          [
+            "Coverage metrics require the answer text to be correct.",
+            false
+          ],
+          [
+            "Coverage metrics penalize latency, and alerting every second is too slow.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Duplex streams and a sequence loss by dynamic programming",
+      "minutes": 14,
+      "read": [
+        [
+          "Section 3.1, Low-Latency Duplex Architecture",
+          3
+        ],
+        [
+          "Section 3.2, Causal temporal evidence modeling",
+          4
+        ],
+        [
+          "Section 3.2, Dynamic programming",
+          5
+        ]
+      ],
+      "claims": [],
+      "aid": "**Duplex inference.** One frozen Qwen3-VL-4B encodes each window of frames. Two streams share those features: a perception stream computes a request-conditioned representation and a notification probability; a reasoning stream generates a candidate answer on *every* visual update, keeps a bounded visual KV cache, and rolls back its text cache so undelivered candidates do not pile up. A candidate is delivered only when the probability passes a threshold, the candidate is complete, and the mode rule (ONCE / EACH with minimum spacing) allows it.\n\n**Notification head.** Two causal temporal conv layers over 8 s of history predict WAIT / TRACK / READY state logits and a notification logit; a second stage adds a bounded residual $2\\tanh(r_t/2)$ from multi-layer features.\n\n**Sequence loss.** Each target $j$ may be alerted anywhere in $[e_j, e_j+\\delta]$ with $\\delta=2$ s. Instead of labelling every frame in that window positive, the loss maximizes the total probability of all admissible alert sequences, computed CTC-style:\n\n$$\\alpha_i(j) = (1-p_i)\\,\\alpha_{i-1}(j) + M_{ij}\\,p_i\\,\\alpha_{i-1}(j-1)$$\n\nwith $L_{seq} = -\\tfrac{1}{N}\\log \\alpha_N(K)$. Any path with a duplicate or out-of-window alert is simply not counted, so extra alerts can only lower the objective.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does the sequence loss handle a 2 s valid window better than marking every frame in that window as a positive label?",
+        "why": "Section 3.2 says independent positive labels may encourage repeated outputs, while a single positive excludes other valid times; the admissible-path sum avoids both.",
+        "choices": [
+          [
+            "The sequence loss makes the backbone trainable, while per-frame BCE needs it frozen.",
+            false
+          ],
+          [
+            "Per-frame positives reward alerting at every frame in the window, encouraging repeats; summing over paths treats the window's times as alternatives where exactly one alert counts.",
+            true
+          ],
+          [
+            "Per-frame labels cannot be computed for windows longer than 1 s.",
+            false
+          ],
+          [
+            "Summing over paths lets the model alert before the event onset.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "RFR, latency and ablations",
+      "minutes": 12,
+      "read": [
+        [
+          "Section 4, Data overview",
+          6
+        ],
+        [
+          "Section 5.2, Exact notification module",
+          7
+        ],
+        [
+          "Table 4, Execution modes",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "An always-silent policy reaches 27.27% RFR, and StreamJIT exceeds it by 11.69 points.",
+          7,
+          "An always-silent policy achieves 27.27% RFR, which StreamJIT exceeds by 11.69 percentage points."
+        ],
+        [
+          "Recurring-event RFR stays at 17.65%, which the authors list as a failure case.",
+          7,
+          "Recurring-event RFR remains at 17.65%, indicating challenges in maintaining accurate notifications across successive events."
+        ],
+        [
+          "Advance preparation reduces mean delivery latency from 1.36 s to 0.92 s versus triggered asynchronous execution.",
+          8,
+          "advance preparation reduces mean delivery latency from 1.36 s to 0.92 s, a reduction of approximately 32%"
+        ],
+        [
+          "Replacing sequence supervision with weighted BCE reduces RFR to 27.27%.",
+          8,
+          "Replacing sequence supervision with weighted BCE reduces RFR to 27.27% and real-time RFR to 29.87%, versus 38.96% for Full on both metrics."
+        ]
+      ],
+      "aid": "**JIT-Respond.** The reported test set is small: 77 human-verified requests (39 single, 17 recurring, 21 no-event). StreamJIT gets 38.96% RFR versus 15.58% for its own frozen backbone and 20.78% for the best baselines. An important reference: a model that never alerts already gets 27.27%, because 21 of 77 requests need silence. StreamJIT is the only system trained on JIT-Respond; baselines are public checkpoints. Recurring-event RFR is just 17.65%.\n\n**External benchmarks.** Best on OVO-Timing CRR F1, PaSBench precision and F1, and both SPOT-Bench scores; second on OVO-Bench and StreamingBench QA.\n\n**Latency.** On a 50-request real-time subset (one H200 per method), mean delivery latency is 0.509 s against 1.791 s for OneStreamer. Within StreamJIT on one H100, advance preparation cuts mean latency from 1.36 s (trigger-then-generate) to 0.92 s with the same real-time RFR as serial.\n\n**Ablations.** Dropping the notification head boosts recall but sends 7.6x as many alerts; replacing the sequence loss with weighted BCE drops RFR to 27.27%, the always-silent level.",
+      "check": {
+        "kind": "number",
+        "prompt": "The evaluation set has 77 requests, 21 of which contain no target event. What RFR (in %) does a model get by never alerting? Two decimals.",
+        "why": "A no-event request is fulfilled by silence; every other request fails with zero hits. 21/77 = 27.27%, which matches the always-silent baseline the paper reports.",
+        "answer": 27.27,
+        "tolerance": 0.02,
+        "hint": "RFR counts a request fulfilled only if hits equal targets equal notifications; for no-event requests all three are zero."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 2.1, Proactive Streaming Video Models",
+          2
+        ],
+        [
+          "Section 2.2, Decoupled Perception and Response",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "StreamJIT incorporates complete request fulfillment into its training objective.",
+          3,
+          "StreamJIT explicitly incorporates complete request fulfillment into its training objective"
+        ],
+        [
+          "The authors note that RFR does not assess textual correctness and the evaluation set is limited in size.",
+          9,
+          "RFR does not assess textual correctness. The evaluation set is limited in size"
+        ]
+      ],
+      "aid": "Prior pieces: VideoLLM-online already models respond-vs-silence over streams; Dispider decouples perception from asynchronous response; other work runs observation and generation concurrently; MMDuet2 and STRIDE optimize decisions across time; and summing over alignments by dynamic programming is the classic CTC trick the paper cites.\n\nWhat StreamJIT adds:\n\n- Generating candidates **before** the trigger on shared visual features, so the trigger mostly selects an answer that already exists. This is an engineering reordering of known pieces, but it is what removes generation from the critical path.\n- A **request-level** training objective that only rewards alert sequences that satisfy coverage, timing window and count together.\n- **JIT-Respond/RFR**, a strict all-or-nothing metric with ONCE and EACH requests on the same video and no-event requests.\n\nCaveats to keep in mind: the evaluated set is 77 requests, StreamJIT is the only model trained on this benchmark's training split, the backbone is frozen (only small heads are trained), and RFR ignores whether the answer text is correct, which the authors acknowledge.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement about StreamJIT's novelty is most accurate?",
+        "why": "Related work covers silence modeling and decoupling; the backbone is frozen; the DP sum follows CTC. The new parts are advance preparation and the request-level objective plus benchmark.",
+        "choices": [
+          [
+            "It introduces dynamic programming over alignments as a new training technique.",
+            false
+          ],
+          [
+            "It is the first streaming model that can stay silent when nothing happens.",
+            false
+          ],
+          [
+            "Decoupled perception and response existed (e.g. Dispider); StreamJIT's change is preparing candidate answers before the trigger and training notifications with a request-level sequence objective.",
+            true
+          ],
+          [
+            "It is the first to fine-tune the full vision-language backbone for proactive alerts.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without notes. Recall how RFR counts a request and what the DP-based loss sums over.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A request says \"alert me ONCE when the kettle boils\". The kettle boils at 10 s and again at 40 s. A model alerts at 11 s and at 41 s, both within 2 s of onset. Under RFR and under StreamJIT's single-occurrence training, what happens?",
+        "why": "For ONCE only the first occurrence is a target, so the second alert makes the notification count exceed the target count; RFR is all-or-nothing. The single-occurrence DP enters an absorbing state after the first valid match.",
+        "choices": [
+          [
+            "RFR marks it failed because the first alert was 1 s late.",
+            false
+          ],
+          [
+            "RFR marks it fulfilled because both alerts are timely.",
+            false
+          ],
+          [
+            "RFR gives half credit, one timely hit out of two alerts.",
+            false
+          ],
+          [
+            "RFR marks the request failed because the 41 s alert is an extra notification; in training, that path is not admissible because single-occurrence requests absorb after the first match.",
+            true
+          ]
+        ]
+      }
+    }
+  ]
+}

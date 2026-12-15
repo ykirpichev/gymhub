@@ -1,0 +1,248 @@
+{
+  "short": "SiliconCoder",
+  "topic": "llm",
+  "blurb": "SiliconCoder is a 27B code model fine-tuned for chip-design software (HDLs, SPICE, KLayout and EDA scripting) using tasks synthesized around a per-package knowledge tree, teacher distillation, then training on its own verified and repaired answers. Useful as a worked recipe for building a narrow-domain coder from open-source tools and a strong teacher.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Why chip-design code is hard for general LLMs",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 1,
+          "find": "Programming in semiconductor engineering is tightly bound to specific industrial software."
+        },
+        {
+          "label": "Section 1, two obstacles",
+          "page": 2,
+          "find": "Building such a model requires overcoming two obsta-cles."
+        }
+      ],
+      "aid": "Code in semiconductor engineering is written against specific tools: Yosys, OpenROAD, KLayout, ngspice, Amaranth and so on. Correct code has to follow each tool's interfaces and conventions, and that kind of code is rare in general training data. Earlier domain models mostly covered Verilog/RTL generation.\n\nThe paper names two obstacles. **Data:** collecting code by language or keyword does not cover the functions of each tool systematically, and snippets lose their interface context; and what the model is missing changes as it trains. **Training after distillation:** copying a strong teacher helps fast but plateaus; self-training on your own correct samples gives nothing for tasks you never solve.\n\nTheir answer has two parts. A *data flywheel*: map the design workflow to 21 open-source packages, organize each package as a tree of functions, synthesize checkable tasks per node, and use failures on held-out tasks to decide where to collect more. A *two-stage training*: distill verified teacher answers, then train on the student's own verified answers plus repairs guided by the ground truth.",
+      "claims": [
+        {
+          "text": "Existing domain-adapted models concentrate mainly on RTL generation or driving EDA tools, leaving much of the workflow's software uncovered.",
+          "page": 1,
+          "quote": "Ex-istingdomain-adaptedmodelsconcentratemainlyonregister-transfer-level (RTL) generation [25, 46, 57] or on driving electronic design automation (EDA) tools [24,51], leaving much of the workflow’s software uncovered."
+        },
+        {
+          "text": "Distillation gains saturate: the student still fails many tasks even after seeing verified demonstrations for them.",
+          "page": 2,
+          "quote": "but the gains saturate: the student still fails to solve many tasks reliably even after seeing verified demonstrations for them."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does plain self-training on the student's own verified samples not fix the tasks the student never solves?",
+        "choices": [
+          [
+            "If every sample fails verification there is no correct sample to train on, so those tasks contribute no data.",
+            true
+          ],
+          [
+            "Self-training is only allowed on tasks the teacher failed.",
+            false
+          ],
+          [
+            "Verified samples are too long to fit in the context window.",
+            false
+          ],
+          [
+            "Self-training changes the tokenizer, which breaks HDL syntax.",
+            false
+          ]
+        ],
+        "why": "Self-training filters for successes; a task with pass rate 0 yields nothing, which is why the paper adds ground-truth-guided repair."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Knowledge trees, task synthesis, two-stage training",
+      "minutes": 13,
+      "read": [
+        {
+          "label": "Section 3.2, Per-Package Knowledge Trees",
+          "page": 3,
+          "find": "Each package has a separate tree whose internal nodes partition it by function"
+        },
+        {
+          "label": "Section 4.3, Capability-Driven Data Iteration",
+          "page": 4,
+          "find": "We split the verified pairs of each functional node into a training split (85%) and a validation splitDval (15%)"
+        },
+        {
+          "label": "Section 5.2, Stage 2",
+          "page": 5,
+          "find": "Self-assessment.Analogous to the validation diagnosis of Sec. 4.3"
+        },
+        {
+          "label": "Figure 4 and pass-rate curriculum",
+          "page": 6,
+          "find": "The target easy:medium:hard:repaired ratio is 90:6:3:1 at the start of training"
+        }
+      ],
+      "aid": "**Data.** Each of 21 packages gets a tree of functions (for Amaranth: HDL core, standard library, simulation, back-ends). Agents file code, user-guide text and merged PRs/issues under leaves. Tasks are completion, debugging, module implementation (one leaf, answer taken from source) or full-function implementation (several leaves; the teacher writes the answer, checked against 2-3 source implementations). Note that **the verifier is an LLM (GPT-6 Astra) judging against the ground truth**, not a simulator. Failing held-out tasks are mapped back to tree nodes to target the next round; four rounds.\n\n**Stage 1.** SFT on teacher (Kimi K3) answers that pass verification within 3 tries.\n\n**Stage 2.** Sample the Stage-1 student 3 times per task; pass rate $p\\in\\{0,\\tfrac13,\\tfrac23,1\\}$ sets the tier. For $p>0$ keep one of its own verified answers. For $p=0$: show the student its failed attempt and the ground truth $G$, have it write a reflection $R_1$, then continue from $T_0\\oplus R_1$ **without** $G$; keep the shortest verified repair. Loss only on the repair tokens:\n\n$$m_t = \\mathbb{1}[x_t \\in R_1 \\oplus T_1 \\oplus A_1]$$\n\nTiers are sampled with a curriculum that moves weight from easy to harder tiers, interpolated linearly over training.",
+      "claims": [],
+      "check": {
+        "kind": "number",
+        "prompt": "The easy:medium:hard:repaired target ratio is 90:6:3:1 at the start and 75:14:8:3 at the midpoint, interpolated linearly over training steps. What is the easy-tier share (in percent, one decimal) at 25% of training?",
+        "answer": 82.5,
+        "tolerance": 0.05,
+        "why": "25% of training is halfway between the start (0%) and the midpoint (50%), so easy = (90 + 75) / 2 = 82.5%.",
+        "hint": "The midpoint ratio applies at 50% of training, not at the end."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Benchmarks and ablations",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Table 1, ten semiconductor coding benchmarks",
+          "page": 7,
+          "find": "Results on 10 semiconductor coding benchmarks, grouped by task domain and model availability."
+        },
+        {
+          "label": "Section 6.2 and 6.3, gains and ablations",
+          "page": 8,
+          "find": "Gains are largest where code must follow the interfaces of specific software."
+        }
+      ],
+      "aid": "On 10 benchmarks (RTL, VHDL, Python HDLs, SPICE netlists, KLayout DRC scripts and others; pass@1, unweighted mean) the model goes from 52.47% (base Qwen3.8-27B) to 70.93%, essentially tied with the teacher Kimi K3 at 70.97%, and above Gemini 3.0 Flash and Claude Sonnet 5.0. GPT-5.6 Sol is still clearly ahead at 76.94%. The biggest jumps are on PyHDL-Eval and Rule2DRC, where the base model scored only 4.90% on Rule2DRC and the knowledge trees cover the exact tools (Amaranth, KLayout). Output tokens drop by 37.2% on average.\n\nAblations: tree-guided sampling, user guides/dev records and verification each matter in a 4,000-example Stage-1 setting, mostly through PyHDL-Eval. Each data round raises the average (62.59, 64.23, 66.38, 67.81). In Stage 2, just training longer does nothing; self-selection and repair add about a point each; the full Stage 2 adds 3.12.\n\nCaveats: single runs, no error bars, so differences of about one point in Table 4 are hard to read. Training data comes from the same open-source tools some benchmarks test; the appendix screens for overlap (embedding similarity and 5-gram coverage) and removes the closest matches, which lowers but cannot rule out leakage. Verification is by an LLM judge, spot-checked by human experts on a sample. One base model only.",
+      "claims": [
+        {
+          "text": "SiliconCoder raises the mean over 10 benchmarks from 52.47% to 70.93% and comes within 0.04 points of its teacher Kimi K3.",
+          "page": 7,
+          "quote": "raising the mean from 52.47% to 70.93% (+18.46 points). With 27B parameters, it comes within 0.04 points of its 2.8T-parameter teacher Kimi K3 (70.97%)"
+        },
+        {
+          "text": "Random sampling instead of tree-guided node selection costs the most in the task-synthesis ablation.",
+          "page": 8,
+          "quote": "Randomsamplingcoststhemost( −9.04points, including−45.04onPyHDL-Eval),sonodecoveragematters most."
+        },
+        {
+          "text": "More training alone does not help: the two Stage-2 controls change the mean by -0.45 and 0.00.",
+          "page": 8,
+          "quote": "More training alone does not help: the two controls change the mean by−0.45 and 0.00."
+        },
+        {
+          "text": "SiliconCoder uses 8,432 output tokens per problem on average versus 13,423 for its base model.",
+          "page": 8,
+          "quote": "SiliconCoderuses 8,432 output tokens per problem on average, including reasoning, versus 13,423 for its base model (−37.2%)"
+        },
+        {
+          "text": "Of 5,581 benchmark questions, 25 had a chunk-level similarity above 0.85 with a candidate task sample, and the matching samples were removed before the split.",
+          "page": 11,
+          "quote": "Across5,581bench-markquestions,25(0.45%)eachhadatleastonechunk-level cosine similarity strictly greater than 0.85 with a candidate tasksample."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "In Table 4, continuing SFT on the Stage-1 demonstrations gives -0.45 and training on easy tasks gives 0.00, while self-selection gives +1.16. What does this comparison control for?",
+        "choices": [
+          [
+            "The extra optimizer updates: all variants use the same number of steps, so the gain is attributed to the new supervision, not to more training.",
+            true
+          ],
+          [
+            "Contamination between training tasks and benchmarks.",
+            false
+          ],
+          [
+            "The choice of teacher model.",
+            false
+          ],
+          [
+            "Run-to-run noise, since each variant is averaged over several seeds.",
+            false
+          ]
+        ],
+        "why": "Every variant continues from S1 with the same number of updates; the controls add no new supervision. The paper reports no seeds or error bars, so noise is not controlled."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new and what is incremental",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Section 2, Related Work",
+          "page": 2,
+          "find": "STaRalsogenerates rationales conditioned on correct answers after failed at-tempts"
+        },
+        {
+          "label": "Section 2, domain models (continued)",
+          "page": 3,
+          "find": "These works target Verilog;wecoverthesoftwareusedacrossthesemiconductor workflow"
+        }
+      ],
+      "aid": "Most ingredients are known: distillation from a strong teacher, rejection-sampled self-training (STaR-style), using the answer as privileged information to produce rationales, easy-to-hard curricula, and LLM-synthesized code instructions. Domain coders for Verilog (VeriGen, RTLCoder, CodeV, CraftRTL with targeted repair data) already exist.\n\nWhat is new here is mostly in **scope and organization**: covering 21 tools across the whole design flow rather than only Verilog, organizing data per package and per function so failures can be traced to tree nodes, and the specific repair recipe (reflect with the ground truth, then continue *without* it, train only on the repair tokens). The engineering contribution is a reproducible-looking pipeline; the algorithmic novelty is small.\n\nNote the result framing: \"on par with a 100x larger teacher\" is about the average; the student trails the teacher on five benchmarks, and it was trained on that teacher's outputs for this domain. Stage 2 is SFT only; the authors leave RL with verifiable rewards to future work.",
+      "claims": [
+        {
+          "text": "Prior domain models target Verilog, while this work covers software across the semiconductor workflow and trains Stage 2 with SFT.",
+          "page": 3,
+          "quote": "wecoverthesoftwareusedacrossthesemiconductor workflowandtrainStage2withsupervisedfine-tuning(SFT), using ground-truth answers to select verified responses and, as privileged information, to guide repair."
+        },
+        {
+          "text": "SiliconCoder trails Kimi K3 on five benchmarks, most on ChipBench.",
+          "page": 8,
+          "quote": "It trails Kimi K3 on the other five benchmarks, most on ChipBench (−9.02)."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "In the repair step, the ground truth G is shown when writing the reflection but withheld during the continuation, and the loss covers only the reflection and continuation. What is the most plausible reason for withholding G during continuation?",
+        "choices": [
+          [
+            "So the corrected answer is produced by the model's own reasoning from the diagnosis, rather than copied from G, making it a trajectory the model can learn to produce without G.",
+            true
+          ],
+          [
+            "Because G is too long to fit in the context together with the failed trace.",
+            false
+          ],
+          [
+            "Because the verifier rejects any answer that matches G exactly.",
+            false
+          ],
+          [
+            "To keep the reflection shorter than the continuation.",
+            false
+          ]
+        ],
+        "why": "At test time there is no G; training on continuations that had G in context would teach copying. Here G only influences the continuation through the reflection."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without looking back. Think about how pass rates map to tiers and what each tier contributes.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You apply the Stage-2 recipe to a SQL-dialect coding model. After distillation, the student is sampled 3 times on a task and passes 0 times. What training data does this task produce under the paper's recipe?",
+        "choices": [
+          [
+            "A repair trajectory: the student reflects on its failed attempt using the ground truth, continues without it, and a verified continuation is trained on with loss only on the reflection, continuation and answer.",
+            true
+          ],
+          [
+            "Nothing; tasks with zero pass rate are discarded from Stage 2.",
+            false
+          ],
+          [
+            "The teacher's demonstration again, replayed with higher weight.",
+            false
+          ],
+          [
+            "The ground-truth answer as a direct SFT target with the full assistant turn supervised.",
+            false
+          ]
+        ],
+        "why": "Pass rate 0 is the 'repaired' tier: reflect with G, continue without G, verify, keep the shortest passing repair, and mask the loss to the repair."
+      }
+    }
+  ]
+}

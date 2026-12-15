@@ -1,0 +1,240 @@
+{
+  "id": "rsi-compass",
+  "title": "RSI-Compass",
+  "full": "RSI-Compass: An Extensible Framework for Evaluating Autonomous Research, Self-Improvement, and Recursive Self-Improvement",
+  "authors": "Lucian Gu, Hugo Liu et al.",
+  "arxiv": "2612.18769",
+  "pdf": "https://arxiv.org/pdf/2612.18769",
+  "topic": "evaluation",
+  "blurb": "RSI-Compass is a benchmark and protocol for asking whether an AI research agent gets better at research after improving itself, not just whether it finishes one task. Read it for the measurement design (frozen snapshots, Base/Near task pairs, a difference-in-differences test for recursive improvement) and for its first, partial results.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Why self-improvement is hard to measure",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 1, three core challenges",
+          2
+        ],
+        [
+          "Section 2.1, Research System vs Target System",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Without resetting the target and freezing snapshots of the research system, ordinary task optimization is easily mistaken for self-improvement.",
+          2,
+          "without resetting the target to its initial state and freezing immutable snapshots of R, ordinary task optimization is easily mistaken for self-improvement."
+        ],
+        [
+          "Existing AI R&D benchmarks freeze the research system and grade only the delivered artifact.",
+          2,
+          "evaluate realistic research execution, but freeze the research sys-tem R0 and grade only the delivered artifact T (Tier 0)"
+        ],
+        [
+          "The target is reset on every task while the research system persists and is the only subject of self-improvement.",
+          5,
+          "T is reset to Tinit(τ) on every task, whereas R persists across tasks and is the sole subject of self-improvement."
+        ]
+      ],
+      "aid": "Two kinds of benchmark exist. AI R&D benchmarks give a fixed agent a long research task (post-train a model, build a predictor) and grade the artifact. Self-evolution benchmarks let the agent change itself, but on short coding, web or game tasks. Neither answers: *does an agent that edits its own memory, skills or harness become a better researcher, and does that transfer?*\n\nThe paper names three traps. (1) Improving the **target** $T$ (the checkpoint you trained) is not improving the **research system** $R$ (model + harness + memory). (2) Testing the evolved agent only on the task it evolved on cannot tell reusable method from task-specific patches. (3) Claims of *recursive* improvement need a control: a second round of learning would help even an un-evolved agent.\n\nTheir answer is a protocol: reset $T$ for every run, freeze every version of $R$ as an immutable snapshot, pair each Base task with a related Near task, and define tiers: Tier 0 (how well $R_0$ does research), Tier 1 (gain after one self-improvement round), Tier 2 (does the second round gain more than it would for an un-evolved control).",
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent post-trains a math model to a high score, then is run again and starts from its own improved checkpoint, scoring higher. Under RSI-Compass, why is that not evidence of self-improvement?",
+        "why": "The protocol separates R from T and resets T every run, so only changes to R (memory, harness, weights) can count as self-improvement.",
+        "choices": [
+          [
+            "The gain lives in the target artifact, not the research system; T must be reset to its initial state for each run.",
+            true
+          ],
+          [
+            "Because math tasks are excluded from RSI-Compass.",
+            false
+          ],
+          [
+            "Because the second run used more GPU hours than the first.",
+            false
+          ],
+          [
+            "Because self-improvement is only counted when model weights of the researcher change.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Tiers and the difference-in-differences test",
+      "minutes": 12,
+      "read": [
+        [
+          "Table 2, three-tier metrics",
+          6
+        ],
+        [
+          "Section 2.3, Tier 2 two-branch protocol",
+          7
+        ]
+      ],
+      "claims": [],
+      "aid": "**Tier 0:** score $P(R_0)$ of the frozen starting agent. **Tier 1:** evolve once on Base tasks to get $R_1$, then run fresh from scratch: $\\Delta_{self}$ on the same Base tasks, $\\Delta_{near}$ on the paired Near tasks (e.g. GradeMath to CompMath, protein stability to binding).\n\n**Tier 2** asks whether evolution itself got better. Both $R_0$ (control) and $R_1$ (treatment) are evolved on a second arena $D_2$ with equal budgets, then all four snapshots are scored on held-out $T_{eval}$:\n\n$$\\Delta_{RSI} = \\big(P(R_2^{(1)}) - P(R_1)\\big) - \\big(P(R_2^{(0)}) - P(R_0)\\big)$$\n\nSubtracting the control removes the plain benefit of learning on $D_2$. The authors map $P$, $\\Delta_{SI}$, $\\Delta_{RSI}$ to position, velocity and acceleration, and warn that near a score ceiling raw gains shrink, so they also define a headroom-normalized gain $(P(R')-P(R))/(P_{max}-P(R))$ and require reporting all four raw scores.\n\nInfrastructure: research runs in a budgeted Docker container; only the submission goes to a separate read-only verifier; an LLM judge audits trajectories on tracks with visible test inputs; the reference evolver (Skills Evolve) runs offline with no network and writes a hash-checked CLAUDE.md/skills package.",
+      "check": {
+        "kind": "number",
+        "prompt": "Held-out scores: P(R0) = 50, P(R1) = 60, the control evolved from R0 on D2 scores 55, the treatment evolved from R1 on D2 scores 68. Compute Delta_RSI (integer).",
+        "why": "Delta_1 = 68 - 60 = 8, Delta_0 = 55 - 50 = 5, so Delta_RSI = 8 - 5 = 3: the evolved agent gained more from round 2 than the un-evolved control did.",
+        "answer": 3.0,
+        "tolerance": 0.01,
+        "hint": "Subtract the control branch gain (from R0) from the treatment branch gain (from R1); do not compare against the round-1 gain."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Tier 0 and Tier 1 results",
+      "minutes": 12,
+      "read": [
+        [
+          "Table 4 and Section 4.2, Tier 0",
+          13
+        ],
+        [
+          "Table 5, Tier 1 self-improvement",
+          14
+        ],
+        [
+          "Section 4.4, failure modes",
+          16
+        ]
+      ],
+      "claims": [
+        [
+          "Outer-loop evolution from GLM 5.3 Flash improves all 10 completed in-task cells and 13 of 15 near-transfer cells.",
+          13,
+          "All 10/10 completed in-task cells in Table 5(a) achieve ∆self > 0, and 13/15 near-transfer cells in Table 5(b) achieve∆near > 0"
+        ],
+        [
+          "The Tier 2 protocol is locked in v0.1, and empirical Tier 2 evaluations are still ongoing.",
+          14,
+          "is locked in v0.1; empirical Tier 2 evaluations and remaining Skills Evolve in-task runs are ongoing and will be published incrementally"
+        ],
+        [
+          "HyperAgents and Hill Climb gain on Decision20K but regress below the native agent on Mixed40K, by 2.82 and 5.59 points.",
+          16,
+          "yet bothregressbelow Native R0 (55.78) when transferred to Mixed40K (−2.82 and−5.59)"
+        ]
+      ],
+      "aid": "**Tier 0** (six frontier agent systems, ten tasks, native 0-100 scales): no system wins everywhere. Gemini 4 Neon leads six tasks, others win specific harness or AI-for-science tracks. The Opus 5.5 column is flagged as affected by a model fallback during evaluation, so treat it with care.\n\n**Tier 1** starts from one mid-tier agent (Claude Code + GLM 5.3 Flash) and three evolvers: Skills Evolve (writes textual guidance), HyperAgents and Hill Climb (change harness code). Only memory/harness change; model weights stay frozen. All completed in-task cells improve; 13 of 15 near-transfer cells improve. Part of the gain on the JEV tasks is reliability: run-to-run spread shrinks a lot.\n\nFailure modes: code-changing evolvers regress when the Near task scales the target model up (Mixed40K), while text-only Skills Evolve still gains; harness gains shrink when the execution environment changes.\n\nWhat it does not show: **Tier 2 (the actual recursive test) has no results yet**, only a locked protocol; Skills Evolve in-task runs are missing; Tier 1 uses a single base model; repeated trials are required only on the high-variance tracks (JEV, BioAnalysis), and the other tracks report no spread.",
+      "check": {
+        "kind": "choice",
+        "prompt": "HyperAgents improves Decision20K by +8.27 but loses 2.82 on Mixed40K, where the target model is scaled up and gets a grounding head. What explanation do the authors give?",
+        "why": "The paper calls it a commitment vs adaptivity trade-off: code edits commit to Base specifics, while advisory text (Skills Evolve) can be reinterpreted on the new task and gained +3.60.",
+        "choices": [
+          [
+            "HyperAgents updated the foundation model weights and forgot how to code.",
+            false
+          ],
+          [
+            "The Mixed40K runs used fewer trials, so the regression is pure noise.",
+            false
+          ],
+          [
+            "Mixed40K has a hidden test set, so any evolved agent is penalized by the auditor.",
+            false
+          ],
+          [
+            "The evolver baked choices tuned to the Base task into executable harness code, which breaks when the target architecture and data change.",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is not",
+      "minutes": 6,
+      "read": [
+        [
+          "Table 1, comparison with prior benchmarks",
+          3
+        ],
+        [
+          "Section 4.4, protocol validation",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "Prior self-evolution benchmarks evolve the agent but target short-horizon tasks or lack a matched control arm for Tier 2 RSI.",
+          2,
+          "or lack a matched two-branch control arm for Tier 2 RSI on held-out tasks."
+        ],
+        [
+          "Single-run evaluation on multimodal model training would be overwhelmed by run-to-run noise.",
+          15,
+          "Second, single-run evaluation on multimodal model training would be overwhelmed by run-to-run noise"
+        ],
+        [
+          "Measuring only in-task gains would miss the rank reversal on Mixed40K where Skills Evolve is the only method with positive transfer.",
+          15,
+          "missing the rank reversal on Mixed40K where Skills Evolve becomes the sole method with positive transfer."
+        ]
+      ],
+      "aid": "New: the combination of long-horizon research tasks (2-8 h each) with self-evolution, a Base/Near pairing inside each task family to separate transfer from overfitting, and an explicit control-arm design (difference-in-differences) for recursive improvement. The insistence on frozen snapshots, offline evolution and policy audits is a sensible engineering contribution for anyone running such experiments.\n\nNot new: the tasks build on existing kinds of research benchmarks; the evolvers are existing methods or simple baselines; difference-in-differences is a standard causal design. Table 1 is the authors' own scoring of related benchmarks.\n\nKeep in mind: this is a v0.1 technical report from the team that runs the leaderboard. The headline idea, measuring *recursive* improvement, is defined but not yet measured, and the RSI findings in the abstract are Tier 1 results. The protocol-validation argument (results under simpler designs would mislead) is a useful sanity check of the design, not independent validation.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement about the paper's evidence for recursive self-improvement is accurate?",
+        "why": "Tier 2 is described as locked, with evaluations ongoing; the empirical results are Tier 0 and Tier 1.",
+        "choices": [
+          [
+            "It measures recursive improvement by checking Delta_1 > 0 without a control.",
+            false
+          ],
+          [
+            "It shows Delta_RSI < 0 for every evolver, i.e. evolution decelerates.",
+            false
+          ],
+          [
+            "It shows Delta_RSI > 0 for Skills Evolve on all five families.",
+            false
+          ],
+          [
+            "It defines a controlled Tier 2 protocol but reports no Tier 2 numbers in v0.1.",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without looking back. Think about which branch removes which confound.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team claims recursive self-improvement: their agent R1 gained 6 points after a second evolution round. They did not evolve the original R0 on the same second arena. What would RSI-Compass say?",
+        "why": "Delta_RSI = Delta_1 - Delta_0; the control gain Delta_0 cancels the plain learning effect of the second arena. Monotonic progression shows continued gains but not acceleration.",
+        "choices": [
+          [
+            "The claim is confounded: without the control branch from R0 you cannot tell whether R1 is better at improving or whether any agent would gain about 6 points from that arena.",
+            true
+          ],
+          [
+            "The claim is valid if the 6 points are headroom-normalized.",
+            false
+          ],
+          [
+            "The claim is valid as long as the second arena was held out from the first.",
+            false
+          ],
+          [
+            "The claim only needs the monotonic criterion P(R2) > P(R1) > P(R0).",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

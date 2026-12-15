@@ -160,8 +160,9 @@ def test_fetch_reads_metadata_and_page_texts():
 # ---- the board ---------------------------------------------------------------------------------------------
 
 @pytest.fixture()
-def drafting(monkeypatch):
+def drafting(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.setattr(board_papers, "BUNDLED", tmp_path / "no-bundled-paths")  # only what each test imports
 
     def fake_fetch(arxiv):
         calls.append(arxiv)
@@ -270,6 +271,7 @@ def test_cli_checks_an_agent_written_draft(tmp_path, monkeypatch, capsys):
 
 
 def test_bundled_paths_are_published_and_valid(board, monkeypatch, tmp_path):
+    assert len(board_papers.bundled()) >= 12  # the 2026-12-14 digest batch
     shipped = board_papers.bundled()
     for pid, path in shipped.items():  # every reviewed path in the repository renders and links to its own PDF
         assert board_papers._shape_ok(path) is None, pid
