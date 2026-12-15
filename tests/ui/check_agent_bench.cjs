@@ -26,7 +26,9 @@ async function check(browser, width) {
   await el("#task-format").selectOption("Agent benchmark");
   assert.equal(await el(".task-card").count(),6);
   if (!offline) {
-    await el("#nav-challenge").click();
+    // Arena left the top nav (#358); it stays reachable by URL.
+    assert.equal(await el("#nav-challenge").count(), 0);
+    await page.goto(base+"/#/arena");
     await el(".arena-row").first().waitFor();
     assert.equal(await el('.open-arena header a[href^="#/arena/"]').getAttribute("href"), "#/arena/boxoffice");
     await el('.arena-seeds a[href="#/arena/reward/3"]').click();
