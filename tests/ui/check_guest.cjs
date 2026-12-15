@@ -12,6 +12,9 @@ async function check(browser, width) {
     if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS+"/guest-"+name+width+".png"});
   };
   await page.goto(base);
+  await page.locator(".guest-mode .goal-banner").waitFor();
+  assert.equal(await page.locator(".signin-card").count(), 0);
+  await page.locator("#user .button").click();
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();
   assert.equal(headline, "Learn faster with practice that adapts to you.");
@@ -34,7 +37,7 @@ async function check(browser, width) {
     await page.locator(".bo-work").waitFor({timeout:95000});
     assert.equal(await page.locator('.bo nav[aria-label="Mode"] [aria-current="page"]').innerText(), "Team lead");
   }
-  await page.goto(base);
+  await page.goto(base+"?signin=1");
   await page.locator(".guest-start").waitFor();
   await page.evaluate(() => localStorage.setItem("gymhub:skills:v1:member", "keep"));
   page.on("request", req => {

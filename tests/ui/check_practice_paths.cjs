@@ -34,6 +34,8 @@ async function check(browser, width) {
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(origin);
   // Arena is no longer linked from the front door (#358), but its pages still work by URL.
+  await page.locator(".guest-mode .goal-banner").waitFor();
+  await page.locator("#user .button").click();
   await page.locator(".welcome-intro").waitFor();
   assert.equal(await page.locator('.welcome-intro a[href="/guest#/arena"]').count(), 0);
   await page.goto(origin + "/guest#/arena");
@@ -46,7 +48,7 @@ async function check(browser, width) {
   await page.locator(".arena-row summary").first().click();
   await page.locator(".arena-row li").first().waitFor();
   await fits();
-  await page.goto(origin);
+  await page.goto(origin + "/?signin=1");
   await page.locator(".try-link").click();
   const status = page.locator("#status");
   assert.equal(await status.innerText(), "Retry storm");

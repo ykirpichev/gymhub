@@ -59,13 +59,15 @@ Each module has four recall questions. A correct answer schedules the next one a
 
 ## Practice without signing up
 
-Choose **Practice as a guest** on the welcome page or open [guest practice](http://localhost:8080/guest). Try a scripted incident, practice a skill on the knowledge map, or open the Python scratchpad. You can also create a manual study plan, import study cards and review missed predictions.
+When you open GymHub signed out, you can start practicing immediately. [Guest practice](http://localhost:8080/guest) also works while you are signed in. Try a scripted incident, practice a skill on the knowledge map, or open the Python scratchpad. You can also create a manual study plan, import study cards and review missed predictions.
 
 The guest course list includes lessons, checklists and Python exercises with browser examples from public, published repository courses. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
 
 **Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading or team competitions. AI tutoring, generated plans and hosted workspaces are unavailable in guest mode.
 
-Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Anyone using the same profile can see them. **Clear guest data** removes just the guest records on this device.
+Choose **Sign in**, then **Keep my work** to move your curriculum, completed steps, notes, drills and drafts into your account’s study area in this browser. Your existing plans stay intact. Open **Course progress and drafts** on Home to continue browser exercises. Practice results stay separate from graded submissions. Simulation saves stay in guest mode.
+
+On a shared device, choose **Leave separate** if the work belongs to someone else. Anyone using this browser profile can see guest work. **Clear guest data** removes guest records only. Local work does not sync across browsers or devices and clearing site data removes it.
 
 ## Where to start
 

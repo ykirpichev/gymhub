@@ -617,7 +617,7 @@ function bindGoal(gyms) {
     story.querySelector("h2").focus({preventScroll:true});
     story.scrollIntoView({block:"start"});
   };
-  // Production loads guest.js only on /guest. Use the anonymous catalog on /.
+  // Use the anonymous catalog for both the sign-in page and guest practice.
   let guestCatalog;
   async function guestCourses() {
     if (state.guest) return (await guestPractice.catalog()).courses;
@@ -784,6 +784,7 @@ async function renderHome() {
   view.innerHTML = `<div class="studio goal-home">
     ${homeStart(focus)}
     ${resume}
+    ${guestPractice.memberLinks()}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
