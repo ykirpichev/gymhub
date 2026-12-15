@@ -2440,6 +2440,27 @@ async function reportGym(gym, button) {
   });
 }
 
+// Content comments that did not become GitHub issues by themselves (gymhub/board/feedback.py).
+function contentCommentsPanel(data) {
+  if (!data.comments.length) return "";
+  const label = { held: "waiting for you", queued: "waiting for GitHub", pending: "being filed" };
+  return `<section class="panel"><h3>Content comments</h3>
+    <p class="muted small">Comments on content become GitHub issues for the agents. These have not yet:
+    learners' comments the model did not pass, and comments sent while the board had no GitHub token
+    ${data.github ? "" : "(none set now: <code>deploy/gcp.sh ai-key github</code>, then deploy)"}.</p>
+    ${data.github && data.comments.some((c) => c.status === "queued") ? `<p><button class="small-button" data-feedback="queued">File queued comments</button></p>` : ""}
+    <table class="table"><thead><tr><th>where</th><th>comment</th><th>status</th><th></th></tr></thead><tbody>
+    ${data.comments.map((c) => `<tr data-comment="${esc(c.id)}"><td><a href="${esc(c.page || "#/")}">${esc(c.location || "")}</a>
+        <div class="muted small">${esc(c.repo || "")}</div></td>
+      <td>${c.quote ? `<blockquote class="small">${esc(c.quote.slice(0, 300))}</blockquote>` : ""}${esc(c.comment)}
+        ${c.reason ? `<div class="muted small">Model: ${esc(c.reason)}</div>` : ""}${c.error ? `<div class="muted small">${esc(c.error)}</div>` : ""}</td>
+      <td>${esc(label[c.status] || c.status)}${c.admin ? "" : ` <span class="muted small">(learner)</span>`}
+        <div class="muted small">${c.created_at ? ago(c.created_at) : ""}</div></td>
+      <td class="row-actions"><button class="small-button" data-feedback="file">File issue</button>
+        <button class="small-button ghost" data-feedback="dismiss">Dismiss</button></td></tr>`).join("")}
+    </tbody></table></section>`;
+}
+
 function reportsPanel(gymReports) {
   if (!gymReports.reports.length) return "";
   const reason = (id) => gymReports.reasons[id] || id;
@@ -2653,8 +2674,9 @@ async function renderAdmin() {
     view.innerHTML = `<section class="panel"><p>Only admins can see this page.</p></section>`;
     return;
   }
-  const [users, invites, gymRequests, gymReports] = await Promise.all([
+  const [users, invites, gymRequests, gymReports, contentComments] = await Promise.all([
     api("/api/admin/users"), api("/api/admin/invites"), api("/api/admin/gym-requests"), api("/api/admin/gym-reports"),
+    api("/api/admin/content-feedback").catch(() => ({ comments: [], github: false })),
   ]);
   const settings = users.settings;
   const base = `${location.origin}${location.pathname}#/invite/`;
@@ -2768,7 +2790,20 @@ async function renderAdmin() {
           <td>${esc(r.requested_by || "")} <span class="muted small">${r.requested_at ? ago(r.requested_at) : ""}</span></td><td>${esc(r.visibility)}</td>
           <td class="row-actions"><button class="small-button" data-approve="1">Approve</button> <button class="small-button ghost" data-approve="0">Decline</button></td></tr>`).join("")}
       </tbody></table></section>` : ""}
-    ${reportsPanel(gymReports)}`;
+    ${reportsPanel(gymReports)}
+    ${contentCommentsPanel(contentComments)}`;
+  view.querySelectorAll("[data-feedback]").forEach((button) =>
+    button.addEventListener("click", async () => {
+      const id = button.closest("tr")?.dataset.comment;
+      try {
+        if (id) await api(`/api/admin/content-feedback/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ action: button.dataset.feedback }) });
+        else await api("/api/admin/content-feedback-queued", { method: "POST" });
+        renderAdmin();
+      } catch (error) {
+        alert(error.message);
+      }
+    }),
+  );
   view.querySelectorAll("[data-moderate]").forEach((button) =>
     button.addEventListener("click", async () => {
       const gymId = button.closest("tr").dataset.gym;
