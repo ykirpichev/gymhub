@@ -1,0 +1,189 @@
+{
+  "short": "Nex N3-266B-Base",
+  "topic": "reports",
+  "blurb": "Pretraining from scratch on 15.8 trillion tokens. How did the team supervise data production at that scale, and why did it release two checkpoints?",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Count active parameters",
+      "minutes": 3,
+      "read": [
+        {
+          "label": "Model overview",
+          "page": 1,
+          "find": "266B total and 13B active"
+        }
+      ],
+      "aid": "The Nex team reports a two-month run from scratch. Its mixture-of-experts model holds 266 billion parameters. Routing activates a subset for each token. The active count helps explain computation per token, while storing the entire model still depends on the total.",
+      "claims": [
+        {
+          "text": "The team reports 13 billion active parameters per token.",
+          "page": 1,
+          "quote": "266B total and 13B active"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "Which number describes the parameters stored across the whole model, in billions?",
+        "answer": 266,
+        "tolerance": 0.001,
+        "why": "Different tokens can use different experts, so the checkpoint contains all of them.",
+        "hint": "Count every expert, including idle ones."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Supervise the data pipeline",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Quality criteria and agent checks",
+          "page": 3,
+          "find": "trace each failure to its cause"
+        }
+      ],
+      "aid": "Researchers specify what good examples look like for each type of data. For generated code, a criterion might be that it passes its tests. Agents locate failures and revise the pipeline producing those examples. A correction can then affect the next million samples.",
+      "claims": [
+        {
+          "text": "Agents use the stated criteria to identify and repair faulty processing steps.",
+          "page": 3,
+          "quote": "trace each failure to its cause"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A converter drops every minus sign. Which intervention scales to future examples?",
+        "choices": [
+          [
+            "Discard one bad record.",
+            false
+          ],
+          [
+            "Fix the converter and run a sign-preservation test.",
+            true
+          ],
+          [
+            "Increase the context length.",
+            false
+          ]
+        ],
+        "why": "Changing the shared transformation addresses the source of repeated errors.",
+        "hint": "Find the step that creates the error."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Separate two evaluation protocols",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Tiny-SFT comparison",
+          "page": 25,
+          "find": "2.19 points ahead of runner-up"
+        },
+        {
+          "label": "Prompted averages",
+          "page": 24,
+          "find": "80.63"
+        }
+      ],
+      "aid": "The prompted comparison across 17 screened benchmarks gives Nex 80.63 versus 80.47 for Hy4-Flash-Base. After the same small supervised fine-tuning recipe, the 18-benchmark general average is 76.30 versus 74.11. Compare models within each protocol. The suites differ, so subtracting Nex’s two averages would mix training and evaluation changes.",
+      "claims": [
+        {
+          "text": "The reported general benchmark margin after fine-tuning is 2.19 points.",
+          "page": 25,
+          "quote": "2.19 points ahead of runner-up"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which calculation compares the models after the matched fine-tune?",
+        "choices": [
+          [
+            "80.63 − 76.30.",
+            false
+          ],
+          [
+            "80.63 − 80.47.",
+            false
+          ],
+          [
+            "76.30 − 74.11.",
+            true
+          ]
+        ],
+        "why": "The last pair uses the same fine-tuning recipe and benchmark set.",
+        "hint": "Hold the protocol fixed."
+      },
+      "prediction": {
+        "prompt": "Nex and Hy4-Flash-Base finish 0.16 points apart under prompting. Is the gap larger or smaller under the shared Tiny-SFT protocol?",
+        "options": [
+          "Larger.",
+          "Smaller."
+        ],
+        "correct": 0,
+        "why": "Nex leads by 2.19 points under the second protocol. The benchmark set also changes."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Pick the right checkpoint",
+      "minutes": 4,
+      "read": [
+        {
+          "label": "Section 8.1",
+          "page": 32,
+          "find": "after the 400B-token annealing stage"
+        },
+        {
+          "label": "Training schedule",
+          "page": 18,
+          "find": "annealing stage"
+        }
+      ],
+      "aid": "Phase 3 ends after 15.4 trillion tokens. The final 400 billion tokens bring the total to 15.8 trillion as the learning rate decays. The authors recommend the earlier checkpoint for substantial continued pretraining and the annealed one for direct evaluation or post-training.",
+      "claims": [
+        {
+          "text": "The two checkpoints straddle the last learning-rate decay.",
+          "page": 32,
+          "quote": "after the 400B-token annealing stage"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which checkpoint fits a lab planning a substantial domain pretraining run?",
+        "choices": [
+          [
+            "N3-266B-Phase3.",
+            true
+          ],
+          [
+            "Only the fully annealed base.",
+            false
+          ],
+          [
+            "The Tiny-SFT dataset by itself.",
+            false
+          ]
+        ],
+        "why": "The earlier checkpoint lets the lab schedule its own continued training and final decay.",
+        "hint": "Find where the learning rate is still high."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A different training run finishes at 8.2 trillion tokens after 300 billion tokens of annealing. How many trillion tokens had it seen immediately before annealing?",
+        "answer": 7.9,
+        "tolerance": 0.001,
+        "why": "300 billion is 0.3 trillion. Subtract 0.3 from 8.2.",
+        "hint": "Use the same units for both quantities."
+      }
+    }
+  ]
+}

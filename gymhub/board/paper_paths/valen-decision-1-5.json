@@ -261,5 +261,8 @@
   "submitted": "2026-12-12",
   "drafted": {
     "model": "gpt-6.1-terra"
-  }
+  },
+  "tags": [
+    "reports"
+  ]
 }

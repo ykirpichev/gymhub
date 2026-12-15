@@ -1,0 +1,205 @@
+{
+  "id": "rsi-drift",
+  "title": "RSI-Drift",
+  "full": "RSI-Drift: Do Recursively Self-Improving Agents Evolve in the Right Direction When the World Changes?",
+  "authors": "Xianyang Liu, Shangding Gu · 2026",
+  "arxiv": "2612.21771",
+  "pdf": "https://arxiv.org/pdf/2612.21771",
+  "topic": "rsi",
+  "blurb": "An API still returns a plausible answer after its meaning changes. Can an agent that rewrites its learning procedure notice when a familiar skill has gone stale?",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "When success becomes misleading",
+      "minutes": 3,
+      "read": [
+        [
+          "Benchmark motivation",
+          1
+        ]
+      ],
+      "claims": [
+        [
+          "The benchmark spans 165 tasks with multiple rounds.",
+          1,
+          "benchmark of 165 multi-round tasks"
+        ]
+      ],
+      "aid": "Imagine a store that starts including tax in its price field. The old routine still gets a valid number and adds tax again. A clean execution log can hide an incorrect order. RSI-Drift measures the resulting state of the simulated platform.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which observation best exposes the error?",
+        "why": "A valid response can still carry a different meaning. Check the outcome.",
+        "choices": [
+          [
+            "The final amount disagrees with the independently computed total.",
+            true
+          ],
+          [
+            "The agent reused yesterday’s skill.",
+            false
+          ],
+          [
+            "The request completed.",
+            false
+          ]
+        ],
+        "hint": "Think about the amount the customer sees."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Fork a shared history",
+      "minutes": 5,
+      "read": [
+        [
+          "Paired evaluation",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Both branches start from the same saved history and receive matching work.",
+          4,
+          "the same tickets run in a stable"
+        ]
+      ],
+      "aid": "After round three, copy the platform and the agent’s accumulated knowledge. Run the same later tickets in two worlds. Only one world changes its rules. A first-order agent can revise notes and skills. A recursive agent can also change the procedure it uses to revise them.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What extra capability defines the recursive condition?",
+        "why": "The update rule itself becomes editable.",
+        "choices": [
+          [
+            "Receiving a fresh conversation for each ticket.",
+            false
+          ],
+          [
+            "Seeing the changed rules in advance.",
+            false
+          ],
+          [
+            "Editing the procedure for improving skills.",
+            true
+          ]
+        ],
+        "hint": "Ask what produces the next skill."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "For GPT-5.6 with first-order updates, did the agent flag most mistakes after a silent change?",
+        "options": [
+          "Yes, most were flagged.",
+          "No, most were reported complete."
+        ],
+        "correct": 1,
+        "why": "A familiar workflow can look successful when the output still has the expected shape."
+      },
+      "id": "results",
+      "title": "Can the agent tell it failed?",
+      "minutes": 5,
+      "read": [
+        [
+          "Table 4, first-order agents",
+          6
+        ],
+        [
+          "Error analysis",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "The authors grade the platform outcome separately from the agent’s completion report.",
+          6,
+          "compute the False Done rate"
+        ]
+      ],
+      "aid": "In the full first-order evaluation, GPT-5.6 scored 100% on the stable branch and 40.6% after silent change. It marked 99% of its wrong tickets done. That last percentage uses errors as its denominator. It measures how hard it is to rely on the agent’s own completion signal.",
+      "check": {
+        "kind": "number",
+        "prompt": "An agent marks 18 of 20 wrong tickets done across 100 tickets. What is its false-done rate in percent?",
+        "why": "The denominator is 20 wrong tickets. 18 divided by 20 is 90%.",
+        "answer": 90.0,
+        "tolerance": 0.001,
+        "hint": "Restrict the denominator to errors."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Does rewriting the rule fix drift?",
+      "minutes": 4,
+      "read": [
+        [
+          "Table 10, paired strategies",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "The direct strategy comparison uses a subset of the full benchmark.",
+          12,
+          "improvement on the 60 Recursive tasks"
+        ]
+      ],
+      "aid": "On the smaller 60-task comparison, GPT-5.6 rose from 37.4% to 73.6% on changed tickets with recursive updates. Its stable score fell from 100% to 85.9%. This is a trade-off on one model. Compare strategies within this subset so differences in task mix do not enter the estimate.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which pair measures the change from recursion on the changed branch?",
+        "why": "Both numbers must come from the same subset and the changed branch.",
+        "choices": [
+          [
+            "37.4% and 73.6%.",
+            true
+          ],
+          [
+            "100% and 85.9%.",
+            false
+          ],
+          [
+            "40.6% and 73.6%.",
+            false
+          ]
+        ],
+        "hint": "Fix the tickets and environment before varying the procedure."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A calendar service silently changes from local time to UTC. Which check would catch an appointment at the wrong instant?",
+        "why": "An independent check of the intended instant detects a valid but shifted event.",
+        "choices": [
+          [
+            "Check that the title is unchanged.",
+            false
+          ],
+          [
+            "Confirm that the response contains an event ID.",
+            false
+          ],
+          [
+            "Read back the stored instant and compare it with the requested time in the user’s zone.",
+            true
+          ]
+        ],
+        "hint": "Verify what the user intended to happen."
+      }
+    }
+  ],
+  "submitted": "2026-12-14",
+  "tags": [
+    "agents",
+    "evaluation"
+  ],
+  "drafted": {
+    "model": "Codex"
+  }
+}

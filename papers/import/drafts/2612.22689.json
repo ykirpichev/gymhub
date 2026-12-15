@@ -1,0 +1,189 @@
+{
+  "short": "RSI for agent token efficiency",
+  "topic": "rsi",
+  "blurb": "Does a shorter answer make an agent cheaper? Follow the tokens through a whole task as the agent revises its own workflow.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Count the entire task",
+      "minutes": 3,
+      "read": [
+        {
+          "label": "Figure 1 and Equation 1",
+          "page": 2,
+          "find": "With Caveman, output fell by 11.66%"
+        }
+      ],
+      "aid": "A model writes a shorter reply, then needs another call to finish. That call may resend the question, demonstrations and tool results. Add every input and output across the run, including failed attempts in the average. Track the cost of discovering a better workflow separately.",
+      "claims": [
+        {
+          "text": "In the Caveman example, output per call fell while total input per task rose.",
+          "page": 2,
+          "quote": "With Caveman, output fell by 11.66%"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "Two calls each read 900 tokens and write 100. What is the task total in tokens?",
+        "answer": 2000,
+        "tolerance": 0.001,
+        "why": "Both calls count, including repeated inputs. Twice 1,000 is 2,000.",
+        "hint": "Add input and output for each call."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Choose a cheaper revision",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Search objective",
+          "page": 1,
+          "find": "harnesses with the model fixed"
+        },
+        {
+          "label": "Selection thresholds",
+          "page": 3,
+          "find": "Table 2."
+        }
+      ],
+      "aid": "The harness is the software that decides what to send to the model and when to call it. Here the model stays fixed. A revision can change which examples appear on later calls. The search screens candidates for quality and cost, then measures selected workflows on held-out tasks.",
+      "claims": [
+        {
+          "text": "The search changes the workflow around a fixed model.",
+          "page": 1,
+          "quote": "harnesses with the model fixed"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which change could reduce input cost while keeping the call count constant?",
+        "choices": [
+          [
+            "Train a smaller checkpoint.",
+            false
+          ],
+          [
+            "Remove repeated examples after the first call.",
+            true
+          ],
+          [
+            "Shorten only the final answer.",
+            false
+          ]
+        ],
+        "why": "Each omitted example saves input on every later call that would have carried it.",
+        "hint": "Look at what enters the model."
+      }
+    },
+    {
+      "id": "results",
+      "title": "How much can repetition cost?",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "HotpotQA results",
+          "page": 4,
+          "find": "AFlow saved 79.70% on HotpotQA"
+        },
+        {
+          "label": "Table 12 with paired intervals",
+          "page": 18,
+          "find": "Table 12."
+        }
+      ],
+      "aid": "On HotpotQA, mean use fell from 30,218.02 to 6,133.66 tokens per task. That saves about 79.7%. The exact-match estimate rose 0.90 percentage points, but its interval includes zero. Across the 15 method and benchmark pairs tested in both runs, only three saved tokens with equal or higher mean test quality.",
+      "claims": [
+        {
+          "text": "AFlow used about a fifth of the original tokens on HotpotQA.",
+          "page": 4,
+          "quote": "AFlow saved 79.70% on HotpotQA"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the quality interval of −0.55 to +2.30 percentage points allow?",
+        "choices": [
+          [
+            "A guaranteed improvement.",
+            false
+          ],
+          [
+            "A proven drop.",
+            false
+          ],
+          [
+            "A small loss or a gain.",
+            true
+          ]
+        ],
+        "why": "The interval spans zero. A positive mean leaves uncertainty about the direction.",
+        "hint": "Check both endpoints."
+      },
+      "prediction": {
+        "prompt": "AFlow sends fewer repeated demonstrations on HotpotQA. Call counts barely move. How much does whole-task token use fall?",
+        "options": [
+          "Less than half.",
+          "More than half."
+        ],
+        "correct": 1,
+        "why": "Repeated prompts can dominate the total even with the same number of calls."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Did inheritance help?",
+      "minutes": 4,
+      "read": [
+        {
+          "label": "Direct edits as a control",
+          "page": 8,
+          "find": "always edit the starting harness"
+        }
+      ],
+      "aid": "Later revisions cleared a quality threshold that the first generation missed. That sequence is consistent with learning from prior edits. A fair test would give a second search the same budget and feedback but require it to start each edit from the original workflow.",
+      "claims": [
+        {
+          "text": "The authors propose comparing against a search that always revises the starting harness.",
+          "page": 8,
+          "quote": "always edit the starting harness"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which comparison isolates the value of inheriting earlier edits?",
+        "choices": [
+          [
+            "Equal search budgets, different starting versions for each edit.",
+            true
+          ],
+          [
+            "A single unedited baseline versus a long search.",
+            false
+          ],
+          [
+            "Two models with different context windows.",
+            false
+          ]
+        ],
+        "why": "Only the first design varies inheritance while holding search opportunity fixed.",
+        "hint": "Match the amount of search."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A search costs 120,000 tokens. Each future task saves 3,000 tokens at comparable quality. How many tasks recover the search cost?",
+        "answer": 40,
+        "tolerance": 0.001,
+        "why": "120,000 divided by 3,000 gives 40 tasks to break even.",
+        "hint": "Divide the one-time cost by savings per task."
+      }
+    }
+  ]
+}

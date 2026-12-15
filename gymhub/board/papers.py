@@ -103,6 +103,7 @@ def card(path: dict) -> dict:
     steps = path.get("steps") or []
     return {"id": path["id"], "title": path.get("title"), "full": path.get("full"), "arxiv": path.get("arxiv"),
             "submitted": path.get("submitted"), "prediction": any(s.get("prediction") for s in steps),
+            "tags": [t for t in path["tags"] if isinstance(t, str)] if isinstance(path.get("tags"), list) else [],
             "topic": path.get("topic"), "blurb": path.get("blurb"), "steps": len(steps),
             "minutes": sum(s.get("minutes", 0) for s in steps)}
 

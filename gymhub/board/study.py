@@ -15,6 +15,13 @@ COMPRESSED = gzip.compress(PAGE, mtime=0)
 ETAG = 'W/"' + hashlib.sha256(PAGE).hexdigest() + '"'
 
 
+PAPERS_PATH = "/study/papers"
+PAPERS_FILE = Path(__file__).with_name("papers-study.html")
+PAPERS = PAPERS_FILE.read_bytes() if PAPERS_FILE.is_file() else b""
+PAPERS_GZIP = gzip.compress(PAPERS, mtime=0)
+PAPERS_ETAG = 'W/"' + hashlib.sha256(PAPERS).hexdigest() + '"'
+
+
 def available(fuse) -> bool:
     """Only a database limit permits continued reading. Respect traffic and transfer caps."""
     if not PAGE or not fuse.reason.startswith("Firestore"):
@@ -23,27 +30,30 @@ def available(fuse) -> bool:
     limits = guard.daily_limits()
     for key in ("requests", "egress"):
         limit = limits[key] * (1 + totals.get("extra", 0))
-        if limit and totals.get(key, 0) + fuse.pending[key] + (len(PAGE) if key == "egress" else 0) >= limit:
+        if limit and totals.get(key, 0) + fuse.pending[key] + (max(len(PAGE), len(PAPERS)) if key == "egress" else 0) >= limit:
             return False
     return True
 
 
 def reader(request: Request) -> Response:
-    if not PAGE:
+    page, compressed, etag = ((PAPERS, PAPERS_GZIP, PAPERS_ETAG) if request.url.path == PAPERS_PATH
+                              else (PAGE, COMPRESSED, ETAG))
+    if not page:
         raise HTTPException(404)
-    headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding", "ETag": ETAG}
-    if request.headers.get("if-none-match") == ETAG:
+    headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding", "ETag": etag}
+    if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
-    body = PAGE
+    body = page
     if "gzip" in (part.strip() for part in request.headers.get("accept-encoding", "").split(",")):
         headers["Content-Encoding"] = "gzip"
-        body = COMPRESSED
+        body = compressed
     return Response(body, media_type="text/html", headers=headers)
 
 
 def pause_page(message: str, show_reader: bool) -> str:
     # URL fragments never reach the server. Preserve the bookmarked chapter on a cold visit.
     link = """
+    <p><a href="/study/papers">Read the December 15 papers →</a></p>
     <p><a href="/study/flash-attention">Study FlashAttention →</a></p>
     <p>All 11 chapters and interactive diagrams are available. Progress sync and grading are paused.</p>
     <script>
