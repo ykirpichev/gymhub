@@ -370,6 +370,69 @@ solve([-5,-2,-9,-6,-2,-2,-1], [1,-1,2,4,0,6,7], 3)  # tied maximum
 ### Editorial
 Think of the previous answer as one extra value whose weight is `z × exp(m − new_m)`. In the opening example the old weight falls from 2 to 1, the new key contributes weight 1, and `(4 + 10) / 2 = 7`. This costs linear time, with one tile of scratch space. In FA1 a key/value tile can serve many query tiles as their states are read and written back.
 
+## Merge attention across devices
+id: shard_merge
+difficulty: medium
+minutes: 12
+summary: Combine per-device attention results for one query row without the full score row.
+concepts: FlashAttention, online softmax, distributed inference, KV cache sharding
+
+**The same idea, one level up.** Long-context serving often splits one sequence's KV cache across several GPUs. Each GPU attends the same query to its own keys and sends back three numbers per row: its maximum score `m`, its shifted mass `l = Σ exp(score − m)` and its **normalized** output `out`. Every partial answer is correct on its own device. The merged answer is not their average.
+
+Implement `solve(shards)`. Each shard is `[m, l, out]`, where `out` is a list of floats (one value per feature, the same width for every nonempty shard). A device that holds no keys for this row sends `[None, 0, None]`. Return the merged `[m, l, out]` in the same format, so your function could merge the results of earlier merges. If every shard is empty, return `[None, 0, None]`.
+
+For `[[0, 2, [4]], [0, 1, [10]]]` return `[0, 3, [6]]`. Averaging the two outputs gives 7, which is wrong: the first device saw two keys and the second saw one.
+
+### Starter
+```python
+def solve(shards):
+    # Averaging the outputs ignores how much mass each device saw.
+    # Fix the weights, then make the result safe for very large scores.
+    full = [s for s in shards if s[0] is not None]
+    if not full:
+        return [None, 0, None]
+    m = max(s[0] for s in full)
+    l = sum(s[1] for s in full)
+    width = len(full[0][2])
+    out = [sum(s[2][i] for s in full) / len(full) for i in range(width)]
+    return [m, l, out]
+```
+
+### Hints
+- Give each device a weight equal to its mass expressed in the units of the global maximum: `l × exp(m − global_m)`.
+- The merged output is the weighted average of the normalized outputs, and the merged `l` is the sum of those weights.
+- Subtract the global maximum before calling `exp`, or a score near 1000 overflows.
+
+### Solution
+```python
+from math import exp
+
+def solve(shards):
+    full = [s for s in shards if s[0] is not None and s[1] > 0]
+    if not full:
+        return [None, 0, None]
+    m = max(s[0] for s in full)
+    weights = [s[1] * exp(s[0] - m) for s in full]
+    l = sum(weights)
+    width = len(full[0][2])
+    out = [sum(w * s[2][i] for w, s in zip(weights, full)) / l for i in range(width)]
+    return [m, l, out]
+```
+
+### Tests
+```python
+solve([[0, 2, [4]], [0, 1, [10]]]) == [0, 3, [6]]  # averaging fails here
+solve([[None, 0, None], [2, 1, [7, 1]]]) == [2, 1, [7, 1]]  # empty partition
+solve([[None, 0, None], [None, 0, None]]) == [None, 0, None]  # no keys at all
+solve([[3, 2, [5]], [5, 1, [1]]])  # uneven mass, later maximum
+solve([[-1000, 1, [3, -2]], [1000, 2, [5, 4]], [None, 0, None]])  # overflow without a shift
+solve([[1, 4, [0.5, 2]], [1, 4, [0.5, 2]], [4, 0.5, [-3, 8]], [2, 7, [1, 1]]])  # four devices, late peak
+solve([[0.25, 1.5, [2]]])  # one device
+```
+
+### Editorial
+Write each device's partial result as mass and an average. Device i holds mass `l_i` measured relative to its own peak `m_i`. In the units of the global peak `m`, that mass is `l_i exp(m_i − m)`. The merged output is the mass-weighted average of the device outputs. The merged mass is the sum of the converted masses. This is the same correction FA1 applies between key tiles (Algorithm 1, line 11 of the FlashAttention paper), so a tile, a GPU or a whole node can be treated as one shard. Averaging only works when every device happens to hold the same mass. In the first test the devices hold masses 2 and 1, so the answer is (2 × 4 + 1 × 10) / 3 = 6, not 7. Only `[m, l, out]` crosses the network, so communication per row grows with the head width, not with the sequence length.
+
 # FA2 · Own a query tile
 Move the query loop into the launch grid. Practice the exact tile boundaries before writing the inner loop in Triton or CUDA.
 

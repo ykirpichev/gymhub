@@ -2059,7 +2059,7 @@ async function route() {
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
+    const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
     document.querySelectorAll("[data-nav]").forEach(link => {
       const active = link.dataset.nav === section;
       link.classList.toggle("active", active);
@@ -2081,6 +2081,7 @@ async function route() {
     else if (parts[0] === "ml100") await ml100.render(parts);
     else if (parts[0] === "prep") await interviewPrep.render(parts);
     else if (parts[0] === "plans") await studyPlans.render(parts);
+    else if (parts[0] === "papers") await paperPaths.render(parts);
     else if (parts[0] === "compute") await renderCompute();
     else if (["tasks","arena"].includes(parts[0]) && parts[1] === "review") await collaborationGym.render(parts);
     else if (["tasks","arena"].includes(parts[0]) && parts[1] === "boxoffice") await boxOffice.render(parts);
@@ -2116,7 +2117,7 @@ async function route() {
       await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
     }
     else await renderHome();
-    if (parts[1] !== "retention" && state.selectionScope === scope && (scope.reading || ["plans", "prep", "tasks", "task"].includes(parts[0]))) {
+    if (parts[1] !== "retention" && state.selectionScope === scope && (scope.reading || ["plans", "papers", "prep", "tasks", "task"].includes(parts[0]))) {
       studyPlans.selectionTools(scope);
     }
   } catch (error) {
@@ -2224,7 +2225,7 @@ async function renderSignIn(message = "") {
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
-    ${invite ? "" : agentStory(true)}
+    ${invite ? "" : paperPaths.feature(true)}
     ${landingSections(config)}`;
   bindGoal();
   renderShowcase();
@@ -2290,7 +2291,7 @@ async function renderLocalSignIn(config, invite, message = "") {
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
-    ${joining ? "" : agentStory(true)}
+    ${joining ? "" : paperPaths.feature(true)}
     ${landingSections(config)}`;
   bindGoal();
   renderShowcase();
@@ -2357,7 +2358,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Learn faster. Remember longer. Solve hard problems with AI agents.</p>
+        <p class="landing-tagline">Understand AI-infra papers fast. Prove it on a real GPU.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
