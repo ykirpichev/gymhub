@@ -449,7 +449,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
        <h1>Understand AI-infra papers fast. <span>Then prove it on a real GPU.</span></h1>
-       <p>Read the pages that matter with a tutor beside you, check yourself with recall questions, then build the key idea and have it graded. Start with <a href="/guest#/papers/flash-attention">FlashAttention in an hour</a>.</p>
+       <p>Read the pages that matter with a tutor beside you, check yourself with recall questions, then build the key idea and have it graded. Start with <a href="/guest#/papers/flash-attention/quick">the 20-minute FlashAttention path</a>.</p>
        <p>Built on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a>, so what you learn stays.</p>
        ${prompt}</section>`
     : focus
@@ -519,7 +519,7 @@ function goalMatches(goal, gyms, visitor, lab) {
     if (hits && (!requireDirect || direct)) matches.push({title, detail, href, minutes, offline, hits, direct, inCourse});
   }
   const base = visitor ? "/guest" : "";
-  add("FlashAttention paper in an hour", "Paper path · 5 steps, then a GPU-graded build", base + "#/papers/flash-attention",
+  add("FlashAttention paper", "20-minute reading path · CPU and GPU exercises", base + "#/papers/flash-attention/quick",
       "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", 45);
   if (!visitor && gyms.some(g => g.id === "ml-coding")) {
     add("GymHub ML 100", "Guided curriculum · 10 modules", "#/ml100", "ml100 engineering engineer curriculum");

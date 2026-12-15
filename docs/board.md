@@ -69,7 +69,9 @@ Guest plans, drafts, reviews and progress stay in the current browser profile, s
 
 ## Where to start
 
-Choose **Create a study plan** on Home to carry your goal into the planner. You can also choose [**+ Create plan**](http://localhost:8080/#/plans/new) on Learn or Plans. If the local board has the [DeepSeek planner](agents.md#creating-a-private-study-plan) configured, describe your goal, schedule and background. Choose **Generate plan with DeepSeek**. Keep the tab open while OpenCode works. GymHub opens the first session and saves the plan in this browser. Reopen it from [Plans](http://localhost:8080/#/plans) in the same browser profile.
+Choose **Create a study plan** on Home to carry your goal into the planner. You can also choose [**+ Create plan**](http://localhost:8080/#/plans/new) on Learn or Plans. With the [AI planner](agents.md#creating-a-private-study-plan) enabled, describe what you want to learn and what you already know. Choose **Generate plan** and keep the tab open. GymHub saves a valid plan in this browser. Reopen it from [Plans](http://localhost:8080/#/plans) in the same browser profile.
+
+For example, enter “I know Python and want to implement online softmax”, set **Study days** to 3 and **Minutes per day** to 20. The planner checks for exactly three study days with at most 20 estimated minutes of activities each. The time limit applies to estimates, so you can keep working as long as you like. Leave either field blank to let the planner decide.
 
 For a local plan without inference charges, [choose topics manually](http://localhost:8080/#/plans/manual). Enter comma-separated topics, days and minutes per day. GymHub previews matching CPU exercises as you type and flags shorter schedules if the catalog runs out of matches. Choose **Create & open plan** to start. You can also import a plan from an external chat on the Plans page.
 

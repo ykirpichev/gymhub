@@ -52,10 +52,10 @@ async function check(browser, width) {
   assert.equal(await page.locator(".main-nav a[href='#/arena']").count(), 0);
   assert.equal(await page.locator(".main-nav a[href='#/papers']").innerText(), "Papers");
   const paper = page.locator(".paper-feature");
-  assert.equal(await paper.locator("h2").innerText(), "FlashAttention in an hour");
-  assert.equal(await paper.locator("a.button").getAttribute("href"), "#/papers/flash-attention");
+  assert.equal(await paper.locator("h2").innerText(), "FlashAttention · 20-minute reading path");
+  assert.equal(await paper.locator("a.button").getAttribute("href"), "#/papers/flash-attention/quick");
   await find("FlashAttention paper");
-  assert.equal(await choices.first().getAttribute("href"), "#/papers/flash-attention");
+  assert.equal(await choices.first().getAttribute("href"), "#/papers/flash-attention/quick");
   await find("Solve hard problems with AI agents");
   assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
   await find("Human + agent collaboration");

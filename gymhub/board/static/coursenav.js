@@ -193,8 +193,9 @@ const flashCourse = (() => {
     ["FA4", "Choose when to rescale", "scale_boundary", "conditional_rescale", "fa4"],
     ["GPU", "Hopper & Blackwell on Modal", "fp16_tiles", "hopper", "blackwell"],
     ["Lab", "Build the complete kernel", "kernel_lab", "forward", "backward"],
+    ["Inference", "Merge distributed results", "shard_merge_triton"],
   ];
-  const kernels = new Set(["fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "forward", "backward"]);
+  const kernels = new Set(["fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "forward", "backward", "shard_merge_triton"]);
   const canonical = gym => gym === gpu ? id : gym;
   const runtime = (gym, slug) => canonical(gym) === id && kernels.has(slug) ? gpu : gym;
   const href = slug => courseHref(id, slug);

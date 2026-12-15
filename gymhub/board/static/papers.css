@@ -93,3 +93,10 @@
 .paper-admin-list th, .paper-admin-list td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
 .paper-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 640px) { .paper-admin-list thead { display: none; } .paper-admin-list td { display: block; border-top: 0; padding: 4px 0; } .paper-admin-list tr { display: block; border-top: 1px solid var(--line); padding: 8px 0; } }
+.flash-pilot { max-width: 680px; line-height: 1.55; }
+.flash-pilot label { display: block; margin: 12px 0; }
+.flash-pilot input[type=number] { width: 9em; }
+.flash-pilot fieldset { border: 0; padding: 0; min-width: 0; }
+.flash-pilot legend { font-weight: 600; }
+.flash-pilot aside { border-left: 3px solid var(--good); padding: 4px 14px; margin: 16px 0; }
+.flash-pilot footer { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 20px 0; }
