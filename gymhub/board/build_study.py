@@ -96,20 +96,33 @@ def build(courses: Path, static: Path) -> str:
     return document(pages, static, "FlashAttention", ["widgets.js", "flashstudy.js"], READER)
 
 
-CPU_LESSONS = ("first_loop", "contract", "word_math", "formats", "branch_bits", "datapath", "memory", "links",
-               "pipeline", "bypass", "interlock", "redirect", "lockstep", "schedule", "prediction", "cpu_project",
+CPU_LESSONS = ("first_loop", "sum_program", "contract", "word_math", "formats", "branch_bits", "datapath", "memory", "links",
+               "pipeline", "bypass", "interlock", "redirect", "step_model", "lockstep", "schedule",
+               "prediction", "rtl_bridge", "cpu_project",
                "memory_project", "control_project", "design_review")
 
 CPU_READER = """
 const pages = JSON.parse(document.getElementById("pages").textContent);
 const slugs = Object.keys(pages);
 const chapter = document.querySelector("select");
-for (const [i,slug] of slugs.entries()) chapter.add(new Option((i+1)+" · "+pages[slug][0],slug));
+let group;
+for (const [i,slug] of slugs.entries()) {
+  const [heading, , unit] = pages[slug];
+  if (!group || group.label !== unit) {
+    group = document.createElement("optgroup");
+    group.label = unit;
+    chapter.append(group);
+  }
+  group.append(new Option((i+1)+" · "+heading, slug));
+}
 chapter.onchange = () => { location.hash = chapter.value; };
 function openChapter() {
   const i = Math.max(0, slugs.indexOf(location.hash.slice(1)));
   chapter.value = slugs[i];
-  const [heading, content] = pages[slugs[i]];
+  const [heading, content, unit] = pages[slugs[i]];
+  document.querySelector("#unit").textContent = "Unit " + unit;
+  document.querySelector("#position").textContent = "Lesson " + (i+1) + " of " + slugs.length;
+  document.querySelector("#cover").hidden = i !== 0;
   document.title = heading+" · Computer Architecture · GymHub";
   document.querySelector("h1").textContent = heading;
   const article = document.querySelector("article");
@@ -123,7 +136,7 @@ function openChapter() {
   prev.hidden = !i;
   prev.href = "#" + (slugs[i-1] || slugs[0]);
   next.href = "#" + (slugs[i+1] || slugs[0]);
-  next.textContent = slugs[i+1] ? "Next lesson →" : "Back to start ↑";
+  next.textContent = slugs[i+1] ? "Next · " + pages[slugs[i+1]][0] + " →" : "Back to start ↑";
   gymWidgets.draw();
   window.scrollTo(0,0);
 }
@@ -138,6 +151,8 @@ def build_cpu(courses: Path, static: Path) -> str:
     md = MarkdownIt("commonmark", {"html": False}).enable("table")
     pages = {}
     with tarfile.open(courses / "computer-architecture.tar.gz") as bundle:
+        with bundle.extractfile("gym.json") as manifest:
+            units = {slug: track["name"] for track in json.load(manifest)["tracks"] for slug in track["exercises"]}
         for slug in CPU_LESSONS:
             member = bundle.getmember(f"problems/{slug}/PROBLEM.md")
             if not member.isfile():
@@ -146,15 +161,21 @@ def build_cpu(courses: Path, static: Path) -> str:
                 title, body = source.read().decode().split("\n", 1)
             # The read-only edition embeds its own artwork and public project archive.
             body = re.sub(r'^<img class="gd-lesson-art" .*?>$', '', body, flags=re.M)
-            pages[slug] = [title.removeprefix("# "), md.render(body)]
+            # Keep raw HTML disabled. Only the fixed disclosure wrapper is emitted.
+            opening = '<details class="cpu-check"><summary>Show the reasoning</summary>'
+            before, check = body.split(opening)
+            answer, after = check.split("</details>")
+            html = md.render(before) + opening + md.render(answer) + "</details>" + md.render(after)
+            pages[slug] = [title.removeprefix("# "), html, units[slug]]
     kit = base64.b64encode((static / "rv32-lab.zip").read_bytes()).decode()
     art = base64.b64encode((static / "rv32-core.webp").read_bytes()).decode()
     layout = f"""<div class="cpu-study">
 <nav><b>GymHub · Study</b><a href="/#/gym/computer-architecture">Open practice ↗</a></nav>
-<img class="gd-lesson-art" alt="CPU die in a ceramic package" src="data:image/webp;base64,{art}">
+<img id="cover" class="gd-lesson-art" alt="CPU die in a ceramic package" src="data:image/webp;base64,{art}">
 <nav><strong>Computer Architecture</strong>
 <a id="kit" href="data:application/zip;base64,{kit}" download="rv32-lab.zip">Download CPU project ↓</a></nav>
-<p class="muted small">19 lessons · Read-only edition · Grading and progress sync require Practice</p>
+<p class="muted small">Study at your own pace. Open Practice for graded exercises and saved progress.</p>
+<div class="cpu-location"><strong id="unit"></strong><span id="position"></span></div>
 <select aria-label="Jump to lesson"></select><h1></h1><article class="markdown"></article>
 <nav><a id="prev">← Previous lesson</a><a id="next"></a></nav></div>"""
     return document(pages, static, "Computer Architecture", ["widgets.js"], CPU_READER, layout)
@@ -176,6 +197,10 @@ body {{ display:block; height:auto; overflow:auto }}
 main {{ padding:clamp(10px,3vw,24px); height:auto; overflow:visible }}
 .cpu-study {{ max-width: 780px; margin: auto; padding: 12px 0 40px; line-height: 1.6; overflow-wrap:anywhere }}
 .cpu-study nav {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin:12px 0 24px }}
+.cpu-location {{ display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap; color:var(--d-a-ink); margin:22px 0 8px; font-size:14px }}
+.cpu-study #cover[hidden] {{ display:none }}
+.cpu-study #next {{ margin-left:auto; flex:1 1 260px; text-align:right }}
+.cpu-study article h4 {{ margin:1.7em 0 .55em; font-size:1.22em; line-height:1.3 }}
 .cpu-study select {{ width:100%; max-width:100%; padding:10px; font-size:16px }}
 .cpu-study h1 {{ line-height:1.15; font-size:clamp(25px,4vw,38px) }}
 .cpu-study article {{ font-size:16px; line-height:1.65 }}
