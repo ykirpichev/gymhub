@@ -337,7 +337,8 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   # Other tutor models' keys (deploy/gcp.sh ai-key), each only if stored. Modal's hosted models (Qwen4, DeepSeek, Kimi;
   # gymhub/llm.py) use GYMHUB_MODAL_DIRECT_TOKEN, else the Modal proxy token the board already has.
   local pair modal_key=""
-  for pair in OPENAI_API_KEY=gymhub-openai-key GYMHUB_MODAL_DIRECT_TOKEN=gymhub-modal-direct-token; do
+  for pair in OPENAI_API_KEY=gymhub-openai-key GYMHUB_MODAL_DIRECT_TOKEN=gymhub-modal-direct-token \
+      GYMHUB_GITHUB_ISSUES_TOKEN=gymhub-github-issues-token; do
     if gcloud secrets describe "${pair#*=}" --project "$PROJECT_ID" --quiet < /dev/null > /dev/null 2>&1; then
       [[ -n "$DEPLOY_CI" ]] || gcloud secrets add-iam-policy-binding "${pair#*=}" --project "$PROJECT_ID" \
         --member="serviceAccount:$sa" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
@@ -626,7 +627,8 @@ cmd_ai_key() {
     openai) secret=gymhub-openai-key ;;
     anthropic) secret=gymhub-anthropic-key ;;
     modal) secret=gymhub-modal-direct-token ;;  # a Modal proxy token "id.secret" (Qwen4, DeepSeek)
-    *) echo "usage: deploy/gcp.sh ai-key anthropic|openai|modal" >&2; exit 1 ;;
+    github) secret=gymhub-github-issues-token ;;  # fine-grained token, Issues read+write on gymhub and gymhub-gyms (gymhub/board/feedback.py)
+    *) echo "usage: deploy/gcp.sh ai-key anthropic|openai|modal|github" >&2; exit 1 ;;
   esac
   name="$1"
   gcloud services enable secretmanager.googleapis.com --project "$PROJECT_ID" > /dev/null
@@ -642,7 +644,11 @@ cmd_ai_key() {
   # The board reads it at run time; CI deploys cannot grant this themselves.
   gcloud secrets add-iam-policy-binding "$secret" --project "$PROJECT_ID" \
     --member="serviceAccount:$BOARD_SA_NAME@$PROJECT_ID.iam.gserviceaccount.com" --role=roles/secretmanager.secretAccessor --condition=None > /dev/null
-  echo "Stored as $secret. Run deploy/gcp.sh deploy (staging first), then pick the model on Admin > AI spend."
+  if [[ "$name" == github ]]; then
+    echo "Stored as $secret. The next deploy (staging, then promote) files content comments as GitHub issues."
+  else
+    echo "Stored as $secret. Run deploy/gcp.sh deploy (staging first), then pick the model on Admin > AI spend."
+  fi
 }
 
 cmd_budget() {
