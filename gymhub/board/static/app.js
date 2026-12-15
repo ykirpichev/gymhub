@@ -2068,12 +2068,15 @@ async function route() {
     } else {
       state.practicePaths = [];
     }
+    if (parts[0] === "browser") {
+      highlightNav("gyms");
+      return await guestPractice.browser(parts);
+    }
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
     const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
-    highlightNav(parts[0] === "browser" ? "gyms" : section);
-    if (parts[0] === "browser") return await guestPractice.browser(parts);
+    highlightNav(section);
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
