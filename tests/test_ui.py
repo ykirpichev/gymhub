@@ -85,12 +85,14 @@ def live_board(tmp_path, request):
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
     built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "kernels": "flash-kernels"}
+                "kernels": "flash-kernels", "chip-design": "chip-design"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
 
         gym_id = built_in[request.param]
         ids = ["flash-attention", "flash-kernels"] if request.param in ("kernels", "prep") else [gym_id]
+        if request.param == "chip-design":
+            ids.extend(["digital-design", "computer-architecture"])
         for course in courses.courses(only=ids):
             package = packages.unpack(courses._pack(course), tmp_path / course.id)
             data = packages.public_catalog(package)
@@ -248,6 +250,12 @@ def test_selection_tutor(live_board):
 def test_interview_prep(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_interview_prep.cjs"), base], cwd=REPO, check=True, timeout=120)
+
+
+@pytest.mark.parametrize("live_board", ["chip-design"], indirect=True)
+def test_chip_design(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_chip_design.cjs"), base], cwd=REPO, check=True, timeout=90)
 
 
 @pytest.mark.parametrize("live_board", ["kernels"], indirect=True)

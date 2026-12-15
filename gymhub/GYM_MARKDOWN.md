@@ -116,6 +116,17 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 
 | widget | shows | starting values |
 |---|---|---|
+| `fused-path` | Exact and rounded products through two multiply-add paths | |
+| `clock-window` | Clock skew, setup and hold margins with optional buffering | |
+| `mos-section` | A planar nMOS channel and electron flow at different gate and drain voltages | |
+| `logic-lab` | A counter with feedback or a CMOS switch network | `mode=counter\|nand` |
+| `mini-float` | Edit two 8-bit operands and follow rounding | |
+| `rv-core` | Step through the register and memory effects of a RISC-V sum loop | `step=2` |
+| `rv-fields` | Encode a signed BNE displacement and check target alignment | `offset=-12` |
+| `rv-pipeline` | Compare two schedules on a five-stage CPU | `cycle=4 scheduled=0` |
+| `mul-pipeline` | Clock transactions through a stalled multiplier | `mode=global\|elastic` |
+| `cmos-inverter` | Switch paths and the output voltage after an input step | `input=0\|1` (new input), `r` (kΩ), `c` (fF) |
+| `counter-trace` | Editable enable and reset sequences for a two-bit event counter | `mode=saturate\|wrap` |
 | `quantum` | Step through real-amplitude circuits and sample 100 independent measurements | `mode=shots\|gates\|bell\|search`, `step` (initial step, starting at 0) |
 | `quantum` | Explore phase estimation with adjustable precision or a two-level energy spectrum | `mode=phase\|spectrum` |
 | `quantum` | Test a Bell fidelity certificate against sample size and readout bias | `mode=certificate` |

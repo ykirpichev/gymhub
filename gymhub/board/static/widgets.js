@@ -1188,8 +1188,800 @@ const gymWidgets = (() => {
     draw();
   }
 
+  function cmosInverter(root, p) {
+    frame(root, "CMOS inverter · 1 V supply", {
+      input: {label: "Input step", value: num(p, "input", 1), options: [[1, "Low → High"], [0, "High → Low"]]},
+      r: {label: "On resistance", value: num(p, "r", 4), min: 1, max: 10, show: v => v + " kΩ"},
+      c: {label: "Load", value: num(p, "c", 20), min: 5, max: 60, step: 5, show: v => v + " fF"},
+    }, ({input, r, c}, picture, readout) => {
+      const tau = r * c, half = tau * Math.LN2;
+      const ink = "var(--d-a-ink)", muted = "var(--muted)";
+      const diagram = svg("svg", {viewBox: "0 0 190 200", width: 190, role: "img",
+        "aria-label": input ? "nMOS closed to ground, pMOS open" : "pMOS closed to VDD, nMOS open"});
+      const label = (x, y, value, fill = muted, anchor = "middle") =>
+        svg("text", {x, y, fill, "text-anchor": anchor, "font-size": 13}, value);
+      const line = (d, stroke, width = 2) => svg("path", {d, stroke, fill: "none", "stroke-width": width});
+      diagram.append(label(94, 16, "VDD"), label(94, 196, "GND"),
+        line("M73 24H115 M73 177H115 M94 100H158 M158 100V130 M144 130H172 M144 136H172 M158 136V177H115", muted),
+        label(158, 93, "Out", ink), label(176, 153, "C"));
+      for (const [name, y, on] of [["pMOS", 60, !input], ["nMOS", 140, input]]) {
+        const color = on ? ink : muted;
+        diagram.append(label(5, y, name, color, "start"), label(5, y+16, on ? "closed" : "open", color, "start"),
+          line(`M94 ${y-14}V${y < 100 ? 24 : 100} M94 ${y+14}V${y < 100 ? 100 : 177} M94 ${y+14}l${on ? 0 : -18} -28`, color, on ? 3 : 2));
+        for (const cy of [y-14, y+14]) diagram.append(svg("circle", {cx: 94, cy, r: 3, fill: color}));
+      }
+      // Keep the same time scale when doubling the example load from 20 to 40 fF.
+      const end = tau <= 25 ? 100 : tau <= 180 ? 500 : 1500;
+      const x = t => 46 + 240 * t / end;
+      const plot = svg("svg", {viewBox: "0 0 306 200", width: 306, role: "img",
+        "aria-label": `Output ${input ? "falls" : "rises"} through 0.5 V after ${fmt(half)} ps`});
+      for (const v of [0, 0.5, 1]) {
+        const y = 158 - 128 * v;
+        plot.append(label(38, y+4, v+" V", muted, "end"), line(`M46 ${y}H286`, "var(--line)", 1));
+      }
+      const points = Array.from({length: 161}, (_, i) => {
+        const t = i * end / 160, decay = Math.exp(-t / tau);
+        return `${x(t)},${158 - 128 * (input ? decay : 1 - decay)}`;
+      });
+      plot.append(label(46, 15, "Output voltage", ink, "start"),
+        line("M" + points.join("L"), ink, 3),
+        svg("path", {d: `M${x(half)} 94V158`, stroke: muted, "stroke-dasharray": "4 3"}),
+        svg("circle", {cx: x(half), cy: 94, r: 5, fill: ink}),
+        label(46, 178, "0"), label(166, 178, end/2), label(286, 178, end), label(166, 198, "Time (ps)"));
+      picture.style.cssText = "display:flex;flex-wrap:wrap;align-items:center;justify-content:space-evenly";
+      picture.append(diagram, plot);
+      readout.setAttribute("aria-live", "polite");
+      readout.append(stat("Final output", input ? "0 V" : "1 V"), stat("Time constant", tau+" ps"),
+        stat("Half-swing delay", fmt(half)+" ps"), note(input ? "The nMOS discharges the load." : "The pMOS charges the load."));
+    });
+  }
+
+  // Shared, high-contrast instruments. Enlarge lettering on narrow screens by
+  // shortening the plot, keeping the labels at the same size in viewBox units.
+  function scope(root, height, description) {
+    const width = (root.clientWidth || window.innerWidth) < 510 ? 345 : 570;
+    const chart = svg("svg", {viewBox:`0 0 ${width} ${height}`, role:"img", "aria-label":description, class:"gd-scope"});
+    function line(d, color, weight=1, dash=null) {
+      chart.append(svg("path",{d,stroke:color,"stroke-width":weight,"stroke-dasharray":dash,fill:"none","stroke-linejoin":"round","stroke-linecap":"round"}));
+    }
+    function label(x,y,value,color="#bdcfe0",anchor="middle",size=13) {
+      chart.append(svg("text",{x,y,fill:color,"text-anchor":anchor,"font-size":size},value));
+    }
+    function box(x,y,w,h,fill,rx=3) {
+      chart.append(svg("rect",{x,y,width:w,height:h,fill,rx}));
+    }
+    const dot = (cx,cy,fill,r=4) => chart.append(svg("circle",{cx,cy,fill,r}));
+    root.replaceChildren(chart);
+    return {width,line,label,box,dot};
+  }
+
+  function counterWaves(host,en,reset,counts,firstFull) {
+    const {width,line,label,box} = scope(host,200,"Ideal clock and inputs, followed by both post-edge count bits. Counts: "+counts.join(", "));
+    const pitch = (width-70)/counts.length;
+    const x = i => 58 + pitch*i;
+    if (firstFull) box(x(firstFull-1),7,pitch,186,"#91623555");
+    counts.forEach((_,i)=>{
+      line(`M${x(i)} 26V190`,"#58738d",1,"2 4");
+      label(x(i)+pitch/2,20,i+1,i+1===firstFull ? "#ffa852" : "#b3c5d9");
+    });
+    label(12,20,"Edge","#b3c5d9","start",11);
+    const signals = [
+      ["CLK",null,"#d5dfef"],["EN",en,"#bb9bff"],["RST",reset,"#ffbc6e"],
+      ["Q1",counts.map(q=>q>>1),"#55dfc5"],["Q0",counts.map(q=>q&1),"#78bdff"]
+    ];
+    signals.forEach(([name,values,color],j)=>{
+      const y = 47+j*34;
+      label(12,y-3,name,color,"start",13);
+      line(`M48 ${y}H${width-11}`,"#263c55");
+      let d = `M48 ${y - (j<3 && values?.[0] ? 16 : 0)}`;
+      counts.forEach((_,i)=>{
+        if (j===0) d += ` H${x(i)}v-16h${pitch/2}v16`;
+        else d += ` H${x(i)+(j<3 ? -pitch*.18 : pitch*.08)}V${y-16*values[i]}`;
+      });
+      line(d+` H${x(counts.length)}`,color,2.3);
+    });
+  }
+
+  function clockWindow(root) {
+    frame(root,"Clock skew · find the safe interval",{
+      skew:{label:"Capture skew",min:-40,max:40,value:0,show:s=>s+" ps"},
+      period:{label:"Period",min:460,max:540,value:500,show:t=>t+" ps"},
+      buffer:{label:"Data path",options:[[0,"Original"],[1,"Buffered (+6 / +9 ps)"]],value:0}
+    },({skew,period,buffer},picture,readout)=>{
+      const early = 45 + 6*buffer, late = 430 + 9*buffer;
+      const low = late + 60 - period, high = early - 50;
+      const setup = skew-low, hold = high-skew;
+      const {width,line,label,box,dot} = scope(picture,204,`Skew ${skew} ps. Setup slack ${setup} ps. Hold slack ${hold} ps.`);
+      const x = t => 28+(width-56)*(t+60)/120;
+      const good="#56e2bd", bad="#ff977c";
+      const rows=[["Setup",low,60,setup],["Hold",-60,high,hold],["Both",low,high,Math.min(setup,hold)]];
+      rows.forEach(([name,l,r,slack],i)=>{
+        const y = 42+i*53;
+        label(16,y-15,name,"#d2e5fb","start");
+        label(width-16,y-15,l>r ? "No overlap" : i===0 ? `s ≥ ${l} ps` : i===1 ? `s ≤ ${r} ps` : `${l} to ${r} ps`,slack<0 ? bad : good,"end");
+        box(x(-60),y-5,x(60)-x(-60),10,"#573a42");
+        if(l<=r) box(x(l),y-5,Math.max(2,x(r)-x(l)),10,"#217862");
+        line(`M${x(skew)} ${y-9}v18`,"white",1.5);
+        dot(x(skew),y,slack<0 ? bad : good,4.5);
+      });
+      for (let s=-60;s<=60;s+=30) {
+        line(`M${x(s)} 160v5`,"#8aa6c5");
+        label(x(s),180,s);
+      }
+      label(width/2,198,"Capture skew (ps)","#b4c8dc","middle",11);
+      readout.append(stat("Setup slack",setup+" ps",setup<0?"bad":"good"),stat("Hold slack",hold+" ps",hold<0?"bad":"good"),
+        note(low>high ? "No skew satisfies both checks. Try a longer period." :
+          setup<0 ? "Capture later to give the slow path more time." : hold<0 ? "Capture earlier to protect the old value." :
+          "Both checks pass. Try to maximize the smaller margin."));
+    });
+  }
+
+  // Plot the discarded fraction directly, including the distance to each neighbor.
+  function roundingScale(host,raw,unit,base,round) {
+    const t = raw/unit-base;
+    const {width,line,label,dot,box} = scope(host,112,`${raw/unit} rounds to ${round}. Left candidate ${base}, right candidate ${base+1}.`);
+    const x = k => 50+k*(width-100);
+    const chosen = round-base;
+    const color = "#58e1c5";
+    box(x(chosen/2),42,(width-100)/2,25,"#1a4b50",5);
+    line(`M${x(0)} 55H${x(1)}`,"#91aac7",1.5);
+    for(let i=0;i<=unit;i++) {
+      const h = i===unit/2 ? 12 : i%2===0 ? 7 : 4;
+      line(`M${x(i/unit)} ${55-h}v${h*2}`,"#a2bcd6");
+    }
+    for(let k=0;k<2;k++) {
+      dot(x(k),55,k===chosen ? color : "#9eb5cd",5);
+      label(x(k),88,base+k,k===chosen ? color : "#9eb5cd","middle",16);
+      label(x(k),104,k===chosen ? "KEPT" : "OTHER",k===chosen ? color : "#9eb5cd","middle",10);
+    }
+    label(x(.5),88,t===.5 ? "TIE" : "½","#e2edff","middle",12);
+    line(`M${x(t)} 28V55`,"#ffbf74",2);
+    dot(x(t),55,"#ffbf74");
+    label(x(t),20,raw/unit,"#ffbf74","middle",15);
+  }
+
+  function counterTrace(root, p) {
+    const en = [1, 0, 1, 1, 1, 1, 1, 0], reset = [0, 0, 0, 0, 0, 1, 0, 0];
+    const mode = control({label: "At the fourth event", value: p.mode, options: [
+      ["saturate", "Stay at 3"], ["wrap", "Wrap to 0"]]}, draw);
+    const waves = el("div");
+    const grid = el("div", {class: "w-picture counter-grid"});
+    const summary = el("p", {class: "w-readout w-note", "aria-live": "polite"});
+    root.append(el("div", {class: "w-title", text: "Event counter · starts at 00"}), mode.wrap, grid, waves, summary);
+    grid.append(el("span", {text: "Edge"}), ...en.map((_, i) => el("span", {text: i+1})));
+    for (const [name, row] of [["en", en], ["reset", reset]]) {
+      grid.append(el("span", {text: name}));
+      row.forEach((value, i) => {
+        const button = el("button", {type: "button", "aria-label": name+" at edge "+(i+1),
+          "aria-pressed": String(!!value), text: value, onclick() {
+            row[i] ^= 1;
+            button.textContent = row[i];
+            button.setAttribute("aria-pressed", String(!!row[i]));
+            draw();
+          }});
+        grid.append(button);
+      });
+    }
+    const outputs = en.map(() => el("b"));
+    grid.append(el("span", {text: "Q1 Q0"}), ...outputs);
+    function draw() {
+      let count = 0, firstFull = 0;
+      outputs.forEach((out, i) => {
+        if (reset[i]) count = 0;
+        else if (en[i]) {
+          if (count === 3 && !firstFull) firstFull = i + 1;
+          count = mode.read() === "wrap" ? (count + 1) % 4 : Math.min(3, count + 1);
+        }
+        out.textContent = count.toString(2).padStart(2, "0");
+        out.classList.toggle("at-limit", firstFull === i+1);
+      });
+      counterWaves(waves,en,reset,outputs.map(node=>parseInt(node.textContent,2)),firstFull);
+      summary.textContent = firstFull ? `Edge ${firstFull} tries to count past 3. The output ${mode.read() === "wrap" ? "wraps to 00" : "stays at 11"}.` :
+        "No enabled edge tries to count past 3. Both policies give the same trace.";
+    }
+    draw();
+  }
+
+  // Switch-level and register-level views of the same counter.
+  function logicLab(root, p) {
+    const nand = p.mode === "nand";
+    const actions = el("div", {class: "w-steprow"});
+    const picture = el("div", {class: "w-picture"});
+    const status = el("div", {class: "w-readout", "aria-live": "polite"});
+    root.append(el("div", {class:"w-title", text: nand ? "Trace the conducting path" : "One clock edge at a time"}), actions, picture, status);
+    let a = 1, b = 0, q = 0, cycle = 0;
+    const bits = n => n.toString(2).padStart(2,"0");
+    const next = () => b ? 0 : Math.min(3, q + a);
+    const A = el("button", {type:"button", onclick(){ a ^= 1; draw(); }});
+    const B = el("button", {type:"button", onclick(){ b ^= 1; draw(); }});
+    actions.append(A,B);
+    if (!nand) actions.append(el("button", {type:"button", text:"Clock ↑", onclick(){ q = next(); cycle++; draw(); }}),
+      el("button", {type:"button", text:"Restart", onclick(){ q = cycle = b = 0; a = 1; draw(); }}));
+    function draw() {
+      A.textContent = (nand ? "A" : "Enable") + " = " + a;
+      B.textContent = (nand ? "B" : "Reset") + " = " + b;
+      A.setAttribute("aria-pressed", String(!!a));
+      B.setAttribute("aria-pressed", String(!!b));
+      const blue = "var(--d-a-ink)", green = "var(--d-b-ink)", muted = "var(--muted)";
+      const panel = svg("svg", {viewBox: nand ? "0 0 400 282" : "0 0 460 188", width:nand ? 440 : 560, role:"img"});
+      const label = (x,y,value,fill = "var(--text)",size = 15) =>
+        panel.append(svg("text",{x,y,fill,"font-size":size,"text-anchor":"middle","font-weight":550},value));
+      const wire = (d,color=muted,width=2) => panel.append(svg("path",{d,stroke:color,fill:"none","stroke-width":width,"stroke-linejoin":"round","stroke-linecap":"round"}));
+      if (nand) {
+        const high = !(a && b);
+        const up = high ? green : muted, down = high ? muted : blue;
+        panel.setAttribute("aria-label",`NAND with A=${a}, B=${b}. Output ${+high} connected to ${high ? "VDD" : "ground"}`);
+        label(173,19,"VDD · 1 V",up);
+        wire("M96 32H250",up);
+        wire("M96 105H250 M173 105V121H297",high ? up : down,3);
+        function contact(x,y,enabled,color,name,tx) {
+          const ink = enabled ? color : muted;
+          wire(`M${x} ${y-29}v17 M${x} ${y+29}v-17 M${x} ${y+12}l${enabled?0:-16} -24`,ink,enabled?3:1.6);
+          for (const cy of [y-12,y+12]) panel.append(svg("circle",{cx:x,cy,r:3,fill:ink}));
+          label(tx,y-1,name,ink,14);
+          label(tx,y+14,enabled ? "closed" : "open",ink,12);
+        }
+        contact(96,68,!a,green,"p(A)",42);
+        contact(250,68,!b,green,"p(B)",302);
+        for (const [x,on] of [[96,!a],[250,!b]]) wire(`M${x} 32V39 M${x} 97V105`, on ? green : muted);
+        contact(173,150,a,blue,"n(A)",113);
+        contact(173,208,b,blue,"n(B)",113);
+        wire("M173 237V247 M152 247H194 M160 253H186 M168 259H178",down);
+        label(173,278,"GND",down,13);
+        panel.append(svg("circle",{cx:173,cy:121,r:4,fill:high?up:down}),
+          svg("rect",{x:294,y:99,width:93,height:44,rx:9,fill:high?"var(--d-b)":"var(--d-a)"}));
+        label(340,127,"Y = "+Number(high),high ? green : blue,18);
+        status.replaceChildren(note(high ? `High through ${!a&&!b ? "both parallel branches" : !a ? "p(A)" : "p(B)"}. The series path to ground is broken.` :
+          "Low through n(A) and n(B) in series. Both upper branches are open."));
+      } else {
+        panel.setAttribute("aria-label",`Count ${q}, next value ${next()} at rising edge`);
+        wire("M27 86H64 M56 81L65 86L56 91 M214 86H271 M263 81L272 86L263 91 M398 86H441 M433 81L442 86L433 91",blue,2.5);
+        wire("M420 86V150H27V86",blue,2.5);
+        wire("M139 25V51 M335 25V51",muted);
+        label(139,16,`en ${a}   reset ${b}`,muted,14);
+        label(335,16,"Clock ↑",muted,14);
+        for (const [x,w,t,v,k] of [[65,149,"Next count",bits(next()),"b"],[272,126,"Register",bits(q),"a"]]) {
+          panel.append(svg("rect",{x,y:51,width:w,height:70,rx:10,fill:`var(--d-${k})`,stroke:`var(--d-${k}-ink)`}));
+          label(x+w/2,75,t,`var(--d-${k}-ink)`);
+          label(x+w/2,105,v,`var(--d-${k}-ink)`,24);
+        }
+        label(243,73,"D",green);
+        label(420,73,"Q",blue);
+        label(230,173,"Feedback · current count",blue,14);
+        status.replaceChildren(stat("Clock edges",cycle),stat("Now",q),stat("Next edge",next()),note(b ? "Reset wins on the next edge." :
+          !a ? "Disabled. The register will keep its current bits." : q===3 ? "Full. Another box leaves the count at 11." : "Enabled. The next edge will count one box."));
+      }
+      picture.replaceChildren(panel);
+    }
+    draw();
+  }
+
+  // The teaching format's operands and all exact products are dyadic and
+  // small enough for these additions to be exact in binary64.
+  function miniValue(n) {
+    const e = (n>>3)&15;
+    return e === 0 || e === 15 ? 0 : (n&128 ? -1 : 1)*(8+(n&7))*2**(e-10);
+  }
+
+  function fusedPath(root) {
+    function pack(v) {
+      if (Math.abs(v)<1/64) return 0;
+      let nearest = 8;
+      for (let i=9;i<=119;i++) {
+        const d = Math.abs(miniValue(i)-Math.abs(v));
+        const best = Math.abs(miniValue(nearest)-Math.abs(v));
+        if (d<best || (d===best && i%2===0)) nearest=i;
+      }
+      return v<0 ? -miniValue(nearest) : miniValue(nearest);
+    }
+    const cases = [
+      [1.25,1.25,-1.5,"The early round removes the residual."],
+      [0.015625,0.5,0.015625,"The split product flushes before addition."],
+      [240,2,-240,"The split product saturates before subtraction."],
+      [1.5,1.5,-1.25,"The product is exactly representable. Both paths agree."]
+    ];
+    frame(root,"Two datapaths · one extra rounding point",{
+      example:{label:"Experiment",value:0,options:[[0,"Cancellation"],[1,"Tiny product"],[2,"Clipping"],[3,"Exact product"]]}
+    },({example},picture,readout)=>{
+      const [a,b,c,reason] = cases[example];
+      const p=a*b, mid=pack(p), fused=pack(p+c), split=pack(mid+c);
+      const {width,line,label,box} = scope(picture,283,`Fused result ${fused}. Split result ${split}.`);
+      const center=width/2, l=width*.255, r=width*.745;
+      const teal="#58e1c5", gold="#ffbc70";
+      label(center,24,`${a} × ${b} = ${p}`,"#edf6ff","middle",15);
+      for (const [x,name,v,out,color] of [[l,"FUSED",p,fused,teal],[r,"SPLIT",mid,split,gold]]) {
+        line(`M${center} 34V43H${x}V48`,color,1.7);
+        label(x,62,name,color,"middle",12);
+        const block = (y,t,desc) => {
+          box(x-width*.216,y,width*.432,46,x===l?"#163f48":"#443439",8);
+          label(x,y+16,desc,color,"middle",11);
+          label(x,y+36,t,"#f7fcff","middle",15);
+        };
+        block(71,v,x===l ? "Keep full product" : "Pack to 8 bits");
+        line(`M${x} 117v30 M${x} 193v25`,color,2);
+        block(147,v+c,c<0 ? "Subtract "+(-c) : "Add "+c);
+        block(218,out,"Final pack");
+      }
+      readout.append(stat("Fused",fused),stat("Split",split),stat("Difference",fused-split),note(reason));
+    });
+  }
+
+  function miniFloat(root) {
+    const inputs = [0x3a,0x3a];
+    const picture = el("div",{class:"w-picture"});
+    const status = el("div",{class:"w-readout","aria-live":"polite"});
+    const presets = el("div",{class:"w-steprow"});
+    const hex = n => "0x"+n.toString(16).toUpperCase().padStart(2,"0");
+    const value = miniValue;
+    const samples = [["Tie ↓",58,58],["Tie ↑",57,60],["Carry",57,62],["Negative",188,60],["Overflow",119,64],["Tiny",8,48]];
+    root.append(el("div",{class:"w-title",text:"Inside an 8-bit multiplier"}),presets,picture,status);
+    for (const [name,a,b] of samples) {
+      presets.append(el("button",{type:"button",text:name,onclick(){ inputs[0]=a; inputs[1]=b; draw(); }}));
+    }
+    const grid = el("div",{class:"mf-bits"});
+    picture.append(grid);
+    for(const [n,t] of [[1,""],[1,"S"],[4,"Exponent"],[3,"Fraction"]])
+      grid.append(el("span",{text:t,style:"grid-column:span "+n}));
+    const rows = ["A","B","Y"].map((name,i)=>{
+      grid.append(el("strong",{text:name}));
+      const bits = Array.from({length:8},(_,j)=>el(i===2?"b":"button",{
+        class:"mf-field"+(j===0?0:j<5?1:2),...(i===2 ? {} : {type:"button","aria-label":name+" bit "+(7-j),
+          onclick(){ inputs[i] ^= 1<<(7-j); draw(); }})}));
+      grid.append(...bits);
+      return bits;
+    });
+    const flow = el("div",{class:"mf-flow"});
+    const scale = el("div");
+    picture.append(flow,scale);
+    function draw() {
+      const [a,b] = inputs;
+      samples.forEach(([,x,y],i) => presets.children[i].setAttribute("aria-pressed",String(x===a && y===b)));
+      const m = 8+(a&7), n = 8+(b&7), raw = m*n;
+      const wide = raw >= 128, unit = wide ? 16 : 8;
+      const e = ((a>>3)&15)+((b>>3)&15)-7+Number(wide);
+      const base = Math.floor(raw/unit), remainder = raw%unit;
+      const tie = remainder*2 === unit;
+      const round = base + Number(remainder*2>unit || (tie && base%2));
+      const finalE = e + Number(round===16);
+      const zero = !value(a) || !value(b);
+      const magnitude = zero || e<1 ? 0 : finalE>14 ? 119 : (finalE<<3) | (round&7);
+      const y = magnitude ? magnitude | ((a^b)&128) : 0;
+      if (zero || e<1 || finalE>14) scale.replaceChildren();
+      else roundingScale(scale,raw,unit,base,round);
+      const words = [a,b,y];
+      rows.forEach((row,i)=>row.forEach((cell,j)=>{
+        const bit = (words[i]>>(7-j))&1;
+        cell.textContent=bit;
+        if (i!==2) cell.setAttribute("aria-pressed",String(!!bit));
+      }));
+      flow.replaceChildren(...(zero ? [["Zero input","Bypass"]] : [
+        ["Multiply",`${m} × ${n} = ${raw}`],["Normalize",`${raw} ÷ ${unit}`],["Round", e<1 ? "Flush" : `${raw/unit} → ${round}`],
+      ]).map(([t,v])=>stat(t,v)));
+      const reason = zero ? "Exponent 0 or 15 maps to zero." : e<1 ? "Below the smallest normal. Flush to zero before rounding." :
+        finalE>14 ? "The exponent exceeds 14. Saturate the magnitude at 240." :
+        round===16 ? "Rounding carries out. Store 8 and raise the exponent by one." :
+        tie ? "Exactly halfway. The even integer wins." : remainder ? "Choose the nearest integer." : "No bits lost. The product is exact.";
+      status.replaceChildren(...words.map((v,i)=>stat(["A","B","Product"][i]+" · "+hex(v),value(v))),
+        note(`Exact product = ${value(a)*value(b)}. ${reason}`));
+    }
+    draw();
+  }
+
+  function multiplierPipeline(root, params) {
+    const elastic = params.mode === "elastic";
+    const actions = el("div",{class:"w-steprow"}), picture = el("div",{class:"w-picture mf-flow"}),
+      status = el("div",{class:"w-readout","aria-live":"polite"});
+    const timeline = el("div",{class:"mf-history","aria-label":"Last five edges"});
+    let ready, valid, slots, cycle, issued, received, history;
+    function reset() {
+      ready = valid = true;
+      slots = [null,null]; cycle = issued = received = 0; history = [];
+      draw();
+    }
+    const source = el("button",{type:"button",onclick(){valid=!valid; draw();}});
+    const sink = el("button",{type:"button",onclick(){ready=!ready; draw();}});
+    const blocked = () => slots[1]!=null && !ready;
+    const canAccept = () => !blocked() || (elastic && slots[0]==null);
+    function step() {
+      cycle++;
+      const stalled = blocked(), delivered = stalled ? null : slots[1];
+      if (delivered!=null) received++;
+      const incoming = canAccept() ? (valid ? ++issued : null) : slots[0];
+      slots = [incoming,stalled ? slots[1] : slots[0]];
+      history.push([cycle, ...slots, delivered, stalled]);
+      if (history.length > 5) history.shift();
+      draw();
+    }
+    function draw() {
+      source.textContent = "Input valid = "+Number(valid);
+      source.disabled = !canAccept() && valid;
+      sink.textContent = "Output ready = "+Number(ready);
+      picture.replaceChildren(stat("1 · Multiply",slots[0] ? "#"+slots[0] : "Empty"),stat("2 · Pack",slots[1] ? "#"+slots[1] : "Empty"));
+      timeline.replaceChildren();
+      ["Edge","Multiply","Pack","Delivered"].forEach((name,row)=>{
+        timeline.append(el("span",{text:name}));
+        for (let i=0;i<5;i++) {
+          const entry = history[i], id = entry?.[row];
+          const tone = row && id ? "w-tone"+((id-1)%3) : "";
+          timeline.append(el("b",{class:tone+(entry?.[4] ? " held" : ""),
+            text: id ? (row ? "#" : "")+id : entry ? "–" : "·"}));
+        }
+      });
+      status.replaceChildren(stat("Edges",cycle),stat("Input ready",Number(canAccept())),stat("Delivered",received),
+        note(blocked() && canAccept() ? "The output is held. The empty first stage can still accept a word." :
+          blocked() ? "Stalled. Both stages hold their values until the receiver is ready." :
+          `Next edge · ${valid ? "accept #"+(issued+1) : "insert a bubble"}${slots[1] ? ", deliver #"+slots[1] : ""}.`));
+    }
+    actions.append(source,sink,el("button",{type:"button",text:"Clock ↑",onclick:step}),el("button",{type:"button",text:"Reset",onclick:reset}));
+    root.append(el("div",{class:"w-title",text:elastic ? "Elastic pipeline · independent enables" : "Two pipeline registers · one shared enable"}),actions,picture,timeline,status);
+    reset();
+  }
+
+  // Planar enhancement-mode nMOS, shown at two rail voltages with the body tied to ground.
+  function mosSection(root) {
+    frame(root,"Under the gate · planar nMOS",{
+      gate:{label:"Gate voltage",value:0,options:[[0,"0 V · low"],[1,"1 V · high"]]},
+      drain:{label:"Drain voltage",value:0.1,options:[[0.1,"0.1 V"],[0,"0 V"]]},
+    },({gate,drain},picture,readout)=>{
+      const flows = gate && drain;
+      const panel = svg("svg",{viewBox:"0 0 460 244",width:560,role:"img",
+        "aria-label":`Planar nMOS, gate at ${gate} volts, ${gate ? "electron channel joins source and drain" : "no conducting channel"}. ${flows ? "Electrons move from source to drain." : "No net current in this model."}`});
+      const ink = k => `var(--d-${k}-ink)`;
+      const box = (x,y,width,height,k,rx=5)=>panel.append(svg("rect",{x,y,width,height,rx,fill:`var(--d-${k})`,stroke:ink(k)}));
+      const label = (x,y,t,k,size=15)=>panel.append(svg("text",{x,y,"text-anchor":"middle",fill:k ? ink(k) : "var(--text)","font-size":size,"font-weight":550},t));
+      const wire = (d,color="var(--muted)")=>panel.append(svg("path",{d,stroke:color,"stroke-width":2,fill:"none"}));
+      box(9,105,442,128,"c",9);
+      box(35,105,102,63,"a");
+      box(323,105,102,63,"a");
+      label(86,85,"Source · 0 V");
+      label(374,85,`Drain · ${drain} V`);
+      wire("M86 90V105 M374 90V105 M230 23V40");
+      label(86,143,"n+","a",18);
+      label(374,143,"n+","a",18);
+      label(230,217,"p-type silicon · body at 0 V","c");
+      box(137,40,186,37,"b");
+      label(230,19,`Gate · ${gate} V`);
+      label(230,64,"Conductor","b");
+      box(137,78,186,26,"a",1);
+      label(230,96,"Insulator","a",14);
+      if (gate) {
+        box(137,105,186,23,"b",1);
+        for(let i=0;i<11;i++) {
+          label(150+16*i,122,"−","b");
+          label(150+16*i,76,"+","b",12);
+        }
+        if(flows) wire("M164 148H296L285 140 M296 148L285 156",ink("b"));
+        label(230,180,flows ? "Electron flow" : "Channel · no net flow","b",14);
+      } else {
+        label(230,139,"No channel","c");
+        for(let i=0;i<6;i++) label(155+30*i,165,"+","c",17);
+      }
+      picture.style.textAlign="center";
+      picture.append(panel);
+      readout.replaceChildren(stat("Channel",gate ? "Present" : "Absent"),stat("Net current",flows ? "Conducting" : "Zero"),
+        note(!gate ? "The source and drain are separated by p-type material. This switch model ignores leakage." :
+          flows ? "Electrons travel toward the higher drain voltage. Conventional current points in the opposite direction." :
+          "The gate creates a channel, but equal terminal voltages give no net flow."));
+    });
+  }
+
+  // Distributed GPU lab
+  function distributedGpu(root, {mode}) {
+    const title = el("span");
+    const picture = el("div", {class: "w-picture"});
+    const note = el("div", {class: "w-readout", "aria-live": "polite"});
+    const controls = el("div", {class: "dg-controls"});
+    function layout(heading, kind) {
+      root.append(el("div", {class: "dg-title"}, el("b", {}, heading), title), picture, controls, note);
+      picture.classList.add(kind);
+    }
+
+    if (mode === "ring") {
+      layout("Ring all-reduce", "dg-ring");
+      const ranks = [0, 1, 2, 3];
+      const cards = ranks.map(r => el("div", {class: "dg-card"}, el("b", {}, `Rank ${r}`), el("div")));
+      const arrow = text => el("span", {"aria-hidden": true}, text);
+      picture.append(cards[0], arrow("→"), cards[1], arrow("↑"), arrow(""), arrow("↓"),
+        cards[3], arrow("←"), cards[2]);
+      let step = 0;
+      const back = el("button", {type: "button", onclick: () => show(step - 1)}, "Back");
+      const next = el("button", {type: "button", onclick: () => show(step === 6 ? 0 : step + 1)});
+      const count = el("span");
+      controls.append(back, count, next);
+      function show(n) {
+        step = n;
+        back.disabled = !step;
+        next.textContent = step === 6 ? "Reset" : "Next";
+        count.textContent = `${step} / 6`;
+        title.textContent = !n ? "Start" : n <= 3 ? "Reduce-scatter" : "All-gather";
+        let data = ranks.map(r => ranks.map(c => (r + 1) * (c + 1)));
+        const touched = [];
+        let event = "Follow the arrows. Each rank sends one chunk clockwise per step.";
+        for (let t = 0; t < n; t++) {
+          // All sends read from the previous round, even when the receiver also sends.
+          const previous = data;
+          data = previous.map(row => row.slice());
+          for (const r of ranks) {
+            const dest = (r + 1) % 4;
+            const c = (r + (t >= 3 ? 1 : 0) - t % 3 + 4) % 4;
+            const value = previous[r][c];
+            data[dest][c] = t < 3 ? previous[dest][c] + value : value;
+            touched[dest] = c;
+            if (!dest) event = `Rank 0 receives chunk ${c} from rank 3. ` + (t < 3
+              ? `Add ${previous[0][c]} + ${value} = ${data[0][c]}.` : `Copy ${value} into slot ${c}.`);
+          }
+        }
+        cards.forEach((card, r) => card.lastChild.replaceChildren(...data[r].map((v, c) =>
+          el("span", {class: touched[r] === c ? "dg-hot" : "", title: `Chunk ${c}`}, v))));
+        note.textContent = event + (n === 6 ? " All four ranks now hold the same sum." : "");
+      }
+      show(0);
+    } else if (mode === "route") {
+      layout("Expert routing", "dg-route");
+      title.textContent = "Select a token";
+      const tokens = [2, 3, 4], experts = [1, 0, 1], scales = [10, -1];
+      const paths = svg("svg", {viewBox: "0 0 100 120", preserveAspectRatio: "none", "aria-hidden": true});
+      picture.append(paths);
+      const lines = tokens.map((_, i) => {
+        const y = 20 + i * 40, mid = [60, 20, 100][i];
+        const path = svg("path", {d: `M18 ${y} C34 ${y} 28 ${mid} 42 ${mid} H58 C72 ${mid} 66 ${y} 82 ${y}`,
+          "vector-effect": "non-scaling-stroke"});
+        paths.append(path);
+        return path;
+      });
+      const inputs = tokens.map((v, i) => el("button", {type: "button", onclick: () => select(i),
+        "aria-label": `Token ${v} on rank ${i === 2 ? 1 : 0}`}, `R${i === 2 ? 1 : 0} · ${v}`));
+      const outputs = tokens.map((v, i) => el("span", {}, v * scales[experts[i]]));
+      const nodes = [el("span", {}, "E0 × 10"), el("span", {}, "E1 × −1")];
+      picture.append(el("div", {}, inputs), el("div", {}, nodes), el("div", {}, outputs));
+      function select(index) {
+        inputs.forEach((btn, i) => {
+          btn.setAttribute("aria-pressed", String(i === index));
+          for (const part of [lines[i], outputs[i]]) part.classList.toggle("dg-hot", i === index);
+        });
+        paths.append(lines[index]);
+        nodes.forEach((node, i) => node.classList.toggle("dg-hot", experts[index] === i));
+        note.textContent = `Expert ${experts[index]} maps ${tokens[index]} to ${outputs[index].textContent}. Return it to rank ${index === 2 ? 1 : 0}, position ${index === 1 ? 1 : 0}.`;
+      }
+      select(0);
+    } else {
+      layout("Device mesh", "dg-mesh");
+      title.textContent = "Select a rank";
+      const width = mode === "groups" ? 3 : 2;
+      picture.style.gridTemplateColumns = `repeat(${width}, 1fr)`;
+      const buttons = Array.from({length: 2 * width}, (_, r) =>
+        el("button", {type: "button", onclick: () => focusRank(r)}, el("b", {}, `Rank ${r}`),
+          el("span", {}, `${r < width ? "A" : "B"} · shard ${r % width}`)));
+      picture.append(...buttons);
+      function focusRank(rank) {
+        const row = [], column = [];
+        buttons.forEach((btn, i) => {
+          const sameBatch = Math.floor(i / width) === Math.floor(rank / width);
+          const sameShard = i % width === rank % width;
+          if (sameBatch) row.push(i);
+          if (sameShard) column.push(i);
+          btn.classList.toggle("dg-batch", sameBatch);
+          btn.classList.toggle("dg-shard", sameShard);
+          btn.classList.toggle("dg-horizontal", sameBatch && i % width !== 0);
+          btn.classList.toggle("dg-vertical", sameShard && i >= width);
+          btn.setAttribute("aria-pressed", String(i === rank));
+        });
+        note.replaceChildren(el("span", {class: "dg-batch"}, `Tensor group [${row.join(", ")}]`),
+          el("span", {class: "dg-shard"}, `Data group [${column.join(", ")}]`));
+      }
+      focusRank(width === 3 ? 4 : 0);
+    }
+  }
+  // End distributed GPU lab
+
+
+  // The same three-word reduction as examples/rv32/lab.py. Each row represents
+  // one dynamic instruction, including repeated visits to the same byte PC.
+  const rvMint = "#60f4cb", rvGold = "#ffc173", rvBlue = "#88caff", rvPurple = "#bca8ff";
+  const rvHex = n => "0x" + (n>>>0).toString(16).padStart(8,"0");
+  function rvLoop(scheduled) {
+    const rows = [], reg = [0,0,0,0,0], ram = [3,-2,7,0];
+    let pc = 0;
+    while (rows.length < 15) {
+      const key = scheduled && (pc===8 || pc===12) ? 20-pc : pc;
+      const [op,args,rs,rd,alu,effect,value] = {
+        0:["addi","x2,x0,12",[0],2,"0 + 12","x2 ← 12",12],
+        4:["lw","x4,0(x1)",[1],4,reg[1]+" + 0","x4 ← "+ram[reg[1]/4],ram[reg[1]/4]],
+        8:["add","x3,x3,x4",[3,4],3,reg[3]+" + "+reg[4],"x3 ← "+(reg[3]+reg[4]),reg[3]+reg[4]],
+        12:["addi","x1,x1,4",[1],1,reg[1]+" + 4","x1 ← "+(reg[1]+4),reg[1]+4],
+        16:["bne","x1,x2,-12",[1,2],0,reg[1]+" ≠ 12?",reg[1]!==12?"Taken":"Fall through"],
+        20:["sw","x3,12(x0)",[0,3],0,"0 + 12","M[12] ← "+reg[3]],
+        24:["jal","x0,0",[],0,"24 + 0","Self-loop"],
+      }[key];
+      const next = op==="jal" ? pc : op==="bne" && reg[1]!==12 ? 4 : pc+4;
+      const sources = rs.map(i=>"x"+i+"="+reg[i]).join(" ");
+      const address = op==="lw" ? reg[1] : op==="sw" ? 12 : null;
+      if (rd) reg[rd] = value;
+      if (op==="sw") ram[3] = reg[3];
+      rows.push({pc,next,op,args,rs,rd,alu,effect,sources,address,reg:reg.slice(),ram:ram.slice()});
+      pc = next;
+    }
+    return rows;
+  }
+
+  function rvSteps(ui, key, buttons) {
+    const c = ui.controls[key];
+    const row = el("div",{class:"w-steprow"});
+    for (const [name,value] of buttons) {
+      row.append(el("button",{type:"button",text:name,onclick:()=>{
+        c.set(typeof value==="function" ? value(c.read()) : value);
+        ui.update();
+      }}));
+    }
+    c.wrap.closest(".widget").querySelector(".w-controls").after(row);
+  }
+
+  function rvCore(root,params) {
+    const rows = rvLoop(false);
+    const ui = frame(root,"Inside the CPU · Single step",{
+      step:{label:"Instruction",min:1,max:rows.length,value:num(params,"step",2)}
+    },({step},pic,out)=>{
+      const r = rows[step-1], isMem = r.address!==null;
+      const {width:w,label,box,line} = scope(pic,263,"PC "+r.pc+" "+r.op+" "+r.args+". "+r.effect+". Next PC "+r.next);
+      const dx=(w-32)/3, center=i=>16+(i+.5)*dx;
+      function block(i,y,head,value,color) {
+        const x=center(i);
+        box(x-dx/2+5,y,dx-10,52,color+"23",8);
+        label(x,y+19,head,color,"middle",11);
+        label(x,y+39,value,"#f5faff","middle",w<400 ? 11 : 14);
+      }
+      label(18,26,r.op+" "+r.args,rvMint,"start",16);
+      label(w-18,26,"#"+step+" / 15",rvBlue,"end",12);
+      const a=center(0), b=center(1), c=center(2);
+      line("M"+c+" 91V122",rvMint,2);
+      for (const x of [a+dx/2,b+dx/2]) {
+        line("M"+(x-5)+" 65h10m-10 83h10",rvMint,2);
+        line("M"+(x-3)+" 61l5 4-5 4",rvMint,2);
+        line("M"+(x+3)+" 144l-5 4 5 4",rvMint,2);
+      }
+      line("M"+(c-4)+" 103l4 5 4-5",rvMint,2);
+      block(0,39,"PC",r.pc,rvBlue);
+      block(1,39,"Decode",r.op.toUpperCase(),rvPurple);
+      block(2,39,"Read",r.sources || "—",rvBlue);
+      block(2,122,"Execute",r.alu,rvGold);
+      block(1,122,isMem ? "RAM · byte "+r.address : "Memory",isMem ? (r.op==="lw"?"Read ":"Write ")+r.ram[r.address/4] : "Bypass",isMem?rvPurple:rvBlue);
+      block(0,122,r.rd?"Writeback":"Control",r.effect,rvMint);
+      label(17,199,"Data RAM after instruction",rvBlue,"start",12);
+      r.ram.forEach((n,i)=>{
+        const x=16+i*(w-32)/4, active=r.address===4*i;
+        box(x,209,(w-32)/4-4,38,active?"#664828":"#1b334c",6);
+        label(x+9,233,"@"+i*4,active?rvGold:rvBlue,"start",11);
+        label(x+(w-32)/4-13,234,n,"white","end",16);
+      });
+      out.append(...r.reg.slice(1).map((n,i)=>stat("x"+(i+1),n)),stat("Next PC",r.next),
+        note(r.op==="bne" ? r.effect+". The target is 16 − 12 = 4. Equality exits the loop at 20." :
+          r.op==="lw" ? "Byte address "+r.address+" selects word "+r.address/4+". The register receives the word at that address." :
+          r.op==="jal" ? "The testbench stops on retirement. The hardware would jump back to byte 24." :
+          r.op==="sw" ? "The store changes RAM. All register values stay intact." :
+          "Read the old operands first. After the operation, "+r.effect+"."));
+    });
+    rvSteps(ui,"step",[["Reset",1],["← Back",v=>v-1],["Step →",v=>v+1],["Store",14]]);
+  }
+
+  function rvFields(root,params) {
+    const ui = frame(root,"Bit routing · bne x1, x2, offset",{
+      offset:{label:"Byte displacement",min:-4096,max:4094,step:2,value:num(params,"offset",-12)}
+    },({offset:d},pic,out)=>{
+      const word = (d>>12&1)<<31 | (d>>5&63)<<25 | 0x209063 | (d>>1&15)<<8 | (d>>11&1)<<7;
+      const {width:w,label,line,box} = scope(pic,220,"BNE encoding "+rvHex(word)+". Offset "+d+". Taken target "+rvHex(16+d));
+      const bits = (word>>>0).toString(2).padStart(32,"0");
+      const groups = [[1,"12",rvGold],[6,"10:5",rvMint],[5,"x2"],[5,"x1"],[3,"f3"],[4,"4:1",rvBlue],[1,"11",rvPurple],[7,"opcode"]];
+      const dx=(w-32)/32, locations=[];
+      label(16,22,"Instruction [31:0]",rvBlue,"start");
+      label(w-16,22,rvHex(word),"white","end");
+      let pos=0;
+      groups.forEach(([n,name,color],i)=>{
+        const x=16+pos*dx, mid=x+n*dx/2;
+        label(mid,47,name,color,"middle",11);
+        box(x,54,n*dx-1,30,color?color+"33":"#1c354f");
+        for (let j=0;j<n;j++) label(x+(j+.5)*dx,74,bits[pos+j],color,"middle",w<400?12:14);
+        locations[i]=[mid,bits.slice(pos,pos+n),color];
+        pos+=n;
+      });
+      const unit=(w-74)/13;
+      let start=37;
+      for (const i of [0,6,1,5,-1]) {
+        const [from,str,color]=locations[i] || [0,"0","#a1b3ca"];
+        const len=unit*str.length, mid=start+len/2;
+        if (from) line("M"+from+" 84C"+from+" 124 "+mid+" 104 "+mid+" 148",color,2);
+        box(start,148,len-2,32,color+"33");
+        [...str].forEach((bit,j)=>label(start+(j+.5)*unit,169,bit,color));
+        start+=len;
+      }
+      label(w/2,204,"Signed [12:0]  ·  "+d+" bytes","white");
+      out.append(stat("From PC",16),stat("Taken target",rvHex(16+d)),stat("4-byte aligned",(d&3)?"No":"Yes"),
+        note(d&3 ? "Encodable. A taken branch would be misaligned on this core. The project assembler rejects this offset." :
+        "The gray low bit is implicit. The sign comes from bit 31. An aligned target must also fall inside the program to execute here."));
+    });
+    rvSteps(ui,"offset",[["−4096",-4096],["Loop",-12],["Bit 1",2],["Bit 11",2048],["+4094",4094]]);
+  }
+
+  // Track speculative fetch separately from the known in-order operand trace.
+  function rvCycles(scheduled) {
+    const rows=rvLoop(scheduled), cycles=[];
+    let f=0, d=null, x=null, m=null, w=null, issued=0, retired=0, stalls=0;
+    const program=new Map(rows.map(r=>[r.pc,r]));
+    const fetch=pc=>program.get(pc) || {op:"nop",pc,rs:[]};
+    while (retired<rows.length && cycles.length<40) {
+      const stall=x?.op==="lw" && d?.rs.includes(x.rd);
+      const kill=x && x.next!==x.pc+4;
+      if (w) retired++;
+      if (stall) stalls++;
+      const bypass=[];
+      for (const reg of x?.rs || []) {
+        if (reg && m?.rd===reg) bypass.push("MEM → EX x"+reg);
+        else if (reg && w?.rd===reg) bypass.push("WB → EX x"+reg);
+      }
+      const why = w?.op==="jal" ? "The stop jump retires. Its own redirect adds no time to this measurement." :
+        kill ? (bypass.length ? bypass.join(" and ")+". " : "")+"Redirect to PC "+x.next+". Discard IF and ID. Older work continues." :
+        stall ? "x4 arrives too late. Hold IF and ID and insert a bubble into EX." :
+        bypass.length ? bypass.join(" and ")+". Use the newest available value." :
+        m?.op==="sw" ? "The store writes 8 to byte 12 at this edge." :
+        !x && d ? "Decode holds the next instruction. EX has no valid work." :
+        x ? "EX · "+x.op+" "+x.args+"   →   "+x.effect : "Empty stages have no side effects.";
+      cycles.push({slots:[fetch(f),d,x,m,w],stall,kill,retired,stalls,why});
+      w=m; m=x;
+      if (kill) { f=x.next; d=null; x=null; }
+      else if (stall) x=null;
+      else { x=d ? rows[issued++] : null; d=fetch(f); f+=4; }
+    }
+    return cycles;
+  }
+
+  function rvPipeline(root,params) {
+    const runs=[rvCycles(false),rvCycles(true)];
+    const ui=frame(root,"Pipeline · Follow a clock edge",{
+      scheduled:{label:"Loop order",options:[[0,"Load → add"],[1,"Load → increment → add"]],value:num(params,"scheduled",0)},
+      cycle:{label:"Cycle",min:1,max:runs[0].length,value:num(params,"cycle",4)}
+    },({scheduled,cycle},pic,out,controls)=>{
+      const run=runs[scheduled];
+      controls.cycle.input.max=run.length;
+      cycle=Math.min(cycle,run.length);
+      controls.cycle.set(cycle);
+      const cur=run[cycle-1];
+      const {width:w,label,box,line}=scope(pic,294,"Cycle "+cycle+". "+cur.why);
+      const pitch=(w-42)/5, start=clamp(cycle-4,0,run.length-7);
+      const colors=[rvBlue,rvPurple,rvGold,"#ffa3bb",rvMint];
+      ["IF","ID","EX","MEM","WB"].forEach((name,i)=>label(35+(i+.5)*pitch,23,name,colors[i]));
+      run.slice(start,start+7).forEach(({slots,stall,kill},j)=>{
+        const n=start+j+1, y=34+34*j;
+        if (n===cycle) box(4,y-2,w-8,33,"#3c5674",5);
+        label(26,y+19,n,n===cycle?"white":"#a2bbd6","end",12);
+        slots.forEach((r,i)=>{
+          const x=35+i*pitch, killed=i<2 && kill, held=i<2 && stall;
+          const color=killed?"#ff8796":held?rvGold:colors[i];
+          box(x,y,pitch-4,28,r?color+"23":"#0c1a2c",4);
+          label(x+pitch/2-2,y+18,r?r.op+"·"+r.pc:"·",r?color:"#668299","middle",w<400?11:13);
+          if (killed) line("M"+(x+3)+" "+(y+14)+"h"+(pitch-10),color,2);
+          if (held) line("M"+(x+3)+" "+(y+25)+"h"+(pitch-10),color,2);
+        });
+      });
+      label(14,284,"op·PC",rvBlue,"start",12);
+      label(w/2,284,"Underline = hold",rvGold,"middle",12);
+      label(w-14,284,"Strike = kill","#ff8796","end",12);
+      out.append(stat("Retired",cur.retired),stat("Stalls",cur.stalls),stat("Total cycles",run.length),note(cur.why));
+    });
+    rvSteps(ui,"cycle",[["Reset",1],["← Back",v=>v-1],["Clock ↑",v=>v+1],["Finish",40]]);
+  }
+
   const WIDGETS = {
     quantum,
+    "rv-core": rvCore,
+    "rv-fields": rvFields,
+    "rv-pipeline": rvPipeline,
+    "clock-window": clockWindow,
+    "fused-path": fusedPath,
+    "mos-section": mosSection,
+    "logic-lab": logicLab,
+    "mini-float": miniFloat,
+    "mul-pipeline": multiplierPipeline,
+    "cmos-inverter": cmosInverter,
+    "counter-trace": counterTrace,
     "flash-attention": flashAttention,
     "thread-index": threadIndex,
     coalescing,
