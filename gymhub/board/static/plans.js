@@ -318,7 +318,7 @@ const studySkills = (() => {
   function clearHistory() {
     if (!key()) return;
     try {
-      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30"]) localStorage.removeItem(key()+suffix);
+      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30",":flash-pilot"]) localStorage.removeItem(key()+suffix);
       return true;
     } catch { return false; }
   }

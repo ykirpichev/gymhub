@@ -298,6 +298,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     }
     if (typeof setCrumbs === "function") setCrumbs([["Papers", "#/papers"], [paper.title, null]]);
     document.title = paper.title + " · Papers · GymHub";
+    if (id === "flash-attention" && parts[2] === "pilot") return flashPilot.render(paper);
     const data = load(id);
     const next = paper.steps.findIndex(s => !data.done.includes(s.id));
     const recallOpen = next >= 0 && paper.steps[next].recall;
@@ -310,6 +311,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
         <p class="small" role="status">${done === paper.steps.length ? "All reading steps done. Now prove it below." : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
+        ${id === "flash-attention" ? flashPilot.link() : ""}
       </header>
       ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, recallOpen ? i === next : i === next)).join("")}
       ${proveHtml(paper, new Set())}
