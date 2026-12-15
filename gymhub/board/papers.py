@@ -108,9 +108,17 @@ def card(path: dict) -> dict:
 
 # ---- readers -----------------------------------------------------------------------------------------------
 
+def _published_at(path: dict) -> float:
+    """Sort key: store-published paths carry a timestamp, bundled ones none (they sort last)."""
+    try:
+        return float(path.get("published_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 @router.get("/api/guest/papers")
 def published_papers():
-    papers = sorted(_published(_store()).values(), key=lambda p: p.get("published_at") or "", reverse=True)
+    papers = sorted(_published(_store()).values(), key=_published_at, reverse=True)
     return {"papers": [card(p) for p in papers]}
 
 

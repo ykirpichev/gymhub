@@ -286,3 +286,18 @@ def test_bundled_paths_are_published_and_valid(board, monkeypatch, tmp_path):
     guest = client(board)
     assert [c["id"] for c in guest.get("/api/guest/papers").json()["papers"]] == ["speculative-widgets"]
     assert guest.get("/api/guest/papers/speculative-widgets").json()["arxiv"] == "2612.00001"
+
+
+def test_stored_and_bundled_papers_list_together(board, monkeypatch, tmp_path):
+    """A store-published path has a numeric published_at, a bundled one has none: the list must still sort."""
+    folder = tmp_path / "paper_paths"
+    folder.mkdir()
+    shipped = dict(paperpaths.verify(paper(), raw())[0], id="bundled-one", arxiv="2612.00002")
+    (folder / "bundled-one.json").write_text(json.dumps(shipped))
+    monkeypatch.setattr(board_papers, "BUNDLED", folder)
+    stored = dict(paperpaths.verify(paper(), raw())[0], published_at=1765790000.0)
+    board.store.set(board_papers.COLLECTION, stored["id"], {"kind": "paper", "arxiv": stored["arxiv"], "status": "published", "path": stored})
+    board_papers._forget()
+    reply = client(board).get("/api/guest/papers")
+    assert reply.status_code == 200
+    assert [c["id"] for c in reply.json()["papers"]] == [stored["id"], "bundled-one"]
