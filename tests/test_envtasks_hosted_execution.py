@@ -1045,3 +1045,177 @@ def test_prefix_check_only_uses_current_members_practice_sandbox(live):
     t.store.set("sessions", t.sid, session)
     assert t.ann.post(check, headers=H).status_code == 404
     assert len(t.calls) == 1
+
+
+def _single_run(t):
+    t.body["agents"] = t.body["agents"][:1]
+    t.body["limits"]["max_parallel"] = 1
+    return launched(t)[0]["id"]
+
+
+def _meter(t):
+    return t.store.get("attempt_spend", t.sid)
+
+
+@pytest.mark.parametrize("lost", ["capacity", "before_charge", "after_charge"])
+def test_sweep_finishes_interrupted_cleanup_once(live, monkeypatch, lost):
+    t = live
+    rid = _single_run(t)
+    running(t, rid)
+    # Termination was confirmed. Interrupt each cross-document handoff in turn.
+    original = runs.spend.settle_hosted
+
+    def fail(*args, **kwargs):
+        if lost == "after_charge":
+            original(*args, **kwargs)
+        raise TimeoutError("lost cleanup acknowledgement")
+
+    with monkeypatch.context() as patch:
+        if lost == "capacity":
+            patch.setattr(runs, "_release_capacity", fail)
+        else:
+            patch.setattr(runs.spend, "settle_hosted", fail)
+        with pytest.raises(TimeoutError):
+            runs.heartbeat(t.store, t.sid, rid, finished=True)
+    doc = t.store.get(runs.COLLECTION, t.sid)
+    assert doc["open"] and doc["runs"][rid]["cleaned"]
+    assert runs.sweep(t.store) == []
+    assert not t.store.get("hosted_capacity", "pilot")["slots"]
+    assert not t.store.get(runs.COLLECTION, t.sid)["open"]
+    meter = _meter(t)
+    assert "run_" + rid not in meter["holds"]
+    import math
+    due = sum(runs.compute(doc, doc["runs"][rid]["cleaned_at"]))
+    assert meter["hosted_nano"] == math.ceil(due * runs.NANO)
+    runs.heartbeat(t.store, t.sid, rid, finished=True)
+    assert runs.sweep(t.store) == [] and _meter(t) == meter
+
+
+def test_sweep_releases_cancelled_unclaimed_hold_after_interruption(live, monkeypatch):
+    t = live
+    rid = _single_run(t)
+    before = _meter(t)["holds"]
+    assert len(runs.sweep(t.store)) == 1
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise TimeoutError
+        patch.setattr(runs.spend, "settle_hosted", interrupted)
+        with pytest.raises(TimeoutError):
+            runs.stop(t.store, t.sid, rid)
+    assert runs.sweep(t.store) == []
+    assert _meter(t)["holds"] == before
+    assert not t.store.get(runs.COLLECTION, t.sid)["open"]
+
+
+@pytest.mark.parametrize("overrun", [False, True])
+def test_interrupted_late_model_settlement_reopens_watchdog(live, monkeypatch, overrun):
+    t = live
+    rid = _single_run(t)
+    running(t, rid)
+    request = runs.reserve(t.store, t.sid, rid, "late", 100)
+    runs.stop(t.store, t.sid, rid)
+    runs.heartbeat(t.store, t.sid, rid, finished=True)
+    initial = _meter(t)["hosted_nano"]
+    assert not t.store.get(runs.COLLECTION, t.sid)["open"]
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise TimeoutError
+        patch.setattr(runs.spend, "settle_hosted", interrupted)
+        with pytest.raises(TimeoutError):
+            runs.settle(t.store, t.sid, request, {"prompt_tokens": 8, "completion_tokens": 101 if overrun else 2})
+    assert "model_" + request in _meter(t)["holds"]
+    assert runs.sweep(t.store) == []
+    doc = t.store.get(runs.COLLECTION, t.sid)
+    meter = _meter(t)
+    assert not doc["open"] and "model_" + request not in meter["holds"]
+    assert meter["hosted_nano"] == initial + doc["spent_nano"] > initial
+    assert bool(meter.get("blocked")) is overrun
+    runs.settle(t.store, t.sid, request, {"prompt_tokens": 1, "completion_tokens": 1})
+    assert _meter(t) == meter
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_stale_poll_cannot_recreate_a_closed_run_hold(live, claimed):
+    t = live
+    rid = _single_run(t)
+    session = t.store.get("sessions", t.sid)
+    stale = t.store.get(runs.COLLECTION, t.sid)["runs"][rid]
+    if claimed:
+        running(t, rid)
+        runs.heartbeat(t.store, t.sid, rid, finished=True)
+    else:
+        runs.stop(t.store, t.sid, rid)
+    final = _meter(t)
+    with pytest.raises(runs.Error) as error:
+        runs._reserve_compute(t.store, session, stale)
+    assert error.value.status == 402
+    assert _meter(t) == final and "run_" + rid not in final["holds"]
+
+
+def test_ack_does_not_discard_concurrent_cleanup(live, monkeypatch):
+    t = live
+    a, b = [r["id"] for r in launched(t)]
+    running(t, a)
+    running(t, b)
+    original = runs.spend.settle_hosted
+
+    def interleave(*args, **kw):
+        original(*args, **kw)
+        # The second worker records its exit while the first receipt awaits acknowledgement.
+        with monkeypatch.context() as pause:
+            pause.setattr(runs, "_flush_charges", lambda *_: None)
+            runs.heartbeat(t.store, t.sid, b, finished=True)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs.spend, "settle_hosted", interleave)
+        runs.heartbeat(t.store, t.sid, a, finished=True)
+    doc = t.store.get(runs.COLLECTION, t.sid)
+    assert doc["open"] and set(doc["pending_spend"]) == {"run_" + b}
+    assert "run_" + b in _meter(t)["holds"]
+    assert runs.sweep(t.store) == []
+    assert "run_" + b not in _meter(t)["holds"]
+    assert not t.store.get(runs.COLLECTION, t.sid)["open"]
+
+
+def test_sweep_replays_identified_cleanup_but_never_invents_usage(live, monkeypatch):
+    t = live
+    rid = _single_run(t)
+    running(t, rid)
+    request = runs.reserve(t.store, t.sid, rid, "unknown", 100)
+    runs.settle(t.store, t.sid, request, None)
+    held = _meter(t)["holds"]["model_" + request]
+    with monkeypatch.context() as patch:
+        patch.setattr(runs, "_flush_charges", lambda *_: None)
+        runs.heartbeat(t.store, t.sid, rid, finished=True, failed=True)
+    stale = t.store.get(runs.COLLECTION, t.sid)
+    assert set(stale["pending_spend"]) == {"run_" + rid}
+    assert runs.sweep(t.store) == []
+    final = _meter(t)
+    runs._flush_charges(t.store, t.sid, stale)
+    assert _meter(t) == final
+    assert "run_" + rid not in final["holds"] and final["holds"]["model_" + request] == held
+    assert "pending_spend" not in runs.view(stale)
+
+
+def test_stop_before_first_budget_record_fences_a_stale_poll(live):
+    t = live
+    # A team may launch while the workspace itself is still queued.
+    t.store.transact("sessions", t.sid, lambda session: {**session, "state": "queued"})
+    t.store.delete("attempt_spend", t.sid)
+    rid = _single_run(t)
+    session = t.store.get("sessions", t.sid)
+    stale = t.store.get(runs.COLLECTION, t.sid)["runs"][rid]
+    runs.stop(t.store, t.sid, rid)
+    with pytest.raises(runs.Error) as error:
+        runs._reserve_compute(t.store, session, stale)
+    assert error.value.status == 402
+    assert not _meter(t).get("holds") and not _meter(t).get("hosted_nano")
+
+
+def test_cleanup_does_not_recreate_deleted_attempt_spend(live):
+    t = live
+    rid = _single_run(t)
+    t.store.delete("sessions", t.sid)
+    t.store.delete("attempt_spend", t.sid)
+    runs.stop(t.store, t.sid, rid)
+    assert _meter(t) is None

@@ -245,6 +245,20 @@ between stream chunks, normally within one second; the supervisor polls every fi
 Already accepted task-tool calls may finish under their existing timeout. Accepted inference may
 still be billed by Modal after disconnection. Final known usage is settled once even after Stop.
 
+The board saves confirmed compute and inference charges in a private pending list in
+the same transaction as their evidence. A stopped, never-claimed run can release
+its reservation at zero. A claimed run requires an identified sandbox and confirmed
+termination. A late metered response reopens the attempt for reconciliation even if
+the last worker has exited. The next worker poll retries incomplete transfers to
+the shared attempt budget and clears only acknowledged entries. An interrupted
+acknowledgement does not bill a second time or authorize another provider call.
+Single-use run IDs stay closed in the meter so a delayed poll cannot create a new
+hold after settlement.
+
+This handles interruptions on new handoffs. It does not infer refunds, reprice old
+runs, resolve missing provider responses or scan closed historical ledgers. A
+successful poll alone cannot establish provider settlement.
+
 Missing/invalid usage, dropped streams, provider errors, or an ambiguous timeout retain the full
 reservation and fail the run. A provider exceeding its bound records the actual cost and blocks
 the whole attempt. Never reset a reservation to zero to “unstick” a run. Reconcile with provider
