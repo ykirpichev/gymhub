@@ -59,7 +59,7 @@ async function check(browser, base, slug, width) {
     assert.match(await feedback(), /Correct.*Masked/);
   }
   assert.equal(posts.length, 0);
-  for (const lang of slug === "shard_merge" ? ["triton"] : ["triton", "cuda"]) {
+  for (const lang of slug === "shard_merge_triton" ? ["triton"] : ["triton", "cuda"]) {
     await page.locator("#lang").selectOption(lang);
     await page.waitForFunction(lang => state.editor?.getValue().includes(lang === "triton" ? "@triton.jit" : 'extern "C"'), lang);
     const code = await page.evaluate(() => state.editor.getValue());
@@ -89,6 +89,6 @@ async function check(browser, base, slug, width) {
   try {
     await check(browser, process.argv[2], "forward", 1280);
     await check(browser, process.argv[2], "backward", 390);
-    await check(browser, process.argv[2], "shard_merge", 390);
+    await check(browser, process.argv[2], "shard_merge_triton", 390);
   } finally { await browser.close(); }
 })();

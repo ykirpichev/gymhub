@@ -55,9 +55,9 @@ In the editor, open a file in `gyms/gpu/solutions/<exercise>/` and press **Ctrl+
 
 ## Merge sharded attention
 
-[Merge attention across shards](https://gymhub.dev/#/gym/flash-attention/shard_merge) extends the paper’s tile update to a partitioned KV cache. In the browser, give two shards unequal scores, vary key counts, mask a partition and shift every score by 1,000. Compare a plain average, a count-weighted average and a merge using log weights. This trace runs locally without a GPU.
+[Merge attention across shards](https://gymhub.dev/#/gym/flash-attention/shard_merge_triton) extends the paper’s tile update to a partitioned KV cache. In the browser, give two shards unequal scores, vary key counts, mask a partition and shift every score by 1,000. Compare a plain average, a count-weighted average and a merge using log weights. This trace runs locally without a GPU.
 
-Complete two operations in the Triton starter and submit to a GPU runner. The grader uses simulated shard summaries on one device. **Bench** measures only the merge kernel against PyTorch, excluding KV lookup, network traffic and request scheduling. Scores live under `flash-kernels/shard_merge`.
+Complete two operations in the Triton starter and submit to a GPU runner. The grader uses simulated shard summaries on one device. **Bench** measures only the merge kernel against PyTorch, excluding KV lookup, network traffic and request scheduling. Scores live under `flash-kernels/shard_merge_triton`.
 
 ## FlashAttention practice
 

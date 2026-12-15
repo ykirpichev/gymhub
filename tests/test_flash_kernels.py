@@ -19,9 +19,9 @@ def test_two_passes_in_both_languages(kernels):
     assert not packages.validate_upload(kernels)
     catalog = packages.public_catalog(kernels)
     assert [p["slug"] for p in catalog["problems"]] == [
-        "forward", "backward", "fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "shard_merge"]
+        "forward", "backward", "fa1", "fa2", "fa3", "fa4", "fp16_tiles", "hopper", "blackwell", "shard_merge_triton"]
     for item in catalog["problems"]:
-        triton_only = item["slug"] in ("fp16_tiles", "hopper", "blackwell", "shard_merge")
+        triton_only = item["slug"] in ("fp16_tiles", "hopper", "blackwell", "shard_merge_triton")
         assert item["langs"] == (["triton"] if triton_only else ["triton", "cuda"])
         if item["slug"] in ("forward", "backward", "fa1", "fa4"):
             assert "flash-attention" in item["statement"]
@@ -161,7 +161,7 @@ def test_shard_merge_against_dense_attention(kernels, monkeypatch):
     from gpu_gym.catalog import load_problem
 
     monkeypatch.setattr(inputs, "DEVICE", "cpu")
-    problem = load_problem(kernels.problem_dir("shard_merge"))
+    problem = load_problem(kernels.problem_dir("shard_merge_triton"))
     compile(kernels.starters(problem.slug)["triton"], "starter", "exec")
     compile(kernels.references(problem.slug)["triton"].read_text(), "solution", "exec")
     for sizes in ([17], [1, 16], [2, 0, 5, 9, 1], [1]*17):
@@ -199,7 +199,7 @@ def test_shard_merge_triton(kernels):
     from gpu_gym import runner
     from gpu_gym.catalog import load_problem
 
-    p = load_problem(kernels.problem_dir("shard_merge"))
+    p = load_problem(kernels.problem_dir("shard_merge_triton"))
     solve = runner.load_solution(p, "triton", False, kernels.references(p.slug)["triton"])
     starter = runner.load_solution(p, "triton", False, runner.starter_path(p, "triton"))
     for c in [*p.functional_cases(), p.performance_case(42)]:

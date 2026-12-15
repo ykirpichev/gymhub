@@ -2424,7 +2424,7 @@ Triton decides how to partition eligible loops. A flag alone cannot prove that t
 Combine independent attention results for one query without transferring every key and value.
 
 ## Merge attention across shards
-id: shard_merge
+id: shard_merge_triton
 difficulty: medium
 minutes: 20
 summary: Finish a Triton kernel that combines partial attention outputs from a partitioned KV cache.
@@ -2440,7 +2440,7 @@ flash-attention mode=shards
 
 #### What crosses the network?
 
-For each query, shard s sends its local attention output vector and **one scalar** LSE[s], the natural logarithm of the sum of exponentiated scores over its visible keys. A larger sum means the shard has more influence. The output vector alone loses that information.
+For each query, shard s sends its local attention output vector and **one scalar** LSE[s], the natural logarithm of the sum of exponentiated scores over its visible keys. A larger sum means the shard has more influence. The output vector alone loses that information. If your CPU version returns a maximum m and a shifted sum ℓ, a nonempty shard sends LSE = m + ln(ℓ). An empty shard sends negative infinity.
 
 Reuse the idea from [merging two tiles](#/gym/flash-attention/version_map). Each shard has already normalized its output. Combine the local averages in proportion to their original weight sums. Adding the same constant to every finite LSE must leave the result unchanged.
 
@@ -2577,7 +2577,7 @@ def cases():
 
 
 def build():
-    return Problem(slug="shard_merge", title="Merge attention across shards", difficulty="medium",
+    return Problem(slug="shard_merge_triton", title="Merge attention across shards", difficulty="medium",
                    summary="Reduce normalized shard outputs using their log weight sums.",
                    atol=2e-4, rtol=2e-4,
                    params=[Param("Local", "tensor"), Param("LSE", "tensor"), Param("O", "tensor", output=True),
