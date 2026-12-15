@@ -1,0 +1,254 @@
+{
+  "id": "waverl",
+  "title": "WaveRL",
+  "full": "WaveRL: Reinforcement Learning for Expressive Speech Distillation in Large Audio Language Models",
+  "authors": "Tianle Liang, Chong Deng et al.",
+  "arxiv": "2612.18324",
+  "pdf": "https://arxiv.org/pdf/2612.18324",
+  "topic": "audio",
+  "blurb": "WaveRL makes a speech-chat model (LALM) sound more expressive by using a frozen text-to-speech model as a judge: the student's audio is decoded to a waveform, re-tokenized by the TTS teacher, and the teacher's log-likelihood becomes an RL reward. It is a way to distill from a teacher whose speech tokens do not match the student's.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Distilling from a teacher that speaks a different token language",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 1, Introduction (OPD and tokenizer mismatch)",
+          2
+        ],
+        [
+          "Figure 1",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Because LALMs and TTS models use different speech tokenizers, token-level probability matching cannot be applied directly between them.",
+          2,
+          "Consequently, conventional token-level probability matching cannot be directly applied to these heterogeneous models."
+        ],
+        [
+          "After WaveRL training the student runs inference with its own speech generator and no TTS teacher.",
+          2,
+          "After training, the student retains its native speech generation architecture and performs inference without the external TTS teacher."
+        ]
+      ],
+      "aid": "Large audio language models (LALMs) such as Fun-Audio-Chat-8B or StepAudio2-mini answer spoken questions with speech. Their answers are usually correct, but they sound flatter than dedicated text-to-speech (TTS) systems, which can follow instructions like \"say this sadly, slowly\".\n\nThe obvious fix is distillation. Supervised fine-tuning on teacher audio is offline: the student never gets feedback on its own outputs. On-policy distillation (OPD) fixes that by letting the student generate and then matching its next-token distribution to the teacher's. But OPD needs the two models to share a vocabulary. Speech models do not: different codecs, different frame rates, one codebook versus several. The same waveform becomes token sequences of different length and structure.\n\nWaveRL's idea is to stop comparing tokens. Decode the student's speech tokens to audio, re-encode that audio with the teacher's own tokenizer, and ask the frozen teacher \"how likely is this speech given this text and this style instruction?\" That score is a scalar reward, so ordinary RL (GRPO) can use it. At inference time the teacher is gone; the student keeps its own speech decoder.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can't you simply run standard token-level OPD (forward KL between next-token distributions) from Qwen3-TTS into StepAudio2-mini?",
+        "why": "The paper's core problem is representation mismatch: the same waveform maps to token sequences of different length and codebook structure, so token-level distribution matching has nothing aligned to match.",
+        "choices": [
+          [
+            "OPD only works for text, because speech has no next-token distribution.",
+            false
+          ],
+          [
+            "OPD requires the teacher to be trainable, and the TTS teacher is frozen.",
+            false
+          ],
+          [
+            "The two models tokenize speech differently (codebooks, frame rates, sequence length), so there is no shared token position or vocabulary to compare distributions over.",
+            true
+          ],
+          [
+            "Qwen3-TTS is too large to run as a teacher during training.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Waveform bridge, teacher log-likelihood, silence mask, GRPO",
+      "minutes": 12,
+      "read": [
+        [
+          "Section 3.2, Waveform Bridging and Acoustic Reward",
+          4
+        ],
+        [
+          "Section 3.3, Reward Formulation",
+          5
+        ],
+        [
+          "Section 3.4, Policy Optimization",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "Silence masking is used only when averaging the reward; the teacher still sees the full speech context when scoring.",
+          5,
+          "Silence masking is applied only during reward aggregation, while the original speech context is preserved during teacher scoring."
+        ]
+      ],
+      "aid": "For each user input the student samples $G$ candidates (text $t_i$ plus speech tokens $u_i$).\n\n1. **Bridge.** $w_i = D_S(u_i)$ decodes to a waveform with the student's own decoder; $z_i = E_T(w_i)$ re-tokenizes it with the teacher's tokenizer.\n2. **Score.** The frozen teacher, teacher-forced on text $t_i$, style condition $c$ and tokens $z_i$, gives a log-probability $\\ell_{i,k}$ for each token (each codebook entry counts as its own unit).\n3. **Mask silence.** Silent stretches are easy to predict and would inflate the average, so units mostly covered by silence (detected by short-term RMS energy) are dropped from the average:\n\n$$R^{TTS}_i = \\lambda_T \\frac{\\sum_k m_{i,k}\\,\\ell_{i,k}}{\\sum_k m_{i,k}}$$\n\n4. **Other terms.** A text LLM judge scores the answer 1-5, giving $R^{sem}_i = \\lambda_S (s_i-3)/2$. Penalties cover WER between text and audio, DNSMOS, extra leading/trailing silence, missing end token and clipping. Total: $R_i = R^{TTS}_i + R^{sem}_i - P^{quality}_i$.\n5. **GRPO.** Advantages are rewards normalized within the group, with a clipped ratio and a KL penalty to the initial student.\n\nNote what the reward is: how plausible the teacher finds this audio for this text and instruction. It is a proxy for expressiveness, not a direct measure of it.",
+      "check": {
+        "kind": "number",
+        "prompt": "With semantic weight lambda_S = 1.0, the judge gives a candidate a score of 2. What is its semantic reward R_sem? (Give it to 2 decimals.)",
+        "why": "R_sem = lambda_S (s - 3) / 2 = 1.0 * (2 - 3) / 2 = -0.5. A score of 3 gives zero, 5 gives +lambda_S, 1 gives -lambda_S.",
+        "answer": -0.5,
+        "tolerance": 0.01,
+        "hint": "The score is centred at 3 and divided by 2."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Modest, consistent gains; general skills mostly kept",
+      "minutes": 10,
+      "read": [
+        [
+          "Section 4.2, Main Results",
+          6
+        ],
+        [
+          "Table 1",
+          7
+        ],
+        [
+          "Section 4.3, General Capability Preservation",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "WaveRL improves VStyle Overall over the base models by 8.4% and 9.1% relative.",
+          6,
+          "WaveRL achieves relative improvements of 8.4% and 9.1% in VStyle Overall for Fun-Audio-Chat-8B and StepAudio2-mini, respectively"
+        ],
+        [
+          "Against GRPO with discrete rewards, WaveRL raises VStyle Overall from 4.04 to 4.14 and from 3.37 to 3.49.",
+          7,
+          "WaveRL further improves VStyle Overall from 4.04 to 4.14 and from 3.37 to 3.49 on the two students, respectively"
+        ],
+        [
+          "On StepAudio2-mini the cascaded TTS system keeps a higher VStyle Overall score than WaveRL.",
+          7,
+          "although the cascaded system retains a higher VStyle Overall score"
+        ],
+        [
+          "On StepAudio2-mini, conventional GRPO reaches a higher VoiceBench Overall score (66.20) than WaveRL.",
+          8,
+          "Although some individual metrics decline and conventional GRPO achieves a higher Overall score of 66.20"
+        ]
+      ],
+      "aid": "Two students, two TTS teachers, benchmarks for expressiveness (VStyle, EchoMind), general ability (VoiceBench) and intelligibility (Seed-TTS-Eval WER).\n\n- **Expressiveness.** VStyle Overall goes 3.82 to 4.14 on Fun-Audio-Chat-8B and 3.20 to 3.49 on StepAudio2-mini (the 8.4% and 9.1% in the abstract are relative gains). Over the strongest RL baseline (GRPO with a Qwen3-Omni judge giving 1-5 scores) the margin is about 0.1 point on a 5-point scale.\n- **Cascade.** Replacing the student's voice with Qwen3-TTS output is a natural ceiling. WaveRL beats it on Fun-Audio-Chat-8B (4.14 vs 4.10) but not on StepAudio2-mini (3.49 vs 3.65).\n- **General skills.** SFT hurts VoiceBench on Fun-Audio-Chat-8B; WaveRL does not. On StepAudio2-mini, WaveRL improves VoiceBench but plain GRPO improves it more.\n- **Significance.** A paired bootstrap puts the VStyle and VES gains over Base and GRPO above zero.\n\nWhat this does not show: the bootstrap resamples test items, not training runs, so run-to-run variance is unknown. Most metrics are model-judged. The human study has 50 VStyle samples.",
+      "check": {
+        "kind": "choice",
+        "prompt": "On StepAudio2-mini, removing the semantic reward drops VStyle Empathy from 4.45 to 2.40, while on Fun-Audio-Chat-8B the same ablation changes little. What explanation does the paper give?",
+        "why": "Section 4.4 ties it to architecture: with a shared generator, the candidate-level advantage hits text actions too, so optimizing only acoustics can change what is said.",
+        "choices": [
+          [
+            "The semantic judge was trained on StepAudio2-mini outputs.",
+            false
+          ],
+          [
+            "StepAudio2-mini generates text and speech from one shared model, so acoustic-only reward also pushes the text; Fun-Audio-Chat-8B's variant only updates its separate speech decoder.",
+            true
+          ],
+          [
+            "StepAudio2-mini's teacher was CosyVoice3, which has no empathy instructions.",
+            false
+          ],
+          [
+            "Fun-Audio-Chat-8B had more training data.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new: the reward, not the RL",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2, Related Work",
+          3
+        ],
+        [
+          "Comparison with On Policy Distillation; Effect of Silence Masking",
+          9
+        ],
+        [
+          "Table 4, agreement with human preferences",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "X-OPD and X3-OPD distill only through shared text tokens between Qwen3 teachers and Qwen3-Omni students, not through acoustic generation.",
+          3,
+          "both approaches rely on compatible textual token representations between Qwen3 teachers and Qwen3-Omni students, limiting their direct distillation supervision to the textual output space"
+        ],
+        [
+          "Without semantic reward, WaveRL reaches 3.92 VStyle Overall against 3.83 for token-level OPD with the same CosyVoice3 teacher.",
+          9,
+          "WaveRL without semantic su- pervision achieves a VStyle Overall score of 3.92, compared with 3.83 for OPD"
+        ],
+        [
+          "Silence masking suppresses the reward increase caused by inserted silence.",
+          9,
+          "Applying silence masking effectively suppresses this artificial reward increase"
+        ]
+      ],
+      "aid": "The RL machinery is standard GRPO. Using a model's log-likelihood as a reward also has precedent (MCLP uses continuation log-probability as an RL reward for role-play speech), and cross-modal OPD exists (X-OPD), but only through a shared text vocabulary.\n\nThe new piece is the **waveform bridge**: decode, re-tokenize with the teacher, score with teacher forcing. That makes any TTS model with a tokenizer usable as a teacher, and the paper shows two quite different ones (Qwen3-TTS with multiple codebooks, CosyVoice3 with one token stream) both work.\n\nTwo supporting checks are worth reading:\n\n- **Against real OPD.** Only Fun-Audio-Chat-8B shares a vocabulary with CosyVoice3, so that is the only head-to-head. WaveRL without the semantic reward gets 3.92 vs 3.83 VStyle Overall: a small margin from one comparison.\n- **Silence hack.** Inserting silence raises the raw likelihood reward for both teachers; the mask removes that effect. Without it, a policy could learn to pause more.\n- **Does the reward track people?** On 286 human-judged pairs, silence masking raises agreement with human choices for both teachers, and CosyVoice3 with mask plus quality penalties ties Gemini-3.1-Pro-Preview as a judge.\n\nIncremental: GRPO, the LLM judge and the quality penalties are all reused components.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Suppose you train WaveRL without the silence mask. Based on the paper's silence-insertion experiment, what behaviour would you predict the student to drift toward?",
+        "why": "Figure 2 shows the raw likelihood reward rises with inserted silence; an RL policy will exploit any such shortcut unless it is masked or penalized.",
+        "choices": [
+          [
+            "Speaking faster, because the teacher penalizes long utterances.",
+            false
+          ],
+          [
+            "No change, because the teacher only scores text.",
+            false
+          ],
+          [
+            "Producing longer pauses, because silent frames are easy for the teacher to predict and raise the average log-likelihood.",
+            true
+          ],
+          [
+            "Exaggerated emotion, because silence lowers the reward.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer from memory, then check against the steps above.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You want to teach a speech assistant to sing nursery rhymes in tune. You have a frozen singing-voice synthesis model with its own audio tokenizer, but no reward model for singing and no shared vocabulary with your assistant. Following WaveRL, what would your reward be?",
+        "why": "WaveRL's recipe is the waveform bridge plus teacher-forced likelihood as an RL reward; KL matching needs a shared vocabulary and offline SFT gives no feedback on the student's own samples.",
+        "choices": [
+          [
+            "Train the assistant with forward KL to the singing model's next-token distribution.",
+            false
+          ],
+          [
+            "Fine-tune the assistant on clips the singing model generates offline.",
+            false
+          ],
+          [
+            "Ask the singing model to regenerate the audio and measure the waveform L2 distance to the assistant's output.",
+            false
+          ],
+          [
+            "Decode the assistant's audio to a waveform, re-tokenize it with the singing model's tokenizer, and use the singing model's teacher-forced log-likelihood of those tokens (given lyrics and melody instruction), averaged over non-silent units.",
+            true
+          ]
+        ]
+      }
+    }
+  ]
+}

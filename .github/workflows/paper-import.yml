@@ -1,0 +1,58 @@
+name: Paper import
+# Draft paper paths for arXiv papers without a signed-in admin (gymhub/paperpaths.py): a claude/** push that
+# changes papers/import/QUEUE (arXiv/Hugging Face links, a digest is fine) fetches each PDF, writes its page
+# text (for review) and a checked draft, and commits them back to that branch under papers/import/. Nothing is
+# scheduled. Model: Claude if ANTHROPIC_API_KEY is set, else OpenAI, else DeepSeek on Modal's hosted API.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: ["papers/import/QUEUE"]
+permissions:
+  contents: write
+concurrency:
+  group: paper-import-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GYMHUB_MODAL_DIRECT_TOKEN: ${{ secrets.MODAL_DIRECT_TOKEN }}
+      MODAL_DIRECT_ENDPOINTS: ${{ secrets.MODAL_DIRECT_ENDPOINTS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q -r deploy/requirements-board.txt "modal==1.7.0"
+          pip install -q -e .
+      - name: Draft
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then model=claude
+          elif [ -n "$OPENAI_API_KEY" ]; then model=openai
+          elif [ -n "$GYMHUB_MODAL_DIRECT_TOKEN" ]; then
+            model=deepseek
+            export GYMHUB_LLM_PROVIDERS="$(python examples/tutor-eval/modal_endpoints.py || echo '[]')"
+          else model=""; fi
+          echo "model: ${model:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p papers/import/pages papers/import/out
+          for id in $(python -c 'import sys; from gymhub.paperpaths import parse_ids; print(" ".join(parse_ids(open("papers/import/QUEUE").read())))'); do
+            python -m gymhub.paperpaths pages "$id" > "papers/import/pages/$id.txt" || echo "$id: pages failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ -n "$model" ]; then
+              python -m gymhub.paperpaths draft "$id" --model "$model" --out papers/import/out 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
+            fi
+          done
+      - name: Commit back
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add papers/import
+          git commit -m "Paper import: pages and drafts" || exit 0
+          git push origin "HEAD:${GITHUB_REF#refs/heads/}"

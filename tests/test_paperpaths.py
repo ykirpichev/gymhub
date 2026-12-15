@@ -160,8 +160,9 @@ def test_fetch_reads_metadata_and_page_texts():
 # ---- the board ---------------------------------------------------------------------------------------------
 
 @pytest.fixture()
-def drafting(monkeypatch):
+def drafting(monkeypatch, tmp_path):
     calls = []
+    monkeypatch.setattr(board_papers, "BUNDLED", tmp_path / "no-bundled-paths")  # only what each test imports
 
     def fake_fetch(arxiv):
         calls.append(arxiv)
@@ -267,3 +268,21 @@ def test_cli_checks_an_agent_written_draft(tmp_path, monkeypatch, capsys):
     assert paperpaths.main(["check", "https://arxiv.org/abs/2612.00001", str(tmp_path / "draft.json"), "--out", str(tmp_path / "out")]) == 0
     path = json.loads((tmp_path / "out" / "speculative-widgets.json").read_text())
     assert path["arxiv"] == "2612.00001" and "2 claims kept" in capsys.readouterr().out
+
+
+def test_bundled_paths_are_published_and_valid(board, monkeypatch, tmp_path):
+    assert len(board_papers.bundled()) >= 12  # the 2026-12-14 digest batch
+    shipped = board_papers.bundled()
+    for pid, path in shipped.items():  # every reviewed path in the repository renders and links to its own PDF
+        assert board_papers._shape_ok(path) is None, pid
+        assert path["pdf"] == f"https://arxiv.org/pdf/{path['arxiv']}"
+        assert path["steps"][-1].get("recall") is True
+    folder = tmp_path / "paper_paths"
+    folder.mkdir()
+    one = paperpaths.verify(paper(), raw())[0]
+    (folder / "speculative-widgets.json").write_text(json.dumps(one))
+    monkeypatch.setattr(board_papers, "BUNDLED", folder)
+    board_papers._forget()
+    guest = client(board)
+    assert [c["id"] for c in guest.get("/api/guest/papers").json()["papers"]] == ["speculative-widgets"]
+    assert guest.get("/api/guest/papers/speculative-widgets").json()["arxiv"] == "2612.00001"

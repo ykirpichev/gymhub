@@ -1,0 +1,127 @@
+{
+  "short": "Echo-RoboWorld",
+  "topic": "robotics",
+  "blurb": "Echo-RoboWorld regenerates the head-camera video of recorded robot demonstrations from their commanded end-effector trajectories, and packs each generated clip with the original actions as training data. The paper tests whether such generated views help world-action pretraining and policy fine-tuning.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Generated video without lost actions",
+      "minutes": 6,
+      "read": [
+        {"label": "Abstract", "page": 1, "find": "A realistic robot video does not tell a learner which actions were commanded or whether task"},
+        {"label": "Section 1, Introduction", "page": 2, "find": "A robot demonstration records what the controller commanded and what the camera saw."}
+      ],
+      "aid": "Generated robot video is attractive as cheap training data, but a video alone is weak supervision: you do not know which actions produced it, and you do not know if the task actually succeeded. Methods like DreamGen infer pseudo-actions back from the synthetic video.\n\nThis paper goes the other way. It starts from real or simulated demonstrations whose commanded actions are already known, and asks a video world model to re-render the head-camera view under exactly those commands. The output, an \"H-pack\", stores the generated clip, the original commanded actions and a link to the source episode. Crucially it does **not** carry a success label: the commands say what the gripper was told to do, not what happened in the generated video.\n\nThe engineering question is then: if you treat these (generated view, original action) pairs as extra data, do they help (a) continued pretraining of a world-action model and (b) task fine-tuning of a policy? The paper answers both with modest, single-seed experiments, and is careful to say that a lower action loss is not proof of task success.",
+      "claims": [
+        {"text": "Each H-pack pairs the generated clip with the original commanded actions and source provenance, without a task success label.", "page": 2, "quote": "Each auditedH-packpairs the complete generated clip with the original commands and identifies the source episode. Task success remains unlabeled."},
+        {"text": "Rather than inferring actions from generated video, the authors start from demonstrations whose actions are already known.", "page": 2, "quote": "We start from demonstrations whose actions are already known (Table 1)."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does the paper refuse to attach a task-success label to an H-pack?",
+        "choices": [
+          ["The commanded actions say what the gripper was told to do; whether the generated video shows the object actually secured is a separate outcome nobody verified.", true],
+          ["Success labels would leak the test set into training.", false],
+          ["The world model cannot render gripper closing, so success is impossible to show.", false],
+          ["RoboTwin does not record success for simulator episodes.", false]
+        ],
+        "why": "The paper stresses that a command (close gripper) and its outcome (object grasped) are distinct; the audit checks completeness and alignment, not success."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Projected EEF maps as a spatial residual",
+      "minutes": 10,
+      "read": [
+        {"label": "Section 3.1, Head-camera video adaptation", "page": 5, "find": "Manipulation requires a video prior that preserves the hands, objects, and camera geometry"},
+        {"label": "Section 3.2, Spatial residual conditioning", "page": 6, "find": "Frame-level modulation broadcasts an action across all image"},
+        {"label": "Section 3.4, Audited H-packs", "page": 7, "find": "The audit checks completeness and provenance (G0) and valid trajectories and video–action alignment"}
+      ],
+      "aid": "The model is a fine-tuned MiniMax H3 image-to-video backbone (3D VAE, VLM text encoder, DiT kept intact, LoRA adapters trained). It models\n\n$$p_\\theta(v_{1:T} \\mid v_0, a_{1:T}, c)$$\n\nwith $v_0$ the initial head-camera frame, $c$ a static scene caption, and $a_{1:T}$ the bimanual end-effector (EEF) trajectory.\n\nThe key design is how actions enter. Instead of a global action embedding broadcast to every patch, each arm's tool tip is projected into the camera image using calibration. Per arm they build three channels on the latent patch grid: a Gaussian heatmap at the projected tip, depth weighted by it, and gripper aperture weighted by it. The six-channel map $m_t$ is injected into the video tokens as a residual from frame 0:\n\n$$\\Delta h_t = g\\,\\alpha\\,W_{in}(\\mathrm{Norm}(m_t - m_0))$$\n\n$W_{in}$ is zero-initialized, so training starts from the unchanged pretrained model. Captions deliberately omit motion and gripper timing so the trajectory, not the text, drives the hands.\n\nAn audit then checks completeness/provenance (G0) and trajectory validity and video-action alignment (G1). Task success (G2) is never verified for H-packs.",
+      "claims": [],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do the authors inject the EEF map as a spatial residual on patch tokens instead of a frame-level action embedding?",
+        "choices": [
+          ["A frame-level signal is broadcast to every patch and cannot say where in the image the hand should move; a projected map localizes it.", true],
+          ["Frame-level embeddings cannot represent gripper aperture at all.", false],
+          ["Patch-level injection removes the need for a text caption.", false],
+          ["It makes the model run faster than frame-level conditioning.", false]
+        ],
+        "why": "Section 3.2 argues that frame-level modulation cannot specify where an action occurs; the projected heatmap ties each arm's target to image locations."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Video quality and two training uses",
+      "minutes": 12,
+      "read": [
+        {"label": "Section 4.2, Table 2 and Table 3", "page": 9, "find": "On the shared WorldArena scenes, Echo-RoboWorld leads on AQ and JEPA and has the lowest"},
+        {"label": "Section 4.4, Fixed-budget Mixture-H continuation", "page": 10, "find": "More distinct Mixture-H windows lower held-out action loss at fixed updates."},
+        {"label": "Section 4.5, RoboTwin head substitution", "page": 12, "find": "In a closed-loop RoboTwin pilot, head substitution exhibits a dose-dependent tradeoff between"}
+      ],
+      "aid": "Three kinds of evidence:\n\n**Video quality.** On 8 WorldArena scenes it has the best AQ, JEPA, FID (197.1) and FVD (1397), but not the best image quality or dynamics. Note that it receives EEF conditioning while the open I2V baselines get only text and a frame. On the authors' own 50-clip ERWBench it scores 75.32 Overall vs 58.79 for DreamDojo, a benchmark built and run locally by the authors.\n\n**Pretraining.** Continuing OpenWAM-alpha for a fixed 32,768 updates, growing the pool of distinct generated windows from 10k to 982k lowers held-out action loss from 0.02561 to 0.00781, in every source family. Smaller pools overfit (held-out loss rises while train loss falls). This is one seed, and the holdout is itself generated (H-domain), so it is an action-prediction proxy, not policy success.\n\n**Fine-tuning pilot.** Replacing 20% of simulator head views with generated ones raises clean Elo by +52; 40-80% push clean Elo below baseline, while randomized Elo peaks at 60% (+223). Single seed, subset of tasks.",
+      "claims": [
+        {"text": "On ERWBench, Echo-RoboWorld scores 75.32 Overall, ahead of Cosmos 3 Nano (71.55) and DreamDojo (58.79).", "page": 9, "quote": "On ERWBench, Echo-RoboWorld scores 75.32 Overall, ahead of Cosmos 3 Nano (71.55) and DreamDojo (58.79) under the same matched 5 s rsi5 protocol"},
+        {"text": "At a fixed update budget, held-out action loss falls monotonically from 0.02561 to 0.00781 as the pool grows.", "page": 10, "quote": "parent-isolated held-out action flow-matching loss𝐿action,valid falls monotonically from 0.02561 to 0.00781."},
+        {"text": "A 20% generated head-view quota raises clean Elo by 52, while 40%, 60% and 80% push it below baseline.", "page": 12, "quote": "a modest 20% H quota raises clean Elo by+52, whereas 40%, 60%, and 80% push clean Elo below baseline"},
+        {"text": "The authors state that lower action loss does not establish policy transfer or task success.", "page": 12, "quote": "Lower action loss does not establish policy transfer or task success."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "In the fixed-budget sweep, the 10k pool gets the same 32,768 updates as the 982k pool. What explains its worse held-out loss?",
+        "choices": [
+          ["It revisits the same windows over many more epochs and overfits: held-out loss turns up while training loss keeps falling.", true],
+          ["It receives fewer gradient steps than the larger pool.", false],
+          ["Its holdout set comes from the same parent episodes as training.", false],
+          ["The 10k pool contains only RoboTwin data.", false]
+        ],
+        "why": "Holding updates fixed isolates diversity from optimization length; small pools repeat data and the paper reports the overfitting signature."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 6,
+      "read": [
+        {"label": "Table 1, downstream experiments", "page": 3, "find": "Downstream experiments with robot video models."},
+        {"label": "Section 2, Related Work", "page": 3, "find": "Action-conditioned world models."}
+      ],
+      "aid": "Action-conditioned robot video models are not new: IRASim, DreamDojo, Ctrl-World, BWM, GeniWorld and others condition on robot actions or poses, and several already use generated rollouts for policy training or evaluation. Dianjing also adapts the same H3 prior to action-conditioned simulation.\n\nWhat this paper adds:\n\n- **Conditioning form:** commanded tool tips projected into the head-camera view as heatmap/depth/aperture maps, injected as a zero-initialized spatial residual. It is a sensible engineering choice; similar spatial conditioning ideas exist (GeniWorld renders robot poses, KineWorld uses transport fields).\n- **Data framing:** keeping the original commands plus provenance, explicitly not labelling success, and auditing for completeness and alignment.\n- **World-action pretraining use:** Table 1 marks Echo-RoboWorld as the only listed model with a reported WAM-pretraining experiment.\n\nIncremental parts: the backbone is an existing model fine-tuned with LoRA; the downstream experiments are single-seed pilots; ERWBench is the authors' own small benchmark. Treat the scaling and Elo results as promising signals, not settled findings.",
+      "claims": [
+        {"text": "Unlike the baselines it adapts, the paper controls the grippers rather than the camera with the H3 keyframe interface.", "page": 3, "quote": "We use the H3 keyframe interface [MiniMax, 2026], but control the grippers rather than the camera: both hands can move while the viewpoint stays fixed."},
+        {"text": "Dianjing also adapts the H3 prior to action-conditioned simulation.", "page": 3, "quote": "Dianjing also adapts the H3 prior to action-conditioned simulation, and ProWorld adds proprioceptive feedback for closed-loop evaluation"},
+        {"text": "The authors call ERWBench and the matched AgiBot study small local diagnostics.", "page": 13, "quote": "ERWBench and the matched AgiBot study are small local diagnostics rather than independent generalization tests."}
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement best describes the paper's novelty relative to DreamGen?",
+        "choices": [
+          ["DreamGen recovers pseudo-actions from synthesized videos; Echo-RoboWorld keeps the known source commands as supervision and regenerates only the observation.", true],
+          ["DreamGen does not use generated video for policy training at all.", false],
+          ["Echo-RoboWorld is the first model to condition video generation on robot actions.", false],
+          ["Echo-RoboWorld verifies task success of each generated clip, which DreamGen does not.", false]
+        ],
+        "why": "Related work states DreamGen recovers pseudo-actions; this paper starts from demonstrations with known actions. Action conditioning itself is prior work, and success is explicitly not verified."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without looking back. Think about what an H-pack contains and what the audit does and does not check.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You fine-tune a policy for a factory line where lighting and clutter vary a lot from day to day. Based on the RoboTwin pilot's pattern, which data mix is the most defensible starting point, and why?",
+        "choices": [
+          ["A higher generated-head-view share (around the middle of the tested range), because randomized robustness kept improving up to mid dose even though clean performance dropped.", true],
+          ["0% generated views, because any generated view hurt performance in the pilot.", false],
+          ["100% generated views, because generated views carry verified task success labels.", false],
+          ["20% exactly, because it was best under both clean and randomized conditions.", false]
+        ],
+        "why": "In the pilot, clean Elo peaked at a low quota but randomized Elo peaked at a mid quota; the paper concludes the mixture depends on deployment conditions. It is a single-seed pilot, so treat it as a starting point."
+      }
+    }
+  ]
+}
