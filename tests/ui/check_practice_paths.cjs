@@ -33,7 +33,10 @@ async function check(browser, width) {
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(origin);
-  await page.locator('.welcome-intro a[href="/guest#/arena"]').click();
+  // Arena is no longer linked from the front door (#358), but its pages still work by URL.
+  await page.locator(".welcome-intro").waitFor();
+  assert.equal(await page.locator('.welcome-intro a[href="/guest#/arena"]').count(), 0);
+  await page.goto(origin + "/guest#/arena");
   await page.locator('.open-arena nav a[href="#/arena/canary/1"]').click();
   await page.locator('.bench-brief h2').filter({hasText:"Save the live premiere"}).waitFor();
   await page.locator(".arena-row").first().waitFor();
@@ -69,8 +72,8 @@ async function check(browser, width) {
   await page.locator(".practice-paths").waitFor();
   assert.equal(await page.locator(".practice-paths article").count(), 3);
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
-  assert(await page.locator("#nav-challenge").isVisible());
-  await page.locator("#nav-challenge").click();
+  assert.equal(await page.locator("#nav-challenge").count(), 0);
+  await page.goto(origin + "/#/arena");
   await page.locator(".arena-row").first().waitFor();
   await page.locator('.arena-seeds a[href="#/arena/reward/3"]').click();
   await page.locator('.arena-seeds a[aria-current="page"][href="#/arena/reward/3"]').waitFor();
@@ -112,7 +115,7 @@ async function check(browser, width) {
   pilot = true;
   await page.reload();
   await page.locator(".practice-paths").waitFor();
-  assert(await page.locator("#nav-challenge").isVisible());
+  assert.equal(await page.locator("#nav-challenge").count(), 0);
   assert.equal(await page.locator("#nav-needs").getAttribute("href"), "#/task/teams/gateway_retry_storm");
   assert.equal(await page.locator("#nav-tasks").getAttribute("href"), "#/tasks");
   await page.locator("#pair-repos").click();

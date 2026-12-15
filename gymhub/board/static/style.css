@@ -1429,3 +1429,25 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .code-suggestions [role=option]:hover { background: var(--code-bg); }
 .code-suggestions [aria-selected=true] { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
 .code-suggestions small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+
+/* "Comment on this page" (content-feedback.js): bottom left, away from the tutor launcher on the right. */
+.content-comment-launch {
+  position: fixed; left: 18px; bottom: 32px; z-index: 10; display: inline-flex; align-items: center; gap: 6px;
+  font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 18px; background: var(--panel);
+  color: var(--muted); border: 1px solid var(--line); box-shadow: 0 2px 8px #0001; cursor: pointer;
+}
+.content-comment-launch:hover, .content-comment-launch.has-selection { color: var(--accent-ink); background: var(--accent); border-color: transparent; }
+.content-comment-launch[hidden] { display: none; }
+dialog.content-comment {
+  width: min(560px, calc(100vw - 24px)); padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text);
+}
+dialog.content-comment::backdrop { background: #0005; }
+.content-comment form { display: grid; gap: 10px; padding: 14px 16px; }
+.content-comment header { display: flex; justify-content: space-between; align-items: center; }
+.content-comment header button { border: none; background: none; font-size: 20px; color: var(--muted); cursor: pointer; }
+.content-comment label { display: grid; gap: 4px; font-size: 14px; }
+.content-comment textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.content-comment p { margin: 0; }
+.content-comment-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.content-comment-actions [role=status] { margin-right: auto; font-size: 13px; }

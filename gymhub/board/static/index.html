@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/static/pair-chat.css">
   <link rel="stylesheet" href="/static/guest.css">
   <link rel="stylesheet" href="/static/coach.css">
+  <link rel="stylesheet" href="/static/papers.css">
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
@@ -39,10 +40,10 @@
     <a class="brand" href="#/"><span class="logo"></span>GymHub</a>
     <nav class="main-nav">
       <a href="#/" data-nav="home">Home</a>
-      <a href="#/plans" data-nav="plans">Plans</a>
+      <a href="#/papers" data-nav="papers" id="nav-papers">Papers</a>
       <a href="#/gyms" data-nav="gyms">Learn</a>
+      <a href="#/plans" data-nav="plans">Plans</a>
       <a href="#/tasks" data-nav="tasks" id="nav-tasks">Practice</a>
-      <a href="#/arena" data-nav="challenge" id="nav-challenge">Arena</a>
     </nav>
     <nav id="crumbs" class="crumbs"></nav>
     <div class="spacer"></div>
@@ -52,7 +53,7 @@
   <main id="view"></main>
   <footer class="app-footer">
     <div class="footer-inner">
-      <div class="footer-brand"><b>GymHub</b> <span>Learn faster. Remember longer. Solve hard problems with AI agents.</span></div>
+      <div class="footer-brand"><b>GymHub</b> <span>Understand AI-infra papers fast. Prove it on a real GPU.</span></div>
       <p class="footer-note">We don't train models on your work.</p>
       <nav class="footer-links"><a href="https://github.com/ykirpichev/gymhub" target="_blank" rel="noopener">Source on GitHub</a>
         <a href="/privacy">Privacy</a> <a href="/terms">Terms</a></nav>
@@ -70,6 +71,7 @@
   <script src="/static/question.js"></script>
   <script src="/static/diagnostic.js"></script>
   <script src="/static/flashstudy.js"></script>
+  <script src="/static/papers.js"></script>
   <script src="/static/coursenav.js"></script>
   <script src="/static/notify.js"></script>
   <script src="/static/browser-run.js"></script>
@@ -107,5 +109,6 @@
   <script src="/static/mock-quiz.js"></script>
   <script src="/static/mock-plan.js"></script>
   <script src="/static/app.js"></script>
+  <script src="/static/content-feedback.js"></script>
 </body>
 </html>

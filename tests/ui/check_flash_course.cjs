@@ -21,9 +21,7 @@ async function check(browser, base, width) {
   await course.click();
   const rows = page.locator(".ft-row");
   await rows.first().waitFor();
-  // The CPU and GPU packages can be published independently.
-  const cpuMerge = await page.locator('.ft-row[href$="/shard_merge"]').count();
-  const cpuRows = 14 + cpuMerge, total = cpuRows + 10;
+  const cpuRows = 15, total = cpuRows + 10;
   const solved = "2 / " + (total - 4) + " exercises solved";
   assert.ok(courseText.includes((total - 4) + " exercises"));
   assert.equal(await rows.count(), total);
@@ -110,8 +108,7 @@ async function check(browser, base, width) {
   await page.locator('[data-mode="1"]').click();
   assert.equal(await rows.count(), cpuRows);
   await page.locator('.ft-row[href$="/normalized_row"]').click();
-  const nextCPU = cpuMerge ? "shard_merge" : "tile_bounds";
-  await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/' + nextCPU + '"]').waitFor();
+  await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/shard_merge"]').waitFor();
   await page.goto(base + "/#/gym/flash-attention");
   await page.locator(".ft-course").waitFor();
   assert.equal(await rows.count(), cpuRows);
@@ -146,11 +143,9 @@ async function check(browser, base, width) {
   await page.locator(".ft-course").waitFor();
   await page.locator('[data-mode="0"]').click();
   await page.locator('.ft-row[href$="/normalized_row"]').click();
-  if (cpuMerge) {
-    await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/shard_merge"]').click();
-    await page.waitForFunction(() => state.editor?.getValue().includes("def solve(shards)"));
-    assert.equal(await page.locator("#lang").inputValue(), "python");
-  }
+  await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/shard_merge"]').click();
+  await page.waitForFunction(() => state.editor?.getValue().includes("def solve(shards)"));
+  assert.equal(await page.locator("#lang").inputValue(), "python");
   await page.locator('.cn-top .cn-next[href="#/gym/flash-attention/fa1"]').click();
   await page.locator(".fa-compare .fa-result").first().waitFor();
   assert.equal(await page.locator("#lang").inputValue(), "triton");

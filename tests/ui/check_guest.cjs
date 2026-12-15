@@ -13,15 +13,16 @@ async function check(browser, width) {
   };
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
-  assert.match(await page.locator(".welcome-intro h1").textContent(), /Solve hard problems with AI agents/);
+  assert.match(await page.locator(".welcome-intro h1").textContent(), /Understand AI-infra papers fast/);
   await shot("welcome");
-  await page.locator(".story-jump").click();
-  const story = page.locator(".agent-story");
-  assert.equal(await story.locator("h2").innerText(), "Last 100 Seats");
-  await shot("team");
-  assert.deepEqual(await story.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))),
-    ["pair", "team", "solo"].map(mode => "/guest#/tasks/boxoffice/1/"+mode));
-  await story.getByRole("link", {name:/Lead a team/}).click();
+  assert.equal(await page.locator(".agent-story").count(), 0);
+  const paper = page.locator(".paper-feature");
+  assert.equal(await paper.locator("a.button").getAttribute("href"), "/guest#/papers/flash-attention");
+  await paper.locator("a.button").click();
+  await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
+  await shot("paper");
+  // The simulations stay reachable by link even though the front door no longer promotes them.
+  await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
   await page.locator(".bo h1").filter({hasText:"Last 100 Seats"}).waitFor();
   if (process.env.GYMHUB_GUEST_PYTHON && width>800) {
     await page.locator(".bo-work").waitFor({timeout:95000});
@@ -60,7 +61,8 @@ async function check(browser, width) {
   await page.locator(".np-today a").first().click();
   await page.getByLabel("Prediction").waitFor();
   await page.locator("#user a").first().click();
-  await page.locator('.guest-library a[href="#/arena"]').click();
+  await page.locator('.guest-library a[href="#/papers"]').waitFor();
+  await page.goto(new URL("/guest#/arena", base).href);
   await page.locator(".arena-row").first().waitFor();
   assert.equal(await page.locator(".arena-row").count(), 2);
   await shot("arena");

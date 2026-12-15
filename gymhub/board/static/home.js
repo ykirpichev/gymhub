@@ -435,7 +435,7 @@ function planIntro({plan, step, day, resume}) {
 // The public landing page and Home share the same local search.
 function goalIntro(visitor = false, joining = false, focus = null) {
   const prompt = joining ? "" : `<form class="goal-form">
-        <label for="learning-goal">What would you like to learn or practice?</label>
+        <label for="learning-goal">What do you want to learn?</label>
         <div class="goal-field">
           ${visitor ? "" : studioIcon("search")}
           <input type="search" id="learning-goal" required maxlength="3000" autocomplete="off" placeholder="Try “NumPy broadcasting”">
@@ -444,14 +444,13 @@ function goalIntro(visitor = false, joining = false, focus = null) {
       </form>
       <div class="goal-links">${visitor
         ? `<a class="guest-start" href="/guest">Practice as a guest</a><span>No sign-up needed</span>`
-        : `<a href="#/gyms" aria-label="Browse courses">${studioIcon("book")} Courses</a>
-           ${focus ? "" : `<button class="story-jump" aria-label="Team up with AI agents">${studioIcon("bot")} AI agents</button>`}
-           <a href="#/arena">${studioIcon("trophy")} Arena</a>`}</div>`;
+        : `<a href="#/papers">${studioIcon("book")} Papers</a>
+           <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Learn faster. <span>Remember longer.</span> <span>Solve hard problems with AI agents.</span></h1>
-       <p>GymHub builds on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a> to help you remember what you learn. Stay current by testing a <a href="#/plans">recent change in PyTorch</a> against your workload.</p>
-       <p>${joining ? "Practice solving problems with a team of simulated agents." : `<button class="story-jump">Team up with AI agents</button> on an engineering challenge or <a href="/guest#/arena">compete in Arena</a>.`}</p>
+       <h1>Understand AI-infra papers fast. <span>Then prove it on a real GPU.</span></h1>
+       <p>Read the pages that matter with a tutor beside you, check yourself with recall questions, then build the key idea and have it graded. Start with <a href="/guest#/papers/flash-attention">FlashAttention in an hour</a>.</p>
+       <p>Built on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a>, so what you learn stays.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
@@ -520,6 +519,8 @@ function goalMatches(goal, gyms, visitor, lab) {
     if (hits && (!requireDirect || direct)) matches.push({title, detail, href, minutes, offline, hits, direct, inCourse});
   }
   const base = visitor ? "/guest" : "";
+  add("FlashAttention paper in an hour", "Paper path · 5 steps, then a GPU-graded build", base + "#/papers/flash-attention",
+      "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", 45);
   if (!visitor && gyms.some(g => g.id === "ml-coding")) {
     add("GymHub ML 100", "Guided curriculum · 10 modules", "#/ml100", "ml100 engineering engineer curriculum");
   }
@@ -571,7 +572,6 @@ function goalMatches(goal, gyms, visitor, lab) {
     const context = item.format === "Agent simulation" ? "AI agent simulation collaboration delegation" : item.format;
     add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, context, item.minutes);
   }
-  add("Arena", "Compare scores with recorded agents", base + "#/arena", "leaderboard compete", "agent");
   add("Stop the retry storm", "Reliability simulation", "/static/try.html" + (visitor ? "?guest=1" : ""), "retries latency", "reliability", 2);
   courses.sort((a,b) => Number(b.exact) - Number(a.exact));
   matches.sort((a,b) => b.hits - a.hits || Number(b.inCourse) - Number(a.inCourse) ||
@@ -779,9 +779,10 @@ async function renderHome() {
     <section class="panel daily" data-today></section>
     ${goalIntro(false, false, focus)}
     ${resume}
+    ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
-    ${focus ? studyPlans.tools() : agentStory(false)}
+    ${focus ? studyPlans.tools() : ""}
     <details class="panel studio-fold home-activity" ${state.homeActivityOpen ? "open" : ""}>
       <summary><h2>Activity and weekly goal</h2><span id="week-count" role="status"></span>${studioIcon("chevron")}</summary>
       <section class="stats-card">
