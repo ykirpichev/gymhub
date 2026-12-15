@@ -1,0 +1,97 @@
+// Imported paper paths (papers.js library + admin panel): published cards on the list, a path with quoted
+// claims, no graded build, a hint on a wrong number; admins paste a digest and draft only the new papers.
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+
+const PATH = {
+  id: "lento", title: "Lento 1.0", full: "Lento 1.0: Real-time robot agents", arxiv: "2612.18627", pdf: "https://arxiv.org/pdf/2612.18627",
+  authors: "A. One, B. Two et al. · 2026", topic: "robotics", blurb: "A small interface for real-time robot agents.",
+  claimsNote: "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  drafted: {model: "claude-sonnet-5-5"},
+  steps: [
+    {id: "problem", title: "The problem", minutes: 5, read: [["Section 1", 1]], aid: "Agents are slow.",
+     claims: [["Lento runs at 10 Hz.", 2, "Lento runs the control loop at 10 Hz"]],
+     check: {kind: "choice", prompt: "Why?", why: "Fewer tokens per action.", choices: [["Wrong one", false], ["Fewer tokens per action", true], ["Also wrong", false]]}},
+    {id: "method", title: "Method", minutes: 8, read: [["Figure 2", 3]], aid: "Minimal-complete.", claims: [],
+     check: {kind: "number", prompt: "Actions per second at 10 Hz?", answer: 10, tolerance: 0, why: "One per tick.", hint: "One action per control tick."}},
+    {id: "recall", title: "Recall", minutes: 4, recall: true, aid: "No notes.",
+     check: {kind: "number", prompt: "At 20 Hz for 3 s?", answer: 60, tolerance: 0, why: "20 × 3."}},
+  ],
+};
+
+async function check(browser, width, admin) {
+  const page = await browser.newPage({viewport: {width, height: 900}});
+  page.setDefaultTimeout(6000);
+  const errors = [], posts = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const origin = "http://gymhub.test";
+  await page.route("**/*", async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.fulfill({body: ""});
+    const key = url.pathname;
+    if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
+    if (route.request().method() !== "GET") {
+      const body = route.request().postDataJSON();
+      posts.push([key, body]);
+      if (key === "/api/admin/papers/links") return route.fulfill({json: {papers: [{arxiv: "2612.18627", id: "lento"}, {arxiv: "2612.16318", id: null}]}});
+      if (key === "/api/admin/papers/draft") return route.fulfill({json: {id: "lingsante", title: "LingSante", status: "draft", report: {claims_kept: 4}}});
+      return route.fulfill({json: {}});
+    }
+    const fixtures = {
+      "/api/me": {user: {name: "Maya", uid: "maya", is_admin: admin}, can_run: true, env_tasks: false, auth: "local"},
+      "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
+      "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", blurb: PATH.blurb, steps: 3, minutes: 17}]},
+      "/api/guest/papers/lento": PATH,
+      "/api/admin/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", status: "published", report: {claims_kept: 1, claims_dropped: [{step: "problem", text: "x", page: 2, why: "quote not found on page 2"}], usd: 0.2}}],
+        model: {id: "claude", label: "Claude Sonnet 5.5"}, daily_limit: 40, drafted_today: 1},
+    };
+    if (!(key in fixtures)) return route.fulfill({status: 404, json: {detail: "missing"}});
+    return route.fulfill({json: fixtures[key]});
+  });
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "overflows at " + width);
+  await page.goto(origin + "/#/papers");
+  await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).waitFor();
+  assert.match(await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).innerText(), /Robotics/);
+  if (admin) {
+    await page.locator(".paper-admin").waitFor();
+    assert.match(await page.locator(".paper-admin-list").innerText(), /1 claims kept, 1 dropped/);
+    await page.locator(".paper-admin textarea").first().fill("* [LingSante](https://huggingface.co/papers/2612.16318?utm_source=digest)\n* https://huggingface.co/papers/2612.18627");
+    await page.locator(".paper-admin [data-go]").click();
+    await page.locator(".paper-admin-progress").filter({hasText: "drafted LingSante"}).waitFor();
+    assert.match(await page.locator(".paper-admin-progress").innerText(), /2612\.18627: already imported/);
+    assert.deepEqual(posts.filter(([key]) => key === "/api/admin/papers/draft").map(([, body]) => body), [{arxiv: "2612.16318"}]);
+    await fits();
+  } else {
+    assert.equal(await page.locator(".paper-admin").count(), 0);
+  }
+  await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).click();
+  await page.locator(".paper-path h1").filter({hasText: "Lento 1.0"}).waitFor();
+  assert.equal(await page.locator(".paper-step").count(), 3);
+  assert.match(await page.locator(".paper-drafted").innerText(), /quoted word for word/);
+  const links = await page.locator(".paper-step[open] a[href*='#page=']").evaluateAll(as => as.map(a => a.href));
+  assert.deepEqual(links, ["https://arxiv.org/pdf/2612.18627#page=1", "https://arxiv.org/pdf/2612.18627#page=2"]);
+  assert.match(await page.locator(".paper-step[open] .paper-claims").innerText(), /quotes checked against the PDF[\s\S]*Lento runs the control loop at 10 Hz/);
+  await page.locator("#step-problem input[value='1']").check();
+  await page.locator("#step-problem button.primary").click();
+  await page.locator("#step-problem .paper-next").click();
+  await page.locator("#step-method .paper-number").fill("5");
+  await page.locator("#step-method button.primary").click();
+  assert.match(await page.locator("#step-method .paper-feedback").innerText(), /Not yet\. One action per control tick\./);
+  // No graded build for this paper: the last panel points at more papers instead.
+  assert.equal(await page.locator("#prove a").getAttribute("href"), "#/papers");
+  await fits();
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await check(browser, 1280, true);
+    await check(browser, 390, true);
+    await check(browser, 1280, false);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

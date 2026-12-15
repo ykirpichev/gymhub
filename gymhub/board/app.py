@@ -28,7 +28,7 @@ from gymhub.board import boxoffice, bench_runner, diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
 from gymhub.board import study
-from gymhub.board import feedback, learner_reports
+from gymhub.board import feedback, learner_reports, papers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -51,6 +51,7 @@ app.include_router(seo.router)
 app.include_router(ml_solutions.router)
 app.include_router(feedback.router)
 app.include_router(learner_reports.router)
+app.include_router(papers.router)
 
 
 def _mount_env_tasks() -> None:
