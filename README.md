@@ -1,8 +1,8 @@
 # GymHub
 
-**What do you want to learn?**
+**Learn faster with practice that adapts to you.**
 
-GymHub helps you practice engineering. [Create a study plan](http://localhost:8080/#/plans/new) from a goal, work through exercises, then come back to check what you can solve independently. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual).
+Build your own engineering curriculum in GymHub. [Create a study plan](http://localhost:8080/#/plans/new) from a goal, work through exercises, then come back to check what you can solve independently. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual).
 
 ## Try a learning path
 

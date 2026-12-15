@@ -51,34 +51,59 @@ const guestPractice = (() => {
   function nav() {
     return '<a class="guest-back" href="#/">← Guest practice</a>';
   }
-  function library() {
+  function footer() {
+    return `<footer class="guest-footer"><p>Guest plans, progress and drafts stay in this browser profile. Anyone using it can see them. <button id="guest-clear">Clear guest data</button></p>
+        <p><a href="/">Sign in</a> for full grading and team competitions. Guest results stay separate.</p></footer>`;
+  }
+  const planGyms = courses => courses.map(c => ({id:c.id, visibility:"public", problem_list:c.steps}));
+
+  async function home(here) {
+    const last = read("last");
+    const {courses} = last || read("plans") ? await catalog().catch(() => ({courses: []})) : {courses: []};
+    if (location.hash !== here) return;
+    const focus = studyPlans.homePlan(planGyms(courses));
+    const course = last && !focus?.step && courses.find(c => encodeURIComponent(c.id) === last.split("/")[0]);
+    const step = course && course.steps.find(s => keyFor(course,s) === last && !done(course,s));
     const drills = practiceItems([], []);
     const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
     const total = drills.length + 1;
-    view.innerHTML = `<div class="studio guest-library">
-      <header class="studio-head"><h1>Guest practice</h1>
-        <nav class="practice-links"><a href="#/papers">Papers</a><a href="#/plans/numpy">NumPy lab</a><a href="#/plans">${studioIcon("book")} Study plans</a>
-          <a href="#/plans/mistakes">${studioIcon("target")} Mistake notebook</a></nav></header>
-      <section class="panel daily" data-today></section>
-      ${paperPaths.feature(false)}
+    view.innerHTML = `<div class="studio goal-home guest-library">
+      ${homeStart(focus)}
+      ${step ? `<a class="home-resume" href="#/gym/${keyFor(course,step)}">
+        ${courseMark(course)}<span><small>Resume · ${esc(course.title)}</small><b>${esc(step.title)}</b></span>${studioIcon("arrow")}</a>` : ""}
+      <div class="studio-head guest-practice">
+        <h2>Practice</h2>
+        <nav class="studio-links" aria-label="Practice tools">
+          <a href="#/plans/numpy">${studioIcon("layers")}NumPy lab</a>
+          ${focus ? "" : mistakeBook.link(studioIcon("target"))}
+        </nav>
+      </div>
       <div class="guest-choices">
         <a class="studio-feature pair-feature" href="#/tasks">
           <span class="studio-kicker">${studioIcon("bot")} Simulations</span>
           <h2>Explore the simulations</h2>
-          <p>Fix a windshield overlay, build a reef simulator or bring a service back online.</p>
+          <p>Restore a service, debug a display or simulate a reef.</p>
           <span class="button">${completed ? completed + " of " + total + " completed" : "Explore scenarios"} →</span></a>
         <a class="panel" href="#/plans/map"><span class="studio-mark purple">${studioIcon("layers")}</span>
           <h2>Adaptive drills</h2><p>Predict shapes, strides and gradients. Revisit missed predictions in your mistake notebook.</p><b>Pick a skill →</b></a>
         <a class="panel" href="#/plans/scratch"><span class="studio-mark blue">${studioIcon("terminal")}</span>
           <h2>Python scratchpad</h2><p>Run Python, step through a function and visualize arrays directly in this tab.</p><b>Open scratchpad →</b></a>
       </div>
-      <section class="guest-catalog"><div class="studio-head"><h2>Browser courses</h2>
+      ${focus ? studyPlans.tools() : paperPaths.feature(false)}
+      ${footer()}
+    </div>`;
+    dailyPractice.mount(view.querySelector("[data-today]"), focus);
+    bindGoal();
+    view.querySelector("#guest-clear").onclick = wipe;
+  }
+
+  function library() {
+    view.innerHTML = `<div class="studio guest-library">
+      <section class="guest-catalog"><div class="studio-head"><h1>Learn</h1>
         <div class="task-tools"><label>${studioIcon("search")}<input type="search" aria-label="Search courses and activities" placeholder="Find a course or activity"></label></div></div>
         <div id="guest-list"><p class="muted" role="status">Loading courses…</p></div></section>
-      <footer class="guest-footer"><p>Guest plans, progress and drafts stay in this browser profile. Anyone using it can see them. <button id="guest-clear">Clear guest data</button></p>
-        <p><a href="/">Sign in</a> for full grading and team competitions. Guest results stay separate.</p></footer>
+      ${footer()}
     </div>`;
-    dailyPractice.mount(view.querySelector("[data-today]"),studyPlans.homePlan([]));
     view.querySelector("#guest-clear").onclick = wipe;
     const list = view.querySelector("#guest-list");
     const search = view.querySelector(".task-tools input");
@@ -87,7 +112,7 @@ const guestPractice = (() => {
         const {courses} = await catalog();
         if (!list.isConnected) return;
         if (!courses.length) {
-          view.querySelector(".guest-catalog").hidden = true;
+          list.innerHTML = '<p>No browser courses yet. <a href="#/plans/map">Try adaptive drills</a> or <a href="#/tasks">explore simulations</a>.</p>';
           return;
         }
         const show = () => {
@@ -169,7 +194,7 @@ const guestPractice = (() => {
     const code = step.kind === "code";
     save("last", key);
     view.innerHTML = `<article class="studio guest-activity">
-      <header class="studio-head">${nav()}<span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
+      <header class="studio-head"><a class="guest-back" href="#/gyms">← All courses</a><span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
       <div class="guest-work ${code ? "coding" : ""}">
         <section class="panel"><span class="eyebrow">${kind[step.kind]}</span><h1>${esc(step.title)}</h1>
           ${code ? '<button class="guest-jump">Jump to Python editor ↓</button>' : ""}
@@ -282,6 +307,8 @@ const guestPractice = (() => {
       const raw = here.slice(2).split("/");
       const parts = raw[0] === "plans" ? raw : raw.map(decodeURIComponent);
       const [area,section,id] = parts;
+      highlightNav(["gym","gyms"].includes(area) ? "gyms" : ["plans","papers","tasks"].includes(area) ? area : "home");
+      if (area === "gyms") return library();
       if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
       if (["tasks","arena"].includes(area) && section === "boxoffice") return await boxOffice.render(parts);
       if (area === "arena" || area === "challenge") return await agentBench.arena(section,id);
@@ -303,10 +330,9 @@ const guestPractice = (() => {
         // Keep imported plan text encoded until the planner validates it.
         const {courses} = await catalog().catch(() => ({courses: []}));
         if (location.hash !== here) return;
-        const gyms = courses.map(c => ({id:c.id, visibility:"public", problem_list:c.steps}));
-        return await studyPlans.render(parts, gyms);
+        return await studyPlans.render(parts, planGyms(courses));
       }
-      library();
+      return await home(here);
     } catch (error) {
       if (location.hash !== here) return;
       view.innerHTML = `<section class="studio panel">${nav()}<h2>Activity unavailable</h2>
@@ -317,9 +343,9 @@ const guestPractice = (() => {
   function start() {
     document.body.classList.add("signed-out","guest-mode");
     document.title = "Guest practice · GymHub";
-    document.querySelector("#user").innerHTML = '<a href="#/">Guest practice</a><a class="button" href="/">Sign in</a>';
+    document.querySelector("#user").innerHTML = '<a href="#/" title="Guest progress stays in this browser"><span class="avatar letter" aria-hidden="true">G</span>Guest</a><a class="button" href="/">Sign in</a>';
     window.addEventListener("hashchange",render);
     render();
   }
-  return {start, problem};
+  return {start, problem, catalog};
 })();

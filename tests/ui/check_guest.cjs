@@ -13,7 +13,10 @@ async function check(browser, width) {
   };
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
-  assert.match(await page.locator(".welcome-intro h1").textContent(), /Understand AI-infra papers fast/);
+  const headline = await page.locator(".welcome-intro h1").textContent();
+  assert.equal(headline, "Learn faster with practice that adapts to you.");
+  assert.equal(await page.locator(".footer-brand span").textContent(), headline);
+  assert.match(await page.locator(".welcome-intro").textContent(), /Build your own curriculum/);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
   const paper = page.locator(".paper-feature");
@@ -21,6 +24,9 @@ async function check(browser, width) {
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
+  await page.goto(new URL("/guest", base).href);
+  await page.locator(".goal-banner").waitFor();
+  await shot("home");
   // The simulations stay reachable by link even though the front door no longer promotes them.
   await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
   await page.locator(".bo h1").filter({hasText:"Last 100 Seats"}).waitFor();
@@ -55,7 +61,21 @@ async function check(browser, width) {
   await page.locator(".guest-activity h1").filter({hasText:"Double a number"}).waitFor();
   await page.locator(".guest-back").click();
   await page.locator(".guest-course").first().waitFor();
+  const nav = page.locator(".main-nav");
+  assert.deepEqual(await nav.locator("a:visible").allTextContents(), ["Home","Papers","Learn","Plans","Practice"]);
+  assert.equal(await nav.locator("[aria-current=page]").innerText(), "Learn");
   await shot("library");
+  await nav.locator('[href="#/"]').click();
+  await page.locator(".goal-banner").waitFor();
+  assert.equal(await nav.locator("[aria-current=page]").innerText(), "Home");
+  assert.equal(await page.locator(".home-resume").getAttribute("href"), "#/gym/basics/double");
+  await shot("resume");
+  await page.locator("#learning-goal").fill("double");
+  await page.locator(".goal-form button").click();
+  await page.locator('.goal-list a[href="/guest#/gym/basics/double"]').waitFor();
+  await page.locator(".goal-plan").click();
+  assert.equal(await page.locator("#plan-form [name=topics]").inputValue(), "double");
+  await nav.locator('[href="#/"]').click();
   await page.locator('.guest-library a[href="#/plans/numpy"]').click();
   await page.locator(".np-hero").waitFor();
   await page.locator(".np-today a").first().click();
@@ -126,7 +146,7 @@ async function check(browser, width) {
     await page.locator("#scratch-output").filter({hasText:"42"}).waitFor({timeout:80000});
   }
   await page.locator(".guest-back").click();
-  await page.locator('.guest-library header [href="#/plans"]').click();
+  await nav.locator('[href="#/plans"]').click();
   const update = page.locator(".plan-update");
   await update.locator(":scope > summary").click();
   assert(!await update.locator("details p").isVisible());
@@ -143,6 +163,9 @@ async function check(browser, width) {
   await page.reload();
   assert.equal(await page.locator("#plan-done").innerText(),"Undo completion");
   await page.locator("#user a").first().click();
+  await page.locator(".plan-focus").waitFor();
+  await shot("plan");
+  await nav.locator('[href="#/gyms"]').click();
   await page.locator(".guest-course summary").click();
   await page.locator('[href="#/gym/basics/intro"]').first().click();
   await page.locator("#guest-check button").click();
