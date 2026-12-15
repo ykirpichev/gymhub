@@ -68,9 +68,9 @@ BUDGET_ALERT_CHANNEL=${BUDGET_ALERT_CHANNEL:-}
 STAGING_AUTH_MODE=${STAGING_AUTH_MODE:-iap}
 EOF
   [[ -z "${DOMAIN:-}" ]] || echo "DOMAIN=$DOMAIN" >> "$ENV_FILE"  # deploy/gcp.sh domain
-  # The board's own settings, kept when they are set (see board_settings).
+  # Keep deploy-only planner fields out of BOARD_SETTINGS, which also reaches staging.
   local name
-  for name in $BOARD_SETTINGS; do
+  for name in $BOARD_SETTINGS PRODUCTION_PLANNER PRODUCTION_PLANNER_ENDPOINT PRODUCTION_PLANNER_SECRET; do
     [[ -z "${!name:-}" ]] || printf '%s=%q\n' "$name" "${!name}" >> "$ENV_FILE"
   done
 }
@@ -236,6 +236,24 @@ cmd_deploy() {
   local number sa stage target="${1:-production}" service="$SERVICE" prefix="" max=2 suffix
   # DEPLOY_IMAGE (gcp.sh promote): deploy this already-built image instead of building one.
   local image="${DEPLOY_IMAGE:-}" build_from
+  local endpoint="${PRODUCTION_PLANNER_ENDPOINT:-}" planner_ref="${PRODUCTION_PLANNER_SECRET:-}"
+  if [[ "${PRODUCTION_PLANNER:-}" == off ]]; then
+    endpoint=""; planner_ref=""
+  elif [[ -n "$endpoint" || -n "$planner_ref" ]]; then
+    if [[ ! "$endpoint" =~ ^[a-z0-9-]+\.us-west\.modal\.direct$ ||
+          ! "$planner_ref" =~ ^[a-zA-Z0-9_-]+:[1-9][0-9]*$ ]]; then
+      echo "Set PRODUCTION_PLANNER_ENDPOINT and PRODUCTION_PLANNER_SECRET together to a Modal host and a versioned secret reference." >&2
+      return 1
+    fi
+    if [[ "$target" == production && ( "${AUTH_MODE:-app}" != app || "${OWNER_EMAIL:-}" == *,* || -z "${OWNER_EMAIL:-}" ) ]]; then
+      echo "Study planner needs app authentication and one owner." >&2
+      return 1
+    fi
+    if [[ -n "$image" && "${DEPLOY_HAS_PLANNER:-}" != 1 ]]; then
+      echo "Cannot promote an image without the planner executable. Redeploy staging with the planner settings or rebuild production." >&2
+      return 1
+    fi
+  fi
   suffix="$(revision_suffix)"
   case "$target" in
     production) ;;
@@ -262,17 +280,10 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   # assistant, study chat and plan generator. Settings without it would quietly switch them off on a
   # production board that has them (a GCP_ENV secret missing the lines a local gcp.env had did, 2026-12-14).
   # PRODUCTION_PLANNER=off deploys without them on purpose.
-  if [[ "$target" == production && -z "${PRODUCTION_PLANNER_ENDPOINT:-}" && "${PRODUCTION_PLANNER:-}" != off ]]; then
-    local planner_live
-    planner_live="$(gcloud run services describe "$service" --project "$PROJECT_ID" --region "$REGION" --format=json 2> /dev/null \
-      | "${PYTHON:-python3}" -c 'import json, sys
-env = json.load(sys.stdin)["spec"]["template"]["spec"]["containers"][0].get("env", [])
-print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_ENDPOINT"), ""))' 2> /dev/null || true)"
-    if [[ -n "$planner_live" ]]; then
-      echo "$service has the study planner (selection assistant, study chat), but these settings have no PRODUCTION_PLANNER_ENDPOINT." >&2
-      echo "Not deploying: add PRODUCTION_PLANNER_ENDPOINT and PRODUCTION_PLANNER_SECRET (deploy/gcp.env, and the GCP_ENV secret for CI), or set PRODUCTION_PLANNER=off." >&2
-      exit 1
-    fi
+  if [[ "$target" == production && -z "$endpoint" && "${PRODUCTION_PLANNER:-}" != off ]]; then
+    # A failed lookup must stop the deploy too. Only a confirmed first deployment
+    # or a serving revision without a planner can safely proceed unconfigured.
+    "$PYTHON" "$HERE/hosted_production.py" "$PROJECT_ID" "$REGION" --check-planner
   fi
   local hosted_env="" hosted_secrets="" worker_url=""
   if [[ "$target" == staging && -n "${STAGING_HOSTED_CONFIG:-}" ]]; then
@@ -298,9 +309,9 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_
     cp "$HERE/Dockerfile.board" "$stage/Dockerfile"
     # The owner-only study planner's harness (opencode). Built into staging's image too, unused there, so that
     # production can run the very image staging was checked with (gcp.sh promote).
-    if [[ -n "${PRODUCTION_PLANNER_ENDPOINT:-}" ]]; then
+    if [[ -n "$endpoint" ]]; then
       cat "$HERE/Dockerfile.planner" "$HERE/Dockerfile.board" > "$stage/Dockerfile"
-      printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\n' >> "$stage/Dockerfile"
+      printf '\nCOPY --from=planner-harness /usr/local/bin/opencode /app/.tools/opencode\nRUN test -x /app/.tools/opencode\n' >> "$stage/Dockerfile"
     fi
     cp "$HERE/requirements-board.txt" "$stage/"
     cp "$REPO/gymhub/__init__.py" "$REPO/gymhub/store.py" "$REPO/gymhub/jobqueue.py" "$REPO/gymhub/quotas.py" "$REPO/gymhub/bundle.py" "$REPO/gymhub/routing.py" "$REPO/gymhub/packages.py" "$REPO/gymhub/gymversions.py" "$REPO/gymhub/blobs.py" "$REPO/gymhub/gymaccess.py" "$REPO/gymhub/gymdraft.py" "$REPO/gymhub/gymmd.py" "$REPO/gymhub/GYM_MARKDOWN.md" "$REPO/gymhub/kinds.py" "$REPO/gymhub/tutor.py" "$REPO/gymhub/llm.py" "$REPO/gymhub/reviews.py" "$REPO/gymhub/leaderboard.py" "$REPO/gymhub/medals.py" "$REPO/gymhub/health.py" "$REPO/gymhub/poolview.py" "$REPO/gymhub/accounts.py" "$REPO/gymhub/courses.py" "$REPO/gymhub/catalog.py" "$REPO/gymhub/guard.py" "$REPO/gymhub/metrics.py" "$REPO/gymhub/gpufallback.py" "$REPO/gymhub/flashgpu.py" "$REPO/gymhub/agent_bench.py" "$REPO/gymhub/boxoffice.py" "$stage/gymhub/"
@@ -343,6 +354,10 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
   # Where the board asks the kill switch to close it (gymhub/guard.py); harmless before `gcp.sh guard`.
   env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME|GYMHUB_COMMIT=$(deploy_commit)"
+  # Only the build capability travels with the staging revision. No planner access there.
+  if [[ "$target" == staging && -n "$endpoint" ]]; then
+    env="$env|GYMHUB_BUILD_OPENCODE=1"
+  fi
   local settings
   settings="$(board_settings)"
   env="$env$settings$hosted_env"
@@ -374,15 +389,9 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_
     # Paid study plans have a separate opt-in from Arena. Only the sole authenticated
     # production owner can generate. The secret is a mounted file, never a build input.
     local planner_secret="" web_memory=512Mi
-    if [[ "$target" == production && -n "${PRODUCTION_PLANNER_ENDPOINT:-}" ]]; then
-      if [[ ! "$PRODUCTION_PLANNER_ENDPOINT" =~ ^[a-z0-9-]+\.us-west\.modal\.direct$ ||
-            ! "${PRODUCTION_PLANNER_SECRET:-}" =~ ^[a-zA-Z0-9_-]+:[0-9]+$ ||
-            "${OWNER_EMAIL:-}" == *,* || -z "${OWNER_EMAIL:-}" ]]; then
-        echo "Study planner needs one owner, a Modal endpoint and a versioned inference secret." >&2
-        return 1
-      fi
-      env="$env|GYMHUB_PLANNER_ENDPOINT=$PRODUCTION_PLANNER_ENDPOINT"
-      planner_secret=",/var/run/gymhub-planner/inference=$PRODUCTION_PLANNER_SECRET"
+    if [[ "$target" == production && -n "$endpoint" ]]; then
+      env="$env|GYMHUB_PLANNER_ENDPOINT=$endpoint"
+      planner_secret=",/var/run/gymhub-planner/inference=$planner_ref"
       web_memory=1Gi
     fi
     if [[ -z "${GOOGLE_CLIENT_ID:-}" ]]; then
@@ -466,7 +475,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_PLANNER_
 # exactly what was checked on staging. With a commit, refuse unless staging runs that commit.
 cmd_promote() {
   need_project
-  local want="${1:-}" staging="$SERVICE-staging" revision found image commit
+  local want="${1:-}" staging="$SERVICE-staging" revision found image commit has_planner
   revision="$(gcloud run services describe "$staging" --project "$PROJECT_ID" --region "$REGION" \
     --format='json(status.traffic,status.latestReadyRevisionName)' | "$PYTHON" -c 'import json, sys
 status = json.load(sys.stdin).get("status", {})
@@ -481,10 +490,9 @@ print(full[0] if full else "")')"
     | "$PYTHON" -c 'import json, sys
 revision = json.load(sys.stdin)
 env = {e.get("name"): e.get("value", "") for e in revision["spec"]["containers"][0].get("env", [])}
-print(revision.get("status", {}).get("imageDigest", ""), env.get("GYMHUB_COMMIT", ""))')"
-  image="${found% *}"
-  commit="${found##* }"
-  if [[ "$image" != *@sha256:* || -z "$commit" || "$commit" == "$image" ]]; then
+print(revision.get("status", {}).get("imageDigest") or "-", env.get("GYMHUB_COMMIT") or "-", env.get("GYMHUB_BUILD_OPENCODE", "0"))')"
+  read -r image commit has_planner <<< "$found"
+  if [[ "$image" != *@sha256:* || "$commit" == - || -z "$commit" ]]; then
     echo "$staging revision $revision has no image digest or GYMHUB_COMMIT (deployed before promote existed)." >&2
     echo "Deploy staging again, or build production from source: deploy/gcp.sh deploy" >&2
     exit 1
@@ -495,7 +503,7 @@ print(revision.get("status", {}).get("imageDigest", ""), env.get("GYMHUB_COMMIT"
   fi
   echo "Promoting staging's $revision (commit $commit) to production, no rebuild"
   echo "  image $image"
-  DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" cmd_deploy production
+  DEPLOY_IMAGE="$image" DEPLOY_COMMIT="$commit" DEPLOY_HAS_PLANNER="$has_planner" cmd_deploy production
 }
 
 deploy_workers() {
