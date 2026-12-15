@@ -310,6 +310,18 @@ const flashCourse = (() => {
   const studyKey = () => "gymhub:flash-study:" + state.me.user?.uid;
   const studyHref = slug => href("study") + "/" + encodeURIComponent(slug);
 
+  // Only link to readings backed by a chapter this learner can open.
+  function paperReadings(gyms) {
+    const course = gyms.find(gym => gym.id === id);
+    if (!course) return [];
+    return Object.entries(flashStudy.papers).flatMap(([slug, [name, author]]) => {
+      const chapter = course.problem_list?.find(problem => problem.slug === slug);
+      if (!chapter) return [];
+      return [{title: name, summary: chapter.title, paper: author, topic: "Paper reading",
+        format: "Paper guide", href: studyHref(slug), minutes: chapter.minutes, solved: isSolved(course, slug)}];
+    });
+  }
+
   function modeBar(problems, current) {
     let last;
     try { last = sessionStorage.getItem(studyKey()); } catch {}
@@ -397,6 +409,7 @@ const flashCourse = (() => {
             <button class="ft-step" type="button"></button></div>
         </section>
       </section>
+      ${relatedActivities(id)}
       <div class="ft-toolbar">
         <div role="group" aria-label="Learning path">${sections.map((label,i) =>
           `<button data-mode="${i}">${label} <span>${problems.filter(p => !i || mode(p) === i).length}</span></button>`).join("")}</div>
@@ -466,5 +479,5 @@ const flashCourse = (() => {
       }
     });
   }
-  return {id, title, canonical, runtime, catalog, load, render, renderStudy, path};
+  return {id, title, canonical, runtime, catalog, paperReadings, load, render, renderStudy, path};
 })();

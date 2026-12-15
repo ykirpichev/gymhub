@@ -251,13 +251,13 @@ function renderDrill(id) {
   const solo = skillRounds.some(item => item.id === id);
   const library = solo ? skillRounds : agentDrills;
   const drill = library.find(item => item.id === id);
-  if (!drill) return location.replace("#/tasks");
+  if (!drill) return location.replace(activityCrumb()[1]);
   const next = library[(library.indexOf(drill) + 1) % library.length];
-  setCrumbs([["Practice", "#/tasks"], [drill.title, null]]);
+  setCrumbs([activityCrumb(), [drill.title, null]]);
   const {steps} = drill;
   let turn = 0, score = 0;
   view.innerHTML = `<div class="studio agent-drill">
-    <header><a href="#/tasks">← All tasks</a>
+    <header>${activityBack()}
       <div class="pair-label">${solo ? studioIcon("target")+" Skill round" : studioIcon("bot")+" Human + agent · Simulation"} · ${drill.minutes} min</div>
       <h1>${esc(drill.title)}</h1><p>${esc(drill.summary)}</p></header>
     <section id="drill-turn"></section>
@@ -281,7 +281,7 @@ function renderDrill(id) {
       if (!solo && state.me?.env_tasks) {
         const task = state.me.practiceRepos?.find(t => t.gym + "/" + t.slug === drill.repo);
         slot.innerHTML = task ? `<a href="#/task/${drill.repo}">Try the repository with your agent · ${esc(task.title)} →</a>`
-          : '<a href="#/tasks">Explore practice tasks →</a>';
+          : '<a href="#/gyms">Browse activities →</a>';
       }
     } else {
       const phases = solo ? ["Predict", "Debug", "Apply"] : ["Investigate", "Review the patch", "Verify the fix"];

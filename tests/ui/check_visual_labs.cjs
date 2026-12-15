@@ -36,7 +36,7 @@ async function check(browser, width) {
     await route.fulfill({response,json:{...await response.json(),plan_agent:width>800}});
   });
   await page.goto(base+"/#/tasks");
-  await el(".lab-feature").waitFor();
+  await el("#task-format").waitFor();
   await capture("library");
   await el("#task-format").selectOption("Interactive lab");
   assert.equal(await el('.task-card[href^="#/tasks/lab/"]').count(),2);

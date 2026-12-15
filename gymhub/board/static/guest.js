@@ -52,7 +52,7 @@ const guestPractice = (() => {
     return '<a class="guest-back" href="#/">← Guest practice</a>';
   }
   function library() {
-    const drills = practiceItems([], []);
+    const drills = practiceItems();
     const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
     const total = drills.length + 1;
     view.innerHTML = `<div class="studio guest-library">
@@ -135,7 +135,7 @@ const guestPractice = (() => {
   }
 
   function simulations() {
-    const items = practiceItems([], []);
+    const items = practiceItems();
     view.innerHTML = `<div class="studio guest-library">
       ${nav()}<h1>Simulations</h1>
       <p><a href="#/tasks/engineering">AI Engineering Gym →</a> Lead two simulated agents through a release.</p>
