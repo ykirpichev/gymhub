@@ -301,3 +301,16 @@ def test_stored_and_bundled_papers_list_together(board, monkeypatch, tmp_path):
     reply = client(board).get("/api/guest/papers")
     assert reply.status_code == 200
     assert [c["id"] for c in reply.json()["papers"]] == [stored["id"], "bundled-one"]
+
+
+def test_pasting_shipped_papers_is_free(board, drafting, monkeypatch, tmp_path):
+    owner, ann = _people(board)
+    shipped = paperpaths.verify(paper(), raw())[0]
+    (tmp_path / "one.json").write_text(json.dumps(shipped))
+    monkeypatch.setattr(board_papers, "BUNDLED", tmp_path)
+    board_papers._forget()
+    for pid, slug in [(shipped["arxiv"], shipped["id"]), ("2205.14135", "flash-attention")]:
+        reply = ann.post("/api/papers/read", json={"arxiv": pid}, headers=H)
+        assert reply.json() == {"id": slug, "status": "published", "new": False}
+        assert owner.post("/api/admin/papers/links", json={"text": pid}, headers=H).json()["papers"][0]["id"] == slug
+    assert not drafting and board_papers._today_count(board.store) == 0

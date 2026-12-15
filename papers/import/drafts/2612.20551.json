@@ -1,0 +1,258 @@
+{
+  "short": "SENS",
+  "topic": "llm",
+  "blurb": "How can you choose fresh, verifiable training problems as a language model changes, without maintaining a growing problem bank? SENS uses differences between related model copies to drive problem synthesis and training.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should it learn next?",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Introduction",
+          "page": 1,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Method motivation",
+          "page": 2,
+          "find": "3 Method"
+        }
+      ],
+      "aid": "Suppose you are training a math model and must decide what problems to generate for its next update. Reusing a fixed set can stop being useful; making problems longer or more complicated does not ensure that the model can learn from them.\n\nSENS compares a **student** with a same-architecture **teacher** produced by reinforcement learning (RL). For example, even if both eventually answer a counting question correctly, they might assign different probabilities to the next step of a partial solution. The method uses those differences to find potentially useful questions, then uses on-policy distillation (OPD) to train the student on its own solution prefixes with teacher token feedback. A deterministic interpreter supplies exact answers for subsequent RL. The loop refreshes both the problems and the teacher; it is not training from scratch without pretrained knowledge.",
+      "claims": [
+        {
+          "text": "The authors argue that a problem’s value depends on the policy’s distribution over reasoning states.",
+          "page": 1,
+          "quote": "Data utility depends on how the current policy distributes\nprobability over the reasoning states a problem in-\nduces."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why might a question be worth considering for distillation even if both models get its final answer right?",
+        "choices": [
+          [
+            "Their next-token preferences can differ along a student-generated solution.",
+            true
+          ],
+          [
+            "Correct answers guarantee that the question will improve the student.",
+            false
+          ],
+          [
+            "The teacher must have access to a hidden answer while solving it.",
+            false
+          ],
+          [
+            "The question's surface complexity directly measures its training value.",
+            false
+          ]
+        ],
+        "why": "OPD can use token-level differences on student prefixes, not just disagreement about the final answer. A difference is a selection signal, not a guarantee of improvement.",
+        "hint": "Consider what the models output before their final answers."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does one round work?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Loop diagram",
+          "page": 2,
+          "find": "Figure 1:Overview of the SENS loop."
+        },
+        {
+          "label": "Scoring and updates",
+          "page": 3,
+          "find": "Post-OPD Re-Selection and Teacher Update."
+        }
+      ],
+      "aid": "A fixed interpreter turns a generated finite-integer specification into a question and an exact answer. **Toy example:** generate “How many integers from 1 to 4 are even?” and verify the answer by enumeration. On a student-sampled solution, compare teacher and student token distributions; the divergence score A summarizes their supported differences, with length and truncation adjustments. The generator is trained to find such questions, and selected examples train the student by OPD.\n\nThen score a fresh, disjoint pool using the updated student. For each question, estimate both models' accuracies from sampled answers and rank by:\n\n$$w_k(q)=A(q;S_{k+1},T_k)\\,[\\hat p_{T_k}(q)-\\hat p_{S_{k+1}}(q)]_+.$$\n\nThe bracket clips negative differences to zero. Unlike selecting by divergence alone, this also favors a remaining teacher accuracy advantage. Verified RL starts from a copy of the updated student and produces the next teacher.",
+      "claims": [
+        {
+          "text": "The authors use a separate candidate pool for RL selection and create the next teacher from the updated student.",
+          "page": 2,
+          "quote": "disjoint poolBk re-selects RL problems by divergence and accuracy\nadvantage, and GRPO from a copy ofSk+1 yieldsTk+1."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "After distillation, a candidate has high divergence but the teacher's estimated accuracy is lower than the student's. What happens to its RL ranking score?",
+        "choices": [
+          [
+            "It becomes zero because the estimated advantage is clipped at zero.",
+            true
+          ],
+          [
+            "It stays high because divergence alone determines the score.",
+            false
+          ],
+          [
+            "It becomes negative and is used as a penalty in the RL reward.",
+            false
+          ],
+          [
+            "It becomes high because the student already solves it more often.",
+            false
+          ]
+        ],
+        "why": "The score multiplies divergence by the positive part of teacher accuracy minus student accuracy. A negative estimated advantage contributes zero.",
+        "hint": "Inspect the positive-part brackets before multiplying."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What did selection reveal?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Main benchmark results and setup",
+          "page": 4,
+          "find": "4.2 Main Results"
+        },
+        {
+          "label": "Selection diagnostic",
+          "page": 7,
+          "find": "Mean-KL Blind Spot and Outcome Re-Selection."
+        },
+        {
+          "label": "Study limitations",
+          "page": 9,
+          "find": "Limitations"
+        }
+      ],
+      "prediction": {
+        "prompt": "In round 9, overall teacher and post-OPD student accuracy on the fresh candidate pool is nearly equal. The authors then select tasks using divergence multiplied by positive estimated teacher accuracy advantage. What will the measured teacher-student accuracy gap on the selected tasks look like?",
+        "options": [
+          "A much larger positive teacher advantage on the selected tasks.",
+          "A gap still close to zero, because overall accuracy is nearly equal."
+        ],
+        "correct": 0,
+        "why": "The selected tasks show a 23.63-point teacher advantage even though the full-pool gap is nearly zero. Sparse decisions can affect correctness while being diluted in token-averaged divergence; selecting on outcome advantage concentrates those cases."
+      },
+      "aid": "On Qwen3-4B, the six-benchmark math macro average rises from 43.77% for the cold-start teacher to 68.05% after nine rounds. Competition scores average 16 samples per problem; MATH500 uses four. The round-9 diagnostic is more specific: across the full fresh pool, teacher and student accuracy are nearly equal, but on 256 re-selected tasks they are 84.62% and 60.99%, respectively. Selection uses those same estimated accuracies, so this is not an independent test of how well the score generalizes to new rollouts.\n\nThe study uses one model family and lacks multi-seed, matched-budget component ablations. It therefore does not establish that every loop component caused the gains or that they transfer to other models. Repeat across seeds and architectures, comparing the full loop against divergence-only selection and other simpler alternatives at matched compute.",
+      "claims": [
+        {
+          "text": "The authors report a 23.63-percentage-point teacher accuracy advantage on the round-9 re-selected tasks.",
+          "page": 7,
+          "quote": "teacher accuracy on the 256 re-selected tasks\nleads by+23.63 pp(84.62% vs. 60.99%, 253/256\nmixed-reward groups)."
+        },
+        {
+          "text": "The authors report that their nine-round study does not include multiple base models or multi-seed variance.",
+          "page": 9,
+          "quote": "uses one base model (Qwen3-4B) without larger\nscales, other model families, multi-seed variance"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What conclusion is justified by the round-9 selection diagnostic?",
+        "choices": [
+          [
+            "The selection procedure found a subset with a large estimated teacher advantage, but the diagnostic alone does not prove the selection caused benchmark gains.",
+            true
+          ],
+          [
+            "A near-zero full-pool gap means no individual problem can have a useful accuracy gap.",
+            false
+          ],
+          [
+            "The selected-set gap independently validates the selector on unseen rollouts.",
+            false
+          ],
+          [
+            "The results isolate the causal contribution of every component in the loop.",
+            false
+          ]
+        ],
+        "why": "The selection and reported subset gap use estimated outcomes, and the paper lacks matched-budget component ablations. The diagnostic is informative but not a causal isolation.",
+        "hint": "Separate a property of a selected subset from evidence that selection caused downstream improvement."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new over A2D?",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Closest distillation predecessors",
+          "page": 2,
+          "find": "On-Policy Distillation and Divergence-Driven"
+        },
+        {
+          "label": "Related-paradigm comparison",
+          "page": 3,
+          "find": "Table 1:Comparison of SENS with related paradigms across feedback sources, data adaptation, and supervision evolution."
+        }
+      ],
+      "aid": "The closest cited predecessor is A2D: it already uses support-aware teacher–student divergence to guide prompt synthesis for distillation. DF-OPD also studies self-generated prompts for distillation. Thus, synthetic prompts, OPD, and divergence-based selection are not individually new here.\n\nSENS combines these ingredients into a repeated loop: a verifiable RL update creates a related teacher; divergence drives synthesis and OPD; a fresh pool is re-ranked using both divergence and estimated outcome advantage; and RL on a student copy creates the next teacher. Deterministic verification also has predecessors, including Absolute Zero. The contribution is this particular integration and its multi-round study, not a new verifier or distillation primitive. If you only need to transfer an available teacher once, a simpler single-round distillation approach may be enough; the paper does not establish the extra loop's benefit under matched compute.",
+      "claims": [
+        {
+          "text": "The authors credit DF-OPD and A2D with prior single-round synthetic-prompt and divergence-driven distillation work.",
+          "page": 2,
+          "quote": "DF-OPD [ 20] and A2D [ 33] validate\nself-generated prompts and support-aware diver-\ngence rewards for single-round distillation"
+        },
+        {
+          "text": "The authors characterize their synthesis score as following A2D.",
+          "page": 3,
+          "quote": "Following\nA2D [33], we compute support-aware divergence:"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "You have a fixed teacher and need only one transfer into a student. Which starting point best matches the paper's comparison?",
+        "choices": [
+          [
+            "Try a single-round synthetic-prompt OPD method before adding the full repeated SENS loop.",
+            true
+          ],
+          [
+            "Assume SENS invented OPD and divergence-based prompt synthesis.",
+            false
+          ],
+          [
+            "Use repeated RL teacher refreshes because a fixed teacher cannot provide token feedback.",
+            false
+          ],
+          [
+            "Discard deterministic verification because it cannot be combined with generated tasks.",
+            false
+          ]
+        ],
+        "why": "A2D and related work already address single-round synthetic distillation. The added SENS machinery is aimed at refreshing supervision across rounds.",
+        "hint": "Distinguish transferring one existing teacher from repeatedly creating a new one."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you apply the score?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Without notes: after OPD, task A has divergence 0.30, teacher accuracy 40%, and student accuracy 70%. Task B has divergence 0.10, teacher accuracy 65%, and student accuracy 45%. Which receives the higher SENS RL selection score?",
+        "choices": [
+          [
+            "Task B",
+            true
+          ],
+          [
+            "Task A",
+            false
+          ],
+          [
+            "They tie at zero.",
+            false
+          ],
+          [
+            "They tie at a positive score.",
+            false
+          ]
+        ],
+        "why": "Task A's negative teacher advantage is clipped to zero. Task B has score 0.10 × 0.20 = 0.02.",
+        "hint": "Use accuracy differences as fractions and reconsider how a negative advantage is handled."
+      }
+    }
+  ]
+}

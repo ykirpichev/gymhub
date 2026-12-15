@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import random
 import re
 import unicodedata
@@ -241,7 +242,7 @@ def _check_ok(check: dict) -> str | None:
         return None
     if check.get("kind") == "number":
         answer, tolerance = check.get("answer"), check.get("tolerance")
-        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (answer, tolerance)) or tolerance < 0:
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (answer, tolerance)) or tolerance < 0:
             return "a number check needs a numeric answer and tolerance"
         return None
     return "unknown check kind"
@@ -290,10 +291,22 @@ def verify(paper: Paper, raw: dict, seed: str | None = None) -> tuple[dict, dict
             out_check["choices"] = choices
         else:
             out_check.update(answer=float(check["answer"]), tolerance=float(check["tolerance"]))
-            if str(check.get("hint") or "").strip():
-                out_check["hint"] = str(check["hint"]).strip()[:300]
+        if str(check.get("hint") or "").strip():
+            out_check["hint"] = str(check["hint"]).strip()[:300]
+        extra = {}
+        prediction = step.get("prediction")
+        if sid == "results" and claims and isinstance(prediction, dict):
+            options = prediction.get("options")
+            correct = prediction.get("correct")
+            if (isinstance(options, list) and len(options) == 2 and type(correct) is int and correct in (0, 1)
+                    and all(isinstance(v, str) and v.strip() and len(v) <= 600
+                            for v in [*options, prediction.get("why"), prediction.get("prompt")])
+                    and options[0].strip().casefold() != options[1].strip().casefold()):
+                if rng.randrange(2):
+                    options, correct = options[::-1], 1 - correct
+                extra["prediction"] = dict(prompt=prediction["prompt"], options=options, correct=correct, why=prediction["why"])
         minutes = step.get("minutes")
-        steps.append({"id": sid, "title": str(step.get("title") or sid).strip()[:80],
+        steps.append({**extra, "id": sid, "title": str(step.get("title") or sid).strip()[:80],
                       "minutes": int(minutes) if isinstance(minutes, (int, float)) and 1 <= minutes <= 30 else 8,
                       **({"recall": True} if recall else {"read": read, "claims": claims}),
                       "aid": str(step.get("aid") or "").strip(), "check": out_check})

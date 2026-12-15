@@ -1,0 +1,271 @@
+{
+  "id": "mtvedit",
+  "title": "MTVEdit",
+  "full": "MTVEdit-Bench: Benchmarking Editability and Audio-Visual Quality in Multi-Turn Video Editing",
+  "authors": "Lovart Research, Haofan Wang et al. · 2026",
+  "arxiv": "2612.20174",
+  "pdf": "https://arxiv.org/pdf/2612.20174",
+  "topic": "vision",
+  "blurb": "A video editor must make successive revisions without degrading the picture or soundtrack. This paper benchmarks that trade-off and trains an editor on its own multi-turn outputs.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should you measure?",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 3.1, degradation",
+          3
+        ],
+        [
+          "Section 3.3, drift controls",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report that direct latent handover does not prevent visual and audio fidelity loss across the tested models.",
+          4,
+          "Direct latent handover avoids repeated V AE round trips and MP4 transcoding in the feedback path, yet all three models lose visual and audio fidelity as they process their own outputs."
+        ]
+      ],
+      "aid": "Suppose you must choose an editor for ten rounds of client revisions. A single-edit pass rate is not enough: the sign text may be right on every turn while the background darkens or the dialogue becomes distorted. The paper calls this accumulating loss **drift**. It separates whether each requested change succeeds from whether video and audio remain usable.\n\nThe authors also separate possible sources of drift. Repeated encoding and decoding can lose information; exporting and reading compressed files can add errors; and the editing model itself can change supposedly preserved content. Passing internal representations, or *latents*, directly between turns bypasses repeated reconstruction and export in the feedback path, but does not by itself guarantee preservation.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A correct sign-text edit leaves speech intelligible but slightly less clear. What should the evaluation capture?",
+        "why": "The paper distinguishes success on the requested change from perceptual quality. A slight clarity loss can be measured even when the speech remains preserved.",
+        "choices": [
+          [
+            "The edit must pass and audio need not be measured because it was not the target.",
+            false
+          ],
+          [
+            "Similarity to the original clip alone determines whether the edit succeeded.",
+            false
+          ],
+          [
+            "The edit can pass while a separate audio-quality measure declines.",
+            true
+          ],
+          [
+            "The edit must fail because any audio-quality loss invalidates the requested text change.",
+            false
+          ]
+        ],
+        "hint": "Consider whether accomplishing an instruction and maintaining delivery quality are the same property."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does training limit drift?",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 5.1, overview",
+          8
+        ],
+        [
+          "Figure 3, training path",
+          9
+        ],
+        [
+          "Section 5.3, masked distillation",
+          10
+        ],
+        [
+          "Section 5.3, preservation losses",
+          11
+        ]
+      ],
+      "claims": [
+        [
+          "The authors describe using different sources for coarse and fine preservation targets.",
+          8,
+          "Outside that region, frequency-split preservation anchors coarse appearance to a running reference and fine detail to the current input."
+        ]
+      ],
+      "aid": "Toy example: a jacket has already been recolored red, and the next instruction is to add a logo. The student edits its own previous output. A frozen teacher instead sees the original clip and the combined instruction, “recolor red and add a logo.” A critic estimates the student's output distribution; the teacher–critic gap supplies a correction.\n\nUnlike applying that correction everywhere, MTVEdit estimates a spatiotemporal edit mask and uses it only around the intended change. Its key target is $$V_t^{\\mathrm{target}}=\\operatorname{sg}(\\hat V_t+m_t\\odot\\Delta_t),$$ where the mask is \\(m_t\\), the projected correction is \\(\\Delta_t\\), and stop-gradient makes the target fixed during the student update. Outside the mask, a running reference anchors coarse color and lighting, while the current input anchors fine detail. An audio loss targets the current soundtrack. Keep and undo turns provide additional preservation and restoration practice.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why use a running reference for coarse appearance outside the edit region instead of always copying coarse appearance from the latest input?",
+        "why": "A stable reference can resist propagating existing coarse drift. It is updated in edit regions so that intended changes can persist.",
+        "choices": [
+          [
+            "The running reference removes the need for an edit mask.",
+            false
+          ],
+          [
+            "The latest input may already contain accumulated color or lighting drift.",
+            true
+          ],
+          [
+            "The running reference is guaranteed to contain the final result of every future edit.",
+            false
+          ],
+          [
+            "The latest input has no useful fine detail after the first turn.",
+            false
+          ]
+        ],
+        "hint": "Think about what happens if each new preservation target already includes the previous turn's error."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Before reading the results: H3–Pika performs ten local visual edits on each of 85 clips, with direct audio and video latent handover. How does its mean audio production-quality score change from the first edit to the last?",
+        "options": [
+          "It stays within one point of its first-edit score.",
+          "It falls by more than two points on the 1–10 scale."
+        ],
+        "correct": 1,
+        "why": "The reported mean change is −2.53 despite every requested edit being visual. The soundtrack also passes through the editing model, so leaving audio out of the instruction does not guarantee it will remain unchanged; the comparison alone does not isolate the precise cause."
+      },
+      "id": "results",
+      "title": "What survived ten edits?",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 4.4, evaluation protocol",
+          7
+        ],
+        [
+          "Section 6.3, measured outcomes",
+          13
+        ],
+        [
+          "Tables 3 and 4, model comparison",
+          14
+        ],
+        [
+          "Section 8, limitations",
+          18
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report the ten-turn audio-quality changes for both models on MTVEdit-Bench-H3.",
+          13,
+          "Although all edits target visual content, PQ falls by 0.60 points for MTVEdit and 2.53 for H3–Pika."
+        ],
+        [
+          "The authors report that MTVEdit has lower average editing success in three of four evaluated groups.",
+          12,
+          "MTVEdit leads in final-turn TQ, VQR, and PQ in all four groups but trails H3–Pika in average editing success in three of them"
+        ]
+      ],
+      "aid": "On the 85 ten-turn MTVEdit-Bench-H3 chains, H3–Pika's audio production quality fell 2.53 points from the first edit to the last; MTVEdit's fell 0.60. MTVEdit's average edit success was 84.9%, versus 86.6% for H3–Pika. Thus better quality retention did not imply better average instruction following.\n\nThe authors also compare chains where both models passed every turn, but edit magnitudes can still differ. Scores are automated assessments, and the main editing tests use local visual edits on generated clips—not global edits, requested audio changes, or real-footage evaluation. A useful follow-up would run matched global and audio-edit chains on real footage, with human quality judgments and an ablation of each preservation loss.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can the jointly successful-chain comparison establish?",
+        "why": "Conditioning on both models passing reduces one interpretation of the gap, but it does not equalize edit magnitude or isolate individual training components.",
+        "choices": [
+          [
+            "A quality gap remains among chains where both models passed every local-edit verdict, though the requested changes may differ in magnitude.",
+            true
+          ],
+          [
+            "The models made identical pixel-level edits on every selected chain.",
+            false
+          ],
+          [
+            "The preservation losses individually caused the entire quality gap.",
+            false
+          ],
+          [
+            "The quality advantage necessarily extends to requested audio edits on real footage.",
+            false
+          ]
+        ],
+        "hint": "A binary pass verdict does not specify exactly how much each model changed the clip."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new here?",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 2.1, closest methods",
+          2
+        ],
+        [
+          "Sections 2.2–2.3, benchmark context",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The authors identify ACEdit's distribution-matching framework as the basis for MTVEdit's video adaptation.",
+          8,
+          "we follow ACEdit [ 8] and use distribution matching distillation (DMD) [ 9]."
+        ],
+        [
+          "The authors distinguish their benchmark from conversation-goal video evaluation by its turn-input comparison and quality tracking.",
+          3,
+          "MTVEdit-Bench asks whether each request succeeds on the clip actually supplied at that turn and how video and audio quality change across turns."
+        ]
+      ],
+      "aid": "The closest training predecessor is ACEdit: it already uses a teacher that sees the original image and a compound instruction to supervise a student making sequential edits. MTVEdit extends that distribution-matching approach to video, adds estimated-region masking, splits preservation into coarse and fine components, and preserves audio during visual edits. These are targeted adaptations, not an entirely new distillation framework.\n\nOn evaluation, image benchmarks already track multi-turn success and drift; ChatVE-Bench evaluates conversation-level video goals. MTVEdit-Bench instead judges each request against the clip actually supplied at that turn and separately tracks audio and visual quality. If a workflow has only short image chains, an existing image benchmark and ACEdit-style training may be sufficient; video-specific temporal and soundtrack tests matter when those streams must survive repeated revisions.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which project most directly needs MTVEdit-Bench's added evaluation rather than only a multi-turn image benchmark?",
+        "why": "The benchmark adds turn-by-turn video and audio quality measurement alongside edit success, addressing risks absent from a still-image-only workflow.",
+        "choices": [
+          [
+            "A still-image workflow concerned only with whether one object was recolored.",
+            false
+          ],
+          [
+            "A video revision pipeline where unrequested soundtrack degradation and temporal quality matter.",
+            true
+          ],
+          [
+            "A video compression experiment with no editing model or edit instructions.",
+            false
+          ],
+          [
+            "An image classifier whose inputs are never edited.",
+            false
+          ]
+        ],
+        "hint": "Look for requirements involving streams and behavior that a sequence of still images cannot fully represent."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team edits a moving car's badge over six turns. The final badge is correct, but the sky shifts color and the music becomes muffled. Which plan best tests and addresses the problem?",
+        "why": "The plan separates responsiveness from accumulated quality loss and exposes training to the model's own intermediate outputs while protecting content outside the edit.",
+        "choices": [
+          [
+            "Evaluate only the first edit and assume later outputs have the same quality.",
+            false
+          ],
+          [
+            "Measure only similarity to the original, treating all differences as errors.",
+            false
+          ],
+          [
+            "Measure only the final badge, then train the model to copy every input unchanged.",
+            false
+          ],
+          [
+            "Track per-turn edit success and separate video and audio quality; train on the model's own rollouts with localized edit guidance and preservation targets.",
+            true
+          ]
+        ],
+        "hint": "The requested badge change and the unintended sky and music changes require different signals."
+      }
+    }
+  ],
+  "submitted": "2026-12-12",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "short": "PreMortem",
+  "topic": "agents",
+  "blurb": "Should a coding agent ask an LLM to screen proposed optimizations before spending time building and benchmarking them? PreMortem evaluates what such a judge can predict and whether its judgments are worth their cost.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Judge or run?",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Introduction",
+          "page": 1,
+          "find": "1 INTRODUCTION"
+        },
+        {
+          "label": "Workflow and prediction tasks",
+          "page": 2,
+          "find": "Figure 1:Predicting the outcome of a code change before executing it."
+        }
+      ],
+      "aid": "Suppose your agent proposes a faster data-processing routine. Do you implement and benchmark it immediately, or first ask another model whether it is promising? The second option could avoid wasted work, but the review and the information it needs also cost time.\n\nPreMortem records agent-generated changes and their measured effects, then asks LLM judges to predict those effects without seeing the outcomes. A **pointwise** judge scores one change—for example, the probability that a caching plan improves runtime by more than 1%. A **pairwise** judge chooses between two changes, while a **listwise** judge ranks five. The judge can receive an idea, a plan, or an implemented code diff, depending on the condition. These are different decisions at different points in the workflow, not interchangeable tests of one capability.",
+      "claims": [
+        {
+          "text": "The authors report that only 29% of measured changes improved their primary metric by more than 1%.",
+          "page": 1,
+          "quote": "only 29% of the measured changes improve their task’s primary metric by more than 1%"
+        },
+        {
+          "text": "The authors propose evaluating judges before the agent measures a change’s performance.",
+          "page": 2,
+          "quote": "We ask a judge to predict the outcome of each change using information available before the agent measures its performance."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Your agent has one plan and must decide whether to reject it before implementation. Which benchmark query most directly matches that decision?",
+        "choices": [
+          [
+            "Pointwise: estimate the probability that this change is a gain.",
+            true
+          ],
+          [
+            "Pairwise: choose which of two changes has the larger effect.",
+            false
+          ],
+          [
+            "Listwise: order five changes by expected effect.",
+            false
+          ],
+          [
+            "Measure the implemented patch and report its observed effect.",
+            false
+          ]
+        ],
+        "why": "The decision concerns a single candidate before implementation, so a pointwise gain probability is the closest match. Measurement is the later outcome used to evaluate the prediction.",
+        "hint": "Consider how many candidates are available and whether the decision happens before or after execution."
+      }
+    },
+    {
+      "id": "method",
+      "title": "What is predicted?",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Problem formulation",
+          "page": 3,
+          "find": "2.1 PROBLEM FORMULATION"
+        },
+        {
+          "label": "Information conditions and change relationships",
+          "page": 5,
+          "find": "2.4 CHANGETYPES, QUERYFORMATS ANDINFORMATIONCONDITIONS"
+        }
+      ],
+      "aid": "The paper measures a patch against its **own starting code**, not necessarily the original repository. Its relative effect is\n\n$$\\Delta(c)=\\frac{\\sigma_\\tau\\left[m_\\tau(s_c\\oplus c)-m_\\tau(s_c)\\right]}{|m_\\tau(s_c)|}.$$\n\nHere, the sign term makes positive values improvements regardless of whether the metric should go up or down. **Toy example:** if latency falls from 100 ms to 98 ms, the effect is +2%, a gain because it exceeds 1%. The judge sees the task and, say, the idea plus plan; it predicts a probability before seeing that measurement. The baseline is the agent’s own idea-level reviewer score, made before it sees a plan.\n\nThe authors also compare changes in pairs and lists. Some later changes build on an accepted earlier patch, so their starting states differ. That distinction matters: comparing incremental effects is not always the same as choosing two alternative patches for the same code. Zero-baseline cases instead use an absolute threshold; broken patches are analyzed separately.",
+      "claims": [
+        {
+          "text": "The authors define each change’s effect relative to its own starting code.",
+          "page": 3,
+          "quote": "We measure its effect relative to this state"
+        },
+        {
+          "text": "The authors note that changes can have different starting code because accepted improvements become later baselines.",
+          "page": 3,
+          "quote": "Changes may have different starting codes because accepted improvements become the baselines for subsequent changes."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A later patch starts from code that already includes an earlier accepted patch. Why is comparing their measured effects different from choosing between two alternatives for the same starting code?",
+        "choices": [
+          [
+            "Each effect is incremental to a different starting state, so the comparison does not directly answer which alternative to apply to one state.",
+            true
+          ],
+          [
+            "The later patch has no measurable effect because it contains an earlier improvement.",
+            false
+          ],
+          [
+            "The later patch must be a gain because its starting code was accepted.",
+            false
+          ],
+          [
+            "Relative effects are always comparable only when both metrics increase.",
+            false
+          ]
+        ],
+        "why": "A successor is measured after its predecessor is already present. Its incremental effect answers a different question from a head-to-head choice on a shared baseline.",
+        "hint": "Track which version of the code is in the denominator for each measurement."
+      }
+    },
+    {
+      "id": "results",
+      "title": "Does judging save time?",
+      "minutes": 9,
+      "read": [
+        {
+          "label": "Cost comparison",
+          "page": 11,
+          "find": "4.5 COST–BENEFIT ANALYSIS(RQ5)"
+        },
+        {
+          "label": "Study limitations",
+          "page": 12,
+          "find": "Limitations.Scope."
+        }
+      ],
+      "prediction": {
+        "prompt": "The authors compare two policies over 47 recorded lists: build one randomly chosen candidate, or prepare five plans, let GPT-6 Astra rank them, and build the top choice. Which has lower estimated agent time per gain?",
+        "options": [
+          "Building one random candidate has lower estimated time per gain.",
+          "Ranking five plans first has lower estimated time per gain."
+        ],
+        "correct": 0,
+        "why": "Preparing all five plans consumes time even though only one is built. The paper reports that ranking improves the chance of a gain, but that improvement does not offset the preparation cost in this comparison."
+      },
+      "aid": "Across the 47 unrelated lists, the recorded-time calculation estimates **117 minutes per gain** for building one random candidate versus **265 minutes per gain** for ranking five plans with GPT-6 Astra and building the top one. The plan policy has a higher observed gain rate—34% versus 28%—but spends much more time preparing candidates. This illustrates why predictive quality alone does not establish workflow savings.\n\nThe authors also estimate that pointwise filtering can help when replacement ideas are cheap; under their longer idea-generation estimates, no gate significantly reduces pooled time per gain. These are calculations using recorded stage times, not a randomized deployment of a judge inside an evolving search. The original benchmark comes from one agent and is concentrated in one task source. A useful follow-up would run matched agents with and without judging on new repositories, measuring end-to-end time per accepted improvement and including the cost of discarded candidates.",
+      "claims": [
+        {
+          "text": "The authors say ranking raises the chance of a gain but requires substantial preparation.",
+          "page": 11,
+          "quote": "Although ranking improves the chance of a gain (Table 2), preparing five plans or diffs incurs substantial costs."
+        },
+        {
+          "text": "Using recorded median stage times, the authors found no time-per-gain reduction from ranking five plans or diffs on any of the three sources.",
+          "page": 11,
+          "quote": "Using the agent’s recorded median stage times, neither strategy reduces time per gain relative to random selection on any of the three sources."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What can you conclude from the higher gain rate of the five-plan policy?",
+        "choices": [
+          [
+            "It selects gains more often in this recorded comparison, but its extra preparation cost can outweigh that benefit.",
+            true
+          ],
+          [
+            "It must reduce end-to-end time per gain in a live agent.",
+            false
+          ],
+          [
+            "Its predictions are useless because its estimated cost is higher.",
+            false
+          ],
+          [
+            "Every plan-ranking policy will be more expensive on every future task.",
+            false
+          ]
+        ],
+        "why": "Selection quality and total cost are separate. The recorded-time calculation favors random selection here, but it does not establish the outcome of every possible deployment.",
+        "hint": "Separate the probability of selecting a gain from the time spent producing candidates."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What changed from prior work?",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Related work",
+          "page": 12,
+          "find": "6 RELATED WORK"
+        },
+        {
+          "label": "Agent forecast baselines",
+          "page": 6,
+          "find": "In-Loop and Reference Baselines."
+        }
+      ],
+      "aid": "The closest predecessors cited are Zheng et al., who predict which of two machine-learning solutions will score higher and use the predictor inside an agent, and Foster et al., who integrate LLM-based research preference models into search. PreMortem’s contribution is primarily a benchmark and analysis, not a new trained judge: it studies concrete edits relative to their own starting code, varies what the judge sees, compares against the proposing agent’s forecasts, and separates dependent edits from unrelated ones.\n\nThe use of LLM preferences and the basic idea of judging before execution are therefore incremental. Its offline evaluation also stops short of the in-loop evidence those predecessors pursue. For an engineer, the relevant simpler option is the agent’s existing reviewer score: if it already ranks candidates well enough at the idea stage, an additional model call and extra planning may not justify their cost. Compare them using matched information and the actual downstream decision.",
+      "claims": [
+        {
+          "text": "The authors cite Zheng et al. as predicting which of two machine-learning solutions scores higher and using the predictor inside an agent.",
+          "page": 12,
+          "quote": "Zheng et al. (2026) predict which of two machine-learning solutions will score higher before either is executed and use this predictor inside an agent."
+        },
+        {
+          "text": "The authors distinguish their offline evaluation from the in-loop work of Zheng et al. and Foster et al.",
+          "page": 12,
+          "quote": "Unlike Zheng et al. (2026) and Foster et al. (2026), we evaluate the judges offline on recorded runs."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "When is the agent’s existing reviewer score a particularly important baseline?",
+        "choices": [
+          [
+            "When deciding whether an additional judge provides enough value beyond information the agent already produces.",
+            true
+          ],
+          [
+            "Only when the reviewer has already seen the measured outcome.",
+            false
+          ],
+          [
+            "Only when the external judge uses the identical model and prompt.",
+            false
+          ],
+          [
+            "When the objective is to eliminate the need for correctness tests.",
+            false
+          ]
+        ],
+        "why": "An external judge should be compared with the signals already available to the workflow, while accounting for differences in information and cost.",
+        "hint": "Think about what decision the extra model call must improve upon."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Without notes: on a new workload, a random-build policy takes 40 minutes per decision and gains 25% of the time. A screening policy takes 75 minutes per decision and gains 50% of the time. Which interpretation is best, using minutes per gain?",
+        "choices": [
+          [
+            "Screening estimates 150 minutes per gain versus 160 for random, but a live comparison is still needed.",
+            true
+          ],
+          [
+            "Random estimates 40 minutes per gain versus 75 for screening, so screening is worse.",
+            false
+          ],
+          [
+            "Screening estimates 75 minutes per gain because half its decisions succeed.",
+            false
+          ],
+          [
+            "Screening must generalize because its gain rate is twice as high.",
+            false
+          ]
+        ],
+        "why": "Divide decision time by the gain probability: 75 / 0.50 = 150 and 40 / 0.25 = 160. Those estimates alone do not prove savings in a live search.",
+        "hint": "Include the time spent on unsuccessful decisions, not just the duration of a successful one."
+      }
+    }
+  ]
+}

@@ -269,8 +269,22 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </form>`;
   }
 
+  function predictionHtml(prediction, pick) {
+    const {prompt, options, correct, why} = prediction;
+    const answered = pick !== undefined;
+    const lead = pick === -1 ? "Reported outcome" : pick === correct ? "You predicted it" : "The authors found the opposite";
+    return `<section class="paper-predict">
+      <span class="paper-tag">Predict the result · ungraded</span>
+      <p><b>${esc(prompt)}</b></p>
+      ${answered ? `<p tabindex="-1" role="status"><b>${lead} — ${esc(options[correct])}</b> ${esc(why)}</p>`
+        : `<div>${options.map((option, i) => `<button type="button" data-pick="${i}">${esc(option)}</button>`).join("")}</div>
+           <button type="button" class="paper-reveal" data-pick="-1">Go straight to the evidence</button>`}
+    </section>`;
+  }
+
   function stepHtml(paper, step, index, data, open) {
     const done = data.done.includes(step.id);
+    const pick = data.predictions?.[step.id] ?? (done ? -1 : undefined);
     const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
     const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">${esc(paper.claimsNote || "(their measurements, on A100 GPUs; not re-run by GymHub)")}</span>
       <ul>${step.claims.map(([text, n, quote]) => `<li>${esc(text)} <a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a>${quote ? `<q class="paper-quote">${esc(quote)}</q>` : ""}</li>`).join("")}</ul></div>` : "";
@@ -278,11 +292,14 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
+        ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
+        <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
-        <div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>
+        ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
         ${step.lab ? mergeLab() : ""}
         ${claims}
         ${checkHtml(step, data)}
+        </div>
         ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
         ${step.study ? `<p class="small"><a href="${studyHref(paper, step.study)}">Go deeper in the study reader →</a></p>` : ""}
       </div>
@@ -337,7 +354,29 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     bindAnyPaper(view);
     const slot = view.querySelector("[data-library]");
     const cards = await library.cards();
-    if (slot?.isConnected && cards.length) slot.innerHTML = `<h2 class="papers-section">New papers</h2>${cards.map(libraryCard).join("")}`;
+    if (slot?.isConnected && !cards) {
+      slot.innerHTML = '<p role="alert">The paper library could not load. <button class="small-button">Retry</button></p>';
+      slot.querySelector("button").onclick = list;
+    } else if (slot?.isConnected && cards.length) {
+      const topics = [...new Set(cards.map(c => c.topic).filter(Boolean))].sort();
+      slot.innerHTML = `<h2 class="papers-section">New papers</h2>
+        <div class="paper-filters">
+          <input type="search" placeholder="Find a paper or arXiv ID" aria-label="Search papers">
+          <select aria-label="Filter by topic"><option value="">All topics</option>
+            ${topics.map(t => `<option value="${esc(t)}">${esc(topicLabel(t))}</option>`).join("")}
+          </select><span class="small muted" role="status"></span>
+        </div><div data-cards></div>`;
+      const search = slot.querySelector("input"), topic = slot.querySelector("select");
+      const update = () => {
+        const query = search.value.trim().toLowerCase();
+        const matches = cards.filter(c => (!topic.value || c.topic === topic.value) &&
+          [c.full, c.title, c.arxiv, c.blurb].join(" ").toLowerCase().includes(query));
+        slot.querySelector("[role=status]").textContent = matches.length ? `${matches.length} of ${cards.length}` : "No papers match";
+        slot.querySelector("[data-cards]").innerHTML = matches.map(libraryCard).join("");
+      };
+      search.oninput = topic.onchange = update;
+      update();
+    }
     const admin = view.querySelector("[data-admin]");
     if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
   }
@@ -379,7 +418,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const done = data.done.length;
     return `<a class="panel paper-card" href="${base()}${pathHref(card.id)}">
       <span class="studio-mark">${studioIcon("book")}</span>
-      <span class="paper-card-body"><small>Paper · arXiv ${esc(card.arxiv || "")}${card.topic ? " · " + esc(topicLabel(card.topic)) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
+      <span class="paper-card-body"><small>${card.submitted ? esc(card.submitted) : "Paper"} · arXiv ${esc(card.arxiv || "")}${card.prediction ? " · Predict the result" : ""}${card.topic ? " · " + esc(topicLabel(card.topic)) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
         <span class="muted">${esc(card.blurb || "")}</span>
         <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : `${card.steps} steps · about ${card.minutes} min`}</span></span>
       ${studioIcon("arrow")}</a>`;
@@ -400,7 +439,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     }
     return {
       async cards() {
-        try { return (await get("/api/guest/papers")).papers || []; } catch { return []; }
+        try { return (await get("/api/guest/papers")).papers || []; } catch { return null; }
       },
       async path(id) {
         if (cache.has(id)) return cache.get(id);
@@ -582,6 +621,19 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
     </div>`;
     bindLab(view);
+    for (const button of view.querySelectorAll("[data-pick]")) {
+      button.onclick = () => {
+        const el = button.closest(".paper-step");
+        const step = paper.steps.find(s => s.id === el.dataset.id);
+        const pick = Number(button.dataset.pick);
+        const latest = load(id);
+        latest.predictions = {...latest.predictions, [step.id]: pick};
+        save(id, latest);
+        el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
+        el.querySelector(".paper-evidence").hidden = false;
+        el.querySelector(".paper-predict [role=status]").focus();
+      };
+    }
     for (const button of view.querySelectorAll("[data-skip]")) {
       button.onclick = () => {
         const latest = load(id);
@@ -633,14 +685,15 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
       const status = view.querySelector(".paper-head [role=status]");
-      status.textContent = data.done.length === paper.steps.length ? "All reading steps done. Now prove it below." :
+      status.textContent = data.done.length === paper.steps.length ?
+        (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") :
         `${data.done.length} of ${paper.steps.length} done.`;
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "button paper-next";
       const index = paper.steps.indexOf(step);
       const following = paper.steps.slice(index + 1).find(s => !data.done.includes(s.id) && !data.skipped?.includes(s.id));
-      nextBtn.textContent = following ? `Next: ${following.title} →` : "Prove it →";
+      nextBtn.textContent = following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
       nextBtn.onclick = () => {
         if (following) {
           render(parts).then(() => {
@@ -657,20 +710,22 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       if (c.kind === "choice") {
         const picked = form.querySelector("input:checked");
         if (!picked) return finish("Pick an answer first.", false);
-        if (c.choices[Number(picked.value)][1]) { finish("✓ " + c.why, true); markDone(); }
-        else finish("Not quite. Reread the pages linked above and try again.", false);
+        const right = c.choices[Number(picked.value)][1];
+        recordFirst(right ? "correct" : "missed");
+        if (right) { finish("✓ " + c.why, true); markDone(); }
+        else finish("Not quite. " + (c.hint || "Reconsider the mechanism and try again."), false);
       } else {
         const raw = form.querySelector(".paper-number").value.trim().replace(",", ".");
         const value = Number(raw);
         if (!raw || Number.isNaN(value)) return finish("Enter a number.", false);
         recordFirst(Math.abs(value - c.answer) <= c.tolerance ? "correct" : "missed");
         if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
-        else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Convert both masses to the same maximum before you combine them.", false);
+        else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Check the units and try again.", false);
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {
       recordFirst("revealed");
-      const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : (Math.round(c.answer * 100) / 100).toString();
+      const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : String(c.answer);
       finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);
       markDone();
     };

@@ -105,3 +105,14 @@
 .paper-any-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .paper-any-row input { flex: 1; min-width: 0; font-size: 15px; padding: 8px 10px; }
 .paper-any p { margin: 0; }
+
+.paper-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.paper-filters input, .paper-filters select { min-width: 0; max-width: 100%; font: inherit; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 9px; padding: 10px; }
+.paper-filters input { flex: 1 1 240px; }
+.paper-predict { padding: 16px; margin: 10px 0 18px; background: var(--wash); border-radius: 12px; }
+.paper-predict p { margin: 8px 0; line-height: 1.5; }
+.paper-predict > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 10px; margin: 12px 0; }
+.paper-predict div button { font: inherit; text-align: left; padding: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.paper-predict div button:hover, .paper-predict div button:focus-visible { border-color: var(--good); }
+.paper-evidence[hidden] { display: none; }
+.paper-evidence, .paper-predict, .paper-card-body { min-width: 0; overflow-wrap: anywhere; }

@@ -102,6 +102,7 @@ def _forget():
 def card(path: dict) -> dict:
     steps = path.get("steps") or []
     return {"id": path["id"], "title": path.get("title"), "full": path.get("full"), "arxiv": path.get("arxiv"),
+            "submitted": path.get("submitted"), "prediction": any(s.get("prediction") for s in steps),
             "topic": path.get("topic"), "blurb": path.get("blurb"), "steps": len(steps),
             "minutes": sum(s.get("minutes", 0) for s in steps)}
 
@@ -118,7 +119,8 @@ def _published_at(path: dict) -> float:
 
 @router.get("/api/guest/papers")
 def published_papers():
-    papers = sorted(_published(_store()).values(), key=_published_at, reverse=True)
+    papers = sorted(_published(_store()).values(),
+                    key=lambda path: (str(path.get("submitted") or ""), _published_at(path)), reverse=True)
     return {"papers": [card(p) for p in papers]}
 
 
@@ -154,6 +156,19 @@ def _by_arxiv(store, arxiv: str) -> tuple[str, dict] | None:
     return found[0] if found else None
 
 
+def _available(store, arxiv: str) -> tuple[str, dict] | None:
+    # Stored moderation decisions take priority. Avoid creating a second path or charging a draft slot.
+    existing = _by_arxiv(store, arxiv)
+    if existing:
+        return existing
+    if arxiv == "2205.14135":
+        return "flash-attention", {"status": "published"}
+    for doc_id, path in _published(store).items():
+        if path.get("arxiv") == arxiv:
+            return doc_id, {"status": "published", "path": path}
+    return None
+
+
 def _row(doc_id: str, doc: dict) -> dict:
     report = doc.get("report") or {}
     return {**card(doc["path"]), "id": doc_id, "status": doc.get("status"), "updated_at": doc.get("updated_at"),
@@ -176,7 +191,7 @@ def admin_links(body: Links, _admin: User = Depends(require_admin)):
     """The arXiv ids in pasted text, and which of them already have a path."""
     store = _store()
     ids = paperpaths.parse_ids(body.text)[:40]
-    return {"papers": [{"arxiv": a, "id": (_by_arxiv(store, a) or (None,))[0]} for a in ids]}
+    return {"papers": [{"arxiv": a, "id": (_available(store, a) or (None,))[0]} for a in ids]}
 
 
 def _today() -> str:
@@ -213,13 +228,16 @@ def _take_member_slot(store, uid: str):
 def _free_id(store, wanted: str, arxiv: str) -> str:
     doc_id = wanted if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", wanted or "") else "arxiv-" + arxiv.replace(".", "-")
     other = store.get(COLLECTION, doc_id)
-    if doc_id in RESERVED or (other and other.get("arxiv") != arxiv):
+    shipped = bundled().get(doc_id)
+    if doc_id in RESERVED or any(p and p.get("arxiv") != arxiv for p in (other, shipped)):
         doc_id = f"{doc_id}-{arxiv.replace('.', '-')}"
     return doc_id
 
 
 def make_draft(store, arxiv: str, replace: bool = False, *, status: str = "draft", uid: str | None = None) -> tuple[str, dict]:
-    existing = _by_arxiv(store, arxiv)
+    existing = _by_arxiv(store, arxiv) if replace else _available(store, arxiv)
+    if existing and existing[0] == "flash-attention":
+        raise HTTPException(409, "FlashAttention already has a hand-written path.")
     if existing and not replace:
         return existing
     provider = model()
@@ -357,7 +375,7 @@ async def read_any(body: Draft, user: User = Depends(current_user)):
     if len(ids) != 1:
         raise HTTPException(400, "Paste one arXiv or Hugging Face paper link, such as https://arxiv.org/abs/2205.14135")
     store = _store()
-    existing = await run_in_threadpool(_by_arxiv, store, ids[0])
+    existing = await run_in_threadpool(_available, store, ids[0])
     if existing:
         doc_id, doc = existing
         if doc.get("status") == "hidden" or (doc.get("status") == "draft" and not user.is_admin):
