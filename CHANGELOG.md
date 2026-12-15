@@ -24,6 +24,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- Home uses more space on wide screens, with Study tools beside the current lesson and review cards filling the row below.
+
 - **Learn** now groups courses, exercises, labs and guided practice in one searchable catalog. Existing Practice bookmarks open Learn, and individual activity links still work.
 
 - **Pool database:** migration 5 adds transition records and recovery counters for the internal, disabled execution ledger. Stop older ledger-writing processes before upgrading; mixed old/new ledger writers are unsupported. See [the execution contract](docs/design/arena/pool-execution-contract.md).

@@ -18,7 +18,7 @@ async function check(browser, width) {
     {id: "other", title: "Other", gradable: true, problem_list: [{slug: "prime", title: "Primes", kind: "code", minutes: 9}]},
   ];
   const origin = "http://gymhub.test";
-  let uid = "alice", can_generate_plans = false;
+  let uid = "alice", can_generate_plans = false, reviews;
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
@@ -27,7 +27,7 @@ async function check(browser, width) {
     if (route.request().method() !== "GET" || key.startsWith("/api/env/")) errors.push(key);
     const fixtures = {
       "/api/me": {user: {name: "Maya", uid}, can_run: true, can_generate_plans, env_tasks: false, auth: "local"},
-      "/api/home": {gyms, runners: []}, "/api/runners": {runners: []}, "/api/my/drafts": {drafts: []},
+      "/api/home": {gyms, reviews, runners: []}, "/api/runners": {runners: []}, "/api/my/drafts": {drafts: []},
     };
     return route.fulfill({json: fixtures[key] || {}});
   });
@@ -148,6 +148,9 @@ async function check(browser, width) {
   assert.equal(await followup.count(),0);
   gyms.pop();
   await save([second,first]);
+  reviews = {due_count: 2, due: gyms[1].problem_list.slice(1).map(({slug, title}) => ({
+    gym: "algo", gym_title: "Algorithms", slug, title, stage: 0, of: 3, solved_at: Date.now() / 1000 - 172800,
+  }))};
   await page.reload();
   const action = page.locator(".plan-focus .button");
   assert.equal(await action.getAttribute("href"), "#/plans/p/second/step/1");
@@ -158,6 +161,19 @@ async function check(browser, width) {
   const shortcuts = await studyTools.evaluateAll(links => links.map(a => a.hash));
   assert.equal(shortcuts.length, 5);
   assert(shortcuts.includes("#/plans/retention"));
+  const lesson = await page.locator(".plan-focus").boundingBox();
+  const tools = await page.locator(".plan-tools").boundingBox();
+  const [left, right] = await page.locator(".review-card").evaluateAll(cards => cards.map(c => c.getBoundingClientRect().toJSON()));
+  if (width >= 1200) {
+    const daily = await page.locator("[data-today]").boundingBox();
+    assert(daily.y + daily.height <= lesson.y && daily.width > lesson.width);
+    assert(tools.x > lesson.x + lesson.width && tools.y === lesson.y);
+    assert(left.y === right.y && right.right === tools.x + tools.width);
+    assert.equal(lesson.x, (await page.locator(".app-header .brand").boundingBox()).x);
+  } else {
+    assert(right.y >= left.bottom && tools.y >= right.bottom);
+  }
+  reviews = undefined;
   await fits();
   await shot("plan");
   await page.locator(".other-goal summary").click();
@@ -253,6 +269,6 @@ async function check(browser, width) {
 
 (async () => {
   const browser = await chromium.launch();
-  try { for (const width of [1260, 390, 320]) await check(browser, width); }
+  try { for (const width of [2048, 1260, 390, 320]) await check(browser, width); }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

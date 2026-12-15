@@ -6,7 +6,7 @@
 .app-header .pill { font-weight: 550; }
 @media (min-width: 901px) {
   .app-header .brand { font-size: 18px; }
-  .app-header { padding-inline: max(24px, (100% - 1320px)/2); }
+  .app-header { padding-inline: max(24px, (100% - var(--home-width, 1320px))/2); }
 }
 @media (max-width: 900px) {
   .app-header { gap: 8px; }
@@ -190,6 +190,33 @@
 .goal-list > a:hover, .home-resume:hover { color: var(--good); }
 .home-resume { margin: 18px 0; border: 1px solid var(--line); background: var(--panel); border-radius: 16px; padding: 18px var(--gutter); }
 .home-resume:hover { border-color: var(--good); }
+
+/* Keep Home aligned with the navigation. Only split the row when a plan has tools. */
+@media (min-width: 1200px) {
+  body:has(#view > .goal-home) { --home-width: 1480px; }
+  #view:has(> .goal-home) { padding-inline: 24px; }
+  .goal-home { width: min(var(--home-width), 100%); }
+  .goal-home:has(> .plan-tools) {
+    display: grid; grid-template-columns: minmax(0, 1fr) 24%; column-gap: 22px;
+  }
+  .goal-home > * { grid-column: 1 / -1; }
+  .goal-home:has(> .plan-tools) > .daily { margin-top: 0; }
+  .goal-home > .goal-start { grid-column: 1; display: flex; flex-direction: column; }
+  .goal-home .plan-focus { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  .goal-home .plan-focus::after { right: 6%; width: min(30%, 270px); }
+  .goal-home > .plan-tools {
+    grid-area: 3 / 2; margin: 0; padding: 20px 24px;
+    display: flex; flex-direction: column;
+  }
+  .goal-home > .plan-tools > div { flex: 1; grid-template-columns: 1fr; gap: 4px; }
+  .goal-home > .plan-tools a { padding-block: 5px; }
+  .goal-home:has(.other-goal[open]) > .plan-tools { align-self: start; }
+  .goal-home > .next-grid { grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  .goal-home > .next-grid:has(> :nth-child(5)) { grid-template-columns: repeat(3, 1fr); }
+  .goal-home .review-card:only-child { max-width: 50%; }
+  .goal-home .review-card b { font-size: 16px; }
+}
+
 .home-activity .stats-card {
   display: grid; grid-template-columns: 1fr 1fr; gap: 6%; border-top: 1px solid var(--line);
   padding: 20px 0;
