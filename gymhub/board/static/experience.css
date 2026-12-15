@@ -341,7 +341,29 @@
 .catalog-search select { appearance: none; padding-right: 36px; font-weight: 550; }
 .catalog-search :is(input, select):hover { border-color: var(--muted); }
 .catalog-search label:focus-within { color: var(--good); }
-.catalog .explore-tags .tag.on { color: var(--panel); }
+.catalog .catalog-search { grid-template-columns: minmax(0, 1fr) minmax(0, 218px) minmax(0, 188px) minmax(0, 170px); }
+.catalog-search label { min-width: 0; }
+.catalog-search select:not(#task-format) { padding-left: 14px; }
+.catalog .learn-tracks, .course-practice { margin: 0 0 22px; }
+.learn-tracks a { display: inline-flex; align-items: center; gap: 6px; }
+.learn-tracks svg { width: 17px; }
+#learn-paths { background: none; border: 0; padding: 0; font-size: 13px; font-weight: 600; color: var(--good); }
+#learn-paths:hover { text-decoration: underline; }
+#guided-practice { scroll-margin-top: 80px; }
+.catalog .section-title { margin: 20px 0 12px; }
+.course-practice { margin-top: 16px; font-size: 13px; }
+@media (max-width: 980px) {
+  .catalog .catalog-search { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .catalog-search label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 610px) {
+  .catalog .catalog-search { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .catalog-search label:last-child { grid-column: 1 / -1; }
+  .catalog-search select { font-size: 13px; padding-right: 26px; }
+  .catalog-search select#task-format { padding-left: 12px; }
+  .catalog-search label:nth-child(2) svg:first-child { display: none; }
+  .catalog-search svg:last-child { right: 6px; }
+}
 
 .studio-fold { padding: 0 var(--gutter); margin: 0; }
 .goal-home .home-activity { margin: 18px 0; }
@@ -370,7 +392,7 @@
 .path-gym { display: flex; align-items: flex-start; gap: 10px; text-decoration: none; padding: 10px; border-radius: 11px; }
 .path-gym:hover, .path-gym:focus-visible { background: var(--bg); }
 .path-gym .studio-mark { width: 36px; height: 36px; border-radius: 10px; margin-top: 1px; }
-:is(.plan-tools, .catalog, .practice-home, .open-arena) .studio-mark.purple { background: color-mix(in srgb, #8b5cf6 16%, var(--panel)); color: color-mix(in srgb, #9065fc 70%, var(--text)); }
+:is(.plan-tools, .catalog, .open-arena) .studio-mark.purple { background: color-mix(in srgb, #8b5cf6 16%, var(--panel)); color: color-mix(in srgb, #9065fc 70%, var(--text)); }
 .path-gym svg { width: 19px; height: 19px; }
 .path-gym b { display: block; line-height: 1.35; font-weight: 600; letter-spacing: -.012em; }
 .path-gym small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
@@ -440,41 +462,17 @@
   .catalog-search input::placeholder, .goal-home .goal-field input::placeholder { font-size: 14px; }
 }
 
-/* A live, single-control preview of the full retry simulation. */
-.practice-demo {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .94fr); align-items: center;
-  gap: 6%; padding: 32px 40px; margin-bottom: 22px;
-}
-.practice-demo::after { display: none; }
-.practice-demo h2 { margin-top: 8px; font-size: clamp(24px, 2.4vw, 30px); }
-.practice-demo p { color: #d2ecdf; font-size: 15px; margin: 10px 0 22px; }
-.demo-controls { padding: 18px 22px 12px; border-radius: 14px; background: #052920b0; border: 1px solid #ffffff25; font-size: 13px; }
-.demo-controls .miss { color: #ffd698; }
-.demo-controls svg { height: 94px; display: block; width: 100%; margin: 16px 0 4px; overflow: visible; }
-.demo-controls strong, .demo-controls output { color: #8afac3; font-variant-numeric: tabular-nums; }
-.demo-ticks { font: 11px var(--mono); color: #bbdbcf; margin-bottom: 14px; }
-.demo-controls input { accent-color: #86ffbf; display: block; width: 100%; height: 26px; margin: 0; cursor: pointer; }
-.practice-home .practice-paths { gap: 18px; margin-bottom: 24px; }
-.practice-home .practice-paths .studio-mark { display: inline-grid; margin: 4px 0 16px; }
+.catalog .practice-paths { gap: 18px; margin-bottom: 24px; }
+.catalog .practice-paths .studio-mark { display: inline-grid; margin: 4px 0 16px; }
 .practice-paths .panel > p { min-height: 3em; margin: 10px 0 18px; }
-.practice-home .practice-paths ol { list-style: none; padding: 0; counter-reset: step; }
-.practice-home .practice-paths a { padding: 12px 6px 12px 40px; position: relative; font-weight: 550; }
-.practice-home .practice-paths a::before {
+.catalog .practice-paths ol { list-style: none; padding: 0; counter-reset: step; }
+.catalog .practice-paths a { padding: 12px 6px 12px 40px; position: relative; font-weight: 550; }
+.catalog .practice-paths a::before {
   counter-increment: step; content: counter(step);
   position: absolute; top: 18px; left: 2px; display: grid; place-items: center; width: 26px; height: 26px;
   color: var(--good); background: var(--wash); border-radius: 50%; font-size: 12px;
 }
-.practice-home .practice-paths a.step-done::before { content: "✓"; color: var(--panel); background: var(--good); }
-.practice-home .task-library nav { display: flex; flex-wrap: wrap; gap: 12px 22px; }
-.task-library nav a, .practice-home .env-list a { color: var(--good); text-decoration: none; font-weight: 600; }
-.practice-home .panel a:hover { text-decoration: underline; }
-@media (max-width: 800px) {
-  .practice-demo { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: var(--gutter); }
-  .demo-controls { padding: 14px; }
-  .demo-controls svg { height: 72px; }
-  .demo-controls input { height: 36px; }
-  .demo-controls .studio-head { gap: 4px; }
-}
+.catalog .practice-paths a.step-done::before { content: "✓"; color: var(--panel); background: var(--good); }
 @media (max-width: 370px) {
   .app-header { padding-inline: 8px; gap: 4px; }
   .main-nav a { padding-inline: 4px; font-size: 12px; }

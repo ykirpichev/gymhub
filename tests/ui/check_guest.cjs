@@ -62,7 +62,7 @@ async function check(browser, width) {
   await page.locator(".guest-back").click();
   await page.locator(".guest-course").first().waitFor();
   const nav = page.locator(".main-nav");
-  assert.deepEqual(await nav.locator("a:visible").allTextContents(), ["Home","Papers","Learn","Plans","Practice"]);
+  assert.deepEqual(await nav.locator("a:visible").allTextContents(), ["Home","Papers","Learn","Plans"]);
   assert.equal(await nav.locator("[aria-current=page]").innerText(), "Learn");
   await shot("library");
   await nav.locator('[href="#/"]').click();
@@ -96,6 +96,7 @@ async function check(browser, width) {
   }
   await page.locator('.open-arena header a[href="#/"]').click();
   await page.locator('.guest-choices [href="#/tasks"]').click();
+  await nav.locator('[href="#/gyms"][aria-current="page"]').waitFor();
   await page.locator('a[href="#/tasks/benchmarks/reward"]').click();
   assert.equal(await page.locator("#bench-live").count(),0);
   if (process.env.GYMHUB_GUEST_PYTHON && width>800) {

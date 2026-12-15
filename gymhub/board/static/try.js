@@ -46,7 +46,7 @@ function mountRetryLab() {
   if (location.protocol === "file:") {
     document.querySelector(".brand").removeAttribute("href");
     const link = document.querySelector("#verdict a");
-    link.replaceWith("Open Practice on a GymHub board to continue.");
+    link.replaceWith("Open Learn on a GymHub board to continue.");
   }
   const guest = location.protocol !== "file:" && new URLSearchParams(location.search).get("guest") === "1";
   if (guest) {

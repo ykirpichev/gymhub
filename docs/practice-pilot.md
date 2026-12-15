@@ -4,7 +4,7 @@ This is a proposed 24-person trial. Nobody has been invited. The two questions a
 
 ## Before the first session
 
-Use the [pilot controls](design/stateful-tasks/pilot.md) on a board with browser workspaces. Confirm that each task opens in Practice, the verifier is available, and participants can use a single agent with their own model access. Agree on workspace and inference limits and who pays before launching anything. Keep the same time allowance and model setup for each group. Record outages and changes to availability.
+Use the [pilot controls](design/stateful-tasks/pilot.md) on a board with browser workspaces. Confirm that each task opens in Learn, the verifier is available, and participants can use a single agent with their own model access. Agree on workspace and inference limits and who pays before launching anything. Keep the same time allowance and model setup for each group. Record outages and changes to availability.
 
 Recruit 24 engineers who opt in. Explain which attempt records and optional responses will be used. Keep the assignment list, account IDs and interview notes outside the repository. Exclude staff test accounts. Save the board's current task version IDs from the `version` fields of the signed-in `GET /api/env/tasks` response before starting.
 
@@ -48,6 +48,6 @@ python -m gymhub.envtasks.practice_report /path/to/private-pilot.json
 - **Started** counts people who initiated an eligible browser practice session on either version in the first seven days. Report this over all enrolled people. The first start per roster type counts, even if provisioning failed. Check the count with both rosters on distinct versions against the intended assignments.
 - **Submitted and passed** use submissions made by the starter and passes from trusted graders. Report each over starts for that roster. Agent contact means the board recorded a tool call. The roster alone says nothing about effort or contribution.
 - **Returned** counts people who initiated another eligible browser practice session on any task from day 7 inclusive to day 14 exclusive after their first start. Divide by people with a complete observation window. Report pending follow-up separately. Check for interruptions and reminders before interpreting the count as voluntary return.
-- **Reflections and payment interest** count each starter once, taking their latest nonblank payment answer on eligible submissions. Read reflections in the admin panel under Practice. An answer about a hypothetical subscription is only a statement of interest.
+- **Reflections and payment interest** count each starter once, taking their latest nonblank payment answer on eligible submissions. Read reflections under **Admin → Workspace pilot**. An answer about a hypothetical subscription is only a statement of interest.
 
 Use the results to decide what to test next. If participants stall at setup, fix onboarding first. If they finish but don't return, use interviews to choose a more compelling second challenge. If they return and name a concrete workflow they would pay for, test that offer separately. These small groups cannot establish that an agent caused an improvement.

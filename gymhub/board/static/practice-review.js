@@ -148,7 +148,7 @@ function practiceCompare(attempts) {
 
 // Build the private profile from the same visible catalog and completion records as Practice.
 async function renderSkills() {
-  setCrumbs([["Practice", "#/tasks"], ["My skills", null]]);
+  setCrumbs([["Learn", "#/gyms"], ["My skills", null]]);
   const here = location.hash;
   const [home, tasks] = await Promise.all([api("/api/home?view=skills"), practiceTasks()]);
   if (location.hash !== here) return;
@@ -199,7 +199,7 @@ async function renderSkills() {
         <p class="muted">The image contains only the skill and pass count. Download it here and share it wherever you choose.</p>
         <button class="primary" id="skill-download">Download PNG</button>
       </div><canvas width="1200" height="630" role="img"></canvas></div>`
-        : 'Pass a practice task or a course exercise to unlock your first card. <a href="#/tasks">Open Practice →</a>'}
+        : 'Pass a practice task or a course exercise to unlock your first card. <a href="#/gyms">Open Learn →</a>'}
     </section>
     ${groups.length ? `<section class="panel"><h2>All practice</h2><div class="skill-grid">${groups.map(group).join("")}</div></section>` : ""}`;
   if (!total) return;
