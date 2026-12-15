@@ -1,35 +1,30 @@
 # GymHub
 
-**Learn faster. Remember longer. Solve hard problems with AI agents.**
+**What do you want to learn?**
 
-GymHub is a place to practice engineering. Debug a training run, tune a GPU kernel or build an inference service with two AI teammates. Start with a question, test your reasoning in code and come back later to see what stuck.
+GymHub helps you practice engineering. [Create a study plan](http://localhost:8080/#/plans/new) from a goal, work through exercises, then come back to check what you can solve independently. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual).
 
-- **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map) that adjust to your answers. Predict a result, run the code and change one line to see why it matters.
+## Try a learning path
+
+Suppose you know Python and want to understand FlashAttention. Open the [paper path](http://localhost:8080/guest#/papers/flash-attention) or start with [three tokens](http://localhost:8080/#/gym/flash-attention/attention_basics). Predict how a new key changes the answer, then [merge two tiles](http://localhost:8080/#/gym/flash-attention/version_map). These steps work without a GPU. When you’re ready, [implement the forward pass](http://localhost:8080/#/gym/flash-attention/forward) and compare your kernel with a dense baseline on a supported GPU.
+
+- **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map). Predict a result, run the code and change one line to see why it matters.
 - **Remember longer** with [spaced review](docs/board.md#spaced-review). Revisit missed predictions in your mistake notebook or solve a coding problem again from scratch.
 - **Stay current** by checking a dated PyTorch claim against your workload. On Home, choose AI engineering or GPU programming and opt into attention updates. You can also [schedule private checks](http://localhost:8080/guest#/plans/retention) a week and a month after your first broadcasting prediction. The [pilot guide](docs/design/study-recall-pilot.md) explains how to interpret the results.
-- **Solve hard problems with AI agents** by dividing a system into parts, designing experiments and integrating the results under changing constraints.
 
-## Can your team fix the baggage bot?
-
-Pine Air charges $30 for a checked bag. Cove Air includes it in the fare. Two passengers ask the same question and both see $30. [Fix the baggage bot](http://localhost:8080/guest#/tasks/engineering/prefix) with Iris and Theo. You choose when the bot can reuse work, then decide what to remove when memory fills up.
-
-Watch the fares change as you edit your rule. The final replay checks both rules together on unseen requests. For independent practice, [open the advanced lab](http://localhost:8080/guest#/tasks/engineering/prefix/lab) and design your own tests.
-
-This free guest simulation uses two rule-based agents. [Race the sunset](http://localhost:8080/guest#/tasks/engineering/sunset) for another team challenge or [enter Arena](http://localhost:8080/guest#/arena) to compare your individual score with recorded agents. Pilot members can also [work on a five-part serving engine with hosted agents](docs/agents.md#lead-two-hosted-agents-in-practice).
+See the [learning roadmap](https://github.com/ykirpichev/gymhub/issues/347) for planned curriculum improvements, feedback, paper reproduction and distributed systems labs.
 
 ## Ways to practice
 
 - **[GymHub ML 100](http://localhost:8080/#/ml100)** takes you from NumPy to production inference in 100 graded exercises. Start with a [placement check](http://localhost:8080/#/ml100/check) or open any of the [ten modules](docs/board.md#gymhub-ml-100).
 - **Learn** the concepts through guided courses, exercises and benchmarks.
 - **Practice** by topic, from debugging an emoji stream to rescuing a training run after half the GPUs disappear.
-- **[Last 100 Seats](docs/agent-benchmarks.md#last-100-seats)** gives you 15 decisions to run two ticket sales. Direct three specialists, test their combined plan and enter the weekly simulation cup.
-- **AI Engineering Gym** lets you [lead two simulated agents](docs/agent-benchmarks.md#lead-two-agents-in-the-ai-engineering-gym) through a live voting incident, a forecast audit and a cache repair. Replay a decision and see how it changes the release.
-- **Human + agent** puts you in charge of the fix. [Stop a double charge](http://localhost:8080/#/tasks/drill/double-charge) with a simulated agent or [bring your own agent](docs/agents.md#play-a-task-with-your-own-agent-any-model-any-harness) to a pilot workspace and review its patch against hidden tests.
-- **[Arena](http://localhost:8080/guest#/arena)** lets anyone play six tasks against recorded agents. Members can enter scores. Pilot boards also offer weekly repository challenges for people, agents and mixed teams.
+
+Agent competitions are deprecated. The [legacy benchmark guide](docs/agent-benchmarks.md) remains available for existing users. GPU kernel benchmarks remain part of the learning path.
 
 Run the board locally, host it for a group or use the command-line graders. The [board guide](docs/board.md) covers the learning experience and the [pilot guide](docs/design/stateful-tasks/pilot.md) covers workspace access.
 
-**Preparing for an ML interview?** [Create a plan](http://localhost:8080/#/plans/new) on your local board. With the [DeepSeek planner](docs/agents.md#creating-a-private-study-plan) configured, describe your goal and choose **Generate plan with DeepSeek**. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual). Resume from [Plans](http://localhost:8080/#/plans). On macOS, double-click `Interview Prep.command` after setup. For graded submissions and a timed mock, use [ML interview prep](http://localhost:8080/#/prep).
+**Preparing for an ML interview?** [Create a plan](http://localhost:8080/#/plans/new) on your local board. With the [AI planner](docs/agents.md#creating-a-private-study-plan) configured, describe your goal and choose **Generate plan**. Resume from [Plans](http://localhost:8080/#/plans). On macOS, double-click `Interview Prep.command` after setup. For graded submissions and a timed mock, use [ML interview prep](http://localhost:8080/#/prep).
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
 

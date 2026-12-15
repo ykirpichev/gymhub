@@ -536,6 +536,8 @@ async function check(browser, base, width) {
   await page.route("**/api/plans/generate", async route => {
     prompts.push(route.request().postDataJSON());
     if (prompts.length === 1) return route.fulfill({status:502, json:{detail:"Model unavailable"}});
+    if (prompts.length === 2) return route.fulfill({json:{title:"Over budget", days:[{title:"Too long",
+      steps:[{title:"Extra",minutes:121,lesson:"Read",question:"Test",answer:"Check"}]}]}});
     return route.fulfill({json:{title:"CUDA review", days:[{title:"Tiles", steps:["gpu-interview/flash_attention_tiles"]}],
       model:{provider:"claude", label:"Claude Sonnet 5.5", seconds:23.4, usd:0.04}}});
   });
@@ -547,11 +549,19 @@ async function check(browser, base, width) {
   await page.locator("#plan-generate").click();
   await page.getByText("Model unavailable").waitFor();
   assert.equal(await promptBox.inputValue(), goal);
+  await page.getByLabel("Study days", {exact:true}).fill("1");
+  await page.getByLabel("Minutes per day", {exact:true}).fill("120");
+  await page.locator("#plan-generate").click();
+  await page.getByText(/Day 1 exceeds your daily limit/).waitFor();
+  assert.equal(await page.getByLabel("Minutes per day", {exact:true}).inputValue(), "120");
+  assert.equal(await promptBox.inputValue(), goal);
+  await fits();
   await page.locator("#plan-generate").click();
   await page.getByRole("heading", {name:"CUDA review"}).waitFor();
   await page.reload();
   await page.getByRole("heading", {name:"CUDA review"}).waitFor();
-  assert.deepEqual(prompts, [{goal},{goal}]);
+  const limited = {goal,days:1,minutes_per_day:120};
+  assert.deepEqual(prompts, [{goal},limited,limited]);
   await fits();
   // No paid calls. Verify the exact reading sent and the follow-up context.
   const questions = [];
@@ -569,6 +579,7 @@ async function check(browser, base, width) {
   });
   await page.goto(base + "/#/plans");
   await page.getByText("Written by Claude Sonnet 5.5 in 23 s").waitFor();
+  assert.equal(await page.getByText("Over budget", {exact:true}).count(), 0);
   await openImport.click();
   await input.fill(JSON.stringify({title:"Arrays", days:[{title:"Indexing", steps:[{...card,
     lesson:"Read the shape.\n```python\n" + example + "\n```"}]}]}));

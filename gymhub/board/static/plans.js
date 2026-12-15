@@ -826,10 +826,11 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   const canGeneratePlans = () => state.me?.plan_agent || state.me?.can_generate_plans;
-  let pending = null, lastGoal = "", lastError = "";
+  let pending = null, lastGoal = "", lastError = "", lastDays = "", lastMinutes = "";
   function agentBuilder(items, goal) {
     if (goal !== undefined && !pending) {
       lastGoal = goal;
+      lastDays = lastMinutes = "";
       lastError = "";
     }
     setCrumbs([]);
@@ -838,8 +839,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       <p class="muted">GymHub study planner · Claude or GPT writes each plan</p>
       <form class="panel" id="agent-form">
         <label for="agent-goal">What do you want to learn?</label>
-        <textarea id="agent-goal" required maxlength="3000" rows="5" placeholder="Describe your goal, what you already know and how much time you have."></textarea>
-        <p class="small muted">The planner sends your goal and public exercise details to one AI model (Claude, GPT or DeepSeek) to build daily sessions. GymHub keeps the goal and the plan for 180 days, without your name, to compare models. Your notes, solutions and progress stay in this browser.</p>
+        <textarea id="agent-goal" required maxlength="3000" rows="5" placeholder="I know Python. Help me understand FlashAttention and implement online softmax."></textarea>
+        <div class="agent-schedule">
+          <label>Study days<input name="days" type="number" min="1" max="30" placeholder="1–30" aria-describedby="plan-limits"></label>
+          <label>Minutes per day<input name="minutes_per_day" type="number" min="5" max="240" placeholder="5–240" aria-describedby="plan-limits"></label>
+        </div>
+        <p class="small" id="plan-limits">Both fields are optional. GymHub checks the exact day count and caps each day’s estimated activity time. These settings take priority over the goal text.</p>
+        <p class="small muted">The planner sends your goal, schedule and public exercise details to an AI model. If generation fails, another model may try. GymHub keeps the goal and the plan for 180 days, without your name, to compare models. Your notes, solutions and progress stay in this browser.</p>
         <p role="alert" id="plan-error" hidden></p>
         <button type="submit" class="primary" id="plan-generate">Generate plan →</button>
         <p role="status" id="plan-status" class="small muted"></p>
@@ -852,9 +858,18 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     const status = form.querySelector("#plan-status");
     const error = form.querySelector("#plan-error");
     input.value = lastGoal;
-    input.oninput = () => { lastGoal = input.value; lastError = ""; error.hidden = true; };
+    const days = form.elements.days, minutes = form.elements.minutes_per_day;
+    days.value = lastDays;
+    minutes.value = lastMinutes;
+    form.oninput = () => {
+      lastGoal = input.value;
+      lastDays = days.value;
+      lastMinutes = minutes.value;
+      lastError = "";
+      error.hidden = true;
+    };
     function busy(active) {
-      input.readOnly = button.disabled = active;
+      days.readOnly = minutes.readOnly = input.readOnly = button.disabled = active;
       button.textContent = active ? "Generating your plan…" : "Generate plan →";
       status.textContent = active ? "The planner is choosing exercises and writing your sessions, usually in under a minute. You can keep browsing GymHub in this tab." :
         "Your plan opens automatically and is saved in My plans.";
@@ -884,11 +899,21 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       error.hidden = true;
       lastGoal = goal;
       lastError = "";
-      pending = api("/api/plans/generate", {method: "POST", body: JSON.stringify({goal})})
+      const request = {goal};
+      if (days.value) request.days = days.valueAsNumber;
+      if (minutes.value) request.minutes_per_day = minutes.valueAsNumber;
+      pending = api("/api/plans/generate", {method: "POST", body: JSON.stringify(request)})
         .then(({model, ...raw}) => {
           const doc = validate(raw, items);
+          // Recheck the visible catalog before saving, including replies from older boards.
+          if (request.days) check(doc.days.length === request.days, "The plan missed your day count. Try again or adjust study days.");
+          if (request.minutes_per_day) {
+            const preview = resolve({id:"preview",doc,done:[]},items);
+            const over = preview.sessions.findIndex(day => day.minutes > request.minutes_per_day);
+            check(over < 0, "Day " + (over+1) + " exceeds your daily limit. Try again or adjust minutes per day.");
+          }
           const by = model?.label ? model.label + (model.seconds ? ` in ${Math.round(model.seconds)} s` : "") : undefined;
-          const href = save(doc, undefined, by);
+          const href = save(doc, request.minutes_per_day, by);
           const notice = view.querySelector("#plan-pending");
           if (notice) {
             notice.href = href;

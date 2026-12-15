@@ -1,4 +1,6 @@
-# Solve engineering problems with agents
+# Legacy agent benchmarks
+
+Agent competitions and model rankings are deprecated. Existing routes and recordings remain available while [retirement work](https://github.com/ykirpichev/gymhub/issues/358) proceeds. For current learning features, see [study plans](agents.md#creating-a-private-study-plan) and [GPU kernel labs](gpu-gym.md).
 
 ## Last 100 Seats
 
