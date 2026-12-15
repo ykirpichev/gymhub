@@ -1,5 +1,14 @@
+body.guest-mode .main-nav { display: flex; }
 .guest-mode #user { margin-left: auto; }
-.guest-mode #user, .guest-library header a { display: flex; align-items: center; gap: 12px; }
+.guest-mode #user a:first-child { display: inline-flex; align-items: center; gap: 7px; }
+.guest-mode #user .avatar { background: var(--code-bg); color: var(--good); }
+.guest-practice { margin: 26px 0 14px; }
+@media (max-width: 700px) {
+  .guest-mode .app-header { flex-wrap: wrap; padding-bottom: 5px; gap: 4px; }
+  .guest-mode .main-nav { flex: 0 0 100%; order: 1; justify-content: space-between; }
+  .guest-mode .main-nav a { min-height: 34px; display: inline-flex; align-items: center; }
+}
+.guest-mode #user { display: flex; align-items: center; gap: 12px; }
 .guest-mode #user a, .guest-back { font-size: 14px; font-weight: 600; color: var(--good); text-decoration: none; }
 .guest-mode #user .button { color: var(--text); }
 .guest-back { display: inline-block; margin-bottom: 14px; }
@@ -12,11 +21,11 @@
 .guest-choices .panel p { margin: 8px 0 20px; font-size: 14px; color: var(--muted); line-height: 1.55; }
 .guest-choices .panel b { color: var(--good); margin-top: auto; font-size: 14px; }
 .guest-choices .pair-feature { color: #fff; }
-.guest-choices .pair-feature p { max-width: 62%; }
+.guest-choices .pair-feature p { max-width: 55%; }
 .guest-choices .pair-feature::after { top: auto; bottom: 6%; height: 61%; width: 43%; }
 .guest-choices .pair-feature h2 { font-size: clamp(24px, 2.4vw, 31px); }
 .guest-choices .pair-feature .button { margin-top: auto; font-size: 14px; padding: 10px 15px; }
-.guest-catalog, .guest-footer { margin-top: 32px; }
+.guest-footer { margin-top: 32px; }
 .guest-library #task-results, #guest-list { margin-top: 16px; }
 #guest-list { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; gap: 12px; }
 .guest-course.panel { padding: 0; margin: 0; max-height: min(68vh, 620px); overflow: auto; }
@@ -73,8 +82,6 @@
 @media (max-width: 360px) {
   .guest-choices .pair-feature::after { bottom: 2%; width: 34%; }
   .guest-choices .pair-feature .button { font-size: 12px; padding: 8px; }
-  .guest-library .practice-links { gap: 10px; }
-  .guest-library .practice-links a { gap: 4px; font-size: 12px; }
 }
 
 .guest-code { scroll-margin-top: 72px; }

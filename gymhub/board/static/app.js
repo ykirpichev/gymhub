@@ -2032,6 +2032,18 @@ function setViewMode(mode) {
 
 // ---------- router ----------------------------------------------------------------------------
 
+function highlightNav(section) {
+  document.querySelectorAll("[data-nav]").forEach(link => {
+    const active = link.dataset.nav === section;
+    link.classList.toggle("active", active);
+    if (active) {
+      link.setAttribute("aria-current", "page");
+      const nav = link.parentElement;
+      if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
+    } else link.removeAttribute("aria-current");
+  });
+}
+
 async function route() {
   if (!state.me) {
     renderSignIn();
@@ -2060,15 +2072,7 @@ async function route() {
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
     const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
-    document.querySelectorAll("[data-nav]").forEach(link => {
-      const active = link.dataset.nav === section;
-      link.classList.toggle("active", active);
-      if (active) {
-        link.setAttribute("aria-current", "page");
-        const nav = link.parentElement;
-        if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
-      } else link.removeAttribute("aria-current");
-    });
+    highlightNav(section);
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
@@ -2358,7 +2362,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Understand AI-infra papers fast. Prove it on a real GPU.</p>
+        <p class="landing-tagline">Learn faster with practice that adapts to you.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>

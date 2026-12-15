@@ -1,8 +1,8 @@
 # GymHub
 
-**Learn faster. Remember longer. Solve hard problems with AI agents.**
+**Learn faster with practice that adapts to you.**
 
-GymHub is a place to practice engineering. Debug a training run, tune a GPU kernel or build an inference service with two AI teammates. Start with a question, test your reasoning in code and come back later to see what stuck.
+Build your own engineering curriculum in GymHub. Your answers guide what to practice next and when to review it. Debug a training run, tune a GPU kernel or build an inference service with two AI teammates. Start with a question, test your reasoning in code and come back later to see what stuck.
 
 - **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map) that adjust to your answers. Predict a result, run the code and change one line to see why it matters.
 - **Remember longer** with [spaced review](docs/board.md#spaced-review). Revisit missed predictions in your mistake notebook or solve a coding problem again from scratch.

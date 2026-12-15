@@ -448,9 +448,9 @@ function goalIntro(visitor = false, joining = false, focus = null) {
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Understand AI-infra papers fast. <span>Then prove it on a real GPU.</span></h1>
-       <p>Read the pages that matter with a tutor beside you, check yourself with recall questions, then build the key idea and have it graded. Start with <a href="/guest#/papers/flash-attention">FlashAttention in an hour</a>.</p>
-       <p>Built on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a>, so what you learn stays.</p>
+       <h1>Learn faster with <span>practice that adapts to you.</span></h1>
+       <p>Build your own curriculum, from Python basics to GPU kernels. Solve problems and get feedback as you go.</p>
+       <p>GymHub uses your answers to suggest what to practice next and <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">spaced repetition</a> to bring back tricky questions sooner.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
@@ -620,6 +620,7 @@ function bindGoal(gyms) {
   // Production loads guest.js only on /guest. Use the anonymous catalog on /.
   let guestCatalog;
   async function guestCourses() {
+    if (state.guest) return (await guestPractice.catalog()).courses;
     const response = await fetch("/api/guest/courses", {credentials: "omit"});
     if (response.ok) guestCatalog = (await response.json()).courses;
     return guestCatalog;
@@ -687,7 +688,7 @@ function bindGoal(gyms) {
   };
   const plan = view.querySelector(".goal-plan");
   if (plan) plan.onclick = event => {
-    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) state.planGoal = input.value.trim();
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) state.planGoal = input.value.trim() || (state.guest ? undefined : "");
   };
 }
 
@@ -731,6 +732,15 @@ function homeWeek(days) {
   describe();
 }
 
+function homeStart(focus) {
+  return `<header class="studio-head">
+      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : '<h1>Home</h1>'}
+      <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
+    </header>
+    <section class="panel daily" data-today></section>
+    ${goalIntro(false, false, focus)}`;
+}
+
 async function renderHome() {
   const here = location.hash;
   setCrumbs([]);
@@ -772,12 +782,7 @@ async function renderHome() {
     : "";
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
-    <header class="studio-head">
-      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : '<h1>Home</h1>'}
-      <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
-    </header>
-    <section class="panel daily" data-today></section>
-    ${goalIntro(false, false, focus)}
+    ${homeStart(focus)}
     ${resume}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
