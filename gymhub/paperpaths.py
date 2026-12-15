@@ -32,7 +32,7 @@ import httpx
 
 ARXIV_ID = re.compile(r"(?<![\w.])(\d{4}\.\d{4,5})(?:v\d+)?(?![\w])")
 USER_AGENT = "GymHub paper reader (+https://gymhub.dev)"
-MAX_PDF_BYTES = 40 * 1024 * 1024
+MAX_PDF_BYTES = 100 * 1024 * 1024  # image-model papers run to 50+ MB
 PROMPT_CHARS = 200_000  # about 50k tokens of page text; longer papers lose their last pages (usually appendices)
 MIN_QUOTE = 20  # letters and digits a quote needs to count as evidence
 
@@ -88,7 +88,7 @@ def page_texts(pdf: bytes) -> list[str]:
     pages = []
     for page in reader.pages:
         try:
-            pages.append(page.extract_text() or "")
+            pages.append(re.sub(r"[\ud800-\udfff]", "", page.extract_text() or ""))  # lone surrogates from math fonts
         except Exception:  # noqa: BLE001 - one broken page should not lose the paper
             pages.append("")
     return pages
@@ -103,7 +103,7 @@ def fetch(arxiv_id: str, client: httpx.Client | None = None) -> Paper:
         for chunk in reply.iter_bytes():
             size += len(chunk)
             if size > MAX_PDF_BYTES:
-                raise ValueError("The PDF is larger than 40 MB")
+                raise ValueError("The PDF is larger than 100 MB")
             chunks.append(chunk)
     pdf = b"".join(chunks)
     if not pdf.startswith(b"%PDF"):
@@ -156,6 +156,14 @@ Rules:
 - Write for an engineer, plain words, no hype. Do not invent numbers or results that are not in the text.
 - Page numbers are the [Page N] markers, not the numbers printed in the paper.
 """
+
+
+def from_pages_text(text: str, arxiv: str | None = None) -> Paper:
+    """The Paper that `pages` printed (prompt_text's format), so a draft can be checked offline."""
+    meta = dict(re.findall(r"^(Title|Authors|arXiv|Abstract): (.*)$", text.split("[Page 1]")[0], re.M))
+    pages = [p.strip() for p in re.split(r"^\[Page \d+\]\n", text, flags=re.M)[1:]]
+    authors = [a.strip() for a in meta.get("Authors", "").removesuffix(" et al.").split(",") if a.strip()]
+    return Paper(arxiv or meta.get("arXiv", ""), meta.get("Title", ""), authors, meta.get("Abstract", ""), "", pages)
 
 
 def prompt_text(paper: Paper, limit: int = PROMPT_CHARS) -> str:
@@ -359,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     c = sub.add_parser("check", help="verify an agent-written draft (JSON in the spec's shape) against the PDF")
     c.add_argument("link")
     c.add_argument("draft", type=Path)
+    c.add_argument("--pages", type=Path, help="use this `pages` output instead of fetching the PDF")
     c.add_argument("--out", type=Path, default=Path("."))
     p = sub.add_parser("pages", help="print the paper's metadata and page-numbered text (what the model reads)")
     p.add_argument("link")
@@ -387,7 +396,8 @@ def main(argv: list[str] | None = None) -> int:
         print(prompt_text(fetch(ids_of([args.link])[0]), limit=10**9))
         return 0
     if args.cmd == "check":
-        paper = fetch(ids_of([args.link])[0])
+        arxiv = ids_of([args.link])[0]
+        paper = from_pages_text(args.pages.read_text(), arxiv) if args.pages else fetch(arxiv)
         path, report = verify(paper, parse_json(args.draft.read_text()))
         write(path, report, args.out)
         return 0

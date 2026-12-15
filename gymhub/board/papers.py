@@ -19,8 +19,10 @@ per request. FlashAttention's hand-written path stays in papers.js.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+from pathlib import Path
 import time
 from datetime import datetime, timezone
 
@@ -43,6 +45,21 @@ MODELS = ("claude", "openai", "deepseek")  # first configured one drafts; GYMHUB
 RESERVED = {"flash-attention"}  # hand-written paths in papers.js
 
 _cache: dict = {}
+BUNDLED = Path(__file__).with_name("paper_paths")  # reviewed paths shipped with the board: <id>.json, published
+
+
+def bundled() -> dict[str, dict]:
+    """Paths reviewed in a pull request and shipped in the image (gymhub/board/paper_paths/*.json). They are
+    published on every board without a store write; an imported path with the same id or arXiv id wins."""
+    found = {}
+    for file in sorted(BUNDLED.glob("*.json")):
+        try:
+            path = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(path, dict) and path.get("id") and path.get("steps"):
+            found[path["id"]] = path
+    return found
 
 
 def _board():
@@ -69,7 +86,10 @@ def _published(store) -> dict[str, dict]:
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
         return hit[1]
-    found = {doc_id: doc["path"] for doc_id, doc in store.where(COLLECTION, "status", "published") if isinstance(doc.get("path"), dict)}
+    stored = {doc_id: doc["path"] for doc_id, doc in store.where(COLLECTION, "status", "published") if isinstance(doc.get("path"), dict)}
+    seen = {p.get("arxiv") for p in stored.values()}
+    found = {k: v for k, v in bundled().items() if k not in stored and v.get("arxiv") not in seen}
+    found.update(stored)
     _cache.clear()
     _cache[key] = (time.monotonic(), found)
     return found
