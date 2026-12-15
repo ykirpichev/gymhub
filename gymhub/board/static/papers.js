@@ -303,10 +303,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
-        const href = guest ? "/" : `#/gym/${paper.course}/${item.slug}`;
+        const href = guest ? "/?signin=1" : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small"><a href="/">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+      ${guest ? `<p class="muted small"><a href="/?signin=1">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
     </section>`;
   }
 

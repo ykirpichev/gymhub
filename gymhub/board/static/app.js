@@ -2068,6 +2068,10 @@ async function route() {
     } else {
       state.practicePaths = [];
     }
+    if (parts[0] === "browser") {
+      highlightNav("gyms");
+      return await guestPractice.browser(parts);
+    }
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
     if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
@@ -2142,7 +2146,7 @@ document.addEventListener("keydown", (event) => {
 
 let booted = false;
 
-async function boot() {
+async function boot(signedIn = false) {
   // Invite links (#/invite/<code>) are remembered until sign-in uses them.
   const invite = location.hash.match(/^#\/invite\/([\w-]+)/);
   if (invite) {
@@ -2170,7 +2174,17 @@ async function boot() {
       renderNoAccess(error.email, error.message);
       return;
     }
-    if (/sign in|session/i.test(error.message)) {
+    // Only the public front door defaults to practice. Invitations, member
+    // links and expired sessions still need their original sign-in flow.
+    if (error.status === 401 && !booted && !signedIn && !pendingInvite() &&
+        location.pathname === "/" && !new URLSearchParams(location.search).has("signin") &&
+        ["", "#/", "#"].includes(location.hash)) {
+      history.replaceState(null, "", "/guest");
+      state.guest = true;
+      guestPractice.start();
+      return;
+    }
+    if (error.status === 401 || /sign in|session/i.test(error.message)) {
       renderSignIn();
       return;
     }
@@ -2182,9 +2196,13 @@ async function boot() {
     // Already signed in: a pilot invite still opens environment tasks for this account.
     try { sessionStorage.removeItem("gymhub:invite"); } catch {}
     const joined = await api("/api/me/invite", { method: "POST", body: JSON.stringify({ invite: leftover }) }).catch((error) => ({ error: error.message }));
-    if (joined.pilot && !me.env_tasks) return boot();
+    if (joined.pilot && !me.env_tasks) return boot(signedIn);
     if (joined.error) alert(joined.error);
   }
+  const fromGuest = new URLSearchParams(location.search).has("signin");
+  if (fromGuest) history.replaceState(null, "", "/" + location.hash);
+  if (signedIn || fromGuest) await guestTransfer.offer(me.user);
+  document.body.classList.remove("signed-out");
   state.me = me;
   state.practicePaths = [];
   state.taskFilters = null;
@@ -2245,8 +2263,7 @@ async function renderSignIn(message = "") {
       try {
         await api("/api/auth/google", { method: "POST", body: JSON.stringify({ credential, invite: pendingInvite() }) });
         try { sessionStorage.removeItem("gymhub:invite"); } catch {}
-        document.body.classList.remove("signed-out");
-        boot();
+        boot(true);
       } catch (error) {
         document.getElementById("signin-error").textContent = error.message;
       }
@@ -2312,8 +2329,7 @@ async function renderLocalSignIn(config, invite, message = "") {
       } else {
         await api("/api/auth/password", { method: "POST", body: JSON.stringify(data) });
       }
-      document.body.classList.remove("signed-out");
-      boot();
+      boot(true);
     } catch (error) {
       document.getElementById("signin-error").textContent = error.message;
       button.disabled = false;

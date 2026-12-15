@@ -3,23 +3,24 @@
 // /guest is a browser-only workspace. It has no user object, session, job
 // submission or account storage. The optional course catalog is read-only.
 const guestPractice = (() => {
-  const prefix = "gymhub:guest:v1:";
+  const prefix = () => state.guest ? "gymhub:guest:v1:" : guestTransfer.browserKey(state.me.user.uid);
+  const courseRoot = () => state.guest ? "#/gym/" : "#/browser/";
   const keyFor = (course, step) => encodeURIComponent(course.id) + "/" + encodeURIComponent(step.slug);
   const kind = {code: "Python", lesson: "Lesson", checklist: "Checklist"};
   const read = key => {
-    try { return localStorage.getItem(prefix + key); } catch { return null; }
+    try { return localStorage.getItem(prefix() + key); } catch { return null; }
   };
   function save(key, value) {
     try {
-      if (value == null) localStorage.removeItem(prefix + key);
-      else localStorage.setItem(prefix + key, value);
+      if (value == null) localStorage.removeItem(prefix() + key);
+      else localStorage.setItem(prefix() + key, value);
       return true;
     } catch { return false; }
   }
   function wipe() {
     if (!confirm("Clear all guest plans, code drafts, reviews, scores and progress in this browser?")) return;
     try {
-      for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+      for (const key of Object.keys(localStorage)) if (key.startsWith(prefix())) localStorage.removeItem(key);
       location.reload();
     } catch { this.textContent = "Browser storage unavailable"; }
   }
@@ -49,11 +50,23 @@ const guestPractice = (() => {
     return get("/" + key);
   }
   function nav() {
-    return '<a class="guest-back" href="#/">← Guest practice</a>';
+    return state.guest ? '<a class="guest-back" href="#/">← Guest practice</a>' : '<a class="guest-back" href="#/">← Home</a>';
+  }
+  function memberLinks() {
+    if (!state.me?.user?.uid) return "";
+    const last = read("last");
+    const scratch = read("scratch") !== null;
+    if (!last && !scratch) return "";
+    const resume = last && /^[\w-]+\/[\w-]+$/.test(last) && !read("done:" + last);
+    return `<section class="panel browser-practice"><b>Practice saved in this browser</b>
+      ${resume ? `<a href="#/browser/${last}">Resume exercise →</a>` : ""}
+      ${last ? '<a href="#/browser">Course progress and drafts</a>' : ""}
+      ${scratch ? '<a href="#/browser/scratch">Python scratchpad</a>' : ""}</section>`;
   }
   function footer() {
+    if (!state.guest) return '<p class="muted small">Practice in this browser is separate from graded submissions.</p>';
     return `<footer class="guest-footer"><p>Guest plans, progress and drafts stay in this browser profile. Anyone using it can see them. <button id="guest-clear">Clear guest data</button></p>
-        <p><a href="/">Sign in</a> for full grading and team competitions. Guest results stay separate.</p></footer>`;
+        <p><a href="/?signin=1">Sign in</a> to keep your plans and practice on this device and unlock full grading.</p></footer>`;
   }
   const planGyms = courses => courses.map(c => ({id:c.id, visibility:"public", problem_list:c.steps}));
 
@@ -68,8 +81,9 @@ const guestPractice = (() => {
     const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
     const total = drills.length + 1;
     view.innerHTML = `<div class="studio goal-home guest-library">
+      ${!focus ? '<p class="guest-slogan">Learn faster with practice that adapts to you.</p>' : ""}
       ${homeStart(focus)}
-      ${step ? `<a class="home-resume" href="#/gym/${keyFor(course,step)}">
+      ${step ? `<a class="home-resume" href="${courseRoot()}${keyFor(course,step)}">
         ${courseMark(course)}<span><small>Resume · ${esc(course.title)}</small><b>${esc(step.title)}</b></span>${studioIcon("arrow")}</a>` : ""}
       <div class="studio-head guest-practice">
         <h2>Practice</h2>
@@ -104,7 +118,7 @@ const guestPractice = (() => {
         <div id="guest-list"><p class="muted" role="status">Loading courses…</p></div></section>
       ${footer()}
     </div>`;
-    view.querySelector("#guest-clear").onclick = wipe;
+    if (state.guest) view.querySelector("#guest-clear").onclick = wipe;
     const list = view.querySelector("#guest-list");
     const search = view.querySelector(".task-tools input");
     async function load() {
@@ -133,15 +147,15 @@ const guestPractice = (() => {
             return [`<details class="guest-course panel" ${!match ? "open" : ""}>
               <summary>${courseMark(course)}<span><b>${esc(course.title)}</b><small>${esc(counts)}</small></span>
                 <span class="guest-count">${completed}/${steps.length}</span></summary>
-              <a class="guest-continue" href="#/gym/${keyFor(course,next)}">${resume ? "Resume" : completed === steps.length ? "Review" : "Start"} · ${esc(next.title)} →</a>
-              ${matches.map(step => `<a class="guest-step" href="#/gym/${keyFor(course,step)}">
+              <a class="guest-continue" href="${courseRoot()}${keyFor(course,next)}">${resume ? "Resume" : completed === steps.length ? "Review" : "Start"} · ${esc(next.title)} →</a>
+              ${matches.map(step => `<a class="guest-step" href="${courseRoot()}${keyFor(course,step)}">
                 <span>${done(course,step) ? "✓ " : ""}${esc(step.title)}</span><small>${kind[step.kind]}</small></a>`).join("")}
             </details>`];
           });
           list.innerHTML = rows.join("") || '<p class="muted">No matches. <button>Clear search</button></p>';
           list.querySelector("button")?.addEventListener("click", () => {search.value = ""; show(); search.focus();});
           if (!words && last) {
-            const resume = [...list.querySelectorAll(".guest-continue")].find(link => link.hash === "#/gym/" + last);
+            const resume = [...list.querySelectorAll(".guest-continue")].find(link => link.hash === courseRoot() + last);
             if (resume && resume.textContent.startsWith("Resume")) {
               const card = resume.closest("details");
               list.prepend(card);
@@ -194,7 +208,7 @@ const guestPractice = (() => {
     const code = step.kind === "code";
     save("last", key);
     view.innerHTML = `<article class="studio guest-activity">
-      <header class="studio-head"><a class="guest-back" href="#/gyms">← All courses</a><span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
+      <header class="studio-head"><a class="guest-back" href="${state.guest ? "#/gyms" : "#/browser"}">← All courses</a><span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
       <div class="guest-work ${code ? "coding" : ""}">
         <section class="panel"><span class="eyebrow">${kind[step.kind]}</span><h1>${esc(step.title)}</h1>
           ${code ? '<button class="guest-jump">Jump to Python editor ↓</button>' : ""}
@@ -204,11 +218,11 @@ const guestPractice = (() => {
         </section>
         ${code ? `<section class="panel guest-code"><div class="studio-head"><h2>Python</h2><button id="guest-reset">Restore starter</button></div>
           <div id="guest-editor"></div><div class="studio-head"><button class="primary" id="guest-run">Run examples</button><small id="guest-save">Drafts stay in this browser</small></div>
-          <pre role="status" id="guest-output">Only the published examples run here. Sign in to submit for full grading.</pre></section>` : ""}
+          <pre role="status" id="guest-output">Only the published examples run here. Open the full course for grading.</pre></section>` : ""}
       </div>
       <footer class="studio-head"><span id="guest-status" role="status"></span>
-        <a href="/#/gym/${key}">Sign in for the full course</a>
-        <a class="button" href="${next ? "#/gym/"+keyFor(course,next) : "#/"}">${next ? "Next · "+esc(next.title)+" →" : "Back to guest practice"}</a></footer>
+        <a href="/#/gym/${key}">${state.guest ? "Sign in for the full course" : "Open full course"}</a>
+        <a class="button" href="${next ? courseRoot()+keyFor(course,next) : "#/"}">${next ? "Next · "+esc(next.title)+" →" : "Back to Home"}</a></footer>
     </article>`;
     const heading = view.querySelector(".guest-work .markdown > h1:first-child");
     if (heading?.textContent.trim() === step.title.trim()) heading.remove();
@@ -340,12 +354,20 @@ const guestPractice = (() => {
       view.querySelector("button").onclick = render;
     }
   }
+  // Use the same example runner for a member’s local practice. No submission
+  // or completion is recorded in the graded course.
+  async function browser([, gym, slug]) {
+    window.scrollTo(0,0);
+    if (gym === "scratch" && !slug) return scratch(location.hash);
+    if (gym && slug) return activity(gym, slug, location.hash);
+    library();
+  }
   function start() {
     document.body.classList.add("signed-out","guest-mode");
     document.title = "Guest practice · GymHub";
-    document.querySelector("#user").innerHTML = '<a href="#/" title="Guest progress stays in this browser"><span class="avatar letter" aria-hidden="true">G</span>Guest</a><a class="button" href="/">Sign in</a>';
+    document.querySelector("#user").innerHTML = '<a href="#/" title="Guest progress stays in this browser"><span class="avatar letter" aria-hidden="true">G</span>Guest</a><a class="button" href="/?signin=1">Sign in</a>';
     window.addEventListener("hashchange",render);
     render();
   }
-  return {start, problem, catalog};
+  return {start, problem, catalog, browser, memberLinks};
 })();

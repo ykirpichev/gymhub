@@ -91,3 +91,22 @@ body.guest-mode .main-nav { display: flex; }
 @media (max-width: 920px) {
   .guest-jump { display: inline-block; margin: 0 0 12px; color: var(--good); }
 }
+
+.guest-slogan { color: var(--good); font-size: 14px; font-weight: 600; margin: 0 0 6px; }
+.browser-practice { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; font-size: 14px; margin-top: 18px; }
+.browser-practice a { color: var(--good); font-weight: 600; }
+.guest-transfer {
+  width: min(430px, calc(100vw - 32px)); padding: 26px; border: 1px solid var(--line);
+  border-radius: 18px; background: var(--panel); color: var(--text); overflow-wrap: anywhere;
+}
+.guest-transfer::backdrop { background: rgb(4 20 14 / 48%); }
+.guest-transfer h2 { margin: 0; font-size: 23px; letter-spacing: -.03em; }
+.guest-transfer p { line-height: 1.5; }
+.guest-transfer form { display: flex; gap: 10px; flex-wrap: wrap; justify-content: end; margin-top: 22px; }
+@media (max-width: 760px) {
+  .signin.landing-hero .signin-card { order: -1; }
+  .guest-transfer { padding: 20px; }
+  .guest-transfer button { flex: 1 0 auto; }
+}
+
+.signed-out .feedback-launch { display: none; }
