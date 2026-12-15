@@ -1,0 +1,271 @@
+{
+  "short": "ScaleMore",
+  "topic": "robotics",
+  "blurb": "How can a robot learn useful manipulation dynamics from human and robot videos that have no action labels? ScaleMore learns object-motion representations from those videos and couples them to a robot policy.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should the robot predict?",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Introduction",
+          "page": 1,
+          "find": "1. Introduction"
+        },
+        {
+          "label": "The proposed approach",
+          "page": 2,
+          "find": "2. Related Works"
+        }
+      ],
+      "aid": "Suppose you are building a policy to move a cup and have many videos of people and different robots doing similar tasks. Should you train it to predict entire future frames, or focus on what happens to the cup? A frame-prediction model must also account for background and appearance changes that may not help control.\n\nScaleMore instead learns an **object-centric motion representation**: a compact numerical description of how the manipulated object changes over time. A human hand and a robot gripper can produce similar cup motion even though their controls differ. The authors use this shared target to pretrain on videos without action labels, then combine the learned motion predictor with a robot action policy. Action-labeled demonstrations are still needed for the final policy training.",
+      "claims": [
+        {
+          "text": "The authors argue that frame synthesis spends capacity on appearance and geometry rather than the central motion dynamics.",
+          "page": 1,
+          "quote": "However, synthesizing video frames diverts substantial capacity to redundant appearance and geometry."
+        },
+        {
+          "text": "The authors propose learning transferable motion priors from raw video without action labels.",
+          "page": 2,
+          "quote": "large-scale motion pretraining, which leverages this representation to acquire transferable motion priors from raw video data without action labels"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why might object motion be a useful common training target for a human video and a robot video?",
+        "choices": [
+          [
+            "The same object transition can occur despite different hands, grippers, and action spaces.",
+            true
+          ],
+          [
+            "The object's appearance makes both videos use the same robot commands.",
+            false
+          ],
+          [
+            "Predicting object motion removes the need for action-labeled robot data at every stage.",
+            false
+          ]
+        ],
+        "why": "Object transitions can be shared across embodiments, while the final controller still needs to learn executable robot actions.",
+        "hint": "Separate what can be learned from videos from what the robot must ultimately execute."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does motion reach actions?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Framework and stages",
+          "page": 3,
+          "find": "3. ScaleMore"
+        },
+        {
+          "label": "Motion encoding and pretraining",
+          "page": 4,
+          "find": "3.2. Scalable Motion Generation Pretraining"
+        },
+        {
+          "label": "Joint post-training",
+          "page": 5,
+          "find": "3.3. Joint Motion-Action Post-Training"
+        }
+      ],
+      "aid": "In a **toy example**, a video shows a cup being lifted. A frozen 3D backbone extracts features from the full clip. The tokenizer samples initial cup points as queries and uses attention over those features to produce motion tokens. A training-only decoder reconstructs tracked 3D trajectories from the tokens; the tracks are supervision, not robot actions. The tokenizer is then frozen.\n\nA motion expert learns to generate these tokens from an initial image and instruction. Unlike a baseline that directly predicts 3D coordinates, it predicts a learned feature-space description. Finally, a separate action expert and the motion expert exchange information through bidirectional attention. Their joint objective is:\n\n$$L_{\\text{post}}=L_{\\text{act}}+\\lambda L_{\\text{mot}},\\qquad \\lambda=0.1.$$\n\nThe terms train action and motion generation respectively. At inference both are generated together, but only the actions are executed.",
+      "claims": [
+        {
+          "text": "The authors use a tracker to provide pseudo-ground-truth 3D trajectories for tokenizer supervision.",
+          "page": 4,
+          "quote": "we extract pseudo ground-truth using an off-the-shelf 3D point tracker [75]"
+        },
+        {
+          "text": "The authors jointly post-train motion and action experts so the two can inform each other.",
+          "page": 3,
+          "quote": "Lastly, we jointly post-train the motion expert with an action expert, so they can inform each other and benefit downstream manipulation"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "At deployment, what role do the predicted motion tokens play?",
+        "choices": [
+          [
+            "They interact with the action expert while actions are generated; the robot executes the actions.",
+            true
+          ],
+          [
+            "They are decoded into 3D tracks that the robot executes directly as joint commands.",
+            false
+          ],
+          [
+            "They replace the initial image and instruction as the policy's only input.",
+            false
+          ]
+        ],
+        "why": "The motion and action streams jointly denoise their outputs, but only the action output is executed.",
+        "hint": "Distinguish the training-only trajectory decoder from the deployment-time action output."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What scales, and what doesn't?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Motion prediction quality",
+          "page": 20,
+          "find": "I.2. Motion Prediction Quality"
+        },
+        {
+          "label": "Trajectory prediction errors",
+          "page": 21,
+          "find": "Table 19. Effect of model size on 3D object trajectory prediction"
+        },
+        {
+          "label": "RoboTwin policy results",
+          "page": 16,
+          "find": "E.3. Detailed Results"
+        },
+        {
+          "label": "Inference cost",
+          "page": 22,
+          "find": "I.3. Inference Efficiency"
+        }
+      ],
+      "prediction": {
+        "prompt": "Before reading the results: after 50,000 training updates, which motion expert has lower average 3D trajectory displacement error on RoboTwin's out-of-domain test set?",
+        "options": [
+          "The 2.8B-parameter expert",
+          "The larger 5.8B-parameter expert"
+        ],
+        "correct": 0,
+        "why": "The 5.8B expert has higher error despite its larger capacity: the authors report 0.0755 m ADE and identify 2.8B as lowest among tested sizes. More parameters need not be better under a fixed training schedule; the experiment does not establish the exact cause."
+      },
+      "aid": "The paper reports several different outcomes. For trajectory prediction after 50,000 updates, the 2.8B expert has 0.0745 m average displacement error (ADE), versus 0.0755 m for 5.8B. This contrasts with the pretraining-loss scaling trend and cautions against assuming a larger model always improves a downstream metric at a fixed training schedule.\n\nFor control, on RoboTwin's randomized out-of-domain setting, motion pretraining raises success from 55.96% to 61.24% in the authors' ablation. That is an average over tasks, not proof of improvement on every task. The 2.8B policy also costs more at inference: 210.8 ms per action chunk versus 86.7 ms for π₀.₅ under the reported A800 setup. A useful follow-up would train 5.8B longer and compare held-out trajectory and policy performance at matched compute.",
+      "claims": [
+        {
+          "text": "The authors report that increasing the motion expert to 5.8B raises trajectory errors under their training setting.",
+          "page": 20,
+          "quote": "whereas further enlarging the model to 5.8B increases errors to 0.0755 m in ADE and 0.1277 m in FDE."
+        },
+        {
+          "text": "The authors report a RoboTwin out-of-domain success improvement from motion pretraining.",
+          "page": 16,
+          "quote": "Overall, motion pretraining improves out-of-domain success from 55.96% to 61.24%."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the safest interpretation of the reported 55.96% to 61.24% ablation?",
+        "choices": [
+          [
+            "Motion pretraining improves average success in this evaluation, but may not help every task or setting.",
+            true
+          ],
+          [
+            "Motion pretraining guarantees better success on each individual task.",
+            false
+          ],
+          [
+            "The comparison proves that the larger inference cost is justified in every deployment.",
+            false
+          ],
+          [
+            "The comparison measures only trajectory reconstruction, not robot task success.",
+            false
+          ]
+        ],
+        "why": "The numbers are aggregate task success rates under a specific out-of-domain protocol. They do not establish per-task gains or a universal cost-benefit tradeoff.",
+        "hint": "Consider both the aggregation level and the evaluation conditions."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Prior motion-centric models",
+          "page": 3,
+          "find": "Latent Motion and Action Learning:"
+        },
+        {
+          "label": "Direct-coordinate ablation",
+          "page": 22,
+          "find": "J. More Ablation Studies"
+        },
+        {
+          "label": "Prior 3D interaction-trace model",
+          "page": 10,
+          "find": "interaction-trace world model."
+        }
+      ],
+      "aid": "A close cited predecessor is μ₀, a 3D interaction-trace world model. More broadly, the cited literature already includes object motion from videos, latent motion, and joint motion–action modeling. ScaleMore's contribution is the particular combination: object-anchored tokens distilled from 3D foundation-model features with trajectory reconstruction, action-free motion pretraining across sources, and bidirectional coupling to a policy.\n\nThe paper compares latent and explicit-coordinate variants, but that does not make every ingredient individually new. Nor does its ablation isolate every possible difference from μ₀. A simpler direct-coordinate predictor could be enough when tracks are reliable, the task distribution is narrow, and deployment constraints favor a smaller system. Test that choice on the intended tasks with comparable training data, evaluation conditions, latency, and compute rather than assuming the more elaborate representation is necessary.",
+      "claims": [
+        {
+          "text": "The authors acknowledge prior joint motion–action models.",
+          "page": 3,
+          "quote": "Recent approaches further explore unified motion–action modeling, jointly predicting motion representations and executable actions [11, 26, 56, 62]."
+        },
+        {
+          "text": "The authors report a larger pretraining gain for their latent representation than for explicit coordinates in their ablation.",
+          "page": 22,
+          "quote": "motion pretraining improves success by 5.28 percentage points with latent motion, compared with 1.20 percentage points with explicit coordinates"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "An engineer already has a reliable direct 3D-track predictor. What is the best reason to evaluate ScaleMore rather than immediately replace it?",
+        "choices": [
+          [
+            "Its learned object-motion tokens and policy coupling may help transfer, but their added cost and benefits should be measured on the target task.",
+            true
+          ],
+          [
+            "ScaleMore is the first method to learn motion from videos, so all earlier predictors are obsolete.",
+            false
+          ],
+          [
+            "The latent representation removes the need for trajectory supervision when training its tokenizer.",
+            false
+          ]
+        ],
+        "why": "The novelty is a combination of existing and new design choices. The paper's ablations motivate a comparison, not an unconditional replacement.",
+        "hint": "Separate a demonstrated benefit in the paper's settings from a guarantee for your deployment."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Without notes: you have videos of people sliding a tray, plus a small set of action-labeled demonstrations from a new robot. Which training plan best transfers ScaleMore's idea?",
+        "choices": [
+          [
+            "Learn object-motion tokens from the videos, pretrain a motion predictor without action labels, then jointly train it with the robot's action policy.",
+            true
+          ],
+          [
+            "Treat the human hand coordinates as the new robot's joint commands and train the policy directly.",
+            false
+          ],
+          [
+            "Train a frame generator on the human videos and execute its predicted pixels as robot actions.",
+            false
+          ],
+          [
+            "Skip all robot action demonstrations because the object-motion tokens are already executable commands.",
+            false
+          ]
+        ],
+        "why": "The transferable target is object motion; executable actions are learned later using robot-labeled demonstrations and a coupled action expert.",
+        "hint": "Think about which information can cross embodiments and which information is specific to the new robot."
+      }
+    }
+  ]
+}

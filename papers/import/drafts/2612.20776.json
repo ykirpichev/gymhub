@@ -1,0 +1,253 @@
+{
+  "short": "EraseAnything",
+  "topic": "vision",
+  "blurb": "How can one video editor remove a masked object and its shadow, or find an overlay from an instruction alone, without damaging the rest of the scene? EraseAnything trains one full-frame generator for both jobs.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should the cue select?",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Section 3.1, target selection",
+          "page": 3,
+          "find": "3.1. Target selection and complete reconstruction"
+        }
+      ],
+      "aid": "Suppose you are building a video editor and must decide whether a user’s mask defines **everything to change** or merely identifies an object. A mask around a lamp may exclude its reflection; restricting edits to the mask can leave that reflection behind. Conversely, “remove subtitles” names a category but supplies no location at all.\n\nEraseAnything treats the mask, box, or instruction as a **selection cue**, not necessarily the boundary of the edit. It generates a whole frame and uses paired clean videos during training to show both what should change and what should stay. For an overlay instruction, the input mask is all zeros; the model must find the requested content from the video and instruction. This flexibility also makes preservation important: generating the full frame gives the model opportunities to alter unrelated content.",
+      "claims": [
+        {
+          "text": "The authors say object masks identify instances and boxes use the same mask interface.",
+          "page": 3,
+          "quote": "An object mask identifies an instance, and a supplied box is rasterized into the same mask interface."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A lamp mask omits its reflection. What role does the mask play in this approach?",
+        "choices": [
+          [
+            "It identifies the lamp, while the model may also change its reflection.",
+            true
+          ],
+          [
+            "It defines the only pixels the model is permitted to change.",
+            false
+          ],
+          [
+            "It is used only to score the result, not to condition generation.",
+            false
+          ],
+          [
+            "It supplies the clean appearance of the scene behind the lamp.",
+            false
+          ]
+        ],
+        "why": "Selection and edit support are distinct: paired clean targets teach the model which additional changes are needed.",
+        "hint": "Consider what information a selection provides versus what a clean training target provides."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does reconstruction use the cue?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Sections 3.2–3.4, weighting and attention",
+          "page": 4,
+          "find": "3.4. Preserving the scene during reconstruction"
+        },
+        {
+          "label": "Section 3.5, inference",
+          "page": 5,
+          "find": "3.5. Joint training and inference"
+        }
+      ],
+      "aid": "Toy example: give the model a video, a mask around a lamp, and an instruction to remove it. Unlike a baseline that fills only the masked area, the generator maintains separate source, mask, and evolving reconstruction token streams. Reconstruction tokens can attend to all three; source and mask tokens cannot attend to the noisy reconstruction. Thus the evolving output can read scene evidence without injecting its current noise into the conditioning streams.\n\nStarting from noise, the shared model predicts a velocity at each of four calls and takes an Euler step:\n\n$$v_j=v_\\theta(z_j,\\sigma_j;C),\\qquad z_{j+1}=z_j+(\\sigma_{j+1}-\\sigma_j)v_j.$$\n\nHere, $C$ contains the conditions and $z_j$ is the current reconstruction latent. Training differentiates through all four updates. The clean pair supplies full-frame supervision, with extra weight on annotated targets and source–clean differences. A training-only occupancy head also teaches features to localize targets when the input mask is zero.",
+      "claims": [
+        {
+          "text": "The authors say asymmetric attention lets reconstruction read the scene while conditioning features remain independent of the noisy target.",
+          "page": 4,
+          "quote": "At each layer, reconstruction tokens can thus read the scene and selection while the conditioning features remain independent of the noisy target."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why keep the four Euler updates connected during training?",
+        "choices": [
+          [
+            "So the final reconstruction loss can train early predictions through their effects on later states.",
+            true
+          ],
+          [
+            "So the input mask can be replaced with a ground-truth mask at inference.",
+            false
+          ],
+          [
+            "So the conditioning streams can read the noisy reconstruction at every layer.",
+            false
+          ],
+          [
+            "So the occupancy head must be run on every inference frame.",
+            false
+          ]
+        ],
+        "why": "An early velocity changes the state consumed by later calls, so the connected graph exposes its downstream consequences to the endpoint loss.",
+        "hint": "Follow how an error in the first state affects the inputs to subsequent calls."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What improves, and at what cost?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 5.4, regional object evaluation",
+          "page": 6,
+          "find": "5.4. Regional object evaluation"
+        },
+        {
+          "label": "Table 5, regional errors",
+          "page": 9,
+          "find": "Table 5.Regional MAE for full-sequence object removal,"
+        },
+        {
+          "label": "Real-video failures",
+          "page": 12,
+          "find": "5.7.1. Failure modes on real videos"
+        }
+      ],
+      "prediction": {
+        "prompt": "On ROSE object removal, compare the generated output with leaving the source video unchanged. For background pixels outside the object mask that are not classified as changed, which has lower error against the clean target?",
+        "options": [
+          "The unchanged source has lower background error.",
+          "The generated output has lower background error."
+        ],
+        "correct": 0,
+        "why": "The unchanged source already closely matches the clean target in this region, while full-frame generation can introduce small reconstruction changes. The paper reports background MAE rising from 0.78 to 1.17, even as error on changed pixels outside the mask falls."
+      },
+      "aid": "For full-sequence object removal, the authors split pixels into the annotated object, changed pixels outside its mask, and remaining background. On ROSE, compared with leaving the source unchanged, outside-change MAE falls from 12.99 to 2.86, while background MAE rises from 0.78 to 1.17; the reported MAEs are scaled by 100. This comparison shows both removal of associated changes and some unintended background error. It is not a comparison against another eraser.\n\nThe overlay benchmark separately scores exact composited overlay supports and their complement, but those paired synthetic overlays cannot establish performance on all real graphics. In an unpaired real-video inspection, the authors report both a scene sign removed as if it were an overlay and a large decorative title partly retained. A useful follow-up would annotate a held-out real-video set with scene text and diverse overlays, then measure false removals and missed overlays separately.",
+      "claims": [
+        {
+          "text": "The authors report lower outside-mask changed-pixel MAE than the unchanged source on both object benchmarks.",
+          "page": 6,
+          "quote": "Outside the mask, EraseAnything reduces MAE on changed pixels from 12.99 to 2.86 on ROSE and from 10.32 to 6.61 on VOR-Eval."
+        },
+        {
+          "text": "The authors report higher remaining-background MAE than the unchanged source on both benchmarks.",
+          "page": 6,
+          "quote": "On the remaining background, MAE rises from 0.78 to 1.17 and from 1.89 to 2.17, respectively."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the ROSE regional comparison support?",
+        "choices": [
+          [
+            "The output better matches changes outside the mask, but changes some otherwise nearly correct background.",
+            true
+          ],
+          [
+            "The output preserves every background pixel exactly while removing all effects.",
+            false
+          ],
+          [
+            "The output is necessarily better than every other eraser on perceptual quality.",
+            false
+          ],
+          [
+            "The unchanged source is a strong test of whether an object was removed.",
+            false
+          ]
+        ],
+        "why": "The changed and remaining-background regions move in opposite directions. The comparison does not establish perceptual superiority over other methods.",
+        "hint": "Interpret the two regions separately and note what the unchanged-source baseline does not attempt."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new versus ROSE?",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Related object-removal and editing work",
+          "page": 3,
+          "find": "2. Related work"
+        },
+        {
+          "label": "Joint versus specialist training",
+          "page": 10,
+          "find": "5.5.1. How does joint training affect each task?"
+        }
+      ],
+      "aid": "ROSE is a close predecessor for the object side: it already studies effects outside masks, keeps the source as a reference, and predicts a source–target difference mask. EraseAnything’s distinction is the combination of full-frame, cue-conditioned object and instruction-only overlay removal in one model, paired-change loss weighting, occupancy supervision, and asymmetric streams. It also contributes a benchmark separating overlay recovery from preservation.\n\nThe ingredients are incremental rather than entirely new: Kiwi-Edit supplies the semantic pathway, and prior work already differentiates through short sampling chains. The contribution is how these ideas are assembled and evaluated for paired video erasure. A simpler ROSE-style object system may be enough if your product only needs mask-guided object removal and has no overlay requirement. Specialization is also a real trade-off: under the paper’s matched training setup, the joint model scores slightly lower than task specialists, although one shared model avoids maintaining two separate generators.",
+      "claims": [
+        {
+          "text": "The authors describe ROSE as retaining the source and predicting a source–target difference mask.",
+          "page": 3,
+          "quote": "retains the complete source video as a reference, and predicts a source–target difference mask through an auxiliary head."
+        },
+        {
+          "text": "The authors report that joint training reduces PSNR relative to specialists on both object benchmarks and the overlay subset.",
+          "page": 10,
+          "quote": "Relative to the specialists, joint training reduces PSNR by 0.24 dB on ROSE, 0.19 dB on VOR-Eval, and 0.41 dB in the edit region of the overlay subset."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "When is a specialist object-removal system a reasonable first choice?",
+        "choices": [
+          [
+            "When the product only needs masked object removal and can tolerate a separate model.",
+            true
+          ],
+          [
+            "When the product needs one model to locate several overlay categories without masks.",
+            false
+          ],
+          [
+            "When masks must always be interpreted as exact boundaries of all scene changes.",
+            false
+          ],
+          [
+            "When the team requires evidence that joint training always beats specialists.",
+            false
+          ]
+        ],
+        "why": "A specialist can fit a narrower requirement; the paper’s joint model trades some specialist PSNR for a shared interface and weights.",
+        "hint": "Separate the need for a unified interface from the quality of a model on one task."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer the idea?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A robot-video editor receives a box around a cart, but its desired clean target also lacks the cart’s reflection. Which training and evaluation plan best transfers the paper’s approach?",
+        "choices": [
+          [
+            "Use the box to select the cart, supervise the full frame with paired clean video, and score reflection recovery separately from untouched background.",
+            true
+          ],
+          [
+            "Force all output changes to stay inside the box and score only that box.",
+            false
+          ],
+          [
+            "Discard the box, train only on background pixels, and use full-frame PSNR as the sole check.",
+            false
+          ],
+          [
+            "Use the clean target as an inference-time input and evaluate only whether the cart is invisible.",
+            false
+          ]
+        ],
+        "why": "The box identifies the target rather than limiting the edit; separate regions reveal both recovery of the reflection and unintended background changes.",
+        "hint": "Ask which information is available at inference and whether the cue includes every desired change."
+      }
+    }
+  ]
+}

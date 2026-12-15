@@ -14,6 +14,7 @@ const PATH = {
      claims: [["Lento runs at 10 Hz.", 2, "Lento runs the control loop at 10 Hz"]],
      check: {kind: "choice", prompt: "Why?", why: "Fewer tokens per action.", choices: [["Wrong one", false], ["Fewer tokens per action", true], ["Also wrong", false]]}},
     {id: "method", title: "Method", minutes: 8, read: [["Figure 2", 3]], aid: "Minimal-complete.", claims: [],
+     prediction: {prompt: "Which loop is faster?", options: ["A", "B"], correct: 1, why: "B has fewer tokens."},
      check: {kind: "number", prompt: "Actions per second at 10 Hz?", answer: 10, tolerance: 0, why: "One per tick.", hint: "One action per control tick."}},
     {id: "recall", title: "Recall", minutes: 4, recall: true, aid: "No notes.",
      check: {kind: "number", prompt: "At 20 Hz for 3 s?", answer: 60, tolerance: 0, why: "20 × 3."}},
@@ -54,6 +55,12 @@ async function check(browser, width, admin) {
   await page.goto(origin + "/#/papers");
   await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).waitFor();
   assert.match(await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).innerText(), /Robotics/);
+  const search = page.getByRole("searchbox", {name: "Search papers"});
+  await search.fill("unknown");
+  assert.equal(await page.locator("[data-cards] a").count(), 0);
+  await search.fill("2612.18");
+  await page.getByLabel("Filter by topic").selectOption("robotics");
+  assert.equal(await page.locator("[data-cards] a").count(), 1);
   if (admin) {
     await page.locator(".paper-admin").waitFor();
     assert.match(await page.locator(".paper-admin-list").innerText(), /1 claims kept, 1 dropped/);
@@ -82,6 +89,11 @@ async function check(browser, width, admin) {
   await page.locator("#step-problem input[value='1']").check();
   await page.locator("#step-problem button.primary").click();
   await page.locator("#step-problem .paper-next").click();
+  assert.equal(await page.locator("#step-method .paper-evidence").isVisible(), false);
+  await page.locator(admin ? "[data-pick='0']" : "[data-pick='-1']").click();
+  assert.match(await page.locator(".paper-predict [role=status]").innerText(), /B has fewer tokens/);
+  assert.equal(await page.locator("#step-method.done").count(), 0);
+  await page.reload();
   await page.locator("#step-method .paper-number").fill("5");
   await page.locator("#step-method button.primary").click();
   assert.match(await page.locator("#step-method .paper-feedback").innerText(), /Not yet\. One action per control tick\./);

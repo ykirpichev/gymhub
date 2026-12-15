@@ -1,0 +1,264 @@
+{
+  "id": "flex",
+  "title": "FLEx",
+  "full": "Thanks for Failing: Better Test-Time Search from Wrong Attempts",
+  "authors": "Zirui Wang, Shishir G. Patil et al. · 2026",
+  "arxiv": "2612.21487",
+  "pdf": "https://arxiv.org/pdf/2612.21487",
+  "topic": "llm",
+  "blurb": "When a model fails a verifiable task, should you sample a fresh answer or show it the failed attempt? FLEx uses both contexts to steer the next generation without training another model.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Reuse a failure?",
+      "minutes": 5,
+      "read": [
+        [
+          "Figure 1 and motivation",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The authors argue that independent sampling explores without using prior failures, while sequential revision can become trapped by them.",
+          2,
+          "Independent sampling produces more diverse solutions, but cannot use prior failures. Sequential revision has access to those failures, but produces less diverse solutions and is frequently trapped by failed reasoning."
+        ]
+      ],
+      "aid": "Suppose you have eight chances to generate a solution and a verifier that can reject wrong answers. One option is **independent sampling**: ask the model for a fresh solution each time. Another is **sequential revision**: show it the rejected solution and ask it to try again. For example, a model told that its answer 12 is wrong might correct its arithmetic—or repeat the same reasoning. Independent attempts avoid that history but cannot use it. FLEx takes a third route: it compares what the same model predicts with and without the failed attempt, then uses the difference to guide a new attempt. The decision is not only about accuracy: keeping history and evaluating two contexts also changes the serving cost.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why might showing a rejected solution to the model be less useful than it first appears?",
+        "why": "A failure history can bias generation toward the same reasoning, even when the verdict says the answer is wrong.",
+        "choices": [
+          [
+            "The model may repeat reasoning associated with the rejected solution.",
+            true
+          ],
+          [
+            "A verifier can no longer evaluate a revised solution.",
+            false
+          ],
+          [
+            "The model must change its weights before it can revise.",
+            false
+          ],
+          [
+            "Independent attempts are guaranteed to cover every possible answer.",
+            false
+          ]
+        ],
+        "hint": "Consider what the model sees alongside the verifier's verdict."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How are logits steered?",
+      "minutes": 8,
+      "read": [
+        [
+          "Algorithm 1 and contexts",
+          3
+        ],
+        [
+          "Decoding rule",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say the first FLEx attempt reduces to ordinary sampling because its two contexts match.",
+          3,
+          "For the first attempt, the two contexts are identical, i.e.,Hc = Hf = x, so FLEx reduces to ordinary sampling."
+        ],
+        [
+          "The authors apply a plausibility mask based on the clean-context prediction.",
+          4,
+          "Following contrastive decoding (Li et al., 2023), we apply the plausibility maskαonz flex based on a threshold relative to the top logit fromzc."
+        ]
+      ],
+      "aid": "At each token, run the same model on the clean problem and on the problem plus rejected attempts. Both branches also see the same prefix of the current attempt. Let their logits be $z_c$ and $z_f$. Default FLEx samples after applying $$z_{\\mathrm{FLEx}}=z_c+\\lambda(z_c-z_f).$$ **Toy example:** for one candidate token, let $z_c=3$, $z_f=4$, and $\\lambda=1$. Its guided logit is 2: the failure context raised its score, so extrapolation lowers it relative to the clean score. Sampling depends on scores for all candidate tokens, not this score alone. A clean-context plausibility mask removes sufficiently implausible tokens. After verification, a failure and its feedback enter the failure context; success stops the search. Independent sampling instead uses only the clean prediction. The first FLEx attempt also has identical contexts, so its contrast is zero.",
+      "check": {
+        "kind": "choice",
+        "prompt": "With positive guidance strength, a token has a higher logit in the failure context than in the clean context. What does FLEx do to its clean logit before masking?",
+        "why": "The failure-conditioned logit is subtracted from the clean logit in the guidance term. A lower logit does not by itself forbid a token.",
+        "choices": [
+          [
+            "It leaves the logit unchanged for every positive guidance strength.",
+            false
+          ],
+          [
+            "It lowers the logit, before masking and sampling.",
+            true
+          ],
+          [
+            "It always forbids the token completely.",
+            false
+          ],
+          [
+            "It raises the logit to follow the failure-conditioned context.",
+            false
+          ]
+        ],
+        "hint": "Inspect the sign of the failure-conditioned term; distinguish a score adjustment from a mask."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Across eight models and six equally weighted benchmarks, compare the reported mean solve@8 of FLEx with independent sampling. Both have up to eight attempts per problem, but FLEx uses two contexts and failure history. Which mean is higher?",
+        "options": [
+          "FLEx has the higher mean solve@8.",
+          "Independent sampling has the higher mean solve@8."
+        ],
+        "correct": 0,
+        "why": "FLEx's failure contrast can steer away from shifts associated with rejected attempts without directly revising from them. The authors report a 3.3 percentage-point average solve@8 advantage; the mechanism is an interpretation, not a causal proof."
+      },
+      "id": "results",
+      "title": "What improves?",
+      "minutes": 8,
+      "read": [
+        [
+          "Main comparison and metric",
+          5
+        ],
+        [
+          "Detailed benchmark results",
+          6
+        ],
+        [
+          "Diversity comparison",
+          7
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report an average solve@8 advantage over independent and sequential sampling.",
+          1,
+          "FLEx improves solve@8 over independent sampling by 3.3pp and 11.5pp over sequential sampling on average."
+        ],
+        [
+          "Under matched attempt counts, the authors report a 5.9-point advantage in unseen math answers.",
+          7,
+          "Under this matched comparison, FLEx produces previously unseen answers at a higher rate than independent sampling by 5.9 percentage points on average"
+        ]
+      ],
+      "aid": "The main metric, solve@8, is the fraction of problems with at least one verified solution in the first eight attempts. Across eight model configurations, the six-task mean is 46.15% for FLEx versus 42.81% for independent sampling, a 3.34 percentage-point difference. Tasks are equally weighted, not pooled by problem count. On four math benchmarks, the authors also match attempt counts and measure how often an answer is new within its stream; FLEx's average advantage over independent sampling is 5.9 points. This is answer diversity, not proof of distinct reasoning strategies. A key limitation is that equal attempt counts are not equal compute: FLEx evaluates two contexts per token and carries failure history. A useful follow-up would compare solve rate at matched accelerator time or dollar cost, including verifier and context-processing costs. Qwen3 coding also uses a reverse orientation selected with validation data, rather than the default rule.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can you conclude from the reported solve@8 comparison?",
+        "why": "The result is an equally weighted average under an attempt budget; it does not establish equal runtime, universal gains, or reasoning-level diversity.",
+        "choices": [
+          [
+            "FLEx is necessarily cheaper because it needs no second set of model weights.",
+            false
+          ],
+          [
+            "Every individual model and benchmark must improve by 3.34 percentage points.",
+            false
+          ],
+          [
+            "FLEx solved a larger fraction on the reported average at the same attempt limit, but its compute efficiency is not established by that comparison.",
+            true
+          ],
+          [
+            "The diversity measurement proves that every new answer uses a different reasoning method.",
+            false
+          ]
+        ],
+        "hint": "Separate the budget and metric actually measured from costs and properties that were not measured."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new?",
+      "minutes": 6,
+      "read": [
+        [
+          "Contrastive decoding baselines",
+          18
+        ],
+        [
+          "Related contrastive methods",
+          9
+        ],
+        [
+          "Reported method comparison",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The authors distinguish FLEx from prior guidance methods by its online, failure-history contrast.",
+          4,
+          "FLEx constructs it online from the same model’s own failure history."
+        ],
+        [
+          "The authors describe online-failure subtraction as an ablation of FLEx's extrapolation operator.",
+          18,
+          "This keeps the contrast source fixed while replacing FLEx’s extrapolation with direct logit subtraction, and therefore serves as an ablation of the extrapolation operator."
+        ]
+      ],
+      "aid": "The closest cited predecessor is Li et al.'s contrastive decoding: it combines token predictions and uses a plausibility constraint, but its model-based contrast is not the current problem's failure history. FLEx's specific contribution is to construct the contrast online from verified failures and extrapolate from the clean prediction. The paper tests nearby alternatives: a fixed negative prompt, direct subtraction using online failures, and interpolation. These are incremental variations on an existing decoding idea, not a new training algorithm or verifier. The distinction matters empirically but is not an unconditional win: for Qwen3-4B, online-failure subtraction averages 43.27% versus FLEx's 43.01% in Table 1. Simpler independent sampling may be enough when failures add little useful signal or serving latency matters; direct revision may suffice when feedback identifies a concrete defect. Test those options under the actual cost and feedback constraints.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team already uses contrastive decoding with a fixed negative prompt. What change most directly tests FLEx's proposed source of guidance?",
+        "why": "The distinctive contrast is generated online from the model's own search history. The full FLEx method also changes how the logits are combined.",
+        "choices": [
+          [
+            "Increase the number of independent samples without recording failures.",
+            false
+          ],
+          [
+            "Fine-tune the model on the fixed negative prompt before every request.",
+            false
+          ],
+          [
+            "Replace the verifier with an unrelated language model and keep the negative prompt fixed.",
+            false
+          ],
+          [
+            "Build the contrasting context from this problem's verified failed attempts and feedback.",
+            true
+          ]
+        ],
+        "hint": "Distinguish where the contrast comes from from the arithmetic used to combine logits."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Transfer the idea?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A verifier rejects a generated SQL query. On the next attempt, for a candidate token the clean-context logit is 2 and the failure-conditioned logit is 5. With default FLEx and guidance strength 0.5, what is its guided logit before masking?",
+        "why": "The guided logit is 2 + 0.5 × (2 − 5) = 0.5. This is a token score before the plausibility mask and softmax.",
+        "choices": [
+          [
+            "-1.0",
+            false
+          ],
+          [
+            "0.5",
+            true
+          ],
+          [
+            "5.5",
+            false
+          ],
+          [
+            "3.5",
+            false
+          ]
+        ],
+        "hint": "Start at the clean score, then move opposite to the shift caused by adding the failure."
+      }
+    }
+  ],
+  "submitted": "2026-12-14",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

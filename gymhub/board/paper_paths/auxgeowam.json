@@ -1,0 +1,265 @@
+{
+  "id": "auxgeowam",
+  "title": "AuxGeoWAM",
+  "full": "AuxGeoWAM: Auxiliary Geometry Denoising for World Action Models",
+  "authors": "ZhiYuan Feng, Zhenhua Liu et al. · 2026",
+  "arxiv": "2612.21728",
+  "pdf": "https://arxiv.org/pdf/2612.21728",
+  "topic": "robotics",
+  "blurb": "Should a robot policy use depth at deployment, or can depth help only during training? AuxGeoWAM tests a training-only geometry task while keeping the policy’s inference inputs unchanged.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Where should depth go?",
+      "minutes": 5,
+      "read": [
+        [
+          "Introduction",
+          1
+        ],
+        [
+          "Why use training-only geometry?",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "The authors argue that small depth errors can cause manipulation failures.",
+          1,
+          "A depth error of just a few centimeters can lead to a missed grasp or a misplaced object."
+        ],
+        [
+          "The authors use geometry as a training target rather than a deployment input.",
+          2,
+          "We therefore use geometry as a training target rather than a deployment input"
+        ]
+      ],
+      "aid": "Suppose you are building a camera-based grasping policy and can collect depth during training, but cannot count on reliable depth in the control loop. Should depth become a required policy input? The authors instead use it as an **auxiliary target**: an extra task whose training signal helps the existing policy learn. For example, a point map assigns an XYZ position to each valid depth pixel. The policy’s usual video and action objectives remain, while a separate branch learns to reconstruct these maps. The motivation is that a plausible future image can still hide a spatial error that makes a gripper miss. In simulation, targets come from ground-truth depth; the hardware experiments use processed measured depth, not simulator ground truth.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why might a training-only depth target be preferable to feeding depth directly to this policy?",
+        "why": "The auxiliary loss can update the backbone, while the deployed policy retains its original observations. It does not guarantee perfect spatial inference.",
+        "choices": [
+          [
+            "It eliminates the need for robot demonstrations during training.",
+            false
+          ],
+          [
+            "It can shape visual features during training without requiring a depth estimate in the control loop.",
+            true
+          ],
+          [
+            "It guarantees that RGB alone uniquely determines every hidden object position.",
+            false
+          ],
+          [
+            "It makes action prediction independent of visual features.",
+            false
+          ]
+        ],
+        "hint": "Separate the information available to a training loss from the inputs required by a deployed policy."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does the signal flow?",
+      "minutes": 8,
+      "read": [
+        [
+          "Point-map denoising",
+          3
+        ],
+        [
+          "Attention and objective",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Geometry can read visual features, but the policy streams cannot read geometry tokens.",
+          4,
+          "geometry queries can attend to visual features, but not to action tokens; neither video nor action queries can attend to geometry tokens."
+        ],
+        [
+          "The geometry loss updates visual features without a forward path from geometry tokens to the policy.",
+          4,
+          "The XYZ denoising loss can thus update the visual features used for action generation through backpropagation"
+        ]
+      ],
+      "aid": "Start with the baseline: it learns from demonstrated actions and future video. AuxGeoWAM adds a separate geometry transformer during training. **Toy example:** a depth pixel is back-projected into an XYZ coordinate in its camera frame, normalized, mixed with noise, and grouped into a patch. The geometry branch sees that noisy patch and permitted video features, then predicts the clean coordinates. For clean block G and Gaussian noise ε, the input is $$G_{\\tau}=\\tau G+(1-\\tau)\\epsilon.$$ Current and future point maps are supervised; invalid pixels are excluded. The key attention mask lets geometry queries read video features, but video and action queries cannot read geometry tokens. Geometry loss can still backpropagate into the video stream. Thus removing the branch at inference does not remove an input that the action stream was using. The total training objective adds a weighted geometry loss to the original video–action loss.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What would change if action queries could read geometry tokens during training?",
+        "why": "The one-way mask prevents a forward dependency; reversing that restriction could create one. The gradient path is a separate issue.",
+        "choices": [
+          [
+            "The policy would necessarily require simulator depth as an input during training and deployment.",
+            false
+          ],
+          [
+            "The geometry branch would automatically stop using noisy point maps.",
+            false
+          ],
+          [
+            "The geometry loss could no longer send gradients into the video stream.",
+            false
+          ],
+          [
+            "The action stream could depend on those tokens, so removing the branch could change its forward computation.",
+            true
+          ]
+        ],
+        "hint": "Distinguish reading a token in the forward pass from receiving a gradient during training."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On ten selected RoboTwin tasks, every geometry-supervised policy sees the same three RGB views. Researchers extend training targets from the head camera to the head plus two wrists. What happens to average success for simulator XYZ targets versus learned VGGT-Ω feature targets?",
+        "options": [
+          "XYZ success rises, while teacher-feature success falls.",
+          "Success rises for both target types."
+        ],
+        "correct": 0,
+        "why": "XYZ success rises from 70.25% to 73.20%, while teacher-feature success falls from 69.95% to 67.90%. Additional views can supply useful spatial supervision, but the paper’s separate depth diagnostic suggests that wrist-view teacher geometry may be less reliable. That diagnostic is indirect, so it does not prove the cause."
+      },
+      "id": "results",
+      "title": "Do extra views always help?",
+      "minutes": 8,
+      "read": [
+        [
+          "Controlled geometry ablation",
+          8
+        ],
+        [
+          "Teacher depth diagnostic",
+          2
+        ]
+      ],
+      "claims": [
+        [
+          "With XYZ supervision, extending targets from the head to all three views raises mean success from 70.25% to 73.20%.",
+          8,
+          "AuxGeoW AM reaches 70.25% when trained to denoise head-camera XYZ point maps and 73.20% when the targets also cover both wrists."
+        ],
+        [
+          "Adding wrist targets lowers mean success by 2.05 points with VGGT-Ω fused features.",
+          8,
+          "but lowers it by 2.05 points (from 69.95% to 67.90%) with fused features from VGGT-Ω[23]."
+        ]
+      ],
+      "aid": "In this ablation, all geometry-supervised variants use three RGB inputs and train for 7,000 steps on ten selected difficult RoboTwin tasks. Adding wrist targets to head-only targets raises mean Clean/Random success from 70.25% to 73.20% for simulator XYZ, but lowers it from 69.95% to 67.90% for VGGT-Ω fused features. The three-RGB no-geometry baseline is 64.75%. The authors also measure wrist depth errors from the teacher after scale alignment, suggesting a possible explanation for the contrasting direction. This is not a clean measurement of error alone: the targets differ in representation as well as source, and the depth diagnostic is separate from the policy ablation. A stronger test would hold target representation and views fixed while systematically injecting controlled errors into XYZ targets, then evaluate across seeds and tasks.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which conclusion is supported by the view ablation?",
+        "why": "The RGB inputs were held fixed, but target representation and source differ. The separate teacher-depth diagnostic is suggestive rather than causal proof.",
+        "choices": [
+          [
+            "Teacher depth error alone is proven to cause the full success difference.",
+            false
+          ],
+          [
+            "The XYZ policy used extra wrist RGB observations at inference compared with the teacher-feature policy.",
+            false
+          ],
+          [
+            "The effect of adding wrist targets differed between the tested XYZ and teacher-feature setups, but the cause is not isolated.",
+            true
+          ],
+          [
+            "Wrist geometry is intrinsically harmful for every robot policy.",
+            false
+          ]
+        ],
+        "hint": "Check what was held fixed and what changed besides the number of target views."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 6,
+      "read": [
+        [
+          "Geometry-aware predecessors",
+          9
+        ],
+        [
+          "Coordinate-space denoising",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The authors describe MECo-WAM as using a frozen-feature denoising expert with gradually withdrawn policy access.",
+          9,
+          "MECo-W AM [32] trains a denoising expert on frozen VGGT features and gradually withdraws the policy’s access to current-frame geometry during training."
+        ],
+        [
+          "The authors identify PointDiT as the precedent for direct point-map modeling in coordinate space.",
+          3,
+          "Following PointDiT [26], Geometry DiT models XYZ point maps directly in coordinate space, without a separate geometry autoencoder."
+        ]
+      ],
+      "aid": "The closest cited conceptual predecessor is MECo-WAM: it also trains a geometry denoising expert, but uses frozen VGGT features and gradually withdraws policy access to current-frame geometry. AuxGeoWAM instead denoises XYZ coordinates and blocks the video and action streams from reading geometry tokens throughout training. Its simulation targets come from ground-truth depth, helping study supervision without teacher reconstruction error; real hardware still needs measured depth targets. Several ingredients are incremental: PointDiT already denoises point maps in coordinate space, and GeoSem-WAM and WAM4D already remove an auxiliary geometry branch at deployment. Fast-WAM also shows that a training task need not run at deployment. If reliable depth targets are expensive and the existing RGB policy already meets the task’s success and robustness requirements, the simpler backbone may be enough. The paper does not establish that this extra supervision is worth its collection and training cost in every setting.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which design distinction best separates AuxGeoWAM from the cited MECo-WAM approach?",
+        "why": "The difference is the target and the fixed access pattern, not the general idea of auxiliary denoising or deployment-time branch removal.",
+        "choices": [
+          [
+            "AuxGeoWAM is the first method to remove any geometry branch at deployment.",
+            false
+          ],
+          [
+            "MECo-WAM never uses a denoising expert or geometric teacher features.",
+            false
+          ],
+          [
+            "AuxGeoWAM denoises XYZ targets and never lets policy streams read geometry tokens during training.",
+            true
+          ],
+          [
+            "AuxGeoWAM requires depth observations as policy inputs at deployment.",
+            false
+          ]
+        ],
+        "hint": "Compare both what is denoised and when the policy can read geometry tokens."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A warehouse robot has reliable depth in recorded demonstrations but only RGB in production. You add a branch that reconstructs noisy depth-derived coordinates from video features. Which design lets the new loss train the visual backbone while avoiding a new production input dependency?",
+        "why": "One-way attention permits gradients from the auxiliary loss to shape video features without giving the policy a forward dependency on auxiliary tokens.",
+        "choices": [
+          [
+            "Let the action stream read auxiliary tokens during training, then remove them without checking for a dependency.",
+            false
+          ],
+          [
+            "Let the auxiliary branch read video features, block action and video streams from reading its tokens, and remove it at deployment.",
+            true
+          ],
+          [
+            "Freeze all video features and train only the auxiliary branch.",
+            false
+          ],
+          [
+            "Feed depth to the action stream during both training and deployment.",
+            false
+          ]
+        ],
+        "hint": "Consider both the backward gradient path and the forward inputs available when the robot acts."
+      }
+    }
+  ],
+  "submitted": "2026-12-14",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}
