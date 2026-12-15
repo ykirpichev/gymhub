@@ -127,6 +127,9 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `mul-pipeline` | Clock transactions through a stalled multiplier | `mode=global\|elastic` |
 | `cmos-inverter` | Switch paths and the output voltage after an input step | `input=0\|1` (new input), `r` (kΩ), `c` (fF) |
 | `counter-trace` | Editable enable and reset sequences for a two-bit event counter | `mode=saturate\|wrap` |
+| `quantum` | Step through real-amplitude circuits and sample 100 independent measurements | `mode=shots\|gates\|bell\|search`, `step` (initial step, starting at 0) |
+| `quantum` | Explore phase estimation with adjustable precision or a two-level energy spectrum | `mode=phase\|spectrum` |
+| `quantum` | Test a Bell fidelity certificate against sample size and readout bias | `mode=certificate` |
 | `thread-index` | blocks, threads and the element each thread takes; grid-stride loops | `blocks`, `threads`, `n`, `mode=single\|stride` |
 | `divergence` | lanes of a warp taking both sides of a branch, SIMT efficiency | `cond=even\|half\|warp\|data\|tail`, `then`, `else` |
 | `occupancy` | resident warps per SM and the resource that limits them | `arch=a100\|orin\|rtx4090\|h100\|b200`, `threads`, `regs`, `smem` (KB) |
