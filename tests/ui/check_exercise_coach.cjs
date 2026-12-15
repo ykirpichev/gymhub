@@ -23,11 +23,37 @@ async function check(browser, base, ide) {
     defaults:{chat:"planner", tutor:"claude"}, budget:null, usage:{usd:0},
     efforts:[{id:"fast", label:"Fast", hint:"Answers at once"}, {id:"balanced", label:"Balanced", hint:"Thinks briefly first"},
              {id:"deep", label:"Deep", hint:"Thinks it through"}]}}));
-  await page.route("**/api/plans/chat", async route => {
-    requests.push(route.request().postDataJSON());
-    const replies = {interview:"What is your invariant?", feedback:"Try a tiny input.",
-      review:"Use the built-in.\n```python\nreturn sum(a)\n```"};
-    await route.fulfill({json:{text:replies[requests.at(-1).coach_action]}});
+  if (ide) {
+    await page.route("**/api/gyms/algo", async route => {
+      const response = await route.fetch(), data = await response.json();
+      data.gym.tutor = true;
+      await route.fulfill({response, json:data});
+    });
+  }
+  await page.exposeFunction("recordCoach", body => requests.push(body));
+  await page.addInitScript(() => {
+    const fetch = window.fetch;
+    window.fetch = async (url, opts) => {
+      if (url !== "/api/plans/chat" && url !== "/api/gyms/algo/problems/merge_intervals/tutor") return fetch(url, opts);
+      const body = JSON.parse(opts.body);
+      await window.recordCoach({...body, url});
+      const action = body.action || body.coach_action;
+      const replies = {interview:"What is your invariant?", feedback:"Try a tiny input."};
+      if (action in replies) return Response.json({text:replies[action]});
+      if (new Headers(opts.headers).get("accept") !== "application/x-ndjson") throw Error("Expected a stream");
+      // Hold the final bytes until the test sees the first chunk on screen.
+      return new Response(new ReadableStream({start(controller) {
+        const send = event => controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+        send({text:"Use the built-in.\n```python\nreturn sum"});
+        window.finishReply = () => {
+          if (action === "review") {
+            send({text:"(a)\n```"});
+            send({done:true, model:{model:"test", seconds:2, first_token_seconds:1, output_tokens:10, usd:0.01}});
+          } else send({error:"Reply interrupted."});
+          controller.close();
+        };
+      }}), {headers:{"Content-Type":"application/x-ndjson"}});
+    };
   });
   const path = "#/gym/algo/merge_intervals";
   await page.goto(base + "/" + path);
@@ -38,22 +64,38 @@ async function check(browser, base, ide) {
     const code = "def solve(a):\n    pass # my draft";
     await page.evaluate(code => state.editor.setValue(code), code);
     await toggle.click();
+    await coach.locator(".ai-pick").getByText(ide ? "Claude Sonnet 5.5" : "DeepSeek V4.1 Flash").waitFor();
     await coach.getByText("Interview me").click();
     await coach.getByText("What is your invariant?").waitFor();
-    assert.equal(requests[0].exercise, "merge_intervals");
+    assert.equal(requests[0].url, ide ? "/api/gyms/algo/problems/merge_intervals/tutor" : "/api/plans/chat");
+    if (!ide) assert.equal(requests[0].exercise, "merge_intervals");
     // The coach answers with the model picked in its composer (ai-picker.js); the board's default until then.
-    assert.deepEqual([requests[0].provider, requests[0].effort], ["planner", "fast"]);
-    await coach.locator(".ai-pick").getByText("DeepSeek V4.1 Flash").waitFor();
-    assert(requests[0].context.includes("my draft"));
+    assert.deepEqual([requests[0].provider, requests[0].effort], [ide ? "claude" : "planner", "fast"]);
+    assert((requests[0].code || requests[0].context).includes("my draft"));
     await coach.locator("textarea").fill("I keep the intervals ordered.");
     await coach.getByText("Check my reasoning").click();
     await coach.getByText("Try a tiny input.").waitFor();
-    assert(requests[1].context.includes("What is your invariant?"));
+    assert((requests[1].previous || requests[1].context).includes("What is your invariant?"));
     await coach.getByText("Review my approach").click();
+    await coach.locator(".coach-log pre code").filter({hasText:"return sum"}).waitFor();
+    assert.equal(await coach.getByText("Copy code").count(), 0);
+    assert(await coach.getByRole("button", {name:"Review my approach"}).isDisabled());
+    await page.evaluate(() => window.finishReply());
     await coach.locator(".coach-log pre code").filter({hasText:"return sum(a)"}).waitFor();
     assert(await coach.getByText("Copy code").isVisible());
-    assert.equal(requests[2].coach_action, "review");
+    assert.equal(requests[2].action || requests[2].coach_action, "review");
     assert.equal(await page.evaluate(() => state.editor.getValue()), code);
+    await coach.getByText(/first token 1s/).waitFor();
+    const question = coach.locator("textarea");
+    await question.fill("Can you explain why?");
+    await coach.getByRole("button", {name:"Ask coach"}).click();
+    await coach.locator(".coach-log pre code").nth(1).waitFor();
+    await page.evaluate(() => window.finishReply());
+    await coach.getByText("Reply interrupted.").waitFor();
+    assert.equal(await question.inputValue(), "Can you explain why?");
+    assert(await question.isEditable());
+    assert.equal(await coach.locator(".coach-log pre code").count(), 1);
+    assert((requests[3].previous || requests[3].context).includes("return sum(a)"));
     if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-ide.png" : "-phone.png")});
     if (process.env.COACH_SHOTS) {
       await coach.locator(".ai-pick").click();
@@ -142,7 +184,7 @@ async function check(browser, base, ide) {
       await review.click();
       await page.waitForURL("**/#/review/algo/peak_memory");
     }
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     assert.deepEqual(errors, []);
   } catch (e) {
     console.error(errors, (await page.locator("body").innerText()).slice(0,950));

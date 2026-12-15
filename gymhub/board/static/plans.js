@@ -1141,7 +1141,12 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   async function tutorReply(body, update, signal, onWait) {
     body = {...aiPicker.choice("chat"), ...body};  // the assistant's model and effort picker (ai-picker.js)
     const scope = state.selectionScope;
-    if (scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
+    if (!body.exercise && scope?.coding && scope.gym === body.gym) body = {...body, exercise:scope.reading.slug};
+    return (await requestTutor("/api/plans/chat", body, update, signal, onWait)).text;
+  }
+
+  // Both coach endpoints keep the model and billing details in their final event.
+  async function requestTutor(path, body, update, signal, onWait) {
     const stop = new AbortController();
     const abort = () => stop.abort();
     signal?.addEventListener("abort", abort);
@@ -1155,11 +1160,11 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     try {
       const response = await afterCooldown(() => {
         watch();
-        return api("/api/plans/chat", {method:"POST", body:JSON.stringify(body),
+        return api(path, {method:"POST", body:JSON.stringify(body),
           signal:stop.signal, headers:{Accept:"application/x-ndjson"}}, true);
       }, left => { clearTimeout(timer); onWait?.(left); }, signal);
       if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
-        return (await response.json()).text;
+        return await response.json();
       }
       reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
       let buffer = "", text = "";
@@ -1173,7 +1178,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           if (!line) continue;
           const event = JSON.parse(line);
           if (event.error) throw new Error(event.error);
-          if (event.done) return text;
+          if (event.done) return {text, ...event};
           text += event.text;
           update(text);
         }
@@ -1580,5 +1585,5 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
     if (lesson) exampleButtons(lesson, pad, ask);
   }
 
-  return {canAsk, render, chat, problemChat, lessonTools, selectionTools, tutorReply, homePlan, rememberPlan, reviewLink, tools};
+  return {canAsk, render, chat, problemChat, lessonTools, selectionTools, tutorReply, requestTutor, homePlan, rememberPlan, reviewLink, tools};
 })();

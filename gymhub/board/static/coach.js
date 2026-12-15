@@ -106,13 +106,13 @@ const exerciseCoach = (() => {
         log.replaceChildren();
         interview(false);
       };
-      function message(who, text) {
+      function message(who, text = "") {
         const entry = document.createElement("div");
         entry.innerHTML = `<strong>${who}</strong><div></div>`;
-        if (who === "Coach") renderSelectionAnswer(entry.lastChild, text, true);
-        else entry.lastChild.textContent = text;
+        entry.lastChild.textContent = text;
         log.append(entry);
         log.scrollTop = log.scrollHeight;
+        return entry;
       }
       async function send(action) {
         const item = current();
@@ -128,16 +128,26 @@ const exerciseCoach = (() => {
         }
         session.busy = input.readOnly = q("[data-clear]").disabled = true;
         status.textContent = "Thinking…";
+        const pending = message("You", question || actions[action]);
+        const draft = input.value;
+        if (question) input.value = "";
+        let reply, frame;
+        function show(text, complete) {
+          if (!reply) {
+            reply = message("Coach");
+            if (host.isConnected && current()?.data.problem.slug === p.slug) roundReview.help();
+          }
+          const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
+          renderSelectionAnswer(reply.lastChild, text, complete);
+          if (follow) log.scrollTop = log.scrollHeight;
+        }
         refresh();
         try {
           const previous = session.previous.slice(0, 4000);
-          let result;
+          let path, body;
           if (gym.tutor) {
-            result = await api(`/api/gyms/${encodeURIComponent(gym.id)}/problems/${encodeURIComponent(p.slug)}/tutor`, {
-              method:"POST", body:JSON.stringify({action, lang, code, question, previous, job_id:action === "explain" ? session.failure.id : null,
-                ...aiPicker.choice("tutor")})
-            });
-            if (usage && result.usage) usage.usage = result.usage;
+            path = `/api/gyms/${encodeURIComponent(gym.id)}/problems/${encodeURIComponent(p.slug)}/tutor`;
+            body = {action, lang, code, question, previous, job_id:action === "explain" ? session.failure.id : null};
           } else {
             let context = [p.statement?.slice(0,5000), lang, "Current draft", code.slice(0,6900),
               "Previous reply", previous].join("\n");
@@ -148,13 +158,16 @@ const exerciseCoach = (() => {
             }
             const instruction = action === "interview" ? "Ask one interview question about my implementation. Wait for me to answer."
               : action === "feedback" ? "Evaluate my reasoning about the previous question. " + question : question || actions[action];
-            result = await afterCooldown(() => api("/api/plans/chat", {method:"POST", body:JSON.stringify({...aiPicker.choice("chat"),
-              gym:gym.id, exercise:p.slug, coach_action:action, context:context.slice(0,16000), question:instruction.slice(0,2000)
-            })}), left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
+            path = "/api/plans/chat";
+            body = {gym:gym.id, exercise:p.slug, coach_action:action, context:context.slice(0,16000), question:instruction.slice(0,2000)};
           }
-          if (host.isConnected && current()?.data.problem.slug === p.slug) roundReview.help();
-          message("You", question || actions[action]);
-          message("Coach", result.text);
+          const result = await studyPlans.requestTutor(path, {...body, ...aiPicker.choice(surface)}, partial => {
+            status.textContent = "Replying…";
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => show(partial, false));
+          }, undefined, left => { status.textContent = left ? `Sending in ${left} s…` : "Thinking…"; });
+          show(result.text, true);
+          if (usage && result.usage) usage.usage = result.usage;
           aiPicker.answered(surface);
           if (result.model) {  // what this answer cost and how fast it came
             const m = result.model, note = document.createElement("div");
@@ -162,13 +175,16 @@ const exerciseCoach = (() => {
             note.textContent = `${m.model} · ${m.seconds}s${m.first_token_seconds != null ? ` (first token ${m.first_token_seconds}s)` : ""} · ${m.output_tokens} tokens · $${m.usd.toFixed(4)}`;
             log.append(note);
           }
-          if (question) input.value = "";
           session.previous = result.text;
           interview(action === "interview");
           status.textContent = "";
         } catch (error) {
+          pending.remove();
+          reply?.remove();
+          input.value = draft;
           status.textContent = error.message;
         } finally {
+          cancelAnimationFrame(frame);
           session.busy = input.readOnly = q("[data-clear]").disabled = false;
           refresh();
         }

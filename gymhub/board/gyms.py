@@ -29,7 +29,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 from pydantic import BaseModel, Field
 
 from typing import Any
@@ -800,7 +802,7 @@ def my_tutor(user: User = Depends(current_user)):
 
 
 @router.post("/api/gyms/{gym}/problems/{slug}/tutor")
-def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(current_user)):
+def ask_tutor(request: Request, gym: str, slug: str, body: TutorRequest, user: User = Depends(current_user)):
     board = _board()
     store = board.store
     gym_doc = board.require_gym(user, gym)
@@ -833,7 +835,11 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
     if body.question:
         prompt += f"\n<learner_message>{body.question}</learner_message>"
     try:
-        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider, effort=body.effort)
+        stream = "application/x-ndjson" in request.headers.get("accept", "") and body.action not in tutor.GUIDED_ACTIONS
+        reply = tutor.ask(store, user.uid, user.is_admin, body.action, prompt, provider_name=body.provider,
+                          effort=body.effort, stream=stream)
+        if stream:
+            return _tutor_stream(reply, lambda: reviews.assisted(store, user.uid, gym, slug))
         reviews.assisted(store, user.uid, gym, slug)
         return reply
     except tutor.TutorUnavailable as exc:
@@ -842,6 +848,40 @@ def ask_tutor(gym: str, slug: str, body: TutorRequest, user: User = Depends(curr
         raise HTTPException(429, str(exc)) from exc
     except Exception as exc:  # the API failed; nothing was charged
         raise HTTPException(502, f"The tutor is unavailable right now ({type(exc).__name__}). Try again in a minute.") from exc
+
+
+def _tutor_stream(chunks, assisted):
+    """Send only visible text. The final event includes the authoritative answer, usage and model stats."""
+    started = False
+
+    def events():
+        nonlocal started
+        try:
+            while True:
+                try:
+                    text = next(chunks)
+                except StopIteration as done:
+                    yield json.dumps({"done": True, **done.value}) + "\n"
+                    return
+                if not started:
+                    assisted()
+                    started = True
+                yield json.dumps({"text": text}) + "\n"
+        except Exception:
+            yield '{"error":"The tutor could not finish the reply. Please try again."}\n'
+        finally:
+            chunks.close()
+
+    output = events()
+
+    def finish():
+        # A disconnected browser must not skip the provider's final usage event.
+        if started:
+            for _ in output:
+                pass
+
+    return StreamingResponse(output, media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no"},
+                             background=BackgroundTask(finish))
 
 
 # ---- leaderboards (gymhub/leaderboard.py) -----------------------------------------------------------

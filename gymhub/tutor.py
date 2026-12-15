@@ -226,8 +226,9 @@ def charge(store, uid: str, reply: llm.Reply) -> dict:
 
 
 def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None, provider_name: str | None = None,
-        effort: str | None = None) -> dict:
+        effort: str | None = None, *, stream: bool = False):
     """Run one tutor request within the user's budget. Returns {"text", "usage", "model"}.
+    With stream=True, yield visible text and return that same result at completion.
 
     provider_name and effort come from the assistant's model picker; without them the board's tutor answers at Fast."""
     if action not in ACTIONS:
@@ -238,8 +239,24 @@ def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None,
     check_budget(store, uid, unlimited)
     if client is None and chosen.kind == "anthropic":
         client = _client()
-    reply = llm.complete(chosen, coaching_system(action), prompt, max_tokens=4000, effort=effort, client=client,
-                         conversation=f"tutor:{uid}:{prompt[:200]}")
+
+    def generate():
+        reply = yield from llm.stream(chosen, coaching_system(action), prompt, max_tokens=4000, effort=effort,
+                                      client=client, conversation=f"tutor:{uid}:{prompt[:200]}")
+        return _answer(store, uid, action, reply)
+
+    chunks = generate()
+    if stream and action not in GUIDED_ACTIONS:
+        return chunks
+    # Hints and interviews must pass coaching_reply before any text is exposed.
+    try:
+        while True:
+            next(chunks)
+    except StopIteration as done:
+        return done.value
+
+
+def _answer(store, uid, action, reply):
     spent = _charge(store, uid, reply)
     if reply.stop == "refusal":
         return {"text": "The tutor can't help with this one. Try rephrasing, or use the hints.", "usage": spent, "model": reply.stats()}

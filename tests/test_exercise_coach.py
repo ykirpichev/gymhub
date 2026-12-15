@@ -170,6 +170,7 @@ def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people
         status_code = 200
 
         def iter_lines(self):
+            yield 'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}'
             for text in (answer[:23], answer[23:]):
                 yield "data: " + json.dumps({"choices": [{"delta": {"content": text}}]})
             yield "data: [DONE]"
@@ -182,14 +183,80 @@ def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people
 
     monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     body = {"gym": "g1", "exercise": "p", "context": "for (auto row : kernels)", "question": "How can I optimize it?"}
-    response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"}, json={**body, "selection": True})
-    # A coding selection streams like any other answer, so a long one never sits on "Thinking…".
+    headers = {**H, "Accept": "application/x-ndjson"}
+    events = [{"text": answer[:23]}, {"text": answer[23:]}, {"done": True}]
+    response = c.post("/api/plans/chat", headers=headers, json={**body, "selection": True})
     assert response.headers["content-type"].startswith("application/x-ndjson")
-    events = [json.loads(line) for line in response.text.splitlines() if line]
-    assert "".join(e.get("text", "") for e in events) == answer and events[-1] == {"done": True}
+    assert [json.loads(line) for line in response.iter_lines()] == events
     assert "only the selection" in prompts[-1]
     assert submit(c, check).status_code == 409
     assert c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "review"}).json()["text"] == answer
     assert "Prioritize simplification" in prompts[-1]
-    assert "implementation yours" in c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "hint"}).json()["text"]
+    for action in ("ask", "review", "explain"):
+        response = c.post("/api/plans/chat", headers=headers, json={**body, "coach_action": action})
+        assert [json.loads(line) for line in response.iter_lines()] == events
+    for action in ("hint", "feedback", "interview"):
+        response = c.post("/api/plans/chat", headers=headers, json={**body, "coach_action": action})
+        assert "implementation yours" in response.json()["text"] and "kernels" not in response.text
     assert c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "invalid"}).status_code == 400
+
+    # Empty streams leave the independent check intact. Partial help counts even
+    # if the model fails before finishing, and no provider error reaches the UI.
+    check = start(c)
+    monkeypatch.setattr(Reply, "iter_lines", lambda self: iter(["data: [DONE]"]))
+    empty = c.post("/api/plans/chat", headers=headers, json=body)
+    assert "error" in empty.json()
+    key = f"{UIDS['owner']}__g1__p"
+    assert board.store.get("reviews", key)["check"]["id"] == check["check_id"]
+
+    def interrupted(self):
+        yield 'data: {"choices":[{"delta":{"content":"Start here"}}]}'
+        assert not board.store.get("reviews", key)["check"]
+        yield 'data: {"error":"private"}'
+
+    monkeypatch.setattr(Reply, "iter_lines", interrupted)
+    response = c.post("/api/plans/chat", headers=headers, json=body)
+    first, last = map(json.loads, response.iter_lines())
+    assert first == {"text": "Start here"} and "error" in last and "private" not in response.text
+    assert submit(c, check).status_code == 409
+
+
+def test_tutor_stream_charges_once_and_checks_guided_replies(board, people, claude, monkeypatch):
+    import json
+    from gymhub import tutor
+
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    check = start(eve)
+    url = "/api/gyms/g1/problems/p/tutor"
+    headers = {**H, "Accept": "application/x-ndjson"}
+    body = {"action": "review", "code": "my draft"}
+    claude.reply.content[0].text = "Use a generator."
+    reply = eve.post(url, headers=headers, json=body)
+    first, final = map(json.loads, reply.iter_lines())
+    assert first == {"text": "Use a generator."}
+    assert final["done"] and final["text"] == first["text"]
+    assert final["model"]["output_tokens"] == 500 and final["usage"]["requests"] == 1
+    assert tutor.board_usage(board.store)["requests"] == 1
+    assert submit(eve, check).status_code == 409
+    claude.reply.content[0].text = "def solve(a): return 42"
+    guided = eve.post(url, headers=headers, json={"action": "hint"})
+    assert "implementation yours" in guided.json()["text"] and "42" not in guided.text
+    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.001")
+    assert eve.post(url, headers=headers, json=body).status_code == 429
+    assert len(claude.calls) == 2
+
+
+def test_disconnected_coach_still_records_final_usage(board, claude):
+    import asyncio
+    from gymhub import tutor
+    from gymhub.board.gyms import _tutor_stream
+
+    async def disconnect():
+        chunks = tutor.ask(board.store, "learner", False, "ask", "Why?", stream=True)
+        response = _tutor_stream(chunks, lambda: None)
+        assert "loop bound" in await anext(response.body_iterator)
+        await response.background()
+
+    asyncio.run(disconnect())
+    assert tutor.usage(board.store, "learner")["requests"] == 1
