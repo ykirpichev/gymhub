@@ -26,10 +26,42 @@ def test_course_grades_and_offers_browser_examples(lab):
     assert not lab.manifest["requires"]["gpu"]
     result = validate(lab.root)
     assert result["ok"] and not result["warnings"], result["checks"]
-    assert set(result["enrich"]) == {"normalized_row", "query_tile", "overlap_tiles", "conditional_rescale"}
+    assert set(result["enrich"]) == {"normalized_row", "shard_merge", "query_tile", "overlap_tiles", "conditional_rescale"}
     for slug, item in result["enrich"].items():
         assert lab.hints(slug) and lab.editorial(slug)
         assert len(json.loads(item["examples"])["cases"]) >= 4
+
+
+def test_shard_merge_matches_dense_attention_on_any_partition(lab):
+    """The merge exercise's reference agrees with dense attention for uneven, empty and late-peak shards,
+    and merging merged results (a tree of devices) gives the same answer. Averaging does not."""
+    np = pytest.importorskip("numpy")
+    merge = load_gym(lab.root).load("shard_merge").reference
+    rng = np.random.default_rng(7)
+    for trial in range(40):
+        n = int(rng.integers(1, 30))
+        scores = rng.normal(scale=4, size=n) + (1000 if trial % 5 == 0 else 0)
+        values = rng.normal(size=(n, 3))
+        lse = np.logaddexp.reduce(scores)
+        dense = np.exp(scores - lse) @ values
+        cuts = sorted(rng.integers(0, n + 1, size=int(rng.integers(0, 5))).tolist())
+        shards = []
+        for lo, hi in zip([0] + cuts, cuts + [n]):
+            if lo == hi:
+                shards.append([None, 0, None])
+                continue
+            m = float(scores[lo:hi].max())
+            w = np.exp(scores[lo:hi] - m)
+            shards.append([m, float(w.sum()), (w @ values[lo:hi] / w.sum()).tolist()])
+        m, l, out = merge(shards)
+        np.testing.assert_allclose(out, dense, rtol=1e-9, atol=1e-12)
+        np.testing.assert_allclose(m + np.log(l), lse)
+        half = len(shards) // 2
+        if half:
+            tree = merge([merge(shards[:half]), merge(shards[half:])])
+            np.testing.assert_allclose(tree[2], dense, rtol=1e-9, atol=1e-12)
+    # The hidden counterexample: equal-weight averaging is wrong when masses differ.
+    assert merge([[0, 2, [4]], [0, 1, [10]]])[2] == [6]
 
 
 def test_tiled_references_match_dense_attention(lab):

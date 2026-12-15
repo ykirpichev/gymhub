@@ -101,12 +101,24 @@ jobs:
       - name: Settings
         env:
           GCP_ENV: ${{ secrets.GCP_ENV }}
-        run: printf '%s\n' "$GCP_ENV" > deploy/gcp.env
+          # Deployment metadata only. The inference key stays in Secret Manager.
+          PLANNER_ENDPOINT: ${{ secrets.PRODUCTION_PLANNER_ENDPOINT }}
+          PLANNER_REF: ${{ secrets.PRODUCTION_PLANNER_SECRET }}
+        shell: bash
+        run: |
+          umask 077
+          printf '%s\n' "$GCP_ENV" > deploy/gcp.env
+          # Keep older installations using GCP_ENV working. Never mix half of each pair.
+          if [[ -n "$PLANNER_ENDPOINT" || -n "$PLANNER_REF" ]]; then
+            printf 'PRODUCTION_PLANNER_ENDPOINT=%q\nPRODUCTION_PLANNER_SECRET=%q\n' \
+              "$PLANNER_ENDPOINT" "$PLANNER_REF" >> deploy/gcp.env
+          fi
       - name: Deploy
         env:
           DEPLOY_CI: "1"
           PYTHON: python
           STAGING_HOSTED_CONFIG: ${{ env.TARGET == 'staging' && secrets.STAGING_HOSTED_CONFIG || '' }}
+          GYMHUB_QWEN4_ENDPOINT: ${{ env.TARGET == 'production' && secrets.PRODUCTION_QWEN4_ENDPOINT || '' }}
           BUILD: ${{ steps.mode.outputs.build }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
           TAG: ${{ github.event_name == 'push' && 'yes' || '' }}
@@ -121,5 +133,6 @@ jobs:
         env:
           DEPLOY_CI: "1"
           PYTHON: python
+          GYMHUB_QWEN4_ENDPOINT: ${{ secrets.PRODUCTION_QWEN4_ENDPOINT }}
           SHA: ${{ github.event.workflow_run.head_sha }}
         run: deploy/gcp.sh promote "$SHA"

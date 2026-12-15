@@ -34,7 +34,7 @@ async function check(browser, width) {
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const pick = page.locator(".home-resume");
   const goal = page.locator("#week-goal");
-  const input = page.getByLabel("What would you like to learn or practice?");
+  const input = page.getByLabel("What do you want to learn?");
   const find = async text => { await input.fill(text); await input.press("Enter"); };
   const choices = page.locator(".goal-list > a");
   const shot = async name => {
@@ -45,16 +45,17 @@ async function check(browser, width) {
   assert(!await pick.count());
   assert(!await goal.isVisible());
   assert(await page.locator("#week-count").isVisible());
-  await page.locator(".story-jump").click();
-  assert(await page.locator("#story-title").evaluate(el => el === document.activeElement));
+  // The front door leads with papers; Arena and the agent story are no longer linked from Home.
   assert(!await choices.count());
   await shot("start");
-  const seats = page.locator(".agent-story");
-  assert.equal(await seats.locator("h2").innerText(), "Last 100 Seats");
-  assert.deepEqual(await seats.locator("a").evaluateAll(links => links.map(a => a.getAttribute("href"))),
-    ["pair", "team", "solo"].map(mode => "#/tasks/boxoffice/1/"+mode));
-  await find("Arena leaderboard");
-  assert.equal(await choices.first().getAttribute("href"), "#/arena");
+  assert.equal(await page.locator(".agent-story, .story-jump, .goal-links a[href='#/arena']").count(), 0);
+  assert.equal(await page.locator(".main-nav a[href='#/arena']").count(), 0);
+  assert.equal(await page.locator(".main-nav a[href='#/papers']").innerText(), "Papers");
+  const paper = page.locator(".paper-feature");
+  assert.equal(await paper.locator("h2").innerText(), "FlashAttention in an hour");
+  assert.equal(await paper.locator("a.button").getAttribute("href"), "#/papers/flash-attention");
+  await find("FlashAttention paper");
+  assert.equal(await choices.first().getAttribute("href"), "#/papers/flash-attention");
   await find("Solve hard problems with AI agents");
   assert.equal(await choices.first().getAttribute("href"), "#/tasks/boxoffice/1/pair");
   await find("Human + agent collaboration");
