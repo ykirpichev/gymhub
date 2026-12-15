@@ -11,10 +11,14 @@ async function check(browser, base, width) {
   page.on("response", response => {
     if (response.url().startsWith(base) && response.status() >= 400) errors.push(response.url());
   });
+  let reports = 0;
+  page.on("request", req => { if (req.url().endsWith("/api/env/admin/pilot")) reports++; });
   await page.goto(base + "/static/try.html");
   await page.locator("#verdict a").click();
   const paths = page.locator(".practice-paths article");
   await paths.first().waitFor();
+  assert.equal(await page.locator("#env-pilot").count(), 0);
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path:process.env.GYMHUB_UI_SCREENSHOTS+"/learn-"+width+".png"});
   const links = await paths.evaluateAll(cards => cards.map(card =>
     Array.from(card.querySelectorAll("ol a"), link => link.hash)));
   assert.deepEqual(links.map(steps => steps.length), [5, 5, 6]);
@@ -45,6 +49,12 @@ async function check(browser, base, width) {
     await page.locator(".practice-next a").first().click();
     await paths.first().waitFor();
   }
+  await page.goto(base + "/#/admin");
+  await page.locator("#env-pilot-load").waitFor();
+  assert.equal(reports, 0);
+  await page.locator("#env-pilot-load").click();
+  await page.locator("#env-wake").waitFor();
+  assert.equal(reports, 1);
   assert.deepEqual(errors, []);
   await page.close();
 }

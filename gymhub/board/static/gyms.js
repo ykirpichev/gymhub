@@ -61,105 +61,229 @@ async function renderDrafts(host) {
     .join("")}</section>`;
 }
 
-// Every gym this person can open, with Explore's search and tags; creating and uploading below.
+// The bundled courses predate editor-supplied tags. Keep those tags alongside
+// the shared activity topics so a topic can surface both kinds of results.
+function learnTopics(gym) {
+  const bundled = {
+    algo: ["Algorithms"], consensus: ["Distributed systems"],
+    cuda: ["GPU systems"], triton: ["GPU systems"], gpu: ["GPU systems"],
+    "gpu-interview": ["GPU systems", "Distributed systems"],
+    "flash-attention": ["GPU systems", "Paper reading"], "flash-kernels": ["GPU systems"],
+    llm: ["LLM serving"], "llm-fundamentals": ["LLM serving"],
+    "pytorch-numpy": ["ML & data"], "ml-fundamentals": ["ML & data"],
+    "ml-coding": ["ML & data"], "ml-system-design": ["ML & data"],
+    slo: ["Reliability", "LLM serving"],
+  };
+  const topics = Object.hasOwn(bundled, gym.id) ? bundled[gym.id] : [];
+  return [...topics, ...(gym.tags || [])];
+}
+
+function activityFormatMatches(item, type) {
+  if (type === "papers") return Boolean(item.paper);
+  if (type === "workspaces") return item.workspace;
+  if (type === "simulations") return item.format.endsWith("simulation");
+  return !type || type === item.format;
+}
+
+// Learn combines published courses, browser activities and authorized workspaces.
 async function renderGyms() {
   const here = location.hash;
+  const me = state.me;
   setCrumbs([]);
-  const data = await api("/api/home");
-  if (here !== location.hash) return;
-  setRunnerPill(data.runners);
-  const gyms = flashCourse.catalog(data.gyms);
-  const tags = [...new Set(gyms.flatMap((gym) => gym.tags || []))].sort();
-  let query = state.gymQuery || "";
-  let tag = tags.includes(state.gymTag) ? state.gymTag : "";
+  const [data, repos] = await Promise.all([
+    api("/api/home").catch(() => null),
+    practiceTasks().then(tasks => ({tasks})).catch(() => null),
+  ]);
+  if (here !== location.hash || me !== state.me) return;
+  if (data) setRunnerPill(data.runners);
+  const gyms = flashCourse.catalog(data?.gyms || []);
+  const rows = repos?.tasks || [];
+  if (me.env_tasks) me.practiceRepos = rows;
+  state.practicePaths = [];
+  const paths = practicePaths(gyms, rows);
+  const resume = practiceResume(paths, practicePosition());
+  const readings = Object.values(paperPaths.papers).map(p => ({
+    title: p.title, summary: p.blurb, paper: p.authors, topic: "Paper reading",
+    format: "Paper path", href: "#/papers/" + encodeURIComponent(p.id),
+  }));
+  const items = [...practiceItems(rows), ...readings, ...flashCourse.paperReadings(gyms)];
+  items.unshift({title:"Stop the retry storm", topic:"Reliability", format:"Incident simulation",
+    href:"/static/try.html", minutes:2, summary:"Adjust the retry budget and watch response times recover after a slowdown."});
+  const tags = new Map(gyms.map(gym => [gym, learnTopics(gym)]));
+  const names = [...gyms.flatMap(g => tags.get(g)), ...items.map(i => i.topic)];
+  const topics = [...new Map(names.map(t => [t.toLowerCase(), t])).values()].sort((a,b) => a.localeCompare(b));
+  const formats = [...new Set(items.map(i => i.format))].sort();
+  const filters = state.learnFilters ||= {};
+  const options = values => values.map(value => `<option>${esc(value)}</option>`).join("");
+  const ml = ml100.entry(gyms, {featured: true});
+  const prep = interviewPrep.entry(gyms);
   view.innerHTML = `<div class="studio catalog">
     <header class="studio-head"><h1>Learn</h1><a class="button plan-create" href="#/plans/new">${studioIcon("plus")}Create plan</a></header>
-    ${ml100.entry(gyms, {featured: true})}
     <div class="catalog-search">
       <label>${studioIcon("search")}
-        <input id="gym-search" class="gym-search" type="search" placeholder="Search courses and exercises" value="${esc(query)}" aria-label="Search courses and exercises"></label>
+        <input id="gym-search" type="search" placeholder="Search courses and activities" aria-label="Search courses, exercises, papers and activities"></label>
       <label>${studioIcon("filter")}
-        <select id="gym-progress" aria-label="Course progress"><option value="">All courses</option>
+        <select aria-label="Format" id="task-format"><option value="">All formats</option>
+          <option value="courses">Courses</option><option value="exercises">Exercises</option>
+          <option value="papers">Papers</option>
+          <option value="simulations">Simulations</option>
+          ${rows.length ? '<option value="workspaces">All workspaces</option>' : ""}
+          <optgroup label="Activity formats">${options(formats)}</optgroup></select>
+        ${studioIcon("chevron")}</label>
+      <label><select id="learn-topic" aria-label="Topic"><option value="">All topics</option>${options(topics)}</select>${studioIcon("chevron")}</label>
+      <label><select id="gym-progress" aria-label="Course progress"><option value="">Course progress</option>
           <option value="started">In progress</option><option value="new">Not started</option><option value="done">Completed</option></select>
         ${studioIcon("chevron")}</label>
     </div>
-    ${tags.length ? `<div class="explore-tags" id="gym-tags">${tags.map(t => `<button class="tag" data-tag="${esc(t)}">${esc(t)}</button>`).join("")}</div>` : ""}
+    <nav class="practice-links learn-tracks" aria-label="Learning tracks">
+      <a href="#/tasks/engineering">${studioIcon("code")} AI Engineering Gym</a>
+      <a href="#/tasks/benchmarks">${studioIcon("bot")} Agent benchmarks</a>
+      <a href="#/skills">Engineering skills</a>
+      ${me.env_tasks ? '<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a>' : ""}
+      ${paths.length ? '<button id="learn-paths">Guided practice ↓</button>' : ""}
+      ${me.env_tasks ? '<a href="#/teams">Teams and agents</a><a href="#/challenge">Weekly leaderboard</a>' : ""}
+    </nav>
+    ${!data || !repos ? `<p class="notice" role="status">${!data && !repos ? "Courses and workspaces" : !data ? "Courses" : "Workspaces"} couldn’t load. <button id="learn-retry">Retry</button></p>` : ""}
+    ${resume ? `<section class="panel practice-intro"><h2>Continue where you left off</h2><p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p><a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a></section>` : ""}
+    <div id="learn-ml">${ml}</div>
     <div id="course-guide">${learningPathPanel(gyms)}</div>
-    <div class="studio-head catalog-count"><h2>Course library</h2><span id="gym-count" role="status"></span><button id="clear-search" hidden>Clear filters</button></div>
+    <div class="studio-head catalog-count"><h2 id="learn-heading">Library</h2><span id="gym-count" role="status"></span><button id="clear-search" hidden>Clear filters</button></div>
     <div id="gym-lists"></div>
-    ${runnerBanner(data.runners)}
-    ${interviewPrep.entry(gyms)}
-    <p><a href="#/tasks">Practice on a simulated service →</a></p>
+    <div id="learn-prep">${prep}</div>
+    <section id="task-library" aria-label="Activities">
+      <h2 class="section-title">Activities</h2>
+      <div id="task-results"></div><button id="show-tasks" hidden></button>
+    </section>
+    ${paths.length ? `<div id="guided-practice"><h2 class="section-title" tabindex="-1">Guided practice</h2>${practicePanel(paths, resume)}</div>` : ""}
+    ${data ? runnerBanner(data.runners) : ""}
     <div id="my-drafts"></div>
-    ${state.me?.can_run ? uploadPanel() : ""}
+    ${me.can_run ? uploadPanel() : ""}
   </div>`;
   renderDrafts(document.getElementById("my-drafts")).catch(() => {});
+  view.querySelector("#learn-retry")?.addEventListener("click", route);
   view.querySelector(".learning-path")?.addEventListener("toggle", event => (state.pathOpen = event.target.open));
-
-  const mine = gym => gym.source === "bundle" && (gym.role === "owner" || gym.role === "editor") && gym.owner_uid;
   const search = view.querySelector("#gym-search");
+  const topic = view.querySelector("#learn-topic");
+  const format = view.querySelector("#task-format");
   const progress = view.querySelector("#gym-progress");
   const reset = view.querySelector("#clear-search");
-  progress.value = state.gymProgress || "";
+  const results = view.querySelector("#task-results");
+  const more = view.querySelector("#show-tasks");
+  const guided = view.querySelector("#guided-practice");
+  search.value = filters.query || "";
+  for (const [select, value] of [[topic, filters.topic], [format, filters.format], [progress, filters.progress]]) {
+    select.value = value || "";
+    if (select.selectedIndex < 0) select.value = "";
+  }
+
+  const mine = gym => gym.source === "bundle" && (gym.role === "owner" || gym.role === "editor") && gym.owner_uid;
+  function courseStatus(gym) {
+    const started = pathProblems(gym).some(p => Object.keys(gym.progress?.exercises?.[p.slug]?.langs || {}).length);
+    return !started ? "new" : upNext(gym) ? "started" : "done";
+  }
   function showLists() {
-    const words = query.trim().toLowerCase();
-    const filtered = Boolean(words || tag || progress.value);
-    const matches = [];
-    const shown = gyms.filter(gym => {
-      if (tag && !(gym.tags || []).includes(tag)) return false;
-      if (progress.value) {
-        const steps = pathProblems(gym);
-        const started = steps.some(p => Object.keys(gym.progress?.exercises?.[p.slug]?.langs || {}).length);
-        const status = !started ? "new" : upNext(gym) ? "started" : "done";
-        if (status !== progress.value) return false;
-      }
-      if (words) {
-        for (const problem of gym.problem_list || []) {
-          if ([problem.title, problem.slug, problem.track].some(s => s?.toLowerCase().includes(words))) matches.push({gym, problem});
+    const query = search.value.trim().toLowerCase();
+    const tag = topic.value.toLowerCase();
+    const type = format.value;
+    const courses = !type || type === "courses";
+    progress.parentElement.hidden = !courses;
+    if (!courses) progress.value = "";
+    Object.assign(filters, {query:search.value, topic:topic.value, format:type, progress:progress.value});
+    const filtered = Boolean(query || tag || type || progress.value);
+    const words = query.split(/\s+/);
+    const matches = (...values) => {
+      const text = values.join(" ").toLowerCase();
+      return words.every(word => text.includes(word));
+    };
+    const steps = [];
+    const exercises = type === "exercises";
+    const shown = !courses && !exercises ? [] : gyms.filter(gym => {
+      const subjects = tags.get(gym);
+      if (tag && !subjects.some(t => t.toLowerCase() === tag)) return false;
+      if (progress.value && courseStatus(gym) !== progress.value) return false;
+      if (exercises || (query && !type)) {
+        for (const problem of exercises ? practiceProblems(gym) : gym.problem_list || []) {
+          if (matches(problem.title, problem.slug, problem.track, problem.difficulty, exercises ? gym.title : "")) {
+            steps.push({gym, problem});
+          }
         }
       }
-      return [gym.id, gym.title, gym.description, ...(gym.tags || [])].join(" ").toLowerCase().includes(words);
+      return courses && matches(gym.id, gym.title, gym.description, ...subjects);
     });
-    const list = items => `<section class="catalog-grid">${items.map(gym => gymRow(gym, true)).join("")}</section>`;
-    // Lead with course names before individual steps and description matches.
-    const named = words ? shown.filter(gym => [gym.title, gym.id].some(value => value.toLowerCase().includes(words))) : [];
+    const activities = progress.value ? [] : items.filter(item => {
+      if (!activityFormatMatches(item, type) || (tag && tag !== item.topic.toLowerCase())) return false;
+      const track = item.format === "Team simulation" ? "AI Engineering Gym" : item.format === "Agent benchmark" ? "Agent benchmarks" : "";
+      return matches(item.title, item.topic, item.format, item.difficulty, item.summary, item.track, item.gym_title, item.slug, item.paper, track);
+    });
+    const list = group => group.length ? `<section class="catalog-grid">${group.map(gym => gymRow(gym, true)).join("")}</section>` : "";
+    const named = query ? shown.filter(gym => matches(gym.title, gym.id)) : [];
     const other = shown.filter(gym => !named.includes(gym));
-    const own = other.filter(mine);
-    const rest = other.filter(gym => !mine(gym));
-    const courses = own.length
-      ? `<h3 class="section-title">Yours</h3>${list(own)}${rest.length ? `<h3 class="section-title">Others</h3>${list(rest)}` : ""}`
-      : rest.length ? list(rest) : "";
+    const started = !filtered ? other.filter(gym => courseStatus(gym) === "started") : [];
+    const remaining = other.filter(gym => !started.includes(gym));
+    const own = remaining.filter(mine);
+    const rest = remaining.filter(gym => !mine(gym));
     const links = entries => entries.map(({gym, problem}) => `<a href="#/gym/${encodeURIComponent(gym.id)}/${encodeURIComponent(problem.slug)}">
       <span><b>${esc(problem.title)}</b><small>${esc(gym.title)}${problem.minutes ? " · " + esc(problem.minutes) + " min" : ""}</small></span>
       <span>${isSolved(gym, problem.slug) ? "✓ " : ""}→</span></a>`).join("");
+    const includePlan = courses && (!tag || tag === "ml & data") && !progress.value;
+    const showML = ml && includePlan && matches("GymHub ML 100");
+    const showPrep = prep && includePlan && matches("ML interview prep");
+    view.querySelector("#learn-ml").hidden = !showML;
+    view.querySelector("#learn-prep").hidden = !showPrep;
     view.querySelector("#course-guide").hidden = filtered;
+    if (guided) guided.hidden = filtered;
+    if (resume) view.querySelector(".practice-intro").hidden = filtered;
     reset.hidden = !filtered;
-    view.querySelector("#gym-count").textContent = `${shown.length} course${shown.length === 1 ? "" : "s"}` +
-      (words ? ` · ${matches.length} matching step${matches.length === 1 ? "" : "s"}` : "");
-    view.querySelector("#gym-lists").innerHTML = !shown.length && !matches.length
+    const counts = [[shown.length, "course"], [steps.length, exercises ? "exercise" : "matching step"], [activities.length, "activity", "activities"]];
+    view.querySelector("#gym-count").textContent = counts.filter(([n]) => n).map(([n, label, plural]) =>
+      n + " " + (n === 1 ? label : plural || label + "s")).join(" · ");
+    view.querySelector("#learn-heading").textContent = filtered ? "Results" : "Library";
+    view.querySelector("#gym-lists").innerHTML = !shown.length && !steps.length && !activities.length && !showML && !showPrep
       ? '<p class="panel">No matches. Try another keyword or clear the filters.</p>'
-      : (named.length ? list(named) : "") +
-        (matches.length ? `<section class="panel step-results" aria-label="Matching steps">${links(matches.slice(0, 5))}
-        ${matches.length > 5 ? `<details><summary>Show ${matches.length - 5} more</summary>${links(matches.slice(5))}</details>` : ""}</section>` : "") + courses;
-    view.querySelectorAll("#gym-tags [data-tag]").forEach(button => {
-      button.classList.toggle("on", button.dataset.tag === tag);
-      button.setAttribute("aria-pressed", button.dataset.tag === tag);
-    });
+      : list(named) +
+        (steps.length ? `<section class="panel step-results" aria-label="Matching steps">${links(steps.slice(0, 5))}
+        ${steps.length > 5 ? `<details><summary>Show ${steps.length - 5} more</summary>${links(steps.slice(5))}</details>` : ""}</section>` : "") +
+        (started.length ? '<h3 class="section-title">Continue learning</h3>' + list(started) : "") +
+        (own.length ? '<h3 class="section-title">Your courses</h3>' + list(own) : "") +
+        (rest.length && (started.length || own.length) ? '<h3 class="section-title">More courses</h3>' : "") + list(rest);
+    view.querySelector("#task-library").hidden = !activities.length;
+    view.querySelector("#task-library h2").hidden = !shown.length && !steps.length && !showPrep;
+    const limit = filters.limit || 9;
+    results.innerHTML = activities.slice(0, limit).map(practiceCard).join("");
+    more.hidden = activities.length <= limit;
+    more.textContent = more.hidden ? "" : `Show more activities (${activities.length - limit})`;
   }
-  showLists();
-  search.oninput = () => { query = state.gymQuery = search.value; showLists(); };
-  progress.onchange = () => { state.gymProgress = progress.value; showLists(); };
-  reset.onclick = () => {
-    query = state.gymQuery = search.value = "";
-    tag = state.gymTag = "";
-    progress.value = state.gymProgress = "";
+  function filter() {
+    filters.limit = 9;
     showLists();
-    search.focus();
+  }
+  search.oninput = topic.onchange = format.onchange = progress.onchange = filter;
+  more.onclick = () => {
+    const first = results.children.length;
+    filters.limit = first + 9;
+    showLists();
+    results.children[first]?.focus();
   };
-  view.querySelectorAll("#gym-tags [data-tag]").forEach(button => button.onclick = () => {
-    tag = state.gymTag = button.dataset.tag === tag ? "" : button.dataset.tag;
-    showLists();
-  });
+  function clearFilters() {
+    search.value = topic.value = progress.value = format.value = "";
+    filter();
+  }
+  reset.onclick = () => { clearFilters(); search.focus(); };
+  showLists();
+  if (guided) {
+    function showPaths() {
+      clearFilters();
+      guided.querySelector("h2").focus();
+      guided.scrollIntoView();
+    }
+    view.querySelector("#learn-paths").onclick = showPaths;
+    if (here === "#/gyms/paths") showPaths();
+    if (resume) view.querySelector(".practice-resume").onclick = () => { state.practicePaths = [resume.path]; };
+    guided.onclick = event => {
+      const link = event.target.closest("a");
+      if (link) state.practicePaths = paths.filter(path => path.steps.some(step => step.href === link.hash));
+    };
+  }
   if (state.me?.can_run) {
     const create = document.getElementById("create-gym");
     create.addEventListener("toggle", () => (state.createOpen = create.open));

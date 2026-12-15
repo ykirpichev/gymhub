@@ -45,7 +45,7 @@ async function check(browser, width) {
     await el(".arena-mine").getByText("You", {exact:true}).waitFor();
     await page.reload();
     await el(".arena-mine").getByText("You", {exact:true}).waitFor();
-    await el('[data-nav="tasks"]').click();
+    await el('[data-nav="gyms"]').click();
     await el("#task-format").selectOption("Agent benchmark");
     await el('.task-card[href="#/tasks/benchmarks/reward"]').click();
     await el('[data-legacy-bench]').getByText(/Explore study plans/).waitFor();
