@@ -25,7 +25,7 @@ build-backend = "setuptools.build_meta"
 include = ["gpu_gym*", "gymkit*", "gymhub*", "pool*"]
 
 [tool.setuptools.package-data]
-gymhub = ["GYM_MARKDOWN.md", "curricula/*.gym.md", "board/static/*.ipynb", "board/static/flash_attention.py", "board/static/flash_attention.cu"]
+gymhub = ["GYM_MARKDOWN.md", "curricula/*.gym.md", "board/static/*.ipynb", "board/static/flash_attention.py", "board/static/flash_attention.cu", "board/static/event_counter.sv", "board/static/mini_float.sv", "board/static/elastic_lab.sv", "board/static/wafer-probe.webp", "board/static/gpu-die.webp", "board/static/rv32-core.webp", "board/static/rv32-lab.zip"]
 gymkit = ["cpp/gym_io.hpp", "rust/gym_io.rs"]  # harness support compiled with every C++ and Rust solution
 
 [tool.pytest.ini_options]

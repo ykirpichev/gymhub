@@ -116,6 +116,17 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 
 | widget | shows | starting values |
 |---|---|---|
+| `fused-path` | Exact and rounded products through two multiply-add paths | |
+| `clock-window` | Clock skew, setup and hold margins with optional buffering | |
+| `mos-section` | A planar nMOS channel and electron flow at different gate and drain voltages | |
+| `logic-lab` | A counter with feedback or a CMOS switch network | `mode=counter\|nand` |
+| `mini-float` | Edit two 8-bit operands and follow rounding | |
+| `rv-core` | Step through the register and memory effects of a RISC-V sum loop | `step=2` |
+| `rv-fields` | Encode a signed BNE displacement and check target alignment | `offset=-12` |
+| `rv-pipeline` | Compare two schedules on a five-stage CPU | `cycle=4 scheduled=0` |
+| `mul-pipeline` | Clock transactions through a stalled multiplier | `mode=global\|elastic` |
+| `cmos-inverter` | Switch paths and the output voltage after an input step | `input=0\|1` (new input), `r` (kΩ), `c` (fF) |
+| `counter-trace` | Editable enable and reset sequences for a two-bit event counter | `mode=saturate\|wrap` |
 | `thread-index` | blocks, threads and the element each thread takes; grid-stride loops | `blocks`, `threads`, `n`, `mode=single\|stride` |
 | `divergence` | lanes of a warp taking both sides of a branch, SIMT efficiency | `cond=even\|half\|warp\|data\|tail`, `then`, `else` |
 | `occupancy` | resident warps per SM and the resource that limits them | `arch=a100\|orin\|rtx4090\|h100\|b200`, `threads`, `regs`, `smem` (KB) |

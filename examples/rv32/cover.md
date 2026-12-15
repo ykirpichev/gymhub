@@ -1,0 +1,5 @@
+# Computer Architecture cover
+
+Generated with the built-in image generation tool. The course uses an illustrative CPU package.
+
+Panoramic 2.5:1 course cover for Computer Architecture, part of a premium engineering textbook. A beautifully photographed unbranded CPU package seen at a shallow oblique angle, with a small rectangular exposed, iridescent silicon die at the center of a deep midnight blue ceramic carrier, a fine orderly fan of delicate golden bond wires arching out from the die on four sides to tiny gold contacts on the carrier. Rich warm copper highlights, crisp teal reflections on the intricate silicon, realistic semiconductor fabrication, macro product photography, dramatic grazing illumination, tactile physical details, natural depth of field. One CPU only, suspended on a matte dark clean-room work surface. Compose along the middle third with the die just right of center so the scene crops well to a very wide banner. No letters, logos, labels, people, decorative graphics or diagrams.
