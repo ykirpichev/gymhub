@@ -318,7 +318,7 @@ const studySkills = (() => {
   function clearHistory() {
     if (!key()) return;
     try {
-      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30"]) localStorage.removeItem(key()+suffix);
+      for (const suffix of ["",":pending",":retention",":shown:7",":shown:30",":flash-pilot"]) localStorage.removeItem(key()+suffix);
       return true;
     } catch { return false; }
   }
@@ -1469,6 +1469,14 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       <div id="study-grip"></div>
       <section class="panel study-scratch" aria-label="Python scratchpad"></section></div></div>`;
     const lesson = view.querySelector(".study-lesson");
+    if (!state.guest && state.selectionScope) {
+      // The plan URL, goal, scratchpad, and lesson text stay in this browser.
+      const fingerprint = value => studySkills.fingerprint(value) >>> 0;
+      state.selectionScope.report = step.key && reading.report_version
+        ? {activity: "gym/" + step.key, version: reading.report_version}
+        : {activity: "plan/" + fingerprint(record.id) + "/" + step.index,
+           version: fingerprint(JSON.stringify([step.title, step.lesson, step.question, step.answer])).toString(16)};
+    }
     bindPaneGrip(view.querySelector("#study-grip"), lesson, "study prompt", 360, 480);
     if (!state.guest) wirePractice(view.querySelector(".plan-check"), step.key, reading);
     interviewPrep.wireFlashLab();

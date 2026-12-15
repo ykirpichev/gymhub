@@ -77,3 +77,11 @@
 .paper-prove-list a.solved b { color: var(--good); }
 .paper-prove-list a:hover b { text-decoration: underline; }
 .paper-feature-steps .button { text-decoration: none; }
+
+.flash-pilot { max-width: 680px; line-height: 1.55; }
+.flash-pilot label { display: block; margin: 12px 0; }
+.flash-pilot input[type=number] { width: 9em; }
+.flash-pilot fieldset { border: 0; padding: 0; min-width: 0; }
+.flash-pilot legend { font-weight: 600; }
+.flash-pilot aside { border-left: 3px solid var(--good); padding: 4px 14px; margin: 16px 0; }
+.flash-pilot footer { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; margin: 20px 0; }
