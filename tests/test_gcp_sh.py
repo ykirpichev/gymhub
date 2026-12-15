@@ -25,9 +25,11 @@ case "$*" in
   "billing projects describe"*) echo "billingAccounts/AAA-BBB" ;;
   "billing budgets list"*) cat "$GCLOUD_BUDGETS" 2> /dev/null || true ;;
   "run services describe gymhub-board-staging-workers "*"status.url"*) echo https://gymhub-board-staging-workers-test.run.app ;;
-  "run services describe gymhub-board-staging "*"json(status.traffic"*) [[ -z "${FAKE_STAGING:-}" ]] || { echo "$FAKE_STAGING"; exit; }
-    ;&
+  "run deploy "*"--source "*)
+    while [[ $# -gt 0 && "$1" != --source ]]; do shift; done
+    cp "$2/Dockerfile" "$GCLOUD_LOG.dockerfile" ;;
   "run services describe "*"json(status.traffic"*)
+    if [[ "$4" == gymhub-board-staging && -n "${FAKE_STAGING:-}" ]]; then echo "$FAKE_STAGING"; exit; fi
     # Traffic as Cloud Run reports it after update-traffic --to-latest: the last deployed revision of this service.
     # FAKE_PINNED: traffic stays on a named revision, as prod's did when it was pinned by hand.
     suffix="$(grep "^run deploy $4 " "$GCLOUD_LOG" | grep -o -- '--revision-suffix [^ ]*' | tail -1 | cut -d' ' -f2)"
@@ -63,6 +65,7 @@ def gcp(tmp_path):
 
     run.budgets = tmp_path / "budgets"
     run.service_env = tmp_path / "service_env"
+    run.dockerfile = tmp_path / "gcloud.log.dockerfile"
     return run
 
 
@@ -154,14 +157,21 @@ def test_a_ci_deploy_never_puts_an_open_board_back_behind_iap(gcp):
 
 def test_a_deploy_never_drops_the_study_planner_from_production(gcp):
     """The selection assistant and study chat need the planner settings; settings without them must not switch them off."""
-    gcp.service_env.write_text(json.dumps({"spec": {"template": {"spec": {"containers": [{"env": [
-        {"name": "GYMHUB_AUTH", "value": "app"}, {"name": "GYMHUB_PLANNER_ENDPOINT", "value": "ds.us-west.modal.direct"}]}]}}}}))
-    result, calls = gcp("deploy", AUTH_MODE="app", DEPLOY_CI="1", GOOGLE_CLIENT_ID="c", OWNER_EMAIL="o@example.com")
+    service = {"metadata": {"name": "gymhub-board"}, "status": {"url": "https://board.test", "latestReadyRevisionName": "unreleased",
+               "traffic": [{"revisionName": "live", "percent": 100}, {"revisionName": "unreleased", "tag": "preview"}]}}
+    env = _app_env(FAKE_SERVICES=json.dumps([service]))
+    # An unreadable production revision is not evidence that the planner is off.
+    result, calls = gcp("deploy", **env)
+    assert result.returncode and not any(call.startswith("run deploy") for call in calls)
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": [
+        {"name": "GYMHUB_AUTH", "value": "app"}, {"name": "GYMHUB_PLANNER_ENDPOINT", "value": "ds.us-west.modal.direct"}]}]}}))
+    result, calls = gcp("deploy", **env)
     assert result.returncode == 1 and "PRODUCTION_PLANNER_ENDPOINT" in result.stderr
+    assert any(call.startswith("run revisions describe live ") for call in calls)
     assert not any(call.startswith("run deploy") for call in calls)
-    result, _calls = gcp("deploy", AUTH_MODE="app", DEPLOY_CI="1", GOOGLE_CLIENT_ID="c", OWNER_EMAIL="o@example.com",
-                         PRODUCTION_PLANNER="off")
-    assert "PRODUCTION_PLANNER_ENDPOINT" not in result.stderr
+    result, calls = gcp("deploy", PRODUCTION_PLANNER="off", DEPLOY_IMAGE="test-image", **env)
+    assert result.returncode == 0, result.stderr
+    assert any(call.startswith("run deploy") for call in calls)
 
 
 def test_environment_tasks_are_on_for_staging_only(gcp):
@@ -229,7 +239,11 @@ def test_planner_opt_in_is_production_only(gcp):
     assert "--memory 1Gi" in deploy
     result, calls = gcp("deploy", "staging", **env)
     assert result.returncode == 0, result.stderr
-    assert not any("GYMHUB_PLANNER_ENDPOINT" in c or "/var/run/gymhub-planner" in c for c in calls)
+    assert not any("GYMHUB_PLANNER_ENDPOINT" in c or "/var/run/gymhub-planner" in c or "inference:1" in c for c in calls)
+    assert any("GYMHUB_BUILD_OPENCODE=1" in c for c in calls)
+    dockerfile = gcp.dockerfile.read_text()
+    assert "COPY --from=planner-harness" in dockerfile and "RUN test -x /app/.tools/opencode" in dockerfile
+    assert "deepseek.us-west.modal.direct" not in dockerfile and "inference:1" not in dockerfile
     result, calls = gcp("deploy", **{**env, "PRODUCTION_PLANNER_ENDPOINT": "wrong|GYMHUB_AUTH=dev"})
     assert result.returncode != 0 and not any(c.startswith("run deploy") for c in calls)
 
@@ -308,6 +322,76 @@ def test_promote_deploys_staging_image_to_production_without_building(gcp):
     gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": []}]}, "status": {"imageDigest": digest}}))
     result, calls = gcp("promote", **env)
     assert result.returncode != 0 and "deploy/gcp.sh deploy" in result.stderr and not any(c.startswith("run deploy") for c in calls)
+
+
+def test_local_settings_save_keeps_planner_metadata(tmp_path):
+    script = (REPO / "deploy/gcp.sh").read_text().split("\ncase ")[0]
+    # Exercise save_env in an isolated directory without running a cloud command.
+    path = tmp_path / "save.sh"
+    path.write_text(script + "\nsave_env\n")
+    settings = {"PROJECT_ID": "test", "OWNER_EMAIL": "test@example.com", "PRODUCTION_PLANNER_ENDPOINT": "ds.us-west.modal.direct",
+                "PRODUCTION_PLANNER_SECRET": "inference:3", "PRODUCTION_PLANNER": "off"}
+    subprocess.run(["bash", str(path)], env={**os.environ, **settings}, check=True)
+    saved = (tmp_path / "gcp.env").read_text().splitlines()
+    for name, value in settings.items():
+        assert f"{name}={value}" in saved
+
+
+def test_ci_planner_settings_are_an_atomic_pair(tmp_path):
+    yaml = pytest.importorskip("yaml")
+    workflow = yaml.safe_load((REPO / ".github/workflows/deploy.yml").read_text())
+    steps = {s.get("name"): s for s in workflow["jobs"]["deploy"]["steps"]}
+    settings = steps["Settings"]
+    assert settings["env"]["PLANNER_ENDPOINT"] == "${{ secrets.PRODUCTION_PLANNER_ENDPOINT }}"
+    assert settings["env"]["PLANNER_REF"] == "${{ secrets.PRODUCTION_PLANNER_SECRET }}"
+    assert "env.TARGET == 'production'" in steps["Deploy"]["env"]["GYMHUB_QWEN4_ENDPOINT"]
+    assert "secrets.PRODUCTION_QWEN4_ENDPOINT" in steps["Promote to production (AUTO_PROMOTE=1)"]["env"]["GYMHUB_QWEN4_ENDPOINT"]
+    (tmp_path / "deploy").mkdir()
+    legacy = "PROJECT_ID=project\nPRODUCTION_PLANNER_ENDPOINT=old\nPRODUCTION_PLANNER_SECRET=old:1"
+    for host, ref, expected in [
+        ("", "", "old old:1"),
+        ("new", "new:2", "new new:2"),
+        ("new", "", "new "),
+        ("", "new:2", " new:2"),
+        ("$(touch unexpected)", "new:2", "$(touch unexpected) new:2"),
+    ]:
+        result = subprocess.run(["bash", "-e", "-c", settings["run"] + """
+source deploy/gcp.env
+printf '%s %s %s' "$PROJECT_ID" "$PRODUCTION_PLANNER_ENDPOINT" "$PRODUCTION_PLANNER_SECRET"
+"""], cwd=tmp_path, check=True, capture_output=True, text=True,
+            env={**os.environ, "GCP_ENV": legacy, "PLANNER_ENDPOINT": host, "PLANNER_REF": ref})
+        assert result.stdout == "project " + expected
+        assert not (tmp_path / "unexpected").exists()
+
+
+def test_planner_promotion_requires_a_compatible_image(gcp):
+    staging = {"status": {"traffic": [{"revisionName": "stage", "percent": 100}]}}
+    digest = "registry.example/board@sha256:" + "a" * 64
+    commit = "b" * 40
+    fields = [{"name": "GYMHUB_COMMIT", "value": commit}]
+    revision = {"spec": {"containers": [{"env": fields}]}, "status": {"imageDigest": digest}}
+    env = _app_env(FAKE_STAGING=json.dumps(staging), PRODUCTION_PLANNER_ENDPOINT="model.us-west.modal.direct",
+                   PRODUCTION_PLANNER_SECRET="inference:7")
+    gcp.service_env.write_text(json.dumps(revision))
+    result, calls = gcp("promote", commit, **env)
+    assert result.returncode and "planner executable" in result.stderr
+    assert not any(c.startswith("run deploy") for c in calls)
+    fields.append({"name": "GYMHUB_BUILD_OPENCODE", "value": "1"})
+    gcp.service_env.write_text(json.dumps(revision))
+    result, calls = gcp("promote", commit, **env)
+    assert result.returncode == 0, result.stderr
+    deploy = next(c for c in calls if c.startswith("run deploy "))
+    assert f"--image {digest}" in deploy and "--memory 1Gi" in deploy
+    assert "GYMHUB_PLANNER_ENDPOINT=model.us-west.modal.direct" in deploy
+    assert "/var/run/gymhub-planner/inference=inference:7" in deploy
+    assert "GYMHUB_BUILD_OPENCODE" not in deploy
+    for change in ({"PRODUCTION_PLANNER_SECRET": ""}, {"PRODUCTION_PLANNER_ENDPOINT": ""},
+                   {"PRODUCTION_PLANNER_SECRET": "inference:latest"}, {"AUTH_MODE": "iap"}):
+        result, calls = gcp("promote", **{**env, **change})
+        assert result.returncode and not any(c.startswith("run deploy") for c in calls)
+    result, calls = gcp("promote", **env, PRODUCTION_PLANNER="off")
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_PLANNER_ENDPOINT" in c or "inference:7" in c for c in calls)
 
 
 def test_deploy_workflow_promotes_staging_image_for_production():

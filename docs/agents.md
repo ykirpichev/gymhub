@@ -15,7 +15,13 @@ Repository assistance remains restricted to the owner.
 
 A sent question includes up to 16,000 characters of the current reading and up to four recent exchanges. For selection questions, the previewed excerpt is the entire reading context. Only exchanges on the current branch are shared. The browser keeps completed selection conversations in the current tab, scoped to the account and gym, until the learner clears that history or closes the tab. Study questions go directly to the configured Modal endpoint with a 4,096-token limit including reasoning. The board streams visible text to the browser and filters out provider metadata and reasoning. Only plan generation launches OpenCode. Chat has no tools. The server does not save the conversation or automatically include scratchpad contents, submissions or locked editorials.
 
-For future releases with `deploy/gcp.sh`, include `PRODUCTION_PLANNER_ENDPOINT` (the existing production service’s `GYMHUB_PLANNER_ENDPOINT` value) and `PRODUCTION_PLANNER_SECRET` (the approved Secret Manager name and numeric version, separated by a colon) in the protected deployment settings. These settings enable the pinned Linux OpenCode build, 1 GiB of memory and the secret mount for production. Omitting them disables the integration on a fresh deploy. Keep credential values out of the build and source tree.
+### Deploying the study planner
+
+Set both repository secrets in GitHub Actions. Use `PRODUCTION_PLANNER_ENDPOINT` for the existing production `GYMHUB_PLANNER_ENDPOINT` host and `PRODUCTION_PLANNER_SECRET` for the Secret Manager reference in `name:version` form with a numeric version. Keep the inference key in Secret Manager. The pair overrides values in `GCP_ENV`. Local deployments read the same two names from `deploy/gcp.env`.
+
+Deploy staging after enabling the planner. Its image includes the pinned OpenCode executable. Only production receives the planner endpoint, the credential mount and 1 GiB of memory. Promotion rejects older staging images without the executable marker. For those images, redeploy staging first or select **rebuild** in the production workflow. Set `PRODUCTION_PLANNER=off` in the deployment settings to disable the planner explicitly.
+
+The optional Actions secret `PRODUCTION_QWEN4_ENDPOINT` preserves a production-only Qwen model endpoint when the shared settings omit it.
 
 For an external chat, [Copy a prompt](http://localhost:8080/#/plans/export) includes topics, schedule, optional instructions and matching public exercise IDs. Paste it into the chat and bring its response back to **Import a plan**. The chat needs no board credentials, repository access or tools.
 
