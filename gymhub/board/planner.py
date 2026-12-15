@@ -667,9 +667,12 @@ def _chat_text(reply, started):
     raise ValueError("Incomplete tutor response")
 
 
-def _chat_events(reply, resources, started):
+def _chat_events(reply, resources, started, assisted=None):
     try:
         for text in _chat_text(reply, started):
+            if assisted:
+                assisted()
+                assisted = None
             yield json.dumps({"text": text}) + "\n"
         yield '{"done":true}\n'
     except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError) as exc:
@@ -772,8 +775,6 @@ def chat(request, body: Question, store, user):
                 text = tutor.coaching_reply("".join(_chat_text(reply, started)), action=action)
                 reviews.assisted(store, user.uid, body.gym, body.exercise)
                 return {"text": text}
-            if body.exercise:
-                reviews.assisted(store, user.uid, body.gym, body.exercise)
             if "application/x-ndjson" not in request.headers.get("accept", ""):
                 return {"text": "".join(_chat_text(reply, started))}  # older open tabs
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, httpx.HTTPError, OSError) as exc:
@@ -782,7 +783,11 @@ def chat(request, body: Question, store, user):
         # Keep the upstream response open for the lifetime of the downstream
         # stream. The background task also covers disconnects before iteration.
         resources = stack.pop_all()
-        return StreamingResponse(_chat_events(reply, resources, started), media_type="application/x-ndjson",
+        def assisted():
+            if body.exercise:
+                reviews.assisted(store, user.uid, body.gym, body.exercise)
+
+        return StreamingResponse(_chat_events(reply, resources, started, assisted), media_type="application/x-ndjson",
                                  headers={"X-Accel-Buffering": "no"},
                                  background=BackgroundTask(resources.close))
 
@@ -852,8 +857,6 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
         raise HTTPException(502, _failure(chosen, exc, started=False)) from None
     except Exception as exc:  # the provider's SDK failed
         raise HTTPException(502, f"The tutor is unavailable right now ({type(exc).__name__}). Try again in a minute.") from None
-    if body.exercise:
-        reviews.assisted(store, user.uid, body.gym, body.exercise)
     resources = stack.pop_all()  # hold the lock until the stream ends
 
     def events():
@@ -862,6 +865,8 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
         try:
             while True:
                 text = next(gen)
+                if not started and body.exercise:
+                    reviews.assisted(store, user.uid, body.gym, body.exercise)
                 started = True
                 yield json.dumps({"text": text}) + "\n"
         except StopIteration as done:
