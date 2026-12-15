@@ -387,7 +387,7 @@ function studioIcon(name) {
 }
 
 function courseMark(gym) {
-  const [icon, tone] = gym.gpu || gym.requires?.gpu || ["gpu-interview","cuda","triton","flash-attention"].includes(gym.id) ? ["chip","purple"]
+  const [icon, tone] = gym.gpu || gym.requires?.gpu || ["gpu-interview","cuda","triton","flash-attention","chip-design","digital-design","computer-architecture"].includes(gym.id) ? ["chip","purple"]
     : gym.id === "slo" ? ["pulse","orange"] : /^(llm|ml-)/.test(gym.id) ? ["nodes","blue"]
     : gym.id === "pytorch-numpy" ? ["layers","orange"] : gym.langs?.length ? ["code","green"] : ["book","blue"];
   return `<span class="studio-mark ${tone}">${studioIcon(icon)}</span>`;

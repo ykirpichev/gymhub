@@ -118,6 +118,7 @@ async function renderGyms() {
   const ml = ml100.entry(gyms, {featured: true});
   const prep = interviewPrep.entry(gyms);
   view.innerHTML = `<div class="studio catalog">
+    ${gyms.some(g => g.id === "chip-design") ? '<a href="#/gyms/gpu-design" class="gpu-path-link">From Transistors to Your Own GPU · Explore the program →</a>' : ""}
     <header class="studio-head"><h1>Learn</h1><a class="button plan-create" href="#/plans/new">${studioIcon("plus")}Create plan</a></header>
     <div class="catalog-search">
       <label>${studioIcon("search")}

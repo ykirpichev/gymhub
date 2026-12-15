@@ -1,4 +1,4 @@
-"""Build the public, standalone FlashAttention reader from repository course bundles only."""
+"""Build standalone public study readers from repository course bundles only."""
 
 import base64
 import hashlib
@@ -93,20 +93,94 @@ def build(courses: Path, static: Path) -> str:
                 if slug == "kernel_lab":
                     body = body.split("#### Shorter challenge")[0]
                 pages[slug] = [title[2:], render(md, body)]
+    return document(pages, static, "FlashAttention", ["widgets.js", "flashstudy.js"], READER)
+
+
+CPU_LESSONS = ("first_loop", "contract", "word_math", "formats", "branch_bits", "datapath", "memory", "links",
+               "pipeline", "bypass", "interlock", "redirect", "lockstep", "schedule", "prediction", "cpu_project",
+               "memory_project", "control_project", "design_review")
+
+CPU_READER = """
+const pages = JSON.parse(document.getElementById("pages").textContent);
+const slugs = Object.keys(pages);
+const chapter = document.querySelector("select");
+for (const [i,slug] of slugs.entries()) chapter.add(new Option((i+1)+" · "+pages[slug][0],slug));
+chapter.onchange = () => { location.hash = chapter.value; };
+function openChapter() {
+  const i = Math.max(0, slugs.indexOf(location.hash.slice(1)));
+  chapter.value = slugs[i];
+  const [heading, content] = pages[slugs[i]];
+  document.title = heading+" · Computer Architecture · GymHub";
+  document.querySelector("h1").textContent = heading;
+  const article = document.querySelector("article");
+  article.innerHTML = content;
+  for (const a of article.querySelectorAll('a[href^="#/"]')) a.href = "/" + a.hash;
+  for (const a of article.querySelectorAll('a[href="/static/rv32-lab.zip"]')) {
+    a.href = document.querySelector("#kit").href;
+    a.download = "rv32-lab.zip";
+  }
+  const prev = document.querySelector("#prev"), next = document.querySelector("#next");
+  prev.hidden = !i;
+  prev.href = "#" + (slugs[i-1] || slugs[0]);
+  next.href = "#" + (slugs[i+1] || slugs[0]);
+  next.textContent = slugs[i+1] ? "Next lesson →" : "Back to start ↑";
+  gymWidgets.draw();
+  window.scrollTo(0,0);
+}
+window.addEventListener("hashchange",openChapter);
+openChapter();
+"""
+
+
+def build_cpu(courses: Path, static: Path) -> str:
+    from markdown_it import MarkdownIt
+
+    md = MarkdownIt("commonmark", {"html": False}).enable("table")
+    pages = {}
+    with tarfile.open(courses / "computer-architecture.tar.gz") as bundle:
+        for slug in CPU_LESSONS:
+            member = bundle.getmember(f"problems/{slug}/PROBLEM.md")
+            if not member.isfile():
+                raise ValueError(slug)
+            with bundle.extractfile(member) as source:
+                title, body = source.read().decode().split("\n", 1)
+            # The read-only edition embeds its own artwork and public project archive.
+            body = re.sub(r'^<img class="gd-lesson-art" .*?>$', '', body, flags=re.M)
+            pages[slug] = [title.removeprefix("# "), md.render(body)]
+    kit = base64.b64encode((static / "rv32-lab.zip").read_bytes()).decode()
+    art = base64.b64encode((static / "rv32-core.webp").read_bytes()).decode()
+    layout = f"""<div class="cpu-study">
+<nav><b>GymHub · Study</b><a href="/#/gym/computer-architecture">Open practice ↗</a></nav>
+<img class="gd-lesson-art" alt="CPU die in a ceramic package" src="data:image/webp;base64,{art}">
+<nav><strong>Computer Architecture</strong>
+<a id="kit" href="data:application/zip;base64,{kit}" download="rv32-lab.zip">Download CPU project ↓</a></nav>
+<p class="muted small">19 lessons · Read-only edition · Grading and progress sync require Practice</p>
+<select aria-label="Jump to lesson"></select><h1></h1><article class="markdown"></article>
+<nav><a id="prev">← Previous lesson</a><a id="next"></a></nav></div>"""
+    return document(pages, static, "Computer Architecture", ["widgets.js"], CPU_READER, layout)
+
+
+def document(pages, static, title, filenames, reader, layout=""):
     data = json.dumps(pages, ensure_ascii=False).replace("<", r"\u003c")
-    scripts = [(static / name).read_text() for name in ("widgets.js", "flashstudy.js")] + [READER]
+    scripts = [(static / name).read_text() for name in filenames] + [reader]
     hashes = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
                       for s in scripts)
     tags = "".join(f"<script>{s}</script>" for s in scripts)
     style = (static / "style.css").read_text()
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src {hashes}; base-uri 'none'; form-action 'none'">
-<title>FlashAttention · GymHub</title><link rel="icon" href="data:,">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src {hashes}; base-uri 'none'; form-action 'none'">
+<title>{title} · GymHub</title><link rel="icon" href="data:,">
 <style>{style}
 body {{ display:block; height:auto; overflow:auto }}
 main {{ padding:clamp(10px,3vw,24px); height:auto; overflow:visible }}
-</style><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-arrowhead" d="M0 0L10 5L0 10z"/></marker></defs></svg><main></main><script id="pages" type="application/json">{data}</script>{tags}</html>"""
+.cpu-study {{ max-width: 780px; margin: auto; padding: 12px 0 40px; line-height: 1.6; overflow-wrap:anywhere }}
+.cpu-study nav {{ display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin:12px 0 24px }}
+.cpu-study select {{ width:100%; max-width:100%; padding:10px; font-size:16px }}
+.cpu-study h1 {{ line-height:1.15; font-size:clamp(25px,4vw,38px) }}
+.cpu-study article {{ font-size:16px; line-height:1.65 }}
+.cpu-study table {{ display:block; max-width:100%; overflow-x:auto }}
+</style><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-arrowhead" d="M0 0L10 5L0 10z"/></marker></defs></svg><main>{layout}</main><script id="pages" type="application/json">{data}</script>{tags}</html>"""
 
 
 if __name__ == "__main__":
@@ -114,3 +188,6 @@ if __name__ == "__main__":
     bundles = Path("courses")
     if all((bundles / f"{name}.tar.gz").exists() for name in PUBLIC):
         (board / "flash-study.html").write_text(build(bundles, board / "static"))
+
+    if (bundles / "computer-architecture.tar.gz").exists():
+        (board / "cpu-study.html").write_text(build_cpu(bundles, board / "static"))

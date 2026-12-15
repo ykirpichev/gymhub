@@ -113,3 +113,26 @@ def test_paper_reader_during_database_pause(board, monkeypatch):
     monkeypatch.setenv("GYMHUB_DAILY_EGRESS_MB", "1")
     board.fuse.add("egress", 1_000_001)
     assert guest.get(study.PAPERS_PATH).status_code == 503
+
+
+def test_architecture_study_edition(tmp_path, board, monkeypatch):
+    course, = courses.courses(only=["computer-architecture"])
+    (tmp_path / "computer-architecture.tar.gz").write_bytes(courses._pack(course))
+    page = build_study.build_cpu(tmp_path, REPO / "gymhub/board/static")
+    chapters = json.loads(page.split('id="pages" type="application/json">')[1].split("</script>")[0])
+    assert len(chapters) == 19
+    assert "rv-pipeline" in chapters["pipeline"][1] and "rv-core" in chapters["first_loop"][1]
+    assert "data:application/zip;base64," in page
+    assert "### Solution" not in page and "### Tests" not in page
+    owner, ann = _member(board)
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "1")
+    board.fuse.flush()
+    assert board.fuse.resting and study.CPU_PATH in ann.get("/").text
+    guest = client(board)
+    before = board.fuse.pending.copy()
+    response = guest.get(study.CPU_PATH, headers={"Accept-Encoding": "gzip"})
+    assert response.status_code == 200 and response.content == study.CPU
+    assert board.fuse.pending["reads"] == before["reads"]
+    assert board.fuse.pending["egress"] == before["egress"] + len(study.CPU_GZIP)
+    assert guest.get(study.CPU_PATH + "/extra").status_code == 503
+    assert ann.post(study.CPU_PATH, headers=H).status_code == 503

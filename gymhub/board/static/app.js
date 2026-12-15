@@ -522,6 +522,11 @@ async function renderGym(gymId) {
     gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : "",
   ].join("");
   const time = gymTime(path);
+  const hardwareCourse = {
+    "chip-design": {number: 1, cover: "gd-wafer"},
+    "digital-design": {number: 2, cover: "gd-die"},
+    "computer-architecture": {number: 3, cover: "gd-cpu"},
+  }[gymId];
   const stats = [
     tracks.length > 1 ? tracks.length + " tracks" : "",
     path.length > practice.length ? (path.length - practice.length) + (path.length - practice.length === 1 ? " lesson" : " lessons") : "",
@@ -529,12 +534,13 @@ async function renderGym(gymId) {
   ].filter(Boolean);
   view.innerHTML = `
     <div class="studio course-page">
+    ${hardwareCourse?.number ? `<a class="gpu-path-link" href="#/gyms/gpu-design">From Transistors to Your Own GPU · Course ${hardwareCourse.number} of 8 ${studioIcon("arrow")}</a>` : ""}
     <section class="gym-intro">
       <div class="studio-head">
         <a href="#/gyms" class="course-back">${studioIcon("arrow")} All courses</a>
         <div class="gym-intro-actions">${visibilityBadge(gym)}${reportButton}${leaveButton}${forkButton}</div>
       </div>
-      <div class="studio-feature studio-banner">
+      <div class="studio-feature studio-banner${hardwareCourse?.cover ? " " + hardwareCourse.cover : ""}">
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
         <h2>${esc(gym.title)}</h2>
         ${intro ? `<p>${esc(intro)}</p>` : ""}
@@ -2082,6 +2088,10 @@ async function route() {
     else if (parts[0] === "new-gym") await renderEditor(null);
     else if (parts[0] === "edit-gym" && parts.length === 2) await renderEditor(parts[1]);
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
+    else if (parts[0] === "gyms" && parts[1] === "gpu-design") {
+      const program = await import("./gpu-design.js");
+      await program.render();
+    }
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "ml100") await ml100.render(parts);
     else if (parts[0] === "prep") await interviewPrep.render(parts);
