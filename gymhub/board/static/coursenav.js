@@ -187,7 +187,7 @@ const flashCourse = (() => {
   const title = "FlashAttention";
   const stages = [
     ["Start", "What is FlashAttention?", "attention_basics", "memory_traffic", "memory_check"],
-    ["FA1", "Keep a running answer", "version_map", "normalized_row", "fa1"],
+    ["FA1", "Keep a running answer", "version_map", "normalized_row", "shard_merge", "fa1"],
     ["FA2", "Give each program its own queries", "tile_bounds", "query_tile", "triton_update", "cuda_warp_rows", "fa2"],
     ["FA3", "Overlap independent work", "overlap_dependency", "overlap_tiles", "fa3"],
     ["FA4", "Choose when to rescale", "scale_boundary", "conditional_rescale", "fa4"],

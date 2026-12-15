@@ -1,0 +1,410 @@
+"use strict";
+
+// Paper paths: read one AI-infra paper fast, then prove it by building its key idea.
+// Each step points at the exact pages of the paper, explains them in plain words (a reading aid,
+// kept apart from the authors' own claims) and ends with a short local check. No model calls, no GPU
+// and no server state are needed to read; progress stays in this browser. The last step links to
+// graded exercises: CPU Python first, then a kernel benchmarked on a real GPU.
+const paperPaths = (() => {
+  const PDF = "https://arxiv.org/pdf/2205.14135";
+  const page = n => `${PDF}#page=${n}`;
+
+  const papers = {
+    "flash-attention": {
+      id: "flash-attention",
+      title: "FlashAttention",
+      full: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
+      authors: "Dao, Fu, Ermon, Rudra and Ré · NeurIPS 2022",
+      arxiv: "2205.14135",
+      pdf: PDF,
+      blurb: "Why exact attention got 3× faster without fewer FLOPs, in about an hour. Then build the trick yourself and time it on a GPU.",
+      course: "flash-attention",
+      steps: [
+        {
+          id: "problem",
+          title: "The problem and the core idea",
+          minutes: 10,
+          read: [["Abstract and Section 1", 1], ["Figure 1", 2]],
+          study: "memory_traffic",
+          aid: `Attention for one head computes $\\mathrm{softmax}(QK^\\top)V$. For a sequence of $N$ tokens, the standard implementation writes two $N \\times N$ matrices, the scores $S$ and the probabilities $P$, to GPU main memory (HBM) and reads them back. HBM is large but slow. The on-chip SRAM is about ten times faster but tiny.
+
+**The core idea:** never write $S$ or $P$ to HBM. Load blocks of $Q$, $K$ and $V$ into SRAM, finish all the work for those blocks there, and write only the output. The answer is exact, not an approximation. The trick that makes it possible is in step 2.
+
+The paper calls this **IO-awareness**: count memory reads and writes, not just arithmetic.`,
+          claims: [
+            ["Figure 1 labels: SRAM about 19 TB/s (20 MB); HBM 1.5 TB/s (40 GB) on an A100.", 2],
+            ["“FlashAttention … 7.6× speedup on the attention computation” on GPT-2 (Figure 1, right).", 2],
+            ["Figure 2: standard attention 66.6 GFLOPs, 40.3 GB HBM traffic, 41.7 ms; FlashAttention 75.2 GFLOPs, 4.4 GB, 7.3 ms (GPT-2 medium, A100).", 6],
+          ],
+          check: {
+            kind: "choice",
+            prompt: "In Figure 2, FlashAttention does **more** arithmetic (75.2 vs 66.6 GFLOPs) yet runs in 7.3 ms instead of 41.7 ms. What explains it?",
+            choices: [
+              ["It moves about 9× fewer bytes through HBM, and attention is limited by memory traffic, not arithmetic.", true],
+              ["It approximates softmax, so the extra FLOPs are cheaper.", false],
+              ["It skips keys with small scores.", false],
+              ["It uses a larger batch than the baseline.", false],
+            ],
+            why: "40.3 GB vs 4.4 GB of HBM reads and writes. The result is exact and every key is used; the win comes from bytes, not FLOPs.",
+          },
+        },
+        {
+          id: "equation",
+          title: "The key equation: merge blocks of softmax",
+          minutes: 15,
+          read: [["Section 3.1, softmax decomposition", 4], ["Algorithm 1, lines 9–13", 5]],
+          study: "version_map",
+          aid: `Softmax needs the whole row: every weight is divided by the sum over all keys. So how can a block of keys be finished on its own? Keep three running numbers per query row:
+
+- $m$: the largest score seen so far (for numerical safety),
+- $\\ell$: the sum of $e^{s - m}$ over the keys seen so far (the **mass**),
+- $O$: the output so far, already divided by $\\ell$.
+
+When a new block arrives with its own $\\tilde m$, $\\tilde\\ell$ and unnormalized $\\tilde P V$:
+
+$$m_{\\text{new}} = \\max(m, \\tilde m), \\qquad \\ell_{\\text{new}} = e^{m - m_{\\text{new}}}\\,\\ell + e^{\\tilde m - m_{\\text{new}}}\\,\\tilde\\ell$$
+
+$$O_{\\text{new}} = \\frac{e^{m - m_{\\text{new}}}\\,\\ell\\,O + e^{\\tilde m - m_{\\text{new}}}\\,\\tilde P V}{\\ell_{\\text{new}}}$$
+
+This is lines 11 and 12 of Algorithm 1. In words: **the old output is one extra value whose weight is its mass, converted to the new maximum.** Try it below.`,
+          lab: true,
+          claims: [
+            ["Theorem 1: Algorithm 1 returns exactly softmax(QKᵀ)V with O(N²d) FLOPs and O(N) extra memory.", 5],
+          ],
+          check: {
+            kind: "number",
+            prompt: "One row has seen keys with $m = 0$, $\\ell = 2$ and output $O = 4$. A new block holds one key with score $0$ and value $10$. What is $O_{\\text{new}}$?",
+            answer: 6, tolerance: 0.01,
+            why: "Masses 2 and 1 in the same units (both maxima are 0): (2 × 4 + 1 × 10) / 3 = 6. Averaging the two outputs would give 7.",
+          },
+        },
+        {
+          id: "backward",
+          title: "Backward pass: recompute instead of store",
+          minutes: 8,
+          read: [["Section 3.1, “Recomputation”", 5], ["Appendix B.4, Algorithm 4 (full backward)", 21]],
+          study: "backward",
+          aid: `Training needs gradients, and the standard backward pass reads the stored $N \\times N$ matrix $P$. FlashAttention does not keep it. It stores only the output $O$ and the per-row statistics $m$ and $\\ell$, which take $O(N)$ memory. In the backward pass it reloads blocks of $Q$, $K$ and $V$, **recomputes** the scores and probabilities in SRAM, and uses them immediately.
+
+That is more FLOPs than reading $P$ back, but far fewer HBM bytes. The same trade as the forward pass: arithmetic is cheap, memory traffic is not.`,
+          claims: [
+            ["Theorem 2: standard attention needs Θ(Nd + N²) HBM accesses; FlashAttention needs Θ(N²d²M⁻¹), where M is the SRAM size.", 6],
+          ],
+          check: {
+            kind: "choice",
+            prompt: "What does FlashAttention keep from the forward pass so it can run the backward pass?",
+            choices: [
+              ["The output O and the row statistics m and ℓ.", true],
+              ["The full probability matrix P, compressed to FP16.", false],
+              ["Nothing; it reruns the whole forward pass from scratch.", false],
+              ["Only Q, K and V; it also discards O.", false],
+            ],
+            why: "O, m and ℓ are O(N) per head. With them, each block of P can be rebuilt exactly in SRAM: P = exp(S − m) / ℓ.",
+          },
+        },
+        {
+          id: "new",
+          title: "What is actually new",
+          minutes: 7,
+          read: [["Section 1, related approaches", 1], ["Table 3, comparison with approximate attention", 8], ["Section 3.3, block-sparse FlashAttention", 6]],
+          aid: `Before this paper, the main route to faster long-context attention was **approximation**: Linformer, Performer, Reformer, Linear and Local attention, Smyrf and others reduce FLOPs by changing what attention computes. The paper points out that many of them do not run faster in wall-clock time, because they still move a lot of memory.
+
+What is new:
+
+1. **IO-awareness as the design principle.** Optimize HBM reads and writes, and prove a bound on them (Theorem 2).
+2. **Exact attention.** Same output as the standard algorithm, up to rounding, so no quality trade-off.
+3. **One fused kernel** for the forward and backward pass, with recomputation instead of storage.
+4. **Block-sparse FlashAttention** as an extension: skip whole blocks that a sparsity mask zeroes out.
+
+Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and Staats, 2021). The contribution is combining tiling, recomputation and IO analysis into a practical GPU kernel.`,
+          claims: [
+            ["BERT-large training 15% faster than the MLPerf 1.1 record (Table 1, 8× A100).", 7],
+            ["GPT-2 training up to 3× faster than HuggingFace (Table 2).", 8],
+            ["Long-range arena up to 2.4× faster (Table 3).", 8],
+            ["First Transformers better than chance on Path-X (61.4%) and, with block-sparse, Path-256 (63.1%) (Table 6).", 9],
+          ],
+          check: {
+            kind: "choice",
+            prompt: "Why did many approximate attention methods fail to give real speedups, according to the paper?",
+            choices: [
+              ["They reduce FLOPs but not memory traffic, and attention time is dominated by memory access.", true],
+              ["They were written in Python instead of CUDA.", false],
+              ["They lose accuracy, so they need more training steps.", false],
+              ["They only work for batch size 1.", false],
+            ],
+            why: "Section 1 argues they ignore IO. That is the gap the paper fills, without approximating anything.",
+          },
+        },
+        {
+          id: "recall",
+          title: "Recall without notes",
+          minutes: 5,
+          recall: true,
+          aid: `Close the paper. The steps above are folded away. This question uses numbers you have not seen, and the same idea at a larger scale: two GPUs each hold half of a long KV cache.`,
+          check: {
+            kind: "number",
+            prompt: "For one query row, GPU A reports $m = 3$, $\\ell = 2$, output $5$. GPU B reports $m = 5$, $\\ell = 1$, output $1$. What is the merged output? (Two decimals.)",
+            answer: 1 + 0.270670566 * 4 / 1.270670566, tolerance: 0.01,
+            why: "In units of the global maximum 5, A's mass is 2·e^(3−5) ≈ 0.271 and B's is 1. Output = (0.271 × 5 + 1 × 1) / 1.271 ≈ 1.85. Averaging gives 3, which is badly wrong.",
+          },
+        },
+      ],
+      prove: [
+        {slug: "shard_merge", gym: "flash-attention", title: "Merge attention across devices", detail: "Python · CPU-graded · 12 min. Hidden tests include uneven shards, empty devices and a case where averaging fails."},
+        {slug: "normalized_row", gym: "flash-attention", title: "Recover the old numerator", detail: "Python · CPU-graded · 10 min. Algorithm 1 for one row, tile by tile."},
+        {slug: "fa1", gym: "flash-kernels", title: "FA1 kernel on a real GPU", detail: "Triton or CUDA · GPU-graded · 20 min. Bench against dense PyTorch attention on a cloud T4 or your own GPU."},
+      ],
+    },
+  };
+
+  // Markdown and KaTeX come from a CDN. If they did not load, show the plain text.
+  const text = source => typeof md === "function" && window.marked && window.DOMPurify ? md(source) : `<p>${esc(source)}</p>`;
+  const storeKey = id => "gymhub:papers:v1:" + id;
+  function load(id) {
+    try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
+  }
+  function save(id, data) {
+    try { localStorage.setItem(storeKey(id), JSON.stringify(data)); } catch {}
+  }
+  const guestMode = () => document.body.classList.contains("guest-mode");
+  const base = () => guestMode() ? "/guest" : "";
+  const studyHref = (paper, slug) => guestMode() ? `/study/${paper.course}#${slug}` : `#/gym/${paper.course}/study/${slug}`;
+  const pathHref = id => `#/papers/${id}`;
+
+  // The interactive part of step 2: the same two blocks merged two ways.
+  function mergeLab() {
+    return `<div class="paper-lab" data-lab>
+      <p class="paper-lab-q"><b>Two blocks of one row.</b> Block 1: scores [0, 0], values [2, 6]. Block 2: score [<span data-s2>0</span>], value [10].</p>
+      <label class="paper-lab-slider">Block 2 score <input type="range" min="-2" max="3" step="0.5" value="0" aria-label="Block 2 score"></label>
+      <div class="paper-lab-cols">
+        <div class="paper-lab-bad"><b>Average the block outputs</b><span data-avg></span></div>
+        <div class="paper-lab-good"><b>Rescale and merge (Algorithm 1)</b><span data-merge></span></div>
+        <div><b>Full softmax over all 3 keys</b><span data-exact></span></div>
+      </div>
+      <p class="muted small" data-note></p>
+    </div>`;
+  }
+  function bindLab(root) {
+    const lab = root.querySelector("[data-lab]");
+    if (!lab) return;
+    const input = lab.querySelector("input");
+    const fmt = x => (Math.round(x * 1000) / 1000).toString();
+    const update = () => {
+      const s2 = Number(input.value);
+      lab.querySelector("[data-s2]").textContent = s2;
+      const o1 = 4, l1 = 2, m1 = 0;            // block 1: two scores of 0, values 2 and 6
+      const m = Math.max(m1, s2);
+      const w1 = l1 * Math.exp(m1 - m), w2 = Math.exp(s2 - m);
+      const merged = (w1 * o1 + w2 * 10) / (w1 + w2);
+      const e = [1, 1, Math.exp(s2)], exact = (e[0] * 2 + e[1] * 6 + e[2] * 10) / (e[0] + e[1] + e[2]);
+      lab.querySelector("[data-avg]").textContent = fmt((o1 + 10) / 2);
+      lab.querySelector("[data-merge]").textContent = `${fmt(merged)}  (m = ${m}, ℓ = ${fmt(w1 + w2)})`;
+      lab.querySelector("[data-exact]").textContent = fmt(exact);
+      lab.querySelector("[data-note]").textContent = Math.abs((o1 + 10) / 2 - exact) < 1e-9
+        ? "At this score the average happens to be right: both blocks carry the same mass. Move the slider."
+        : `Averaging is off by ${fmt(Math.abs((o1 + 10) / 2 - exact))}. The merge weighs block 1 by its mass ${fmt(w1)} in units of the new maximum.`;
+    };
+    input.oninput = update;
+    update();
+  }
+
+  function checkHtml(step, data) {
+    const c = step.check, answered = data.done.includes(step.id);
+    const input = c.kind === "choice"
+      ? `<div class="paper-choices" role="radiogroup">${c.choices.map(([text_], i) =>
+          `<label><input type="radio" name="pc-${step.id}" value="${i}"> <span>${text(text_)}</span></label>`).join("")}</div>`
+      : `<input class="paper-number" type="text" inputmode="decimal" aria-label="Your answer" autocomplete="off">`;
+    return `<form class="paper-check" data-step="${step.id}">
+      <div class="paper-check-q">${text(c.prompt)}</div>${input}
+      <div class="paper-check-actions"><button class="button primary">Check</button>
+        <button type="button" class="paper-reveal">Show the answer</button></div>
+      <p class="paper-feedback" role="status" ${answered ? "" : "hidden"}>${answered ? "✓ " + esc(c.why) : ""}</p>
+    </form>`;
+  }
+
+  function stepHtml(paper, step, index, data, open) {
+    const done = data.done.includes(step.id);
+    const reads = (step.read || []).map(([label, n]) => `<a href="${page(n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
+    const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">(their measurements, on A100 GPUs; not re-run by GymHub)</span>
+      <ul>${step.claims.map(([text, n]) => `<li>${esc(text)} <a href="${page(n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a></li>`).join("")}</ul></div>` : "";
+    return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open ? "open" : ""}>
+      <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
+        <small>${step.minutes} min${done ? " · done" : ""}</small></span>${studioIcon("chevron")}</summary>
+      <div class="paper-step-body">
+        ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
+        <div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>
+        ${step.lab ? mergeLab() : ""}
+        ${claims}
+        ${checkHtml(step, data)}
+        ${step.study ? `<p class="small"><a href="${studyHref(paper, step.study)}">Go deeper in the study reader →</a></p>` : ""}
+      </div>
+    </details>`;
+  }
+
+  function proveHtml(paper, solved) {
+    const guest = guestMode();
+    return `<section class="panel paper-prove" id="prove">
+      <div class="studio-head"><h2>${studioIcon("chip")} Prove it: build the key idea</h2></div>
+      <p>Reading is not the same as knowing. These exercises are graded: hidden tests for the Python ones, numerical checks and a timed benchmark against dense PyTorch attention for the kernel.</p>
+      <div class="paper-prove-list">${paper.prove.map(item => {
+        const ok = solved.has(item.slug);
+        const href = guest ? "/" : `#/gym/${paper.course}/${item.slug}`;
+        return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
+      }).join("")}</div>
+      ${guest ? `<p class="muted small"><a href="/">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+    </section>`;
+  }
+
+  async function solvedSet(paper) {
+    if (guestMode() || typeof api !== "function") return new Set();
+    const lists = await Promise.all([paper.course, "flash-kernels"].map(gym =>
+      api(`/api/gyms/${encodeURIComponent(gym)}`).then(d => d.progress?.exercises || {}).catch(() => ({}))));
+    const solved = new Set();
+    for (const exercises of lists)
+      for (const [slug, entry] of Object.entries(exercises))
+        if (Object.values(entry?.langs || {}).some(lang => lang?.first_solved)) solved.add(slug);
+    return solved;
+  }
+
+  function list() {
+    if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
+    document.title = "Papers · GymHub";
+    view.innerHTML = `<div class="studio papers">
+      <header class="studio-head"><h1>Read a paper fast</h1></header>
+      <p class="papers-lead">Understand an AI-infra paper in about an hour: the core idea in plain words, the key equation, what is actually new, then a recall question. Finish by building the idea and grading it, on a real GPU where it matters.</p>
+      ${Object.values(papers).map(paperCard).join("")}
+    </div>`;
+  }
+
+  function paperCard(paper) {
+    const data = load(paper.id);
+    const total = paper.steps.length, done = paper.steps.filter(s => data.done.includes(s.id)).length;
+    const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
+    return `<a class="panel paper-card" href="${base()}${pathHref(paper.id)}">
+      <span class="studio-mark blue">${studioIcon("book")}</span>
+      <span class="paper-card-body"><small>Paper · arXiv ${esc(paper.arxiv)}</small><b>${esc(paper.title)}</b>
+        <span class="muted">${esc(paper.blurb)}</span>
+        <span class="small">${done ? `${done} of ${total} steps done` : `${total} steps · about ${minutes} min reading`} · then a GPU-graded build</span></span>
+      ${studioIcon("arrow")}</a>`;
+  }
+
+  async function render(parts) {
+    const id = parts[1];
+    if (!id) return list();
+    const paper = papers[id];
+    if (!paper) {
+      view.innerHTML = `<section class="studio panel"><h2>Paper not found</h2><p><a href="#/papers">All papers →</a></p></section>`;
+      return;
+    }
+    if (typeof setCrumbs === "function") setCrumbs([["Papers", "#/papers"], [paper.title, null]]);
+    document.title = paper.title + " · Papers · GymHub";
+    const data = load(id);
+    const next = paper.steps.findIndex(s => !data.done.includes(s.id));
+    const recallOpen = next >= 0 && paper.steps[next].recall;
+    const done = paper.steps.filter(s => data.done.includes(s.id)).length;
+    const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
+    view.innerHTML = `<div class="studio paper-path">
+      <header class="paper-head">
+        <small>Paper path · ${paper.steps.length} steps · about ${minutes} min, then build it</small>
+        <h1>${esc(paper.title)}</h1>
+        <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
+        <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
+        <p class="small" role="status">${done === paper.steps.length ? "All reading steps done. Now prove it below." : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
+      </header>
+      ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, recallOpen ? i === next : i === next)).join("")}
+      ${proveHtml(paper, new Set())}
+      ${done ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
+    </div>`;
+    bindLab(view);
+    // Recall means recall: fold the other steps while the recall step is open and unanswered.
+    if (recallOpen) view.querySelectorAll(".paper-step").forEach(el => { if (el.dataset.id !== paper.steps[next].id) el.open = false; });
+    view.querySelector("[data-resume]")?.addEventListener("click", event => {
+      event.preventDefault();
+      const el = view.querySelector(`#step-${paper.steps[next].id}`);
+      el.open = true;
+      el.scrollIntoView({block: "start"});
+    });
+    view.querySelector(".paper-reset")?.addEventListener("click", () => { save(id, {done: []}); render(parts); });
+    for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
+    const solved = await solvedSet(paper);
+    const slot = view.querySelector("#prove");
+    if (slot && solved.size) slot.outerHTML = proveHtml(paper, solved);
+  }
+
+  function bindCheck(paper, form, parts) {
+    const step = paper.steps.find(s => s.id === form.dataset.step);
+    const c = step.check;
+    const feedback = form.querySelector(".paper-feedback");
+    const finish = (text, good) => {
+      feedback.hidden = false;
+      feedback.className = "paper-feedback " + (good ? "good" : "bad");
+      feedback.textContent = text;
+    };
+    const markDone = () => {
+      const data = load(paper.id);
+      if (!data.done.includes(step.id)) data.done.push(step.id);
+      save(paper.id, data);
+      const el = form.closest(".paper-step");
+      el.classList.add("done");
+      el.querySelector(".paper-num").textContent = "✓";
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "button paper-next";
+      const index = paper.steps.indexOf(step);
+      const following = paper.steps[index + 1];
+      nextBtn.textContent = following ? `Next: ${following.title} →` : "Prove it →";
+      nextBtn.onclick = () => {
+        if (following) {
+          render(parts).then(() => {
+            const target = view.querySelector(`#step-${following.id}`);
+            if (target) { target.open = true; target.scrollIntoView({block: "start"}); }
+          });
+        } else view.querySelector("#prove")?.scrollIntoView({block: "start"});
+      };
+      form.querySelector(".paper-next")?.remove();
+      form.append(nextBtn);
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (c.kind === "choice") {
+        const picked = form.querySelector("input:checked");
+        if (!picked) return finish("Pick an answer first.", false);
+        if (c.choices[Number(picked.value)][1]) { finish("✓ " + c.why, true); markDone(); }
+        else finish("Not quite. Reread the pages linked above and try again.", false);
+      } else {
+        const raw = form.querySelector(".paper-number").value.trim().replace(",", ".");
+        const value = Number(raw);
+        if (!raw || Number.isNaN(value)) return finish("Enter a number.", false);
+        if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
+        else finish("Not yet. Convert both masses to the same maximum before you combine them.", false);
+      }
+    };
+    form.querySelector(".paper-reveal").onclick = () => {
+      const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : (Math.round(c.answer * 100) / 100).toString();
+      finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);
+      markDone();
+    };
+  }
+
+  // Home and landing: one card that leads to the first paper.
+  function feature(visitor = false) {
+    const paper = papers["flash-attention"];
+    const data = load(paper.id);
+    const done = paper.steps.filter(s => data.done.includes(s.id)).length;
+    const href = (visitor ? "/guest" : "") + pathHref(paper.id);
+    return `<section class="studio paper-feature" aria-labelledby="paper-feature-title">
+      <div class="paper-feature-copy">
+        <div class="story-label">${studioIcon("book")} Read a paper fast</div>
+        <h2 id="paper-feature-title">FlashAttention in an hour</h2>
+        <p>Why exact attention got several times faster without fewer FLOPs. Read the five pages that matter, check yourself, then build the trick and time it on a GPU.</p>
+      </div>
+      <div class="paper-feature-steps">
+        <ol>${paper.steps.map(s => `<li class="${data.done.includes(s.id) ? "done" : ""}"><b>${esc(s.title)}</b><span>${s.minutes} min</span></li>`).join("")}
+          <li><b>Prove it: build it, graded on a GPU</b><span>20–40 min</span></li></ol>
+        <a class="button primary" href="${href}">${done ? `Continue · ${done} of ${paper.steps.length} done` : "Start reading"} ${studioIcon("arrow")}</a>
+      </div>
+    </section>`;
+  }
+
+  return {papers, render, feature, list};
+})();

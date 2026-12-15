@@ -57,9 +57,10 @@ const guestPractice = (() => {
     const total = drills.length + 1;
     view.innerHTML = `<div class="studio guest-library">
       <header class="studio-head"><h1>Guest practice</h1>
-        <nav class="practice-links"><a href="#/arena">Arena</a><a href="#/plans/numpy">NumPy lab</a><a href="#/plans">${studioIcon("book")} Study plans</a>
+        <nav class="practice-links"><a href="#/papers">Papers</a><a href="#/plans/numpy">NumPy lab</a><a href="#/plans">${studioIcon("book")} Study plans</a>
           <a href="#/plans/mistakes">${studioIcon("target")} Mistake notebook</a></nav></header>
       <section class="panel daily" data-today></section>
+      ${paperPaths.feature(false)}
       <div class="guest-choices">
         <a class="studio-feature pair-feature" href="#/tasks">
           <span class="studio-kicker">${studioIcon("bot")} Simulations</span>
@@ -284,6 +285,7 @@ const guestPractice = (() => {
       if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
       if (["tasks","arena"].includes(area) && section === "boxoffice") return await boxOffice.render(parts);
       if (area === "arena" || area === "challenge") return await agentBench.arena(section,id);
+      if (area === "papers") return await paperPaths.render(parts);
       if (area === "tasks" && section === "engineering") return await engineeringGym.render(id, parts[3]);
       if (area === "tasks" && section === "benchmarks") return await agentBench.render(id);
       if (area === "tasks" && section === "lab") return visualLabs.render(id);
