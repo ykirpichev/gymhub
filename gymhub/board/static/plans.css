@@ -263,6 +263,13 @@ a.plan-create:hover { border-color: currentColor; }
   font: inherit; font-size: 16px; line-height: 1.6;
 }
 .agent-planner textarea:focus { outline: 2px solid var(--good); }
+.agent-schedule { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 12px; }
+.agent-planner .agent-schedule label { font-size: 15px; }
+.agent-schedule input {
+  display: block; margin-top: 6px; padding: 10px; width: 100%; box-sizing: border-box;
+  font: inherit; font-weight: 400; font-size: 16px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px;
+}
 .agent-planner button { padding: 12px 18px; width: 100%; margin-top: 8px; }
 .agent-planner button:disabled { cursor: wait; opacity: .7; }
 .agent-planner #plan-status { margin-bottom: 0; }

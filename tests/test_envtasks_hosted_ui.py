@@ -118,12 +118,18 @@ def test_lead_reviews_one_hosted_agent_while_another_keeps_working(live, board_u
     with subprocess.Popen(["node", "tests/ui/check_hosted_review.cjs", board_url, t.sid,
                            author["id"], peer["id"]], cwd=REPO) as browser:
         try:
-            for _ in range(200):
-                if t.store.get("merges", first)["state"] == "rejected" or browser.poll() is not None:
+            # The review endpoint writes the rejection before posting the inbox event.
+            # Wait for delivery as well, without extending the existing timeout.
+            inbox = ""
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and browser.poll() is None:
+                if t.store.get("merges", first)["state"] == "rejected":
+                    inbox = tool(0, "inbox")
+                if "Fix boundary" in inbox:
                     break
                 time.sleep(.1)
             assert t.store.get("merges", first)["state"] == "rejected"
-            assert "Fix boundary" in tool(0, "inbox")
+            assert "Fix boundary" in inbox
             assert "Fix boundary" not in tool(1, "inbox")
             assert not runs.heartbeat(t.store, t.sid, peer["id"])["stop"]
             second = propose(2)

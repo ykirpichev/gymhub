@@ -20,7 +20,7 @@ async function check(browser, width) {
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
   const paper = page.locator(".paper-feature");
-  assert.equal(await paper.locator("a.button").getAttribute("href"), "/guest#/papers/flash-attention");
+  assert.equal(await paper.locator("a.button").getAttribute("href"), "/guest#/papers/flash-attention/quick");
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
