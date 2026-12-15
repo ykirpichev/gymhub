@@ -1457,6 +1457,7 @@ dialog.content-comment::backdrop { background: #0005; }
 .content-comment-actions [role=status] { margin-right: auto; font-size: 13px; }
 .learner-reports { padding: 16px; overflow-wrap: anywhere; }
 .learner-reports form { padding: 12px 0; }
+.learner-reports label, .learner-reports select { min-width: 0; max-width: 100%; }
 .learner-reports article { padding: 12px 0; border-top: 1px solid var(--line); }
 .learner-reports p { margin: 8px 0; white-space: pre-wrap; }
 .learner-reports footer { display: flex; gap: 8px; flex-wrap: wrap; }

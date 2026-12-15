@@ -301,10 +301,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
-        const href = guest ? "/" : `#/gym/${paper.course}/${item.slug}`;
+        const href = `${guest ? "/" : ""}#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small"><a href="/">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+      ${guest ? `<p class="muted small">Choose an exercise to sign in and open it. Your reading progress stays in this browser.</p>` : ""}
     </section>`;
   }
 
@@ -375,6 +375,20 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
     </div>`;
     bindLab(view);
+    if (state.me && state.selectionScope) {
+      // Fingerprint the published step, never the rendered DOM or a learner's answers.
+      const pace = paper.quick ? "quick" : "full";
+      const options = paper.steps.map((step, i) => ({
+        title: (i + 1) + ". " + step.title,
+        activity: `paper/${paper.id}/${pace}/${step.id}`,
+        version: (studySkills.fingerprint(JSON.stringify([paper.arxiv, step, step.lab && mergeLab()])) >>> 0).toString(16)
+      }));
+      state.selectionScope.reportOptions = () => {
+        const open = view.querySelectorAll(".paper-step[open]");
+        const index = open.length === 1 ? paper.steps.findIndex(s => s.id === open[0].dataset.id) : -1;
+        return {options, index};
+      };
+    }
     for (const button of view.querySelectorAll("[data-skip]")) {
       button.onclick = () => {
         const latest = load(id);

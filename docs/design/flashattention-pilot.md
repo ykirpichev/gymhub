@@ -26,7 +26,7 @@ If you opt into the learning study, we’ll ask you to come back in a week for o
 
 ## Walkthrough for a facilitator
 
-1. **Read and predict.** Time the first meaningful interaction. Compare equal masses, unequal sizes and a late maximum. Ask why both numerator and denominator must change units. Close the paper before recall. Record whether the first prediction was correct, missed or revealed. A skipped step is still available on return.
+1. **Read and predict.** Time the first meaningful interaction. Compare equal masses, unequal sizes and a late maximum. Ask why both numerator and denominator must change units. Close the paper before recall. Record whether the first prediction was correct, missed or revealed. A skipped step is still available on return. Signed-in learners can use **Report** to flag a specific paper step. Check the step and revision in the preview before sending.
 2. **Implement on CPU.** Open [Merge attention across devices](https://gymhub.dev/#/gym/flash-attention/shard_merge). Ask for a counterexample to averaging normalized outputs. Try uneven partitions and an empty worker. Use **Report** for difficulties or grader problems. Check the same receipt after a maintainer responds.
 3. **Implement on one GPU.** Open [Merge shard summaries](https://gymhub.dev/#/gym/flash-attention/shard_merge_triton). Have the learner relate a nonempty worker's stored log-sum-exp to its maximum and mass. Test a late maximum and a fully masked row. Record availability separately from correctness. Shards are simulated on one device.
 

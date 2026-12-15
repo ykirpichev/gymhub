@@ -257,6 +257,12 @@ def test_flash_course(live_board):
 
 
 @pytest.mark.parametrize("live_board", ["kernels"], indirect=True)
+def test_flash_paper_to_exercise_reports(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_flash_journey.cjs"), base], cwd=REPO, check=True, timeout=90)
+
+
+@pytest.mark.parametrize("live_board", ["kernels"], indirect=True)
 def test_flash_compare(live_board):
     base, _ = live_board
     subprocess.run(["node", str(REPO / "tests/ui/check_flash_compare.cjs"), base], cwd=REPO, check=True, timeout=90)
