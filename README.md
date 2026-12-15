@@ -6,7 +6,7 @@ GymHub helps you practice engineering. [Create a study plan](http://localhost:80
 
 ## Try a learning path
 
-Suppose you know Python and want to understand FlashAttention. Start with [three tokens](http://localhost:8080/#/gym/flash-attention/attention_basics). Predict how a new key changes the answer, then [merge two tiles](http://localhost:8080/#/gym/flash-attention/version_map). These steps work without a GPU. When you’re ready, [implement the forward pass](http://localhost:8080/#/gym/flash-attention/forward) and compare your kernel with a dense baseline on a supported GPU.
+Suppose you know Python and want to understand FlashAttention. Open the [paper path](http://localhost:8080/guest#/papers/flash-attention) or start with [three tokens](http://localhost:8080/#/gym/flash-attention/attention_basics). Predict how a new key changes the answer, then [merge two tiles](http://localhost:8080/#/gym/flash-attention/version_map). These steps work without a GPU. When you’re ready, [implement the forward pass](http://localhost:8080/#/gym/flash-attention/forward) and compare your kernel with a dense baseline on a supported GPU.
 
 - **Learn faster** with [short drills](http://localhost:8080/guest#/plans/map). Predict a result, run the code and change one line to see why it matters.
 - **Remember longer** with [spaced review](docs/board.md#spaced-review). Revisit missed predictions in your mistake notebook or solve a coding problem again from scratch.
