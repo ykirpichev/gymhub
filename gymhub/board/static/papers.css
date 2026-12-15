@@ -77,3 +77,19 @@
 .paper-prove-list a.solved b { color: var(--good); }
 .paper-prove-list a:hover b { text-decoration: underline; }
 .paper-feature-steps .button { text-decoration: none; }
+
+/* Imported papers (gymhub/board/papers.py): quotes, drafted note and the admin import panel. */
+.papers-section { margin: 26px 0 10px; font-size: 18px; }
+.papers .paper-card + .paper-card { margin-top: 12px; }
+.paper-quote { display: block; margin: 3px 0 2px; color: var(--muted); font-size: 13px; font-style: italic; }
+.paper-status { color: #b45309; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+.paper-drafted { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--wash); color: var(--muted); }
+.paper-admin { margin-top: 26px; padding: 18px 20px; }
+.paper-admin h2 { margin-top: 0; }
+.paper-admin textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 14px; padding: 8px 10px; }
+.paper-admin .paper-json { font-family: ui-monospace, monospace; font-size: 12px; }
+.paper-admin-progress { font-size: 14px; padding-left: 20px; }
+.paper-admin-list { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
+.paper-admin-list th, .paper-admin-list td { text-align: left; padding: 8px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.paper-admin-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 640px) { .paper-admin-list thead { display: none; } .paper-admin-list td { display: block; border-top: 0; padding: 4px 0; } .paper-admin-list tr { display: block; border-top: 1px solid var(--line); padding: 8px 0; } }

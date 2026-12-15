@@ -170,6 +170,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   const base = () => guestMode() ? "/guest" : "";
   const studyHref = (paper, slug) => guestMode() ? `/study/${paper.course}#${slug}` : `#/gym/${paper.course}/study/${slug}`;
   const pathHref = id => `#/papers/${id}`;
+  const pageOf = (paper, n) => `${paper.pdf}#page=${n}`;
 
   // The interactive part of step 2: the same two blocks merged two ways.
   function mergeLab() {
@@ -224,9 +225,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
 
   function stepHtml(paper, step, index, data, open) {
     const done = data.done.includes(step.id);
-    const reads = (step.read || []).map(([label, n]) => `<a href="${page(n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
-    const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">(their measurements, on A100 GPUs; not re-run by GymHub)</span>
-      <ul>${step.claims.map(([text, n]) => `<li>${esc(text)} <a href="${page(n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a></li>`).join("")}</ul></div>` : "";
+    const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
+    const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">${esc(paper.claimsNote || "(their measurements, on A100 GPUs; not re-run by GymHub)")}</span>
+      <ul>${step.claims.map(([text, n, quote]) => `<li>${esc(text)} <a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a>${quote ? `<q class="paper-quote">${esc(quote)}</q>` : ""}</li>`).join("")}</ul></div>` : "";
     return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open ? "open" : ""}>
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : ""}</small></span>${studioIcon("chevron")}</summary>
@@ -242,6 +243,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   }
 
   function proveHtml(paper, solved) {
+    if (!(paper.prove || []).length) return nextHtml(paper);
     const guest = guestMode();
     return `<section class="panel paper-prove" id="prove">
       <div class="studio-head"><h2>${studioIcon("chip")} Prove it: build the key idea</h2></div>
@@ -256,7 +258,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   }
 
   async function solvedSet(paper) {
-    if (guestMode() || typeof api !== "function") return new Set();
+    if (!paper.course || guestMode() || typeof api !== "function") return new Set();
     const lists = await Promise.all([paper.course, "flash-kernels"].map(gym =>
       api(`/api/gyms/${encodeURIComponent(gym)}`).then(d => d.progress?.exercises || {}).catch(() => ({}))));
     const solved = new Set();
@@ -266,14 +268,182 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     return solved;
   }
 
-  function list() {
+  async function list() {
     if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head"><h1>Read a paper fast</h1></header>
-      <p class="papers-lead">Understand an AI-infra paper in about an hour: the core idea in plain words, the key equation, what is actually new, then a recall question. Finish by building the idea and grading it, on a real GPU where it matters.</p>
+      <p class="papers-lead">Understand a paper in under an hour: the core idea in plain words, the key figure or equation, what the authors measured, what is actually new, then a recall question. Every claim links to its page in the PDF. For AI-infra papers, finish by building the idea and grading it, on a real GPU where it matters.</p>
       ${Object.values(papers).map(paperCard).join("")}
+      <div data-library></div>
+      <div data-admin></div>
     </div>`;
+    const slot = view.querySelector("[data-library]");
+    const cards = await library.cards();
+    if (slot?.isConnected && cards.length) slot.innerHTML = `<h2 class="papers-section">New papers</h2>${cards.map(libraryCard).join("")}`;
+    const admin = view.querySelector("[data-admin]");
+    if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
+  }
+
+  function libraryCard(card) {
+    const data = load(card.id);
+    const done = data.done.length;
+    return `<a class="panel paper-card" href="${base()}${pathHref(card.id)}">
+      <span class="studio-mark">${studioIcon("book")}</span>
+      <span class="paper-card-body"><small>Paper · arXiv ${esc(card.arxiv || "")}${card.topic ? " · " + esc(topicLabel(card.topic)) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
+        <span class="muted">${esc(card.blurb || "")}</span>
+        <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : `${card.steps} steps · about ${card.minutes} min`}</span></span>
+      ${studioIcon("arrow")}</a>`;
+  }
+
+  const TOPICS = {"ai-infra": "AI infra", llm: "LLMs", agents: "Agents", robotics: "Robotics", vision: "Vision", audio: "Audio",
+    medical: "Medical AI", evaluation: "Evaluation", other: "Research"};
+  const topicLabel = topic => TOPICS[topic] || topic;
+
+  // Papers an admin imported from arXiv (gymhub/board/papers.py): drafted by a model from the PDF, every quoted
+  // claim checked against its page. Published ones are public; admins also open drafts.
+  const library = (() => {
+    const cache = new Map();
+    async function get(url) {
+      const response = await fetch(url, {credentials: "same-origin", headers: {"X-Gymhub": "1"}});
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }
+    return {
+      async cards() {
+        try { return (await get("/api/guest/papers")).papers || []; } catch { return []; }
+      },
+      async path(id) {
+        if (cache.has(id)) return cache.get(id);
+        let found = null;
+        try { found = await get(`/api/guest/papers/${encodeURIComponent(id)}`); } catch {}
+        if (!found && !guestMode() && typeof api === "function") {
+          try { found = await api(`/api/admin/papers/${encodeURIComponent(id)}`); } catch {}
+        }
+        if (found && found.status !== "draft" && found.status !== "hidden") cache.set(id, found);
+        return found;
+      },
+      forget(id) { id ? cache.delete(id) : cache.clear(); },
+      banner(paper) {
+        if (!paper.drafted && !paper.status) return "";
+        const status = paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
+        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF and reviewed before publishing. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. See a mistake? Select it and press Comment.</p>`;
+      },
+    };
+  })();
+
+  // Admin: paste links (one paper, a list or a whole Hugging Face digest), draft them one by one, review, publish.
+  const paperAdmin = (() => {
+    async function render(root) {
+      let data;
+      try { data = await api("/api/admin/papers"); } catch (error) { root.innerHTML = `<p class="muted small">${esc(error.message)}</p>`; return; }
+      const model = data.model ? `${esc(data.model.label || data.model.id)}` : "no model configured";
+      root.innerHTML = `<section class="panel paper-admin">
+        <h2>Add papers <small class="muted">admin</small></h2>
+        <p class="small muted">Paste arXiv or Hugging Face paper links, or a whole daily digest. Each paper is fetched from arXiv and drafted by ${model} (about $0.10–0.40 each; ${data.drafted_today} of ${data.daily_limit} drafts used today). Claims whose quote is not on the cited page are dropped. Drafts stay private until you publish them.</p>
+        <textarea rows="4" placeholder="https://huggingface.co/papers/2612.16318&#10;https://arxiv.org/abs/2205.14135" aria-label="Paper links"></textarea>
+        <div class="paper-check-actions"><button class="button primary" data-go ${data.model ? "" : "disabled"}>Draft new papers</button></div>
+        <ol class="paper-admin-progress" data-progress></ol>
+        <table class="paper-admin-list"><thead><tr><th>Paper</th><th>Status</th><th>Checks</th><th></th></tr></thead>
+          <tbody>${data.papers.map(row).join("") || `<tr><td colspan="4" class="muted">No imported papers yet.</td></tr>`}</tbody></table>
+        <div data-editor></div>
+      </section>`;
+      root.querySelector("[data-go]").onclick = () => draftAll(root);
+      for (const button of root.querySelectorAll("[data-act]")) button.onclick = () => act(root, button);
+    }
+
+    function row(p) {
+      const r = p.report || {};
+      const dropped = (r.claims_dropped || []).length + (r.links_dropped || []).length + (r.steps_dropped || []).length;
+      return `<tr data-id="${esc(p.id)}"><td><a href="#/papers/${esc(p.id)}">${esc(p.title)}</a><br><small class="muted">arXiv ${esc(p.arxiv || "")}</small></td>
+        <td>${esc(p.status)}</td>
+        <td><small>${r.claims_kept ?? "?"} claims kept, ${dropped} dropped${r.usd != null ? ` · $${Number(r.usd).toFixed(2)}` : ""}</small>${dropped ? `<details><summary class="small">What was dropped</summary><ul class="small">${
+          [...(r.claims_dropped || []).map(d => `${d.step}: “${d.text}” (p. ${d.page}): ${d.why}`), ...(r.links_dropped || []).map(d => `${d.step}: link “${d.label}” p. ${d.page}`),
+           ...(r.steps_dropped || []).map(d => `step ${d.step}: ${d.why}`)].map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}</td>
+        <td class="paper-admin-actions">${p.status !== "published" ? `<button data-act="publish">Publish</button>` : `<button data-act="draft">Unpublish</button>`}
+          ${p.status !== "hidden" ? `<button data-act="hide">Hide</button>` : ""}<button data-act="edit">Edit JSON</button><button data-act="redraft">Redraft</button></td></tr>`;
+    }
+
+    async function draftAll(root) {
+      const text = root.querySelector("textarea").value;
+      const progress = root.querySelector("[data-progress]");
+      const button = root.querySelector("[data-go]");
+      button.disabled = true;
+      try {
+        const found = (await api("/api/admin/papers/links", {method: "POST", body: JSON.stringify({text})})).papers;
+        if (!found.length) { progress.innerHTML = `<li>No arXiv ids found in that text.</li>`; return; }
+        progress.innerHTML = found.map(p => `<li data-arxiv="${esc(p.arxiv)}">${esc(p.arxiv)}: ${p.id ? "already imported" : "waiting"}</li>`).join("");
+        for (const p of found.filter(p => !p.id)) {
+          const line = progress.querySelector(`[data-arxiv="${CSS.escape(p.arxiv)}"]`);
+          line.textContent = `${p.arxiv}: reading the PDF and drafting (about a minute)…`;
+          try {
+            const made = await api("/api/admin/papers/draft", {method: "POST", body: JSON.stringify({arxiv: p.arxiv})});
+            line.innerHTML = `${esc(p.arxiv)}: drafted <a href="#/papers/${esc(made.id)}">${esc(made.title)}</a> (${made.report?.claims_kept ?? 0} claims kept)`;
+          } catch (error) {
+            line.textContent = `${p.arxiv}: ${error.message}`;
+            if (/limit/.test(error.message)) break;
+          }
+        }
+        const keep = progress.innerHTML;
+        await render(root);
+        root.querySelector("[data-progress]").innerHTML = keep;
+      } catch (error) {
+        progress.innerHTML = `<li>${esc(error.message)}</li>`;
+      } finally {
+        const again = root.querySelector("[data-go]");
+        if (again) again.disabled = false;
+      }
+    }
+
+    async function act(root, button) {
+      const id = button.closest("tr").dataset.id;
+      const action = button.dataset.act;
+      button.disabled = true;
+      try {
+        if (action === "edit") return edit(root, id);
+        if (action === "redraft") {
+          const arxiv = button.closest("tr").querySelector("small").textContent.replace("arXiv ", "");
+          button.textContent = "Drafting…";
+          await api("/api/admin/papers/draft", {method: "POST", body: JSON.stringify({arxiv, replace: true})});
+        } else {
+          await api(`/api/admin/papers/${encodeURIComponent(id)}`, {method: "POST", body: JSON.stringify({action})});
+        }
+        library.forget(id);
+        await render(root);
+      } catch (error) {
+        button.disabled = false;
+        button.title = error.message;
+        button.textContent = "Failed: " + error.message.slice(0, 60);
+      }
+    }
+
+    async function edit(root, id) {
+      const path = await api(`/api/admin/papers/${encodeURIComponent(id)}`);
+      const {status, report, ...clean} = path;
+      const slot = root.querySelector("[data-editor]");
+      slot.innerHTML = `<h3>Edit ${esc(path.title)}</h3><p class="small muted">The JSON the reader shows. Saving does not re-run the PDF checks: if you change a quote, you vouch for it.</p>
+        <textarea rows="18" class="paper-json" aria-label="Paper path JSON">${esc(JSON.stringify(clean, null, 2))}</textarea>
+        <div class="paper-check-actions"><button class="button primary" data-save>Save</button><button data-cancel>Cancel</button><span class="small" data-msg></span></div>`;
+      slot.querySelector("[data-cancel]").onclick = () => { slot.innerHTML = ""; render(root); };
+      slot.querySelector("[data-save]").onclick = async () => {
+        try {
+          await api(`/api/admin/papers/${encodeURIComponent(id)}`, {method: "PUT", body: JSON.stringify({path: JSON.parse(slot.querySelector("textarea").value)})});
+          library.forget(id);
+          await render(root);
+        } catch (error) { slot.querySelector("[data-msg]").textContent = error.message; }
+      };
+      slot.scrollIntoView({block: "start"});
+    }
+
+    return {render};
+  })();
+
+  function nextHtml(paper) {
+    return `<section class="panel paper-prove" id="prove">
+      <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
+      <p>This paper has no graded build: its key idea is not a kernel or a program you could check here, so the recall question is the test. Come back in a few days and try it again without notes.</p>
+      <p><a href="${base()}#/papers">More papers →</a></p>
+    </section>`;
   }
 
   function paperCard(paper) {
@@ -291,7 +461,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   async function render(parts) {
     const id = parts[1];
     if (!id) return list();
-    const paper = papers[id];
+    const paper = papers[id] || await library.path(id);
     if (!paper) {
       view.innerHTML = `<section class="studio panel"><h2>Paper not found</h2><p><a href="#/papers">All papers →</a></p></section>`;
       return;
@@ -305,11 +475,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     view.innerHTML = `<div class="studio paper-path">
       <header class="paper-head">
-        <small>Paper path · ${paper.steps.length} steps · about ${minutes} min, then build it</small>
+        <small>Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}</small>
         <h1>${esc(paper.title)}</h1>
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
-        <p class="small" role="status">${done === paper.steps.length ? "All reading steps done. Now prove it below." : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
+        ${library.banner(paper)}
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
       </header>
       ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, recallOpen ? i === next : i === next)).join("")}
       ${proveHtml(paper, new Set())}
@@ -376,7 +547,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const value = Number(raw);
         if (!raw || Number.isNaN(value)) return finish("Enter a number.", false);
         if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
-        else finish("Not yet. Convert both masses to the same maximum before you combine them.", false);
+        else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Convert both masses to the same maximum before you combine them.", false);
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {

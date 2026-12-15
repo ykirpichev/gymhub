@@ -363,6 +363,10 @@ def test_paper_path():
     _check_static_ui("check_paper_path.cjs")
 
 
+def test_imported_paper_paths():
+    _check_static_ui("check_paper_library.cjs")
+
+
 def test_profile_and_settings():
     _check_static_ui("check_member_pages.cjs")
 

@@ -1,0 +1,265 @@
+"""Paper paths an admin imports from arXiv links (gymhub/paperpaths.py drafts and checks them).
+
+    paper_paths/{id}   kind "paper", arxiv, status (draft | published | hidden), path (what papers.js renders), report
+                       (what the checks dropped, model, cost), created_at, updated_at
+    paper_paths_meta/daily   day, count: drafts made today (DAILY_DRAFTS caps model spend)
+
+An admin pastes links (one paper, a list, or a whole Hugging Face digest) on the Papers page. The page drafts
+them one by one (one request per paper: fetch the PDF, one model call, the checks), then the admin reads each
+draft and publishes it, edits its JSON or hides it. Published paths are public: members and guests read them
+from /api/guest/papers, which each board instance caches for CACHE_SECONDS, so readers cost no Firestore reads
+per request. FlashAttention's hand-written path stays in papers.js.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel, Field
+
+from gymhub import llm, paperpaths
+from gymhub.board.auth import User, require_admin
+from gymhub.store import now
+
+router = APIRouter()
+
+COLLECTION = "paper_paths"
+META = "paper_paths_meta"
+DAILY_DRAFTS = int(os.environ.get("GYMHUB_PAPER_DRAFTS_PER_DAY", "40"))
+CACHE_SECONDS = 300
+MODELS = ("claude", "openai", "deepseek")  # first configured one drafts; GYMHUB_PAPER_MODEL picks another
+RESERVED = {"flash-attention"}  # hand-written paths in papers.js
+
+_cache: dict = {}
+
+
+def _board():
+    from gymhub.board import app
+
+    return app
+
+
+def _store():
+    return _board().store
+
+
+def model():
+    wanted = os.environ.get("GYMHUB_PAPER_MODEL")
+    for pid in ((wanted,) if wanted else MODELS):
+        provider = llm.get(pid)
+        if provider and provider.configured():
+            return provider
+    return None
+
+
+def _published(store) -> dict[str, dict]:
+    key = id(store)
+    hit = _cache.get(key)
+    if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    found = {doc_id: doc["path"] for doc_id, doc in store.where(COLLECTION, "status", "published") if isinstance(doc.get("path"), dict)}
+    _cache.clear()
+    _cache[key] = (time.monotonic(), found)
+    return found
+
+
+def _forget():
+    _cache.clear()
+
+
+def card(path: dict) -> dict:
+    steps = path.get("steps") or []
+    return {"id": path["id"], "title": path.get("title"), "full": path.get("full"), "arxiv": path.get("arxiv"),
+            "topic": path.get("topic"), "blurb": path.get("blurb"), "steps": len(steps),
+            "minutes": sum(s.get("minutes", 0) for s in steps)}
+
+
+# ---- readers -----------------------------------------------------------------------------------------------
+
+@router.get("/api/guest/papers")
+def published_papers():
+    papers = sorted(_published(_store()).values(), key=lambda p: p.get("published_at") or "", reverse=True)
+    return {"papers": [card(p) for p in papers]}
+
+
+@router.get("/api/guest/papers/{paper_id}")
+def published_paper(paper_id: str):
+    path = _published(_store()).get(paper_id)
+    if not path:
+        raise HTTPException(404, "No such paper")
+    return path
+
+
+# ---- admins ------------------------------------------------------------------------------------------------
+
+class Links(BaseModel):
+    text: str = Field(max_length=20000)
+
+
+class Draft(BaseModel):
+    arxiv: str = Field(max_length=300)  # an id or a link
+    replace: bool = False
+
+
+class Decision(BaseModel):
+    action: str = Field(pattern="^(publish|hide|draft)$")
+
+
+class Edit(BaseModel):
+    path: dict
+
+
+def _by_arxiv(store, arxiv: str) -> tuple[str, dict] | None:
+    found = store.where(COLLECTION, "arxiv", arxiv)
+    return found[0] if found else None
+
+
+def _row(doc_id: str, doc: dict) -> dict:
+    report = doc.get("report") or {}
+    return {**card(doc["path"]), "id": doc_id, "status": doc.get("status"), "updated_at": doc.get("updated_at"),
+            "report": {k: report.get(k) for k in ("claims_kept", "claims_dropped", "links_dropped", "steps_dropped",
+                                                  "model", "usd", "pages")}}
+
+
+@router.get("/api/admin/papers")
+def admin_papers(_admin: User = Depends(require_admin)):
+    store = _store()
+    rows = [_row(doc_id, doc) for doc_id, doc in store.where(COLLECTION, "kind", "paper") if isinstance(doc.get("path"), dict)]
+    rows.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
+    provider = model()
+    return {"papers": rows, "model": provider.public() if provider else None, "daily_limit": DAILY_DRAFTS,
+            "drafted_today": _today_count(store)}
+
+
+@router.post("/api/admin/papers/links")
+def admin_links(body: Links, _admin: User = Depends(require_admin)):
+    """The arXiv ids in pasted text, and which of them already have a path."""
+    store = _store()
+    ids = paperpaths.parse_ids(body.text)[:40]
+    return {"papers": [{"arxiv": a, "id": (_by_arxiv(store, a) or (None,))[0]} for a in ids]}
+
+
+def _today() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def _today_count(store) -> int:
+    doc = store.get(META, "daily") or {}
+    return doc.get("count", 0) if doc.get("day") == _today() else 0
+
+
+def _take_slot(store):
+    def apply(doc):
+        doc = doc or {}
+        count = doc.get("count", 0) if doc.get("day") == _today() else 0
+        if count >= DAILY_DRAFTS:
+            raise HTTPException(429, f"{DAILY_DRAFTS} paper drafts a day is the limit (GYMHUB_PAPER_DRAFTS_PER_DAY). Try again tomorrow.")
+        return {"day": _today(), "count": count + 1}
+
+    store.transact(META, "daily", apply)
+
+
+def _free_id(store, wanted: str, arxiv: str) -> str:
+    doc_id = wanted if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", wanted or "") else "arxiv-" + arxiv.replace(".", "-")
+    other = store.get(COLLECTION, doc_id)
+    if doc_id in RESERVED or (other and other.get("arxiv") != arxiv):
+        doc_id = f"{doc_id}-{arxiv.replace('.', '-')}"
+    return doc_id
+
+
+def make_draft(store, arxiv: str, replace: bool = False, fetch=paperpaths.fetch, draft=paperpaths.draft) -> tuple[str, dict]:
+    existing = _by_arxiv(store, arxiv)
+    if existing and not replace:
+        return existing
+    provider = model()
+    if provider is None:
+        raise HTTPException(503, "No model is configured to draft paper paths (set ANTHROPIC_API_KEY or OPENAI_API_KEY).")
+    _take_slot(store)
+    try:
+        paper = fetch(arxiv)
+    except LookupError as error:
+        raise HTTPException(404, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - arXiv down, PDF too big, no text
+        raise HTTPException(502, f"Could not read arXiv {arxiv}: {error}") from error
+    try:
+        path, report = draft(paper, provider)
+    except llm.ProviderError as error:
+        raise HTTPException(502, f"The model failed: {error}") from error
+    except ValueError as error:
+        raise HTTPException(422, f"The draft did not pass the checks: {error}") from error
+    doc_id = existing[0] if existing else _free_id(store, path["id"], arxiv)
+    path["id"] = doc_id
+    path["drafted"] = {"model": report.get("model"), "at": now()}
+    doc = {"kind": "paper", "arxiv": arxiv, "status": "draft", "path": path, "report": report, "updated_at": now(),
+           "created_at": (existing[1].get("created_at") if existing else None) or now()}
+    store.set(COLLECTION, doc_id, doc)
+    _forget()
+    return doc_id, doc
+
+
+@router.post("/api/admin/papers/draft")
+async def admin_draft(body: Draft, _admin: User = Depends(require_admin)):
+    ids = paperpaths.parse_ids(body.arxiv)
+    if len(ids) != 1:
+        raise HTTPException(400, "Give one arXiv id, such as 2205.14135")
+    doc_id, doc = await run_in_threadpool(make_draft, _store(), ids[0], body.replace)
+    return _row(doc_id, doc)
+
+
+@router.get("/api/admin/papers/{paper_id}")
+def admin_paper(paper_id: str, _admin: User = Depends(require_admin)):
+    doc = _store().get(COLLECTION, paper_id)
+    if not doc:
+        raise HTTPException(404, "No such paper")
+    return {**doc["path"], "status": doc.get("status"), "report": doc.get("report")}
+
+
+@router.post("/api/admin/papers/{paper_id}")
+def admin_decide(paper_id: str, body: Decision, _admin: User = Depends(require_admin)):
+    store = _store()
+    doc = store.get(COLLECTION, paper_id)
+    if not doc:
+        raise HTTPException(404, "No such paper")
+    status = {"publish": "published", "hide": "hidden", "draft": "draft"}[body.action]
+    path = dict(doc["path"])
+    if status == "published" and not path.get("published_at"):
+        path["published_at"] = now()
+    store.set(COLLECTION, paper_id, {"status": status, "path": path, "updated_at": now()}, merge=True)
+    _forget()
+    return {"id": paper_id, "status": status}
+
+
+def _shape_ok(path: dict) -> str | None:
+    steps = path.get("steps")
+    if not isinstance(steps, list) or len(steps) < 2:
+        return "a path needs steps"
+    for step in steps:
+        if not isinstance(step, dict) or not step.get("id") or not isinstance(step.get("check"), dict):
+            return "every step needs an id and a check"
+        if any(not (isinstance(c, list) and len(c) >= 2 and isinstance(c[1], int)) for c in step.get("claims") or []):
+            return "claims are [text, page, quote]"
+        if any(not (isinstance(r, list) and len(r) == 2 and isinstance(r[1], int)) for r in step.get("read") or []):
+            return "reading links are [label, page]"
+    return None
+
+
+@router.put("/api/admin/papers/{paper_id}")
+def admin_edit(paper_id: str, body: Edit, _admin: User = Depends(require_admin)):
+    """An admin's correction of a draft or published path (the JSON papers.js renders). The PDF checks are not
+    re-run: an admin who edits a quote is vouching for it."""
+    store = _store()
+    doc = store.get(COLLECTION, paper_id)
+    if not doc:
+        raise HTTPException(404, "No such paper")
+    problem = _shape_ok(body.path)
+    if problem:
+        raise HTTPException(400, problem)
+    path = {**body.path, "id": paper_id, "arxiv": doc["arxiv"], "pdf": f"https://arxiv.org/pdf/{doc['arxiv']}"}
+    store.set(COLLECTION, paper_id, {"path": path, "updated_at": now(), "edited": True}, merge=True)
+    _forget()
+    return {"id": paper_id}
