@@ -1,0 +1,2268 @@
+Title: Lento 1.0: Unlocking Real-time Generalist Robot-Use Agents via Minimal-Complete Interfaces
+Authors: Yixian Zhang, Yi Nie, Zuojun Li, Huanming Zhang, Jing Wei, Zhipeng Hu, Wenbo Li, Jiakai Zhou, Ke Cheng, Xu Fu, Zhijun Chen, Chunyang Zhu et al.
+arXiv: 2612.18627
+Abstract: Robot-use agents (RUAs) built on large proprietary vision-language models (VLMs) generalize beyond specialist visuomotor policies, yet remain too slow for real-time control due to remote APIs, verbose chain-of-thought (CoT) code, and growing visual histories. Compact open-weight VLMs run far faster but lag sharply on manipulation, while direct training over unconstrained coding obscures what drives generalist control. We study the action-and-feedback layer between a VLM and robot hardware, termed the Agent-Robot Interface (ARI), and uncover a bias-variance trade-off. Missing primitives or closed-loop feedback cause approximation bias, whereas redundant APIs and unconstrained coding inflate finite-data learning variance. Balancing both reveals an inverted-U effect of ARIs favoring a Minimal-Complete ARI (Min ARI) regime near expressivity saturation. Within this regime, manipulation reduces to core primitives governed by semantic-spatial grounding, 3D relative motion, and closed-loop self-correction, enabling zero-shot transfer to unseen benchmarks and physical robots. Guided by these findings, we introduce Lento 1.0, an open-weight RUA built on Qwen3.8-27B at a concrete Min ARI via pure-simulation closed-loop SFT on 6.6k trajectories without RL or real-robot data. Lento internalizes all three capabilities without explicit CoT over compact structured inputs and outputs. At runtime, RUAInfer combines cloud and cloud-edge acceleration to cut turn-to-turn latency. Across eight simulation benchmarks spanning four seen and six unseen splits, six general multimodal benchmarks, and three physical robots covering cluttered manipulation, disturbance recovery, and unseen tasks such as Sudoku, Lento outperforms open-weight RUAs and approaches GPT-6 Astra while preserving general knowledge, achieving 0.89s network-excluded real-world end-to-end latency, over 10x faster than GPT-6 Astra.
+
+[Page 1]
+Lento 1.0: Unlocking Real-time Generalist Robot-Use
+Agents via Minimal-Complete Interfaces
+Yixian Zhang1,2,*, Yi Nie1,2,*, Zuojun Li1,2,*, Huanming Zhang1,*, Jing Wei1,*, Zhipeng Hu1,2, Wenbo Li1,2,
+Jiakai Zhou1, Ke Cheng1, Xu Fu3, Zhijun Chen3, Chunyang Zhu3, Xin Xu1, Jiaji Rao1,2, Xi Luo1, Lei Ke3,
+Wenhao Tang1,2, Qiuyi Gu1,2, Xu Chen3, Rui Ao3, Kangyu Li3, Minhang Huang2, Chao Chen2, Yuzhuo Miao4,
+Jialin Zhang3, Baodong Wu3, Quanlu Zhang3, Boxun Li3, Wenbo Ding1, Yu Wang1, Feng Gao2, Chao Yu1,†
+1Tsinghua University 2Striding AI 3Infinigence 4Zhongguancun Academy
+*Equal contribution †Corresponding author
+Robot-use agents (RUAs) built on large proprietary vision-language models (VLMs) generalize
+beyond specialist visuomotor policies, yet remain too slow for real-time physical control. This
+latency stems from remote API serving, verbose chain-of-thought (CoT) code, and growing visual
+histories. By contrast, compact open-weight VLMs run far faster, yet lag sharply on physical
+manipulation. Direct training over unconstrained coding interfaces further obscures what interface
+structureandcapabilitiesdrivegeneralistcontrol. Toaddressthis, westudytheaction-and-feedback
+layer between a VLM and robot hardware, termed theAgent-Robot Interface (ARI). By varying
+the ARI, we uncover a fundamental bias-variance trade-off. Missing primitives or closed-loop
+feedback cause approximation bias, whereas redundant APIs and unconstrained coding inflate
+finite-data learning variance. Balancing both terms, we identifyan inverted-U effect of ARIsthat
+favors a Minimal-Complete ARI (Min ARI) regime near expressivity saturation. Within this regime,
+manipulationreducestocoreprimitivesgovernedbysemantic-spatialgrounding,3Drelativemotion,
+and closed-loop self-correction. Because these core capabilities generalize across environments and
+embodiments, centering control on them enables zero-shot transfer to both unseen benchmarks
+and physical robots. Guided by these findings, we introduceLento 1.0, an open-weight RUA built
+on Qwen3.8-27B at a concrete Min ARI via pure-simulation closed-loop trajectory SFT. Trained
+on roughly 6.6k trajectories without RL or real-robot data, Lento internalizes all three capabilities
+without explicit CoT over compact structured inputs and outputs. At runtime, we pair Lento with
+RUAInfer, combining multi-model cloud acceleration and collaborative cloud-edge acceleration
+to minimize turn-to-turn latency. Across eight simulation benchmarks spanning four seen and
+six zero-shot unseen splits, six general multimodal benchmarks, and three physical robots, Lento
+outperforms open-weight RUAs and approaches GPT-6 Astra while preserving general knowledge.
+Inparticular,zero-shotphysicaltrialsspanclutteredmanipulation,disturbancerecovery,andunseen
+tasks such as Sudoku. Together, Lento and RUAInfer achieve 0.89s network-excluded real-world
+end-to-end latency, over 10×faster than GPT-6 Astra.
+/h⌢mehttps://lento-1.github.io
+/githubhttps://github.com/RLinf/RPent
+/calendar-al◎December 14, 2026
+1 Introduction
+Generalist robotic manipulation requires policies that generalize broadly while acting in real time. Specialist
+vision-language-action (VLA) models run fast on physical hardware [1, 2], but often break down when
+layouts,objects,orinstructionsshift[ 3]. Bycontrast,robot-useagents(RUAs)builtonlargeproprietaryvision-
+language models (VLMs) such as GPT-6 Astra [4] follow open-ended instructions and transfer reliably across
+environments [5], yet incur multi-second turn latencies from remote API serving, verbose chain-of-thought
+(CoT) code generation [6,7], and accumulating visual histories [8,9]. Compact open-weight VLMs such as
+Qwen [10, 11] offer much lower serving cost, but still struggle on physical manipulation. Moreover, prior SFT
+and multi-turn RL pipelines train these models over unconstrained coding toolkits [7, 12–14], leaving unclear
+which interface structures and capabilities actually drive generalist control.
+To address this, we examine the action-and-feedback layer connecting a VLM to robot hardware, which we
+1
+arXiv:2612.18627v1  [cs.RO]  11 Dec 2026
+
+[Page 2]
+(a) Sim Training 
+Zero-Shot Deployment
+Sim Only Training
+LIBERO RoboTwin RoboCasa RoboPainter
+Zero-Shot Real & Unseen Sim
+3 Real Platforms: Franka · ARX X5 · YAM
+RoboPainter-
+Unseen
+RoboCasa-
+Unseen
+RoboColiseum-
+Unseen
+VLABench LIBERO-Pro RoboLab
+Real E2E Time (s)
+Astra
+Qwen
+Lento
+11.10
+0.89
+2.53
+(b) Interface & Core Capabilities
+Minimal-Complete ARI (∗)
+{ground move_pose move_delta 
+set_gripper finish}
+① ② ③
+Semantic 
+Spatial 
+Grounding
+3D 
+Relative 
+Motion
+Closed-
+Loop Self-
+Correction
+(c) Performance & Frontier
+Performance across Benchmarks
+Generalization-Speed Frontier
+Inference Speed (1/latency)
+Real World 
+Deployable Zone
+Zero-Shot Generalization
+Proprietary RUAs
+GPT-6 Astra
+Open CoT/RL 
+RUAs
+Base Qwen (3.3%)
+Specialist 
+VLAs
+Lento 
+(Ours, 27B)
+* Excluded Comm. Time
+Figure 1. Overview of Lento 1.0.(a) Trained purely in simulation across four benchmark sources, Lento transfers
+zero-shot to six unseen simulation splits and three physical robots (Franka, ARX X5, and YAM). (b) Operating at the
+Minimal-Complete Agent-Robot Interface (Min ARI,ℐ★), Lento internalizes three core manipulation capabilities into a
+CoT-free 27B VLM policy and pairs with RUAInfer for sub-second network-excluded real-world E2E latency (>10× faster
+than GPT-6 Astra; Table 3). (c) Across all ten seen and unseen splits, Lento leads open-weight RUAs and approaches
+GPT-6 Astra while advancing into the real-world deployable regime.
+refer to as the Agent-Robot Interface (ARI) by analogy to Agent-Computer Interfaces (ACIs) in software
+agents [15]. Sweeping the ARI along increasing expressive freedom uncovers a fundamental bias-variance
+trade-off (Figure 2). In the under-expressive regime, where essential primitives such as grounded reaching
+are omitted or multi-turn feedback is disabled, even GPT-6 Astra degrades sharply due toapproximation
+bias. Expanding the interface removes this bias until performance enters a Minimal-Complete ARI (Min ARI)
+regimenearexpressivitysaturation. Withinthisregime,weinstantiateaconcretecross-embodimentinterface
+ℐ ★, referred to simply as the Min ARIℐ ★. Beyond this regime, adding redundant APIs and unconstrained
+coding yields negligible ceiling gain yet multiplies equivalent code forms for the same physical action [16],
+inflatingfinite-data learning variancefor compact VLMs. Together, these opposing forces produce an
+inverted-U effect favoring the Min ARI regime. Underℐ ★, manipulation reduces to a small set of core
+primitives governed by three core capabilities that explain why compact open-weight VLMs lag behind
+proprietarymodels: (1)semantic-spatialgrounding,(2)3Drelativemotion,and(3)closed-loopself-correction.
+Because these core capabilities generalize across environments and embodiments, centering control on them
+enables zero-shot transfer from seen simulation tasks to both unseen benchmarks and physical robots.
+Guided by these findings, we introduceLento 1.0, an open-weight real-time RUA built at this Min ARI
+(ℐ ★) (Figure 1), which we refer to simply as Lento throughout this report. Without redundant APIs or
+unconstrained coding, every training trajectory targets the three core capabilities over canonical Python cells.
+Concretely, we initialize Lento from the open-weight Qwen3.8-27B VLM, referred to as Base Qwen prior
+to post-training, and train it purely in simulation via SFT on roughly 6.6k verified closed-loop interaction
+trajectories that retain authentic failure-to-recovery transitions. Concentrated supervision on these core
+capabilities yields broad generalization across unseen benchmarks and zero-shot physical deployment while
+preserving pretrained world knowledge.
+Beyond focused, sample-efficient learning, operating atℐ ★ also unlocks practical real-time deployment.
+2
+
+[Page 3]
+Figure 2. The Inverted-U Effect of Agent-Robot Interfaces (ARIs).Dashed curve: empirical weighted success rate of
+zero-shot GPT-6 Astra across LIBERO-Pro, RoboTwin, and RoboCasa (Figure 3a) as ARI expressivity increases. Solid
+curve: conceptual finite-data performance of a compact SFT policy (verified on LIBERO-only SFT in Table 4). Below
+the Minimal-Complete ARI (Min ARI) regime, omitting grounded reaching or multi-turn feedback induces severe
+approximation bias; beyond it, redundant toolkits and unconstrained coding yield negligible ceiling gain while inflating
+learning variance, favoring our instantiationℐ★.
+Guided by what the three core capabilities require, we customize both the input and output formats of
+Lento. On the input side, each turn takes only the latest visual observations with a compact semantic
+map and structured execution receipts. On the output side, without explicit CoT, Lento emits only short,
+canonical Python cells, while remaining compatible with future RL and adaptive reasoning. Yet turning short
+canonical cells into real-time physical control still faces two runtime demands. Between actions, the system
+must minimize inter-action latency from the end of one motion to the start of the next. During execution,
+it must also react promptly to unexpected physical disturbances. We therefore introduceRUAInfer, an
+open-source embodied serving and execution system that addresses both demands across two coordinated
+layers. First, cloud acceleration jointly speeds up policy generation, in-motion monitoring, and visual
+perception through mid-motion stops, prefix context management, and multi-model co-acceleration. Second,
+cloud-edge acceleration streamlines robot-cloud communication via pre-settling overlap to reduce waiting
+time between actions. We release the multi-model inference serving runtime in theRUAInfer repository1
+and the cloud-edge overlap runtime in theRLark repository.2 Together, these mechanisms achieve 0.57s
+median simulation inter-action latency and 0.89s network-excluded real-world end-to-end (E2E) latency for
+responsive physical control.
+WeevaluateLentoacrosseightsimulationbenchmarksspanningtensplits,sixgeneralmultimodalbenchmarks,
+and three physical robots, where it outperforms open-weight RUAs and approaches GPT-6 Astra at over 10×
+speedup. Equally important, Lento brings a general-purpose VLM’s preserved multimodal competence into
+physicalaction,enablingabasemodelthatpreviouslycouldnotcontrolrealhardwaretoperformwhiteboard
+writing and solve unseen world-knowledge tasks such as Sudoku directly on a robot. Below we summarize
+our release highlights, with complete specifications in the Model Card (Appendix A).
+Lento 1.0 Release Highlights.
+• The Inverted-U Effect of Agent-Robot Interfaces.Defining the ARI by analogy to ACIs [15], we
+identify an inverted-U bias-variance trade-off favoring a Min ARI regime near expressivity saturation,
+1https://github.com/RLinf/RUAInfer
+2https://github.com/RLinf/RLark
+3
+
+[Page 4]
+instantiated by our cross-embodiment interfaceℐ ★, where manipulation reduces to semantic-spatial
+grounding, 3D relative motion, and closed-loop self-correction.
+• Capability-Aligned Pure-Simulation SFT atℐ ★.We train Lento’s CoT-free Qwen3.8-27B policy
+purely in simulation on 6,584 curated closed-loop trajectories without RL or real-robot demonstrations.
+Specifically, we strengthen learning of the three core capabilities through natural-language semantic
+queriesroutedviaMolmoPoint,canonicalizedrelativeprimitives,andclosed-looprecoverysupervision,
+while using frozen-ViT LoRA to preserve pretrained world knowledge.
+• RUAInfer Serving and Real-Time Closed-Loop Runtime.Guided byℐ ★’s compact semantic map,
+structured execution receipts, and short CoT-free canonical Python cells, we introduce RUAInfer to
+coordinate policy, Observer, grounding, and segmentation as one ensemble over a shared observation
+buffer, session-level interrupt and KV cache eviction control, unified role discovery, and hardware-
+validated GPU co-location. Combined with prefix context management, in-motion monitoring, and
+cloud-edge overlap, Lento achieves 0.57s median simulation inter-action latency and 0.89s network-
+excluded real-world E2E latency at over 10×speedup.
+• Broad Generalization and Zero-Shot Real-Robot Deployment.Across eight simulation benchmarks
+spanning four seen and six zero-shot unseen splits, six general multimodal benchmarks, and three
+physical platforms, namely single-arm Franka, bimanual ARX X5, and bimanual YAM ABC Box, Lento
+outperforms open-weight RUAs and approaches GPT-6 Astra while handling cluttered manipulation,
+disturbance recovery, whiteboard writing, and unseen world-knowledge tasks such as Sudoku and
+letter-block spelling.
+2 Agent-Robot Interfaces and Core Capabilities
+Before training a compact open-weight policy, we probe large proprietary RUAs such as GPT-6 Astra [4]
+to determine what interface structure and model capabilities their generalization actually relies on, and
+where compact open-weight VLMs fall short. By analogy to Agent-Computer Interfaces (ACIs) in software
+agents [15], we refer to the action-and-feedback layer connecting a VLM policy to physical hardware as the
+Agent-Robot Interface (ARI). Below, we characterize the inverted-U effect of ARIs through a bias-variance
+decomposition, specify our Minimal-Complete ARI (Min ARI,ℐ ★), and isolate the three core capabilities
+separating compact open-weight VLMs from proprietary RUAs such as GPT-6 Astra.
+2.1 The Inverted-U Effect and the Minimal-Complete Agent-Robot Interface
+Bias-Variance Decomposition Across Agent-Robot Interfaces.An RUA interacts with physical hardware
+through an Agent-Robot Interface (ARI)ℐ that defines its core primitives and code format, inducing a
+realizable policy classΠℐ. Let 𝐽★ denote the task success rate of an unconstrained oracle policy, and let
+ˆ𝜋ℐ,𝒟 ∈Πℐ denote a compact VLM policy learned from a fixed dataset𝒟 of𝑁=|𝒟| interaction trajectories.
+Following standard statistical learning principles [17, 18], test-time suboptimality decomposes into two
+competing terms:
+𝐽★−𝐽(ˆ𝜋ℐ,𝒟)=
+(︂
+𝐽★−sup
+𝜋∈Πℐ
+𝐽(𝜋)
+)︂
+⏞              ⏟⏟              ⏞
+Approximation Bias
++
+(︂
+sup
+𝜋∈Πℐ
+𝐽(𝜋)−𝐽( ˆ𝜋ℐ,𝒟)
+)︂
+⏞                      ⏟⏟                      ⏞
+Estimation Error (Learning Variance)≤𝑂
+(︁√
+𝒞(Πℐ)/𝑁
+)︁
+.(1)
+Here,𝒞(Πℐ) measures the effective complexity ofΠℐ. Formally, Eq. (1) is the classical approximation-
+estimation decomposition [18]; we refer to these two competing terms intuitively as approximation bias and
+learning variance. The first term is set purely by whatℐ can express, while the second captures finite-data
+learnability: under a fixed budget of𝑁 trajectories, expanding𝒞(Πℐ)makes learning harder and degrades
+generalization.
+In tool- and code-using RUAs, varying the ARIℐ in Eq.(1) gives rise to an inverted-U effect across ARIs
+4
+
+[Page 5]
+Figure 3. ARI expressivity sweep and capability-gap diagnosis (three seeds). (a)Zero-shot GPT-6 Astra across
+progressively richer ARIs on LIBERO-Pro, RoboTwin, and RoboCasa (weighted overall with weights 0.45, 0.275, and
+0.275). MinARI(ℐ★)retainsnearlythefullunconstrainedceiling(61.3%vs.63.5%),whereasdisablinggroundedreaching
+(move_pose) or multi-turn feedback severely degrades performance.(b)At the identicalℐ★, zero-shot Base Qwen lags
+sharplybehindGPT-6Astra(3.3%vs.61.3%overall), isolatingmodel-sidecapabilitybottlenecks(protocolinAppendixE).
+(Figure2),extendingtheminimalACIinsight[ 15]fromdigitalsoftwareenvironmentstophysicalrobotics. To
+ground Eq.(1) empirically, we evaluate zero-shot GPT-6 Astra across LIBERO-Pro, RoboTwin, and RoboCasa
+to proxy𝐽★ under unconstrained coding andsup𝜋∈Πℐ 𝐽(𝜋) under progressively contracted ARIs (Figure 3a,
+summarized in Figure 2). Although zero-shot GPT-6 Astra is not a strict theoretical upper bound on
+sup𝜋∈Πℐ 𝐽(𝜋) and in-distribution SFT can surpass it on specific suites (Section 3.1), its trend directly exposes
+interface expressivity. Specifically, moving down the interface complexity axis from unconstrained coding at
+63.5% into the Min ARI regime, instantiated by our five-primitive interfaceℐ ★ at 61.3%, retains nearly its full
+manipulation ceiling with minimal approximation bias. Contracting further belowℐ ★ by omitting grounded
+reaching at 41.2% or disabling multi-turn closed-loop feedback at 18.1% enters an approximation-bias regime
+where even frontier models break down.
+Conversely, retaining redundant APIs and unconstrained coding aboveℐ ★ brings negligible ceiling gain for
+GPT-6 Astra, yet allows the same physical motion to be written in many different ways, such as overlapping
+toolcalls,customcoordinatemath,orad-hoccontrolloops. Splittingfinitesupervisionacrossthesecompeting
+coderealizations[ 16]inflates𝒞(Πℐ)anddrivesuplearningvarianceforcompactVLMs. Alongthisspectrum
+(Figure 2, bottom), existing RUAs adopt different ARIs, from direct pose control [7,19,20] to richer toolkits
+and coding workspaces [13,21–24], reflecting distinct bias-variance trade-offs under different model scales
+and training budgets. Because ARI design spans discrete choices of primitive granularity and feedback
+schemas, this minimal-complete sweet spot forms an operating regime rather than a unique point. We
+therefore do not claim thatℐ ★ is universally optimal across all general-purpose models or settings; rather, for
+training a compact VLM from finite SFT data with direct CoT-free inference, selectingℐ ★ within this Min ARI
+regime provides a practical, well-grounded operating point that balances expressivity and learnability.
+Specifying the Minimal-Complete ARI (ℐ ★).Concretely, ℐ ★ comprises five core primitives shared across
+parallel-jaw manipulators (Figure 4, left): visual localization (ground), grounded reaching (move_pose), 3D
+relative motion (move_delta), gripper actuation (set_gripper), and task termination (finish). In ground
+and move_pose, natural-language semantic queries are resolved into 3D coordinates via a frozen pointing
+model, MolmoPoint [25], as detailed in Section 4.1. For bimanual and wheeled mobile robots,ℐ ★ binds the
+same grounded-reaching and relative-motion capabilities to the extra degrees of freedom via embodiment
+extensions: an arm selector, together withparallel for synchronized execution, and base-torso counterparts
+(navigate_to,move_base,move_torso), without adding new capability types.
+Across all supported platforms, a unified closed-loop execution harness runsℐ ★ over structured execution
+receipts (Figure 4, right; Appendix C). At each turn𝑡, the VLM policy emits one short, canonical Python cell
+𝑎𝑡 composed exclusively fromℐ ★, issuing either a single primitive call or a brief programmatic sequence
+5
+
+[Page 6]
+Minimal-Complete ARI (Min ARI, I*)
+Core Primitives
+ground(query, camera) Visual Localization
+move_pose(target, ori, gripper) Grounded Reaching
+Mobile navigate_to Bimanual move_pose(..., arm)
+move_delta(dxyz, rotvec, gripper) 3D Relative Motion
+Mobile move_base
+move_torso Bimanual move_delta(..., arm)
+parallel(...)
+set_gripper(gripper[, arm]) Gripper Actuation
+finish(status, summary) Task Termination
+Closed-Loop Execution & Cell at
+Lento VLM Policy
+at
+Execution Harness
+rt
+Receipt & State
+Closed-Loop Self-Correction
+Canonical Python Cell at
+1r = robo.move_pose(
+2 target={"query": <text>, "camera": <view>,
+3 "offset_xyz": <dxyz>},
+4 gripper=<g>
+5)
+6if r["result"]["status"] == "completed":
+7 r = robo.set_gripper(gripper=<open|close>)
+8else:
+9 r = robo.move_delta(dxyz=<dxyz>, gripper=<g>)
+Figure 4. Minimal-Complete Agent-Robot Interface (Min ARI,ℐ★) and Canonical Python Cell Execution.Left:ℐ★
+comprises five shared manipulation primitives extended to mobile and bimanual embodiments without adding new
+capability types. Right: each turn, the VLM policy emits one canonical Python cell𝑎𝑡 whose execution returns structured
+receipts𝑟𝑡 and updated state, driving within-cell branching or next-turn closed-loop self-correction.
+(using lightweight conditionals or local helpers overℐ ★) that inspects the returned execution receipts, such as
+checking r["result"]["status"] == "completed" or pose and gripper feedback before chaining the next
+motion. Whenever an intermediate motion fails or the task remains incomplete, control returns to the policy
+atturn 𝑡+1 . Formally,eachepisodeunfoldsasasequenceofdecisionturns 𝜏={(ℎ 𝑡,𝑎 𝑡)}𝑇
+𝑡=1,wherethecausal
+input contextℎ𝑡 at turn𝑡is:
+ℎ𝑡 =
+[︂
+ℓ,(𝑎 1,𝑟 1), ...,(𝑎 𝑡−1,𝑟𝑡−1), 𝑠𝑡, 𝑜img
+𝑡
+]︂
+.(2)
+Here,ℓ denotes the task instruction and compact ARI specification,{(𝑎𝑘,𝑟 𝑘)}𝑡−1
+𝑘=1 records prior Python cells
+and their structured execution receipts,𝑠𝑡 packs current robot proprioception and a compact semantic map,
+and𝑜 img
+𝑡 denotes the current multi-view RGB observations.
+2.2 Isolating Three Core Capabilities at the Min ARI
+Withℐ ★ and its closed-loop contextℎ𝑡 fixed, we deploy zero-shot general-purpose VLMs such as Base
+Qwen [10, 11] under the exact same interface (Figure 3b). Despite generating syntactically validℐ ★ calls,
+Base Qwen achieves only 3.3% overall success compared with 61.3% for GPT-6 Astra under the identical ARI.
+Holding the primitive vocabulary, causal context, and structured execution receipts strictly identical isolates
+this gap to three core model-side capabilities:
+Semantic-Spatial Grounding.Effective manipulation requires linking the task instruction and live visual
+observations to the exact spatial target the robot should act on next. Without grounded reaching (move_pose),
+executing trajectories solely through incremental 3D relative displacements degrades accuracy even when
+groundremains available (41.2% under Relative-Motion-Only in Figure 3a). Although general-purpose VLMs
+can recognize objects in a scene, they struggle to translate visual recognition into physical action: zero-shot
+models often fail to determine where the arm should move at the current manipulation stage (e.g., which
+object part, grasp region, or placement site to target), or predict imprecise coordinates under clutter and
+layout shifts.
+6
+
+[Page 7]
+3D Relative Motion for Spatial Understanding.Semantic-spatial grounding alone cannot resolve physical
+interactions that lack a pixel-pointing shortcut, such as contact-rich insertion, articulated pulling, coordinated
+bimanual manipulation, and mobile base-torso repositioning around obstacles. These behaviors all require
+calibrated 3D translations, rotations, and coordinated actuation inferred directly from multi-view images
+and robot state. Zero-shot general-purpose VLMs exhibit weak 3D geometric perception, frequently issuing
+uncalibrated displacement magnitudes, flipped motion axes, or misaligned arm and base poses.
+Closed-Loop Verification and Self-Correction.Beyond single-step perception and motion prediction,
+general-purpose VLMs lack intrinsic closed-loop verification and self-correction. Although every model
+receives the exact same causal contextℎ𝑡 and structured execution receipts𝑟𝑡, physical execution routinely
+diverges from programmatic intent due to perception noise, kinematic limits, and contact slip. An effective
+RUA must treat every motion as provisional, verify whether updated observations and execution receipts
+match its goal, and backtrack or retry when needed [26–28]. While single-turn open-loop execution degrades
+sharply even for GPT-6 Astra (18.1% in Figure 3a), providing multi-turn closed-loop feedback alone does not
+rescue zero-shot open-weight VLMs, which routinely assume scripted actions succeeded or repeat failed
+commands without adjustment [29–31].
+WhyTheseCoreCapabilitiesEnableZero-ShotTransfer.Factoringcontrolthrough ℐ ★doesmorethancurb
+finite-data learning variance: it also supports zero-shot transfer across both unseen simulation benchmarks
+and physical robots. End-to-end specialist VLAs such as OpenVLA [32] and𝜋0.5 [33] map raw pixels directly
+to robot-specific motor commands, often memorizing training trajectories and degrading sharply when
+object layouts, task goals, or hardware embodiments shift [3]. In contrast, the three core capabilities isolated
+underℐ ★ transfer across environments and embodiments: semantic-spatial grounding anchors targets via
+pretrained2Dvisual representations, 3Drelativemotionpredicts physicalCartesian displacements(inmeters
+and radians) from 2D RGB views rather than robot-specific joint commands, and closed-loop self-correction
+adapts online to structured execution receipts and live visual feedback. Concentrating supervision on this
+transferable core allows policies trained purely on seen simulation tasks to generalize directly to unseen
+benchmarks and physical hardware.
+3 Lento 1.0 Performance: Generalization and Physical Deployment
+BuildingontheARIanalysisinSection2,wedevelopLento1.0bytraininganopen-weightQwen3.8-27BVLM
+at the Min ARIℐ ★ with CoT-free inference. Before digging into details, we want to show Lento’s end-to-end
+capabilities across simulation, general multimodal benchmarks, and physical robots. Our evaluation spans
+eight simulation benchmarks across four seen and six zero-shot unseen splits over three seeds, six general
+multimodal benchmarks, and zero-shot deployments on single-arm Franka, bimanual ARX X5, and bimanual
+YAMABCBox. Throughout,wecompareagainstprioropen-weightSFTandRLRUAsalongsidesame-harness
+zero-shot Base Qwen atℐ ★ and unconstrained GPT-6 Astra at low reasoning effort. Training and serving
+methods follow in Sections 4 and 5, with complete protocols in Appendix E.
+3.1 Simulation Benchmarks and Zero-Shot Generalization
+Table 1 reports overall simulation performance across all eight benchmarks. Under the same harness,
+we compare Lento and zero-shot Base Qwen atℐ ★ against unconstrained GPT-6 Astra across single-arm,
+bimanual, and wheeled mobile tasks, alongside the best published open-weight RUAs. Across all ten splits,
+Lento lifts Base Qwen from 7.04% to 52.44% on average, closely approaching unconstrained GPT-6 Astra at
+54.40%.
+In-DistributionPerformanceandOpen-WeightRUAComparison.Onthefourseenbenchmarks,Lentoav-
+erages56.90%comparedwith53.78%forunconstrainedGPT-6Astra. Inparticular,itsurpassesunconstrained
+GPT-6 Astra on LIBERO [34] at 84.87% versus 80.00%, bimanual RoboTwin [35] at 64.00% versus 54.00%, and
+RoboPainter-Seen [36] at 39.50 versus 25.25, while reaching 39.21% on wheeled mobile RoboCasa-Seen [37].
+7
+
+[Page 8]
+Table 1. Overall simulation performance across eight benchmarks and ten splits (three seeds).We compare the best
+published open-weight SFT and RL RUAs (Prior Open RUAs (Best)) against same-harness evaluations of zero-shot
+Base Qwen atℐ★, unconstrained GPT-6 Astra at low reasoning effort, andLentoatℐ★.Prior Open RUAs (Best)takes
+the pointwise best score among PEAR [7], CaPtain [13], RoMA [19], MotorMind [20], and Guava [21], with per-model
+breakdowns in Table 13 of Appendix E. Here/denotes unsupported embodiments or inapplicable full-suite averages and
+–denotes unreported evaluations.
+Same Evaluation Harness (3 Seeds)
+Benchmark Embodiment Metric Prior Open
+RUAs (Best)
+Base
+Qwen
+GPT-6
+Astra
+Lento
+(Ours)
+Interface (ARI)Varies Min ARI (ℐ ★) Unconstrained Min ARI (ℐ★)
+Reasoning (CoT)Yes No Yes (Low) No
+Seen Benchmarks(In-Distribution, Held-Out Test Episodes)
+LIBERO Single-arm tabletop SR (%) 74.4(PEAR)5.38 80.00 84.87
+RoboTwin Bimanual tabletop SR (%) 22.6(CaPtain)1.33 54.00 64.00
+RoboCasa-Seen Wheeled mobile kitchen SR (%) / 0.0055.88 39.21
+RoboPainter-Seen 3D brush trajectory Mean IoU / 0.00 25.25 39.50
+Unseen Benchmarks(Zero-Shot Out-of-Distribution Generalization)
+LIBERO-Pro Single-arm perturbed SR (%) 68.6(CaPtain)6.4184.00 76.67
+RoboCasa-Unseen Wheeled mobile OOD SR (%) / 0.00 4.17 8.33
+RoboPainter-Unseen 3D brush (Caoshu & oil) Mean IoU / 0.00 20.94 31.82
+VLABench 4-camera single-arm SR (%) – 14.0079.80 65.50
+RoboLab DROID single-arm SR (%) 39.3(RoMA)10.5663.89 55.50
+RoboColiseum Bimanual humanoid Score / 32.7576.10 59.00
+Seen Average4 in-distribution splitsUnified (%) / 1.68 53.78 56.90
+Unseen Average6 zero-shot OOD splitsUnified (%) / 10.6254.82 49.47
+Average All 10 evaluation splits Unified (%) / 7.04 54.40 52.44
+Compared with prior open-weight RUAs that rely on chain-of-thought reasoning or RL, such as PEAR [7],
+CaPtain [13], RoMA [19], MotorMind [20], and Guava [21], Lento leads on both LIBERO at 84.87% versus
+74.4% and perturbed LIBERO-Pro [3] at 76.67% versus 68.6% with direct CoT-free inference. Individual
+baseline numbers and protocols are detailed in Appendix E.
+Zero-Shot Generalization to Unseen Benchmarks.Beyond in-distribution tasks, Lento transfers zero-shot
+acrossthesixunseensplitswithanaverageof49.47%comparedwith54.82%forGPT-6Astra. Itachieves76.67%
+on LIBERO-Pro, 65.50% on VLABench [38], 55.50% on RoboLab [39], and 59.00% on RoboColiseum [40,41].
+Lento outperforms GPT-6 Astra on RoboPainter-Unseen at 31.82 versus 20.94, while both models remain near
+floor performance on RoboCasa-Unseen at 8.33% versus 4.17%. By contrast, prior open-weight RUAs are
+largely confined to single-arm manipulation and degrade sharply when scenes or embodiments shift, scoring
+at most 39.3% on unseen RoboLab and 22.6% on bimanual RoboTwin. Centering control on the three core
+capabilitiesatℐ ★enablesLentotogeneralizeacrossunseentaskfamilies,simulators,androbotmorphologies.
+3.2 Core Capability Breakdown Against GPT-6 Astra
+Task-levelbenchmarkscoresshowthatLentocloselytracksunconstrainedGPT-6Astraacrossseenandunseen
+suites. To see where these gains come from, we break performance down across the three core capabilities
+diagnosed in Section 2.2. Table 2 compares zero-shot Base Qwen and Lento atℐ ★ against proprietary GPT-6
+Astra on three normalized 0 to 100% metrics, with full definitions and per-benchmark results in Appendix E.
+Zero-shot Base Qwen struggles on every axis despite emitting valid Python syntax, whereas Lento improves
+sharply across all three capabilities.
+8
+
+[Page 9]
+Table 2.Capability-level breakdown across the three core capabilities, comparing zero-shot Base Qwen and Lento atℐ★
+against proprietary GPT-6 Astra on unified 0 to 100% diagnostic metrics. Target Grounding Accuracy is evaluated on
+the pick-and-place suites LIBERO and LIBERO-Pro, averaging 62.56% on LIBERO and 58.06% on LIBERO-Pro for Lento.
+Complete definitions and per-benchmark breakdowns appear in Appendix E.
+Model Target Grounding
+Accuracy (%)
+Relative-Motion-Only
+Success Rate (%)
+Recovered
+Success Rate (%)
+Base Qwen (Zero-Shot) 21.07 0.79 10.28
+Lento (Ours) 60.31 39.35 46.55
+GPT-6 Astra78.83 51.21 47.31
+Figure 5. Qualitative comparison of target grounding between Base Qwen and Lento.The first column overlays
+predicted targets from both models, columns 2 and 3 show Lento rollouts with green borders, and columns 4 and 5 show
+Base Qwen failures with red borders. Top: on perturbed LIBERO-Pro, Put Wine Bottle on Drawer, Base Qwen targets the
+bottle body and drawer front and topples the bottle, whereas Lento shifts grounding to the bottle cork and drawer top for
+a clean grasp. Bottom: on zero-shot RoboLab, Put Marker in White Mug, Base Qwen mislocalizes onto distractors such as
+the cube and remote, whereas Lento accurately pinpoints the marker and mug rim to complete pick-and-place.
+Semantic-Spatial Grounding.Manipulation begins with locating the right object part or placement site in
+thescene. InthefirstcolumnofTable2,TargetGroundingAccuracymeasureswhethertargetlocalizationand
+follow-through control successfully grasp and lift the queried object on LIBERO and LIBERO-Pro. Zero-shot
+Base Qwen reaches only 21.07%, often aiming at unstable grasp regions or nearby distractors. Routing
+natural-language queries through MolmoPoint raises Lento to 60.31% overall, reaching 62.56% on LIBERO
+and 58.06% on LIBERO-Pro. As shown in Figure 5, Lento redirects grounding away from distractors and
+unstable surfaces onto task-critical grasp parts across both perturbed and unseen scenes. Still, Lento trails
+GPT-6 Astra at 78.83%, reflecting finer grasp-pose alignment during lifting.
+3D Relative Motion.Once a target is localized, contact-rich alignment, bimanual coordination, and mobile
+navigation still require calibrated 3D motion without a pixel-pointing shortcut. To isolate this capability, the
+secondcolumnreportsRelative-Motion-OnlySuccessRateacrossalleightbenchmarks(Table14). Following
+Figure 3a, we disablemove_pose while retainingground, so all physical motion relies on relative primitives
+(move_delta, move_base, andmove_torso) and gripper actions. Without grounded reaching, zero-shot Base
+Qwen collapses to 0.79%, whereas canonicalized 3D displacement supervision lifts Lento to 39.35%. Figure 6
+illustrates these gains on coordinated bimanual stacking in RoboColiseum and mobile kitchen navigation in
+9
+
+[Page 10]
+Figure 6. Qualitative rollouts of 3D relative motion under Lento.Top: on zero-shot RoboColiseum, Lento coordinates
+both humanoid arms via relative 3D displacements to stack three red cubes into a tower. Bottom: on RoboCasa, Lento
+chains relative base rotations and translations to navigate around the kitchen corner directly to the sink. Time progresses
+left to right, with green borders marking task completion.
+Figure 7. Qualitative rollouts of closed-loop verification and self-correction under Lento.Top: on zero-shot VLABench,
+after an initial oblique approach misses the target book on a tight shelf, Lento retracts, reorients the gripper horizontally,
+and extracts the book cleanly. Bottom: on zero-shot physical Franka, after an off-center grasp misses the corn cob, Lento
+retracts empty-handed, shifts to center the gripper around the corn, lifts it cleanly, and places it onto the pink plate. Time
+progresses left to right, with green borders marking task completion.
+RoboCasa. Even so, a clear gap remains to GPT-6 Astra at 51.21%, pinpointing foundation-level 3D spatial
+perception from 2D views as the primary bottleneck for open-weight models.
+Closed-LoopVerificationandSelf-Correction.Imperfectgroundingand3Dmotionmakephysicalexecution
+errors inevitable, turning closed-loop self-correction into a decisive capability. The third column therefore
+reportsRecoveredSuccessRate,thefractionofepisodesinwhichanintermediateexecutionfailsyetthepolicy
+adjustsand ultimately completesthe task (Table 15). Zero-shotBase Qwen recovers in just 10.28% ofepisodes,
+typically ignoring failed steps or repeating ineffective motions. By supervising authentic failure-to-recovery
+transitions, closed-loop trajectory SFT lifts Lento to 46.55%. Notably, this matches GPT-6 Astra at 47.31%
+using direct CoT-free inference. Figure 7 illustrates this online recovery across both zero-shot VLABench and
+physical Franka hardware. Taken together, strong semantic-spatial grounding and near-parity closed-loop
+self-correctioncompensateforresidualsingle-step3Dmotionerrors,explainingwhyLentocloselyapproaches
+GPT-6 Astra at the full-task level.
+10
+
+[Page 11]
+RealWorldQA ERQA MMMU-Pro IFBench AIME 2026 LiveCodeBench
+0
+20
+40
+60
+80
+100
+Accuracy (%)
+v6
+Multimodal & Spatial QA Reasoning, Coding & Instruction
+83.01 82.75
+64.25 63.75
+76.18 74.10 72.33 69.33
+98.33 93.96
+88.93 84.35
+Base Qwen Lento (Ours)
+Figure 8. General multimodal and reasoning capability retention.Comparison of Base Qwen and Lento across
+multimodal/spatial QA and reasoning, coding, and instruction-following benchmarks under standard thinking mode
+across all six suites. All scores report accuracy in %, with evaluation protocols in Appendix E.
+3.3 General Multimodal Capability Retention
+While Lento closes much of the manipulation gap in simulation, fine-tuning a general-purpose VLM for
+robot control risks eroding its pretrained visual and world knowledge. To check for forgetting, Figure 8
+compares Lento against Base Qwen across six general foundation benchmarks under Base Qwen’s standard
+thinking mode, with protocol details in Appendix E. Even though Lento is post-trained exclusively on
+CoT-free robot control trajectories, re-enabling thinking mode preserves its pretrained capabilities. On
+multimodal and spatial understanding benchmarks, namely RealWorldQA, ERQA, and MMMU-Pro, Lento
+nearly matches Base Qwen with negligible degradation. On reasoning, coding, and instruction-following
+suites, namely IFBench, AIME 2026, and LiveCodeBench v6, Lento retains strong thinking-mode reasoning,
+reaching 93.96% on AIME 2026, with only a modest dip from shifting robot-control outputs toward CoT-free
+canonical Python cells. Preserving Base Qwen’s visual and world knowledge alongside newly acquired
+manipulationcapabilitiesletsLentohandleknowledge-intensivetasksonrealrobots,suchasphysicalSudoku
+and letter-block spelling in Section 3.4 (Figure 10).
+3.4 Real-Time Zero-Shot Physical Deployment
+Having verified simulation generalization and general knowledge retention, we deploy simulation-trained
+Lento directly zero-shot onto physical hardware without real-robot demonstrations or real-world fine-tuning.
+We conduct controlled quantitative benchmarks across four ten-episode tabletop suites on a single-arm
+Franka robot (Table 3 and Figure 9), alongside zero-shot cross-embodiment rollouts on bimanual YAM ABC
+Box and bimanual ARX X5 (Appendix G). At runtime, Lento combines prefix context management, in-motion
+monitoring, and RUAInfer multi-model cloud serving, while cloud-edge overlap hides observation transport
+and perception behind arm settling as detailed in Section 5.
+Quantitative Physical Evaluation.Table 3 compares zero-shot Base Qwen and Lento at ℐ ★ against
+unconstrained GPT-6 Astra on physical Franka across ten episodes per task. The benchmark spans four
+tabletop pick-and-place suites, with complete object layouts and command protocols detailed in Appendix G:
+Multi-Object instructs the robot to place specified items from five surrounding objects onto a central plate;
+Lighting Perturbation evaluates picking under five colored lighting shifts; Tablecloth Perturbation varies the
+workspacesurfaceacrossbarewood,linen,andfloral-patternedtablecloths; andInstructionFollowingprobes
+relational target selection and spatial placement across two identical blocks and two colored plates. To isolate
+policy and perception efficiency from laboratory network jitter, we report network-excluded steady-state
+11
+
+[Page 12]
+Figure 9. Zero-shot physical manipulation rollouts on Franka.Overhead episodes executed strictly zero-shot from
+simulation weights underℐ★, from top to bottom: (1) cluttered multi-object pick-and-place extracting three target items
+onto the central plate, (2) pick-and-place across dynamic green, purple, cyan, and red lighting perturbations, (3) textured-
+background pick-and-place across two distinct surfaces, pairing gingham (left two frames) and floral-patterned (right two
+frames) tablecloths, and (4) live human disturbance recovery as an operator relocates both the corn cob and the target
+plate mid-episode. Time progresses left to right within each rollout, with green borders marking task completion.
+Table 3.Zero-shot physical evaluation on single-arm Franka across four tabletop suites with ten episodes per task.
+Average reports the unweighted mean success rate across all four suites. E2E Lat. reports mean steady-state per-action
+latency excluding network upload jitter and each episode’s initial warmup action, and Episode Time measures mean
+full-episode duration including physical robot motion, with timing protocols detailed in Appendix G.
+Model Multi-
+Object
+Lighting
+Perturb.
+Tablecloth
+Perturb.
+Instruction
+Follow.
+Average
+(%)
+E2E Lat.
+(s)
+Episode
+Time (s)
+Base Qwen 7/10 2/10 2/10 1/10 30.0 2.53 83.4
+Lento (Ours) 10/10 7/10 8/10 8/10 82.5 0.89 70.8
+GPT-6 Astra 10/10 10/10 10/10 9/1097.511.10 165.9
+end-to-end (E2E) latency per action alongside mean episode time, which includes all planning, perception,
+and robot motion.
+Across the four suites, simulation-only closed-loop SFT raises real-world success from 30.0% for zero-shot
+Base Qwen to 82.5% for Lento, a gain of 52.5 percentage points. Lento matches GPT-6 Astra at 10/10
+on Multi-Object and remains reliable under visual and language shifts, reaching 8/10 on both Tablecloth
+Perturbation and Instruction Following and 7/10 on Lighting Perturbation. The gap over Base Qwen is
+12
+
+[Page 13]
+sharpest on Instruction Following at 8/10 versus 1/10, where Base Qwen struggles to ground language
+goals accurately. Although proprietary GPT-6 Astra attains 97.5% accuracy, Lento offers major real-time
+speed advantages. Excluding network upload jitter, Lento averages 0.89s per steady-state action with a
+0.97s median, achieving a 12.5× mean and 7.9× median speedup over GPT-6 Astra at 11.10s mean and 7.71s
+median,whilerunning2.8 ×fasterthanBaseQwenat2.53smean. Evenincludingphysicalarmmotion,Lento
+completes episodes in 70.8s on average versus 165.9s for GPT-6 Astra, cutting episode time by 2.3×. GPT-6
+Astraavoidsanevenlargerepisode-timegapbecauseitshigherper-stepexecutionsuccessratereducesretries
+and lets it finish tasks in fewer turns despite much slower per-action E2E latency. By contrast, Base Qwen’s
+moderate episode time of 83.4s does not reflect fast task completion; instead, across its 70% failed trials, it
+frequentlyrepeatsunproductiveactionsuntilhittingthesteplimitandterminatingwithoutfinishingthetask.
+Qualitative Physical Rollouts.Figure 9 illustrates representative zero-shot rollouts on physical Franka
+underclutteredscenes,visualperturbations,andlivehumaninterference. Lentosequentiallyextractsmultiple
+target objects onto the central plate in clutter, sustains pick-and-place across dynamic green, purple, cyan,
+and red illumination shifts, generalizes cleanly across both gingham and floral-patterned tablecloths, and
+adapts online when a human relocates both the corn cob and the target plate mid-episode.
+Figure 10. Open-ended world-knowledge and cross-embodiment zero-shot deployment across Franka, ARX X5, and
+YAM.All eleven tasks run strictly zero-shot from simulation weights underℐ★.Franka (rows 1–2):freehand whiteboard
+drawing (Girl with a Pearl Earring), linear equation solving (4𝑥−3=25→𝑥=7 ), gesture-conditioned manipulation
+(counting extended human fingers to place the red bell pepper for one finger or the corn for two fingers once the hand
+exits the workspace), physical4×4 Sudoku, and letter-block spelling (LENTO).ARX X5 (rows 3–4):sequential piano
+playing, articulated drawer storage, bimanual color-matched bottle sorting, and deformable cloth spill wiping.YAM (row
+5):mechanical keyboard typing and color-matched cube sorting. Time progresses left to right within each multi-frame
+rollout, with green borders marking task completion.
+13
+
+[Page 14]
+Open-Ended World-Knowledge and Cross-Embodiment Manipulation.Lento’s zero-shot transfer extends
+beyond tabletop pick-and-place to open-ended world-knowledge tasks and unseen bimanual embodiments
+absent from simulation training (Figure 10). Combining continuous 3D stroke control from RoboPainter
+with Base Qwen’s retained multimodal reasoning in Figure 8, Lento sketchesGirl with a Pearl Earringon a
+whiteboard, solves handwritten linear equations (4𝑥−3=25 ) and physical4×4 Sudoku by writing the
+missing answers, spellsLENTO from an A–Z block pool, and performs gesture-conditioned interaction by
+readingtheextendedhumanfingercount(onefingerfortheredpepper,twoforthecorn)beforeexecutingthe
+pick-and-place once the hand clears the workspace. Without any real-robot fine-tuning, the same checkpoint
+transfers directly to bimanual ARX X5 for piano playing, articulated drawer storage, color-matched bottle
+sorting,andclothspillwiping,aswellastobimanualYAMformechanicalkeyboardtypingandcolor-matched
+cube sorting, with hardware details in Appendix G. In this way, a base model that previously could not
+control hardware turns general visual understanding directly into grounded closed-loop physical action.
+Next, Sections 4 and 5 detail the simulation training pipeline and real-time serving architecture behind these
+results.
+4 Training Lento 1.0: Pure-Simulation Closed-Loop Trajectory SFT
+Building on the three-capability diagnosis in Section 2, this section details how we curate capability-aligned
+closed-loop supervision at the Min ARIℐ ★, train Lento’s CoT-free Qwen3.8-27B policy purely in simulation,
+and validate each design choice through controlled ablations.
+4.1 Capability-Aligned Data Curation at the Min ARI
+Rather than training on idealized offline demonstrations or unconstrained coding scripts that suffer high
+learning variance in Eq.(1), we curate our training dataset𝒟 of roughly 6.6k simulator-verified closed-loop
+interactiontrajectoriesinℐ ★acrossthefourseenbenchmarksources,canonicalizedfrommulti-turnsimulation
+interactions of proprietary VLMs such as GPT-6 Astra [4] and Claude Opus 5.5 [42] (detailed in Appendix B).
+To target each of the three core capabilities diagnosed in Section 2.2, we structure supervision in𝒟 along
+three capability-aligned designs:
+Semantic Query Parameterization for Grounding.As diagnosed in Section 2.2, general-purpose VLMs
+recognizesceneobjectsyetstruggletomapthecurrentmanipulationstagedirectlytoprecisepixelcoordinates
+⟨𝑢,𝑣⟩ . For Lento, we decouple stage-level target selection from pixel regression by parameterizing grounded
+targets inℐ ★ as natural-language semantic queries routed through a frozen open-weight pointing model,
+MolmoPoint [25] (detailed in Appendix C):
+Direct Pixel Supervision /timesNaive SFT
+r =robo.move_pose(target={
+- "point": [u, v],
+"camera": "agentview", ...
+})
+Semantic Query via MolmoPoint ✓Lento
+r =robo.move_pose(target={
++ "query":"open top of yellow-white mug",
+"camera": "agentview", ...
+})
+# internally: [u, v] = MolmoPoint(img, query)
+This factorization lets Lento’s 27B policy focus on deciding which object part or placement region the arm
+should move to next in natural language while delegating sub-object pixel pinpointing to MolmoPoint,
+eliminating the distractor and grasp-region mislocalizations shown in Figure 5.
+Canonicalized Relative Primitives for 3D Motion.Behaviors such as contact-rich insertion, articulated
+pulling, and continuous stroke following admit no pointing shortcut. Instead, they require predicting
+physical3Ddisplacementsdirectlyfrommulti-view2DRGBimagesandrobotstate,acapabilitythatdepends
+heavily on large-scale multimodal spatial pretraining [43, 44]. For SFT on a few thousand trajectories, we
+maximize 3D motion learnability by canonicalizing single-arm, bimanual, mobile base-torso, and continuous
+14
+
+[Page 15]
+brush actions across𝒟 into uniformℐ ★ relative primitives (move_delta, move_base, and move_torso),
+supporting coordinated bimanual stacking and mobile navigation as shown in Figure 6. Stripping away
+unconstrained coding coordinate math curbs learning variance so finite data directly calibrates pretrained
+2D visual representations into metric Cartesian displacements, while the remaining gap in Table 2 reflects
+foundation-level spatial pretraining differences relative to large proprietary models such as GPT-6 Astra.
+SupervisingClosed-LoopVerificationandSelf-Correction.AsshowninSection2.2, zero-shotVLMsoften
+assume scripted actions succeeded or repeat failed commands because standard demonstrations record only
+error-free executions. Even when offline demonstrations are compiled intoℐ ★ primitives, they form nominal
+open-loop sequences without failure transitions. By contrast, our curated trajectories in𝒟 supervise how
+cells inspect structured execution receipts to verify step outcomes and trigger immediate recovery (such as
+advancing to grasp only upon verified motion completion or retracting when execution stalls), as contrasted
+below:
+Open-Loop Offline Trajectory /timesNaive SFT
+robo.ground(query="rim of bowl", camera="wrist")
+robo.move_delta(dxyz=[0.03, 0.00, -0.03], ...)
+robo.set_gripper(gripper=1, steps=30)
+robo.move_delta(dxyz=[0.00, 0.00, 0.10], ...)
+Closed-Loop Trajectory ✓Lento
+r =robo.move_delta(dxyz=[0.03, 0.00, -0.03])
++ ifr["result"]["status"] == "completed":
+r =robo.set_gripper(gripper=1, steps=30)
++ else:
++ robo.move_delta(dxyz=[0.00, 0.00, 0.10])
+Unlike pipelines that train only on nominal demonstrations or mask out failed turns [13], retaining authentic
+failure-to-recovery transitions teaches Lento to detect execution discrepancies and self-correct across turns
+via SFT, as illustrated on zero-shot VLABench and physical Franka hardware in Figure 7.
+4.2 Direct CoT-Free Training Objective and Recipe
+Prior RUAs emit verbose chain-of-thought deliberation before acting [7,13], inflating output variance and
+turn-to-turn latency. While explicit CoT reasoning can aid open-ended long-horizon planning, semantic-
+spatial grounding, 3D relative motion, and feedback-driven recovery underℐ ★ can be internalized directly
+into forward passes for low-latency control while keeping the policy compatible with future RL and adaptive
+reasoning. Everyturnin𝒟 thereforesupervisesonlyshort,canonicalPythoncellswithnoprosecommentary,
+and explicit CoT reasoning is disabled throughout training and deployment for direct CoT-free inference.
+Usingthecausalinputcontext ℎ𝑡 fromEq. (2)anddenotingthetokensequenceofthecanonicalPythoncellas
+𝑎𝑡 =(𝑎 𝑡,1,...,𝑎 𝑡,|𝑎𝑡|), we optimize𝜋𝜃 over𝒟 by minimizing the per-cell normalized negative log-likelihood
+strictly over current Python cell tokens while masking system, observation, and history tokens:
+ℒSFT(𝜃)=− 1
+|𝒟|
+∑︂
+(ℎ𝑡,𝑎𝑡)∈𝒟
+1
+|𝑎𝑡|
+|𝑎𝑡|∑︂
+𝑗=1
+log𝜋𝜃
+(︁
+𝑎𝑡,𝑗|ℎ 𝑡,𝑎 𝑡,<𝑗
+)︁
+,(3)
+where|·| denotes the number of elements in a set or sequence. To preserve pretrained visual representations
+andgeneralworldknowledge(Figure8),wekeepthevisionencoderfrozenandupdateLow-RankAdaptation
+(LoRA) modules [45] attached to language-model attention projections using AdamW with a linear-warmup
+cosine schedule. Full training hyperparameters and optimization details are provided in Appendix D.
+4.3 Controlled Training Ablations
+Table 4 isolates how our three training choices drive Lento’s generalization and empirically verifies the
+inverted-U effect predicted by Eq.(1). To keep every ablation strictly controlled across grounding, interface
+complexity, and trajectory supervision, all Lento and Qwen SFT variants in Table 4 are fine-tuned solely on
+matched LIBERO data rather than the full multi-environment corpus used in Table 1.
+15
+
+[Page 16]
+Table 4.Controlled three-seed ablations on semantic query grounding, ARI complexity aroundℐ★, and closed-
+loop supervision. All SFT rows train the Qwen backbone on matched LIBERO-only trajectories, while GPT-6 Astra’s
+unconstrained coding reference rows reproduce Table 1 and Single-Turn Open-Loop follows the Figure 3a protocol over
+ℐ★ primitives with no multi-turn interaction.
+Model Variant LIBERO LIBERO-Pro RoboLab VLABench Avg.
+1. Semantic Query Grounding(Direct Pixel vs. Semantic Query atℐ★)
+Lento Direct Pixel⟨𝑢,𝑣⟩37.69 37.50 26.67 16.00 29.46
+Lento (Ours) Semantic Query + MolmoPoint 76.80 76.20 35.00 16.00 51.00
+2. Minimal-Complete ARI Complexity(Unconstrained Coding vs. Minimal-Complete ARIℐ★)
+GPT-6 Astra Unconstrained Coding 80.00 84.00 63.89 79.80 76.92
+GPT-6 Astra Min ARI (ℐ ★) 77.00 81.25 61.00 80.00 74.81
+Qwen SFT Unconstrained Coding 31.54 23.75 20.00 22.50 24.45
+Lento (Ours) Min ARI (ℐ★) 76.80 76.20 35.00 16.00 51.00
+3. Closed-Loop Data & Interaction(Open-Loop vs. Closed-Loop Supervision)
+GPT-6 Astra Single-Turn Open-Loop 67.95 33.75 14.17 26.00 35.47
+GPT-6 Astra Multi-Turn Closed-Loop 80.00 84.00 63.89 79.80 76.92
+Lento Offline Compiled Cells 30.00 21.30 2.50 2.50 14.08
+Lento (Ours) Closed-Loop Trajectory SFT 76.80 76.20 35.00 16.00 51.00
+Ablation1: SemanticQueryGrounding.Predictingraw2DpixelcoordinatesdirectlyfromaVLMconflates
+high-level target selection with low-level spatial regression. Group 1 of Table 4 compares direct pixel
+supervision against routing natural-language queries through MolmoPoint under the sameℐ ★ interface.
+Decoupling semantic intent from pixel localization raises the four-suite average from 29.46% to 51.00%, with
+consistent gains across in-distribution, perturbed, and unseen scenes. This confirms that semantic target
+abstraction is key to robust semantic-spatial grounding under finite SFT data.
+Ablation 2: Operating at the Min ARIℐ ★.Beyond grounding, interface expressivity directly governs
+finite-data learnability on the right side of the inverted-U curve in Figure 2. Group 2 compares unconstrained
+codingagainsttheMinARI ℐ ★acrossbothzero-shotGPT-6AstraandcompactQwenSFTtrainedonmatched
+LIBERO trajectories. While GPT-6 Astra performs similarly under both interfaces at 76.92% versus 74.81%
+on average, unconstrained coding severely hurts compact-model SFT at 24.45% because competing code
+realizations inflate learning variance. Canonicalizing the exact same supervision intoℐ ★ more than doubles
+thefour-suiteaverageto51.00%,validatingthatminimal-completeinterfacesunlockfinite-datageneralization
+for compact VLMs. Notably, all LIBERO-only SFT variants remain at or below 22.50% on four-camera
+VLABench, whereas training on our full four-source multi-embodiment corpus raises Lento to 65.50% in
+Table 1, highlighting the role of multi-embodiment diversity in cross-simulator 3D transfer.
+Ablation 3: Closed-Loop Self-Correction Supervision.Even with strong grounding and a Min ARI, real
+manipulation routinely deviates from nominal trajectories, making closed-loop self-correction indispensable.
+Group 3 examines this from both inference and supervision angles. At inference time, restricting GPT-6 Astra
+toasingleopen-loopoutputover ℐ ★cutsitsfour-suiteaveragefrom76.92%to35.47%,showingthatmulti-turn
+feedback is essential even for frontier models. At training time, compiling official simulator demonstrations
+intonominalopen-loop ℐ ★cells(OfflineCompiledCells),detailedinAppendixB.1,leavesLentoatjust14.08%
+on average and nearly eliminates zero-shot transfer. Supervising authentic failure-to-recovery transitions
+lifts the four-suite average to 51.00%, confirming that policies must practice recovery during SFT to handle
+execution errors online.
+16
+
+[Page 17]
+5 Serving Lento 1.0: Real-Time Closed-Loop Execution with RUAInfer
+Lento internalizes semantic-spatial grounding, 3D relative motion, and closed-loop self-correction atℐ ★
+without explicit CoT, emitting canonical Python cells with a median length of 54 to 97 tokens per turn on
+discretemanipulationand80tokensoverall(AppendixB).Turningtheseshortoutputsintoreal-timephysical
+controlstillrequiresalow-latencyruntime. WethereforebuildRUAInfer,anembodiedservingandexecution
+system illustrated in Figure 11.
+On real hardware, responsive closed-loop control faces two runtime demands. Between actions, the
+system must minimize inter-action latency from the end of one motion to the start of the next. During
+execution, it must also react promptly to unexpected physical disturbances. RUAInfer addresses both
+demands across two coordinated layers. First, cloud acceleration in Section 5.1 jointly accelerates policy
+generation, in-motion monitoring, and visual perception on the cloud through mid-motion stops, prefix
+context management, and multi-model co-acceleration. Second, cloud-edge overlap in Section 5.2 streamlines
+robot-cloud communication via pre-settling overlap to reduce waiting time between actions.
+(a) Cloud Acceleration
+Shared Observation Buffer
+Frame
+Policy
+ KV cache hit up to  
+70%
+Cached KV Live tail
+Observer
+Old Frame vs. New Frame
+To o l s
+(b) Cloud-Edge Overlap
+Robot
+Cloud
+Policy
+Observer
+Time
+Pre-Settling Overlap
+Execute Execute Execute
+Disturbance
+Plan Plan Plan
+Mid-Motion Stop
+Time Saved
+w/o Observer Execute (wrong) Plan Execute
+Edge
+Figure 11. Overview of RUAInfer. (a) Cloud Acceleration:each incoming camera frame enters a shared observation
+buffer once and is read in place across three co-located cloud components. The VLMPolicypairs a reusable cached
+KV prefix with a replaceable live tail for up to a70% KV cache hit rate. Meanwhile, the weight-sharingObserver
+contrasts an old frame against a new frame without episode history, and perceptionToolsexecute co-located on the
+cloud.(b) Cloud-Edge Overlap:across the robotEdgeandCloud, pre-settling overlap runs the nextPolicyplanning step
+concurrently with ongoing robot execution. In parallel, continuousObserverchecks for in-motion monitoring catch
+physical disturbances and trigger an immediate mid-motion stop for fast replanning, saving recovery time over blind
+execution without the Observer.
+5.1 Cloud Acceleration
+As shown in Figure 11(a), closed-loop execution involves three cloud components: thePolicy, namely Lento’s
+VLM policy for action generation; theObserver, which reuses the same VLM weights to monitor ongoing
+motion; andToolsfor visual perception [25, 46, 47]. RUAInfer jointly accelerates these three components on
+the cloud through in-motion monitoring, prefix context management, and multi-model co-acceleration.
+5.1.1 Observer Co-Execution and Mid-Motion Stops
+While the Policy plans between actions, physical disturbances such as object slip or target shifts can occur
+mid-trajectory. To monitor execution without deploying a separate model, the Observer runs concurrently
+during arm motion by sharing Lento’s resident 27B VLM weights and reading live frames from the shared
+17
+
+[Page 18]
+Table 5.Closed-loop evaluation of in-motion monitoring on LIBERO-Dynamic [48] across 40 tasks with continuous
+0.03m/s object drift, where simulated physics keeps advancing in real time while the policy runs inference. Local 27B
+systems run on a single NVIDIA B300.
+Dynamic Task Success Rate (%) Episode Efficiency
+SystemSpatial Object Goal Long Overall LLM Time (s) Episode Time (s)
+PEAR-27B (No Observer)40.046.7 43.3 16.736.7±9.5249.8 468.8
+GPT-6 Astra (No Observer) 25.0 65.0 50.0 25.041.3±8.8199.3 1,336.2
+Lento + RUAInfer (No Observer) 26.7 66.7 50.033.344.2±2.923.5 207.6
+Lento + RUAInfer (w/ Observer) 30.0 70.0 63.3 33.3 49.2±5.8 22.6 194.9
+Table 6.Physical Franka evaluation under live human disturbances across ten episodes spanning five mid-episode
+perturbation types. We compare Lento under RUAInfer without versus with the Observer (in-motion monitoring) and
+mid-motion stops, reporting task success rate, median per-action edge-to-action E2E latency (including robot-cloud
+network transport) across steady-state actions, and mean episode time, with complete protocol and motion telemetry in
+Appendix F.1.2.
+Configuration Success Rate Median
+Edge-to-Action E2E (s)
+Episode Time (s)
+Lento + RUAInfer (No Observer) 8/10 (80.0%) 2.03 88.3
+Lento + RUAInfer (w/ Observer) 8/10 (80.0%) 1.74 78.9
+observation buffer. Active checks finish in172.4msin simulation and416.8mson physical Franka hardware,
+hiding over98%of monitoring compute behind robot motion (Table 16, Appendix F.1.2). When a disturbance
+is detected, RUAInfer triggers an immediate mid-motion stop as shown in Figure 11(b), halting the active
+motion and returning an interrupted receipt so the Policy can replan right away.
+We evaluate this design under continuous physical drift on LIBERO-Dynamic [48], where objects move at
+0.03m/s while physics advances in real time during inference. Table 5 reports results across all 40 tasks.
+Even without the Observer, accelerating Lento with RUAInfer cuts cumulative LLM time by roughly an order
+of magnitude over GPT-6 Astra and long-CoT PEAR-27B, raising overall success from 36.7% and 41.3% to
+44.2% because targets drift far less during planning. Enabling the Observer adds another 5.0 percentage
+points to reach49.2%overall, led by Goal tasks rising from 50.0% to 63.3%, as mid-motion stops cut off stale
+trajectories early and reduce episode time to 194.9s.
+Wefurthervalidatein-motionmonitoringonphysicalFrankahardwareunderlivehumandisturbancesacross
+ten episodes (Table 6). In each trial, the robot picks a corn cob placed to the left of a red plate and places it
+inside the plate while an operator applies five mid-episode disturbances twice each, namely shifting the corn
+backwardorforwardduringapproach,shiftingtheplateleftorbackwardduringtransport,andremovingthe
+placed corn back to the left of the plate, with complete setup details and motion telemetry in Appendix F.1.2.
+Both configurations recover to 8/10 success via closed-loop replanning, while enabling the Observer and
+mid-motion stops cuts edge-to-action median E2E latency (including robot-cloud network transport) from
+2.03s to1.74sand reduces mean episode time from 88.3s to78.9sby aborting stale trajectories early and
+trimming wasted arm travel.
+5.1.2 Prefix Context Management
+Co-executing the Policy and Observer on shared VLM weights requires distinct context structures. Conven-
+tional multi-turn agents interleave past images, states, Python cells, and execution receipts across turns [8, 9],
+causing visual tokens and KV cache memory to grow linearly with episode horizon. Feeding that growing
+history into mid-motion checks would both slow down the Observer and pollute the Policy’s KV cache.
+RUAInfer therefore decouples their context layouts in Figure 11(a).
+18
+
+[Page 19]
+Policy: Historical Frame Pruning and Prefix Context Management.In closed-loop manipulation, historical
+images and intermediate states become redundant once live camera views are available. Lento keeps only the
+latestimages 𝑜img
+𝑡 andcurrentstate 𝑠𝑡,pairingcanonicalpriorPythoncellsandexecutionreceipts {(𝑎𝑘,𝑟 𝑘)}𝑡−1
+𝑘=1
+with a compact semantic map maintained by FastSAM-x + SigLIP2 [46, 47] (Appendix F.1.3). To drop old
+frames without breaking KV cache reuse, RUAInfer splits the policy contextℎ𝑡 into an append-only cached
+KV prefix and a replaceable live tail [49–51]:
+ℎ𝑡 =
+[︂
+ℓ∥(𝑎 1,𝑟 1)∥···∥(𝑎 𝑡−1,𝑟𝑡−1)⏞                               ⏟⏟                               ⏞
+cached KV
+ 𝑠𝑡∥𝑜 img
+𝑡
+⏞   ⏟⏟   ⏞
+live tail
+]︂
+.(4)
+Each turn appends only the latest cell and execution receipt to the cached KV prefix while replacing the live
+tailwith(𝑠𝑡,𝑜 img
+𝑡 )[50,52],sustaininguptoa 70%KVcachehitratewithinaboundedcontext(AppendixF.1.3).
+Observer: History-FreePairwiseContrast.Judgingwhetheranongoingmotionhasencounteredaphysical
+disturbance requires no trajectory history. The Observer drops episode history altogether and contrasts only
+a pre-motion reference old frame against the live new frame (Figure 11(a); Appendix F.1.3), keeping per-check
+cost constant without touching the Policy’s KV cache.
+5.1.3 Multi-Model Co-Acceleration
+With role execution and context layouts decoupled, each closed-loop turn still spans the 27B VLM alongside
+perception tools such as MolmoPoint [25] and FastSAM-x + SigLIP2. Serving these models as isolated
+endpoints repeatedly serializes camera frames across processes and causes GPU contention. RUAInfer jointly
+accelerates all three cloud components through four mechanisms, with hardware details in Appendix F.1.4:
+• Shared Observation.Incoming camera frames enter a shared observation buffer once (Figure 11(a)),
+allowing the Policy, Observer, and perception tools to read the same observation in place without
+repeated decoding or serialization.
+• Pooled, Contention-Free Co-Residence.The Observer shares the Policy’s resident VLM weights while
+lightweight perception modules are pooled into a unified vLLM [49] runtime, avoiding duplicate
+memory overhead and multi-process GPU contention.
+• Vision-Preserving Short-Action Decoding.RUAInfer preserves full vision encoder precision for
+accurate 3D grounding while accelerating language decoding with low-bit quantization and early
+termination once a Python code block closes.
+• Structured Speculation over Bounded Context.Canonical Python cells and fixed coordinate schemas
+enable high-acceptance speculative decoding [53], while prefix context management from Section 5.1.2
+keeps prefill and KV bandwidth tightly bounded.
+Figure 12 compares median VLM policy decode time and simulation inter-action latency across8×A800 ,
+8×H100 , and1×B300 GPUs prior to the cloud-edge overlap in Section 5.2. RUAInfer reaches sub-second
+inter-action latency at0.93s on 8×H100 and 0.57s on 1×B300 , highlighting two advantages over prior
+RUAs. First, unlike cloud-hosted GPT-6 Astra [4], co-locating policy and perception cuts end-to-end latency
+from 10.25s to 0.57s for an18.1× speedup, while outperforming vanilla vLLM at5.81s by10.3×. Second,
+even when PEAR-27B [7] is locally accelerated on the same Qwen3.8-27B backbone, its long CoT traces and
+unpruned visual histories still bottleneck decoding and KV bandwidth at3.26s. Pairing short structured
+outputs and a bounded context with multi-model co-acceleration cuts median end-to-end latency by5.7×on
+a single B300.
+5.2 Cloud-Edge Acceleration
+Sub-second cloud acceleration from Section 5.1 removes the server-side compute bottleneck, yet physical
+deployment spans a robot edge workstation and a remote cloud GPU cluster. Waiting for the arm to stop
+19
+
+[Page 20]
+Figure 12. VLM Policy Decode and Simulation End-to-End Inter-Action Latency Across Serving Stacks.Evaluated on
+multi-turn closed-loop LIBERO-10 episodes across8×A800 , 8×H100 , and1×B300 , excluding simulated robot motion
+time. (a) Median per-turn VLM policy decode latency comparing Lento under RUAInfer against vanilla vLLM serving
+and long-CoT PEAR-27B [7] on the same Qwen3.8-27B backbone. (b) Median end-to-end inter-action latency from the
+completion of one action to the start of the next across Lento, PEAR-27B, and GPT-6 Astra [4].
+Table 7.Physical Franka cloud-edge transport comparison between synchronous post-stop uploads and pre-settling
+overlap. We report when observation upload and perception run alongside the resulting observation-to-policy wait
+before cloud policy inference begins.
+Transport Mode Observation Upload & Perception Observation-to-Policy Wait (ms)
+Synchronous Post-Stop After arm stops (serial) 1,380
+Pre-Settling Overlap (Ours) During arm settling (overlapped) 97
+completely before uploading camera frames and running cloud perception adds a1,380ms (1.38s) pause
+between consecutive actions on physical Franka hardware.
+To hide this transport and perception delay, RUAInfer pairs compact binary framing with pre-settling overlap
+and pre-warmed perception, as shown in Figure 11(b) and detailed in Appendix F.2. As an active motion
+enters its terminal settling phase, the robot edge streams an early camera preview to the cloud. Upon preview
+arrival, RUAInfer pre-encodes visual features and pre-warms perception tools in the background while the
+arm finishes settling. Once the arm stops, the edge sends only its compact final pose, so target localization
+and policy planning run immediately on pre-warmed features without waiting on image encoding. As
+summarized in Table 7, this cloud-edge overlap cuts observation-to-policy wait on physical Franka hardware
+from1,380ms to97ms, delivering a14.2×speedup.
+6 Limitations and Future Outlook
+We have presented Lento, an open-weight real-time RUA built by balancing approximation bias and learning
+variance at a Minimal-Complete ARI (Min ARI,ℐ ★), internalizing semantic-spatial grounding, 3D relative
+motion, and closed-loop self-correction without explicit CoT, and co-designing prefix context management
+with RUAInfer multi-model cloud serving and cloud-edge overlap. While Lento establishes the first RUA
+meeting both the generalization and latency demands of practical physical deployment, several important
+limitations point toward future research:
+Dexterous, Deformable, and Force-Sensitive Manipulation.Our Min ARIℐ ★ targets parallel-jaw gripper
+embodiments across single-arm, bimanual, and mobile platforms using kinematic pose and displacement
+primitives. Tasks involving multi-fingered dexterous hands, high-speed dynamic catching, deformable cloth
+or cable shaping, and compliant force-feedback assembly would re-introduce approximation bias under
+purely kinematic primitives, motivating extending our bias–variance interface contraction methodology to
+hybrid impedance or tactile-conditioned interfaces.
+20
+
+[Page 21]
+Fine-Grained 3D Contact Alignment and Autonomous Self-Improvement.As shown by our capability-
+levelevaluationinTable2andablations,CoT-freeclosed-looptrajectorySFTbringssemantic-spatialgrounding
+and closed-loop self-correction close to cloud frontier agents, whereas 3D relative motion and fine-grained
+contact alignment remain the primary residual gap. Becauseℐ ★ already bounds the action space and
+accelerates closed-loop rollouts by over an order of magnitude, pairing Lento initialization with lightweight
+outcome-driven online RL insideℐ ★ is a natural next step. More broadly, as model scale, data volume𝑁, or
+online RL budgets grow, the learning-variance constraint in Eq.(1) relaxes, allowing future systems to revisit
+richer interfaces along the bias-variance spectrum.
+Global Cross-Role Scheduling and On-Robot Compute.Finally, our current deployment hosts Lento’s
+RUAInfer inference roles on cloud GPUs linked to the robot workstation via cloud-edge overlap. Although
+pre-settling overlap hides wide-area transport and perception overhead over wired or stable wireless links,
+operatinginbandwidth-constrainedfieldenvironmentsorpairingVLMpolicieswithhigh-frequencyreactive
+VLA controllers motivates bringing inference closer to the robot. Because RUAInfer already decouples
+logical inference roles (including reserved reactive VLA actor slots) across cloud backends (vLLM, SGLang)
+and on-robot inference engines (Strata9) over a shared session and telemetry plane, extending RUAInfer to
+SLO-aware cross-role priority preemption (reactive VLA actor> Observer> MolmoPoint> VLM policy) and
+compressingℐ ★’s capabilities onto onboard robot compute are natural next steps.
+7 Related Work
+Lento builds on recent progress in agentic robot control, multimodal agent training, and low-latency LLM
+serving. Below, we situate our work relative to RUA frameworks, RUA training paradigms, and multi-model
+embodied inference serving.
+Robot-Use Agent Frameworks.RUAs leverage VLMs to interpret visual scenes and command robots
+through structured tools and code [5], complementing end-to-end VLAs that map observations directly to
+low-levelactions[ 1,2,32,33]. Earlysystemsexploredcodegenerationandvisualpromptingformanipulation,
+exemplifiedbyCodeasPolicies[ 6]andPIVOT[ 54]. RecentframeworksequipfrontierorgeneralVLMssuchas
+GPT-6 Astra [4] with perception modules, motion primitives, action rehearsal, native ROS 2 workspaces, and
+reusable skill libraries, including Harness VLA [55], PyRUA-Lean [56], ASPIRE [22], GaP [57], ENPIRE [58],
+WAA [23], MotorMind [20], and OpenRUA [24]. These expressive toolkits, skill libraries, and coding
+workspaces are well suited to frontier-scale models or online RL regimes. Viewed through our bias-variance
+analysis in Section 2, however, under our target setting of training a compact, CoT-free open-weight model
+from fixed data for low-latency control, expanding interfaces beyondℐ ★ adds negligible ceiling gain while
+inflating learning variance and runtime latency.
+Training Robot-Use Agents.Training open-weight RUAs has recently emerged alongside harness engineer-
+ing, drawing inspiration from SFT and RL pipelines developed for computer-use agents (CUAs) [9,59–62].
+Recentroboticseffortsinvestigatesupervisedlearningovertextualactionformats[ 12],trajectorySFTfollowed
+by RL on frontier harness rollouts [13, 14, 21], and multi-turn RL directly from simulated or synthesized
+environment rewards [7, 19]. These works reflect distinct bias-variance trade-offs across the interface and
+training design space, often pairing pre-specified interfaces with explicit CoT or multi-turn RL. Complemen-
+tary to these efforts, Lento operates directly at the Min ARI (ℐ ★), internalizing all three core manipulation
+capabilities without explicit CoT at high sample efficiency, and pairs this concise policy with RUAInfer’s
+cloud and cloud-edge acceleration for real-time physical deployment.
+Multi-Model and Embodied Inference Serving.High-throughput LLM engines such as vLLM [49] and
+SGLang [50], paired with prefix KV caching [51,52] and speculative decoding [53], substantially accelerate
+standalone request-response generation. In robotics, PEAR [7] speeds up single-model long-CoT decoding on
+BlackwellGPUsviaapersistentdecodemegakernelandFour-Over-SixNVFP4quantization[ 63]. Yetphysical
+closed-loop RUAs face system-wide bottlenecks beyond single-model token decoding. On the cloud, each
+21
+
+[Page 22]
+turn coordinates a VLM policy with auxiliary perception models over multi-turn histories while monitoring
+ongoingmotionforunexpectedphysicaldisturbances[ 48]. Acrosstherobot-cloudlink,synchronouspost-stop
+frame uploads and image encoding further stall transitions between actions. RUAInfer addresses both layers
+jointly. On the cloud, it co-accelerates the VLM policy, a weight-sharing Observer for in-motion monitoring
+with mid-motion stops, and pooled perception tools over a shared observation buffer and prefix context
+management. Across the cloud-edge boundary, it hides observation transport and perception pre-warming
+behind terminal arm settling via pre-settling overlap.
+References
+[1] Brianna Zitkovich, Tianhe Yu, Sichun Xu, Peng Xu, Ted Xiao, Fei Xia, Jialin Wu, Paul Wohlhart, Stefan
+Welker, Ayzaan Wahid, et al. RT-2: Vision-language-action models transfer web knowledge to robotic
+control. InProceedings of the 7th Conference on Robot Learning (CoRL), volume 229 ofProceedings of Machine
+Learning Research, pages 2165–2183, 2023. URLhttps://proceedings.mlr.press/v229/zitkovich23a.
+html.
+[2] Michał Zawalski, William Chen, Karl Pertsch, Oier Mees, Chelsea Finn, and Sergey Levine. Robotic
+control via embodied chain-of-thought reasoning. InProceedings of the 8th Conference on Robot Learning
+(CoRL), volume 270 ofProceedings of Machine Learning Research, pages 3157–3181, 2025. URLhttps:
+//proceedings.mlr.press/v270/zawalski25a.html.
+[3] Xueyang Zhou, Yangming Xu, Guiyao Tie, Yongchao Chen, Guowen Zhang, Duanfeng Chu, Pan Zhou,
+and Lichao Sun. LIBERO-PRO: Towards robust and fair evaluation of vision-language-action models
+beyondmemorization.arXiv preprint arXiv:2510.03827, 2025. URL https://arxiv.org/abs/2510.03827.
+[4] OpenAI. GPT-6 Astra: A new generation of intelligence, 2026. URLhttps://openai.com/index/
+gpt-6-astra/.
+[5] Phillip Isola. Robot-use agents, 2026. URL https://web.mit.edu/phillipi/www/writing/
+robot-use-agents.html.
+[6] Jacky Liang, Wenlong Huang, Fei Xia, Peng Xu, Karol Hausman, Brian Ichter, Pete Florence, and Andy
+Zeng. Code as policies: Language model programs for embodied control. In2023 IEEE International
+Conference on Robotics and Automation (ICRA), pages 9493–9500, 2023. doi: 10.1109/ICRA48891.2023.
+10160591. URLhttps://doi.org/10.1109/ICRA48891.2023.10160591.
+[7] Jiaming Tang, Zhuoyang Zhang, Junxian Guo, Fangzhou Zhao, Yilong Zhao, Zekai Li, Xingyang Li,
+Yuyang Zhao, Song Bian, Zhĳian Liu, et al. Training reasoning models in simulation to natively use real
+robots.arXiv preprint arXiv:2611.18562, 2026. URLhttps://arxiv.org/abs/2611.18562.
+[8] Shunyu Yao, Jeffrey Zhao, Dian Yu, Nan Du, Izhak Shafran, Karthik Narasimhan, and Yuan Cao.
+ReAct: Synergizing reasoning and acting in language models. InInternational Conference on Learning
+Representations (ICLR), 2023. URLhttps://openreview.net/forum?id=WE_vluYUL-X.
+[9] Yujia Qin, Yining Ye, Junjie Fang, Haoming Wang, Shihao Liang, Shizuo Tian, Junda Zhang, Jiahao Li,
+Yunxin Li, Shĳue Huang, et al. UI-TARS: Pioneering automated GUI interaction with native agents.
+arXiv preprint arXiv:2501.12326, 2025. URLhttps://arxiv.org/abs/2501.12326.
+[10] Shuai Bai, Yuxuan Cai, Ruizhe Chen, Keqin Chen, Xionghui Chen, Zesen Cheng, Lianghao Deng, Wei
+Ding, Chang Gao, Chunjiang Ge, et al. Qwen3-VL technical report.arXiv preprint arXiv:2511.21631, 2025.
+URLhttps://arxiv.org/abs/2511.21631.
+[11] Qwen Team. Qwen3.5: Towards native multimodal agents, 2026. URLhttps://qwen.ai/blog?id=
+qwen3.5.
+[12] Jingkun Yi, Shujie Zhang, Zirui Zhou, Haoxiao Wang, Haiyang Sun, Yuhang Dong, Xudong Xu, Xing
+Shen, Tao Zhang, Yong Liu, et al. VLMs are native action models: Unleashing the manipulation
+22
+
+[Page 23]
+capabilities of VLMs with explicit action-space grounding.arXiv preprint arXiv:2610.12832, 2026. URL
+https://arxiv.org/abs/2610.12832.
+[13] Yĳia Fan, Xilin He, Yilei Jiang, Dongming Wu, Jiaxu Wang, and Xiangyu Yue. CaPtain: Post-training
+open robot-use agents with a physics critic.arXiv preprint arXiv:2610.40799, 2026. URLhttps://arxiv.
+org/abs/2610.40799.
+[14] Benjamin Pikus, Daniel Saunders, Mircea Mironenco, Salman Mohammadi, Mathew Mathew, Sirou
+Zhu, Divya Makkar, Xuhua Huang, Qinbo Li, Supreeth Narasimhaswamy, et al. Pretraining knows
+what, simulation teaches how: Compositional generalization for agentic robotics.arXiv preprint
+arXiv:2610.35817, 2026. URLhttps://arxiv.org/abs/2610.35817. Luma AI.
+[15] John Yang, Carlos E. Jimenez, Alexander Wettig, Kilian Lieret, Shunyu Yao, Karthik Narasimhan,
+and Ofir Press. SWE-agent: Agent-computer interfaces enable automated software engineering. In
+Advances in Neural Information Processing Systems (NeurIPS), volume 37, pages 50528–50652, 2024.
+doi: 10.52202/079017-1601. URLhttps://proceedings.neurips.cc/paper_files/paper/2024/hash/
+5a7c947568c1b1328ccc5230172e1e7c-Abstract-Conference.html.
+[16] Ari Holtzman, Peter West, Vered Shwartz, Yejin Choi, and Luke Zettlemoyer. Surface form competition:
+Why the highest probability answer isn’t always right. InProceedings of the 2021 Conference on Empirical
+Methods in Natural Language Processing (EMNLP), pages 7038–7051, 2021. URLhttps://aclanthology.
+org/2021.emnlp-main.564/.
+[17] Ian Goodfellow, Yoshua Bengio, and Aaron Courville.Deep Learning. MIT Press, 2016. URLhttps:
+//www.deeplearningbook.org.
+[18] Shai Shalev-Shwartz and Shai Ben-David.Understanding Machine Learning: From Theory to Algorithms.
+Cambridge University Press, 2014.
+[19] Siyuan Hu, Haiwen Diao, Kairui Hu, Weichen Fan, and Ziwei Liu. RoMA: VLM as universal robot
+policy via environment scaling.arXiv preprint arXiv:2611.41797, 2026. URLhttps://arxiv.org/abs/
+2611.41797.
+[20] Bingxuan Li, Siqi Song, Yizhuo Wu, Jiarui Yao, Tong Zhang, and Huan Zhang. MotorMind: Scaffolding
+general vision language models for zero-shot robot manipulation.arXiv preprint arXiv:2609.38078, 2026.
+URLhttps://arxiv.org/abs/2609.38078.
+[21] HaowenLiu, XiruiLi, ShaoxiongYao, PengShi, TianyiZhou, Jia-BinHuang, FurongHuang, andJiayuan
+Mao. Guava: Distilling frontier VLMs into a compact agent through a robotic manipulation harness.
+arXiv preprint arXiv:2606.18363, 2026. URLhttps://arxiv.org/abs/2606.18363.
+[22] Runyu Lu, Yubo Wu, Ethan Kou, Haotian Lin, Letian Fu, Wenli Xiao, Ajay Mandlekar, Yinzhen Xu,
+Guanya Shi, Ken Goldberg, et al. ASPIRE: Agentic /Skills discovery for robotics.arXiv preprint
+arXiv:2607.00272, 2026. URLhttps://arxiv.org/abs/2607.00272.
+[23] Yehang Zhang, Haojian Huang, Yifan Chang, Jianchong Su, Bohan Zhou, Yingjie Xu, Wosong Chen,
+Tianhao Zhou, Chenxu Wang, Tianyi Zhang, et al. World action agent: Harnessing VLMs for robot
+manipulation via world action rehearsal.arXiv preprint arXiv:2609.29964, 2026. URLhttps://arxiv.
+org/abs/2609.29964.
+[24] Zhaoyang Chu, Earl T. Barr, Claire Le Goues, Peter O’Hearn, Mark Harman, Federica Sarro, and He Ye.
+OpenRUA: Robot-use agents are zero-shot visuomotor policies.arXiv preprint arXiv:2610.02459, 2026.
+URLhttps://arxiv.org/abs/2610.02459.
+[25] Matt Deitke, Christopher Clark, Sangho Lee, Rohun Tripathi, Yue Yang, Jae Sung Park, Mo-
+hammadreza Salehi, Niklas Muennighoff, Kyle Lo, Luca Soldaini, et al. Molmo and PixMo:
+Open weights and open data for state-of-the-art vision-language models. InProceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 91–104,
+23
+
+[Page 24]
+2025. URL https://openaccess.thecvf.com/content/CVPR2025/html/Deitke_Molmo_and_PixMo_
+Open_Weights_and_Open_Data_for_State-of-the-Art_CVPR_2025_paper.html.
+[26] Wenlong Huang, Fei Xia, Ted Xiao, Harris Chan, Jacky Liang, Pete Florence, Andy Zeng, Jonathan
+Tompson, Igor Mordatch, Yevgen Chebotar, et al. Inner monologue: Embodied reasoning through
+planning with language models. InProceedings of the 6th Conference on Robot Learning (CoRL), volume
+205 ofProceedings of Machine Learning Research, pages 1769–1782, 2023. URLhttps://proceedings.mlr.
+press/v205/huang23c.html.
+[27] Noah Shinn, Federico Cassano, Ashwin Gopinath, Karthik Narasimhan, and Shunyu Yao.
+Reflexion: Language agents with verbal reinforcement learning. InAdvances in Neu-
+ral Information Processing Systems (NeurIPS), volume 36, pages 8634–8652, 2023. doi:
+10.52202/075280-0377. URL https://proceedings.neurips.cc/paper_files/paper/2023/hash/
+1b44b878bb782e6954cd888628510e90-Abstract-Conference.html.
+[28] Xinyun Chen, Maxwell Lin, Nathanael Schärli, and Denny Zhou. Teaching large language models to
+self-debug. InInternational Conference on Learning Representations (ICLR),2024. URL https://openreview.
+net/forum?id=KuPixIqPiq.
+[29] Jie Huang, Xinyun Chen, Swaroop Mishra, Huaixiu Steven Zheng, Adams Wei Yu, Xinying Song, and
+Denny Zhou. Large language models cannot self-correct reasoning yet. InInternational Conference on
+Learning Representations (ICLR), 2024. URLhttps://openreview.net/forum?id=IkmD3fKBPQ.
+[30] Aviral Kumar, Vincent Zhuang, Rishabh Agarwal, Yi Su, John D. Co-Reyes, Avi Singh, Kate Baumli,
+Shariq Iqbal, Colton Bishop, Rebecca Roelofs, et al. Training language models to self-correct via
+reinforcement learning. InInternational Conference on Learning Representations (ICLR), 2025. URL
+https://openreview.net/forum?id=CjwERcAU7w.
+[31] Kanishk Gandhi, Ayush K. Chakravarthy, Anikait Singh, Nathan Lile, and Noah Goodman. Cognitive
+behaviors that enable self-improving reasoners, or, four habits of highly effective STaRs. InConference on
+Language Modeling (COLM), 2025. URLhttps://openreview.net/forum?id=QGJ9ttXLTy.
+[32] Moo Jin Kim, Karl Pertsch, Siddharth Karamcheti, Ted Xiao, Ashwin Balakrishna, Suraj Nair, Rafael
+Rafailov, Ethan P. Foster, Pannag R. Sanketi, Quan Vuong, et al. OpenVLA: An open-source vision-
+language-action model. InProceedings of the 8th Conference on Robot Learning (CoRL), volume 270 of
+Proceedings of Machine Learning Research, pages 2679–2713, 2025. URLhttps://proceedings.mlr.press/
+v270/kim25c.html.
+[33] Kevin Black, Noah Brown, James Darpinian, Karan Dhabalia, Danny Driess, Adnan Esmail,
+Michael Robert Equi, Chelsea Finn, Niccolo Fusai, Manuel Y. Galliker, et al. 𝜋0.5: A vision-
+language-action model with open-world generalization. InProceedings of the 9th Conference on Robot
+Learning (CoRL), volume 305 ofProceedings of Machine Learning Research, pages 17–40, 2025. URL
+https://proceedings.mlr.press/v305/black25a.html.
+[34] Bo Liu, Yifeng Zhu, Chongkai Gao, Yihao Feng, Qiang Liu, Yuke Zhu, and Peter Stone. LIBERO:
+Benchmarking knowledge transfer for lifelong robot learning. InAdvances in Neural Information
+Processing Systems (NeurIPS) Datasets and Benchmarks T rack, volume 36, pages 44776–44791, 2023.
+doi: 10.52202/075280-1939. URLhttps://proceedings.neurips.cc/paper_files/paper/2023/hash/
+8c3c666820ea055a77726d66fc7d447f-Abstract-Datasets_and_Benchmarks.html.
+[35] Yao Mu, Tianxing Chen, Zanxin Chen, Shĳia Peng, Zhiqian Lan, Zeyu Gao, Zhixuan Liang, Qiaojun Yu,
+Yude Zou, Mingkun Xu, et al. RoboTwin: Dual-arm robot benchmark with generative digital twins. In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages 27649–
+27660,2025.URL https://openaccess.thecvf.com/content/CVPR2025/html/Mu_RoboTwin_Dual-Arm_
+Robot_Benchmark_with_Generative_Digital_Twins_CVPR_2025_paper.html.
+[36] Kangrui Wang, Qineng Wang, Changhe Chen, Pingyue Zhang, Chi Gui, Feishi Wang, Canyu Chen,
+24
+
+[Page 25]
+Wenli Xiao, Xiaoyu Huang, Tonghe Zhang, et al. Embodied First Exam.arXiv preprint arXiv:2611.12177,
+2026. URLhttps://arxiv.org/abs/2611.12177.
+[37] Soroush Nasiriany, Abhiram Maddukuri, Lance Zhang, Adeet Parikh, Aaron Lo, Abhishek Joshi,
+Ajay Mandlekar, and Yuke Zhu. RoboCasa: Large-scale simulation of everyday tasks for generalist
+robots. InProceedings of Robotics: Science and Systems, 2024. doi: 10.15607/RSS.2024.XX.050. URL
+https://roboticsproceedings.org/rss20/p050.html.
+[38] Shiduo Zhang, Zhe Xu, Peĳu Liu, Xiaopeng Yu, Yuan Li, Qinghui Gao, Zhaoye Fei, Zhangyue
+Yin, Zuxuan Wu, Yu-Gang Jiang, et al. VLABench: A large-scale benchmark for language-
+conditioned robotics manipulation with long-horizon reasoning tasks. InProceedings of the
+IEEE/CVF International Conference on Computer Vision (ICCV), pages 11142–11152, 2025. URL https:
+//openaccess.thecvf.com/content/ICCV2025/html/Zhang_VLABench_A_Large-Scale_Benchmark_
+for_Language-Conditioned_Robotics_Manipulation_with_Long-Horizon_ICCV_2025_paper.html.
+[39] Xuning Yang, Rishit Dagli, Alex Zook, Hugo Hadfield, Ankit Goyal, Stan Birchfield, Fabio Ramos, and
+Jonathan Tremblay. RoboLab: A high-fidelity simulation benchmark for analysis of task generalist
+policies. InProceedings of Robotics: Science and Systems, 2026. doi: 10.15607/RSS.2026.XXII.096. URL
+https://roboticsproceedings.org/rss22/p096.html.
+[40] Chenghao Yin, Da Huang, Di Yang, Jichao Wang, Junhui Wu, Nanshu Zhao, Tong Ran, Zhĳun Li, Gang
+Zhao, Linting Guo, et al. RoboColiseum: Co-evolution of simulation, evaluation, and models.arXiv
+preprint arXiv:2611.27042, 2026. URLhttps://arxiv.org/abs/2611.27042.
+[41] Da Huang, Jichao Wang, Junhui Wu, Tong Ran, Linting Guo, Siying Zhang, Chuang Men, Sukai Wang,
+Yue Zhou, Maoqing Yao, et al. Frontier LLMs enter the world of robotics: A cross-model evaluation on
+RoboColiseum.arXiv preprint arXiv:2610.27865, 2026. URLhttps://arxiv.org/abs/2610.27865.
+[42] Anthropic. Introducing Claude Opus 5.5, 2026. URLhttps://www.anthropic.com/claude-opus-5-5.
+[43] Boyuan Chen, Zhuo Xu, Sean Kirmani, Brian Ichter, Danny Driess, Pete Florence, Dorsa Sadigh,
+Leonidas Guibas, and Fei Xia. SpatialVLM: Endowing vision-language models with spatial reasoning
+capabilities. InProceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 14455–14465, 2024. URLhttps://openaccess.thecvf.com/content/CVPR2024/html/
+Chen_SpatialVLM_Endowing_Vision-Language_Models_with_Spatial_Reasoning_Capabilities_
+CVPR_2024_paper.html.
+[44] Jihan Yang, Shusheng Yang, Anjali W. Gupta, Rilyn Han, Li Fei-Fei, and Saining Xie. Think-
+ing in space: How multimodal large language models see, remember, and recall spaces. In
+Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR), pages
+10632–10643, 2025. URLhttps://openaccess.thecvf.com/content/CVPR2025/html/Yang_Thinking_
+in_Space_How_Multimodal_Large_Language_Models_See_Remember_CVPR_2025_paper.html.
+[45] Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, and
+Weizhu Chen. LoRA: Low-rank adaptation of large language models. InInternational Conference on
+Learning Representations (ICLR), 2022. URLhttps://openreview.net/forum?id=nZeVKeeFYf9.
+[46] Xiaohua Zhai, Basil Mustafa, Alexander Kolesnikov, and Lucas Beyer. Sigmoid loss for language image
+pre-training. InProceedings of the IEEE/CVF International Conference on Computer Vision (ICCV), pages
+11975–11986, 2023. URL https://openaccess.thecvf.com/content/ICCV2023/html/Zhai_Sigmoid_
+Loss_for_Language_Image_Pre-Training_ICCV_2023_paper.html.
+[47] Michael Tschannen, Alexey Gritsenko, Xiao Wang, Muhammad Ferjad Naeem, Ibrahim Alabdulmohsin,
+Nikhil Parthasarathy, Talfan Evans, Lucas Beyer, Ye Xia, Basil Mustafa, et al. SigLIP 2: Multilingual
+vision-language encoders with improved semantic understanding, localization, and dense features.
+arXiv preprint arXiv:2502.14786, 2025. URLhttps://arxiv.org/abs/2502.14786.
+[48] ShaojieRen,JingwenSun,ZezhiLiu,HongjinChen,XinJin,WeiZou,andZhiboChen. LIBERO-Dynamic:
+25
+
+[Page 26]
+Benchmarking robotic manipulation in dynamic environments.arXiv preprint arXiv:2610.24579, 2026.
+URLhttps://arxiv.org/abs/2610.24579.
+[49] Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody Hao Yu, Joseph E.
+Gonzalez, Hao Zhang, and Ion Stoica. Efficient memory management for large language model serving
+with PagedAttention. InProceedings of the 29th Symposium on Operating Systems Principles (SOSP), pages
+611–626, 2023. doi: 10.1145/3600006.3613165. URLhttps://doi.org/10.1145/3600006.3613165.
+[50] Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun, Jeff Huang, Cody Hao Yu, Shiyi Cao,
+Christos Kozyrakis, Ion Stoica, Joseph E. Gonzalez, et al. SGLang: Efficient execution of structured
+language model programs. InAdvances in Neural Information Processing Systems (NeurIPS), volume 37,
+pages 62557–62583, 2024. doi: 10.52202/079017-2000. URLhttps://proceedings.neurips.cc/paper_
+files/paper/2024/hash/724be4472168f31ba1c9ac630f15dec8-Abstract-Conference.html.
+[51] In Gim, Guojun Chen, Seung-seob Lee, Nikhil Sarda, Anurag Khandelwal, and Lin Zhong. Prompt
+cache: Modular attention reuse for low-latency inference. InProceedings of Machine Learning and Systems
+(MLSys), volume 6, pages 325–338, 2024. URLhttps://proceedings.mlsys.org/paper_files/paper/
+2024/hash/a66caa1703fe34705a4368c3014c1966-Abstract-Conference.html.
+[52] Bin Gao, Zhuomin He, Puru Sharma, Qingxuan Kang, Djordje Jevdjic, Junbo Deng, Xingkun Yang, Zhou
+Yu, and Pengfei Zuo. Cost-efficient large language model serving for multi-turn conversations with
+CachedAttention. In2024 USENIX Annual T echnical Conference (USENIX ATC),pages111–126, 2024. URL
+https://www.usenix.org/conference/atc24/presentation/gao-bin-cost.
+[53] Yaniv Leviathan, Matan Kalman, and Yossi Matias. Fast inference from transformers via speculative
+decoding. InProceedings of the 40th International Conference on Machine Learning (ICML), volume 202
+ofProceedings of Machine Learning Research, pages 19274–19286, 2023. URLhttps://proceedings.mlr.
+press/v202/leviathan23a.html.
+[54] SoroushNasiriany, FeiXia, WenhaoYu, TedXiao, JackyLiang, IshitaDasgupta, AnnieXie, DannyDriess,
+Ayzaan Wahid, Zhuo Xu, et al. PIVOT: Iterative visual prompting elicits actionable knowledge for VLMs.
+InProceedings of the 41st International Conference on Machine Learning (ICML), volume 235 ofProceedings
+of Machine Learning Research, pages 37321–37341, 2024. URLhttps://proceedings.mlr.press/v235/
+nasiriany24a.html.
+[55] Yixian Zhang, Huanming Zhang, Feng Gao, Xiao Li, Zhihao Liu, Yi Nie, Chunyang Zhu, Jiaxing Qiu,
+Yuchen Yan, Jiyuan Liu, et al. Harness VLA: Steering frozen VLAs into reliable manipulation primitives
+via memory-guided agents.arXiv preprint arXiv:2607.08448, 2026. URLhttps://arxiv.org/abs/2607.
+08448.
+[56] Ruiyang Si, Jianxin Bi, Shunyu Yang, Rui Ni, Wenbo Huang, Qiang Wang, Shulong Jiang, Yintianrun
+Zhang, Feixiang Ruan, Kewei Zhang, et al. Fewer tokens, better action: GPT-6 Astra robot agents
+with 14% higher success rate but 65% fewer tokens.arXiv preprint arXiv:2610.01939, 2026. URL
+https://arxiv.org/abs/2610.01939.
+[57] Kaiyuan Chen, Shuangyu Xie, Letian Fu, Justin Yu, William Pacini, Sandeep Bajamahal, Hudson Kim,
+Jaimyn Drake, Daehwa Kim, Haoru Xue, et al. GaP: A graph-as-policy multi-agent self-learning harness
+for variational automation tasks. InProceedings of the 10th Conference on Robot Learning (CoRL), 2026. URL
+https://arxiv.org/abs/2607.05369.
+[58] Wenli Xiao, Jia Xie, Tonghe Zhang, Haotian Lin, Letian "Max" Fu, Haoru Xue, Jalen Lu, Yi Yang, Cunxi
+Dai, Zi Wang, et al. ENPIRE: Agentic robot policy self-improvement in the real world. InProceedings of
+the 10th Conference on Robot Learning (CoRL), 2026. URLhttps://arxiv.org/abs/2606.19980.
+[59] Zhiyong Wu, Zhenyu Wu, Fangzhi Xu, Yian Wang, Qiushi Sun, Chengyou Jia, Kanzhi Cheng, Zichen
+Ding,LihengChen,PaulPuLiang,etal. OS-Atlas: FoundationactionmodelforgeneralistGUIagents. In
+International Conference on Learning Representations (ICLR), 2025. URLhttps://openreview.net/forum?
+id=n9PDaFNi8t.
+26
+
+[Page 27]
+[60] Hao Bai, Yifei Zhou, Mert Cemri, Jiayi Pan, Alane Suhr, Sergey Levine, and Aviral Kumar. Di-
+giRL: Training in-the-wild device-control agents with autonomous reinforcement learning. In
+Advances in Neural Information Processing Systems (NeurIPS), volume 37, pages 12461–12495, 2024.
+doi: 10.52202/079017-0397. URLhttps://proceedings.neurips.cc/paper_files/paper/2024/hash/
+1704ddd0bb89f159dfe609b32c889995-Abstract-Conference.html.
+[61] Zehan Qi, Xiao Liu, Iat Long Iong, Hanyu Lai, Xueqiao Sun, Jiadai Sun, Xinyue Yang, Yu Yang,
+Shuntian Yao, Wei Xu, et al. WebRL: Training LLM web agents via self-evolving online curriculum
+reinforcement learning. InInternational Conference on Learning Representations (ICLR), 2025. URL
+https://openreview.net/forum?id=oVKEAFjEqv.
+[62] Haoming Wang, Haoyang Zou, Huatong Song, Jiazhan Feng, Junjie Fang, Junting Lu, Longxiang
+Liu, Qinyu Luo, Shihao Liang, Shĳue Huang, et al. UI-TARS-2 technical report: Advancing GUI
+agent with multi-turn reinforcement learning.arXiv preprint arXiv:2509.02544, 2025. URL https:
+//arxiv.org/abs/2509.02544.
+[63] Jack Cook, Junxian Guo, Guangxuan Xiao, Yujun Lin, Keith Wyss, Mahdi Nazemi, Asit Mishra, Carlo
+del Mundo, Tĳmen Blankevoort, and Song Han. Four over six: More accurate NVFP4 quantization with
+adaptiveblockscaling.arXiv preprint arXiv:2512.02010,2025. URL https://arxiv.org/abs/2512.02010.
+[64] Nicolas Carion, Laura Gustafson, Yuan-Ting Hu, Shoubhik Debnath, Ronghang Hu, Didac Suris,
+Chaitanya Ryali, Kalyan Vasudev Alwala, Haitham Khedr, Andrew Huang, et al. SAM 3: Segment
+anything with concepts.arXiv preprint arXiv:2511.16719, 2025. URL https://arxiv.org/abs/2511.
+16719.
+[65] Chenguang Huang, Oier Mees, Andy Zeng, and Wolfram Burgard. Visual language maps for robot
+navigation. In2023 IEEE International Conference on Robotics and Automation (ICRA), pages 10608–
+10615, 2023. doi: 10.1109/ICRA48891.2023.10160969. URLhttps://doi.org/10.1109/ICRA48891.2023.
+10160969.
+[66] xAI. Grok-1.5 vision preview, 2024. URLhttps://x.ai/news/grok-1.5v.
+[67] Gemini Robotics Team. Gemini Robotics: Bringing AI into the physical world.arXiv preprint
+arXiv:2503.20020, 2025. URLhttps://arxiv.org/abs/2503.20020.
+[68] Xiang Yue, Tianyu Zheng, Yuansheng Ni, Yubo Wang, Kai Zhang, Shengbang Tong, Yuxuan Sun,
+Botao Yu, Ge Zhang, Huan Sun, et al. MMMU-Pro: A more robust multi-discipline multimodal
+understanding benchmark. InProceedings of the 63rd Annual Meeting of the Association for Computational
+Linguistics (V olume 1: Long Papers), pages 15134–15186, 2025. doi: 10.18653/v1/2025.acl-long.736. URL
+https://aclanthology.org/2025.acl-long.736/.
+[69] Xiang Yue, Yuansheng Ni, Kai Zhang, Tianyu Zheng, Ruoqi Liu, Ge Zhang, Samuel Stevens,
+Dongfu Jiang, Weiming Ren, Yuxuan Sun, et al. MMMU: A massive multi-discipline multimodal
+understanding and reasoning benchmark for expert AGI. InProceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition (CVPR), pages 9556–9567, 2024. URL https:
+//openaccess.thecvf.com/content/CVPR2024/html/Yue_MMMU_A_Massive_Multi-discipline_
+Multimodal_Understanding_and_Reasoning_Benchmark_for_CVPR_2024_paper.html.
+[70] ValentinaPyatkin,SaumyaMalik,VictoriaGraf,HamishIvison,ShengyiHuang,PradeepDasigi,Nathan
+Lambert, and Hannaneh Hajishirzi. Generalizing verifiable instruction following. InAdvances in Neural
+Information Processing Systems (NeurIPS) Datasets and Benchmarks T rack, volume 38, pages 54870–54896,
+2025. doi: 10.52202/085713-1645. URLhttps://proceedings.neurips.cc/paper_files/paper/2025/
+hash/46499a0622ecf568b72d17b61e45dbd5-Abstract-Datasets_and_Benchmarks_Track.html.
+[71] Naman Jain, King Han, Alex Gu, Wen-Ding Li, Fanjia Yan, Tianjun Zhang, Sida Wang, Ar-
+mando Solar-Lezama, Koushik Sen, and Ion Stoica. LiveCodeBench: Holistic and contamina-
+tion free evaluation of large language models for code. InInternational Conference on Learning
+27
+
+[Page 28]
+Representations (ICLR), 2025. URL https://proceedings.iclr.cc/paper_files/paper/2025/hash/
+94074dd5a072d28ff75a76dabed43767-Abstract-Conference.html.
+28
+
+[Page 29]
+Appendix
+A Lento 1.0 Model and System Card
+Table 8 consolidates the Minimal-Complete Agent-Robot Interface (Min ARI,ℐ ★), compound model architec-
+ture, pure-simulation post-training recipe, RUAInfer multi-model serving and cloud-edge overlap runtime,
+headline benchmarks, and intended operational scope of Lento 1.0 in a single release reference card.3
+B Curated Closed-Loop Dataset and Offline Compiled Cells Baseline
+Our curated closed-loop training dataset𝒟 comprises𝑁=6,584 interaction episodes and108,251 retained
+supervised Python cells (6,253 episodes / 102,865 cells in train; 331 episodes / 5,386 cells in held-out
+validation) formatted inside the Min ARI (ℐ ★) across four seen simulation benchmark sources (visualized
+in Figure 14(a)): LIBERO-130 [34], RoboTwin [35], the Atomic and Composite Seen splits of RoboCasa [37],
+and four seen art families of RoboPainter (acrylic, regular-scriptKaishu, running-scriptXingshu, and English
+lettering). Candidate episodes are collected in simulation using proprietary VLMs such as GPT-6 Astra [4]
+and Claude Opus 5.5 [42], filtered by simulator task-completion and execution audits, stripped of explicit
+CoT traces, and canonicalized into canonical Python cells atℐ ★ without explicit CoT. All5,815 discrete
+manipulation episodes across LIBERO-130 (1,649), RoboTwin (2,296), and RoboCasa (1,870) pass native
+simulator binary task-success predicates, whereas the769 RoboPainter episodes (8,332 cells) supervise
+continuous 3D brush trajectories evaluated by continuous canvas Mean IoU rather than a binary completion
+predicate. Training episodes are strictly isolated from held-out validation splits and contain zero trajectories
+from any unseen generalization suite or physical robot deployment (all evaluation splits and test benchmarks
+are detailed separately in Appendix E). Table 9 and Figure 13(a) report the audited per-source episode counts,
+supervised cell counts, horizon lengths, Python token lengths, andℐ★ primitive distributions.
+Seen Training Source Breakdown.
+• LIBERO-130 (1,649 trajectories, 20,632 cells).𝒟 includes closed-loop training episodes drawn from
+LIBERO-90 and the training splits of the four 10-task suites (Spatial, Object, Goal, and Long) [34]. All
+perturbed LIBERO-Pro configurations [3] are excluded from training.
+• RoboTwin (2,296 trajectories, 25,163 cells).To supervise coordinated bimanual primitives under
+arm=<left|right|both>,𝒟incorporates verified dual-arm episodes across seen RoboTwin manipula-
+tion tasks [35].
+• RoboCasa Atomic and Composite Seen (1,870 trajectories, 54,124 cells).For wheeled mobile kitchen
+manipulation usingnavigate_to, move_base, andmove_torso,𝒟 draws training episodes exclusively
+fromtheAtomicandCompositeSeensplits[ 37],leavingallCompositeUnseentasktemplatesuntouched.
+• RoboPainter Seen Families (769 trajectories, 8,332 cells).Adapted from the RoboPaint suite in
+Embodied First Exam [36] to calibrate continuous 3D brush trajectory control over sharedmove_pose,
+move_delta, ground, and finish primitives without relying solely on semantic target pointing,𝒟
+includes closed-loop episodes exclusively from four seen art families (26tasks total): acrylic painting
+(10 tasks), regular-script calligraphy (Kaishu,2 tasks), running-script calligraphy (Xingshu,8 tasks), and
+English round-hand lettering (6tasks). Both cursive-script calligraphy (Caoshu,6tasks) and oil painting
+(11tasks) are held out in their entirety (0training trajectories) for unseen category-transfer evaluation.
+B.1 Construction of the Offline Compiled Cells Baseline
+In Section 4.3 (Table 4, Ablation 3), we compare our curated closed-loop LIBERO data against an Offline
+Compiled Cells baseline constructed from all6,500 official LIBERO-130 HDF5 demonstrations across130
+3We open-source our RUAInfer multi-model inference serving infrastructure (https://github.com/RLinf/RUAInfer) and our
+cloud-edge overlap communication runtime in RLark (https://github.com/RLinf/RLark).
+29
+
+[Page 30]
+Table 8.Lento 1.0 Model and System Card. Consolidated release specification covering the Minimal-Complete Agent-
+Robot Interface (Min ARI,ℐ★), compound model stack, pure-simulation closed-loop trajectory SFT recipe, RUAInfer
+serving and cloud-edge overlap runtime, headline evaluation metrics, and intended scope.
+Attribute Specification
+1. Architecture & Agent-Robot Interface (ARI)
+Release Identity Lento 1.0, a real-time generalist open-weight Robot-Use Agent (mergedBF16 dense checkpoint
+and quantized serving builds)
+Agent-Robot Interface (ℐ★) Min ARI ( ℐ★) regime instantiation near expressivity saturation: 5 core primitives
+(ground, move_pose, move_delta, set_gripper, finish) plus mobile (navigate_to, move_base,
+move_torso) and bimanual (arm) extensions
+Compound Model Stack 27BVLMpolicy( Qwen3.8-27B,CoT-free,reusedbytheObserver)+frozenMolmoPoint( Molmo2-8B)
++ FastSAM-x + SigLIP2 (default) or SAM 3
+Supported Embodiments Single-arm tabletop (Franka Panda, FR3, DROID), dual-arm bimanual (RoboTwin, AgiBot G1, ARX
+X5, YAM ABC Box), wheeled mobile manipulator (RoboCasa), and 3D brush control (RoboPainter)
+2. Pure-Simulation Post-Training Recipe
+Training Paradigm Pure-simulation closed-loop trajectory SFT with direct CoT-free inference (zero real-robot data;
+compatible with future RL and adaptive reasoning)
+Training Corpus (𝒟) Roughly 6.6k (6,584) curated closed-loop trajectories (108,251 supervised Python cells) retaining
+conditional verification and recovery branches across 4 seen simulation sources (Appendix B)
+Adaptation & Retention Frozen pretrained ViT + rank-64 LoRA (𝑟=64 , 𝛼=64 , 5 epochs, peak LR2×10 −5) on language-
+model attention projections (q/k/v/o_proj), merged offline inFP32 to preserve pretrained multi-
+modal world knowledge
+Supervision Format Canonical Python cells atℐ★ with natural-language semantic queries and assistant-only per-cell
+NLL loss (up to262k-token context, zero truncation)
+3. RUAInfer Serving & Cloud-Edge Overlap Runtime
+RUAInfer Control & Data Plane Unifiedrole-discoverymanifest,sharedobservationbufferwithsharedframereferences,supersede-
+group session abort and KV cache eviction, and YAML-validated GPU/MPS orchestration
+(Section 5)
+In-Motion Monitoring History-free visual disturbance Observer reusing Lento’s VLM policy in the same GPU memory
+(172.4ms sim /416.8ms Franka;>98% compute overlapped with motion) with mid-motion stops
+(Section 5.1.1)
+Prefix Context Management Prefix context management with append-only cell/receipt cached KV and live tail, historical frame
+pruning with a compact semantic map, and monotonic-watermark chunking (Section 5.1.2)
+Multi-Model Acceleration Cross-architecture vLLM stack reaching median simulation end-to-end inter-action latencies of
+1.92s on8×A800,0.93s on8×H100, and0.57s on1×B300 under CUDA MPS (Section 5.1.3)
+Cloud-Edge Overlap NAT-freeuserspacevirtualtunnels( 0drops),lock-freesnapshotsidecar, 0.41to 0.50MB/stepbinary
+framing, and pre-settling overlap cutting observation-to-policy wait to97ms (14.2×; Section 5.2)
+4. Headline Performance & Operational Scope
+Simulation Generalization84.87% standardLIBEROand 76.67%strict8-cellzero-shotLIBERO-Pro( 90.34%retention,−8.20pts
+shift), outperforming open-weight RUAs and achieving performance comparable to proprietary
+models such as GPT-6 Astra across 4 seen and 6 unseen suites while retaining general multimodal
+capabilities (Section 3)
+Decision Speed0.57s median simulation inter-action latency (on1×B300 ) and0.89s network-excluded real-world
+end-to-end latency (across the four static Franka suites, measured on8×H100 ); 97ms observation-
+to-policy wait;>10×speedup over proprietary models such as GPT-6 Astra
+Physical Capabilities Zero-shot single-arm Franka, bimanual ARX X5, and bimanual YAM ABC Box manipulation,
+disturbance recovery, writing, drawing, and unseen world-knowledge tasks such as Sudoku
+(Section 3.4)
+Intended Scope & Limits Kinematic parallel-jaw control over wired or stable wireless robot-cloud links; dexterous hands,
+force-sensitive assembly, and fine 3D contact alignment remain future work (Section 6)
+30
+
+[Page 31]
+Table 9.Audited composition of the curated closed-loop training dataset𝒟 (𝑁=6,584 episodes, 108,251 supervised
+Python cells across four seen simulation sources). Token counts measure assistant target Python source under the
+localQwen3.8-27B tokenizer (add_special_tokens=False, excluding tool-JSON wrappers, inputs, and reasoning tokens).
+Held-out test splits and unseen evaluation suites are specified separately in Appendix E.
+Benchmark Source Embodiment Episodes (Share) Cells Cells / Ep
+(Med / Mean)
+Tok / Cell
+(Med [P10–P90])
+LIBERO-130 [34] Single-arm tabletop1,649(25.0%)20,632 9.0/12.51 54[25–124]
+RoboTwin [35] Dual-arm bimanual2,296(34.9%)25,163 8.0/10.96 97[47–217]
+RoboCasa [37] Wheeled mobile arm1,870(28.4%)54,124 22.0/28.94 77[33–176]
+RoboPainter [36] Single-arm 3D trajectory769(11.7%)8,332 12.0/10.83 609[267–895]
+Total Dataset𝒟 Multi-embodiment 6,584(100.0%) 108,251 11.0/16.44 80[32–252]
+tasks,compiledintotheexactsame ℐ ★primitivevocabularyandPythoncellformat. Thecompilationpipeline
+enforces strict interface and supervision parity across three sequential stages:
+1. Stage 1: Geometric Segmentation and Primitive Compilation (6,500 official HDF5 demonstrations,
+130 tasks).Official state-action HDF5 logs (end-effector poses, joint states, and gripper signals) are seg-
+mentedatgrippertransitions,contactphases,andgeometricvelocity/curvaturebreakpoints,thenfitted
+to canonicalℐ ★ primitives (robo.ground, robo.move_pose, robo.move_delta, robo.set_gripper, and
+robo.finish)matchingSection2.1. Forexample,on“pickupthecreamcheeseboxandputitinthebas-
+ket”, a147-timestep HDF5 demonstration maps to391physics-replay control steps spanning multi-turn
+cells initialized by Cell 1 (r = robo.set_gripper(gripper=-1.0, steps=10) ; print(r[’result’]))
+followed by wrist-camera grounding in Cell 2 (r = robo.ground(..., camera=’wrist’)).
+2. Stage 2: Independent Live Replay Verification (5,168/6,500=79.51% ).To ensure compiled cells
+reflectauthenticsimulatorphysicsratherthanopen-loopkinematics, everycandidateprogramexecutes
+from a single initial simulator restore (initial_restore_count=1) with zero mid-episode state restores
+(restores=0) or privileged overrides. Only episodes achievingepisode_replay_verifiedstatus that
+pass nativetask_successwith zero syntax, argument, or runtime errors are retained, yielding5,168
+verified episodes.
+3. Stage 3: Matched Enriched Export (5,139/5,168=99.44% , 88,984 cells).Verified episodes undergo
+enrichment, episode-level hash splitting (4,097train episodes /70,763 cells; 533validation / 9,367
+cells; 509test / 8,854 cells),andidenticalprefix-contextcausalencoding, enable_thinking=Falsechat
+formatting, and assistant-only NLL supervision (Eq. (3)).
+Same-BenchmarkStructuralComparisononLIBERO-130.ComparingthecuratedLIBEROsubset 𝒟LIBERO
+(1,649 episodes, 20,632 cells) against Offline Compiled Cells on LIBERO-130 (5,139 episodes, 88,984 cells)
+under identical tokenization reveals three structural contrasts. First, in compactness and primitive balance
+(Figure 13(b)), episodes in𝒟LIBERO are much shorter (median9vs. 16cells/episode; median54.0 vs. 120.0
+tokens/cell; mean 67.58 vs. 144.80 tokens/cell) and balance core primitives acrossmove_delta (51.88%),
+move_pose (19.80%), set_gripper (17.28%), ground (5.97%), and finish (5.07%). By contrast, Offline
+Compiled Cells rely heavily on relative segments (move_delta81.49% , ground15.84% , move_pose1.57% ,
+set_gripper1.10% , andfinish0.00% ). Second, executing with zero mid-episode restores does not imply
+zero controller errors: cumulative offline input histories record at least3,330/5,139 episodes (64.80% lower
+bound across6,832execution_failed entries vs.90.72% or 1,496/1,649 in𝒟LIBERO), and76.32% of Offline
+CompiledCellsmentionreceiptkeyssolelythroughunconditionalprinting( print(r[’result’]),vs. 21.55%
+in𝒟LIBERO). Third, explicit AST conditional branching drops from22.12% (4,564/20,632) in𝒟LIBERO cells to
+0.00% (0/88,984) in Offline Compiled Cells. Thus, audited AST metrics confirm that programs in𝒟LIBERO
+actively condition actions on execution receipts whereas Offline Compiled Cells are strictly unbranched,
+and Ablation 3 (Table 4) establishes the resulting task-level gain under controlled SFT. Cross-comparing
+with Table 14 further shows that sparsemove_poseusage alone cannot explain the14.08% collapse of Offline
+31
+
+[Page 32]
+Compiled Cells: even when online-trained Lento hasmove_pose completely disabled at evaluation time
+(Relative-Motion-Only), it still reaches69.23% on LIBERO,63.33% on LIBERO-Pro,30.83% on RoboLab, and
+22.00% on VLABench (46.35% four-suite average), far surpassing Offline Compiled Cells (30.00%, 21.30%,
+2.50%, and2.50%) even though the offline baseline retains both relative motion and grounded reaching at
+test time.
+Figure 13. Curated Dataset𝒟 Micro-Structure and LIBERO-130 Structural Comparison.(a) Distribution of episode
+horizons (median11.0 cells/episode), Python cell token lengths under theQwen3.8-27B tokenizer (median80 tokens
+overall; 54/97/77 across discrete manipulation vs.609 in RoboPainter stroke programs), and static ASTrobo.* call sites
+(187,821 total syntax nodes vs.338,471 executed receipts;42.65% of cells contain explicit AST conditional branches).
+(b) Same-benchmark structural comparison on LIBERO-130 between the curated subset𝒟LIBERO (1,649 episodes, 20,632
+cells) and Offline Compiled Cells (5,139 episodes, 88,984 cells; Appendix B.1) across episode horizon (median9vs. 16,
+mean 12.5 vs. 17.3 cells/episode), Python cell token length (median54 vs. 120, mean67.6 vs. 144.8 tokens/cell), and core
+primitive distribution (balanced core primitives vs.81.5%move_deltadominance).
+C Min ARI (ℐ★) Specification, Context Format, and Prompts
+This section documents the completeℐ ★ primitive vocabulary, two-phase synchronous cell execution loop,
+calibrated RGB-D deprojection pipeline via MolmoPoint, structured execution receipt and compact semantic
+map schemas, prefix context serialization, and system prompt templates.
+C.1 Primitive Signatures and Two-Phase Cell Execution
+Table 10 details all core primitives and embodiment extensions inℐ ★. All spatial coordinates use world
+meters, rotations use either unitxyzwworld-from-EEF quaternions / world-axis rotation vectors in radians
+(or native controllerpitch/yaw in radians on LIBERO), and gripper commands follow a unified convention
+where−1opens,+1closes, and0or"hold"preserves the active actuator preload.
+Two-Phase Cell Execution Loop.At each decision turn𝑡, the agent submits exactly one Python cell𝑎𝑡 via
+the python(code=...) tool. In Phase 1 (submission), the host validates strict Python syntax (compile(...,
+"exec")) and size (≤64KiB ), logs accepted=true, and drains the model turn. In Phase 2 (execution), a
+32
+
+[Page 33]
+Table 10.Complete specification of the Min ARI (ℐ★) across core primitives and embodiment extensions.
+Primitive Scope Key Arguments Execution Semantics & Default Bounds
+robo.groundCorequery,cameraQueries MolmoPoint on current RGB; lifts via depth to world XYZ (no motion).
+robo.move_poseCoretarget={query,camera,offset_xyz}, Absolute world target (MolmoPoint point + offset) and/or orientation;
+quaternion_xyzw/target_pitch,yaw, defaults:tol=0.012m,ori_tol=0.05rad,max_steps=80/150.
+gripper,tol,max_steps,arm
+robo.move_deltaCoredxyz,rotation_vector_world/ Relative world translation (∥Δp∥ 2≤0.30m) and/or world-axis
+delta_pitch,yaw,gripper, rotationR goal=Exp(ω)R start;tol=0.003m,
+step_clip,tol,max_steps,arm step_clip=0.008m,max_steps=120.
+robo.set_gripperCoregripper,steps,armHolds TCP pose and drives gripper (−1open,+1close,0/holdkeep);
+defaults:steps=5(orsteps=20for explicit release).
+robo.finishCorestatus("success"|"stuck"),summaryTerminates episode;"success"verified against native predicate.
+robo.navigate_toMobiletarget={query,camera,offset_xyz}, Drives mobile base toward grounded free-floor XY waypoint;
+(RoboCasa)tol,max_steps,gripperdefaults:tol=0.20m,max_steps=300,gripper="hold".
+robo.move_baseMobilerelative_delta=[dx,dy,dyaw], Local starting-base-frame displacement (forward, lateral, yaw rad)
+(RoboCasa)steps,gripperwith held grip; defaultsteps=80.
+robo.move_torsoMobileposition_mordelta_m, Prismatic torso joint target (m) withinrobot.torso.limits_m;
+(RoboCasa)tol,max_stepsdefaults:tol=0.003m,max_steps=120.
+armbinding Bimanualarm="left"|"right"|"both"Selects active arm(s) onmove_pose,move_delta, andset_gripper.
+persistent task-local Python worker executes𝑎𝑡 synchronously against the robot runtime, where eachrobo.*
+call invokes the underlying low-level controller and returns immediately with its structured execution receipt
+𝑟={"result":...,"state":...} . Variables,helperfunctions,andlocalbindingspersistacrossturnswithin
+an episode, whilestdout/stderr are logged purely for auditing rather than fed back to the policy. Cells
+are bounded at32primitive calls and a600s execution timeout per decision, with up to60cells per episode
+(environment-specific limits override where noted). Ordinary motion or grounding failures return structured
+execution receipts without raising exceptions, enabling conditional recovery within the same cell or across
+turns.
+C.2 Semantic-Spatial Grounding via MolmoPoint and Calibrated RGB-D Deprojection
+When semantic query parameterization is active, direct world coordinate arguments (move_pose.xyz and
+navigate_to.xy) are removed from the public schema and rejected by runtime validation so all absolute
+target reaching flows through semantic-spatial grounding. Given a semantic query𝑞 and camera view𝑐 on
+the current observation𝑜𝑡 (with unique identifierobservation_id):
+1. Frozen MolmoPoint (Molmo2-8B[25]) predicts an image pixel coordinate(𝑢,𝑣) on the unannotated RGB
+frame𝐼(𝑐)
+𝑡 (for example,512×512in simulation).
+2. The runtime verifies observation freshness (observation_idmatches the current capture), in-bounds
+integer pixel coordinates(𝑐col,𝑟 row), and positive finite metric depth𝑑=𝐷(𝑐)
+𝑡 [𝑟row,𝑐 col]>0.
+3. Using camera intrinsics K𝑐 and calibrated camera-to-world extrinsics Tworld←𝑐 (with Tworld←𝑐 =
+Tworld←tcp(𝑞𝑡)Ttcp←𝑐 for wrist-mounted cameras), the pixel lifts to a 3D surface pointpsurf and target
+pose:
+psurf=
+(︂
+Tworld←𝑐
+[︁
+𝑑K−1
+𝑐 [𝑐col,𝑟 row,1]⊤,1
+]︁⊤)︂
+1:3
+,p goal=p surf+Δp offset.(5)
+If no target is found, the pixel falls outside image bounds, or measured depth is invalid/non-positive, the
+runtime aborts without moving and returnsstatus="localization_failed". In the unconstrained GPT-6
+Astra baseline, the model suppliespixel_xy directly and runs through the exact same depth lookup and
+deprojection equation.
+33
+
+[Page 34]
+C.3 Structured Execution Receipts, Compact Semantic Map, and Prefix Context Management
+Structured Execution Receipts𝑟𝑡.Every primitive call returns a receipt dictionary r["result"] and
+state snapshotr["state"]. The receipt status field reports either nominal/terminal outcomes (completed,
+task_not_complete, environment_terminal) or explicit error categories (argument_error, localization_
+failed, planning_failed, execution_failed, infrastructure_error), accompanied bymotion_attempted,
+achieved pose metrics (final_dist_m, orientation_error_rad, steps_used), and diagnostic flags (e.g.,
+IK limit violations or contact stalls). r["state"] (also readable read-only viadata.state()) supplies
+the latestobservation_id, robot proprioception (eef_position_world_m, eef_quaternion_xyzw, gripper_
+qpos_m, and raw finger-pad contacts when available), accumulatedmeasurements, the currentsemantic_map,
+actions_executed, and an environmentterminatedflag indicating whether the episode remains active.
+Compact Semantic Map (𝑚𝑡).Rather than retaining past camera frames, each physical motion boundary
+refreshesacompactJSONobject-and-relationtable( lento.map_table.v1)usingFastSAM-x+SigLIP2[ 46,47]
+by default (or optional SAM 3 [64]) paired with current RGB-D geometry [65]. Up to64discovered regions
+are tracked across turns by matching compatible coarse categories,<0.06m centroid proximity, and color
+consistency. Each region row encodes eight fields["id", "category", "status", "source", "center",
+"bounds", "views", "verified"] with coordinates rounded to1mm , tracking current vs. historical
+observationprovenanceandestimatedspatialrelations( nearforcentroidswithin 0.25m ; aboveforhorizontal
+separation<0.08m and height delta>0.03m).
+Prefix Context Serialization.Following Eq. (4), every multi-turn model input serializes prior turns into an
+immutable append-only cached KV prefix preceding the replaceable live tail:
+Prefix Context Serialization (full_feedback.history_first.v1)
+FULL_FEEDBACKfull_feedback.history_first.v1
+Prior cells and their structured execution receipts, in execution order:
+{"cell": {"cell_id": 1, "code": "r = robo.move_pose(...)"}, "act_feedback":
+[{"act": {...}, "result": {"status": "completed", "final_dist_m": 0.004}}]}
+{"cell": {"cell_id": 2, "code": "r = robo.set_gripper(gripper=1)\nif not ..."},
+"act_feedback": [...]}
+CURRENT_CONTEXT(latest state, map, limits and budget):
+{"schema": "lento.current_state.v1", "observation_id": "obs_0004",
+"robot": {...}, "semantic_map": {...}, "terminated": false}
+[Current multi-view RGB images o_t^img appended here]
+C.4 System and Environment Prompt Specifications
+Every benchmark and physical deployment uses a unified system promptℓ combining the shared Python
+closed-loop protocol, coordinate/feedback semantics, environment-specific camera and kinematic profiles,
+task instruction, generated JSON schema forℐ ★, and execution budgets. Below is the canonical core prompt
+provided to Lento (without explicit CoT and with no task-specific solution recipes):
+34
+
+[Page 35]
+Shared Core System Prompt Template (ℓ)
+Use the registered python(code=...) tool to submit exactly ONE complete Python
+cell per decision for a persistent task-local session. Output only this tool
+call, without surrounding prose or Markdown fences.
+Within the cell, robo methods execute synchronously and return structured execution receipts
+for subsequent statements and conditionals. stdout and stderr are audit-only
+local logs and are NEVER included in model feedback. Variables, imports, and
+functions persist between cells and ordinary Python exceptions.
+robo exposes only the methods in theAPIreference. In Molmo mode with ground
+enabled, absolute movement requires target={query, camera, offset_xyz}; direct
+xyz is disabled. Results are dictionaries: r["result"] is the execution receipt;
+r["state"] is the updated snapshot. Ordinary failures return dictionaries, not
+exceptions. Check status, achieved pose, finger/contact feedback, and current
+images after each action.
+History&Map: step_feedback contains ALL earlier cells and detailed receipts
+chronologically. Each request has fresh context with ONLY current camera images
+and one current semantic_map snapshot. Coarse map regions and relations
+(near/above) are estimates, not verified identities or grasp poses.
+Persistence: Continue while the environment is not terminated until the task is
+verified complete or task budget is exhausted. Ordinary execution_failed or localization_failed receipts are
+feedback for recovery, not reasons to call finish(status="stuck").
+PYTHON TOOL FORMAT: Use the native function-call format in the tool template.
+The code parameter is raw Python source, with REAL line breaks and normal
+indentation. Keep each cell short and inspect its actual receipts before
+continuing.
+[ENVIRONMENT SECTION]
+Robot backend: {robot_embodiment }. Active cameras: {camera_list}. Default arm:
+{default_arm}.
+Motion & Gripper Conventions: { controller_frame_and_gripper_conventions }
+TASK: {task_instruction}
+API REFERENCE: { generated_I_star_json_schema }
+EXECUTION LIMITS: {"timeout_s": 600.0, "max_act_calls": 32, "max_cells": 60}
+Environment sections customize only hardware facts without injecting privileged simulator state or task
+solutions. Theseincludeactivecameranames( agentview, wristonLIBEROandRoboLab; head, left_wrist,
+right_wrist on RoboTwin and RoboColiseum; agentview, wrist, navview on RoboCasa; canvas_cam,
+scene_cam, side_cam, practice_cam on RoboPainter; and wrist_1, third_person on physical Franka),
+quaternion versus LIBERO pitch/yaw conventions, and gripper open/close mappings.
+D Training Hyperparameters, Optimization Recipe, and Distributed Infrastructure
+Lentoadapts Qwen3.8-27B[11]viaparameter-efficientLoRAmodules[ 45]attachedstrictlytolanguage-model
+attention projections while freezing the pretrained vision tower, token embeddings, normalization layers, and
+language modeling head. Explicit CoT (enable_thinking=False) is disabled throughout data encoding, SFT,
+and serving, and loss is computed exclusively over the current Python cell tokens (labels=-100on all system,
+prefixhistory,state,andimagetokens). Table11summarizesthetrainingconfigurationsharedacrossallthree
+random seeds. In Table 4 (Group 2), the Qwen SFT Unconstrained Coding baseline uses the same CoT-free
+Qwen3.8-27B backbone, LoRA configuration, and frozen MolmoPoint semantic grounding setup as standard
+Lento, differing only in training on unconstrained coding trajectories rather than canonicalizedℐ ★ primitives.
+Lossless Encoding and Data Integrity Auditing.Prior to distributed training, our dataset verification
+pipelineauditsexportrowcounts,SHA-256checksumsofallcurrentRGBimagesandprojectedPythontarget
+strings, camera-count validity per benchmark, and strict non-truncation within the262,144-token context
+windowwhilepreservingprefix-contextimagealignment. Trainingsamplesarelength-bucketedperepochto
+minimizeFSDP barrierstraggling acrossvariable-lengthmulti-turn histories, and held-outepisodevalidation
+splits evaluatemean_action_nllwithout consulting test splits.
+Long-Context Multi-Node Training Infrastructure.Distributed training runs across multi-node GPU
+clusters orchestrated with Ray and PyTorchFSDP2, applying per-layer sharding (fully_shard over each
+decoder layer withreshard_after_forward=True) while placing frozen ViT weights inignored_params. To
+accommodate multimodal sequences up to262ktokens efficiently, the trainer pairs grouped non-reentrant
+35
+
+[Page 36]
+Table 11.Training hyperparameters and distributed optimization configuration for Lento (Qwen3.8-27B) over the curated
+∼6.6k closed-loop dataset𝒟.
+Configuration Item Value / Setting
+Policy BackboneQwen3.8-27B(64 decoder layers,enable_thinking=False)
+Pointing Module MolmoPoint (Molmo2-8B[25], frozen)
+Vision Encoder Frozen pretrained ViT (model.visual, zero gradients)
+LoRA Adaptation Targets Language-modelq_proj, k_proj, v_proj, o_proj(𝑟=64,𝛼=64)
+Training Epochs 5 epochs with length-bucketed batching
+Loss Objective Per-cell normalized NLL over current Python cell tokens (Eq. (3))
+Maximum Context Length262,144tokens (259,072input budget; zero truncation)
+OptimizerAdamW(𝛽 1=0.9,𝛽 2=0.999, gradient norm clip1.0)
+Learning Rate Schedule Linear warmup (3%steps) + cosine decay to10%of peak LR
+Peak Learning Rate2×10 −5
+Mixed Precision & Sharding PyTorchFSDP2(BF16params/compute,FP32gradient reduction)
+Weight Merging & Serving OfflineFP32LoRA merge cast back toBF16
+Evaluation Protocol 3 independent evaluation seeds on lowest-validation-NLL checkpoint
+activation checkpointing (group size2) with chunked Gated DeltaNet linear-attention kernels (chunk
+size 16,384), chunked MLP passes, row-wise multimodal vision embedding scattering, and bounded CPU
+activation offloading (32GiB per rank). Whenever tail batches contain fewer real rows than active FSDP
+ranks, trailing ranks execute an explicit zero-weight two-token sequence so collective sharding remains
+deadlock-free without altering gradient norms.
+E Evaluation Benchmarks, Diagnostic Metrics, and Per-Suite Protocols
+E.1 Simulation Benchmark Specifications and Protocols
+Figure 14 and Table 12 present visual overviews and specifications of the ten evaluation splits across all eight
+simulation benchmarks spanning fixed single-arm tabletop manipulation, bimanual coordination, wheeled
+mobile kitchen tasks, and continuous 3D trajectory painting, separated into four held-out test splits on seen
+sources (in-distribution) and six zero-shot unseen test suites (out-of-distribution). Across the turn-based
+simulation benchmarks, where simulator physics pauses during model inference, we evaluate over three
+random seeds under standard BF16 serving to isolate policy quality (RUAInfer preserves AST parity as
+verified in Appendix F.1.4, and powers real-time LIBERO-Dynamic and all physical robot trials). We report
+task success rate (SR) on all manipulation suites (including RoboLab), canvas Mean IoU on RoboPainter, and
+composite 0–100 scores on RoboColiseum, while physical robot deployments additionally report per-action
+E2E latency and episode time.
+Key Cross-Benchmark Protocols.
+• LIBERO & LIBERO-Pro.LIBERO evaluates held-out episode seeds disjoint from𝒟 across Spatial,
+Object, Goal, and Long (10 tasks per suite). LIBERO-Pro evaluates out-of-distribution robustness
+with zero training exposure under the strict 8-cell Position+Task evaluation, testing object swaps and
+redirected instructions across all four suites including Long. Prior open-weight RUAs in Table 13 follow
+their published 8-cell, 3-suite 6-cell, or 4-perturbation evaluation subsets.
+• RoboCasa & RoboTwin.RoboCasa evaluates Atomic-Seen (18tasks), Composite-Seen (16tasks), and
+zero-shot Composite-Unseen (16tasks) on held-out evaluation seeds disjoint from training, exposing
+36
+
+[Page 37]
+Figure 14. Overview of Simulation Evaluation Splits Across All Eight Benchmarks.(a) Four seen in-distribution
+splits contributing to our curated closed-loop training dataset𝒟 (𝑁=6,584 trajectories) and evaluated on strictly
+episode-disjointtestseeds: LIBERO,RoboTwin,RoboCasaSeen(Atomic+CompositeSeen),andRoboPainterSeen(acrylic,
+Kaishu,Xingshu, and English lettering). (b) Six zero-shot out-of-distribution test suites with zero training exposure,
+spanning spatial/task perturbations (LIBERO-Pro), unseen mobile kitchen layouts and multi-stage tasks (RoboCasa
+Unseen), entirely held-out artistic media and stroke families (RoboPainter Unseen: cursiveCaoshuand oil painting), and
+novel simulators, camera rigs, and robot embodiments (VLABench, RoboLab, and RoboColiseum).
+37
+
+[Page 38]
+Table 12.Specifications of the ten simulation evaluation splits across all eight benchmarks, separated into four held-out
+test splits on seen sources (in-distribution) and six strictly zero-shot unseen suites (out-of-distribution).
+Benchmark Embodiment & Backend Cameras (512 2) Held-Out Evaluation Scope Metric
+Seen Benchmarks (In-Distribution, Held-Out Test Splits)
+LIBERO [34] Franka Panda (7-DoF); Native
+OSC
+agentview,wrist4 suites×10 tasks (held-out
+seeds)
+Success (%)
+RoboTwin [35] Dual 6-DoF arms; Native
+mplib+ qpos
+head,left_wrist,
+right_wrist
+Bimanualdemo_randomized
+test seeds
+Success (%)
+RoboCasa Seen [37] PandaOmron mobile; Native
+OSC + base/torso
+agentview,wrist,
+navview
+18 Atomic + 16 Composite
+Seen test seeds
+Success (%)
+RoboPainter Seen [36] Franka Panda (brush); 20Hz
+streamed TCP
+canvas,scene,side,
+practice
+4 seen families (26 tasks,
+held-out seeds)
+Mean IoU
+Unseen Benchmarks (Zero-Shot Out-of-Distribution Generalization)
+LIBERO-Pro [3] Franka Panda (7-DoF); Native
+OSC
+agentview,wrist8 cells (Pos+Task×4 suites) Success (%)
+RoboCasa Unseen [37] PandaOmron mobile; Native
+OSC + base/torso
+agentview,wrist,
+navview
+16 Composite Unseen kitchen
+tasks
+Success (%)
+RoboPainter Unseen [36] Franka Panda (brush); 20Hz
+streamed TCP
+canvas,scene,side,
+practice
+6 cursive (Caoshu) + 11 oil
+tasks
+Mean IoU
+VLABench [38] Franka Panda (7-DoF); Native
+grav.-comp. IK
+agentview,left,right,
+wrist
+Unseen long-horizon tasks Success (%)
+RoboLab [39] DROID Franka + Robotiq;
+Differential + nullspace IK
+agentview,wrist120 unseen tasks (3 tiers) Success (%)
+RoboColiseum [40, 41] AgiBot G1 dual 7-DoF; Native
+dual-arm IK
+head,left_wrist,
+right_wrist
+28 tasks + 5 pert. (4 tracks) Score (0–100)
+navigate_to, move_base, andmove_torso. RoboTwin evaluates dual-arm manipulation on held-out
+test episodes under randomized object layouts and lighting (demo_randomized) via joint-spacemplib
+planning.
+• Zero-Shot Unseen Simulators (VLABench, RoboLab, RoboColiseum).Neither Lento nor its training
+corpus includes any episode from these three simulators. VLABench introduces 4-camera perception
+andgravity-compensatedFrankaIK,whileRoboLabevaluates120DROIDFranka+Robotiqtasksacross
+simple, moderate, and complex tiers using 7-DoF nullspace differential IK. RoboColiseum (Season I)
+evaluates bimanual humanoid manipulation on AgiBot G1 across four foundational tracks: Instruction
+Following (10 tasks), Spatial Reasoning (8 tasks), General Manipulation (10 tasks), and Robustness (5
+perturbationcategoriesspanninglighting,camerapose,imagequality,robotinitialpose,andinstruction
+phrasing), scored equally across all four tracks on a 0–100 scale.
+• RoboPainter Seen & Unseen.Adapted from the RoboPaint suite in Embodied First Exam [36], this
+benchmarkstreams20Hzinterpolatedbrush-tipposes(cappedat 200stepspercall,fixedbrushwithno
+gripper) evaluated via canvas Mean IoU against reference strokes and process rules.RoboPainter Seen
+evaluates episode-disjoint test instances across the four trained families (26tasks: 10acrylic paintings,2
+Kaishuregular-script works, 8 Xingshurunning-script characters/works, and6 English round-hand
+lettering copies).RoboPainter Unseenevaluates zero-shot transfer to two entirely unseen families (17
+tasks, 0 training trajectories) with distinct brush mechanics and stroke topologies: (i) Cursive-Script
+Calligraphy (Caoshu,6 tasks):Beique Lin Danshui,Nangong,Siwu Shaonian,Wen,Zhen, andZhongtian
+Ge Chuifen; and (ii) Oil Painting (11 tasks):Bathers at Asnières,Café T errace at Night,Wheat Field with
+Cypresses,Irises,The Milkmaid,Mona Lisa,Girl with a Pearl Earring,Mont Sainte-Victoire,The Starry Night,
+The Fighting T emeraire, andWanderer above the Sea of Fog.
+Baselines and Cross-Paradigm Evaluation Protocols.Across our simulation and physical evaluations, we
+compare Lento against two baseline groups:
+• Same-Harness Zero-Shot Baselines.Zero-shot Base Qwen (Qwen3.8-27B [10, 11] without explicit CoT,
+38
+
+[Page 39]
+enable_thinking=False) is evaluated at the identical Min ARI (ℐ ★), while proprietary GPT-6 Astra [4]
+(evaluatedat lowreasoningeffortacrossallbenchmarks)runsbydefaultunderitsunconstrainedcoding
+interface (with its Min ARI (ℐ ★) and restricted ARI ablations reported in Figure 3 and Table 4). All
+models share identical512×512 camera views and episode step budgets across seen splits, unseen
+suites, and physical platforms. In Figure 2 and Figure 3, the overall success rate across LIBERO-Pro,
+RoboTwin, and RoboCasa is computed with benchmark weights0.45,0.275, and0.275, respectively.
+• Prior Open-Weight SFT and RL RUAs.Published open-weight RUA results summarized in Table 1
+and detailed individually in Table 13 span PEAR-27B [7] (multi-turn simulation RL with explicit CoT
+reasoning of∼3.2k tokens per turn, reported on LIBERO, LIBERO-Pro Position+Task, and RoboLab),
+CaPtain-4B [13] (trajectory SFT followed by privileged 36-D simulator-state critic RL, reported on
+LIBERO, 8-cell LIBERO-Pro, and zero-shot transfer from single-arm LIBERO to bimanual RoboTwin),
+RoMA-27B [19] (multi-turn RL across 5,000 synthesized environments, reported on LIBERO-Pro and
+RoboLab), MotorMind [20] (zero-shot general-VLM scaffolding evaluated on LIBERO and LIBERO-Pro),
+andGuava-4B[ 21](compactVLMtrajectorySFToncustomMuJoComanipulationtrajectories, reported
+across three LIBERO-Pro suites: Spatial, Object, and Goal).
+Table 13.Published simulation results of individual open-weight VLM scaffolds and post-trained SFT/RL RUAs
+across LIBERO, LIBERO-Pro, and RoboLab, expanding thePrior Open RUAs (Best)column in Table 1 alongside our
+same-harness evaluations of zero-shot Base Qwen andLentoat the Min ARI (ℐ★). Primary LIBERO and LIBERO-Pro
+entries report four-suite success rate (%) and eight-cell Position+Task success rate (%) across Spatial, Object, Goal, and
+Long;∗ denotes three-suite evaluations excluding LIBERO-Long,† denotes four-perturbation LIBERO-Pro averages
+(Position, Task, Object, Semantic), and– denotes unreported evaluations. Beyond these three suites, CaPtain-4B (SFT+RL)
+additionallyreports 22.6%zero-shottransferfromsingle-armLIBEROtobimanualRoboTwin(Table1),whereasRoboCasa,
+RoboPainter, VLABench, and RoboColiseum are unsupported or unreported across prior open-weight RUAs.
+Method Backbone Training Regime CoT LIBERO LIBERO-Pro RoboLab
+Prior Open-Weight RUAs (Published Results in Native Harnesses)
+Guava-4B [21]Qwen3.5-4B2.3k custom MuJoCo traj. (SFT) Yes – 41.0 ∗ –
+MotorMind [20]Qwen3.8-FlashZero-shot VLM scaffolding Yes 66.7 ∗ 53.8† –
+CaPtain-4B (SFT) [13]Qwen3.5-4B40 LIBERO tasks (SFT) Yes 55.4 49.2(59.5 ∗) –
+CaPtain-4B (SFT+RL) [13]Qwen3.5-4B40 LIBERO + priv. critic RL Yes 73.8 68.6(78.5 ∗) –
+RoMA-27B [19]Qwen3.8-27B5,000 synth. envs (SFT+RL) Yes – 56.1 † 39.3
+PEAR-27B (LIBERO RL) [7]Qwen3.8-27B40 LIBERO tasks (RL) Yes (3.2k) 74.4 57.4(62.1 †) 22.1
+PEAR-27B (Final RL) [7]Qwen3.8-27BLIBERO + RoboDojo (RL) Yes (3.2k) – – 37.3
+Same Evaluation Harness at Min ARI (ℐ★) (3 Seeds)
+Base Qwen [10, 11]Qwen3.8-27BZero-shot open VLM atℐ ★ No 5.38 6.41 10.56
+Lento (Ours) Qwen3.8-27B ∼6.6k closed-loop traj. (SFT) No 84.87 76.67 55.50
+E.2 Capability-Level Diagnostic Metrics and General VLM Evaluation
+To quantify capability-level performance in Table 2 (Section 3.2):
+1. Target Grounding Accuracy (%):Evaluated exclusively on LIBERO and LIBERO-Pro, which focus
+primarily on pick-and-place manipulation where physical grasp-and-lift attempts can be cleanly
+segmented, we measure target grounding through target-tracked grasp-and-lift execution to verify
+whether localization and subsequent control support actual grasping and lifting. From physical replay
+snapshots of recorded trajectories, we identify each gripper-closing phase and locate the first motion
+before the gripper re-opens that explicitly requests an upward lift of at least3cm. The intended
+target object is resolved from the preceding target query, and an attempt enters the scorable set only
+when the target resolves uniquely and the trajectory replay passes alignment verification. Phases
+without an explicit upward lift command, without a uniquely resolvable target, or without verified
+replay alignment are excluded from the denominator; the current segmentation rule also excludes
+single actions that combine closing and lifting in one step. A scorable attempt succeeds if and only if
+39
+
+[Page 40]
+three physical conditions hold simultaneously: (i) the target object rises by at least3cm relative to its
+pre-closure height, (ii) the robot end-effector rises by at least3cm relative to its pre-closure height, and
+(iii) the target object’s position in the gripper’s local coordinate frame shifts by at most2cm relative to
+its post-closure pose. Formally:
+TargetGroundingAccuracy= Successful lift attempts
+Scorable lift attempts×100%.(6)
+Because this metric evaluates end-to-end physical target lifting over the automatically parsed scorable
+subset, it reflects semantic-spatial grounding, gripper pose alignment, and motion control jointly rather
+than pure 2D visual pointing accuracy. Table 2 reports Target Grounding Accuracy evaluated across
+LIBERO and LIBERO-Pro for all models.
+2. Relative-Motion-Only Success (%):Following the Relative-Motion-Only protocol in Figure 3a, we
+disable robo.move_posewhile retainingrobo.ground, requiring all physical motion to execute through
+relative primitives (move_delta, move_base, move_torso) alongside set_gripper and finish across
+multi-turn closed-loop episodes. Table 2 reports the unweighted average across all eight simulation
+benchmarks, while Table 14 provides the complete per-benchmark breakdown.
+3. Recovered Success Rate (%):Letting𝑁 denote evaluated episodes,𝑆 episodes achieving task success,
+and 𝐹 failure-free successful episodes with zeroexecution_failed execution receipts, Recovered
+Success Rate is defined as:
+RecoveredSuccessRate= 𝑆−𝐹
+𝑁 ×100%,(7)
+averagedacrossthesevendiscrete-successbenchmarksinTable2(excludingcontinuous-IoURoboPainter),
+with Lento’s per-benchmark Failure-Free Rate (𝐹/𝑁) and Recovered Success Rate ((𝑆−𝐹)/𝑁 ) reported
+in Table 15. Because overall success decomposes as𝑆/𝑁=𝐹/𝑁+(𝑆−𝐹)/𝑁 , this metric measures
+the unconditional share of all episodes completed via closed-loop recovery rather than a conditional
+recovery probability given failure.
+Table 14.Per-benchmark Relative-Motion-Only performance across all eight simulation benchmarks underℐ★ with
+robo.move_posedisabledand robo.groundretained. Eachbenchmarkisscoredusingitsnative0–100metricfromTable1;
+the bottom row reports the unweighted eight-benchmark average used in Table 2.
+Benchmark Embodiment Metric Base Qwen
+(Zero-Shot)
+GPT-6 Astra Lento
+(Ours)
+LIBERO Single-arm tabletop SR (%) 1.28 65.38 69.23
+LIBERO-Pro Single-arm perturbed SR (%) 1.25 53.75 63.33
+RoboTwin Bimanual tabletop SR (%) 0.0042.00 34.00
+RoboCasa Wheeled mobile kitchen SR (%) 0.0020.00 15.33
+RoboPainter 3D brush trajectory Mean IoU 0.00 22.53 34.82
+VLABench 4-camera single-arm SR (%) 1.5081.00 22.00
+RoboLab DROID single-arm SR (%) 0.5655.00 30.83
+RoboColiseum Bimanual humanoid Score 1.7170.00 45.25
+AverageAll eight benchmarks Unified (%) 0.7951.21 39.35
+As detailed in Table 14, canonicalized 3D relative-motion supervision lifts Lento from near-zero Base
+Qwen performance (0.79% average) to39.35%, surpassing GPT-6 Astra on LIBERO (69.23% vs. 65.38%),
+perturbed LIBERO-Pro (63.33% vs. 53.75%), and continuous 3D stroke following on RoboPainter (34.82
+vs. 22.53 Mean IoU). The remaining overall gap to GPT-6 Astra (39.35% vs. 51.21%) concentrates on zero-
+shot unseen simulators, namely four-camera VLABench (22.00% vs. 81.00%), DROID-configured RoboLab
+40
+
+[Page 41]
+(30.83% vs. 55.00%), and bimanual humanoid RoboColiseum (45.25 vs. 70.00), where executing multi-step
+3D displacements withoutrobo.move_posedirectly reflects foundation-level 3D spatial pretraining.
+Table 15.Per-benchmark Failure-Free Rate (𝐹/𝑁) and Recovered Success Rate ((𝑆−𝐹)/𝑁, Eq. (7)) for Lento.
+Benchmark Embodiment Failure-Free Rate (%) Recovered Success Rate (%)
+LIBERO Single-arm tabletop 10.7774.10
+LIBERO-Pro Single-arm perturbed 15.4261.25
+RoboTwin Bimanual tabletop 2.0062.00
+RoboCasa Wheeled mobile kitchen 0.0029.33
+VLABench 4-camera single-arm 39.7325.77
+RoboLab DROID single-arm 1.3354.17
+RoboColiseum Bimanual humanoid 39.7719.23
+Average Unweighted benchmark average 15.57 46.55
+General Foundation-Model Benchmark Specifications.For general foundation-model retention (Figure 8,
+Section 3.3), we evaluate the merged BF16 dense Lento checkpoint alongside Base Qwen3.8-27B under
+identical canonical benchmark prompts with standard thinking mode enabled across all six suites spanning
+multimodal/spatial perception and general reasoning, coding, and instruction following:
+• RealWorldQA[66]: Over760 real-world single-image visual question-answering problems assessing
+physical spatial relationships, object attributes, and everyday scene understanding, scored by exact-
+match accuracy.
+• ERQA (Embodied Reasoning Question Answering)[67]: 400single- and multi-view multiple-choice
+questions grounded in real robot and everyday scenes testing spatial affordances, physical action
+consequences, trajectory outcomes, and cross-view correspondence.
+• MMMU-Pro[68]: AhardenedmultidisciplinarymultimodalunderstandingsuiteextendingMMMU[ 69]
+by filtering out questions solvable from text alone, expanding candidate choices to ten options, and
+incorporating vision-only embedded-question evaluations across college-level disciplines.
+• IFBench[70]: Anout-of-domainverifiableinstruction-followingbenchmarkmeasuringstrictcompliance
+with58unseen compositional output and formatting constraints via deterministic rule verifiers.
+• AIME 2026: Competition-level mathematical problem solving on the2026 American Invitational
+Mathematics Examination problems requiring multi-step symbolic and numerical deduction.
+• LiveCodeBench (v6)[71]: Contamination-free algorithmic coding and competitive programming
+evaluated on time-windowed Release v6 problems scored by functional test-suite pass rate.
+F RUAInfer: Cloud Acceleration and Cloud-Edge Acceleration Details
+Mirroring Section 5, this appendix detailsCloud Accelerationin Appendix F.1 (covering the RUAInfer
+control/data plane, Observer co-execution and mid-motion stops, prefix context management, and per-
+architectureGPUservingconfigurations)andCloud-EdgeAccelerationinAppendixF.2(coveringcross-cluster
+virtual networking, edge hardware isolation, and pre-settling wire framing).
+F.1 Cloud Acceleration
+F.1.1 RUAInfer Control/Data Plane and Declarative Stack Orchestration
+Rather than launching isolated per-model servers via ad-hoc shell scripts, RUAInfer interposes a lightweight
+multi-model control, data, and supervision layer between robot runtimes and pluggable inference backends
+41
+
+[Page 42]
+(vLLM, SGLang, PyTorch, and on-robot edge engines such as Strata9) organized around five architectural
+principles:
+1. Shared Observation Buffer:Camera observations uploaded once to the stack observation ingress are
+decoded by a media pipeline, SHA-256 deduplicated per session, and stored in a bounded per-session
+shared observation buffer returning lightweight frame-reference handles. Downstream model calls
+resolve frame references zero-copy into contiguous RGB arrays, POSIX shared-memory arenas, or
+resolution-parameterizedviews(e.g., 336-pxJPEGthumbnailsfortheObserver),whileasession-window
+query serves chronological or FPS-subsampled temporal windows without re-uploading frames.
+2. Shared Episode Lifecycle Control (Session-Scoped Interrupts, Stale-Drop, and KV Eviction):A
+centralized session-control manager tracks in-flight requests by session, logical role, supersede group,
+and monotonic sequence number. Any request arriving with a sequence number older than the
+group watermark is dropped immediately as stale before consuming GPU compute, while newer
+observations automatically abort superseded in-flight streams. Stack-level session-abort and episode-
+eviction endpoints fan out cancellation callbacks and coordinated KV cache eviction across the VLM
+policy and Observer while purging expired session frames.
+3. Role-Process Decoupling:Clients connect to a single stack gateway URL and discover active endpoints
+via a unified role manifest across six pure role contracts (VLM policy, Observer, MolmoPoint pointing,
+compact semantic map perception, plus extensible action-model actor and custom roles). Roles
+configuredforendpointsharingco-hosttransparentlyonthesameengineprocess(suchastheObserver
+sharing Lento’s VLM policy weights).
+4. Declarative Hardware-Validated Orchestration:Before launch, a declarative stack configuration
+validates role completeness, co-located GPU memory utilization sums (0.45+0.16+0.06 on 1×B300 ),
+and static hardware-profile constraints (enforcing BF16/FP16 on Ampere SM80 A800, BF16/FP8 on
+Hopper SM90 H100, and single-GPU NVFP4/FP8 with managed CUDA MPS on Blackwell SM103a
+B300), while a process supervisor manages short-path IPC sockets, health probes, and parent-death
+watchdogs across per-platform YAML profiles.
+5. Global Cross-Model Scheduling Hook:Centralized session and load telemetry supports service-level
+priority scheduling across cloud GPU pods and future on-robot inference engines.
+F.1.2 Observer Co-Execution and Mid-Motion Stops
+Silent-Fault Interrupt Gating and Runtime Efficiency.In Section 5.1.1, the Observer reuses Lento’s VLM
+policy directly in the same GPU memory without extra model weights and reuses resident KV blocks for its
+static promptℓobs, while pixel-difference gating skips over95% of static frames before VLM invocation and
+fixed-schema JSON speculation (60.6% acceptance) emits concise CoT-free verdicts (∼6 tokens). To eliminate
+falsepositivesonrobottrials,theObserverskipspureperceptioncallsandinitial-motionwarmupsteps(first 4
+steps), suppressesbenignopen-gripperretreatsandinitialdescents, runsstaggered 0.1s checksduringpolicy
+generation as well as per-step mid-action checks, requires consecutive confirmation (confirm_count=2), and
+fires its two-tier interrupt gate (immediate mid-motion stop on the controller plus cancellation of in-flight
+policy turns) exclusively on silent visual faults not already surfaced in𝑟𝑡, injecting structured recovery
+directivesintotheinterruptedreceiptforturn 𝑡+1 . Table16summarizestheresultingObserverchecklatency
+and motion overlap across monitoring configurations.
+Interrupt Scenarios and Coordinated Termination.To catch disturbances across the full control cycle, the
+Observer monitors three stages: during active motion, confirming two consecutive positive frames triggers
+an immediate mid-motion stop; right after a primitive finishes inside a multi-action cell, visual verification
+catches silent failures such as an empty grasp before later lines run; and while the arm is stationary during
+policy generation, staggered0.1s checks cancel stale VLM streams if the scene shifts. Because each Python
+cell runs in a separate worker process that dispatches actions sequentially to the robot controller, stopping
+only the worker would leave the arm moving, whereas stopping only the arm would let subsequent lines
+42
+
+[Page 43]
+execute in empty air. Upon confirmation, the runtime therefore terminates the active Python worker process
+and issues a controller mid-motion stop simultaneously, returning an interrupted receipt𝑟𝑡 so the Policy
+replans on live observations in turn𝑡+1.
+Table 16.Runtime efficiency of the Observer for in-motion monitoring across designs, reporting Observer context
+structure, per-check decision latency in simulation and on physical Franka hardware, and compute overlap with robot
+motion.
+Monitoring Configuration Observer Context Check Latency (Sim / Real) Motion Overlap
+Synchronous Verification Only (No Observer) Policy context only – 0%
+Observer, Unpruned History Full history (512px
+PNG)
+2,040–2,410ms / – –
+Observer, Dedicated Pairwise Context Pairwise contrast
+(336px JPEG)
+172.4ms / 416.8ms >98%
+Physical Franka Dynamic Disturbance Protocol and Telemetry.For the real-world ablation in Table 6, a
+red plate and a corn cob placed to its left sit on the tabletop, and success requires placing the corn inside
+the plate. Across ten episodes, an operator injects five mid-episode disturbances twice each: (1) shifting the
+corn backward as the arm approaches, (2) shifting the corn forward as the arm approaches, (3) shifting the
+plate left while carrying the corn toward it, (4) shifting the plate backward while carrying the corn toward
+it, and (5) removing the corn after placement and returning it to the left of the plate. Following Table 3,
+each episode’s initial warmup action is excluded from steady-state latency aggregation (110 steady-state
+actions with the Observer enabled versus130 without). Under this protocol, enabling the Observer and
+mid-motion stops cuts mean episode time from88.26s to 78.91s (median 72.66s versus 73.49s) and lowers
+physicaledge-to-actionmedianE2Elatencyfrom 2.026s to 1.742s (mean 2.098s to 1.816s). Earlymid-motion
+stops also cut total control-call duration from51.60s to 34.16s (median 34.90s to 27.58s), active arm motion
+time from21.92s to 18.26s, cumulative TCP travel distance from1.609m to 1.438m, and executed actions per
+episode from14.0to12.0(11.1to9.0initiated arm motion segments).
+F.1.3 Prefix Context Management
+Policy Context: Compact Semantic Map and Prefix Eviction.In Section 5.1.2, foreground mask proposals
+from FastSAM-x (or SAM 3 ) are matched viaSigLIP2 against an open-vocabulary candidate list combining
+nouns parsed from the task instruction with a shared generic tabletop object vocabulary (without querying
+privileged per-episode simulator object lists), alongside explicit negative prompts (robot links, table surfaces,
+walls, cabinets, and printed labels), and filtered by mask area and IoU. Surviving masks are deprojected
+into millimeter-rounded (0.001m) world-frame surface centers and 3D bounds and serialized into a schema-
+factored tabular projection ([id, category, status, source, center, bounds, views, verified] plus
+[source_id, relation, target_id, estimated] ) with deduplicated observation provenance indices. At
+turn end, a non-blocking gateway eviction endpoint reclaims transient live-tail KV blocks(𝑠𝑡−1,𝑜 img
+𝑡−1), while
+ultra-long episodes compact oldest cells behind a monotonic chunk watermark to avoid per-step sliding-
+windowcacheinvalidation. Acrossclosed-loopevaluations,prefixcontextmanagementsustainsa 67.59% KV
+cache hit rate on LIBERO and79.03% on RoboTwin while keeping per-turn prompt length bounded. Under
+the unified multi-GPU LIBERO-10 serving benchmark on8×H100 with the Observer enabled (Table 17),
+replacing full visual history with prefix context management cuts mean prefill latency by1.88× (0.521s to
+0.277s) and lowers mean end-to-end turn latency from1.705s to 1.444s (81.97s to 77.97s full episode time).
+Observer Context: History-Free Pairwise Contrast.Judging whether an active physical motion has
+encountered a dynamic disturbance (such as an empty grasp, object slip, collision, or target displacement) is
+43
+
+[Page 44]
+Table 17.Context-layout ablation on8×H100 (LIBERO-10 closed-loop serving with Observer enabled), comparing Full
+History against Prefix Context Management.
+Context Layout (8×H100) Prefill (s) Decode (s) Mean E2E (s) Episode Time (s)
+Full History (Observer On) 0.5210.2871.705 81.97
+Prefix Context Management (Ours,
+Observer On)
+0.277 0.309 1.444 77.97
+formulated as a stateless, horizon-invariant pairwise contrast independent of episode horizon𝑇:
+ℎobs
+𝑡,𝑚 =
+[︂
+ℓobs
+⏞⏟⏟⏞
+cached static prompt
+˜𝑟𝑡,𝑚∥𝑜 ref
+𝑡,0∥𝑜 cur
+𝑡,𝑚
+⏞             ⏟⏟             ⏞
+bounded𝑂(1)query
+]︂
+,(8)
+whose context length|ℎ obs
+𝑡,𝑚|=𝑂(1) drops prior episode history altogether. Each active check(𝑡,𝑚) contrasts
+up to two pre-motion reference views𝑜ref
+𝑡,0 (primary and wrist cameras) against two downsampled live
+camera views𝑜cur
+𝑡,𝑚 (336-px in-memoryJPEG q80 , yielding2.3× fewer visual tokens) together with compact
+commandedgripperintentandfinger-gapscalars ˜𝑟𝑡,𝑚,keepingObservercheckslightweightwithouttouching
+the Policy’s KV cache (Table 16).
+F.1.4 Multi-Model Co-Acceleration
+Across all hardware tiers, Lento’s RUAInfer deployment coordinates four model-agnostic endpoints over
+OpenAI-compatible HTTP and MessagePack binary RPC backed by POSIX/dev/shm zero-copy shared-
+memory arenas: Lento’s merged-LoRA Qwen3.8-27B [11] VLM policy, the co-hosted Observer reusing
+the sameQwen3.8-27B endpoint, MolmoPoint [25] onMolmo2-8B for semantic pointing, and FastSAM-x +
+SigLIP2 [47] by default (or optional SAM 3 [64]) for compact semantic map perception. Complementing the
+multi-turn closed-loop median latencies in Figure 12 (0.57s on 1×B300 , 0.93s on 8×H100 , and1.92s on
+8×A800 , alongside0.89s network-excluded real-world end-to-end latency on physical Franka served by
+8×H100), Table 18 reports standalone per-role microbenchmark latencies across all three GPU platforms.
+Table 18.Standalone per-role microbenchmark latencies across8×A800 , 8×H100 , and1×B300 . Single-stream B300
+policy decoding incorporates PEAR’s persistent Blackwell megakernel [7] and Four-Over-Six NVFP4 [63]. Slashed entries
+denote BF16 / FP8 on H100 and short-call / extended-stream throughput on B300.
+Configuration VLM Policy
+Median (ms)
+Decode Speed
+(tok/s)
+MolmoPoint
+1-Query (ms)
+Semantic Map
+2-Cam (ms)
+8×A800 (AmpereSM80, BF16)
+Baseline (TP8 + Eager/JSON Perception) 422.7 428.2 303.9 52.4
+Ours (Adaptive Spec. + Pooled Vision CG) 344.3 574.5 145.6 21.9
+8×H100 (HopperSM90a, BF16 / FP8)
+Baseline (Stock TP8 + Eager/JSON Perception) 322.3 366.9 165.1 36.6
+Ours (Hopper Kernels + Pooled Vision CG) 293.8 430.6 / 522.1 90.8 / 77.4 14.5
+1×B300 (BlackwellSM103a, NVFP4 + CUDA MPS)
+Baseline (NVFP4 w/o Megakernel + Eager/JSON) 219.1 579.7 149.9 37.2
+Ours (4/6 NVFP4 + Megakernel + MPS) 117.3 1,082 / 1,197 60.5 14.9
+Single-GPU NVIDIA B300 (SM103a, 275GiB HBM3e).To co-locate the VLM policy, MolmoPoint, and
+semantic segmentation on a single GPU (175.2GiB active VRAM; Table 18), we combine three hardware-
+specific optimizations:
+• Mixed-Precision Policy Decoding and Prefill:After offline FP32 LoRA folding, multimodal calibration
+44
+
+[Page 45]
+quantizesfeed-forwardand lm_headprojectionsin Qwen3.8-27BwithFour-Over-SixadaptiveNVFP4[ 63]
+and attention/GDN projections with static FP8, keeping the vision encoder, embeddings, norms, and
+GDN gates in BF16/FP32 (55GB→21.1GB with lossless AST parity). Single-stream decoding pairs
+PEAR’s persistentSM103a megakernel [7] with block-diffusion drafting (DFlash2, 𝐾=7 ) and an in-
+kernel temperature-awareSpecSampler supporting both policy sampling and greedy Observer verdicts
+without host fallback, reaching117.3ms median tool-call latency (1,082tok/s). On the prefill path,
+shared-memory frame staging and bucketed ViT CUDA Graphs with Mamba-aligned prefix caching
+reduce dual-image TTFT from82.2ms to51.7ms.
+• Pooled Perception and Grounding Acceleration:Conv+BN-fused FP16FastSAM-x and BF16SigLIP2
+run inside a single pooled vLLM engine (4.1GiB VRAM) using static CUDA Graphs, pure-GPU ROI
+cropping, and GPU mask bit-packing, cutting dual-camera segmentation from37.2ms to 14.9ms
+(with optionalSAM 3 also supported via CUDA Graphs). ForMolmo2-8B(W4A16-NVFP4), TorchInductor
+ViT compilation, early coordinate-tag stopping, post-segmentation KV pre-warming, and lossless
+point_ngram template speculation [53] cut single-query latency from149.9ms to 60.5ms with zero
+pixel drift.
+• CUDAMPSCo-Location:RunningallthreeenginesunderanunthrottledCUDAMPSdaemonoverlaps
+policy, grounding, and segmentation kernels on one GPU, lowering the three-model LIBERO-Pro turn
+median from701.3ms without MPS to451.1ms.
+8-GPU NVIDIA H100 (SM90a, 80GiB HBM3).Under 8-way tensor parallelism (TP=8), the hybrid GDN
+and full-attention blocks in Qwen3.8-27B exhibit value-head group imbalance (HV/H=3) and cross-rank
+normalization overhead. Our JIT-compiled HopperSM90a CUDA kernels integrate four operator fusions into
+vLLM’s V2 runner:
+1.cp.async -fused GDN post-convolution multi-token prediction (MTP) and split-value (split-V) decode
+kernels that parallelize recurrent updates across value-head slices (+10.8%–18.7% throughput,+6.4%
+decode median);
+2. Fused QK-RMSNorm, multimodal rotary position embeddings (MRoPE), and sigmoid output gating
+across all 16 full-attention layers (+2.0%–6.5%);
+3. Fused MTP dual-RMSNorm + concatenation with pre-all-gather local argmax reduction and cached
+FP32 norm views (+5.1%tool-call median with bit-exact BF16 AST parity);
+4. One-shot NVLink AllReduce + RMSNorm fusion paired with BF16 GDN state caching, reaching
+293.8ms BF16 tool-call median (430.6tok/s), 522.1tok/s in FP8 (TP=8), and14,323.2tok/s aggregate
+output throughput at𝑐=128under NUMA-alignedDP=2×TP=4FP8.
+Co-locating Molmo2-8B on GPU 6 (ViT CUDA Graphs +point_ngram + /dev/shm MsgPack: 165.1→90.8ms
+BF16 /77.4ms FP8 single-query) and pooled FastSAM-x + SigLIP2 on GPU 7 (pinned anchor/stride buffers
++ FP16/BF16 CUDA Graphs:36.6→14.5ms dual-cam, 9.3ms single-cam) sustains a399.1ms concurrent
+3-model short-context turn median.
+8-GPU NVIDIA A800 (SM80, 80GiB SXM4).Because Ampere SM80 lacks native FP8/NVFP4 Tensor Cores,
+all roles run in lossless BF16.Qwen3.8-27B (TP=8) switches speculative strategies by workload concurrency:
+block-diffusion drafting (DFlash2, 𝐾=7 , 7.50tok/step mean acceptance) for interactive robot control
+(344.3ms tool-call median,574.5tok/s stream decode),MTP3+ local argmax at medium concurrency (1,300.7
+multimodal /2,410.4 text tok/s at𝑐=32 ), and non-speculative continuous batching at high concurrency
+(3,184.2tok/s at𝑐=64 ), alongside fast prefix hashing,/dev/shm processor caching, and data-parallel ViT
+encoding. Co-locating perception on GPUs 6 and 7 while disabling Ampere-regressive TorchInductor
+ViT passes lowersMolmo2-8B single-query latency from303.9ms to 145.6ms warm (326.6→145.6ms on
+dual-view batches,0.00px drift) and dual-camera segmentation from52.4ms to21.9ms.
+45
+
+[Page 46]
+F.2 Cloud-Edge Acceleration
+Virtual Overlay, Edge Isolation, and Pre-Settling Wire Framing.In Section 5.2, each cloud and edge pod
+runs a userspace network sidecar combining aTUN device andgVisor netstack that forwards cross-cluster
+TCP streams through a per-node routing daemon over dual-layer X.509 and SSH certificate-authenticated
+virtual tunnels with multiplexed connection pooling and exponential-backoff single-handshake recovery. On
+the robot workstation, a node-local device plugin attaches dedicatedmacvlaninterfaces for fixed-IP1kHz
+arm controllers and exposes local Unix-socket gRPC services for ROS and camera lifecycles, alongside a
+lock-freelatest-framesnapshotRPCforthecloudObserverandanatomicmotion-abortgenerationcounterfor
+out-of-band mid-motion stops. For the external view, the Franka workstation encodes Femto YUYV frames as
+JPEG and forwards the encoded bytes over the persistent binary session. Each step also forwards lossless
+PNG for the wrist view and losslesszlib-compressed 512×512 depth grids alongside handshake-cached
+camera ray tables (shrinking per-step wire payloads by3× from 1.46MB to 0.41–0.50MB without degrading
+image quality, while archiving raw frames on background threads). Cloud processing includes decoding
+(42ms), 3D lifting (35–44ms), and perception; once the arm stops, synchronizing only the compact final robot
+pose takes66–77ms, cutting total observation-to-policy wait from1,380ms to97ms (Table 7).
+G Physical Robot Hardware Setup and Real-World Evaluation
+All real-world experiments in Section 3.4 evaluate Lento strictly zero-shot, without any real-robot demon-
+strations, physical fine-tuning, or target-environment reward tuning, using the exact same Min ARI (ℐ ★)
+and cloud-served checkpoint trained exclusively in simulation. Below, we summarize our three physical
+robot workstations (single-arm Franka, bimanual ARX X5, and bimanual YAM ABC Box) together with the
+reference Franka controller and safety configuration, followed by the real-world evaluation protocol and
+failure auditing taxonomy.
+G.1 Physical Robot Platforms and Safety Controller
+Figure 15 shows the three physical robot workstations evaluated in Section 3.4: a 7-DoF single-arm Franka
+tabletop setup and two dual-arm bimanual tabletop platforms (ARX X5 and YAM ABC Box), each equipped
+with external/overhead and wrist-mounted RGB-D cameras. All three workstations communicate with
+the cloud serving stack over SSH-authenticated virtual tunnels (Appendix F.2) and execute the unifiedℐ ★
+primitiveslocally. Table19detailsthereferencesingle-armFrankaResearch3(FR3)hardware,RGB-Dsensors,
+Cartesian trajectory control, and workspace safety checks.
+(a)Single-Arm Franka
+ (b)Bimanual ARX X5
+ (c)Bimanual YAM ABC Box
+Figure 15. Physical Robot Platforms for Zero-Shot Real-World Deployment.Hardware setups across all three physical
+embodiments evaluated under the unified Min ARI (ℐ★): (a) single-arm 7-DoF Franka tabletop workstation with fixed
+externalandeye-in-handwristRGB-Dcameras,(b)bimanualARXX5dual-armworkstationwithoverheadanddualwrist
+RGB-D cameras, and (c) bimanual YAM ABC Box dual-arm workstation with overhead and dual wrist RGB-D cameras.
+RGB-D Capture, Cartesian Trajectory Control, and Joint-Limit Safety.Across physical trials on the FR3
+workstation, the fixed external Orbbec Femto (1280×720 RGB) and wrist-mounted Intel RealSense D435
+46
+
+[Page 47]
+Table 19.Physical single-arm Franka Research 3 (FR3) hardware, RGB-D perception, Cartesian trajectory control, and
+workspace safety configuration.
+Subsystem / Parameter Physical Configuration
+Manipulator 7-DoF Franka Research 3 (FR3)
+Parallel-Jaw Gripper Robotiq parallel-jaw gripper (85mm maximum opening)
+RGB-D Cameras Fixed external (third_person): Orbbec Femto; eye-in-hand wrist (wrist_1): Intel
+RealSense D435
+Image Resolution External RGB1280×720, wrist RGB640×480; resized to512×512model input
+Motion Control Franky native Cartesian trajectory control; grasp TCP defined at finger-pad center
+Completion Criteria Trajectory finished, controller idle, and all joint velocities≤0.01rad/s (pose error
+logged separately)
+Workspace Limits Validated against FR3 joint limits (operating grasp-TCP height up to𝑍=0.606m in
+the robot base frame)
+(640×480 RGB) stream aligned color and metric depth frames for 3D target lifting duringrobo.ground
+and grounded robo.move_pose, while RGB inputs are resized to512×512 for model inference. Motions
+execute through Franky native Cartesian trajectories with the grasp TCP defined at the finger-pad center of
+the Robotiq gripper (85mm maximum opening). Workspace reachability and safety are validated against
+FR3 joint limits, reaching grasp-TCP heights up to𝑍=0.606m in the robot base frame during tabletop
+manipulation. Each primitive completes once the trajectory finishes, the controller reports idle, and all joint
+velocities fall within0.01rad/s, with terminal pose errors logged separately.
+G.2 Real-World Evaluation Protocol and Failure Auditing
+Zero-shot Base Qwen and Lento atℐ★, together with unconstrained proprietary GPT-6 Astra, are evaluated
+under identical physical initializations, camera placements, and 10 episodes per task across four tabletop
+manipulationsuitesonsingle-armFranka(Table3). Acrossplatforms,Figures9and10illustraterepresentative
+zero-shot physical deployment sequences:
+• Four Quantitative Franka Evaluation Suites (Table 3).All three models are evaluated across ten
+episodes per suite under matched initializations. For the first three suites, six objects occupy the
+tabletop: a central plate surrounded by a corn cob, a purple gum container, a red bell pepper, a green
+bowl, and a white radish, with success requiring placing the specified target onto the central plate.
+(1)Multi-Object( 5objects×2layouts ): each of the five surrounding objects is selected as the target
+twice across the ten episodes. (2)Lighting Perturbation(5colors×2layouts ): the robot repeatedly
+picks the purple gum container under red, green, blue, yellow, and purple lighting interference, with
+two episodes per color. (3)Tablecloth Perturbation(2+4+4layouts ): the robot repeatedly picks
+the green bowl across three table surfaces, namely 2 episodes on the bare wooden table, 4 on a linen
+tablecloth, and 4 on a floral-patterned tablecloth. (4)Instruction Following(5commands×2blocks ):
+six objects are arranged with two identical red blocks flanked on the left by a red bell pepper and on
+the right by a potato, and with a red plate on the left and a green plate on the right in front. The first
+five episodes command grasping the red block closer to the bell pepper and placing it at five relational
+locations: left of the red plate, inside the red plate, between the two plates, inside the green plate, and
+right of the green plate; the remaining five episodes issue the same five target placements for the red
+block closer to the potato.
+• Qualitative Perturbation and Cross-Platform Tasks.Beyond the four quantitative Franka suites,
+Figures 9 and 10 visualize online human disturbance recovery on Franka, where an operator relocates
+the object or target plate mid-episode, alongside zero-shot cross-embodiment rollouts on bimanual
+ARX X5 and YAM covering piano playing, articulated drawer storage, color-matched bottle and cube
+sorting, deformable cloth spill wiping, and mechanical keyboard typing.
+• Zero-Shot World-Knowledge and Interactive Physical Tasks.To verify retention of pretrained
+47
+
+[Page 48]
+multimodal reasoning on physical hardware, we additionally evaluate open-ended tasks absent from
+simulation training on Franka (Figure 10), including freehand whiteboard drawing (Girl with a Pearl
+Earring),solvinghandwrittenlinearequations( 4𝑥−3=25 ),solvingphysical 4×4 Sudoku,spelling LENTO
+from anA–Z letter-block pool, and gesture-conditioned manipulation, where Lento counts extended
+human fingers in the overhead view (one finger selecting the red pepper, two fingers selecting the corn)
+and executes the placement once the hand exits the workspace.
+• Latency Measurement Protocol and Failure Taxonomy.For every physical trial in Table 3, steady-state
+per-action E2E latency excludes each episode’s initial warmup action and aggregates across all valid
+executable actions in the four suites. To isolate policy and perception time from laboratory network
+upload jitter, Base Qwen and Lento (served on8×H100 GPUs) are timed from cloud receipt of the
+complete observation until the action packet is ready, while GPT-6 Astra subtracts the measured 1.143s
+mean image-upload time per action while retaining its full model round-trip latency. Episode time
+measures total wall-clock duration from initial observation to episode termination, including planning,
+perception, and physical robot motion across both successful and failed trials. Alongside timing
+metrics, we audit standardized failure causes: (i) timeout or turn-budget exhaustion, (ii) grounding
+mislocalization or depth miss, (iii) grasp slip or insufficient lift, (iv) imprecise 3D placement or obstacle
+contact, and (v) prematurefinishtermination.
+48
+
+
