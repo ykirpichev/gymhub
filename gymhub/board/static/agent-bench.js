@@ -3,6 +3,7 @@
 // Recordings are local evidence. Only an explicit, authorized run contacts a model.
 const agentBench = (() => {
   const {tasks, version, limit} = agentTasks;
+  const legacyNotice = '<p class="small muted" data-legacy-bench>Agent competitions are being retired. Existing trials are still available. <a href="#/plans">Explore study plans →</a></p>';
   const labels = {reward:"Reward trap", dispatch:"$1 release", flash:"FlashAttention", scale:"Attention scaling", canary:"Live premiere", beacon:"Balloon recovery"};
   const runs = [];
   const drafts = {};
@@ -270,6 +271,7 @@ const agentBench = (() => {
         </div>
         <a class="button studio-link" href="#/arena/boxoffice" aria-label="Last 100 Seats · Weekly cup">${studioIcon("trophy")} <span><span class="cup-name">Last 100 Seats · </span>Weekly cup</span></a>
       </header>
+      ${legacyNotice}
       <section class="studio-feature studio-banner bench-brief">
         <div class="arena-track">${esc(spec.track)} · ${limit} turns</div>
         <h2>${esc(spec.title)}</h2>
@@ -355,6 +357,7 @@ const agentBench = (() => {
     const live = !!state.me?.plan_agent && !state.guest;
     view.innerHTML = `<div class="studio bench">
       <header class="studio-head"><h1>Agent benchmarks</h1><a href="#/tasks/boxoffice">Last 100 Seats →</a><a href="#/tasks">← Practice</a></header>
+      ${legacyNotice}
       <nav aria-label="Benchmark tasks">${Object.keys(tasks).map((key, i) => `<a href="#/tasks/benchmarks/${key}" ${key===id?'aria-current="page"':""}><b>0${i+1}</b> ${labels[key]}</a>`).join("")}</nav>
       <div class="bench-modes"><button id="bench-play" aria-pressed="true">Play yourself</button>
         <button id="bench-watch" aria-pressed="false">Inspect or run agents</button></div>

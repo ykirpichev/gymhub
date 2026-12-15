@@ -1,7 +1,16 @@
 # Arena — implementation baseline and first sprint
 
-Status: discovery and contract review, 9 December 2026. This extends RFCs 001–003.
-It does not enable a benchmark league or change existing competition behavior.
+This document records the previous Arena plan. [GymHub’s learning roadmap](https://github.com/ykirpichev/gymhub/issues/347) supersedes the competition roadmap. Keep fixes for existing billing, isolation and recovery obligations active during [retirement](https://github.com/ykirpichev/gymhub/issues/358). Research on swarm coordination belongs in a separate project.
+
+## Retirement checklist
+
+- Review #123, #132 and #136 for work specific to growing competitions. Preserve any shared replay and evaluation capabilities used in lessons.
+- Before closing #125, #129, #131 or #134, check for outstanding reliability, worker isolation, spend and teardown obligations. Track any remaining maintenance independently.
+- Find promotions and bookmarks in `home.js`, `guest.js`, `index.html`, `practice.js` and `app.js`. Keep a working destination for existing links. Separate the paper exercises and shared simulation code from the competition routes before removing navigation.
+- Audit `agent-bench.js`, `agent-runs.jsonl`, `agent_bench.py`, `envtasks/benchmark_routes.py` and `envtasks/benchmarks/`. Identify which records are browser-local, which are shared, and who needs access or export before any deletion. Retain learner grades, study plans and GPU kernel benchmarks.
+- Before disabling new entries, document rollback, check outstanding sessions and verify browser, API and billing tests. Deprecation by itself changes no permissions, charges or stored data.
+
+## Historical planning links
 
 - [Project dashboard](https://github.com/users/ykirpichev/projects/1)
 - [Coordination issue](https://github.com/ykirpichev/gymhub/issues/123)

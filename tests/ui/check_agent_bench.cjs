@@ -28,6 +28,7 @@ async function check(browser, width) {
   if (!offline) {
     await el("#nav-challenge").click();
     await el(".arena-row").first().waitFor();
+    assert.equal(await el('[data-legacy-bench] a').getAttribute("href"), "#/plans");
     assert.equal(await el('.open-arena header a[href^="#/arena/"]').getAttribute("href"), "#/arena/boxoffice");
     await el('.arena-seeds a[href="#/arena/reward/3"]').click();
     await el('.arena-seeds a[aria-current="page"][href="#/arena/reward/3"]').waitFor();
@@ -45,6 +46,7 @@ async function check(browser, width) {
     await el('[data-nav="tasks"]').click();
     await el("#task-format").selectOption("Agent benchmark");
     await el('.task-card[href="#/tasks/benchmarks/reward"]').click();
+    await el('[data-legacy-bench]').getByText(/Explore study plans/).waitFor();
     await el("#bench-human [data-setup] button").click();
     const send = async cmd=>{
       const input = el("#bench-action");
