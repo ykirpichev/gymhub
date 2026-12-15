@@ -5,6 +5,7 @@ import json
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 from starlette.requests import Request
 
 from gymhub.board import planner
@@ -385,6 +386,70 @@ def _reply(p, text, **kw):
                               seconds=12.5, first_token_seconds=1.0, **kw)
     reply.usd = planner.llm.cost(p, reply)
     return reply
+
+
+@pytest.mark.parametrize("option, invalid", [
+    ("days", 0), ("days", 31), ("days", True), ("days", 2.5),
+    ("minutes_per_day", 4), ("minutes_per_day", 241), ("minutes_per_day", "20"),
+])
+def test_schedule_bounds(option, invalid):
+    with pytest.raises(ValidationError):
+        planner.Goal(goal="attention", **{option: invalid})
+
+
+def test_schedule_counts_repeated_steps_and_checks_cards():
+    items = {"gym/a": ["gym", "Tile", "code", 10]}
+    card = dict(title="Recall", minutes=10, lesson="Review", question="Why?", answer="Because")
+    goal = planner.Goal(goal="attention", days=3, minutes_per_day=20)
+
+    def decode(steps):
+        days = [{"title": "Practice", "steps": values} for values in steps]
+        return planner.decode_text(json.dumps({"title": "Plan", "days": days}), items, request_goal=goal)
+
+    assert decode([[1, card], [1, "1"], [card]])["days"][1]["steps"] == ["gym/a", "gym/a"]
+    with pytest.raises(HTTPException) as missed:
+        decode([[1]])
+    assert "requested 3" in missed.value.detail
+    with pytest.raises(HTTPException) as over:
+        decode([[1], [1, {**card, "minutes": 11}], [1]])
+    assert "21 minutes for day 2" in over.value.detail
+    for bad in ({"minutes": False}, {"minutes": -1}, {"minutes": 1.5}, {"lesson": "  "}, {"other": 1}):
+        with pytest.raises(HTTPException) as invalid:
+            decode([[1], [{**card, **bad}], [1]])
+        assert invalid.value.status_code == 502
+
+
+@pytest.mark.parametrize("fallback_minutes", [20, 21])
+def test_planner_applies_limits_to_every_provider(monkeypatch, tmp_path, fallback_minutes):
+    req, owner, store = _prod(monkeypatch, tmp_path)
+    monkeypatch.setattr(planner, "choices", lambda *_: {"gym/a": ["gym", "Tile", "code", 15]})
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "claude-haiku")
+    prompts = []
+
+    def paid(p, system, prompt, **kw):
+        prompts.append(prompt)
+        return _reply(p, json.dumps({"title": "Too long", "days": [{"title": "A", "steps": [1, 1]}]}))
+
+    def fallback(config, prompt):
+        prompts.append(prompt)
+        card = dict(title="One", minutes=fallback_minutes, lesson="Read", question="Why?", answer="Because")
+        plan = {"title": "Plan", "days": [{"title": "A", "steps": [card]}]}
+        return json.dumps({"type": "text", "part": {"text": json.dumps(plan)}})
+
+    monkeypatch.setattr(planner.llm, "complete", paid)
+    monkeypatch.setattr(planner, "run", fallback)
+    goal = planner.Goal(goal="attention", minutes_per_day=20)
+    if fallback_minutes == 20:
+        assert planner.generate(req, goal, store, owner)["model"]["provider"] == "planner"
+    else:
+        with pytest.raises(HTTPException) as over:
+            planner.generate(req, goal, store, owner)
+        assert "20-minute limit" in over.value.detail
+    assert len(prompts) == 2 and all("at most 20 minutes" in p for p in prompts)
+    assert "exactly 3 study days" in planner.Goal(goal="attention", days=3).schedule()
+    assert planner.Goal(goal="attention").schedule() == ""
+    runs = [doc for _, doc in store.recent("plan_runs", "at", 10)]
+    assert len(runs) == 2 and sum(r["ok"] for r in runs) == int(fallback_minutes == 20)
 
 
 def test_plan_models_random_requested_and_fallbacks(monkeypatch, tmp_path):
