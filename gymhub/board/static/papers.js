@@ -329,15 +329,49 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head"><h1>Read a paper fast</h1></header>
       <p class="papers-lead">Understand a paper in under an hour: the core idea in plain words, the key figure or equation, what the authors measured, what is actually new, then a recall question. Every claim links to its page in the PDF. FlashAttention has a 20-minute first read too, and ends with a CPU exercise and a GPU kernel.</p>
+      ${anyPaperHtml()}
       ${Object.values(papers).map(paperCard).join("")}
       <div data-library></div>
       <div data-admin></div>
     </div>`;
+    bindAnyPaper(view);
     const slot = view.querySelector("[data-library]");
     const cards = await library.cards();
     if (slot?.isConnected && cards.length) slot.innerHTML = `<h2 class="papers-section">New papers</h2>${cards.map(libraryCard).join("")}`;
     const admin = view.querySelector("[data-admin]");
     if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
+  }
+
+  // "Read any paper": paste an arXiv or Hugging Face link; the board opens its path or drafts one on the spot.
+  function anyPaperHtml() {
+    if (guestMode()) return `<p class="small muted paper-any"><a href="/">Sign in</a> to open any arXiv paper as a paper path.</p>`;
+    return `<form class="panel paper-any" data-any>
+      <label for="paper-any-link"><b>Read any paper</b> <span class="muted small">Paste an arXiv or Hugging Face paper link. If GymHub has no path for it yet, one is drafted from the PDF now (about a minute).</span></label>
+      <div class="paper-any-row"><input id="paper-any-link" type="url" inputmode="url" placeholder="https://arxiv.org/abs/2205.14135" autocomplete="off" required>
+        <button class="button primary">Open</button></div>
+      <p class="small" role="status" data-any-status></p>
+    </form>`;
+  }
+
+  function bindAnyPaper(root) {
+    const form = root.querySelector("[data-any]");
+    if (!form) return;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = form.querySelector("[data-any-status]"), button = form.querySelector("button");
+      button.disabled = true;
+      status.textContent = "Looking for the paper…";
+      const slow = setTimeout(() => { status.textContent = "Reading the PDF and drafting a path. This takes about a minute; claims are checked against the PDF before you see them."; }, 1200);
+      try {
+        const found = await api("/api/papers/read", {method: "POST", body: JSON.stringify({arxiv: form.querySelector("input").value})});
+        location.hash = pathHref(found.id);
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        clearTimeout(slow);
+        button.disabled = false;
+      }
+    };
   }
 
   function libraryCard(card) {
@@ -373,16 +407,18 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         let found = null;
         try { found = await get(`/api/guest/papers/${encodeURIComponent(id)}`); } catch {}
         if (!found && !guestMode() && typeof api === "function") {
-          try { found = await api(`/api/admin/papers/${encodeURIComponent(id)}`); } catch {}
+          try { found = await api(`/api/papers/${encodeURIComponent(id)}`); } catch {}
         }
-        if (found && found.status !== "draft" && found.status !== "hidden") cache.set(id, found);
+        if (found && !found.status) cache.set(id, found);
         return found;
       },
       forget(id) { id ? cache.delete(id) : cache.clear(); },
       banner(paper) {
         if (!paper.drafted && !paper.status) return "";
-        const status = paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
-        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF and reviewed before publishing. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. See a mistake? Select it and press Comment.</p>`;
+        const fresh = paper.status === "fresh";
+        const status = fresh ? `<b class="paper-status">Not reviewed yet</b> · drafted on request. `
+          : paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
+        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF${fresh ? "" : " and reviewed before publishing"}. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. See a mistake? Select it and press Comment.</p>`;
       },
     };
   })();

@@ -173,8 +173,8 @@ def drafting(monkeypatch):
         return paperpaths.verify(p, raw())[0], {"claims_kept": 2, "model": "claude-sonnet-5-5", "usd": 0.2}
 
     monkeypatch.setattr(board_papers, "model", lambda: SimpleNamespace(id="claude", public=lambda: {"id": "claude"}))
-    real = board_papers.make_draft
-    monkeypatch.setattr(board_papers, "make_draft", lambda store, arxiv, replace=False: real(store, arxiv, replace, fake_fetch, fake_draft))
+    monkeypatch.setattr(paperpaths, "fetch", fake_fetch)
+    monkeypatch.setattr(paperpaths, "draft", fake_draft)
     board_papers._forget()
     return calls
 
@@ -231,3 +231,39 @@ def test_no_model_means_no_drafts(board, monkeypatch):
     owner, _ann = _people(board)
     monkeypatch.setattr(board_papers, "model", lambda: None)
     assert owner.post("/api/admin/papers/draft", json={"arxiv": "2612.00001"}, headers=H).status_code == 503
+
+
+def test_members_read_any_paper_on_the_fly_within_a_daily_cap(board, drafting, monkeypatch):
+    owner, ann = _people(board)
+    monkeypatch.setattr(board_papers, "MEMBER_DAILY", 1)
+    assert client(board).post("/api/papers/read", json={"arxiv": "2612.00001"}, headers=H).status_code == 401
+    made = ann.post("/api/papers/read", json={"arxiv": "https://huggingface.co/papers/2612.00001"}, headers=H).json()
+    assert made == {"id": "speculative-widgets", "status": "fresh", "new": True}
+    # Readable by members with the link, labelled; not listed for everyone until an admin publishes it.
+    assert ann.get("/api/papers/speculative-widgets").json()["status"] == "fresh"
+    assert client(board).get("/api/guest/papers").json() == {"papers": []}
+    # The same paper again costs nothing; a new one is over the cap.
+    assert ann.post("/api/papers/read", json={"arxiv": "2612.00001"}, headers=H).json()["new"] is False
+    assert ann.post("/api/papers/read", json={"arxiv": "2612.00002"}, headers=H).status_code == 429
+    assert owner.get("/api/admin/papers").json()["papers"][0]["status"] == "fresh"
+    owner.post("/api/admin/papers/speculative-widgets", json={"action": "hide"}, headers=H)
+    assert ann.get("/api/papers/speculative-widgets").status_code == 404
+    assert ann.post("/api/papers/read", json={"arxiv": "2612.00001"}, headers=H).status_code == 409
+
+
+def test_admin_submits_an_agent_written_draft_checked_on_the_board(board, drafting):
+    owner, ann = _people(board)
+    bad = raw()
+    bad["steps"][2]["claims"][0]["quote"] = "Widgets reduces latency by 9x everywhere on every GPU"
+    assert ann.post("/api/admin/papers/submit", json={"arxiv": "2612.00001", "draft": bad}, headers=H).status_code == 403
+    row = owner.post("/api/admin/papers/submit", json={"arxiv": "2612.00001", "draft": bad}, headers=H).json()
+    assert row["status"] == "draft" and row["report"]["claims_kept"] == 1
+    assert any("not found" in d["why"] for d in row["report"]["claims_dropped"])
+
+
+def test_cli_checks_an_agent_written_draft(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(paperpaths, "fetch", lambda arxiv: paper())
+    (tmp_path / "draft.json").write_text(json.dumps(raw()))
+    assert paperpaths.main(["check", "https://arxiv.org/abs/2612.00001", str(tmp_path / "draft.json"), "--out", str(tmp_path / "out")]) == 0
+    path = json.loads((tmp_path / "out" / "speculative-widgets.json").read_text())
+    assert path["arxiv"] == "2612.00001" and "2 claims kept" in capsys.readouterr().out
