@@ -21,6 +21,12 @@ async function check(browser, width) {
   await paper.locator("a.button").click();
   await page.locator(".paper-path h1").filter({hasText:"FlashAttention"}).waitFor();
   await shot("paper");
+  // Keep the exact exercise through sign-in.
+  const exercise = page.locator("#prove .paper-prove-list a").first();
+  assert.equal(await exercise.getAttribute("href"), "/#/gym/flash-attention/shard_merge");
+  await exercise.click();
+  await page.locator("#local-form").waitFor();
+  assert.equal(new URL(page.url()).hash, "#/gym/flash-attention/shard_merge");
   // The simulations stay reachable by link even though the front door no longer promotes them.
   await page.goto(new URL("/guest#/tasks/boxoffice/1/team", base).href);
   await page.locator(".bo h1").filter({hasText:"Last 100 Seats"}).waitFor();

@@ -29,7 +29,10 @@ def version(gym, problem):
 
 
 class Report(BaseModel, extra="forbid"):
-    activity: str = Field(max_length=220, pattern=r"^(gym/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+|plan/[0-9]+/[0-9]+)$")
+    activity: str = Field(max_length=220, pattern=(
+        r"^(gym/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+|plan/[0-9]+/[0-9]+|"
+        r"paper/[a-z0-9-]+/(quick|full)/[a-z0-9_-]+)$"
+    ))
     version: str = Field(pattern=r"^[a-f0-9]{1,64}$")
     category: Literal["unclear", "solution", "grader", "too_easy", "too_hard"]
     note: str = Field(default="", max_length=2000)
