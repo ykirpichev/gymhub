@@ -333,3 +333,79 @@ def draft(paper: Paper, provider, complete=None, max_tokens: int = 12000) -> tup
     report.update(model=getattr(reply, "model", ""), provider=getattr(provider, "id", ""), usd=round(getattr(reply, "usd", 0.0), 4),
                   input_tokens=getattr(reply, "input_tokens", 0), output_tokens=getattr(reply, "output_tokens", 0))
     return path, report
+
+
+# ---- command line: for agents and people with their own model keys ------------------------------------------------
+
+def spec() -> str:
+    """What a draft must look like: the same instructions the board's model gets. An agent writing a draft itself
+    follows this, then `check` (or the board's admin import) verifies it against the PDF."""
+    return SYSTEM
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+    import sys
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(prog="python -m gymhub.paperpaths", description=(
+        "Paper paths from arXiv papers. `draft` asks a model (ANTHROPIC_API_KEY/OPENAI_API_KEY); `check` verifies a draft "
+        "an agent wrote itself (`spec` prints the format); `pages` prints the PDF text by page for an agent to read."))
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("draft", help="fetch the paper, draft a path with a model, verify it")
+    d.add_argument("link", nargs="+", help="arXiv or Hugging Face links, ids, or a file of them (@file)")
+    d.add_argument("--model", default="claude", help="provider id from gymhub/llm.py (default claude)")
+    d.add_argument("--out", type=Path, default=Path("."), help="folder for <id>.json and <id>.report.json")
+    c = sub.add_parser("check", help="verify an agent-written draft (JSON in the spec's shape) against the PDF")
+    c.add_argument("link")
+    c.add_argument("draft", type=Path)
+    c.add_argument("--out", type=Path, default=Path("."))
+    p = sub.add_parser("pages", help="print the paper's metadata and page-numbered text (what the model reads)")
+    p.add_argument("link")
+    sub.add_parser("spec", help="print the draft format")
+    args = parser.parse_args(argv)
+
+    def ids_of(values):
+        text = " ".join(Path(v[1:]).read_text() if v.startswith("@") else v for v in values)
+        found = parse_ids(text)
+        if not found:
+            parser.error("no arXiv id found")
+        return found
+
+    def write(path, report, out):
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f"{path['id']}.json").write_text(json.dumps(path, indent=2, ensure_ascii=False) + "\n")
+        (out / f"{path['id']}.report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        print(f"{path['arxiv']} -> {out / (path['id'] + '.json')}: {report['claims_kept']} claims kept, "
+              f"{len(report['claims_dropped'])} dropped, {len(report['links_dropped'])} links dropped"
+              + (f", ${report['usd']}" if report.get("usd") is not None else ""))
+
+    if args.cmd == "spec":
+        print(SYSTEM)
+        return 0
+    if args.cmd == "pages":
+        print(prompt_text(fetch(ids_of([args.link])[0]), limit=10**9))
+        return 0
+    if args.cmd == "check":
+        paper = fetch(ids_of([args.link])[0])
+        path, report = verify(paper, parse_json(args.draft.read_text()))
+        write(path, report, args.out)
+        return 0
+    from gymhub import llm
+
+    provider = llm.get(args.model)
+    if provider is None or not provider.configured():
+        print(f"model {args.model!r} is not configured (set its API key)", file=sys.stderr)
+        return 2
+    failed = 0
+    for arxiv in ids_of(args.link):
+        try:
+            write(*draft(fetch(arxiv), provider), args.out)
+        except Exception as error:  # noqa: BLE001 - one bad paper should not stop a digest
+            failed += 1
+            print(f"{arxiv}: {error}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

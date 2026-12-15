@@ -35,6 +35,7 @@ async function check(browser, width, admin) {
       const body = route.request().postDataJSON();
       posts.push([key, body]);
       if (key === "/api/admin/papers/links") return route.fulfill({json: {papers: [{arxiv: "2612.18627", id: "lento"}, {arxiv: "2612.16318", id: null}]}});
+      if (key === "/api/papers/read") return route.fulfill({json: {id: "lento", status: "fresh", new: true}});
       if (key === "/api/admin/papers/draft") return route.fulfill({json: {id: "lingsante", title: "LingSante", status: "draft", report: {claims_kept: 4}}});
       return route.fulfill({json: {}});
     }
@@ -64,6 +65,12 @@ async function check(browser, width, admin) {
     await fits();
   } else {
     assert.equal(await page.locator(".paper-admin").count(), 0);
+    // A member opens any paper by link: the board finds or drafts its path, then the reader opens it.
+    await page.locator("[data-any] input").fill("https://huggingface.co/papers/2612.18627");
+    await page.locator("[data-any] button").click();
+    await page.locator(".paper-path h1").filter({hasText: "Lento 1.0"}).waitFor();
+    assert.deepEqual(posts.filter(([key]) => key === "/api/papers/read").map(([, body]) => body), [{arxiv: "https://huggingface.co/papers/2612.18627"}]);
+    await page.goto(origin + "/#/papers");
   }
   await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).click();
   await page.locator(".paper-path h1").filter({hasText: "Lento 1.0"}).waitFor();

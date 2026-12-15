@@ -1,8 +1,14 @@
 """Paper paths an admin imports from arXiv links (gymhub/paperpaths.py drafts and checks them).
 
-    paper_paths/{id}   kind "paper", arxiv, status (draft | published | hidden), path (what papers.js renders), report
-                       (what the checks dropped, model, cost), created_at, updated_at
+    paper_paths/{id}   kind "paper", arxiv, status (draft | fresh | published | hidden), path (what papers.js renders),
+                       report (what the checks dropped, model, cost), requested_by (uid of a member's on-demand read),
+                       created_at, updated_at
     paper_paths_meta/daily   day, count: drafts made today (DAILY_DRAFTS caps model spend)
+    paper_paths_meta/m_{uid}  day, count: one member's on-demand drafts today (MEMBER_DAILY)
+
+On the fly: any signed-in member can paste an arXiv link on Papers ("Read any paper"). If the board has a path for
+that paper they open it; otherwise the board drafts one there and then (same checks) with status "fresh": readable
+by signed-in members who have the link, marked "not reviewed yet", not listed until an admin publishes it.
 
 An admin pastes links (one paper, a list, or a whole Hugging Face digest) on the Papers page. The page drafts
 them one by one (one request per paper: fetch the PDF, one model call, the checks), then the admin reads each
@@ -23,7 +29,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from gymhub import llm, paperpaths
-from gymhub.board.auth import User, require_admin
+from gymhub.board.auth import User, current_user, require_admin
 from gymhub.store import now
 
 router = APIRouter()
@@ -31,6 +37,7 @@ router = APIRouter()
 COLLECTION = "paper_paths"
 META = "paper_paths_meta"
 DAILY_DRAFTS = int(os.environ.get("GYMHUB_PAPER_DRAFTS_PER_DAY", "40"))
+MEMBER_DAILY = int(os.environ.get("GYMHUB_PAPER_MEMBER_DRAFTS_PER_DAY", "3"))
 CACHE_SECONDS = 300
 MODELS = ("claude", "openai", "deepseek")  # first configured one drafts; GYMHUB_PAPER_MODEL picks another
 RESERVED = {"flash-attention"}  # hand-written paths in papers.js
@@ -164,6 +171,17 @@ def _take_slot(store):
     store.transact(META, "daily", apply)
 
 
+def _take_member_slot(store, uid: str):
+    def apply(doc):
+        doc = doc or {}
+        count = doc.get("count", 0) if doc.get("day") == _today() else 0
+        if count >= MEMBER_DAILY:
+            raise HTTPException(429, f"You can open {MEMBER_DAILY} new papers a day. Papers already on the board stay free to read.")
+        return {"day": _today(), "count": count + 1}
+
+    store.transact(META, f"m_{uid}", apply)
+
+
 def _free_id(store, wanted: str, arxiv: str) -> str:
     doc_id = wanted if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,60}", wanted or "") else "arxiv-" + arxiv.replace(".", "-")
     other = store.get(COLLECTION, doc_id)
@@ -172,34 +190,29 @@ def _free_id(store, wanted: str, arxiv: str) -> str:
     return doc_id
 
 
-def make_draft(store, arxiv: str, replace: bool = False, fetch=paperpaths.fetch, draft=paperpaths.draft) -> tuple[str, dict]:
+def make_draft(store, arxiv: str, replace: bool = False, *, status: str = "draft", uid: str | None = None) -> tuple[str, dict]:
     existing = _by_arxiv(store, arxiv)
     if existing and not replace:
         return existing
     provider = model()
     if provider is None:
         raise HTTPException(503, "No model is configured to draft paper paths (set ANTHROPIC_API_KEY or OPENAI_API_KEY).")
+    if uid:
+        _take_member_slot(store, uid)
     _take_slot(store)
     try:
-        paper = fetch(arxiv)
+        paper = paperpaths.fetch(arxiv)
     except LookupError as error:
         raise HTTPException(404, str(error)) from error
     except Exception as error:  # noqa: BLE001 - arXiv down, PDF too big, no text
         raise HTTPException(502, f"Could not read arXiv {arxiv}: {error}") from error
     try:
-        path, report = draft(paper, provider)
+        path, report = paperpaths.draft(paper, provider)
     except llm.ProviderError as error:
         raise HTTPException(502, f"The model failed: {error}") from error
     except ValueError as error:
         raise HTTPException(422, f"The draft did not pass the checks: {error}") from error
-    doc_id = existing[0] if existing else _free_id(store, path["id"], arxiv)
-    path["id"] = doc_id
-    path["drafted"] = {"model": report.get("model"), "at": now()}
-    doc = {"kind": "paper", "arxiv": arxiv, "status": "draft", "path": path, "report": report, "updated_at": now(),
-           "created_at": (existing[1].get("created_at") if existing else None) or now()}
-    store.set(COLLECTION, doc_id, doc)
-    _forget()
-    return doc_id, doc
+    return store_path(store, arxiv, path, report, status, uid)
 
 
 @router.post("/api/admin/papers/draft")
@@ -208,6 +221,48 @@ async def admin_draft(body: Draft, _admin: User = Depends(require_admin)):
     if len(ids) != 1:
         raise HTTPException(400, "Give one arXiv id, such as 2205.14135")
     doc_id, doc = await run_in_threadpool(make_draft, _store(), ids[0], body.replace)
+    return _row(doc_id, doc)
+
+
+class Submitted(BaseModel):
+    arxiv: str = Field(max_length=300)
+    draft: dict  # the spec's shape (python -m gymhub.paperpaths spec), written by an agent or a person
+
+
+def store_path(store, arxiv: str, path: dict, report: dict, status: str = "draft", uid: str | None = None) -> tuple[str, dict]:
+    existing = _by_arxiv(store, arxiv)
+    doc_id = existing[0] if existing else _free_id(store, path["id"], arxiv)
+    path["id"] = doc_id
+    path["drafted"] = {"model": report.get("model") or "submitted", "at": now()}
+    doc = {"kind": "paper", "arxiv": arxiv, "status": existing[1].get("status", status) if existing else status, "path": path,
+           "report": report, "updated_at": now(), **({"requested_by": uid} if uid else {}),
+           "created_at": (existing[1].get("created_at") if existing else None) or now()}
+    store.set(COLLECTION, doc_id, doc)
+    _forget()
+    return doc_id, doc
+
+
+@router.post("/api/admin/papers/submit")
+async def admin_submit(body: Submitted, _admin: User = Depends(require_admin)):
+    """A draft an agent wrote itself (no model call here): the board fetches the PDF and runs the same checks."""
+    ids = paperpaths.parse_ids(body.arxiv)
+    if len(ids) != 1:
+        raise HTTPException(400, "Give one arXiv id")
+
+    def run():
+        try:
+            paper = paperpaths.fetch(ids[0])
+        except LookupError as error:
+            raise HTTPException(404, str(error)) from error
+        except Exception as error:  # noqa: BLE001
+            raise HTTPException(502, f"Could not read arXiv {ids[0]}: {error}") from error
+        try:
+            path, report = paperpaths.verify(paper, body.draft)
+        except ValueError as error:
+            raise HTTPException(422, f"The draft did not pass the checks: {error}") from error
+        return store_path(_store(), ids[0], path, report)
+
+    doc_id, doc = await run_in_threadpool(run)
     return _row(doc_id, doc)
 
 
@@ -263,3 +318,32 @@ def admin_edit(paper_id: str, body: Edit, _admin: User = Depends(require_admin))
     store.set(COLLECTION, paper_id, {"path": path, "updated_at": now(), "edited": True}, merge=True)
     _forget()
     return {"id": paper_id}
+
+
+# ---- members: read any paper on the fly ------------------------------------------------------------------------
+
+@router.post("/api/papers/read")
+async def read_any(body: Draft, user: User = Depends(current_user)):
+    """A member's "Read any paper": the board's path for this arXiv paper, drafted now if there is none yet."""
+    ids = paperpaths.parse_ids(body.arxiv)
+    if len(ids) != 1:
+        raise HTTPException(400, "Paste one arXiv or Hugging Face paper link, such as https://arxiv.org/abs/2205.14135")
+    store = _store()
+    existing = await run_in_threadpool(_by_arxiv, store, ids[0])
+    if existing:
+        doc_id, doc = existing
+        if doc.get("status") == "hidden" or (doc.get("status") == "draft" and not user.is_admin):
+            raise HTTPException(409, "This paper's path is waiting for an admin's review. Try again later.")
+        return {"id": doc_id, "status": doc.get("status"), "new": False}
+    doc_id, doc = await run_in_threadpool(lambda: make_draft(store, ids[0], status="fresh", uid=None if user.is_admin else user.uid))
+    return {"id": doc_id, "status": doc["status"], "new": True}
+
+
+@router.get("/api/papers/{paper_id}")
+def member_paper(paper_id: str, user: User = Depends(current_user)):
+    """A path for a signed-in reader: published ones, fresh on-demand ones (by link), and drafts for admins."""
+    doc = _store().get(COLLECTION, paper_id)
+    allowed = {"published", "fresh"} | ({"draft", "hidden"} if user.is_admin else set())
+    if not doc or doc.get("status") not in allowed:
+        raise HTTPException(404, "No such paper")
+    return {**doc["path"], "status": doc.get("status")}
