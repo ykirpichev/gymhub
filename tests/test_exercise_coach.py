@@ -183,7 +183,10 @@ def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people
     monkeypatch.setattr(planner, "_upstream", lambda payload, headers, timeout: stream("POST", planner.UPSTREAM, json=payload, headers=headers, timeout=timeout))
     body = {"gym": "g1", "exercise": "p", "context": "for (auto row : kernels)", "question": "How can I optimize it?"}
     response = c.post("/api/plans/chat", headers={**H, "Accept": "application/x-ndjson"}, json={**body, "selection": True})
-    assert response.json()["text"] == answer
+    # A coding selection streams like any other answer, so a long one never sits on "Thinking…".
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    events = [json.loads(line) for line in response.text.splitlines() if line]
+    assert "".join(e.get("text", "") for e in events) == answer and events[-1] == {"done": True}
     assert "only the selection" in prompts[-1]
     assert submit(c, check).status_code == 409
     assert c.post("/api/plans/chat", headers=H, json={**body, "coach_action": "review"}).json()["text"] == answer

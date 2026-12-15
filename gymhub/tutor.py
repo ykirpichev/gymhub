@@ -209,7 +209,7 @@ def build_prompt(action: str, *, gym_title: str, lang: str, statement: str, hint
 def _client():
     import anthropic
 
-    return anthropic.Anthropic(timeout=120, max_retries=2)
+    return anthropic.Anthropic(timeout=120, max_retries=1)  # a stalled reply fails in minutes, not six
 
 
 def check_budget(store, uid: str, unlimited: bool) -> None:

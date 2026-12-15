@@ -384,7 +384,7 @@ def complete(p: Provider, system: str, prompt: str, **kwargs) -> Reply:
 def _anthropic(p, system, prompt, max_tokens, effort, client):
     import anthropic
 
-    client = client or anthropic.Anthropic(api_key=p.key(), timeout=120, max_retries=2)
+    client = client or anthropic.Anthropic(api_key=p.key(), timeout=120, max_retries=1)
     started = time.monotonic()
     first = None
     with client.beta.messages.stream(
