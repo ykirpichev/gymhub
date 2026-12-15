@@ -27,7 +27,10 @@
       <div class="content-comment-actions"><span role="status" data-status></span>
         <button type="button" class="ghost" data-close>Cancel</button><button class="primary" data-send>Send</button></div>
     </form>`;
-  document.body.append(button, dialog);
+  const launch = document.createElement("div");
+  launch.className = "feedback-launch";
+  launch.append(button, learnerReports.button);
+  document.body.append(launch, dialog);
   const form = dialog.querySelector("form");
   const status = dialog.querySelector("[data-status]");
   const send = dialog.querySelector("[data-send]");
@@ -44,7 +47,8 @@
     return (h?.textContent || document.title || "").trim().slice(0, 200);
   }
   function refresh() {
-    button.hidden = !(typeof state !== "undefined" && state.me) || dialog.open;
+    launch.hidden = !(typeof state !== "undefined" && state.me) || dialog.open;
+    button.hidden = launch.hidden;
   }
   document.addEventListener("selectionchange", () => {
     const text = selectedText();

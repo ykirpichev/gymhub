@@ -1429,8 +1429,12 @@ select[data-play-as], #env-play-as { max-width: 100%; }
 .code-suggestions small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 
 /* "Comment on this page" (content-feedback.js): bottom left, away from the tutor launcher on the right. */
+.feedback-launch {
+  position: fixed; left: 12px; bottom: 32px; z-index: 10; display: flex; gap: 5px; max-width: calc(100vw - 85px);
+}
+.feedback-launch[hidden] { display: none; }
 .content-comment-launch {
-  position: fixed; left: 18px; bottom: 32px; z-index: 10; display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px;
   font-size: 13px; font-weight: 600; padding: 7px 11px; border-radius: 18px; background: var(--panel);
   color: var(--muted); border: 1px solid var(--line); box-shadow: 0 2px 8px #0001; cursor: pointer;
 }
@@ -1449,3 +1453,8 @@ dialog.content-comment::backdrop { background: #0005; }
 .content-comment p { margin: 0; }
 .content-comment-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .content-comment-actions [role=status] { margin-right: auto; font-size: 13px; }
+.learner-reports { padding: 16px; overflow-wrap: anywhere; }
+.learner-reports form { padding: 12px 0; }
+.learner-reports article { padding: 12px 0; border-top: 1px solid var(--line); }
+.learner-reports p { margin: 8px 0; white-space: pre-wrap; }
+.learner-reports footer { display: flex; gap: 8px; flex-wrap: wrap; }
