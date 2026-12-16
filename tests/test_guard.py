@@ -464,6 +464,8 @@ def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatc
         fuse.add(kind, -threshold)
     assert not fuse.due()
     fuse.flushed_at -= 540
+    assert not fuse.due()
+    fuse.flushed_at -= 300
     assert fuse.due()
 
 

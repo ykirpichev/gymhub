@@ -156,7 +156,7 @@ size. What the board does to stay inside it:
   five minutes. Store writes that affect pending work or worker access update the marker atomically.
   Launching a run clears the local result. A full check every six hours covers changes made
   outside the store. The daily usage counter
-  batches quiet production traffic for up to ten minutes and resumes minute checks under load
+  batches quiet production traffic for up to fifteen minutes and resumes minute checks under load
   or near a limit. Staging keeps its separate limits.
 - **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
   first pass adds one transaction to a request that already writes; each member is written once a day
@@ -164,8 +164,8 @@ size. What the board does to stay inside it:
   documents and is cached for 5 minutes. About 2 writes per active member a day.
 
 The daily regression test in `tests/test_poll_cost.py` budgets fewer than 500 reads for one
-warm instance running the dispatcher with or without one always-connected idle
-admin worker. Cold starts, additional instances and workers, guest visits, jobs and signed-in
+warm instance running the dispatcher with zero, one or two always-connected idle
+admin workers. Cold starts, additional instances and workers, guest visits, jobs and signed-in
 traffic add reads. The first guest request after a gym or version write builds a shared
 summary from validated public repository activities. Later requests read one document.
 Activity detail always rechecks live visibility and publication. A completed course seeding
