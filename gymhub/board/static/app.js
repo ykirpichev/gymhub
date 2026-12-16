@@ -467,6 +467,41 @@ function runChart(runs, targets, next) {
 }
 
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
+// The quantum course has five core units followed by optional review tracks.
+function quantumSyllabus(problems, guest = false) {
+  const units = [
+    ["quantum_intro", "bell_counts", "reduced_qubit", "Entanglement"],
+    ["symplectic_checks", "syndrome_collision", "optimal_recovery", "Error correction"],
+    ["phase_kickback", "sine_probe", "qpe_distribution", "Phase estimation"],
+    ["two_level_model", "coupling_gap", "price_experiment", "Spectroscopy"],
+    ["block_encoding", "identity_shift", "spectral_filter", "Qubitization"],
+  ];
+  const entries = new Map(problems.map(p => [p.slug, p]));
+  const link = (slug, label) => `<a href="#/gym/quantum-computing/${slug}" title="${esc(entries.get(slug).title)}">${label}</a>`;
+  if (guest) {
+    if (!units.every(([slug]) => entries.has(slug))) return "";
+    return `<details class="qc-guest-map"><summary>Course syllabus · Five units</summary>
+      <ol>${units.map(([slug, , lab, title]) => `<li>${link(slug, title)}${entries.has(lab) ? " · " + link(lab, "Python lab") : ""}</li>`).join("")}</ol>
+      <p>Use the worked examples and self-checks here. Sign in for graded problem sets and the final report.</p>
+    </details>`;
+  }
+  if (!["first_shot", "referee_report", ...units.flatMap(row => row.slice(0, 3))].every(id => entries.has(id))) return "";
+  return `<nav class="qc-syllabus" aria-label="Quantum computing syllabus">
+    <div class="qc-heading"><h3>Course syllabus</h3>${link("first_shot", "Review the fundamentals →")}</div>
+    <div class="qc-units">${units.map(([lecture, practice, lab, title], i) => {
+      const group = problems.filter(p => p.track === entries.get(lecture).track);
+      const duration = group.reduce((total, p) => total + (Number(p.minutes) || 0), 0);
+      return `<div class="qc-unit">
+        <span class="qc-tag">Unit 0${i + 1}</span>
+        <strong>${link(lecture, title)}</strong><small>${duration} min</small>
+        <div>${link(practice, "Practice")} · ${link(lab, "Lab")}</div>
+      </div>`;
+    }).join("")}</div>
+    <div class="qc-final"><b>Final assignment</b> ${link("referee_report", "Review a quantum speedup claim →")}</div>
+  </nav>`;
+}
+
+
 async function renderGym(gymId) {
   const data = await flashCourse.load(gymId);
   if (data.packages && gymId !== data.gym.id) {
@@ -533,7 +568,7 @@ async function renderGym(gymId) {
     time, gym.requires?.gpu ? "GPU required" : "",
   ].filter(Boolean);
   view.innerHTML = `
-    <div class="studio course-page">
+    <div class="studio course-page${gymId === "quantum-computing" ? " qc-course" : ""}">
     ${hardwareCourse?.number ? `<a class="gpu-path-link" href="#/gyms/gpu-design">From Transistors to Your Own GPU · Course ${hardwareCourse.number} of 8 ${studioIcon("arrow")}</a>` : ""}
     <section class="gym-intro">
       <div class="studio-head">
@@ -561,6 +596,7 @@ async function renderGym(gymId) {
       ${data.diagnostic ? courseDiagnostic.entry(gymId, data.diagnostic) : ""}
     </section>
     ${gymId === "pytorch-numpy" ? '<section class="panel tensor-entry" aria-label="Adaptive practice"><a href="#/plans/map">Explore interactive drills →</a></section>' : ""}
+    ${gymId === "quantum-computing" ? quantumSyllabus(path) : ""}
     ${relatedActivities(gymId)}
     <div class="studio-head catalog-count"><h2>Course outline</h2><span id="f-count" role="status"></span>
       <button id="clear-course" hidden>Clear filters</button></div>
