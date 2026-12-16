@@ -214,6 +214,8 @@ const guestPractice = (() => {
         <a href="/#/gym/${key}">Sign in for the full course</a>
         <a class="button" href="${next ? "#/gym/"+keyFor(course,next) : "#/"}">${next ? "Next · "+esc(next.title)+" →" : "Back to guest practice"}</a></footer>
     </article>`;
+    const heading = view.querySelector(".guest-work .markdown > h1:first-child");
+    if (heading?.textContent.trim() === step.title.trim()) heading.remove();
     if (gym === "quantum-computing") {
       const available = new Set(course.steps.map(item => item.slug));
       const article = view.querySelector(".guest-work .markdown");
@@ -228,8 +230,6 @@ const guestPractice = (() => {
         }
       }
     }
-    const heading = view.querySelector(".guest-work .markdown > h1:first-child");
-    if (heading?.textContent.trim() === step.title.trim()) heading.remove();
     const status = view.querySelector("#guest-status");
     function mark(value) {
       const saved = save("done:" + key, value ? "1" : null);
