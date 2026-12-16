@@ -10,12 +10,12 @@ from gymhub.board import paper_release as release, papers
 from gymhub.store import now, open_store
 
 
-def eligible(doc, pid, doc_id, *, focused=False):
+def eligible(doc, pid, doc_id, *, focused=False, correcting=False):
     if (not doc or doc.get("status") != "draft" or doc.get("kind") != "paper" or doc.get("arxiv") != pid
-            or doc.get("requested_by") or doc.get("edited") or "before_focus" in doc
+            or doc.get("requested_by") or doc.get("edited") or "before_correction" in doc
             or not doc.get("created_at") or not doc.get("updated_at")
-            or ("before_repair" in doc) != focused
-            or (not focused and doc["created_at"] != doc["updated_at"])):
+            or (not correcting and (("before_repair" in doc) != focused or "before_focus" in doc))
+            or (not correcting and not focused and doc["created_at"] != doc["updated_at"])):
         raise release.AlreadyHandled
     path = papers._path(doc)
     origin = path.get("drafted") or {}
@@ -24,9 +24,21 @@ def eligible(doc, pid, doc_id, *, focused=False):
         raise release.AlreadyHandled
     report = doc["report"]
     reasons = report.get("review") or []
-    if focused:
-        if origin.get("at") != doc["updated_at"]:
+    if (focused or correcting) and origin.get("at") != doc["updated_at"]:
+        raise release.AlreadyHandled
+    if correcting:
+        # An exact results correction is only for a source-format failure or a specific
+        # conditions critique from a completed safe review. No incomplete or split decisions.
+        coverage = ["Check source coverage"] + ["Verify the quoted result on page " + str(item["page"])
+                                                for item in release.evidence_defects(path)]
+        conditions = (len(reasons) == 1 and reasons[0].startswith("Check conditions. ")
+                      and report.get("repair_criteria") == ["conditions"])
+        if (report.get("claims_kept") != 4 or any(report.get(field) != [] for field in
+                                                   ("claims_dropped", "links_dropped", "steps_dropped"))
+                or (not conditions and (reasons != coverage or len(path["steps"][2].get("read", [])) < 2))):
             raise release.AlreadyHandled
+        return path, None
+    if focused:
         # Only a lost reading target, never a lost claim, answer disagreement or missing vote.
         dropped = report.get("links_dropped") or []
         if (len(dropped) == 1 and report.get("claims_kept") == 4
@@ -58,20 +70,26 @@ def eligible(doc, pid, doc_id, *, focused=False):
     return path, release.repair_context(path, criteria, reason)
 
 
-def repair(store, pid, *, focus=None):
+def repair(store, pid, *, focus=None, correction=None):
     if not re.fullmatch(r"\d{4}\.\d{4,5}", pid):
         raise ValueError("Expected arXiv ID")
     doc_id = "arxiv-" + pid.replace(".", "-")
     snapshot = store.get(papers.COLLECTION, doc_id)
-    prior, advice = eligible(snapshot, pid, doc_id, focused=focus is not None)
+    correcting = correction is not None
+    prior, advice = eligible(snapshot, pid, doc_id, focused=focus is not None, correcting=correcting)
+    if correcting:
+        if (focus is not None or correction["id"] != doc_id or correction["at"] != snapshot["updated_at"]
+                or not isinstance(correction["results"].get("aid"), str)):
+            raise release.AlreadyHandled
+        correction = correction["results"]
     paper = release.fetch_source(pid)
     if paper.arxiv != pid or paper.title != prior["full"]:
         raise ValueError("Source identity changed")
-    if focus is not None:
-        if len(focus) > 2200 or snapshot["report"].get("source_hash") != release.source_hash(paper):
+    if focus is not None or correcting:
+        if len(focus or "") > 2200 or snapshot["report"].get("source_hash") != release.source_hash(paper):
             raise ValueError("Invalid suggestion or changed source")
     papers._take_slot(store)
-    path, report = release.assess(paper, None, held=(prior, advice), focus=focus)
+    path, report = release.assess(paper, None, held=(prior, advice), focus=focus, correction=correction)
     approved = report["review"] == []
     stamp = now()
     path.update(id=doc_id, submitted=paper.published,
@@ -84,7 +102,7 @@ def repair(store, pid, *, focus=None):
         if doc != snapshot:
             raise release.AlreadyHandled
         # The previous version is private. Only the current path is served to guests.
-        archive = "before_focus" if focus is not None else "before_repair"
+        archive = "before_correction" if correcting else ("before_focus" if focus is not None else "before_repair")
         return {**doc, archive: {"path": doc["path"], "report": doc["report"]},
                 "status": status, "updated_at": stamp, "path": papers.encode_path(path), "report": report}
 
@@ -94,11 +112,15 @@ def repair(store, pid, *, focus=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == "focus"):
-        raise SystemExit("Expected one arXiv ID and optional focus")
-    focus = os.environ.get("GYMHUB_EDITOR_NOTE", "") if len(sys.argv) == 3 else None
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] in {"focus", "correct"}):
+        raise SystemExit("Expected one arXiv ID and optional focus or correct")
+    mode = sys.argv[2] if len(sys.argv) == 3 else None
+    focus = os.environ.get("GYMHUB_EDITOR_NOTE", "") if mode == "focus" else None
     try:
-        result = repair(open_store(), sys.argv[1], focus=focus)
+        edit = json.loads(os.environ["GYMHUB_RESULT_EDIT"]) if mode == "correct" else None
+        if mode == "correct" and not isinstance(edit, dict):
+            raise ValueError("Expected an exact edit")
+        result = repair(open_store(), sys.argv[1], focus=focus, correction=edit)
     except release.AlreadyHandled:
         result = {"outcome": "skipped"}
     except Exception as exc:

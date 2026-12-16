@@ -222,3 +222,73 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
         assert receipt["outcome"] == "draft" and guest.status_code == 404
     with pytest.raises(release.AlreadyHandled):
         repair.repair(board.store, source.arxiv, focus="")
+
+
+@pytest.mark.parametrize("extra,valid", [(1, False), (2, True), (3, False)])
+def test_select_primary_reading_only_if_all_links_verify_and_one_matches_the_quote(extra, valid):
+    raw = sample()
+    raw["steps"][0]["read"].append({"page": extra, "find": "3 Method" if extra != 1 else "1 Introduction",
+                                    "label": "Also read"})
+    fixed, changes = release.anchor_links(paper(), raw)
+    assert len(fixed["steps"][0]["read"]) == (1 if valid else 2)
+    assert changes == (["problem"] if valid else [])
+
+
+@pytest.mark.parametrize("case", ["approve", "reject", "stale", "unsafe", "unchanged", "surplus"])
+def test_bound_results_correction_never_writes_a_verdict(board, monkeypatch, case):
+    source = paper()
+    raw = sample()
+    if case == "surplus":
+        raw["steps"][2]["read"].append({"page": 1, "find": "1 Introduction", "label": "Introduction"})
+    path, report = release.pp.verify(source, raw)
+    report.update(model="author", usd=0.01, review=["Check conditions. Specify workload"],
+                  repair_criteria=["conditions"], source_hash=release.source_hash(source))
+    if case == "unsafe":
+        report.update(review=["Check safe. Unsafe"])
+    if case == "surplus":
+        report.update(review=["Check source coverage"])
+    release.save(board.store, source.arxiv, path, report, 1)
+    doc_id = path["id"]
+    old = board.store.get(papers.COLLECTION, doc_id)
+    edit = {"id": doc_id, "at": old["updated_at"], "results": {"aid": path["steps"][2]["aid"]}}
+    if case != "unchanged":
+        edit["results"]["aid"] += " Compare with greedy decoding on an H100."
+    if case == "stale":
+        edit["at"] -= 1
+    calls = []
+
+    def complete(provider, system, prompt, **kwargs):
+        calls.append(system)
+        assert "Specify workload" not in prompt
+        if system == release.SOLVE:
+            assert '"correct"' not in prompt
+            candidate = release.pp.verify(source, release.restore(path))[0]
+            result = {"answers": [k for k, _ in release.blind(candidate)[1]]}
+        else:
+            assert system == release.AUDIT
+            result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
+            if case == "reject":
+                result.update(conditions=False, reason="Check workload again")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+
+    assess = release.assess
+    monkeypatch.setattr(release, "fetch_source", lambda pid: source)
+    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    if case in {"stale", "unsafe", "unchanged"}:
+        with pytest.raises(ValueError if case == "unchanged" else release.AlreadyHandled):
+            repair.repair(board.store, source.arxiv, correction=edit)
+        assert not calls and board.store.get(papers.COLLECTION, doc_id) == old
+        return
+    receipt = repair.repair(board.store, source.arxiv, correction=edit)
+    assert calls == [release.SOLVE, release.AUDIT]
+    saved = board.store.get(papers.COLLECTION, doc_id)
+    assert saved["before_correction"]["path"] == old["path"]
+    assert receipt["outcome"] == ("draft" if case == "reject" else "published")
+    assert saved["report"]["source_correction"] is True
+    public = client(board).get("/api/guest/papers/" + doc_id)
+    if case == "reject":
+        assert public.status_code == 404
+    else:
+        assert "before_correction" not in public.json() and public.json()["drafted"]["verified"]
+    with pytest.raises(release.AlreadyHandled):
+        repair.repair(board.store, source.arxiv, correction=edit)
