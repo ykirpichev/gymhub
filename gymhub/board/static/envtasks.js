@@ -2438,6 +2438,7 @@ async function renderEnvTask(gym, slug) {
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
   const setup = !shown && state.me?.can_run && (data.week || !Array.isArray(task.modes) || task.modes.includes("practice"));
+  const story = typeof repositoryStory === "function" ? repositoryStory(gym, slug) : {before:"", after:""};
   view.innerHTML = `
     ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
     <div class="repo-page ${setup ? "repo-setup" : ""} ${live ? "pair-live" : ""}">
@@ -2450,7 +2451,10 @@ async function renderEnvTask(gym, slug) {
     ${guided ? checkoutGuide(data, current, shown) : ""}
     <div class="pair-left">
     <section class="panel repo-brief">${guided ? '<details id="cl-brief"><summary>Repository brief, files and hints</summary>' : '<h2>Task brief</h2>'}
+      ${story.before}
+      ${typeof practicePitch === "function" && practicePitch(gym,slug) ? `<p class="repo-pitch">${esc(practicePitch(gym,slug))}</p>` : ""}
       <div class="markdown">${md(statement)}</div>
+      ${story.after}
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
         <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
         ${envTeamParts(task.team, null)}` : ""}

@@ -25,8 +25,8 @@ function rememberOutline(gymId, data) {
     slug: problem.slug, title: problem.title, difficulty: problem.difficulty, track: problem.track || "", kind: problem.kind || "code",
     warmup: Boolean(problem.warmup), status: exerciseState(data.progress, data.tests_changed, problem),
   }));
-  const summaries = Object.fromEntries((data.gym?.tracks || []).map((track) => [track.name, track.summary]));
-  return (state.outlines[gymId] = { at: Date.now(), gym: data.gym || {}, problems, summaries });
+  const gym = data.gym || {};
+  return (state.outlines[gymId] = {at: Date.now(), gym, problems, story:courseStory(gym, problems)});
 }
 
 function forgetOutline(gymId) {
@@ -86,8 +86,10 @@ function tocHtml(gymId, outline, slug) {
       const counted = items.filter((item) => item.kind !== "lesson" && !item.warmup);
       const done = counted.filter((item) => item.status.solved).length;
       const open = items.some((item) => item.slug === slug) || tracks.length === 1;
+      const intro = outline.story?.chapters.get(track);
       return `<details class="toc-track" ${open ? "open" : ""}><summary><span class="toc-track-name">${esc(track || "Exercises")}</span>
-          ${counted.length ? `<span class="muted small">${done} / ${counted.length}</span>` : ""}</summary>${items.map(row).join("")}</details>`;
+          ${counted.length ? `<span class="muted small">${done} / ${counted.length}</span>` : ""}</summary>
+          ${intro ? `<p class="track-summary">${esc(intro)}</p>` : ""}${items.map(row).join("")}</details>`;
     })
     .join("");
 }
@@ -99,7 +101,7 @@ function typingIn(target) {
 }
 
 // Called by route() once an exercise page is drawn. Draws nothing for a gym with a single exercise.
-async function mountCourseNav(gymId, slug) {
+async function mountCourseNav(gymId, slug, previousSlug) {
   const hash = location.hash;
   let outline;
   try {
@@ -140,6 +142,9 @@ async function mountCourseNav(gymId, slug) {
   // A question or lesson reads in one centred column: the bars go in it, above and under the content
   // (where a reader finishes a lesson). The code workspace fills the screen, so it gets only the top bar.
   const page = view.querySelector(".question-page");
+  const moment = storyMoment(outline.story, items, index, previousSlug);
+  (page || view).querySelector(".q-head")?.insertAdjacentHTML("afterend", moment.before);
+  (page || view.querySelector("#tab-statement"))?.insertAdjacentHTML("beforeend", moment.after);
   (page || view).insertAdjacentHTML("afterbegin", top);
   if (page) page.insertAdjacentHTML("beforeend", `<nav class="course-nav cn-bottom" aria-label="Course navigation">
     ${link(prev, "prev", true)}${link(next, "next", true)}</nav>`);
@@ -382,7 +387,7 @@ const flashCourse = (() => {
     };
   }
 
-  function render(data, problems) {
+  function render(data, problems, story) {
     const practice = problems.filter(p => p.kind !== "lesson");
     const done = list => list.filter(p => p.status.solved).length;
     const count = done(practice);
@@ -395,7 +400,8 @@ const flashCourse = (() => {
         <div class="ft-copy">
           <div class="ft-eyebrow">Python &nbsp; / &nbsp; Triton &nbsp; / &nbsp; CUDA</div>
           <h1>FlashAttention</h1>
-          <p>Trace one row by hand, then build an attention kernel that never stores the full score matrix. Explore FA1–FA4 in Python or benchmark your own Triton and CUDA kernels.</p>
+          <p>${esc(story?.hook || data.gym.description)}</p>
+          <p>Trace one row in Python through FA1–FA4. Then build a Triton or CUDA kernel and measure what you saved by keeping the score matrix off the GPU’s main memory.</p>
           <div class="ft-progress"><progress max="${practice.length}" value="${count}" aria-label="Exercises solved"></progress>
             <span>${count} / ${practice.length} exercises solved</span></div>
           <div class="ft-links"><span id="gym-next"></span><a href="${studyHref("attention_basics")}">How it works</a><a href="${href("fa4")}">Try FA4 ↗</a><a href="${href("fp16_tiles")}">H100 &amp; B200 lab ↗</a></div>
@@ -434,6 +440,7 @@ const flashCourse = (() => {
         const items = group.filter(p => !unsolved.checked || !p.status.solved);
         if (!items.length) return "";
         const [label, name] = track.split(" · ");
+        const intro = story?.chapters.get(track);
         const rows = items.map(p => {
           const type = kernels.has(p.slug) ? (p.langs?.length === 1 ? "Triton" : "Triton / CUDA") : p.kind === "code" ? "Python" : KIND_LABEL[p.kind] || p.kind;
           const medal = data.medals?.[p.slug]?.medal;
@@ -445,6 +452,7 @@ const flashCourse = (() => {
         }).join("");
         return `<section class="ft-stage" data-index="${index}">
           <header><span>${esc(label)}</span><h2>${esc(name || label)}</h2><small>${done(group)} / ${group.length}</small></header>
+          ${intro ? `<p class="track-summary">${esc(intro)}</p>` : ""}
           ${rows}</section>`;
       }).join("") || '<p class="panel">You have finished this selection. Clear the filter to practice again.</p>';
     }

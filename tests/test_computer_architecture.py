@@ -24,7 +24,10 @@ def test_course_and_answer_keys(course):
     result = validate(course.root)
     assert result["ok"] and not result["warnings"], result["checks"]
     assert len(result["enrich"]) == 11
-    assert len(course.slugs()) == 39
+    assert len(course.slugs()) == 42
+    lessons = [s for s in course.slugs() if course.meta(s)["kind"] == "lesson"]
+    assert len(lessons) == 22
+    assert all("Show the reasoning" in course.statement(slug) for slug in lessons)
     for slug in course.slugs():
         if slug in result["enrich"]:
             assert course.hints(slug) and course.editorial(slug)

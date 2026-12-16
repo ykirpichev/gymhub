@@ -22,7 +22,7 @@ async function check(browser, base, width) {
   assert.match(await page.locator(".gd-card").nth(1).innerText(), /15 lessons · 20 exercises/);
   assert.equal(await page.locator(".gd-future details").count(), 5);
   assert.equal(await page.locator(".gd-challenges a").count(),26);
-  assert.match(await page.locator(".gd-card").last().innerText(), /19 lessons · 20 exercises/);
+  assert.match(await page.locator(".gd-card").last().innerText(), /22 lessons · 20 exercises/);
   await page.locator(".gd-challenges summary").first().click();
   assert.ok(await page.locator('.gd-challenges a[href$="/clock_tree"]').isVisible());
   await page.getByRole("button", {name:"Memory", exact:true}).click();
@@ -137,6 +137,10 @@ async function check(browser, base, width) {
   const core = page.locator('[data-widget="rv-core"]');
   const read = widget => widget.locator(".w-stat b").allTextContents();
   await core.waitFor();
+  const answer = page.locator(".cpu-check");
+  assert.equal(await answer.locator("p").first().isVisible(), false);
+  await answer.locator("summary").click();
+  assert.match(await answer.innerText(), /running total/);
   assert.deepEqual(await read(core), ["0","12","0","3","8"]);
   await core.getByRole("button",{name:"Store", exact:true}).click();
   assert.deepEqual(await read(core), ["12","12","8","7","24"]);
@@ -165,6 +169,18 @@ async function check(browser, base, width) {
   await kit.waitFor();
   const zip = await page.request.get(base + await kit.getAttribute("href"));
   assert.equal((await zip.body()).subarray(0,2).toString(),"PK");
+  await page.goto(base + "/study/computer-architecture");
+  const menu = page.getByLabel("Jump to lesson");
+  await menu.waitFor();
+  assert.equal(await menu.locator("optgroup").count(), 7);
+  await page.locator("#next").click();
+  await page.locator("h1").filter({hasText:"into a loop"}).waitFor();
+  await answer.locator("summary").click();
+  assert.match(await answer.innerText(), /Only seven different words/);
+  await menu.selectOption("step_model");
+  await page.locator("h1").filter({hasText:"simplest CPU"}).waitFor();
+  assert.equal(await page.locator("article pre").count(), 2);
+  assert.ok(await fits());
   assert.deepEqual(errors, []);
   await page.close();
 }

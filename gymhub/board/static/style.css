@@ -1687,6 +1687,13 @@ figure.quantum-figure { border: none; padding: 0; border-radius: 14px; margin: 2
   .widget[data-widget="quantum"] .w-table tr > :is(th, td) { padding: 8px 3px; min-width: 0; font-size: 12px; }
 }
 
+.markdown .cpu-check {
+  margin: 12px 0 24px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: color-mix(in srgb, var(--d-a) 30%, var(--panel));
+}
+.markdown .cpu-check summary { padding: 12px 0; color: var(--d-a-ink); cursor: pointer; font-weight: 600; }
+.markdown .cpu-check[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+
 /* Quantum computing syllabus and lecture notes */
 .course-page.qc-course .studio-banner {
   background: #020f27; color: #fff; position: relative; isolation: isolate; overflow: hidden;

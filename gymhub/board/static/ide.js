@@ -42,6 +42,7 @@ async function renderIde(gymId, slug) {
   const overview = await flashCourse.load(gymId);
   ide.gym = overview.gym;
   ide.problems = overview.problems;
+  const story = courseStory(ide.gym, ide.problems);
   ide.mastery = overview.mastery || {};
   ide.progress = overview.progress || { exercises: {} };
   let gyms = [];
@@ -276,7 +277,10 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const problem = data.problem;
     if (ide.preview === "problem") {
       // A ladder (app.js ladderHtml) sits above the statement here too: its rungs open as the benches climb.
-      $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`) + md(problem.statement);
+      const items = courseSelection(ide.gym.id, ide.slug, ide.gym, ide.problems);
+      const moment = storyMoment(story, items, items.findIndex(p => p.slug === ide.slug), ide.previousSlug);
+      $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`)
+        + moment.before + md(problem.statement) + moment.after;
       if (gymId === "flash-kernels") flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, problem), data);
       if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
@@ -533,6 +537,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   async function selectExercise(target) {
     await loadProblem(target);
     if (ide.slug !== target || !ide.cases) {
+      if (ide.slug !== target) ide.previousSlug = ide.slug;
       ide.slug = target;
       scope.reading = ide.cache.get(target).problem;
       ide.preview = "problem";

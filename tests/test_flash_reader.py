@@ -120,7 +120,11 @@ def test_architecture_study_edition(tmp_path, board, monkeypatch):
     (tmp_path / "computer-architecture.tar.gz").write_bytes(courses._pack(course))
     page = build_study.build_cpu(tmp_path, REPO / "gymhub/board/static")
     chapters = json.loads(page.split('id="pages" type="application/json">')[1].split("</script>")[0])
-    assert len(chapters) == 19
+    assert len(chapters) == 22
+    assert list(chapters) == list(build_study.CPU_LESSONS)
+    assert len({unit for _, _, unit in chapters.values()}) == 7
+    assert all(body.count('<details class="cpu-check">') == 1 for _, body, _ in chapters.values())
+    assert "&lt;details" not in page and "&lt;/details" not in page
     assert "rv-pipeline" in chapters["pipeline"][1] and "rv-core" in chapters["first_loop"][1]
     assert "data:application/zip;base64," in page
     assert "### Solution" not in page and "### Tests" not in page

@@ -110,6 +110,7 @@ async function renderGyms() {
   items.unshift({title:"Stop the retry storm", topic:"Reliability", format:"Incident simulation",
     href:"/static/try.html", minutes:2, summary:"Adjust the retry budget and watch response times recover after a slowdown."});
   const tags = new Map(gyms.map(gym => [gym, learnTopics(gym)]));
+  const hooks = new Map(gyms.map(gym => [gym, courseStory(gym)?.hook]));
   const names = [...gyms.flatMap(g => tags.get(g)), ...items.map(i => i.topic)];
   const topics = [...new Map(names.map(t => [t.toLowerCase(), t])).values()].sort((a,b) => a.localeCompare(b));
   const formats = [...new Set(items.map(i => i.format))].sort();
@@ -209,14 +210,14 @@ async function renderGyms() {
           }
         }
       }
-      return courses && matches(gym.id, gym.title, gym.description, ...subjects);
+      return courses && matches(gym.id, gym.title, gym.description, hooks.get(gym), ...subjects);
     });
     const activities = progress.value ? [] : items.filter(item => {
       if (!activityFormatMatches(item, type) || (tag && tag !== item.topic.toLowerCase())) return false;
       const track = item.format === "Team simulation" ? "AI Engineering Gym" : item.format === "Agent benchmark" ? "Agent benchmarks" : "";
       return matches(item.title, item.topic, item.format, item.difficulty, item.summary, item.track, item.gym_title, item.slug, item.paper, track);
     });
-    const list = group => group.length ? `<section class="catalog-grid">${group.map(gym => gymRow(gym, true)).join("")}</section>` : "";
+    const list = group => group.length ? `<section class="catalog-grid">${group.map(gym => gymRow(gym, true, hooks.get(gym))).join("")}</section>` : "";
     const named = query ? shown.filter(gym => matches(gym.title, gym.id)) : [];
     const other = shown.filter(gym => !named.includes(gym));
     const started = !filtered ? other.filter(gym => courseStatus(gym) === "started") : [];

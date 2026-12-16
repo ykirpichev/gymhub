@@ -107,6 +107,13 @@ function practiceCard(item) {
 // Short introductions for the bundled repository tasks. Keep the published
 // titles, versions and full instructions, including for unfamiliar catalogs.
 const practicePitches = {
+  "terminal-bench/tb_sqlite_db_truncate": "A database file ends midstream. Find out which records survived and recover what you can from the remaining bytes.",
+  "terminal-bench/tb_polyglot_c_py": "Two people need the same Fibonacci program. One runs Python and the other compiles C. Can you send them the same file?",
+  "terminal-bench/tb_distribution_search": "Two measures of model confidence tell different stories. Find a single probability distribution that hits both targets.",
+  "terminal-bench/tb_cancel_async_tasks": "Someone interrupts a batch of jobs halfway through. Limit how many can run together and make sure each one gets to clean up.",
+  "terminal-bench/tb_constraints_scheduling": "Three calendars show an open hour. Check the meeting buffers and individual constraints before you call it a match.",
+  "terminal-bench/tb_extract_elf": "You have a compiled file and a blank memory map. Reconstruct the values you can verify and check each address against the file.",
+  "terminal-bench/tb_multi_source_data_merger": "Three exports tell different stories about the same users. Reconcile the records and explain which source won each disagreement.",
   "teams/checkout_ledger": "An order is paid twice and the books are off by cents. Split the checkout fixes and reconcile every payment.",
   "teams/elastic_resume": "A training job loses machines mid-save. Recover the last good checkpoint and reproduce the exact final weights.",
   "teams/gateway_retry_storm": "One flaky server caused a 40-minute outage. Replay the incident and keep retries from flooding healthy servers.",

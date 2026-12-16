@@ -204,7 +204,7 @@ function learningPathPanel(gyms) {
 
 // One line per gym: name, progress, what is next. With `detail` (the Learn page) also the
 // description and what it needs.
-function gymRow(gym, detail = false) {
+function gymRow(gym, detail = false, hook = "") {
   const practice = practiceProblems(gym);
   const solved = practice.filter((problem) => isSolved(gym, problem.slug)).length;
   const next = upNext(gym);
@@ -217,7 +217,7 @@ function gymRow(gym, detail = false) {
   ].filter(Boolean);
   return `<a class="gym-row" href="#/gym/${esc(gym.id)}">
       ${courseMark(gym)}<div class="gym-row-main"><b>${esc(gym.title)}</b> ${visibilityBadge(gym)}
-        ${detail ? `<p>${esc(gym.description)}</p><div class="muted small">${esc(meta.join(" · "))}</div>` : ""}</div>
+        ${detail ? `<p${hook ? ' class="course-hook"' : ""}>${esc(hook || gym.description)}</p><div class="muted small">${esc(meta.join(" · "))}</div>` : ""}</div>
       <div class="gym-row-progress" title="${solved} of ${practice.length} solved">
         <div class="bar"><span style="width:${percent}%"></span></div><span class="muted small">${solved} / ${practice.length}</span></div>
       <div class="gym-row-next small">${next ? `<span class="muted">Next:</span> ${esc(next.title)}` : `<span class="muted">All solved</span>`}</div>
