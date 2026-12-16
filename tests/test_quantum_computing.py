@@ -5,7 +5,7 @@ import re
 
 import pytest
 
-from gymhub import courses, packages
+from gymhub import courses, kinds, packages
 from gymhub.runner.validate import validate
 from gymkit.gym import load_gym
 
@@ -19,13 +19,35 @@ def course(tmp_path_factory):
 
 def test_opening_experiment_and_course_links(course):
     first = course.manifest["tracks"][0]["exercises"]
-    assert first[:2] == ["quantum_intro", "certify_bell"]
+    assert first[:3] == ["quantum_intro", "bell_counts", "certify_bell"]
     assert course.meta(first[0])["kind"] == "lesson"
     assert "quantum mode=bell step=3" in course.statement(first[0])
     slugs = set(course.slugs())
     for slug in slugs:
         links = re.findall(r"#/gym/quantum-computing/([\w-]+)", course.statement(slug))
         assert set(links) <= slugs, slug
+
+
+def test_core_units_pair_examples_with_practice(course):
+    for number, track in enumerate(course.manifest["tracks"][:5], start=1):
+        lecture, practice, *rest = track["exercises"]
+        text = course.statement(lecture)
+        assert f"Worked example {number:02}" in text and "<details>" in text
+        assert f"#/gym/quantum-computing/{practice}" in text
+        assert f"#/gym/quantum-computing/{lecture}" in course.statement(practice)
+        assert course.hints(practice) and course.answer_key(practice)["explanation"]
+        assert any(course.meta(slug)["kind"] == "code" for slug in rest)
+
+
+def test_lab_notebook_uses_only_x_measurements(course):
+    slug = "bell_counts"
+    key = course.answer_key(slug)
+    mismatch = (29 + 31) / (121 + 29 + 31 + 119)
+    values = [mismatch, 1 - 2*mismatch, 500*mismatch]
+    response = dict(zip(key["blanks"], map(str, values), strict=True))
+    assert kinds.grade("fill", course.meta(slug), key, response)["ok"]
+    response[next(iter(response))] = str(mismatch / 2)
+    assert not kinds.grade("fill", course.meta(slug), key, response)["ok"]
 
 
 def test_quantum_course_grades_on_cpu(course):
