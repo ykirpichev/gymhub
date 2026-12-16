@@ -69,7 +69,7 @@ EXERCISE_KEYS = {
 # Interactive widgets the board draws for a ```widget block (gymhub/board/static/widgets.js). The block's
 # first line names one and sets its starting values: occupancy arch=h100 threads=256.
 WIDGETS = ("quantum", "thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
-           "tiling", "streams", "formats", "block-scale", "flash-attention", "cmos-inverter", "counter-trace",
+           "tiling", "streams", "formats", "block-scale", "flash-attention", "distributed-gpu", "cmos-inverter", "counter-trace",
            "logic-lab", "mini-float", "mul-pipeline",
            "cache-machine", "cache-cell", "cache-charge", "cache-ways", "cache-ahead", "cache-window", "cache-share", "cache-pages", "cache-lanes",
            "cache-walk", "cache-cost", "cache-map", "cache-trace", "cache-stride", "cache-bus", "cache-dram",

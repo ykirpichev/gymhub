@@ -6,6 +6,92 @@
 
 const OUTLINE_SECONDS = 10; // how long a gym's outline (with its marks) is reused between exercise pages
 
+// Shared tracks keep their own grading, drafts and progress. The last path
+// segment tells the reader which outline to use for Contents and Prev/Next.
+const distributedLab = "distributed-gpu";
+const distributedParents = ["gpu-interview", "pytorch-numpy"];
+
+function outlineHref(gymId, item) {
+  return item.sharedLab ? courseHref(distributedLab, item.slug) + "/in/" + encodeURIComponent(gymId)
+    : courseHref(gymId, item.slug);
+}
+
+async function loadCoursePath(gymId) {
+  const data = await flashCourse.load(gymId);
+  if (!data.path?.after?.some(g => g.id === distributedLab)) return data;
+  const anchor = {"gpu-interview":"ring_allreduce", "pytorch-numpy":"ring_allreduce_sim",
+    "llm-fundamentals":"distributed_lesson", cuda:"ring_allreduce"}[gymId];
+  const after = data.problems.find(p => p.slug === anchor)?.track;
+  if (!after) return data;
+  if (gymId === "cuda") return {...data, labLinks:{track:after, links:[["Practice distributed GPU programming", ""]]}};
+
+  // The primary course still works if the optional lab has just been removed.
+  const lab = await api("/api/gyms/" + distributedLab).catch(() => null);
+  if (!lab) return data;
+  if (gymId === "llm-fundamentals") {
+    const links = [["Sharded SGD","sharded_sgd"], ["Tensor parallelism","row_parallel"],
+      ["Sharded softmax","vocab_softmax"], ["Expert routing","expert_exchange"]]
+      .filter(([,slug]) => lab.problems.some(p => p.slug === slug));
+    return {...data, labLinks:{track:after, links}};
+  }
+  return withDistributedTrack(data, lab, after);
+}
+
+// Count the shared work in the Learn cards, but only once in global activity and search.
+function distributedCatalog(gyms) {
+  const lab = gyms.find(g => g.id === distributedLab);
+  if (!lab?.problem_list) return gyms;
+  const detail = gym => ({gym, problems:gym.problem_list, progress:gym.progress});
+  return gyms.map(gym => {
+    if (!distributedParents.includes(gym.id) || !lab.prerequisites?.includes(gym.id)) return gym;
+    const after = gym.problem_list?.find(p => ["ring_allreduce", "ring_allreduce_sim"].includes(p.slug))?.track;
+    if (!after) return gym;
+    const joined = withDistributedTrack(detail(gym), detail(lab), after);
+    return {...joined.gym, problem_list:joined.problems, progress:joined.progress};
+  });
+}
+
+function withDistributedTrack(data, lab, after) {
+  const torch = data.gym.id === "pytorch-numpy";
+  const name = torch ? "Distributed PyTorch lab" : "Advanced · Distributed GPU programming";
+  const summary = torch ? "Put your training loop on separate processes. Can the workers recover the same update when each sees only part of the batch?"
+    : "Test your communication estimates. Follow two workers from a diagram to a Python simulation and a running PyTorch process group.";
+  const own = new Set(data.problems.map(p => p.slug));
+  const shared = lab.problems.filter(p => !own.has(p.slug) && (!torch || p.slug.startsWith("dist_") ||
+    ["rank_basics", "process_basics", "torchrun_lab"].includes(p.slug)))
+    .map(p => ({...p, sharedLab:true, sharedChapter:p.track, track:name}));
+  if (!shared.length) return data;
+  const tracks = [...(data.gym.tracks || [])], problems = [...data.problems];
+  tracks.splice(tracks.findIndex(t => t.name === after) + 1, 0, {name, summary});
+  problems.splice(problems.map(p => p.track).lastIndexOf(after) + 1, 0, ...shared);
+  const merged = (base, extra) => {
+    const result = {...base};
+    for (const {slug} of shared) if (extra?.[slug]) result[slug] = extra[slug];
+    return result;
+  };
+  return {...data, gym:{...data.gym, tracks}, problems,
+    progress:{...data.progress, exercises:merged(data.progress?.exercises, lab.progress?.exercises)},
+    mastery:merged(data.mastery, lab.mastery), tests_changed:merged(data.tests_changed, lab.tests_changed),
+    labLinks:{track:name, links:[["Open standalone lab", ""]]}};
+}
+
+function labLinksHtml(info, track) {
+  if (info?.track !== track) return "";
+  return info.links.map(([label, slug]) =>
+    `<a class="small" href="#/gym/${distributedLab}${slug ? "/" + slug : ""}">${label} →</a>`).join(" · ");
+}
+
+// A shared track has one progress bar but retains the lab's chapter boundaries.
+function courseRows(items, row, story) {
+  return items.map((item, i) => {
+    const chapter = item.sharedChapter;
+    const intro = story?.chapters.get(chapter);
+    const heading = chapter && chapter !== items[i - 1]?.sharedChapter
+      ? `<h4 class="lab-chapter">${esc(chapter)}</h4>${intro ? `<p class="track-summary">${esc(intro)}</p>` : ""}` : "";
+    return heading + row(item);
+  }).join("");
+}
+
 // The gym's exercises in course order, with each one's status. Cached briefly per gym: moving to the
 // next exercise right after the last should not wait on the network.
 async function courseOutline(gymId, fresh = false) {
@@ -13,7 +99,7 @@ async function courseOutline(gymId, fresh = false) {
   state.outlines = state.outlines || {};
   const cached = state.outlines[gymId];
   if (cached && !fresh && Date.now() - cached.at < OUTLINE_SECONDS * 1000) return cached;
-  const data = await flashCourse.load(gymId);
+  const data = await loadCoursePath(gymId);
   return rememberOutline(gymId, data);
 }
 
@@ -23,6 +109,7 @@ function rememberOutline(gymId, data) {
   state.outlines = state.outlines || {};
   const problems = (data.problems || []).map((problem) => ({
     slug: problem.slug, title: problem.title, difficulty: problem.difficulty, track: problem.track || "", kind: problem.kind || "code",
+    sharedLab: problem.sharedLab, sharedChapter: problem.sharedChapter,
     warmup: Boolean(problem.warmup), status: exerciseState(data.progress, data.tests_changed, problem),
   }));
   const gym = data.gym || {};
@@ -55,12 +142,15 @@ function nextProblem(gymId, slug, {gym, problems}, origin = slug) {
   const next = [...items.slice(start), ...items.slice(0, start)].find(p =>
     p.slug !== slug && p.slug !== origin && !p.warmup && (p.kind || "code") === "code" && !p.status.solved);
   return next
-    ? {label: "Next problem", title: next.title, href: courseHref(gymId, next.slug), slug: next.slug}
+    ? {label: "Next problem", title: next.title, href: outlineHref(gymId, next), slug: next.slug}
     : {label: "Back to gym", href: `#/gym/${encodeURIComponent(gymId)}`};
 }
 
 async function nextAfterPass(gymId, slug, origin) {
-  if (!origin) return nextProblem(gymId, slug, await courseOutline(gymId, true));
+  if (!origin) {
+    const parent = state.selectionScope?.labParent || gymId;
+    return nextProblem(parent, slug, await courseOutline(parent, true));
+  }
   const {reviews, gyms} = await api("/api/home?view=home");
   const due = reviews?.due?.find(item => item.gym !== gymId || (item.slug !== origin && item.slug !== slug));
   if (due) return {label: "Next review", title: due.title, slug: due.slug, href: exerciseCoach.path(due.gym, due.slug)};
@@ -76,7 +166,7 @@ function courseKind(item) {
 
 function tocHtml(gymId, outline, slug) {
   const tracks = [...new Set(outline.problems.map((item) => item.track))];
-  const row = (item) => `<a class="toc-item${item.slug === slug ? " current" : ""}${item.kind === "lesson" ? " lesson" : ""}" href="${courseHref(gymId, item.slug)}"
+  const row = (item) => `<a class="toc-item${item.slug === slug ? " current" : ""}${item.kind === "lesson" ? " lesson" : ""}" href="${outlineHref(gymId, item)}"
       ${item.slug === slug ? 'aria-current="page"' : ""}>
       <span class="mark ${item.status.cls}" title="${esc(item.status.title)}">${item.status.mark}</span>
       <span class="toc-title">${esc(item.title)}</span><span class="toc-kind muted small">${esc(courseKind(item))}</span></a>`;
@@ -89,7 +179,7 @@ function tocHtml(gymId, outline, slug) {
       const intro = outline.story?.chapters.get(track);
       return `<details class="toc-track" ${open ? "open" : ""}><summary><span class="toc-track-name">${esc(track || "Exercises")}</span>
           ${counted.length ? `<span class="muted small">${done} / ${counted.length}</span>` : ""}</summary>
-          ${intro ? `<p class="track-summary">${esc(intro)}</p>` : ""}${items.map(row).join("")}</details>`;
+          ${intro ? `<p class="track-summary">${esc(intro)}</p>` : ""}${courseRows(items, row, outline.story)}</details>`;
     })
     .join("");
 }
@@ -123,14 +213,14 @@ async function mountCourseNav(gymId, slug, previousSlug) {
     if (!item) return "";
     const direction = dir === "prev" ? "Previous" : "Next";
     const title = `${direction}: ${esc(item.title)}`;
-    return `<a class="cn-link cn-${dir}" href="${courseHref(gymId, item.slug)}" rel="${dir}"
+    return `<a class="cn-link cn-${dir}" href="${outlineHref(gymId, item)}" rel="${dir}"
         aria-label="${title}" title="${title} (${dir === "prev" ? "[" : "]"})">
       ${dir === "prev" ? studioIcon("arrow") : ""}
       <span class="cn-label">${direction}${showTitle ? `<span class="cn-title">${esc(item.title)}</span>` : ""}</span>
       ${dir === "next" ? studioIcon("arrow") : ""}</a>`;
   };
   const label = outline.gym.levels ? levelLabel(outline.gym, here.difficulty) : "";
-  const locationName = [label, here.track || outline.gym.title].filter(Boolean).join(" · ");
+  const locationName = [label, here.sharedChapter || here.track || outline.gym.title].filter(Boolean).join(" · ");
   const top = `<nav class="course-nav cn-top studio-feature studio-banner" aria-label="Course navigation">
       <button type="button" class="button cn-toc-button" aria-controls="course-toc" aria-expanded="false" title="Contents (t)">
         ${studioIcon("book")} Contents</button>
@@ -178,8 +268,8 @@ async function mountCourseNav(gymId, slug, previousSlug) {
     if (!document.body.contains(toc)) return document.removeEventListener("keydown", onKey);
     if (event.key === "Escape" && !toc.classList.contains("hidden")) return setOpen(false);
     if (event.ctrlKey || event.metaKey || event.altKey || typingIn(event.target)) return;
-    if (event.key === "[" && prev) location.hash = courseHref(gymId, prev.slug);
-    else if (event.key === "]" && next) location.hash = courseHref(gymId, next.slug);
+    if (event.key === "[" && prev) location.hash = outlineHref(gymId, prev);
+    else if (event.key === "]" && next) location.hash = outlineHref(gymId, next);
     else if (event.key === "t") setOpen(toc.classList.contains("hidden"));
   };
   document.addEventListener("keydown", onKey);

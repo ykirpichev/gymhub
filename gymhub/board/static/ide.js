@@ -281,6 +281,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       const moment = storyMoment(story, items, items.findIndex(p => p.slug === ide.slug), ide.previousSlug);
       $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`)
         + moment.before + md(problem.statement) + moment.after;
+      mountTransformerProject($("ide-preview"), gymId, problem, ide.models.get(`${ide.slug}/python`), $("ide-output"));
       if (gymId === "flash-kernels") flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, problem), data);
       if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
@@ -571,11 +572,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
 
   // ---------- jobs -----------------------------------------------------------------------------
 
-  function renderJob(job) {
+  function renderJob(job, source) {
     const output = $("ide-output");
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
     output.textContent = outputWithHost(job, job.status === "queued" ? ide.queueWarning || "Waiting for a machine…" : "");
     if (atBottom || job.status === "running" || job.status === "queued") output.scrollTop = output.scrollHeight;
+    $("ide-preview")?.querySelector(".transformer-project")?.onJob(job, source);
     const elapsed = job.started_at ? ` · ${((job.finished_at || Date.now() / 1000) - job.started_at).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("ide-job").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.slug || "")} · ${esc(job.lang)}${elapsed}${mode}`;
@@ -588,7 +590,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   async function poll(jobId, tab, attempt) {
     if (ide.disposed) return;
     try {
-      const job = await followJob(jobId, (update) => !ide.disposed && renderJob(update));
+      const job = await followJob(jobId, (update) => !ide.disposed && renderJob(update, attempt.code));
       if (ide.disposed) return;
       ide.activeJob = null;
       await refreshExercise(tab.slug, job.action === "reset" ? tab : null);

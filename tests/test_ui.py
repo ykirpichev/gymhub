@@ -85,7 +85,7 @@ def live_board(tmp_path, request):
     port = _free_port()
     env = {**os.environ, "GYMHUB_STORE": f"sqlite:{db}", "GYMHUB_AUTH": "dev", "GYMHUB_TRUST_JOBS": "1"}
     built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
-                "kernels": "flash-kernels", "chip-design": "chip-design"}
+                "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
 
@@ -93,6 +93,12 @@ def live_board(tmp_path, request):
         ids = ["flash-attention", "flash-kernels"] if request.param in ("kernels", "prep") else [gym_id]
         if request.param == "chip-design":
             ids.extend(["digital-design", "computer-architecture", "memory-systems"])
+        if request.param == "distributed":
+            ids.extend(["gpu-interview", "cuda", "pytorch-numpy", "llm-fundamentals"])
+            store.set("user_progress", "local-dev__distributed-gpu", {
+                "uid": "local-dev", "gym": "distributed-gpu", "data": {"version": 1, "exercises": {
+                    "dist_gradient": {"langs": {"python": {"first_solved": "2026-12-15T12:34:56"}}}}},
+            })
         for course in courses.courses(only=ids):
             package = packages.unpack(courses._pack(course), tmp_path / course.id)
             data = packages.public_catalog(package)
@@ -203,6 +209,12 @@ def test_main_pages_load_without_errors(live_board):
         assert set(seen) == set(pages), device
         problems.update({f"{device} {page}": found for page, found in seen.items() if found})
     assert not problems, "pages with errors:\n" + "\n".join(f"{page}: {found}" for page, found in problems.items())
+
+
+@pytest.mark.parametrize("live_board", ["distributed"], indirect=True)
+def test_distributed_gpu_lab(live_board):
+    base, _ = live_board
+    subprocess.run(["node", str(REPO / "tests/ui/check_distributed_gpu.cjs"), base], cwd=REPO, check=True, timeout=180)
 
 
 def test_course_navigation_on_exercise_pages(live_board):

@@ -1,0 +1,6007 @@
+---
+id: distributed-gpu
+title: Distributed GPU programming
+publish: upload
+langs: python
+gpu: false
+order: 6.1
+prerequisites: gpu-interview, cuda, pytorch-numpy, llm-fundamentals
+---
+
+Start with two workers counting correct predictions. Study how they share results, practice in Python, then build distributed training and ring attention in PyTorch. Model communication costs, scaling and GPU memory, then train a small character language model, generate text and restart on a different number of ranks. No GPU needed.
+
+- [NVIDIA NCCL collective operations](https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html): See which elements each rank sends and receives.
+- [PyTorch distributed communication](https://docs.pytorch.org/docs/2.9/distributed.html): Look up the in-place collective operations and process group lifecycle.
+- [PyTorch torchrun](https://docs.pytorch.org/docs/2.9/elastic/run.html): Launch one process per device and read its rank.
+- [Megatron-LM](https://arxiv.org/abs/1909.08053): Follow a matrix multiply split across GPUs.
+- [Ring Attention](https://arxiv.org/abs/2310.01889): Compare the capstone with blockwise attention across devices.
+- [FlashAttention](https://arxiv.org/abs/2205.14135): Study tiling and recomputation in attention.
+- [PyTorch cross-entropy](https://docs.pytorch.org/docs/stable/generated/torch.nn.CrossEntropyLoss.html): Check smoothing and ignored labels against the dense loss.
+- [PyTorch AdamW](https://docs.pytorch.org/docs/stable/generated/torch.optim.AdamW.html): Compare moment updates and weight decay with the dense optimizer.
+
+# Intro · One job, two GPUs
+Follow eight images through two workers. You can start here without writing code.
+
+## Why do GPUs need to talk?
+id: dist_intro
+minutes: 3
+summary: Work out what two workers need to share to report one accuracy.
+concepts: distributed programming, local data, global result
+
+Imagine you want to check how often an image classifier gets the answer right. One GPU could check all eight images. With two GPUs, you can give each one four images and let them work at the same time.
+
+Each GPU has a **worker**, a running copy of your program. The workers use the same model, but each sees only its own images. When they finish, each can report its own score.
+
+| Worker | Correct | Checked | Local accuracy |
+|---|---|---|---|
+| A | 3 | 4 | 75% |
+| B | 1 | 4 | 25% |
+
+**What should the model report for all eight images?** Before reading on, decide what A needs to know from B. Does it need the images themselves?
+
+#### From two scores to one
+
+Worker A already knows that it got 3 out of 4 right. If B sends its two counts, A can add them up. The model got **4 out of 8 right, or 50%**. Both workers can get this result by sharing just two numbers each, even if each worker processes a million images.
+
+That choice comes up throughout distributed programming. **What does each worker know? What result does it need? What can it send to get there?**
+
+#### How to take this course
+
+- **Study** how the workers exchange those counts. Then use a diagram to decide which workers should communicate when a model is split into pieces.
+- **Check your understanding** with a short quiz before each coding section. Submit a prediction, try a hint if you get stuck and read the worked explanation.
+- **Practice** in Python with all workers visible. Lists and loops are enough for the first exercises.
+- **Run PyTorch** on two and three CPU processes. You write the code for one worker. Familiarity with tensors and gradients will help here.
+- **Tune a training step** with six Python simulations. Estimate transfer time, place ranks, schedule buckets and choose a plan that fits GPU memory.
+- **Distribute attention** by splitting a sequence and moving keys and values between workers.
+- **Train a miniature transformer** in the [three-part capstone](#/gym/distributed-gpu/dist_transformer_study). Build a decoder block, differentiate the token loss and train against a dense reference. You can try real GPUs in the optional hardware lab.
+
+You can complete every graded exercise without a GPU. Use **Mark as read** to save your place and **Next** to follow the example into the study section.
+
+# Study · Ranks and collectives
+Try three ways to exchange the same two counts, then choose which workers belong in a group.
+
+## What does each worker receive?
+id: dist_collectives
+minutes: 5
+summary: Compare all-reduce, all-gather and reduce-scatter on the same pair of inputs.
+concepts: rank, world size, collective, all-reduce, all-gather, reduce-scatter
+
+Give the workers numbers so the program can address them. That number is a **rank**. A is rank 0 and B is rank 1. There are two workers in the group, so its **world size** is 2.
+
+Each worker stores a pair `[correct, checked]`. Rank 0 has `[3, 4]` and rank 1 has `[1, 4]`. We want both workers to finish with `[4, 8]`.
+
+#### Pick the result you want
+
+A **collective** is an operation that the workers in a group perform together. In a **SUM all-reduce**, the workers add corresponding entries and every worker receives the totals. The first entries give `3 + 1 = 4` correct predictions. The second give `4 + 4 = 8` images.
+
+Try the other two operations below. Each starts from the same local counts. **Which one lets you recover the original score of each worker?**
+
+```widget
+distributed-gpu mode=counts
+```
+
+- **All-gather** keeps both pairs in rank order. You can still see which worker got one answer right.
+- **Reduce-scatter** adds the pairs, then divides the result between workers. Here rank 0 gets the total correct and rank 1 gets the total checked. Neither knows the accuracy yet.
+
+**Check your understanding.** Suppose you apply all-gather to those reduce-scatter outputs. What does each rank receive? Put `[4]` and `[8]` together in rank order and you recover `[4, 8]` on both ranks, the same result as the SUM all-reduce.
+
+#### Why the order matters
+
+Both workers must agree on what happens next. If rank 0 starts an all-reduce while rank 1 has already exited, rank 0 can wait for a partner that never arrives. Even a worker with zero images should join this sum with `[0, 0]`.
+
+So far the two workers have done the same job. Next you will decide who should talk when different workers hold different parts of a model.
+
+## Which ranks need to talk?
+id: rank_basics
+minutes: 5
+summary: Pick the right group for a layer calculation or a gradient update.
+concepts: rank, device mesh, replica, shard, data parallelism, tensor parallelism
+
+Suppose a model has grown too large for one GPU. Split its weights into two pieces called **shards**. One worker holds shard 0, another holds shard 1. Together they form one complete copy of the model, called a **replica**.
+
+Now give a second pair of workers a copy of the same weights. The first pair processes batch A and the second processes batch B. Each batch is a different set of examples.
+
+#### Read across a row
+
+Select rank 0 in the diagram. Follow the horizontal line to rank 1. They hold different pieces of the model and work on the **same batch**. If each computes part of a layer's output, they can add the parts together. The row is a **tensor parallel group**.
+
+```widget
+distributed-gpu mode=mesh
+```
+
+#### Read down a column
+
+A gradient tells us how a change in a weight would affect the loss. To update a weight, combine gradients for that **same weight** across batches. Rank 0 and rank 2 both hold shard 0. They form a **data parallel group**. Averaging all four ranks together would mix gradients for different weights.
+
+**Try rank 3.** Predict its two partners before selecting it. Rank 2 helps compute the output for batch B. Rank 1 holds the other copy of shard 1 and helps update it.
+
+## Quiz · Who should rank 1 talk to?
+id: dist_groups_quiz
+difficulty: easy
+minutes: 1
+summary: Pick two partners and predict the result of a SUM all-reduce.
+concepts: tensor parallelism, data parallelism, all-reduce
+
+Each row processes a batch. Each column holds copies of one weight shard. Start at **rank 1** and enter one number per blank.
+
+| Batch | Shard 0 | Shard 1 |
+|---|---|---|
+| A | Rank 0 | Rank 1 |
+| B | Rank 2 | Rank 3 |
+
+### Blanks
+Rank 1 combines partial outputs for batch A with rank [[0]].
+
+It averages gradients for shard 1 with rank [[3]].
+
+If the two partial outputs for batch A are 7 and 5, a SUM all-reduce gives each worker in that row [[12]].
+
+### Hints
+- Follow the row for a shared batch and the column for a shared weight. Each answer names the other worker.
+
+### Explanation
+Rank 0 processes the rest of batch A's layer with rank 1. Rank 3 holds the same weights as rank 1 on batch B. The two partial outputs contribute to a single result, so both ranks in row A receive `7 + 5 = 12`.
+
+# Practice · Map the workers
+Use Python lists to build groups and find a missing or mismatched call. You can see all ranks at once.
+
+## Build the data and tensor parallel groups
+id: rank_groups
+difficulty: easy
+minutes: 8
+summary: Find both groups for one process on a rectangular device mesh.
+concepts: rank, device mesh, data parallelism, tensor parallelism
+
+Write `solve(replicas, width, rank)`. There are `replicas` rows of `width` GPUs. Number them from zero across each row, then down. All inputs are valid and both dimensions are positive.
+
+Return `[tensor_group, data_group]` for this rank. The tensor group is its whole row. The data group is its whole column. Include the rank itself in each list and sort by increasing rank.
+
+For `solve(2, 3, 4)`, the rows are `[0, 1, 2]` and `[3, 4, 5]`. The answer is `[[3, 4, 5], [1, 4]]`.
+
+```widget
+distributed-gpu mode=groups
+```
+
+### Starter
+```python
+def solve(replicas, width, rank):
+    # Locate the replica and the shard within it.
+    return [[], []]
+```
+
+### Solution
+```python
+def solve(replicas, width, rank):
+    row, col = divmod(rank, width)
+    start = row * width
+    return [list(range(start, start + width)),
+            list(range(col, replicas * width, width))]
+```
+
+### Tests
+```python
+solve(2, 3, 4) == [[3, 4, 5], [1, 4]]  # middle shard on the second replica
+solve(3, 2, 0) == [[0, 1], [0, 2, 4]]  # first rank
+solve(3, 2, 5) == [[4, 5], [1, 3, 5]]  # last rank
+solve(1, 4, 2) == [[0, 1, 2, 3], [2]]  # one replica
+solve(4, 1, 3) == [[3], [0, 1, 2, 3]]  # pure data parallelism
+solve(1, 1, 0) == [[0], [0]]  # one GPU
+```
+
+### Hints
+- How many complete rows come before this rank?
+- Use `divmod(rank, width)`. Members of a column differ by `width`.
+
+### Editorial
+Divide by the row width. The quotient tells you which batch the process sees and the remainder selects its weight shard. A row starts at `rank - rank % width`. A column starts at `rank % width`. Walk the row in steps of one and the column in steps of `width`.
+
+Time and output space are O(replicas + width). Building the full mesh would touch every GPU. As a check, the two returned groups intersect at exactly one rank.
+
+## Find the first broken collective
+id: collective_mismatch
+difficulty: easy
+minutes: 10
+summary: Catch mismatched calls, shapes and early exits in a group trace.
+concepts: deadlock, collective ordering, debugging
+
+Training stops just before logging the loss. Every rank printed “ready”. Did they all enter the same collective?
+
+Each entry in `traces` is one rank's ordered list of calls for the **same group**. A call is `[operation, element_count, dtype]`. In this exercise every field must match at a given step. A rank that exits while others have more work also breaks the schedule.
+
+Return the first zero-based step with a disagreement, or `-1` when all traces match. There is at least one rank. Empty traces are allowed.
+
+`solve([[["sum", 8, "f32"]], [["sum", 8, "f32"], ["max", 1, "f32"]]])` returns `1`. Rank 0 never joined the second call.
+
+### Starter
+```python
+def solve(traces):
+    # Compare one step across the whole group.
+    return -1
+```
+
+### Solution
+```python
+from itertools import zip_longest
+
+def solve(traces):
+    for step, calls in enumerate(zip_longest(*traces)):
+        if any(call != calls[0] for call in calls):
+            return step
+    return -1
+```
+
+### Tests
+```python
+solve([[["sum", 8, "f32"]], [["sum", 8, "f32"], ["max", 1, "f32"]]]) == 1  # rank zero exits
+solve([[["sum", 4, "f16"]], [["sum", 4, "f16"]], [["max", 4, "f16"]]]) == 0  # wrong operation
+solve([[["max", 1, "f32"], ["sum", 4, "f32"]], [["max", 1, "f32"], ["sum", 8, "f32"]]]) == 1  # wrong count
+solve([[["sum", 2, "f32"]], [["sum", 2, "i32"]]]) == 0  # dtype
+solve([[["sum", 2, "f32"]], []]) == 0  # skipped backward
+solve([[["max", 1, "f32"]], [["max", 1, "f32"]]]) == -1  # matched
+solve([[["sum", 1, "f32"]], [["max", 1, "f32"]], [["sum", 1, "f32"]]]) == 0  # only the middle rank disagrees
+solve([[["max", 1, "f32"], ["sum", 2, "f32"], ["sum", 1, "i32"]], [["max", 1, "f32"], ["sum", 3, "f32"], ["max", 1, "i32"]]]) == 1  # first of two mismatches
+solve([[["max", 1, "f32"], ["sum", 8, "f32"], ["sum", 3, "f32"]], [["max", 1, "f32"], ["sum", 8, "f32"]]]) == 2  # late exit
+solve([[], [], []]) == -1  # no work
+solve([[["sum", 3, "f16"]]]) == -1  # single rank
+```
+
+### Hints
+- Ordinary `zip` stops when the shortest trace ends. Which bug would that hide?
+- `itertools.zip_longest` uses `None` to mark a missing call. A real descriptor is always a list.
+
+### Editorial
+Read across ranks at each step. Compare every descriptor with the first, treating a missing entry as a distinct value. Even when rank 0 has stopped, at least one entry remains at each step the iterator yields. Stop at the first difference. The scan costs O(ranks × longest trace) time and O(ranks) temporary space.
+
+**Interview follow-up.** Could matching traces still be wrong? Yes. Two buckets with identical shapes and types could arrive in opposite semantic order. Record bucket IDs as well if you need to catch that swap.
+
+# Data parallelism · Split the batch
+Work out how much each example contributes before you write a gradient update.
+
+## When is an average of averages wrong?
+id: gradient_study
+minutes: 4
+summary: Turn the image counts into a rule for combining uneven batches.
+concepts: weighted mean, gradient averaging, data parallelism
+
+Return to the image classifier. This time rank 0 gets its only image right. Rank 1 gets one of three right. Predict the accuracy of the model on the full batch.
+
+| Rank | Correct | Checked | Local accuracy |
+|---|---|---|---|
+| 0 | 1 | 1 | 100% |
+| 1 | 1 | 3 | 33⅓% |
+
+Taking the average of the percentages gives about 67%. Counting images gives **2 out of 4, or 50%**. The first method gave the single image on rank 0 as much influence as all three images on rank 1.
+
+#### Use the same idea during training
+
+Imagine the program has already computed a mean gradient for one weight on each worker. A gradient is a number here, so you can check the update by hand.
+
+| Rank | Local mean gradient | Examples | Gradient sum |
+|---|---|---|---|
+| 0 | 6 | 1 | 6 |
+| 1 | 2 | 3 | 6 |
+
+Recover each local sum by multiplying the mean by its count. Add the two sums and divide by the total count. The answer is `(6 + 6) / (1 + 3) = 3`. With multiple weights, do the same arithmetic for each entry and share the count across all entries.
+
+**Before coding**, decide what an idle worker should send. A zero sum and a zero count leave the answer unchanged. Skipping the exchange would leave the other workers waiting.
+
+## Quiz · How much should each batch count?
+id: gradient_quiz
+difficulty: easy
+minutes: 2
+summary: Recover a gradient sum and a global mean when one worker is idle.
+concepts: weighted mean, idle ranks, gradient averaging
+
+Rank 0 processes two examples with mean gradient 9. Rank 1 processes four examples with mean gradient 3. Rank 2 has no examples. Each worker sends a pair `[gradient sum, example count]`.
+
+### Blanks
+Rank 1 sends a gradient sum of [[12]].
+
+Rank 2 contributes [[0]] to the example count.
+
+After the SUM all-reduce and division, each rank gets a mean gradient of [[5]].
+
+### Hints
+- Reconstruct each local sum before adding. Divide by the total number of examples.
+
+### Explanation
+The three messages are `[18, 2]`, `[12, 4]` and `[0, 0]`. Together they give `[30, 6]`, so the mean is 5. Averaging the two active workers' means would give 6 and put too much weight on the smaller batch. Counting the idle rank as a third mean of zero would give 4. The idle rank still joins the collective with a zero count so that its peers can finish.
+
+## Average gradients when batch sizes differ
+id: weighted_gradient
+difficulty: medium
+minutes: 12
+summary: Pack the gradient sum and example count into one all-reduce.
+concepts: data parallelism, gradient averaging, all-reduce, uneven batches
+
+One GPU processes one example with gradient `[8, 0]`. Another processes three examples whose mean gradient is `[0, 4]`. Averaging the two means gives `[4, 2]`. The correct mean across **examples** is `[2, 3]`.
+
+Write `solve(means, counts)`. Each rank has a mean gradient vector of the same positive width and a nonnegative integer example count. An idle rank's vector is a placeholder. At least one example exists globally.
+
+Use one SUM all-reduce. Each rank packs a single vector containing its **gradient sums followed by its count**. Return `[messages, global_mean]`, with one packed message per rank in order and one copy of the common answer.
+
+```python
+solve([[8, 0], [0, 4]], [1, 3])
+# [[[8, 0, 1], [0, 12, 3]], [2, 3]]
+```
+
+### Starter
+```python
+def solve(means, counts):
+    messages = []
+    for mean, n in zip(means, counts):
+        # Pack this rank's contribution, including idle ranks.
+        pass
+    # Sum matching positions, then normalize.
+    return [messages, []]
+```
+
+### Solution
+```python
+def solve(means, counts):
+    messages = [[x * n for x in mean] + [n] for mean, n in zip(means, counts)]
+    totals = [sum(column) for column in zip(*messages)]
+    return [messages, [x / totals[-1] for x in totals[:-1]]]
+```
+
+### Tests
+```python
+solve([[8, 0], [0, 4]], [1, 3]) == [[[8, 0, 1], [0, 12, 3]], [2, 3]]  # unequal counts
+solve([[99, 99], [-3, 2], [3, -5]], [0, 2, 1]) == [[[0, 0, 0], [-6, 4, 2], [3, -5, 1]], [-1, -0.3333333333333333]]  # idle rank
+solve([[1], [2], [3]], [2, 2, 2]) == [[[2, 2], [4, 2], [6, 2]], [2]]  # equal counts
+solve([[0.25, -1, 2]], [4]) == [[[1, -4, 8, 4]], [0.25, -1, 2]]  # one rank
+solve([[1.5], [-2], [5], [0]], [3, 2, 7, 0]) == [[[4.5, 3], [-4, 2], [35, 7], [0, 0]], [2.9583333333333335]]  # fractional local mean
+```
+
+### Hints
+- Undo the local division by multiplying each mean by the number of examples that produced it.
+- After the SUM, the final element is the denominator shared by every component.
+
+### Editorial
+Let rank r have count n and mean g. Its contribution is `[n * g, n]` with the vector flattened. Addition combines both sufficient statistics. Each worker divides the first D entries by the final count. The simulation costs O(PD) for P ranks and width D. A real rank needs a buffer of D + 1 elements.
+
+An idle worker still calls the collective with zeros. If the local mean could be NaN from an empty batch, construct zeros directly. Multiplying NaN by zero would contaminate the sum. This exercise uses finite placeholders.
+
+
+## Update only the weights you own
+id: sharded_sgd
+difficulty: medium
+minutes: 18
+summary: Reduce-scatter gradients, update local shards and all-gather the result.
+concepts: reduce-scatter, all-gather, sharded optimizer, padding
+
+Implement a sharded SGD step. `weights` contains L > 0 parameters. Each of P ≥ 1 ranks provides a full length-L gradient vector in `grads`. The local batches have equal sizes. Use learning rate `lr` and no momentum.
+
+1. Right-pad the weights and each gradient with zeros to a multiple of P. Split each padded vector into P equal contiguous chunks.
+2. Reduce-scatter with SUM. Rank r receives the sum of chunk r across all gradients.
+3. Each rank updates only its own weight chunk using `weight - lr * summed_gradient / P`.
+4. All-gather updated chunks in rank order and trim to L elements.
+
+Return `[summed_chunks, updated_chunks, model]`. Keep padding in both chunk lists. Return one copy of the assembled model.
+
+```python
+solve([10, 20, 30], [[1, 2, 3], [3, 2, 1]], 0.5)
+# [[[4, 4], [4, 0]], [[9, 19], [29, 0]], [9, 19, 29]]
+```
+
+### Starter
+```python
+def solve(weights, grads, lr):
+    p = len(grads)
+    summed, updated = [], []
+    for rank in range(p):
+        # Which global indices belong to this rank?
+        pass
+    return [summed, updated, []]
+```
+
+### Solution
+```python
+def solve(weights, grads, lr):
+    p, length = len(grads), len(weights)
+    width = (length + p - 1) // p
+    padding = [0] * (width * p - length)
+    sums = [sum(column) for column in zip(*grads)] + padding
+    padded = weights + padding
+    summed, updated = [], []
+    for start in range(0, len(padded), width):
+        chunk = sums[start:start + width]
+        summed.append(chunk)
+        updated.append([padded[start + i] - lr * g / p for i, g in enumerate(chunk)])
+    model = [x for shard in updated for x in shard]
+    return [summed, updated, model[:length]]
+```
+
+### Tests
+```python
+solve([10, 20, 30], [[1, 2, 3], [3, 2, 1]], 0.5) == [[[4, 4], [4, 0]], [[9, 19], [29, 0]], [9, 19, 29]]  # partial last chunk
+solve([4], [[1], [2], [-6]], 1) == [[[-3], [0], [0]], [[5], [0], [0]], [5]]  # more ranks than parameters
+solve([1, 5], [[-2, 3]], 0.25) == [[[-2, 3]], [[1.5, 4.25]], [1.5, 4.25]]  # single owner
+solve([3, 1, 2, 4], [[1, -2, 3, 1], [2, 3, -3, -4]], 0) == [[[3, 1], [0, -3]], [[3, 1], [2, 4]], [3, 1, 2, 4]]  # check ownership even at zero learning rate
+solve([1, 3, 5, 7, 9], [[1, 2, 3, 4, 5], [2, 8, -1, 0, 0], [-2, 0, -5, -2, 3]], 0.1) == [[[1, 10], [-3, 2], [8, 0]], [[0.9666666666666667, 2.6666666666666665], [5.1, 6.933333333333334], [8.733333333333333, 0.0]], [0.9666666666666667, 2.6666666666666665, 5.1, 6.933333333333334, 8.733333333333333]]  # three owners
+```
+
+### Hints
+- The width is the ceiling of L divided by P. Padding each gradient with zeros and padding the sum with zeros give the same result.
+- Keep the raw sums for the first output. Divide by P exactly once during the update.
+
+### Editorial
+Index i belongs to rank `i // width` at local offset `i % width`. First sum over the input ranks for each i. Slice this result into equal chunks. Pair each with the matching slice of weights. The final all-gather concatenates the updates and discards only the global tail.
+
+The simulation does O(PL + P) work. A real optimizer can keep just one chunk of persistent state per rank. If the next layer needs full weights, it can gather them just before use. The gathered buffer still contributes to peak memory.
+
+# Model parallelism · Split a layer
+Follow a token through a split calculation, a shared probability distribution and a choice of expert.
+
+## What changes when workers share a calculation?
+id: model_study
+minutes: 5
+summary: Choose between adding partial answers, sharing a scale and routing a token.
+concepts: tensor parallelism, partial products, softmax, expert parallelism
+
+In data parallel training, each worker could evaluate a complete model on its own examples. Now two workers have **one example** and different parts of the model. What information is missing from each worker?
+
+#### Add partial products
+
+A layer computes `2 × 3 + 4 × 5 + 1`. The last term is a bias. Rank 0 computes 6 and rank 1 computes 20. A SUM all-reduce gives both workers 26, then each adds the bias to get 27. What happens if both add the bias before the sum? The answer becomes 28 because the bias was counted twice.
+
+#### Share a scale
+
+A classifier assigns a score to every possible next word. Each worker holds only some words. Softmax turns scores into probabilities by dividing each exponential by the sum of **all** exponentials. Suppose rank 0 has exponential weights `[1, 2]` and rank 1 has `[3]`. The denominator is 6. The probabilities on rank 0 add up to one half, and the single probability on rank 1 is also one half.
+
+For large scores, subtract a shared maximum before exponentiating. Subtracting the same number everywhere scales every exponential by the same factor, which cancels in the ratio.
+
+#### Send a token to its expert
+
+An expert is a specialized layer that runs on a particular worker. If a token needs expert 1, send it to that worker. Remember its original position so the result can go back into the sequence.
+
+**Trace token 2.** Where does it start, which expert processes it and where should the result go?
+
+```widget
+distributed-gpu mode=route
+```
+
+## Quiz · What needs to travel?
+id: model_quiz
+difficulty: easy
+minutes: 2
+summary: Match three model layouts to the messages their workers need.
+concepts: tensor parallelism, softmax, expert routing
+
+Each distributed layer passes its one-worker test and fails on two workers. Match each failure to a fix that keeps the model split. Two options are unused.
+
+### Match
+| Situation | Exchange |
+|---|---|
+| A linear layer overshoots the reference by exactly one copy of the bias. | Sum the partial products, then add the bias once. |
+| Combining the two vocabulary slices gives probabilities that sum to 2. | Find a shared maximum, then sum the shifted exponentials across workers. |
+| The right experts process every token, but results return in expert order. | Send the token to its expert and keep its original position for the return trip. |
+| | Add the bias on each worker, then sum all the outputs. |
+| | Divide each locally normalized probability by the worker count. |
+
+### Hints
+- Ask which values are unique to a worker and which values are already present on every worker.
+
+### Explanation
+Adding the shared bias before reduction would count it twice. Dividing local probabilities by two makes their total 1 but forces each shard to get half the mass. For unnormalized shard totals of 1 and 9, the correct shares are 10% and 90%. Softmax needs one scale and denominator across the full vocabulary. Expert routing moves individual tokens and preserves enough information to put each result back in its original slot.
+
+## Multiply a row-sharded weight matrix
+id: row_parallel
+difficulty: medium
+minutes: 16
+summary: Compute partial matrix products, sum them and apply a shared bias.
+concepts: tensor parallelism, row parallel linear, all-reduce
+
+Compute one token's output `y = x @ W + bias`. Each rank owns a contiguous slice of x in `xs[r]` and the matching **rows** of W in `ws[r]`. Shard lengths can differ. Each row has the same number of columns as `bias`. All dimensions are positive.
+
+Return `[partials, y]`. Each partial is one rank's product before communication. Sum the partial vectors with an all-reduce and add the replicated bias exactly once to each copy of the result. Report one copy.
+
+```python
+solve([[2], [3, 1]], [[[1, 4]], [[2, 0], [1, -1]]], [5, -2])
+# [[[2, 8], [7, -1]], [14, 5]]
+```
+
+Rank 0 contributes `2 * [1, 4]`. Rank 1 contributes `3 * [2, 0] + 1 * [1, -1]`, using vector arithmetic. Both contribute to both outputs.
+
+### Starter
+```python
+def solve(xs, ws, bias):
+    partials = []
+    for x, w in zip(xs, ws):
+        # Compute this rank's contribution to every output.
+        pass
+    return [partials, []]
+```
+
+### Solution
+```python
+def solve(xs, ws, bias):
+    partials = []
+    for x, w in zip(xs, ws):
+        partials.append([sum(a * b for a, b in zip(x, col)) for col in zip(*w)])
+    return [partials, [b + sum(col) for b, col in zip(bias, zip(*partials))]]
+```
+
+### Tests
+```python
+solve([[2], [3, 1]], [[[1, 4]], [[2, 0], [1, -1]]], [5, -2]) == [[[2, 8], [7, -1]], [14, 5]]  # unequal shards
+solve([[0], [0]], [[[1]], [[-5]]], [7]) == [[[0], [0]], [7]]  # bias once
+solve([[2, 3]], [[[1, -1, 1], [4, 0, 2]]], [0, 1, 0]) == [[[14, -2, 8]], [14, -1, 8]]  # single rectangular matrix
+solve([[1], [-2], [3]], [[[4]], [[5]], [[2]]], [-1]) == [[[4], [-10], [6]], [-1]]  # cancellation
+solve([[1.5, -1], [0.25]], [[[1, 2, 3], [2, -2, 0]], [[4, 2, 1]]], [1, -1, 0]) == [[[-0.5, 5.0, 4.5], [1.0, 0.5, 0.25]], [1.5, 4.5, 4.75]]  # fractional inputs
+```
+
+### Hints
+- For output j, multiply each local input by the element in column j of its row, then sum.
+- The partials already have the full output width. What happens to bias if you include it in each partial?
+
+### Editorial
+Partitioning the summation index splits every dot product into shorter dot products. Add the results elementwise. Including the bias in each local product would produce P copies of it. As a quick test, zero all inputs and check that y equals the bias.
+
+With K input features and D outputs, the simulation takes O(KD) work and stores PD partial values. The all-reduce buffer has D elements per rank regardless of K.
+
+
+## Normalize logits across a sharded vocabulary
+id: vocab_softmax
+difficulty: hard
+minutes: 20
+summary: Compute one global softmax using two scalar reductions.
+concepts: vocabulary parallelism, softmax, numerical stability, all-reduce
+
+One token has a score for every word. Ranks hold disjoint slices of those scores, one nonempty list of finite logits per rank. A local softmax on each GPU would give every shard total probability one. We want **one** unit of probability shared across the entire vocabulary.
+
+Write `solve(shards)`. Model just two scalar all-reduces, MAX followed by SUM. Keep logits on their original ranks. This simulation grades the numerical results. The [multi-process version](#/gym/distributed-gpu/dist_softmax) also checks the size and order of the reductions. Return `[peak, masses, probabilities]`.
+
+- `peak` is the largest logit across all ranks.
+- `masses[r]` is the local sum of `exp(score - peak)` on rank r.
+- `probabilities[r]` contains the final probabilities for that shard, in input order.
+
+For `[[0, 0], [0]]` the peak is 0 and the masses are `[2, 1]`. All three probabilities should be 1/3. Adding 1000 to every score must leave them unchanged.
+
+### Starter
+```python
+from math import exp
+
+def solve(shards):
+    # First reduction: agree on a safe exponent shift.
+    # Second reduction: agree on a denominator.
+    return [0, [], []]
+```
+
+### Solution
+```python
+from math import exp
+
+def solve(shards):
+    peak = max(max(shard) for shard in shards)
+    weights = [[exp(x - peak) for x in shard] for shard in shards]
+    masses = [sum(row) for row in weights]
+    total = sum(masses)
+    return [peak, masses, [[w / total for w in row] for row in weights]]
+```
+
+### Tests
+```python
+solve([[0, 0], [0]]) == [0, [2, 1], [[0.3333333333, 0.3333333333], [0.3333333333]]]  # unequal widths
+solve([[1000], [1000, -1000]]) == [1000, [1, 1], [[0.5], [0.5, 0]]]  # tied peaks and underflow
+solve([[-1001, -1002], [-1000]]) == [-1000, [0.5032147244, 1], [[0.2447284711, 0.0900305732], [0.6652409558]]]  # last shard wins
+solve([[42]]) == [42, [1], [[1]]]  # one word
+solve([[3, -1], [4, 2, -2], [1]]) == [4, [0.3746173881705278, 1.137814035413279, 0.049787068367863944], [[0.23548526858868032, 0.004313063143086847], [0.6401153264744073, 0.08663018901251072, 0.0015866872588159338], [0.03186946552249886]]]  # three ranks
+solve([[1003, 999], [1004, 1002, 998], [1001]]) == [1004, [0.3746173881705278, 1.137814035413279, 0.049787068367863944], [[0.23548526858868032, 0.004313063143086847], [0.6401153264744073, 0.08663018901251072, 0.0015866872588159338], [0.03186946552249886]]]  # translated logits
+```
+
+### Hints
+- Each rank can summarize its largest score with one number. Which reduction finds the largest of these?
+- Use that shared maximum on every rank. Add the masses before dividing any weight.
+
+### Editorial
+The MAX ensures each exponent is nonpositive and at least one exponential is 1. The SUM combines masses expressed in the same units. Each rank then divides by the common denominator. Using a different shift on each rank would lose the relative scale between shards.
+
+Each worker does O(local vocabulary size) arithmetic. Only two scalars per token enter collectives. The second reduction depends on the result of the first. For multiple tokens, reduce a vector of row maxima and a vector of row sums.
+
+
+## Route tokens to experts and back
+id: expert_exchange
+difficulty: hard
+minutes: 22
+summary: Plan a variable-size all-to-all exchange and restore the original token order.
+concepts: mixture of experts, expert parallelism, all-to-all, routing
+
+A mixture-of-experts layer assigns each token to one expert. Expert d lives on rank d. For this exercise the expert multiplies its input by `scales[d]`. The challenge is delivering tokens and returning results to the right positions.
+
+Write `solve(tokens, routes, scales)`. The three outer lists have the same positive length P. Rank r has a list of scalar tokens and an equally long list of destination ranks. Ranks can send to themselves, send nothing or receive nothing.
+
+Return `[counts, inboxes, outputs]`.
+
+1. `counts[r][d]` counts tokens sent from r to d, including local deliveries.
+2. `inboxes[d]` lists records `[source_rank, source_position, value]` in increasing source rank, then original position. Both indices start at zero.
+3. `outputs[r]` contains the processed values back in **original token order**.
+
+```python
+solve([[2, 3], [4]], [[1, 0], [1]], [10, -1])
+# counts    = [[1, 1], [0, 1]]
+# inboxes   = [[[0, 1, 3]], [[0, 0, 2], [1, 0, 4]]]
+# outputs   = [[-2, 30], [-4]]
+```
+
+Token 2 leaves rank 0, goes to expert 1 and comes back as −2. It still belongs at position 0 on rank 0.
+
+```widget
+distributed-gpu mode=route
+```
+
+### Starter
+```python
+def solve(tokens, routes, scales):
+    p = len(scales)
+    counts = [[0] * p for _ in range(p)]
+    inboxes = [[] for _ in range(p)]
+    outputs = [[None] * len(row) for row in tokens]
+    # Dispatch records, process each inbox, then send results back.
+    return [counts, inboxes, outputs]
+```
+
+### Solution
+```python
+def solve(tokens, routes, scales):
+    p = len(scales)
+    counts = [[0] * p for _ in range(p)]
+    inboxes = [[] for _ in range(p)]
+    outputs = [[None] * len(row) for row in tokens]
+    for src, row in enumerate(tokens):
+        for pos, value in enumerate(row):
+            dst = routes[src][pos]
+            counts[src][dst] += 1
+            inboxes[dst].append([src, pos, value])
+    for dst, records in enumerate(inboxes):
+        for src, pos, value in records:
+            outputs[src][pos] = scales[dst] * value
+    return [counts, inboxes, outputs]
+```
+
+### Tests
+```python
+solve([[2, 3], [4]], [[1, 0], [1]], [10, -1]) == [[[1, 1], [0, 1]], [[[0, 1, 3]], [[0, 0, 2], [1, 0, 4]]], [[-2, 30], [-4]]]  # round trip
+solve([[], [5, 5]], [[], [0, 0]], [2, 3]) == [[[0, 0], [2, 0]], [[[1, 0, 5], [1, 1, 5]], []], [[], [10, 10]]]  # idle sender and repeated values
+solve([[7, -3]], [[0, 0]], [-2]) == [[[2]], [[[0, 0, 7], [0, 1, -3]]], [[-14, 6]]]  # local only
+solve([[], []], [[], []], [1, 1]) == [[[0, 0], [0, 0]], [[], []], [[], []]]  # no tokens
+solve([[2, 2, 2], [-1], [3, 5]], [[2, 0, 1], [2], [0, 2]], [1, 0, 0.5]) == [[[1, 1, 1], [0, 0, 1], [1, 0, 1]], [[[0, 1, 2], [2, 0, 3]], [[0, 2, 2]], [[0, 0, 2], [1, 0, -1], [2, 1, 5]]], [[1.0, 2, 0], [-0.5], [3, 2.5]]]  # same value different routes
+```
+
+### Hints
+- Traverse sources and positions in the order the inboxes require. Append to the selected destination as you go.
+- Returning by value fails for duplicates. Save both source indices with every token.
+
+### Editorial
+The rows of the count matrix describe sends. Its columns describe receives. Column d must sum to the length of inbox d. A sender can group tokens by destination, exchange counts to size receive buffers, then exchange payloads. Keep an inverse permutation for the return trip. The two source indices here make that permutation explicit.
+
+The simulation costs O(P² + T) time and space for P ranks and T tokens. A heavily skewed router can put all T tokens on one rank. The longest inbox then determines how much expert work the slowest rank must do.
+
+# PyTorch · Run one process per rank
+Revisit the same computations with only the local input visible, then implement a collective from messages.
+
+## From Python lists to a running process group
+id: process_basics
+minutes: 6
+summary: Translate a two-worker sum into PyTorch and read a communication trace.
+concepts: torch.distributed, Gloo, process groups
+
+A simulation can show you every worker at once. In a real group, the same Python function runs in separate processes. Each process has its own memory. A variable called `counts` on rank 0 is a different tensor from `counts` on rank 1.
+
+#### One program, two views
+
+Recall the image classifier. In a simulation, Python can add the two pairs directly.
+
+```python
+counts = [[3, 4], [1, 4]]
+totals = [sum(column) for column in zip(*counts)]
+print(totals)
+```
+
+Now imagine the grader calls this function on rank 0 with `[3, 4]` and on rank 1 with `[1, 4]`. Each call receives just one tensor. Before reading the result, predict what `totals` contains after the collective.
+
+```text
+import torch.distributed as dist
+
+def accuracy(counts):
+    totals = counts.clone()
+    dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+    return totals[0] / totals[1]
+```
+
+Both calls end with `[4, 8]` in `totals` and return 0.5. The synchronous collective changes the tensor **in place**. Assigning the return value of `all_reduce` to `totals` would lose the tensor.
+
+#### How the exercises run
+
+- The grader starts the process group, runs your `solve` on two ranks and then three, and closes the group. Use `dist.get_rank()` and `dist.get_world_size()` when you need the rank or group size.
+- The workers communicate with Gloo on CPUs. Floating point inputs use float32. The optional hardware lab later uses NCCL on GPUs.
+- **Run** gives feedback. **Submit** records a pass. Use the requested `torch.distributed` calls directly so the grader can check the messages as well as the result.
+
+#### Read a failure
+
+A trace such as `[('MAX', 1), ('SUM', 1)]` means a maximum over one element followed by a sum over one element. If a worker reaches the ten-second communication timeout, compare call order, buffer sizes and branches for empty batches across ranks.
+
+## Quiz · What changed in memory?
+id: dist_process_quiz
+difficulty: easy
+minutes: 1
+summary: Predict what an idle rank sees after a synchronous PyTorch collective.
+concepts: torch.distributed, in-place operations, all-reduce
+
+Three workers start with local counts `[2, 3]`, `[3, 5]` and `[0, 0]` respectively. All three run this code.
+
+```python
+totals = counts.clone()
+result = dist.all_reduce(totals, op=dist.ReduceOp.SUM)
+```
+
+### Match
+| On rank 2, after the call | Value |
+|---|---|
+| `counts` | `[0, 0]` |
+| `totals` | `[5, 8]` |
+| `result` | `None` |
+
+### Hints
+- Which tensor was passed to the collective? The clone has its own storage.
+
+### Explanation
+Rank 2 participates even with zero images. The operation writes the shared totals into the clone and returns `None` in synchronous mode. The original local counts stay at zero. Replacing `counts.clone()` with `counts` would make both names refer to the same tensor, so both would show `[5, 8]`.
+
+## All-reduce an uneven batch
+id: dist_gradient
+difficulty: medium
+minutes: 12
+summary: Synchronize a gradient and sample count in one call.
+concepts: torch.distributed, data parallelism, gradient averaging, all-reduce
+
+Your process receives a one-dimensional mean gradient and an integer sample count. Return the example-weighted mean over the whole group as a tensor with the same shape as `mean`. An idle worker receives a finite placeholder and count zero. There is at least one example globally.
+
+Use exactly one synchronous `dist.all_reduce` with SUM on a buffer of `mean.numel() + 1` elements. If one rank contributes `[8, 0]` once and another contributes `[0, 4]` three times, both return `[2, 3]`. See the [message simulation](#/gym/distributed-gpu/weighted_gradient) for a worked example.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(mean, count):
+    # Include your count in the same message.
+    return mean
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(mean, count):
+    buf = torch.cat([mean * count, mean.new_tensor([count])])
+    dist.all_reduce(buf)
+    return buf[:-1] / buf[-1]
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for width, offset in [(3, 1), (5, 0), (1, 2)]:
+        trace.clear()
+        means = torch.arange(p * width, dtype=torch.float32).view(p, width) - 2
+        counts = (torch.arange(p) + offset).roll(1)
+        expected = (means * counts[:, None]).sum(0) / counts.sum()
+        got = solve(means[rank].clone(), int(counts[rank]))
+        assert trace == [("SUM", width + 1)], f"Use one packed SUM, got {trace}"
+        torch.testing.assert_close(got, expected)
+```
+
+```python file=workers.py
+"""Isolated process per rank. The whole course, including this file, travels with the job."""
+from datetime import timedelta
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def problem(path):
+    from gymkit.spec import Problem
+
+    root = Path(path).resolve().parent
+    meta = json.loads((root / "problem.json").read_text())
+
+    def expected(world_size):
+        if type(world_size) is not int or world_size not in (2, 3):
+            raise ValueError("Use world_size 2 or 3.")
+        return f"All {world_size} ranks passed"
+
+    def call(module, args):
+        size, = args
+        message = expected(size)
+        launch(path, module.__file__, size)
+        return message
+
+    return Problem(slug=root.name, title=meta["title"], difficulty=meta["difficulty"],
+                   summary=meta["summary"], params=["world_size"], reference=expected,
+                   functional_cases=lambda: [{"world_size": n, "_name": f"{n} Gloo ranks"} for n in (2, 3)],
+                   call=call)
+
+
+def launch(path, solution, size, extra_env=None):
+    env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
+               GLOO_SOCKET_IFNAME="lo0" if sys.platform == "darwin" else "lo")
+    env.update(extra_env or {})
+    with tempfile.TemporaryDirectory(prefix="ranks-") as tmp:
+        procs = []
+        deadline = time.monotonic() + 45
+        try:
+            for rank in range(size):
+                cmd = [sys.executable, __file__, path, solution, tmp, str(rank), str(size)]
+                with open(Path(tmp) / f"{rank}.log", "w") as log:
+                    procs.append(subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT))
+            while True:
+                results = [p.poll() for p in procs]
+                if any(results) or all(rc is not None for rc in results):
+                    break
+                if time.monotonic() > deadline:
+                    raise AssertionError("Rank timeout. Check collective order, peer indices and waits.")
+                time.sleep(0.05)
+            # A peer can report a disconnect before the root cause reaches its log.
+            failures = []
+            for rank, rc in enumerate(results):
+                if rc is None:  # A different rank failed first. Report its error.
+                    continue
+                with (Path(tmp) / f"{rank}.log").open("rb") as stream:
+                    stream.seek(max(0, stream.seek(0, 2) - 4096))
+                    log = stream.read().decode(errors="replace").strip()
+                if rc != 0 or not log.endswith("RANK_OK"):
+                    failures.append((rank, log))
+                    continue
+                if output := log.removesuffix("RANK_OK").strip():
+                    print(f"Rank {rank}: {output[-1200:]}")
+            if failures:
+                rank, log = min(failures, key=lambda pair: ("Connection closed by peer" in pair[1],
+                                                            "AssertionError" not in pair[1]))
+                raise AssertionError(f"Rank {rank} failed. Check matching calls on every rank.\n{log[-1500:]}")
+        finally:
+            for proc in procs:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+
+
+def monitor(dist):
+    """Record operation order and buffer sizes in this disposable rank process."""
+    import inspect
+    trace = []
+
+    def wrap(name, fn):
+        signature = inspect.signature(fn)
+
+        def record(*args, **kwargs):
+            bound = signature.bind(*args, **kwargs)
+            bound.apply_defaults()
+            a = bound.arguments
+            if name == "all_reduce":
+                op = {dist.ReduceOp.SUM: "SUM", dist.ReduceOp.MAX: "MAX"}.get(a["op"], "other")
+                trace.append((op, a["tensor"].numel()))
+            elif name in ("isend", "irecv", "send", "recv"):
+                trace.append((name, a["tensor"].numel(), a.get("dst", a.get("src"))))
+            else:
+                trace.append((name, a.get("input", a.get("input_tensor", a.get("tensor"))).numel()))
+            work = fn(*args, **kwargs)
+            if a.get("async_op"):
+                trace.append("async")
+            if name in ("isend", "irecv") or (name == "all_reduce" and a["async_op"]):
+                class Pending:
+                    def wait(self, *args, **kwargs):
+                        if name == "all_reduce":
+                            trace.append("wait")
+                        else:
+                            if len(trace) % 4 not in (2, 3):
+                                raise AssertionError("Post both isend and irecv in each hop before waiting.")
+                            trace.append(("wait", name))
+                        return work.wait(*args, **kwargs)
+                return Pending()
+            return work
+        return record
+
+    for name in ("all_reduce", "all_gather", "all_gather_into_tensor", "reduce_scatter_tensor",
+                 "all_to_all_single", "isend", "irecv", "send", "recv"):
+        setattr(dist, name, wrap(name, getattr(dist, name)))
+    return trace
+
+
+def worker(path, solution, tmp, rank, size):
+    import torch.distributed as dist
+    dist.init_process_group("gloo", rank=rank, world_size=size, timeout=timedelta(seconds=10),
+                            init_method=(Path(tmp) / "store").as_uri())
+    try:
+        trace = monitor(dist)
+        solve = runpy.run_path(solution)["solve"]
+        grader = runpy.run_path(path)
+        grader["check"](solve, rank, size, trace)
+        if "check_stream" in grader:
+            grader["check_stream"](solution)
+    finally:
+        dist.destroy_process_group()
+    print("RANK_OK")
+
+
+if __name__ == "__main__":
+    worker(*sys.argv[1:4], int(sys.argv[4]), int(sys.argv[5]))
+```
+
+### Hints
+- A local mean has already been divided by the local count.
+- Concatenate a length-one tensor with the gradient sum. After the collective the last element holds the denominator.
+
+### Editorial
+Pack `mean * count` and `count`, sum once and divide the vector prefix by the last element. An idle rank contributes all zeros and still takes part. The buffer has just one extra element regardless of batch size.
+
+#### PyTorch lab solution
+
+```python
+def gradient(mean, count):
+    message = torch.cat((mean * count, mean.new_tensor([count])))
+    dist.all_reduce(message, op=dist.ReduceOp.SUM)
+    return message[:-1] / message[-1]
+```
+
+## Reduce partial linear outputs
+id: dist_linear
+difficulty: medium
+minutes: 12
+summary: Compute a full affine layer from local rows of its weight matrix.
+concepts: torch.distributed, tensor parallelism, linear layer, all-reduce
+
+Each worker owns a one-dimensional input slice `x`, its matching rows of a matrix `weight` and an identical copy of the full output bias. Compute `x_global @ W_global + bias` on every worker. The input slice lengths may differ. Use exactly one synchronous `dist.all_reduce` with SUM on the output vector.
+
+For partial products `[2, 8]` and `[7, -1]` and bias `[5, -2]`, both ranks return `[14, 5]`. You never need to assemble W.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, weight, bias):
+    partial = x @ weight
+    return partial + bias
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, weight, bias):
+    partial = x @ weight
+    dist.all_reduce(partial)
+    return partial + bias
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for d in (1, 4):
+        trace.clear()
+        x = torch.arange(2*p+1, dtype=torch.float32) - p
+        w = torch.arange(x.numel()*d, dtype=torch.float32).view(-1, d) % 7 - 3
+        b = torch.arange(d, dtype=torch.float32) + 0.5
+        expected = x @ w + b
+        got = solve(x.tensor_split(p)[rank].clone(), w.tensor_split(p)[rank].clone(), b.clone())
+        assert trace == [("SUM", d)], f"Reduce the output vector once, got {trace}"
+        torch.testing.assert_close(got, expected)
+```
+
+### Hints
+- Each worker contributes to every output feature.
+- Adding bias on all ranks before SUM counts it once per worker.
+
+### Editorial
+Reduce the local matrix product in place. Add bias to the replicated result. The output dimension controls the communication volume, even when workers hold different numbers of input features.
+
+#### PyTorch lab solution
+
+```python
+def linear(x, weight, bias):
+    partial = x @ weight
+    dist.all_reduce(partial, op=dist.ReduceOp.SUM)
+    return partial + bias
+```
+
+## Normalize a vocabulary with two scalars
+id: dist_softmax
+difficulty: medium
+minutes: 18
+summary: Use MAX and SUM on scalars while logits stay local.
+concepts: torch.distributed, vocabulary parallelism, softmax, numerical stability
+
+Your only input is a nonempty one-dimensional shard of logits for one token. Return this shard of the global softmax. Use exactly two synchronous `dist.all_reduce` calls on one element each, first MAX and then SUM. The grader checks that sequence as well as probabilities. Do not gather logits.
+
+With shards `[0, 0]` and `[0]` the first rank returns two entries of 1/3 and the second returns one. Handle large positive and negative scores without overflow.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(logits):
+    # Both the peak and the denominator must be shared.
+    return logits.softmax(dim=0)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(logits):
+    peak = logits.max()
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    weights = (logits - peak).exp()
+    total = weights.sum()
+    dist.all_reduce(total)
+    return weights / total
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    x = torch.arange(2*p + 1, dtype=torch.float32)
+    for scores in (1000 + x, -1000 - x, x * 0, (x - p).abs() * -12):
+        trace.clear()
+        got = solve(scores.tensor_split(p)[rank].clone())
+        expected = [("MAX", 1), ("SUM", 1)]
+        assert trace == expected, f"expected {expected}, got {trace}"
+        torch.testing.assert_close(got, scores.softmax(0).tensor_split(p)[rank])
+```
+
+### Hints
+- Use `logits.max()` to obtain a scalar tensor that can be reduced in place.
+- Exponentiate only after subtracting the global peak. Sum local weights and reduce that scalar.
+
+### Editorial
+After MAX, every worker subtracts the same shift, so the local masses share units. SUM gives the common denominator. Both communication buffers contain one element, even when one rank owns more words.
+
+#### PyTorch lab solution
+
+```python
+def softmax(logits):
+    peak = logits.max()
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    weights = (logits - peak).exp()
+    total = weights.sum()
+    dist.all_reduce(total, op=dist.ReduceOp.SUM)
+    return weights / total
+```
+
+## Why post both requests before waiting?
+id: dist_post_study
+minutes: 5
+summary: Follow one chunk through a ring and find the dependency that can stall every rank.
+concepts: point-to-point communication, request lifetime, ring all-reduce
+
+A collective hid the schedule for us. Now each rank must make its own send and receive match a neighbor's. Imagine three ranks in a circle. If each waits for its send to finish before posting a receive, every destination can be waiting too.
+
+#### Follow chunk 0
+
+Split a vector into three equal slices. Call their indices 0, 1 and 2. A slice keeps its index when it moves. Follow **index 0** through two rounds in each phase.
+
+| Round | Path | What arrives |
+|---|---|---|
+| Reduce 0 | 0 → 1 | Rank 0's contribution |
+| Reduce 1 | 1 → 2 | Sum from ranks 0 and 1 |
+| Gather 0 | 2 → 0 | Complete sum |
+| Gather 1 | 0 → 1 | Complete sum |
+
+Rank 2 adds its own contribution at the end of the second reduction round. In the gather phase the receiver replaces its partial answer. Adding again would double count it.
+
+Try four ranks below. Step through the first three rounds, then predict which rank holds the complete first chunk. Follow its copies through the last three rounds.
+
+```widget
+distributed-gpu mode=ring
+```
+
+#### A safe round
+
+Post `irecv` into a separate buffer and `isend` from the outgoing slice. Either post can come first. Keep both requests and wait for both before updating slices in this exercise. Posting gives the runtime work to do. Completion tells you when the incoming data is ready and the outgoing storage can be reused.
+
+On rank r, the left neighbor is one index behind you. When you send index j, expect index `(j - 1) % P`. Draw that pair for rank 0 before writing the loop.
+
+## Quiz · What survives the handoff?
+id: dist_post_quiz
+difficulty: medium
+minutes: 2
+summary: Predict the next transfer and choose a safe request schedule.
+concepts: ring all-reduce, buffer lifetime
+
+Three ranks have finished reduce-scatter using the schedule above. Rank 2 holds the complete sum for chunk 0. What should rank 2 do in the **first gather round**?
+
+### Choices
+- [ ] Send chunk 0 and wait for the send before posting the receive on every rank.
+- [ ] Send chunk 0, receive chunk 2 and add the incoming sum to its old partial.
+- [x] Post the send of chunk 0 and the receive of chunk 2, wait for both, then replace chunk 2.
+- [ ] Post the send and receive of chunk 0, then overwrite the send buffer immediately.
+
+### Hints
+- Rank 1 holds the completed chunk just before chunk 0 in cyclic order.
+
+### Explanation
+Rank 1 sends chunk 2 to rank 2, which passes chunk 0 to rank 0. The incoming sum already includes rank 2's contribution. Addition would count it twice. Posting both requests lets every edge make progress before any rank waits.
+
+## Build a ring all-reduce with point-to-point messages
+id: dist_ring
+difficulty: hard
+minutes: 30
+summary: Move equal chunks with isend and irecv, then reconstruct the sum on every rank.
+concepts: torch.distributed, ring all-reduce, point-to-point, reduce-scatter, all-gather
+
+Each worker starts with a flat vector `x` whose length is divisible by P, the number of ranks. Return the elementwise sum on every rank. Use only `dist.isend` to the next rank and `dist.irecv` from the previous rank, wrapping around the ring. Each transfer carries one chunk of length `len(x) // P`.
+
+Split x into P chunks. Run P − 1 rounds of reduce-scatter and P − 1 rounds of all-gather. In round s of the first phase, rank r sends chunk `(r - s) % P` and adds the incoming chunk to its matching slice. In round s of the second, send `(r + 1 - s) % P` and replace the matching slice on receipt. Both phases count from zero.
+
+```widget
+distributed-gpu mode=ring
+```
+
+Post both operations before waiting. Wait for both requests before reusing buffers. For `[1, 2]` and `[10, 20]`, both ranks must end with `[11, 22]`.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x):
+    r, p = dist.get_rank(), dist.get_world_size()
+    chunks = list(x.clone().chunk(p))
+    # Run the two phases here.
+    return torch.cat(chunks)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x):
+    r, p = dist.get_rank(), dist.get_world_size()
+    chunks = list(x.clone().chunk(p))
+    for phase in (0, 1):
+        for step in range(p - 1):
+            send = (r + phase - step) % p
+            recv = (send - 1) % p
+            buf = torch.empty_like(chunks[recv])
+            incoming = dist.irecv(buf, (r - 1) % p)
+            outgoing = dist.isend(chunks[send], (r + 1) % p)
+            incoming.wait()
+            outgoing.wait()
+            if phase == 0:
+                chunks[recv].add_(buf)
+            else:
+                chunks[recv].copy_(buf)
+    return torch.cat(chunks)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for width in (1, 4):
+        trace.clear()
+        data = torch.arange(p*p*width, dtype=torch.float32).view(p, -1) % 13 - 5
+        got = solve(data[rank].clone())
+        expected = {("isend", width, (rank+1)%p), ("irecv", width, (rank-1)%p)}
+        assert len(trace) == 8*(p-1), f"Expected two posts and two waits per round. Got {trace}"
+        for i in range(0, len(trace), 4):
+            assert set(trace[i:i+2]) == expected, f"Check peers and chunk size in round {i//4}"
+            assert set(trace[i+2:i+4]) == {("wait", "isend"), ("wait", "irecv")}, "Wait for both requests."
+        torch.testing.assert_close(got, data.sum(0))
+```
+
+### Hints
+- The left neighbor has rank r − 1, so the incoming chunk index is one less than the outgoing index modulo P.
+- Keep the receive buffer separate until both requests complete. Phase two copies instead of adding.
+
+### Editorial
+The first phase accumulates each chunk along its path until rank r owns the complete chunk (r + 1) mod P. Start there for all-gather. Each rank sends 2(P − 1) chunks. Waiting for a send before posting a receive can leave everyone waiting for a peer.
+
+# Training · Synchronize a model update
+Trace a complete update before sharding parameters, routing tokens and overlapping communication.
+
+## How do replicas stay in sync?
+id: dist_training_study
+minutes: 5
+summary: Walk through a training step and locate the communication in the backward pass.
+concepts: data parallel training, autograd, gradient synchronization, optimizer step
+
+Two workers start with the same scalar weight `w = 2`. Each predicts `w * x` for one example, with `x = 1`. The targets differ. Rank 0 sees 1 and rank 1 sees 5.
+
+#### Compute locally
+
+The squared error is `(w * x - y)²`. Its derivative with respect to w is `2 * (w * x - y) * x`. Try filling in the last column before you check it.
+
+| Rank | Prediction | Target | Local gradient |
+|---|---|---|---|
+| 0 | 2 | 1 | 2 |
+| 1 | 2 | 5 | −6 |
+
+#### Synchronize before updating
+
+Independent updates at learning rate 0.1 give weights 1.8 and 2.6. The next batch would run through two different models. Instead, sum the gradients and divide by two because the batches are equal. Both workers now use gradient −2 and obtain the same weight, `2 - 0.1 * (-2) = 2.2`.
+
+**Check the next step.** What weight should rank 1 use for its next prediction? It starts from 2.2, even though its local gradient alone would have taken it to 2.6.
+
+#### Can two replicas agree and still be wrong?
+
+Suppose each worker divides by two before the SUM and again afterward. Both report 2.1. A check that compares workers passes, but training moves only half as far as intended.
+
+Build a stronger test. Concatenate the two batches on one worker and take **one** step on their mean loss. Its derivative is `(2 - 6) / 2 = -2`, so the reference weight is 2.2. Compare every replica with this reference after each step. If step one passes and step two fails, check for leftover gradients from step one. If earlier snapshots change, check whether they share storage with the live weights.
+
+The next quiz asks you to find a scaling bug. Then you'll implement the loop for a vector of weights. One SUM can synchronize the whole gradient vector.
+
+## Quiz · Why is the update too small?
+id: dist_ddp_quiz
+difficulty: medium
+minutes: 2
+summary: Diagnose a training loop whose workers agree with each other but miss the reference update.
+concepts: data parallel training, gradient averaging, debugging
+
+Two replicas start at `w = 4`. Their equal batches give local mean gradients 6 and −2. Both replicas finish at 3.75. A single worker training on the combined batch finishes at 3.5.
+
+```python
+g = local_mean_grad.clone()
+g.div_(world_size)
+dist.all_reduce(g, op=dist.ReduceOp.SUM)
+w -= 0.25 * g / world_size
+```
+
+Which edits **independently** recover the reference SGD step for any number of equal-sized batches, one per rank? Keep the learning rate fixed. Select all that apply.
+
+### Choices
+- [x] Remove `g.div_(world_size)` and leave the update unchanged.
+- [ ] Remove both divisions because the local loss already uses a mean.
+- [x] Keep the first division and change the update to `w -= 0.25 * g`.
+- [ ] Replace SUM with MAX and keep both divisions.
+
+### Hints
+- Trace the value of `g` on each rank immediately before and after the collective.
+- Which division accounts for examples inside a batch? Which accounts for the number of batches?
+
+### Explanation
+Before SUM the two buffers hold 3 and −1. SUM gives 2 on both ranks, already the desired gradient. The last division reduces it to 1. Dividing once on either side of SUM gives `4 - 0.25 × 2 = 3.5`. Removing both uses the sum 4 and lands at 3. MAX would discard the negative contribution entirely.
+
+## Train synchronized replicas from scratch
+id: dist_ddp
+difficulty: hard
+minutes: 25
+summary: Implement the gradient synchronization behind a miniature DDP loop.
+concepts: torch.distributed, DDP, autograd, stochastic gradient descent
+
+Your process starts with the same flat weight vector as every other process. Each local batch is a pair `(X, y)` with shapes `[B, D]` and `[B]`. Workers have equal batch sizes and the same number of steps, but different data.
+
+For each batch, compute the mean squared error of `X @ w` against y. Use autograd for the local gradient, then one synchronous SUM all-reduce of D elements. Apply SGD using the **mean** gradient across ranks. Do not use a DDP wrapper.
+
+Return a list of detached weight vectors, one snapshot after each update. For a scalar weight initially zero, one example per worker with x = 1 and targets 1 and 3, the mean gradient is −4. With learning rate 0.1 both weights become 0.4.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(initial, batches, lr):
+    w = initial.clone().requires_grad_()
+    history = []
+    for x, y in batches:
+        loss = ((x @ w - y) ** 2).mean()
+        # Differentiate, synchronize, update and save a snapshot.
+    return history
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(initial, batches, lr):
+    w = initial.clone().requires_grad_()
+    history = []
+    for x, y in batches:
+        loss = ((x @ w - y) ** 2).mean()
+        grad, = torch.autograd.grad(loss, w)
+        dist.all_reduce(grad)
+        with torch.no_grad():
+            w -= lr * grad / dist.get_world_size()
+            history.append(w.clone())
+    return history
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for d, steps, lr in [(2, 3, 0.05), (4, 2, 0.025)]:
+        trace.clear()
+        gen = torch.Generator().manual_seed(32 + d)
+        w = torch.randn(d, generator=gen)
+        initial, local, expected = w.clone(), [], []
+        for _ in range(steps):
+            x = torch.randn(p, 3, d, generator=gen)
+            y = torch.randn(p, 3, generator=gen)
+            local.append((x[rank].clone(), y[rank].clone()))
+            grad = 2 * ((x @ w - y).unsqueeze(-1) * x).mean((0, 1))
+            w = w - lr * grad
+            expected.append(w)
+        got = solve(initial, local, lr)
+        assert trace == [("SUM", d)] * steps, f"Reduce one gradient per step, got {trace}"
+        assert isinstance(got, list) and len(got) == steps, "Return one snapshot per step in a list."
+        for step, snapshot in enumerate(got, 1):
+            assert isinstance(snapshot, torch.Tensor) and not snapshot.requires_grad and snapshot.grad_fn is None, (
+                f"Step {step} still tracks gradients. Save a detached copy after the update.")
+        torch.testing.assert_close(got, expected)
+```
+
+### Hints
+- `torch.autograd.grad(loss, w)` returns a tuple and avoids accumulating into `w.grad`.
+- Update parameters inside `torch.no_grad()` and clone each snapshot to prevent aliasing.
+
+### Editorial
+With equal batch sizes the average of the local gradients equals the gradient of the concatenated batch. The SUM requires one division by world size. Every rank begins from identical weights, applies the same update and stays synchronized. The history exposes errors that cancel out by the last step.
+
+## Who owns the update when the weights are split?
+id: dist_fsdp_study
+minutes: 7
+summary: Trace one fully sharded layer from two weight shards to two updated parameters.
+concepts: FSDP, parameter sharding, reduce-scatter, memory footprint
+
+In the replica exercise every worker kept all the weights between steps. Suppose the model is too large for that. In **fully sharded data parallelism (FSDP)**, workers can each keep a slice of the parameters and temporarily reconstruct a layer when they need it. The local batches still differ.
+
+#### Gather by owner, compute by example
+
+Rank 0 owns `[2]` and rank 1 owns `[-1]`. An all-gather in rank order gives both workers `w = [2, -1]`. Each worker has one example. Compute the prediction `x @ w` and subtract the target to get the error.
+
+| Rank | Input x | Target | Prediction | Error |
+|---|---|---|---|---|
+| 0 | [1, 2] | 1 | 0 | −1 |
+| 1 | [2, 1] | 2 | 3 | +1 |
+
+Each example touches **both** weights. For squared error the gradient is `2 × error × x`. Rank 0 computes `[-2, -4]`. Rank 1 computes `[4, 2]`. Before reading on, decide which two numbers rank 1 needs to update its weight.
+
+#### Follow one column through reduce-scatter
+
+| Gradient source | Weight 0 | Weight 1 |
+|---|---|---|
+| Batch on rank 0 | −2 | −4 |
+| Batch on rank 1 | +4 | +2 |
+| SUM | +2 | −2 |
+| Delivered to | Rank 0 | Rank 1 |
+
+Rank 1 needs **−4 and +2**, the second column. A SUM reduce-scatter gives it −2. Selecting each worker's own coordinate before the exchange would leave −2 from weight 0 and +2 from weight 1. Adding those would give a convincing zero for two unrelated derivatives.
+
+Both batches have one example, so each owner halves its received sum. With learning rate 0.1, rank 0 stores `2 - 0.1 × 1 = 1.9`. Rank 1 stores `-1 - 0.1 × (-1) = -0.9`. The next gather reconstructs `[1.9, -0.9]`.
+
+#### Check the update on one process
+
+Run this reference on the combined batch. Compare your distributed predictions with the corresponding rows and your updated shards with the corresponding columns. Try changing the second target from 2 to 3. That example now has zero error. Will rank 1's weight still change?
+
+```python
+w = [2, -1]
+x = [[1, 2], [2, 1]]
+y = [1, 2]
+grad = [0, 0]
+for row, target in zip(x, y):
+    pred = sum(a*b for a, b in zip(row, w))
+    print("prediction", pred)
+    error = pred - target
+    for j in range(len(w)):
+        grad[j] += 2 * error * row[j] / len(y)
+print("mean gradient", grad)
+print("updated", [a - 0.1*g for a, g in zip(w, grad)])
+```
+
+With the changed target, rank 0 still contributes −4 to the second coordinate. Averaging with zero gives −2, so rank 1's weight moves from −1 to −0.8. This is a useful test for code that accidentally uses only the owner's own batch.
+
+#### What memory did we save?
+
+For P ranks and K weights per owner, each worker keeps K weights between steps. This exercise temporarily holds a full layer and its full gradient, each of length `P × K`. At eight ranks and one million float32 weights per owner, that is 4 MB of persistent weights per worker and 32 MB for **each** full buffer. These numbers exclude activations, workspaces and optimizer state.
+
+A full model can gather one layer at a time and release buffers when safe. In the upcoming one-layer exercise, label your gather output and reduce-scatter input `P × K` and the receive buffer `K`. Decide which buffers must still be live before each operation in the quiz.
+
+## Quiz · Put a sharded training step in order
+id: dist_training_quiz
+difficulty: medium
+minutes: 1
+summary: Reconstruct the sequence from local weights to a synchronized update.
+concepts: optimizer sharding, all-gather, reduce-scatter
+
+Each worker begins with one weight shard. The layer needs all weights for its forward pass. Workers have equal batch sizes and the optimizer needs the mean gradient. Arrange the steps for one update.
+
+### Order
+1. All-gather the weight shards into a full layer.
+2. Run the local forward and backward passes to compute a full gradient.
+3. Reduce-scatter the gradients with SUM to their owners.
+4. Divide the received shard by the world size and update the owned weights.
+
+### Hints
+- Which buffer must exist before each collective can start? Which worker owns the final update?
+
+### Explanation
+The first exchange makes the full layer available for local computation. The second combines gradients and sends each piece to its owner. Equal batch sizes let the owner divide by the world size before updating. The next all-gather will include that new value. Slicing the local gradient down to K entries before reduce-scatter would lose contributions to the other owners. Check for a flat input of length `P × K`.
+
+## Gather a layer and scatter its gradient
+id: dist_fsdp
+difficulty: hard
+minutes: 25
+summary: Use all-gather and reduce-scatter for one fully sharded training step.
+concepts: torch.distributed, FSDP, all-gather, reduce-scatter
+
+Rank r owns one equal contiguous weight shard `shard` of length K. A bias-free linear model has P × K features. Each rank receives a different local batch `x, y` with the same number of examples.
+
+1. Reconstruct the weight vector in rank order using one `dist.all_gather` or `dist.all_gather_into_tensor`.
+2. Compute local predictions `x @ w` and the gradient of the **mean** squared error.
+3. Call `dist.reduce_scatter_tensor` with SUM on the contiguous flat gradient. Update only the K weights you own using the average gradient and learning rate `lr`.
+
+Return `(local_predictions_before_update, updated_shard)`. The first two-rank check replays the [worked layer](#/gym/distributed-gpu/dist_fsdp_study). Rank 0 should predict 0 and store 1.9. Rank 1 should predict 3 and store −0.9. This models one layer's communication without implementing the full FSDP runtime.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(shard, x, y, lr):
+    p = dist.get_world_size()
+    full = shard.new_empty(p * shard.numel())
+    # Gather weights, compute the local gradient, scatter sums.
+    return x.new_zeros(len(y)), shard
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(shard, x, y, lr):
+    p = dist.get_world_size()
+    full = shard.new_empty(p * shard.numel())
+    dist.all_gather_into_tensor(full, shard)
+    pred = x @ full
+    grad = 2 * x.T @ (pred - y) / len(y)
+    local = torch.empty_like(shard)
+    dist.reduce_scatter_tensor(local, grad.contiguous())
+    return pred, shard - lr * local / p
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    cases = []
+    if p == 2:
+        cases.append((torch.tensor([2., -1.]), torch.tensor([[[1., 2.]], [[2., 1.]]]),
+                      torch.tensor([[1.], [2.]]), 0.1))
+    for k in (1, 3):
+        gen = torch.Generator().manual_seed(k + 17)
+        cases.append((torch.randn(p*k, generator=gen), torch.randn(p, 4, p*k, generator=gen),
+                      torch.randn(p, 4, generator=gen), 0.125))
+    for w, x, y, lr in cases:
+        trace.clear()
+        k = w.numel() // p
+        pred = x @ w
+        new = w - lr * 2 * ((pred - y).unsqueeze(-1) * x).mean((0, 1))
+        got = solve(w.chunk(p)[rank].clone(), x[rank].clone(), y[rank].clone(), lr)
+        assert trace in [[(g, k), ("reduce_scatter_tensor", p*k)] for g in ("all_gather", "all_gather_into_tensor")], f"Gather weights then reduce-scatter the gradient, got {trace}"
+        torch.testing.assert_close(got, (pred[rank], new.chunk(p)[rank]))
+```
+
+### Hints
+- The gathered weight tensor has P times as many elements as your shard.
+- The local MSE gradient is `2 * x.T @ (pred - y) / len(y)`. Reduce-scatter sums across workers, so divide by P before updating.
+
+### Editorial
+All-gather provides the full layer just for local computation. Reduce-scatter sums corresponding entries before selecting the block owned by this rank. That lets each optimizer update a length-K vector. Full weights and local gradients are temporary, so account for them in peak memory.
+
+## Which axis disappears in a two-layer network?
+id: dist_mlp_study
+minutes: 7
+summary: Pair columns of the first projection with rows of the second, then trace gradients back to the input.
+concepts: tensor parallelism, column parallelism, row parallelism, backpropagation
+
+In the last exercise workers gathered weights to use the full layer. Can we leave the hidden units split throughout a forward and backward pass?
+
+Write the network as `H = relu(X @ A)` and `Y = H @ B`. One column of A produces one hidden unit. One row of B feeds that unit into every output. Keeping this pair together lets each worker apply ReLU locally.
+
+#### Follow two paths
+
+Both ranks see the same scalar input 2. Trace one row at a time. Each row is a separate path from the shared input to the shared output.
+
+| Rank | A | Hidden | B | Partial Y |
+|---|---|---|---|---|
+| 0 | 3 | 6 | 4 | 24 |
+| 1 | 1 | 2 | −2 | −4 |
+
+The output is 20. In the diagram, pick rank 0 and follow its tensor group. Only the horizontal partners combine partial outputs. The other row represents a different batch.
+
+```widget
+distributed-gpu mode=mesh
+```
+
+#### Follow the loss backward
+
+Take `dY = 2`. Rank 0 has `dB = 6 × 2 = 12`. Its hidden derivative is `2 × 4 = 8`. The preactivation was positive, so all 8 passes through ReLU. That gives `dA = 2 × 8 = 16` and a contribution of `8 × 3 = 24` to dX.
+
+| Rank | dB | After ReLU gate | dA | Partial dX |
+|---|---|---|---|---|
+| 0 | 12 | 8 | 16 | 24 |
+| 1 | 4 | −4 | −8 | −4 |
+
+Add the last column to get 20. The two dA entries belong to different weights, as do the two dB entries. Keep them local. If rank 1's A becomes −1, the gate closes and all four entries on its row become zero.
+
+#### Scale up the shapes
+
+For batch size N, input width D, local hidden width Hᵣ and output width O, each worker forms `[N, Hᵣ]` activations. A transpose of the local B sends dY back into that same shape. Multiply by the ReLU mask before computing dA and dX. Even when Hᵣ differs between workers, both reduced buffers have identical shapes across ranks.
+
+## Quiz · Which tensors are complete?
+id: dist_mlp_quiz
+difficulty: medium
+minutes: 2
+summary: Determine message sizes when workers own different numbers of hidden units.
+concepts: tensor parallelism, activation gradients
+
+Two workers share a batch of 3 examples. Inputs have width 4 and outputs have width 2. Their local hidden widths are 5 and 7. Use one SUM for the forward pass and one for backward. Count elements per rank.
+
+### Blanks
+The partial output buffer contains [[6]] elements.
+
+The partial input gradient contains [[12]] elements.
+
+How many of the two local weight gradients require a SUM across the hidden shards? [[0]]
+
+### Hints
+- Write the input and output shapes before looking at either hidden width.
+
+### Explanation
+Each rank contributes a 3 × 2 output and a 3 × 4 input gradient. The hidden axis disappears from both products. The weights belong to disjoint hidden units, so their local gradients are already complete. Averaging dX would incorrectly halve it.
+
+## Split an MLP forward and backward pass
+id: dist_mlp
+difficulty: hard
+minutes: 30
+summary: Partition hidden units and recover dense predictions and input gradients.
+concepts: torch.distributed, tensor parallelism, MLP, backpropagation
+
+The full network is `relu(x @ A) @ B`. Every rank has the same input `x` of shape [batch, D] and upstream output gradient `dy` of shape [batch, O]. Hidden units are split across ranks. Each rank owns the matching columns `a` of A and rows `b` of B. The local hidden width may vary.
+
+Return `(output, dx, da, db)`. Output and dx must be complete on each worker. Keep da and db local to their weight shards. Use exactly two synchronous SUM all-reduces, first on the partial output and then on the partial input gradient. Use the ReLU derivative zero at zero.
+
+Example with x = [[1]] and two hidden units. Rank 0 has weights 2 and 3, rank 1 has −1 and 4. The output is 6. With dy = [[1]], dx is 6 and rank 1's two parameter gradients are zero.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, a, b, dy):
+    h = torch.relu(x @ a)
+    # Combine outputs, differentiate locally, then combine input gradients.
+    return h @ b, torch.zeros_like(x), torch.zeros_like(a), torch.zeros_like(b)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(x, a, b, dy):
+    h = torch.relu(x @ a)
+    out = h @ b
+    dist.all_reduce(out)
+    dz = (dy @ b.T) * (h > 0)
+    dx = dz @ a.T
+    dist.all_reduce(dx)
+    return out, dx, x.T @ dz, h.T @ dy
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for d, o in [(3, 2), (2, 4)]:
+        trace.clear()
+        gen = torch.Generator().manual_seed(92 + o)
+        def sample(rows, cols):
+            return torch.randint(-2, 3, (rows, cols), generator=gen).float().requires_grad_()
+        x, a, b = sample(4, d), sample(d, 2*p+1), sample(2*p+1, o)
+        dy = sample(4, o).detach()
+        out = torch.relu(x @ a) @ b
+        dx, da, db = torch.autograd.grad(out, (x, a, b), dy)
+        def part(t, dim):
+            return t.detach().tensor_split(p, dim=dim)[rank].clone()
+        got = solve(x.detach().clone(), part(a, 1), part(b, 0), dy)
+        assert trace == [("SUM", 4*o), ("SUM", 4*d)], f"Reduce output then dx, got {trace}"
+        torch.testing.assert_close(got, (out.detach(), dx, part(da, 1), part(db, 0)))
+```
+
+### Hints
+- The partial outputs have full output width. Derive the local hidden gradient from `dy @ b.T`.
+- Multiply by the ReLU mask before forming dx and da. Only dx is shared across hidden units.
+
+### Editorial
+The output sums contributions from distinct hidden units. During backpropagation every input affects every shard, so dx is also a sum. Each parameter belongs to exactly one rank and receives its complete gradient locally. Both reductions are sums without a data-parallel averaging factor.
+
+## How does a token find its way back?
+id: dist_moe_study
+minutes: 7
+summary: Derive split sizes from a traffic matrix and invert the packing permutation.
+concepts: mixture of experts, all-to-all, permutation, load imbalance
+
+A dense layer sends every example through the same weights. A mixture of experts (MoE) routes tokens to specialized layers. Here each token visits one expert. The worker running that expert might have no tokens of its own.
+
+#### Pack by destination
+
+Rank 0 has values `[2, 3]` going to experts `[1, 0]`. Rank 1 has value 4 going to expert 1. Select token 2 below. Which other token will share its expert?
+
+```widget
+distributed-gpu mode=route
+```
+
+Rank 0 sorts by destination. Its original indices in packed order are `[1, 0]`, so it sends `[3, 2]`. The values themselves need no global IDs if each expert preserves the order of its inputs.
+
+#### Exchange counts before payloads
+
+| Sender | To rank 0 | To rank 1 |
+|---|---|---|
+| Rank 0 | 1 | 1 |
+| Rank 1 | 0 | 1 |
+
+Read across for input split sizes and down for output split sizes. Rank 1 sends `[0, 1]` but receives `[1, 1]`. It needs space for two tokens. For the payload exchange, pass the **receive** counts as `output_split_sizes` and **send** counts as `input_split_sizes`.
+
+Expert 0 multiplies by 10 and returns 30. Expert 1 negates its two inputs and returns `[-2, -4]`. Reverse the split lists on the return exchange. Rank 0 receives `[30, -2]` in packed order. Write the first result to slot 1 and the second to slot 0 to recover `[-2, 30]`.
+
+#### Catch a permutation bug
+
+Swapping two tokens hides a common mistake because swapping twice brings you home. Try a three-cycle. Predict the two printed lists before running the example.
+
+```python
+order = [2, 0, 1]
+packed = [30, 10, 20]
+out = [0] * len(order)
+for i, slot in enumerate(order):
+    out[slot] = packed[i]
+print(out)
+print([packed[i] for i in order])
+```
+
+The first line restores `[10, 20, 30]`. The second applies the forward permutation again. Also compare column totals in the table. With equal time per token, expert 1 takes twice as long. Balanced input batches alone cannot prevent an overloaded expert.
+
+## Quiz · How much space does the receiver need?
+id: dist_moe_quiz
+difficulty: medium
+minutes: 2
+summary: Size an expert inbox when a worker starts with no tokens.
+concepts: all-to-all, split sizes, load imbalance
+
+Rows are sources and columns are destinations. One worker starts with no tokens. There is one expert per rank.
+
+| Source | To 0 | To 1 | To 2 |
+|---|---|---|---|
+| 0 | 1 | 3 | 0 |
+| 1 | 0 | 0 | 0 |
+| 2 | 1 | 2 | 1 |
+
+### Blanks
+Rank 1 sends [[0]] tokens in the dispatch.
+
+It allocates space for [[5]] incoming tokens.
+
+In the return exchange it sends [[2]] processed tokens to rank 2.
+
+### Hints
+- Read the middle column, then reverse the directions of its arrows.
+
+### Explanation
+Rank 1 receives counts [3, 0, 2]. Its expert processes five tokens, more than either of its peers. It returns three to rank 0 and two to rank 2. Skipping the exchange on the empty source would also remove the busiest expert.
+
+## Dispatch expert tokens with all-to-all
+id: dist_moe
+difficulty: hard
+minutes: 30
+summary: Exchange variable token counts, send payloads and invert the return permutation.
+concepts: torch.distributed, mixture of experts, all-to-all, routing
+
+Each rank owns one expert that multiplies a scalar by `scale`. Your one-dimensional float tensor `tokens` and matching int64 tensor `dest` describe local tokens and their destination ranks. Return their processed values in original order. You only know **your own** expert scale.
+
+Use three synchronous `dist.all_to_all_single` calls. Exchange one int64 count per peer, dispatch grouped tokens, then send processed tokens back with the split sizes reversed. Include self traffic. A worker with zero tokens must still participate. The group always has at least one token.
+
+For local tokens `[2, 3]` on rank 0 with destinations `[1, 0]` and expert scales 10 and −1, the local result is `[-2, 30]`. See [expert routing](#/gym/distributed-gpu/expert_exchange) for the complete exchange.
+
+```widget
+distributed-gpu mode=route
+```
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(tokens, dest, scale):
+    p = dist.get_world_size()
+    send = torch.bincount(dest, minlength=p)
+    # Exchange counts, dispatch, process, return and undo the grouping.
+    return tokens * scale
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(tokens, dest, scale):
+    p = dist.get_world_size()
+    send = torch.bincount(dest, minlength=p)
+    recv = torch.empty_like(send)
+    dist.all_to_all_single(recv, send)
+    order = dest.argsort(stable=True)
+    incoming = tokens.new_empty(int(recv.sum()))
+    dist.all_to_all_single(incoming, tokens[order], recv.tolist(), send.tolist())
+    packed = torch.empty_like(tokens)
+    dist.all_to_all_single(packed, incoming * scale, send.tolist(), recv.tolist())
+    out = torch.empty_like(tokens)
+    out[order] = packed
+    return out
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for case in range(3):
+        trace.clear()
+        scales = torch.tensor([-2., 0.5, 3.])[:p]
+        def routes(r):
+            if case == 0:
+                return torch.tensor([(r+1)%p, r, 0, (r+1)%p])
+            if case == 1:
+                return torch.zeros(r + 1, dtype=torch.long)
+            return torch.arange(r, dtype=torch.long) % p
+        dest = routes(rank)
+        tokens = torch.arange(len(dest), dtype=torch.float32) + rank + 1
+        expected = tokens * scales[dest]
+        received = sum(int((routes(r) == rank).sum()) for r in range(p))
+        got = solve(tokens, dest, float(scales[rank]))
+        assert trace == [("all_to_all_single", n) for n in (p, len(dest), received)], f"Exchange counts, dispatch, return. Got {trace}"
+        torch.testing.assert_close(got, expected)
+```
+
+### Hints
+- Each element of the received count vector describes a different source. Counts must include zeros.
+- The arguments after the two tensors are output splits, then input splits. Scatter returned values back using the original sorting indices.
+
+### Editorial
+Group tokens by destination and keep the sorting permutation. Since the expert preserves receive order, reversing the split sizes returns each block to the original source in packed order. Assigning `out[order] = packed` restores token positions even with repeated values.
+
+## When does an asynchronous reduction save time?
+id: dist_overlap_study
+minutes: 6
+summary: Find a missing collective and move independent work into the communication window.
+concepts: gradient bucketing, asynchronous collectives, critical path, deadlock
+
+Group gradients into **buckets** so a worker can reduce a ready bucket while computing the next one. There are two independent questions. Will all workers finish? If they do, how much of the transfer is still visible at the end?
+
+#### Match the calls first
+
+A model sometimes skips a branch. Rank 0 has a gradient for bucket A. Rank 1 has none. Both have bucket B.
+
+| Call | Rank 0 | Rank 1 |
+|---|---|---|
+| 1 | SUM A | SUM B |
+| 2 | SUM B | Exits |
+
+If the buffers have equal shapes, the first SUM can mix unrelated gradients. A later call can hang. The fix is to send zeros for the missing contribution to A. The choice of **data** can vary, while the sequence of calls stays shared.
+
+#### Locate the first dependency
+
+Suppose reducing A takes 7 ms, computing B takes 4 ms and reducing B takes 3 ms. Use a model with one communication lane, one compute lane and perfect overlap between them.
+
+| Schedule | First 7 ms | Finish |
+|---|---|---|
+| Wait immediately | Reduce A | Compute B then reduce B at 14 ms |
+| Wait after compute | Reduce A and compute B | Reduce B at 10 ms |
+
+With overlap, B is ready at 4 ms but the lane is busy until 7 ms. Three milliseconds of A remain exposed. The saving is `7 + 4 - max(7, 4) = 4` ms. Keep A's buffer alive and unmodified until its request completes.
+
+#### Move the bottleneck
+
+This timeline uses copies and a kernel to illustrate the same dependency pattern. It models GPU copy engines, not network timings. Start with one chunk, then try two with two copy engines. Follow the second input copy under the first kernel. Reduce the engines to one and look for operations competing for the same lane.
+
+```widget
+streams chunks=1 engines=2 h2d=8 kernel=8 d2h=8
+```
+
+Smaller buckets become ready earlier but cost more launches. In the next exercise you control one wait. In the performance chapter you will choose a bucket size and account for each launch.
+
+## Quiz · Where should the wait go?
+id: dist_overlap_quiz
+difficulty: medium
+minutes: 2
+summary: Preserve call order and calculate the exposed tail of an asynchronous reduction.
+concepts: overlap, latency hiding, idle ranks
+
+Bucket A takes 5 ms to reduce. Computing B takes 8 ms and does not touch A. Reducing B takes 2 ms. Rank 1 has no local contribution to A. Assume perfect overlap between independent compute and communication. Which schedule gives both ranks correct results in the least time?
+
+### Choices
+- [ ] Rank 1 skips A and starts reducing B immediately after computing it.
+- [ ] Both ranks launch A and immediately wait, then compute and reduce B in 10 ms total.
+- [x] Both launch A with zeros on the idle rank, compute B, wait for A, then reduce B in 10 ms total.
+- [ ] Both launch A and overwrite its buffer with B before waiting, saving 5 ms.
+
+### Hints
+- Draw two intervals starting at time zero. The next reduction starts when both have ended.
+
+### Explanation
+The first five milliseconds fit inside eight milliseconds of compute. The final SUM finishes at 10 ms. Waiting immediately takes 15 ms. A missing gradient changes the contribution, and reusing the live send buffer risks corrupting it.
+
+## Fix a hang and overlap the next bucket
+id: dist_overlap
+difficulty: hard
+minutes: 25
+summary: Keep idle ranks participating and measure useful work before waiting.
+concepts: torch.distributed, asynchronous collectives, latency hiding, debugging
+
+A backward pass hangs when one rank has no gradient for the first bucket. Its placeholder tensor still has the right shape. The original code did this.
+
+```python
+if active:
+    dist.all_reduce(first)
+second = compute_next()
+dist.all_reduce(second)
+```
+
+The starter omits those blocking calls so it fails quickly. Repair the schedule and overlap communication with the second bucket.
+
+1. If `active` is false, replace the first contribution with zeros. All ranks launch `dist.all_reduce(first, async_op=True)` with SUM.
+2. Call `compute_next()` exactly once while the first request is outstanding. This independent calculation returns the local second bucket.
+3. Wait for the first request using `work.wait()`. Reduce the second bucket with a synchronous SUM. Return `(first_sum, second_sum, hidden_ticks)`.
+
+Use the supplied deterministic timing model. The first communication takes `comm_ticks`, the computation takes `compute_ticks`, and the second communication is unchanged. Report the number of ticks saved compared with serial execution. With 7 and 4 ticks the answer is 4. The grader checks event order separately from the timing calculation. Actual speedup depends on the hardware.
+
+**Run** checks each rank with Gloo on the CPU. **Submit** records a pass with both two and three processes. The grader creates and closes the process group.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(first, active, compute_next, comm_ticks, compute_ticks):
+    # A conditional collective would hang. Repair this schedule.
+    if active:
+        first = first.clone()
+    second = compute_next()
+    return first, second, 0
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(first, active, compute_next, comm_ticks, compute_ticks):
+    buf = first.clone() if active else torch.zeros_like(first)
+    work = dist.all_reduce(buf, async_op=True)
+    second = compute_next()
+    work.wait()
+    dist.all_reduce(second)
+    return buf, second, min(comm_ticks, compute_ticks)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for idle, comm, compute in [(0, 7, 4), (p-1, 2, 6), (-1, 3, 3)]:
+        trace.clear()
+        first = torch.arange(p*3).float().reshape(p, 3) + 1
+        second = torch.arange(p*2).float().reshape(p, 2) - 3
+        def compute_next():
+            trace.append("compute")
+            return second[rank].clone()
+        got = solve(first[rank].clone(), rank != idle, compute_next, comm, compute)
+        schedule = [("SUM", 3), "async", "compute", "wait", ("SUM", 2)]
+        assert trace == schedule, f"expected {schedule}, got {trace}"
+        if idle >= 0:
+            first[idle].zero_()
+        torch.testing.assert_close(got, (first.sum(0), second.sum(0), comm + compute - max(comm, compute)))
+```
+
+### Hints
+- Only the choice of contribution depends on `active`. Every worker must launch the same collectives.
+- Keep the first buffer alive and untouched until the wait. Overlapping two independent intervals replaces their sum with their maximum.
+
+### Editorial
+The idle rank contributes the additive identity. Calling the independent function before waiting allows the first transfer to make progress. The shorter interval can be hidden completely in this model. Use a profiler to measure real overlap on a target system.
+
+# Advanced · Shard the loss and optimizer
+Find the smallest set of statistics needed for a vocabulary loss and an optimizer step.
+
+## Choose what crosses the network
+id: dist_layout
+minutes: 12
+summary: Derive each communication buffer from the axes split across ranks.
+concepts: tensor parallelism, context parallelism, sufficient statistics, communication volume
+
+A tensor of logits has 4,096 token rows and 128,000 vocabulary columns. Each of eight ranks holds a disjoint set of columns. You need one loss per token and a gradient for each local logit. **How much data has to move?**
+
+Gathering all float32 logits would put 2,000 MiB on each rank. Instead, think of each row as a competition between classes. The winning score, the sum of shifted exponentials, the correct class score and the sum of shifted scores are enough to evaluate a smoothed loss. Across all tokens those four float32 vectors occupy **64 KiB**. These numbers describe buffer sizes. The bytes sent on a link also depend on the collective algorithm.
+
+#### A rule for partial results
+
+Write a dense formula. Underline the index that disappears in each sum. If workers own disjoint pieces of that index, they compute **partial sums**. If they own disjoint pieces of an output index, they can often keep the result local.
+
+| Operation | Split index | What must be combined? |
+|---|---|---|
+| Loss over classes | Vocabulary column | One maximum and three sums per token |
+| Norm after data parallel training | Parameter index | Sum of squared entries of the averaged gradient |
+
+#### Reconstruct one smoothed row
+
+Take scores `[0, log(2), 0]` and label the middle class. Rank 0 holds only the first class. Rank 1 holds the other two. The shared maximum is log(2). After shifting, write `L = log(2)`.
+
+| Rank | Sum of exponentials | Label score | Sum of scores |
+|---|---|---|---|
+| 0 | 0.5 | 0 | −L |
+| 1 | 1.5 | 0 | −L |
+
+Both entries in the label column are zero for different reasons. Rank 0 has no label and rank 1 has the winning label whose shifted score is zero. The normalized probabilities are `[0.25, 0.5, 0.25]`. At smoothing 0.3 the target is `[0.1, 0.8, 0.1]`. Subtract it to get the local gradient slices `[0.15]` and `[-0.3, 0.15]`. They sum to zero across the vocabulary.
+
+For the loss, subtract the target-weighted shifted score from the log denominator. The label term vanishes here. The uniform part contributes `0.3 × (-2L) / 3`, so the loss is `log(2) + 0.2L`. Move the label to the first class and the label term changes while the normalizer stays fixed.
+
+#### Average before clipping
+
+The order matters. Suppose two replicas produce gradients `[6, 0]` and `[-6, 8]`. Averaging gives `[0, 4]`. Clipping that vector to norm 2 gives `[0, 2]`. Clipping each replica first and then averaging gives `[0.4, 0.8]`. The discrepancy persists even with exact arithmetic.
+
+**Check your reasoning.** If each worker stores a different slice of the gradient, can it clip using its own norm? Each slice contributes to the squared length of the same vector. Add those contributions before choosing one scale for all workers.
+
+For the loss, first predict the sequence of messages on a worker that owns no labels. Then compare your prediction with the grader's trace. **Run** and **Submit** use two and three CPU ranks with Gloo. Use float32 tensors and synchronous collectives unless the exercise asks for point-to-point messages. The grader checks results and message shapes. Estimate peak memory separately for the optimizer.
+
+## Quiz · How large are the reductions?
+id: dist_layout_quiz
+difficulty: medium
+minutes: 2
+summary: Size the loss buffers and recover a single clipping norm from disjoint shards.
+concepts: vocabulary parallelism, reduction buffers, gradient clipping
+
+Eight ranks share a vocabulary. Each has a different set of columns for the same 12 token rows. The smoothed loss needs one maximum and three sums per row. Count the **elements in one rank's input buffer** for each collective.
+
+### Blanks
+The MAX buffer has [[12]] elements.
+
+The packed SUM buffer has [[36]] elements.
+
+Later, the squared norms of the averaged gradient shards are 9 and 16 on two ranks and zero on the other six. The global L2 norm is [[5]].
+
+### Hints
+- Every rank describes the same rows. For the norm, add contributions from disjoint coordinates before taking a square root.
+
+### Explanation
+The MAX buffer has one entry per row. The SUM buffer has `3 × 12 = 36`. Multiplying by eight would count the inputs of all ranks together. Adding more vocabulary shards leaves the per-rank buffer sizes unchanged. The global norm is `√(9 + 16) = 5`, so all ranks can use the same clipping scale. Adding local norms would give 7 and clip too aggressively for a threshold of 6.
+
+## Compute smoothed cross-entropy without gathering logits
+id: dist_cross_entropy
+difficulty: hard
+minutes: 40
+summary: Fuse three row statistics and return the gradient of a vocabulary shard.
+concepts: vocabulary parallelism, cross-entropy, label smoothing, log-sum-exp
+
+Each rank owns `logits` of shape `[N, W]` for global classes `[start, start + W)`. Widths may differ. The shards partition `V` classes. Every worker sees the same int64 `target[N]`, vocabulary size `V` and smoothing coefficient `eps` between 0 and 1. A label of −100 marks padding.
+
+Return `(loss, grad)`. The replicated `loss[N]` holds one cross-entropy per row. The local `grad[N, W]` is the derivative of **the sum** of losses. The target distribution places mass `1 - eps` on the label and spreads another `eps` uniformly over **all** V classes. Ignored rows have zero loss and gradient.
+
+Use exactly two `dist.all_reduce` calls, a MAX of N elements followed by a SUM of 3N elements. No rank may gather the vocabulary. Shift logits before exponentiating and before computing the smoothed loss.
+
+For three identical scores, label 2 and `eps = 0.3`, the loss is `log(3)`. The gradient across the shards is approximately `[0.23333, 0.23333, -0.46667]`. A rank that owns no labels still contributes to every normalizer.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(logits, start, target, V, eps):
+    maximum = logits.amax(1)
+    # Find a common reference and pack the three additive statistics.
+    return maximum, torch.zeros_like(logits)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(logits, start, target, V, eps):
+    maximum = logits.amax(1)
+    dist.all_reduce(maximum, op=dist.ReduceOp.MAX)
+    z = logits - maximum[:, None]
+    hit = target[:, None] == start + torch.arange(logits.size(1), device=logits.device)
+    exp = z.exp()
+    stats = torch.stack((exp.sum(1), (z * hit).sum(1), z.sum(1)))
+    dist.all_reduce(stats)
+    denom, correct, total = stats
+    valid = target != -100
+    loss = denom.log() - (1 - eps) * correct - eps * total / V
+    grad = exp / denom[:, None] - (1 - eps) * hit - eps / V
+    return loss * valid, grad * valid[:, None]
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    import torch.nn.functional as F
+    for n, eps, offset in [(6, 0.2, 10000), (4, 0., -900), (3, 1., 0), (2, 0.1, 12)]:
+        V = 2*p + 1
+        x = torch.randn(n, V, generator=torch.Generator().manual_seed(101+n)) * 7 + offset
+        x[0].fill_(offset)
+        labels = torch.tensor([V-1, -100, 0, V//2, 1, 2])[:n]
+        if n == 2:
+            labels.fill_(-100)
+        loss = F.cross_entropy(x.requires_grad_(), labels, ignore_index=-100,
+                               label_smoothing=eps, reduction="none")
+        grad, = torch.autograd.grad(loss.sum(), x)
+        start = sum(a.size(1) for a in x.tensor_split(p, 1)[:rank])
+        part = lambda a: a.detach().tensor_split(p, 1)[rank].clone()
+        trace.clear()
+        got = solve(part(x), start, labels.clone(), V, eps)
+        assert trace == [("MAX", n), ("SUM", 3*n)], f"Expected row MAX then three packed sums, got {trace}"
+        torch.testing.assert_close(got, (loss.detach(), part(grad)), atol=1e-5, rtol=1e-5)
+```
+
+### Hints
+- Compare global column IDs with the target to form a local indicator matrix. An ignored label matches no column.
+- For shifted scores z, reduce the sum of exp(z), the selected z and the sum of z. Subtract the target distribution from the normalized probabilities.
+
+### Editorial
+The common shift cancels because the target probabilities sum to one. Compute `log(sum(exp(z)))` minus the weighted mean of z. Adding the maximum back and then subtracting the original label score loses precision when a row has a large common offset. The derivative of the log normalizer is softmax. Subtract the local target mass and mask ignored rows **after** both collectives. For N tokens, the two calls use 4N elements even as V grows.
+
+## What does an optimizer shard remember?
+id: dist_adam_study
+minutes: 7
+summary: Compute a clipped update by hand and follow momentum into a step with a zero gradient.
+concepts: AdamW, bias correction, global gradient clipping, state sharding
+
+A training step can contain two SUMs with very different meanings. The first combines different batches for the **same coordinate**. The second combines **different coordinates** to measure the length of one vector. Which, if either, should you divide by the number of ranks?
+
+#### From replicas to owners
+
+Two replicas produce gradients `[6, 2]` and `[0, 6]`. Use the diagram to compare all-reduce with reduce-scatter on its example counts. Watch what changes about the location of the answer. Then follow the same exchange for these gradients.
+
+```widget
+distributed-gpu mode=counts
+```
+
+| Quantity | Owner 0 | Owner 1 |
+|---|---|---|
+| Received sum | 6 | 8 |
+| Batch mean | 3 | 4 |
+| Squared contribution | 9 | 16 |
+| Clipped gradient | 0.6 | 0.8 |
+
+The scalar SUM gives 25. Its square root is 5, so a limit of 1 gives a shared factor of approximately 0.2. Dividing the second SUM by two would underestimate the norm. Clipping both coordinates independently to 1 would leave a vector of length √2.
+
+#### Keep raw state for the next step
+
+Each owner stores a weight, a moving average m of the gradient and a moving average v of its square. Starting from zero on owner 0, `m = 0.1 × 0.6 = 0.06` and `v = 0.001 × 0.6² = 0.00036`. At step one, divide by 0.1 and 0.001 respectively to get the corrected estimates 0.6 and 0.36. Use those estimates for the update. Save the **raw** numbers.
+
+Run this trace with a second gradient of zero. Then change it to −0.6. Predict the sign of the adaptive update before reading the output.
+
+```python
+m = v = 0
+w = 2.0
+for step, g in enumerate([0.6, 0.0], 1):
+    m = 0.9*m + 0.1*g
+    v = 0.999*v + 0.001*g*g
+    mh = m / (1 - 0.9**step)
+    vh = v / (1 - 0.999**step)
+    w = 0.999*w - 0.1*mh/(vh**0.5 + 1e-8)
+    print(step, round(w, 5), m, v)
+```
+
+The factor 0.999 on w is `1 - learning_rate × decay` for learning rate 0.1 and decay 0.01. Decay acts directly on the parameter. With zero gradient on step two, m falls to 0.054 and still pushes the weight down. Resetting the state would erase that history.
+
+## Quiz · A zero gradient still moves the weight
+id: dist_adam_quiz
+difficulty: medium
+minutes: 2
+summary: Identify which quantities persist between steps on an AdamW owner.
+concepts: optimizer state, momentum, weight decay
+
+An owner ends step one with raw m = 0.06 and v = 0.00036. On step two the global gradient is all zeros, the weight is positive and the learning rate is positive. Use β₁ = 0.9, β₂ = 0.999 and positive decoupled decay. Which statement is correct?
+
+### Choices
+- [ ] The weight stays fixed because the global norm is zero.
+- [x] The new raw m is 0.054 and both momentum and decay decrease the weight.
+- [ ] The new raw m is 0.54 because the corrected first moment was 0.6.
+- [ ] Both moments reset to zero and only decay changes the weight.
+
+### Hints
+- Apply each moving average to the raw state and the current zero observation.
+
+### Explanation
+The old first moment is multiplied by 0.9 and the second by 0.999. Both remain positive. Bias correction applies only when forming the update. Feeding a corrected value back into the recurrence would inflate the next step.
+
+## Clip a sharded gradient and step AdamW
+id: dist_adamw
+difficulty: hard
+minutes: 40
+summary: Average gradients, clip by one global norm and maintain optimizer moments only on their owners.
+concepts: optimizer sharding, reduce-scatter, gradient clipping, AdamW
+
+Each data-parallel replica produces a flat `grad` with P·K entries on an equally sized batch. Rank r owns only block r of the weights `w` and moment vectors `m` and `v`, each of length K. The caller feeds your outputs back into the next step.
+
+Return `(new_w, new_m, new_v, norm)`. Use a SUM `dist.reduce_scatter_tensor` on the full gradient and then one scalar SUM `dist.all_reduce`. Report the **pre-clipping** L2 norm of the averaged global gradient as a zero-dimensional tensor. Do not gather parameters or moments.
+
+1. Average the replicas and apply one global scale `min(1, limit / (norm + 1e-6))` to the owned entries.
+2. Update the raw moments with β₁ = 0.9 and β₂ = 0.999. Correct the bias of each moment for the one-based `step` when computing the update.
+3. Apply decoupled weight decay 0.01 and subtract `lr * m_hat / (sqrt(v_hat) + 1e-8)`. Keep **uncorrected** moments for the next step.
+
+If the averaged gradient is `[3, 4]` split across two workers, both must return norm 5. For a limit of 1, the two first moments on step one are approximately 0.06 and 0.08. The two ranks must agree on the scale even if one owns only zeros.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, m, v, grad, step, lr, limit):
+    local = torch.empty_like(w)
+    # Reduce, average, compute a global norm and update only this shard.
+    return w, m, v, w.new_zeros(())
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(w, m, v, grad, step, lr, limit):
+    local = torch.empty_like(w)
+    dist.reduce_scatter_tensor(local, grad)
+    local /= dist.get_world_size()
+    squared = local.square().sum()
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    local *= (limit / (norm + 1e-6)).clamp(max=1)
+    m = 0.9 * m + 0.1 * local
+    v = 0.999 * v + 0.001 * local.square()
+    mh = m / (1 - 0.9**step)
+    vh = v / (1 - 0.999**step)
+    w = (1 - lr * 0.01) * w - lr * mh / (vh.sqrt() + 1e-8)
+    return w, m, v, norm
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    for k, limit in [(1, 0.5), (5, 20.)]:
+        gen = torch.Generator().manual_seed(201 + k)
+        param = torch.nn.Parameter(torch.randn(p*k, generator=gen))
+        lr = 0.03
+        opt = torch.optim.AdamW([param], lr=lr, weight_decay=0.01, foreach=False)
+        part = lambda x: x.detach().chunk(p)[rank].clone()
+        w = part(param)
+        m, v = torch.zeros_like(w), torch.zeros_like(w)
+        for step in range(1, 5):
+            grads = torch.randn(p, p*k, generator=gen) * 3
+            if step == 2:
+                grads[:, :k] = 0
+            if step == 3:
+                grads.zero_()
+            param.grad = grads.mean(0)
+            norm = torch.nn.utils.clip_grad_norm_([param], limit)
+            opt.step()
+            state = opt.state[param]
+            trace.clear()
+            got = solve(w, m, v, grads[rank].clone(), step, lr, limit)
+            expected = [("reduce_scatter_tensor", p*k), ("SUM", 1)]
+            assert trace == expected, f"Expected {expected}, got {trace}"
+            ref = (part(param), part(state["exp_avg"]), part(state["exp_avg_sq"]), norm)
+            torch.testing.assert_close(got, ref, atol=2e-6, rtol=2e-5)
+            w, m, v, _ = got
+```
+
+### Hints
+- Distinguish two sums. The first combines replicas of the same parameters. The second combines disjoint coordinates of the averaged gradient.
+- A zero gradient can still change the parameters when old momentum is nonzero. Decay the moment buffers every step.
+
+### Editorial
+Reduce-scatter adds corresponding entries and delivers K values per rank. Divide by P **before squaring** to retain cancellation between replicas. The squared norm now splits into disjoint partial sums, so a single shared scalar is enough. Applying decay directly to the weight keeps it out of the moment estimates. Each worker retains 3K trainable-state entries between steps. It still needs the P·K gradient buffer during this exercise.
+
+# Performance · Make a distributed step faster
+Measure a link, choose a collective, map ranks to devices and decide whether a faster configuration fits in memory.
+
+## What costs more, a message or a byte?
+id: dist_link_study
+minutes: 6
+summary: Estimate startup time and transfer rate from two timings and test the model on a third.
+concepts: latency, bandwidth, communication models, benchmarking
+
+You have a correct training step. Now the second GPU makes it slower. Before changing the code, separate the **fixed time per message** from the **time per byte**.
+
+The next six exercises are Python simulations. Their inputs describe hypothetical devices. You can run them in a browser and change the inputs. Treat the results as predictions under stated assumptions. Real measurements decide whether those assumptions fit your system.
+
+#### Fit a link
+
+For a one-way message of S KiB, try `time = startup + S / rate`. Use microseconds (µs) and KiB per µs. Keep the same route and payload type across measurements.
+
+| Payload | Time |
+|---|---|
+| 8 KiB | 6 µs |
+| 40 KiB | 14 µs |
+
+The extra 32 KiB took 8 µs. The rate is 4 KiB/µs. Sending the first 8 KiB consumed 2 µs of transfer time, leaving 4 µs of startup. At 16 KiB the two costs are equal.
+
+#### Change the number of messages
+
+Split 64 KiB into four serial transfers. Predict the elapsed time. Now try one packed transfer with 5 µs of total packing and unpacking overhead.
+
+```python
+sizes = [16, 16, 16, 16]
+startup, rate = 4, 4
+for overhead in [0, 5, 12, 16]:
+    separate = sum(startup + s/rate for s in sizes)
+    packed = startup + sum(sizes)/rate + overhead
+    print(overhead, separate, packed)
+```
+
+You save three launches worth 12 µs. At exactly that overhead the two schedules tie. Waiting for a late tensor can also erase the saving, even if packing itself is free.
+
+#### Test the fit
+
+The model predicts 20 µs for 64 KiB. Suppose you observe 29 µs. Repeat with warm workers, the same peers and completed transfers. Measure several sizes around the jump. A different slope or startup cost may fit that region better. Never time just the act of posting an asynchronous request.
+
+## Quiz · Is packing worth the delay?
+id: dist_link_quiz
+difficulty: medium
+minutes: 2
+summary: Compare saved startups with a measured packing cost.
+concepts: message fusion, latency, transfer rate
+
+A link takes 5 µs to start each transfer and moves 8 KiB/µs. Three independent 16 KiB tensors are already ready. Messages run serially. Packing and unpacking together cost 4 µs.
+
+### Blanks
+Three separate messages take [[21]] µs.
+
+The packed transfer including overhead takes [[15]] µs.
+
+Packing saves [[6]] µs.
+
+### Hints
+- Charge all 48 KiB in either schedule. How many startups can you avoid?
+
+### Explanation
+Each separate message takes 5 + 2 µs. The packed path takes 5 + 6 + 4 µs. Removing two launches saves 10 µs before the overhead, leaving a net saving of 6 µs.
+
+## Calibrate a link and test message fusion
+id: dist_link
+difficulty: medium
+minutes: 12
+summary: Recover link parameters, then decide whether packing several tensors saves time.
+concepts: latency, bandwidth, message fusion
+
+`samples` holds two `[size_kib, time_us]` pairs in either order. They come from the same linear model, with distinct positive sizes, a positive rate and nonnegative startup. All entries in `sizes` are positive KiB and the list is nonempty. The link handles one message at a time.
+
+Return `[startup_us, rate_kib_per_us, separate_us, packed_us, saving_us]`. Include the total `overhead` once on the packed path. Keep a negative saving when packing loses. Do not round intermediate values.
+
+For `[[8, 6], [40, 14]]` and four 16 KiB messages with overhead 5, return `[4, 4, 32, 25, 7]`.
+
+### Starter
+```python
+def solve(samples, sizes, overhead):
+    (a, ta), (b, tb) = samples
+    # Eliminate the shared startup first.
+    return []
+```
+
+### Solution
+```python
+def solve(samples, sizes, overhead):
+    (a, ta), (b, tb) = samples
+    rate = (b - a) / (tb - ta)
+    startup = ta - a / rate
+    transfer = sum(sizes) / rate
+    separate = len(sizes) * startup + transfer
+    packed = startup + transfer + overhead
+    return [startup, rate, separate, packed, separate - packed]
+```
+
+### Tests
+```python
+solve([[8, 6], [40, 14]], [16, 16, 16, 16], 5) == [4, 4, 32, 25, 7]  # four ready tensors
+solve([[32, 7], [8, 4]], [4, 12], 3) == [3, 8, 8, 8, 0]  # reverse order and tie
+solve([[2, 2], [4, 4]], [1, 5], 2) == [0, 1, 6, 8, -2]  # no startup
+solve([[1, 3], [5, 11]], [3], 1) == [1, 0.5, 7, 8, -1]  # one message
+solve([[2, 1.5], [6, 2.5]], [1, 3, 5], 0) == [1, 4, 5.25, 3.25, 2]  # fractional times
+```
+
+### Hints
+- Take a difference of the sample times to cancel startup.
+- The bytes on the wire are identical. Subtract the two schedules to check your saving.
+
+### Editorial
+The units of the slope are µs/KiB. Invert it to obtain the rate. A useful check independent of the sample sizes is `saving = (message_count - 1) × startup - overhead`. If the rate changes this saving for fixed startup, you probably counted different amounts of data.
+
+## When does a tree beat a ring?
+id: dist_algorithm_study
+minutes: 6
+summary: Compare round counts and bytes on the critical path of two idealized all-reduces.
+concepts: ring all-reduce, binary tree, critical path
+
+Use the link model to compare two ways of reducing a tensor of S KiB over P ranks. Here P is a power of two. A round costs one startup plus transfer time for its payload. All edges active in a round progress together. Ignore contention, reduction arithmetic and overlap across rounds.
+
+#### Count the rounds
+
+In the ring, watch one outgoing link. Count how many times it sends in each phase. With four ranks and 64 KiB per rank, a chunk is 16 KiB.
+
+```widget
+distributed-gpu mode=ring
+```
+
+Three reduce-scatter rounds and three all-gather rounds cost six startups and 96 KiB sent **per rank**. Simultaneous receives do not double the time in this model.
+
+The alternative is a binary reduction tree followed by a reverse broadcast. Each level carries the whole tensor on the critical path. For four ranks, one possible reduction pairs 1 → 0 and 3 → 2, then 2 → 0. Reverse those steps to broadcast. That gives four rounds of 64 KiB each. This particular tree has no segmentation or pipelining.
+
+#### Find the crossover
+
+Set startup to 4 µs and rate to 4 KiB/µs. The four-rank ring costs `24 + 0.375 × S` µs. The tree costs `16 + S` µs. Solve for equality to get 12.8 KiB.
+
+| S | Ring | Tree | Faster |
+|---|---|---|---|
+| 8 KiB | 27 µs | 24 µs | Tree |
+| 64 KiB | 48 µs | 80 µs | Ring |
+
+Doubling the startup shifts the crossover to 25.6 KiB. A real collective library can use other algorithms and multiple channels. Use this model to pick sizes to benchmark, then check the measurements.
+
+## Quiz · Which traffic belongs on the critical path?
+id: dist_algorithm_quiz
+difficulty: medium
+minutes: 2
+summary: Distinguish simultaneous links from serialized rounds.
+concepts: communication volume, critical path
+
+Eight ranks all-reduce 64 KiB each. A round costs 2 µs plus payload divided by 8 KiB/µs. Use the ring and unsegmented binary tree models above.
+
+### Blanks
+The ring takes [[14]] rounds.
+
+Its total time is [[42]] µs.
+
+The tree including broadcast takes [[60]] µs.
+
+### Hints
+- A ring transfer carries one eighth of a tensor. Each tree level carries a full tensor.
+
+### Explanation
+The ring takes 14 rounds of 3 µs. The tree takes three levels up and three down at 10 µs per level. Multiplying either time by eight would charge for parallel workers as if they had to take turns.
+
+## Choose an all-reduce for each tensor
+id: dist_algorithm
+difficulty: medium
+minutes: 15
+summary: Predict a crossover by evaluating ring and tree time for multiple payloads.
+concepts: collective selection, latency, bandwidth
+
+Given a power-of-two rank count `p ≥ 1`, positive tensor sizes in KiB, nonnegative `startup` in µs and positive `rate` in KiB/µs, return one `[ring_us, tree_us, choice]` per size. Use choice 0 for ring, 1 for tree and 2 for a tie. Treat times within 1e-9 µs as tied.
+
+Use two ring phases of P − 1 rounds with S/P KiB per round. A full-message tree uses log₂(P) levels in each direction. Both take zero time on one rank. Allow fractional payloads in this analytic model.
+
+### Starter
+```python
+def solve(p, sizes, startup, rate):
+    # Return one row per payload in the original order.
+    return []
+```
+
+### Solution
+```python
+def solve(p, sizes, startup, rate):
+    levels = p.bit_length() - 1
+    rows = []
+    for s in sizes:
+        ring = 2 * (p-1) * (startup + s / p / rate)
+        tree = 2 * levels * (startup + s / rate)
+        choice = 2 if abs(ring-tree) <= 1e-9 else int(tree < ring)
+        rows.append([ring, tree, choice])
+    return rows
+```
+
+### Tests
+```python
+solve(4, [8, 64], 4, 4) == [[27, 24, 1], [48, 80, 0]]  # crossover
+solve(8, [64], 2, 8) == [[42, 60, 0]]  # three levels
+solve(1, [1, 16], 7, 2) == [[0, 0, 2], [0, 0, 2]]  # no communication
+solve(2, [1], 3, 2) == [[6.5, 7, 0]]  # fractional payload
+solve(4, [8, 4], 5, 2) == [[36, 36, 2], [33, 28, 1]]  # exact tie
+solve(8, [8], 0, 4) == [[3.5, 12, 0]]  # bandwidth only
+```
+
+### Hints
+- Count levels by halving P until it reaches one.
+- The ring sends only S/P in each round. Parentheses matter when multiplying by the round count.
+
+### Editorial
+For fixed payload S, the ring sends `2(P-1)S/P` per rank, approaching twice the payload as P grows. Its startup cost keeps growing. In this tree model the critical path uses fewer rounds for P ≥ 4, but every round moves the whole tensor. Keep both times in the output so that you can explain each decision.
+
+## Which neighbors should share a node?
+id: dist_topology_study
+minutes: 5
+summary: Map a two-dimensional parallel job onto two hosts and count traffic across the slow link.
+concepts: topology, device mesh, tensor parallelism, data parallelism
+
+Four GPUs live on two hosts, with two GPUs per host. A rank is a logical worker. You choose which host runs it. A tensor group exchanges activations repeatedly within a batch. A data group exchanges gradients between copies of a weight shard.
+
+Select rank 1. Its horizontal partner is rank 0 and its vertical partner is rank 3. Which partner should stay on the same host?
+
+```widget
+distributed-gpu mode=mesh
+```
+
+#### Weight each edge
+
+Suppose each horizontal pair exchanges 12 MiB six times per step. Each vertical pair exchanges 32 MiB once. The table counts total traffic per pair across both directions. Treat all remote pairs as sharing one serialized bottleneck.
+
+| Host A | Host B | Traffic across hosts |
+|---|---|---|
+| 0, 1 | 2, 3 | 2 × 32 = 64 MiB |
+| 0, 2 | 1, 3 | 2 × 72 = 144 MiB |
+| 0, 3 | 1, 2 | 64 + 144 = 208 MiB |
+
+The first layout wins. Now accumulate work differently so each horizontal pair exchanges 12 MiB only once. The second layout wins at 24 MiB. Frequency changed the decision even though no message changed size.
+
+#### What to measure
+
+Draw the actual mapping from rank to device to host. Check which pairs share a network interface. When remote links run independently, the busiest link may matter more than the sum. The next exercise deliberately starts with a single bottleneck.
+
+## Quiz · Which edges cross the network?
+id: dist_topology_quiz
+difficulty: medium
+minutes: 2
+summary: Count repeated traffic under an interleaved rank placement.
+concepts: device mesh, cross-node traffic
+
+Host A has ranks 0 and 2. Host B has 1 and 3. Horizontal pairs (0, 1) and (2, 3) each exchange 5 MiB four times. Vertical pairs (0, 2) and (1, 3) each exchange 30 MiB once. Each number includes both directions.
+
+### Blanks
+The current placement sends [[40]] MiB between hosts.
+
+Swapping ranks 1 and 2 would send [[60]] MiB between hosts.
+
+### Hints
+- Cross out a pair if both endpoints are on the same host.
+
+### Explanation
+The initial placement cuts both horizontal pairs. The swap puts them on the same hosts but cuts both vertical pairs. Here keeping replicas of each weight shard together saves 20 MiB per step.
+
+## Place ranks to minimize remote traffic
+id: dist_topology
+difficulty: medium
+minutes: 15
+summary: Score candidate placements against a weighted communication graph.
+concepts: interconnect topology, communication volume, placement
+
+`layouts[i][r]` is the integer host ID of rank r in candidate i. All candidates are feasible and at least one exists. Each edge `[a, b, mib, repeats]` gives total MiB for the pair per exchange and how often it occurs. Count each listed edge independently, including repeated pairs. Local traffic is free in this model.
+
+Return `[remote_mib_per_layout, best_index]` with the earliest zero-based index on a tie. For `[[0,0,1,1], [0,1,0,1]]` and the six-exchange scenario in the lesson, the answer is `[[64,144], 0]`.
+
+### Starter
+```python
+def solve(layouts, edges):
+    # Compare host IDs at the two rank indices.
+    return [[], 0]
+```
+
+### Solution
+```python
+def solve(layouts, edges):
+    costs = []
+    for hosts in layouts:
+        costs.append(sum(mib * count for a, b, mib, count in edges if hosts[a] != hosts[b]))
+    return [costs, costs.index(min(costs))]
+```
+
+### Tests
+```python
+solve([[0,0,1,1], [0,1,0,1]], [[0,1,12,6], [2,3,12,6], [0,2,32,1], [1,3,32,1]]) == [[64,144], 0]  # frequent activations
+solve([[0,0,1,1], [0,1,0,1]], [[0,1,12,1], [2,3,12,1], [0,2,32,1], [1,3,32,1]]) == [[64,24], 1]  # frequency flips decision
+solve([[2,4], [4,2]], [[1,0,2,3], [0,1,1,4]]) == [[10,10], 0]  # repeated edges
+solve([[9,9,2], [1,2,3], [2,1,1]], [[1,2,9,2], [0,1,1,2]]) == [[18,20,2], 2]  # three candidates
+solve([[0,0]], []) == [[0], 0]  # no traffic
+```
+
+### Hints
+- Rank numbers index a placement. Host numbers are the values in that placement.
+- Multiply by frequency only when a pair crosses hosts.
+
+### Editorial
+Each placement defines a cut of the communication graph. Sum the weights of edges crossing that cut. Evaluating L layouts against E edges costs O(L × E) time. In a profiled run, replace assumed payloads and frequencies with observations from one representative training step.
+
+## When should a bucket leave?
+id: dist_bucket_study
+minutes: 6
+summary: Simulate a backward pass to find the trade-off between startup costs and late launches.
+concepts: gradient bucketing, overlap, critical path
+
+Four gradients become ready at times 2, 4, 8 and 10 ms after backward starts. Each needs 1 ms of transfer. Each bucket costs another 3 ms to launch. The compute lane and one serial communication lane can run together.
+
+#### Trace the queue
+
+A bucket can start once all its gradients are ready **and** the previous bucket finishes. Track those two clocks separately. With two gradients per bucket, the first bucket starts at 4 and finishes at 9. The next starts at 10 and finishes at 15.
+
+| Group size | Start times | Finish times |
+|---|---|---|
+| 1 | 2, 6, 10, 14 | 6, 10, 14, 18 |
+| 2 | 4, 10 | 9, 15 |
+| 4 | 10 | 17 |
+
+The middle choice wins. Launching every gradient immediately adds startups. Waiting for all gradients loses the chance to overlap. The **exposed tail** is the time between the end of compute and the last reduction finishing. Here the best tail is 5 ms.
+
+#### Try a different launch cost
+
+Run the simulator. Change the startup to zero, then to 8 ms. Does the winning bucket size stay the same? Move the last ready time from 10 to 20 to see how a late gradient changes the timeline.
+
+```python
+ready = [2, 4, 8, 10]
+startup = 3
+for size in [1, 2, 4]:
+    end = 0
+    for i in range(0, len(ready), size):
+        group = ready[i:i+size]
+        start = max(end, group[-1])
+        end = start + startup + len(group)
+        print(size, "." * start + "#" * (end-start), end)
+```
+
+Each dot is one millisecond before launch. Each # marks one millisecond of communication. At zero startup, launching separately and in pairs gives different tails. At 8 ms, a single bucket wins. In a real trace, check whether simultaneous work changes the measured transfer durations.
+
+## Quiz · How long is the exposed tail?
+id: dist_bucket_quiz
+difficulty: medium
+minutes: 2
+summary: Find the critical path when ready buckets queue behind a busy lane.
+concepts: latency hiding, gradient bucketing
+
+Two buckets are ready at 3 and 6 ms. Their transfers including startup take 5 and 4 ms. One communication lane processes them in order. Independent compute ends at 9 ms.
+
+### Blanks
+The second bucket starts at [[8]] ms.
+
+The last transfer finishes at [[12]] ms.
+
+The exposed tail is [[3]] ms.
+
+### Hints
+- The second bucket can be ready while the first is still on the wire.
+
+### Explanation
+Bucket 1 occupies the lane from 3 to 8. Bucket 2 waits two milliseconds in the queue and runs from 8 to 12. Only the final three milliseconds extend beyond compute.
+
+## Tune gradient buckets against a trace
+id: dist_bucket
+difficulty: medium
+minutes: 18
+summary: Simulate contiguous buckets with unequal transfer costs and select the fastest schedule.
+concepts: event simulation, gradient bucketing, scheduling
+
+`ready` gives nondecreasing ready times in ms. `transfer` gives the matching per-gradient transfer durations, excluding the fixed `startup` per bucket. The arrays are nonempty. Compute ends at the last ready time.
+
+For each positive integer in `sizes`, group consecutive gradients by that count, allowing a shorter final bucket. Launch in order on one lane. Each bucket costs startup plus the sum of its transfer times. Return `[tails, best_size]` in candidate order. On ties choose the **smallest size**. All times are nonnegative integers.
+
+### Starter
+```python
+def solve(ready, transfer, startup, sizes):
+    # Reset the lane clock for each candidate.
+    return [[], 0]
+```
+
+### Solution
+```python
+def solve(ready, transfer, startup, sizes):
+    tails = []
+    for size in sizes:
+        end = 0
+        for i in range(0, len(ready), size):
+            stop = min(i + size, len(ready))
+            end = max(end, ready[stop-1]) + startup + sum(transfer[i:stop])
+        tails.append(end - ready[-1])
+    return [tails, min(zip(tails, sizes))[1]]
+```
+
+### Tests
+```python
+solve([2,4,8,10], [1,1,1,1], 3, [1,2,4]) == [[8,5,7],2]  # middle wins
+solve([1,1,1], [1,2,3], 2, [2,3,1]) == [[10,8,12],3]  # all ready together
+solve([0,10,20], [1,2,3], 1, [2,1,4]) == [[4,4,7],1]  # late final gradient
+solve([0,0,1], [4,1,2], 0, [3,2,1]) == [[7,6,6],1]  # busy lane
+solve([4], [0], 2, [8,1]) == [[2,2],1]  # startup only
+```
+
+### Hints
+- The start time is the later of the final ready time in this group and the previous finish time.
+- Compare pairs of (tail, size) to break ties.
+
+### Editorial
+The recurrence is `finish = max(finish, ready_last) + startup + payload_time`. Every candidate touches each gradient once. The most aggressive fusion can still lose when a single late gradient delays a large transfer. The idle periods before the last ready time are already part of backward, so subtract that time once.
+
+## Does doubling the GPUs help?
+id: dist_scale_study
+minutes: 5
+summary: Separate strong scaling from weak scaling and measure useful work per GPU.
+concepts: strong scaling, weak scaling, throughput, parallel efficiency
+
+The team reports a 1.6× speedup on two GPUs. Was the batch fixed? Did they time a whole step? Include the exposed communication tail and compare the **same amount of useful work**.
+
+#### Hold the global batch fixed
+
+This is strong scaling. Each step processes 120 examples. Use the slowest rank's elapsed time for the synchronized step. The values below are illustrative.
+
+| GPUs | Step ms | Examples/s | Efficiency |
+|---|---|---|---|
+| 1 | 120 | 1000 | 100% |
+| 2 | 75 | 1600 | 80% |
+| 4 | 60 | 2000 | 50% |
+| 8 | 64 | 1875 | 23.4% |
+
+Four GPUs maximize throughput here. Eight spend more time per step despite processing fewer examples per rank. If the team requires at least 70% efficiency, the fastest qualifying choice is two GPUs.
+
+#### Hold the local batch fixed
+
+This is weak scaling. With 120 examples per GPU, four GPUs now process 480 examples. Suppose a step takes 150 ms. Throughput is 3200 examples/s and efficiency is `3200 / (4 × 1000) = 80%`. Comparing just 120 and 150 ms would hide the extra work.
+
+#### Collect evidence
+
+Warm up first. Time a window of completed steps, including outstanding communication. Collect elapsed times on every rank and use the slowest for the window. Count actual examples, excluding padding. Repeat to see variability. If the global batch changes, report that separately because faster throughput alone does not tell you time to a target validation score.
+
+## Quiz · What changed with the batch?
+id: dist_scale_quiz
+difficulty: medium
+minutes: 2
+summary: Compare two measurements that have the same elapsed time and different workloads.
+concepts: scaling efficiency, throughput
+
+One GPU processes 100 examples in 100 ms. Four GPUs process 400 examples in 125 ms.
+
+### Blanks
+Each GPU still handles [[100]] examples per step.
+
+Global throughput on four GPUs is [[3200]] examples/s.
+
+Efficiency relative to one GPU is [[80]] percent.
+
+### Hints
+- Divide total examples by seconds. Then divide by four times single-GPU throughput.
+
+### Explanation
+The local batch stays fixed, so this is weak scaling. The 25% longer step processes four times the work. Throughput grows by 3.2×, which is 80% of ideal linear scaling.
+
+## Pick a configuration under an efficiency target
+id: dist_scale
+difficulty: medium
+minutes: 15
+summary: Score synchronized runs with stragglers and changing global batches.
+concepts: parallel efficiency, throughput, stragglers
+
+Each run is `[global_examples, rank_times_ms]`. Each worker reports a positive elapsed time over the same step, starting together. The first run has one GPU and defines the baseline. All batches are positive. The minimum efficiency `floor_pct` is between 0 and 100 inclusive.
+
+Return `[throughputs, efficiencies_pct, best_index]`. Compute global examples per second using the slowest rank. Compute `efficiency_pct = 100 × throughput / (baseline_throughput × gpu_count)`. Pick the fastest qualifying run, preferring fewer GPUs then the earliest index. Do not round before filtering.
+
+### Starter
+```python
+def solve(runs, floor_pct):
+    # Use the slowest rank and the actual global batch in each run.
+    return [[], [], 0]
+```
+
+### Solution
+```python
+def solve(runs, floor_pct):
+    rates = [1000 * n / max(times) for n, times in runs]
+    eff = [100 * r / (rates[0] * len(times)) for r, (_, times) in zip(rates, runs)]
+    eligible = [i for i, e in enumerate(eff) if e >= floor_pct]
+    best = min(eligible, key=lambda i: (-rates[i], len(runs[i][1]), i))
+    return [rates, eff, best]
+```
+
+### Tests
+```python
+solve([[120,[120]], [120,[60,75]], [120,[60,60,60,60]]], 70) == [[1000,1600,2000],[100,80,50],1]  # strong scaling
+solve([[100,[100]], [400,[120,120,125,121]]], 80) == [[1000,3200],[100,80],1]  # weak scaling meets target
+solve([[50,[50]], [100,[40,200]]], 0) == [[1000,500],[100,25],0]  # straggler
+solve([[20,[20]], [60,[40,40,40]], [30,[20,20]], [60,[40,40]]], 50) == [[1000,1500,1500,1500],[100,50,75,75],2]  # ties
+solve([[8,[10]], [25,[20,20]]], 78.2) == [[800,1250],[100,78.125],0]  # fractional efficiency
+```
+
+### Hints
+- Use the number of reported times as the number of GPUs. The batch count is already global.
+- The one-GPU baseline always qualifies. Sort eligible runs by descending rate, ascending GPU count and index.
+
+### Editorial
+For global batch B, P workers and slowest time T milliseconds, throughput is `1000 × B / T`. Compare it with `P × baseline_rate`. An average rank time can conceal one worker that delays every step. The selection criterion here rewards throughput subject to a utilization target, without assuming that a larger batch trains to the same accuracy in fewer seconds.
+
+## Will the fastest plan fit?
+id: dist_memory_study
+minutes: 6
+summary: Estimate peak memory per GPU and choose the fastest feasible training plan.
+concepts: memory budgeting, replication, parameter sharding, peak memory
+
+A model fits between steps and still runs out of memory during backward. To estimate the **peak**, track temporary buffers too. List which allocations coexist when the largest layer is active.
+
+#### Budget one GPU
+
+Use a simplified model with four workers. The full weights, gradients and optimizer state occupy 800, 800 and 1600 MiB respectively. There are 500 MiB of live activations and 100 MiB reserved for other work. All shards are equal.
+
+| Layout | Model state per rank | Extra at peak |
+|---|---|---|
+| Replicated | 800 + 800 + 1600 | 0 |
+| Optimizer sharded | 800 + 800 + 400 | 0 |
+| Fully sharded | 200 + 200 + 400 | 400 |
+
+The last row keeps all local shards while materializing a full layer and its gradient in separate buffers of 200 MiB each. The owner keeps its own shard too. The peak estimates, including the shared 600 MiB allowance on each GPU, are 3800, 2600 and 1800 MiB.
+
+#### Try prefetching
+
+Run the example, then change how many additional full weight buffers you keep ready. At a 1900 MiB budget, can you prefetch one layer?
+
+```python
+state = (800 + 800 + 1600) / 4
+for extra in [0, 1, 2]:
+    peak = state + 500 + 100 + 400 + extra*200
+    print(extra, peak, "fits" if peak <= 1900 else "too large")
+```
+
+The first prefetch raises the peak to 2000 MiB. It might hide communication and still be infeasible. Real peaks depend on lifetimes, reuse, precision and allocator behavior. Measure at the worst step and leave headroom before committing to a plan.
+
+#### Bring the measurements together
+
+First reject layouts that exceed memory. Then compare measured step times for the same global batch. If the winner is slower than expected, return to the link, placement and bucket models to identify a testable cause. The next chapter uses the same reasoning to avoid materializing a full attention matrix.
+
+## Quiz · What is live at the peak?
+id: dist_memory_quiz
+difficulty: medium
+minutes: 2
+summary: Include temporary gather buffers when deciding whether a shard fits.
+concepts: peak memory, prefetching
+
+Eight ranks evenly shard 3200 MiB of combined model state. Each GPU also needs 300 MiB of activations and 100 MiB of workspace. During backward each keeps a full 150 MiB layer and a 150 MiB gradient in separate temporary buffers, alongside the persistent shards.
+
+### Blanks
+Persistent model state per rank is [[400]] MiB.
+
+The peak per GPU is [[1100]] MiB.
+
+Prefetching a second 150 MiB layer raises the peak to [[1250]] MiB.
+
+### Hints
+- Only the persistent model state is split across eight ranks.
+
+### Explanation
+The first peak is 400 + 300 + 100 + 150 + 150 MiB. Prefetching adds one more full weight buffer. Dividing activations or temporary buffers by eight would underestimate the requirement.
+
+## Choose the fastest training plan that fits
+id: dist_memory
+difficulty: medium
+minutes: 18
+summary: Combine a per-rank memory budget with measured step times for three training layouts.
+concepts: capacity planning, sharding, performance engineering
+
+`state` is `[weights, gradients, optimizer]` in MiB for the whole model. Use `p` equal shards with no padding. `base` is per-rank activation and workspace memory. `buffers` is the combined extra per-rank memory for full layer weights, gradients and any prefetch in the fully sharded plan. Assume all listed allocations overlap at peak.
+
+`times` gives step times for the same global batch in this order. Plan 0 replicates everything. Plan 1 shards only optimizer state. Plan 2 shards all three state components and adds `buffers`. Add `base` for every plan.
+
+Return `[peaks, chosen_index]`. Among plans at or below `budget` MiB per GPU, choose the lowest step time, then the lowest index. Use −1 if none fit. Allow fractional MiB without rounding. All memory amounts are nonnegative and `p ≥ 1`.
+
+### Starter
+```python
+def solve(state, p, base, buffers, times, budget):
+    weights, gradients, optimizer = state
+    return [[], -1]
+```
+
+### Solution
+```python
+def solve(state, p, base, buffers, times, budget):
+    w, g, opt = state
+    peaks = [base + w + g + opt,
+             base + w + g + opt / p,
+             base + (w + g + opt) / p + buffers]
+    candidates = [i for i, peak in enumerate(peaks) if peak <= budget]
+    return [peaks, min(candidates, key=lambda i: (times[i], i), default=-1)]
+```
+
+### Tests
+```python
+solve([800,800,1600], 4, 600, 400, [10,12,15], 1900) == [[3800,2600,1800],2]  # only full sharding fits
+solve([800,800,1600], 4, 600, 600, [10,12,15], 1900) == [[3800,2600,2000],-1]  # prefetch exceeds capacity
+solve([8,8,16], 2, 4, 4, [7,5,8], 28) == [[36,28,24],1]  # exact capacity
+solve([3,2,5], 4, 1, 2, [9,7,7], 8) == [[11,7.25,5.5],1]  # tie
+solve([10,10,20], 1, 0, 10, [4,5,5], 50) == [[40,40,50],0]  # one GPU
+solve([2,2,8], 2, 0, 5, [1,3,2], 9) == [[12,8,11],1]  # buffers dominate
+```
+
+### Hints
+- Write the three estimates before comparing durations. The last plan can require more space than the second one.
+- Filter by capacity first. Treat an empty list of candidates as a useful outcome.
+
+### Editorial
+Peak memory is a feasibility constraint. A replicated model may win on time when capacity is abundant. Full sharding saves persistent storage but needs temporary storage. If no layout fits, consider reducing activation memory, disabling prefetch or shrinking the largest materialized layer. Re-measure step time whenever such a change affects work or communication.
+
+# Attention · Distribute a sequence
+Compute one attention row by hand, then split its forward pass, backward pass and communication across workers.
+
+## How can two workers share one attention row?
+id: dist_attention_study
+minutes: 7
+summary: Combine weighted values with a shared denominator and trace a causal mask.
+concepts: attention, softmax, causal masking, context parallelism
+
+A **query** represents the current token. Its similarity to each **key** gives a score. Softmax turns those scores into weights. The output is a weighted average of the corresponding **values**. We will use one number per value so you can check every step yourself.
+
+#### Combine two partial answers
+
+Rank 0 holds a value of 2 and rank 1 holds a value of 10. The scores are 0 and log(3). Exponentiating gives weights 1 and 3 before normalization.
+
+| Owner | Weight | Value | Weight × value |
+|---|---|---|---|
+| Rank 0 | 1 | 2 | 2 |
+| Rank 1 | 3 | 10 | 30 |
+
+Averaging the two local answers gives 6. The correct result is **(2 + 30) / (1 + 3) = 8**. This is the same mistake we saw with uneven batches. Keep the weighted sum and the total weight separate until you have combined both ranks.
+
+#### What if the second key is in the future?
+
+In **causal attention**, a token can use only its own position and earlier positions. If the second key is hidden, rank 1 contributes zero to both sums. The result becomes 2. Giving that key a score of zero would be a mistake because exp(0) is 1.
+
+Try **Causal** with **Q0** below. Step through the tiles, which are small blocks of keys. Predict which tiles have no visible keys. Then switch to **Full** and watch the denominator change as more keys arrive.
+
+```widget
+flash-attention mode=forward
+```
+
+#### Choose where the query lives
+
+If every rank has the same query, they can agree on a maximum score, subtract it for numerical stability and sum their contributions. Saving the log of the global sum of exponentials lets you reconstruct probabilities during backward without storing the full row.
+
+If each rank has a **different query**, adding their answers would mix unrelated rows. Keep the query fixed and rotate blocks of keys and values around a ring. With three ranks, rank 1 sees blocks 1, 0, 2 in that order. Block 2 is entirely in its future. Rank 1 still has to forward block 0 so rank 2 can finish.
+
+## Quiz · What does the causal mask remove?
+id: dist_attention_quiz
+difficulty: medium
+minutes: 2
+summary: Merge two attention contributions, then hide a future key.
+concepts: attention, normalization, causal masking
+
+Two workers score the same query. Each has one key and a scalar value. Their unnormalized weights already use the same scale.
+
+| Rank | Weight | Value |
+|---|---|---|
+| 0 | 2 | 4 |
+| 1 | 1 | 10 |
+
+### Blanks
+With both keys visible, the sum of the weights is [[3]] and the attention output is [[6]].
+
+Now rank 1's key is hidden by the causal mask. The new output is [[4]].
+
+### Hints
+- Multiply each value by its weight. Remove a hidden key from both the weighted sum and the denominator.
+
+### Explanation
+With both keys visible, the output is `(2 × 4 + 1 × 10) / 3 = 6`. When only rank 0's key is visible, rank 1 contributes zero to both sums. The remaining ratio is `8 / 2 = 4`. Keeping the old denominator would dilute the visible value.
+
+## Attend over a partitioned KV cache
+id: dist_attention
+difficulty: hard
+minutes: 40
+summary: Compute exact causal attention over uneven key blocks with two reductions.
+concepts: context parallelism, causal attention, KV cache, online softmax
+
+A decoder replicates `q[N, D]` and int64 query positions `pos[N]` across workers. Each rank stores its own contiguous range of `k[S, D]` and `v[S, E]` starting at global token `start`. These ranges partition the cache in rank order. S can vary. All positions are zero-based and each query has at least one visible key globally.
+
+Compute scores `q @ k.T / sqrt(D)`. A key at position j is visible to row i exactly when `j <= pos[i]`. Return `(out, lse)` on every rank, where `out[N, E]` is softmax-weighted attention over all visible keys and `lse[N]` is the log of the sum of exponentials of the visible scores.
+
+Use `dist.all_reduce` twice. Reduce N maxima first, then sum a single packed tensor of N·(E + 1) elements. Keep the KV cache partitioned. Some rows have **no visible keys locally**.
+
+Try one query with two equal visible scores and values 2 and 8 on separate ranks. The output is 5. Now mask the second key. The second rank must contribute zero mass and zero weighted value. The result is 2, even if the masked score was much larger.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v, pos, start):
+    scores = (q @ k.T) / q.size(1)**0.5
+    # Apply the global causal mask before reducing the maximum.
+    return scores.softmax(1) @ v, scores.logsumexp(1)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v, pos, start):
+    scores = (q @ k.T) / q.size(1)**0.5
+    keys = start + torch.arange(len(k), device=q.device)
+    scores.masked_fill_(keys > pos[:, None], -torch.inf)
+    maximum = scores.amax(1)
+    dist.all_reduce(maximum, op=dist.ReduceOp.MAX)
+    weights = (scores - maximum[:, None]).exp()
+    packed = torch.cat((weights.sum(1, keepdim=True), weights @ v), dim=1)
+    dist.all_reduce(packed)
+    return packed[:, 1:] / packed[:, :1], maximum + packed[:, 0].log()
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    cases = runpy.run_path(str(Path(__file__).resolve().parents[1] / "dist_attention" / "cases.py"))
+    for q, k, v, pos, start, out, lse, dy, gradients in cases["examples"](rank, p):
+        n, d = q.shape
+        trace.clear()
+        got = solve(q, k, v, pos, start)
+        expected = [("MAX", n), ("SUM", n * (v.size(1) + 1))]
+        assert trace == expected, f"Expected {expected}, got {trace}"
+        torch.testing.assert_close(got, (out, lse), atol=2e-5, rtol=2e-5)
+```
+
+```python file=cases.py
+def examples(rank, p):
+    """Dense oracle shared by the forward and backward exercises."""
+    import torch
+    cases = []
+    if p == 2:
+        import math
+        # The two-key row from the lessons, with loss = 2 * out.
+        cases.append((torch.ones(1, 1), torch.tensor([[0.], [math.log(3)]]),
+                      torch.tensor([[2.], [10.]]), torch.tensor([1]), torch.tensor([[2.]])))
+    for n, d, e, scale in [(5, 3, 2, 1), (3, 2, 4, 25), (1, 4, 1, 0)]:
+        gen = torch.Generator().manual_seed(301 + d)
+        length = 2*p + 1
+        q = torch.randn(n, d, generator=gen) * scale
+        k = torch.randn(length, d, generator=gen)
+        v = torch.randn(length, e, generator=gen)
+        pos = torch.tensor([length-1, 0, 2, 1, length-2])[:n]
+        cases.append((q, k, v, pos, torch.randn(n, e, generator=gen)))
+    for q, k, v, pos, dy in cases:
+        for tensor in (q, k, v):
+            tensor.requires_grad_()
+        scores = (q @ k.T) / q.size(1)**0.5
+        scores = scores.masked_fill(torch.arange(len(k)) > pos[:, None], -torch.inf)
+        out = scores.softmax(1) @ v
+        dq, dk, dv = torch.autograd.grad(out, (q, k, v), dy)
+        start = sum(len(t) for t in k.tensor_split(p)[:rank])
+        part = lambda x: x.detach().tensor_split(p)[rank].clone()
+        yield (q.detach(), part(k), part(v), pos, start, out.detach(), scores.logsumexp(1).detach(),
+               dy, (dq, part(dk), part(dv)))
+```
+
+### Hints
+- Mask with negative infinity. Local maxima can be negative infinity, so wait for the global maximum before exponentiating.
+- Use one extra column alongside the unnormalized output to carry the denominator. Restore the shared maximum when reporting lse.
+
+### Editorial
+A local softmax divides by the wrong denominator and is undefined on a fully masked shard. Shift every worker by the same row maximum m. Each contributes `sum(exp(score - m))` and `exp(score - m) @ v`. Divide the second sum by the first after reduction. The saved log normalizer is `m + log(denominator)`. Communication uses N·(E + 2) elements of collective input regardless of cache length. Each worker still materializes N·S scores.
+
+## Which attention gradient needs to travel?
+id: dist_backward_study
+minutes: 8
+summary: Recover a softmax row from its log normalizer and trace the derivatives to their owners.
+concepts: attention backward, softmax derivative, activation recomputation, all-reduce
+
+Return to the two-key example. The shared query is `q = 1`. Rank 0 holds key 0 with value 2. Rank 1 holds key log(3) with value 10. Both keys are visible. With one feature, the score scale is 1. The forward pass saved output 8 and log normalizer `lse = log(4)`.
+
+Suppose the loss is twice the output. Its derivative with respect to the output is `dy = 2`. If we increase the first score, should the loss rise or fall? The first value is below 8, so giving it more probability pulls the output **down**.
+
+#### Rebuild one probability per owner
+
+Each owner recomputes its score and uses `p = exp(score - lse)`. Rank 0 gets 1/4 and rank 1 gets 3/4. A local softmax on each one-key shard would give 1 on **both** workers. Reapply the causal mask before exponentiating so a hidden key gets zero probability.
+
+#### Account for the other keys
+
+Increasing score j raises its own probability, but it also changes the denominator for every key. Let `g_j = dy · v_j` measure how the loss responds to probability j. Differentiating softmax gives `dS_j = p_j × (g_j - Σ_i p_i g_i)`.
+
+The sum looks like another collective. Expand it first. Since `dy` is shared, `Σ_i p_i (dy · v_i) = dy · (Σ_i p_i v_i) = dy · out`. Every worker already has both operands. Here this correction is `2 × 8 = 16`.
+
+| Owner | p | g | dS | dV = p × dy |
+|---|---|---|---|---|
+| Rank 0 | 1/4 | 4 | −3 | 0.5 |
+| Rank 1 | 3/4 | 20 | +3 | 1.5 |
+
+The score gradients sum to zero **across the row**. Adding a constant to every visible score leaves softmax unchanged, so the loss cannot change in that direction. A nonzero sum on just one shard is fine.
+
+#### Trace the shared input
+
+Each score is `q × k` here. Its contributions to dQ are `-3 × 0` and `3 × log(3)`. Both owners need their sum, `3 × log(3)`. The derivatives of the two distinct keys are `-3 × q` and `3 × q`. Summing those would destroy the information each owner needs.
+
+In the exercise each rank sees all N queries and S local keys. The local probability and score-gradient matrices have shape `[N, S]`. Multiply by the local keys to obtain a partial `[N, D]` query gradient. Apply the forward scale `1 / sqrt(D)` to both query and key derivatives. The value path bypasses the scaled scores.
+
+#### Predict before you click
+
+This diagram uses six keys and `dy = 1`. Choose **Full** and **Q1**. Its query is zero, so each key has equal weight and the output is 19/6. Predict the sign for K0 with value 2, then K1 with value 6. Switch to **Causal** and **Q0**. Why does the only visible key have zero score gradient?
+
+```widget
+flash-attention mode=backward
+```
+
+With only one visible key, its probability stays at 1 for any finite score. Its value still receives the full upstream gradient. Use this case as a unit test, then try the quiz with several visible keys.
+
+## Quiz · Why does only dQ disagree?
+id: dist_backward_quiz
+difficulty: hard
+minutes: 2
+summary: Use a two-rank gradient trace to distinguish a missing reduction from incorrect normalization.
+concepts: attention backward, gradient ownership, debugging
+
+Two ranks have identical queries and different keys. Their local dK and dV match the corresponding slices of a dense reference. For one query, the local contributions to dQ are `[3, -1]` and `[-1, 5]`. Both ranks return `[1, 2]`. The loss is defined once over the shared output.
+
+Which change restores the correct dQ while preserving the other gradients?
+
+### Choices
+- [ ] Skip the dQ reduction because every rank already has the full query.
+- [x] Sum the partial dQ vectors and remove the division by the world size.
+- [ ] Double the upstream gradient before differentiating all three inputs.
+- [ ] Normalize probabilities within each shard and average the resulting dQ vectors.
+
+### Hints
+- Compare the observed vector with both the sum and the mean of the two contributions.
+- Are these two estimates of the same derivative or two terms of a single derivative?
+
+### Explanation
+The two terms add to `[2, 4]`. The observed `[1, 2]` is their mean. Unlike the DDP exercise with separate batches, both shards contribute to one loss. Scaling the upstream derivative would also double the already correct dK and dV. A local softmax would change the forward function itself.
+
+## Recompute attention probabilities in backward
+id: dist_attention_backward
+difficulty: hard
+minutes: 45
+summary: Recover local probabilities from a saved log normalizer and communicate only the query gradient.
+concepts: attention backward, activation recomputation, softmax Jacobian, context parallelism
+
+Use the layout and causal mask from [partitioned attention](#/gym/distributed-gpu/dist_attention). The forward pass saved only the replicated output `out[N, E]` and log normalizer `lse[N]` alongside the inputs. Every rank receives the **same** upstream output gradient `dy[N, E]`. There is no gradient through the auxiliary lse output.
+
+Return `(dq, dk, dv)` for the scalar loss `sum(out * dy)`. Replicate `dq[N, D]` and keep `dk[S, D]` and `dv[S, E]` on the owner of the corresponding keys. Derive the gradients manually. You may recompute local scores. Use exactly one SUM `dist.all_reduce` of N·D elements.
+
+**Derivation checkpoint.** If a row has probabilities p and upstream probability gradients g, the score gradient is `p * (g - sum(p * g))`. Express the inner sum using two tensors already replicated. A query with only one visible key has zero score gradient, even when its output gradient is nonzero.
+
+The first two-rank check uses the [two-key walkthrough](#/gym/distributed-gpu/dist_backward_study). Both ranks should obtain `dq = 3 × log(3)`. If your local key gradients are correct but dQ is half this value, revisit the reduction in the quiz.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v, pos, start, out, lse, dy):
+    # Reconstruct only the columns owned by this rank.
+    return torch.zeros_like(q), torch.zeros_like(k), torch.zeros_like(v)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v, pos, start, out, lse, dy):
+    scale = q.size(1)**-0.5
+    scores = (q @ k.T) * scale
+    keys = start + torch.arange(len(k), device=q.device)
+    scores.masked_fill_(keys > pos[:, None], -torch.inf)
+    prob = (scores - lse[:, None]).exp()
+    delta = (out * dy).sum(1, keepdim=True)
+    ds = prob * (dy @ v.T - delta)
+    dq = (ds @ k) * scale
+    dist.all_reduce(dq)
+    return dq, (ds.T @ q) * scale, prob.T @ dy
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    cases = runpy.run_path(str(Path(__file__).resolve().parents[1] / "dist_attention" / "cases.py"))
+    for q, k, v, pos, start, out, lse, dy, gradients in cases["examples"](rank, p):
+        n, d = q.shape
+        trace.clear()
+        got = solve(q, k, v, pos, start, out, lse, dy)
+        assert trace == [("SUM", n*d)], f"Only reduce dq, got {trace}"
+        torch.testing.assert_close(got, gradients, atol=4e-5, rtol=4e-5)
+```
+
+### Hints
+- For a visible key, its probability is exp(score − lse). A masked score must stay at negative infinity.
+- Expand the sum of p times g. Since g is a dot product with dy, the weighted values combine to out.
+
+### Editorial
+The probability gradient for key j is `dy · v_j`. Weight by p and sum over j to obtain `dy · out`. This scalar per row is available everywhere. With the local score gradients in hand, `dk` and `dv` sum over the already replicated query rows. Only `dq` sums over sharded key positions. Do not divide by the world size. Each key contributes once to the same loss.
+
+## How does a query see the whole ring?
+id: dist_ring_study
+minutes: 8
+summary: Trace three ranks, merge a changing softmax maximum and debug a stalled transfer.
+concepts: ring attention, causal masking, point-to-point communication, online softmax
+
+In the last two exercises every worker held the same queries. Now each worker owns a different contiguous block of queries. Adding row 0 on two workers would mix different tokens. Keep the queries in place and move the keys and values (KV) instead.
+
+#### Trace three ranks on paper
+
+Send to the next rank and receive from the previous one, wrapping from 2 to 0. Each cell names the **original owner** of the tile being processed. Read across for one worker, then follow tile 0 down the diagonal.
+
+| Query owner | Local tile | After hop 1 | After hop 2 |
+|---|---|---|---|
+| Rank 0 | 0 · causal | 2 · skip | 1 · skip |
+| Rank 1 | 1 · causal | 0 · full | 2 · skip |
+| Rank 2 | 2 · causal | 1 · full | 0 · full |
+
+On its own tile a worker uses the lower triangle including the diagonal. Every key from an earlier block is visible. A later block contributes nothing. **Skip** means skip the arithmetic. Rank 0 must still forward tile 2 to rank 1 on hop 2 because rank 1 posts a matching receive.
+
+For P ranks, after h hops the owner is `(rank - h) % P`. Process P tiles with just P − 1 exchanges. For each exchange post both nonblocking operations before waiting. Keep the outgoing buffer unchanged until its send completes, and read the incoming buffer only after its receive completes.
+
+#### Change the scale without losing the earlier tiles
+
+Follow rank 2 with one token per rank. It sees scores `[0, 0, log(2)]` and values `[2, 6, 10]` in arrival order. The first two tiles give running maximum `m = 0`, shifted weight sum `z = 2` and shifted weighted value sum `a = 8`.
+
+The last score raises the maximum to log(2). Every old weight must shrink by `exp(old_m - new_m) = 1/2`. The new key has shifted weight 1.
+
+| State | Old | × ½ | Key | New |
+|---|---|---|---|---|
+| Mass z | 2 | 1 | +1 | 2 |
+| Sum a | 8 | 4 | +10 | 14 |
+
+The output is `a / z = 7` and the saved log normalizer is `m + log(z) = log(4)`. Check directly with unshifted weights 1, 1 and 2. They give `(2 + 6 + 20) / 4 = 7`.
+
+#### Break the merge
+
+Change **Last score** to **log(4)**. Predict the result with **Both**, then try **Only z**. Can a weighted average of 2, 6 and 10 ever be 12?
+
+```widget
+flash-attention mode=merge
+```
+
+Rescaling both old sums gives `12 / 1.5 = 8`. Rescaling only the denominator gives `18 / 1.5 = 12`. An output outside the visible value range is a quick way to catch this bug. A test with all scores equal would miss it.
+
+#### Generalize to a block
+
+Keep one maximum and mass per query and one weighted sum per output feature. Use the larger of the running and tile maxima for each row. Scale the old sums once, then accumulate all visible keys of the tile relative to that maximum. Leave a row unchanged if the tile contributes no visible keys. This avoids evaluating `-inf - (-inf)` on an empty row.
+
+The state holds `B × (E + 2)` numbers for B queries and E value features, independent of the number of ranks. The packed KV buffers and temporary tile scores use additional space. In the coding exercise, check your message schedule separately from your numerical result.
+
+## Quiz · A masked tile stalls the ring
+id: dist_ring_quiz
+difficulty: hard
+minutes: 2
+summary: Identify the missing message and preserve the running attention state on a fully masked tile.
+concepts: ring attention, deadlock, causal masking, point-to-point communication
+
+Four workers send clockwise, starting with their own tiles. After hop 1, rank 1 holds tile 0. After hop 2, it holds tile 3, entirely in its future. A worker skips the rest of the loop whenever its current tile is fully masked. All peers otherwise expect three exchanges.
+
+Consider rank 1 just after its second receive. Which two actions must it take to finish correctly? Assume the other ranks follow the full schedule.
+
+### Choices
+- [x] Keep its running maximum, mass and weighted sum unchanged for tile 3.
+- [ ] Replace masked scores with zero and include those keys in the mass.
+- [ ] Finish early because rank 1 has already seen every visible key.
+- [x] Send tile 3 to rank 2 and receive tile 2 from rank 0 on hop 3.
+- [ ] Send its original tile 1 to rank 2 to restart the rotation.
+
+### Hints
+- Write down the four owners rank 1 sees, beginning with its own tile.
+- Which neighbor is waiting for a message from rank 1, even if that neighbor will also mask the tile?
+
+### Explanation
+Rank 1 sees tiles 1, 0, 3 and 2. Its numerical answer is complete after tile 0, but rank 2 still expects a receive and rank 0 still has a send to complete. Forward the current tile and accept the next one. A score of zero would add weight 1 per hidden key. Sending tile 1 again would deliver a duplicate when rank 2 expects tile 3.
+
+## Stream causal attention around a ring
+id: dist_ring_attention
+difficulty: hard
+minutes: 60
+summary: Rotate KV tiles with point-to-point messages and merge softmax statistics without gathering the sequence.
+concepts: ring attention, causal masking, online softmax, point-to-point communication
+
+Now the queries are sharded too. Rank r owns **the same contiguous block of B positions** for `q[B, D]`, `k[B, D]` and `v[B, E]`, beginning at r·B. Return only this rank's `(out[B, E], lse[B])` using causal scaled dot-product attention across all P·B tokens. Use the same score scale and log normalizer as in [partitioned attention](#/gym/distributed-gpu/dist_attention).
+
+Keep queries fixed. Process the local block first. Rotate a contiguous packed KV tile clockwise for P − 1 hops. Per hop use one `dist.isend` of B·(D + E) elements to the next rank and one `dist.irecv` of the same size from the previous rank, wrapping at the ends. Post both before waiting and keep the send buffer alive until completion. Use no collectives. Process one tile at a time without retaining the full history.
+
+| Tile owner | Visible keys for this rank |
+|---|---|
+| Earlier rank | All keys |
+| This rank | Lower triangle including the diagonal |
+| Later rank | None. Continue forwarding tiles |
+
+**Numerical challenge.** One tile has a single score 0 and value 4. The next has score log(3) and value 8. The correct output is 7. Averaging separately normalized outputs would give 6. Track a running maximum, mass and weighted value sum. Whenever the maximum increases, rescale both old sums before adding the next tile.
+
+**After it passes**, derive the bytes sent per rank for B = 512, D = E = 128, P = 8 and two-byte elements. Which rank has the most useful work under this contiguous causal layout?
+
+The first three-rank check follows the [ring walkthrough](#/gym/distributed-gpu/dist_ring_study). Rank 2 should return 7. If you get 6, check how you rescale both running sums when the last tile arrives.
+
+The grader also replays a longer ring locally using simulated transfers. For 32 tiles with B = 8, D = E = 64, keep live temporary PyTorch tensor storage within 12 float32 KV tiles (48 KiB). Reuse buffers or release old ones as you go. The replay checks tensor storage, not GPU allocator overhead or execution time.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v):
+    r, p = dist.get_rank(), dist.get_world_size()
+    tile = torch.cat((k, v), dim=1)
+    # Keep one running softmax state per local query.
+    return torch.zeros_like(v), q.new_zeros(len(q))
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+
+
+def solve(q, k, v):
+    r, p = dist.get_rank(), dist.get_world_size()
+    b, d = q.shape
+    tile = torch.cat((k, v), dim=1)
+    maximum = q.new_full((b,), -torch.inf)
+    mass = q.new_zeros(b)
+    total = torch.zeros_like(v)
+    for hop in range(p):
+        owner = (r - hop) % p
+        if owner <= r:
+            scores = (q @ tile[:, :d].T) / d**0.5
+            if owner == r:
+                scores.masked_fill_(torch.ones_like(scores, dtype=torch.bool).triu(1), -torch.inf)
+            peak = torch.maximum(maximum, scores.amax(1))
+            correction = (maximum - peak).exp()
+            weight = (scores - peak[:, None]).exp()
+            total = total * correction[:, None] + weight @ tile[:, d:]
+            mass = mass * correction + weight.sum(1)
+            maximum = peak
+        if hop < p - 1:
+            buf = torch.empty_like(tile)
+            recv = dist.irecv(buf, (r - 1) % p)
+            send = dist.isend(tile, (r + 1) % p)
+            recv.wait()
+            send.wait()
+            tile = buf
+    return total / mass[:, None], maximum + mass.log()
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    cases = []
+    if p == 3:
+        import math
+        # Rank 2 visits owners 2, 1, 0 in this order.
+        cases.append((torch.ones(3, 1), torch.tensor([[math.log(2)], [0.], [0.]]),
+                      torch.tensor([[10.], [6.], [2.]])))
+    for b, d, e, scale in [(1, 3, 2, 1.), (4, 2, 5, 0.), (3, 4, 3, 8.), (5, 3, 1, 1.)]:
+        n = p*b
+        gen = torch.Generator().manual_seed(401 + b)
+        q = torch.randn(n, d, generator=gen) * scale
+        k = torch.randn(n, d, generator=gen) * scale
+        v = torch.randn(n, e, generator=gen)
+        if scale == 8.:
+            q[:, 0] = 16
+            k[:, 0] = torch.linspace(40, -40, n)
+        cases.append((q, k, v))
+    for q, k, v in cases:
+        n, d = q.shape
+        b, e = n // p, v.size(1)
+        scores = (q @ k.T) / d**0.5
+        scores.masked_fill_(torch.ones(n, n, dtype=torch.bool).triu(1), -torch.inf)
+        part = lambda x: x.chunk(p)[rank].clone()
+        expected = part(scores.softmax(1) @ v), part(scores.logsumexp(1))
+        trace.clear()
+        got = solve(part(q), part(k), part(v))
+        count = b * (d + e)
+        pair = {("isend", count, (rank+1)%p), ("irecv", count, (rank-1)%p)}
+        assert len(trace) == 4*(p-1), f"Expected two posts and two waits per hop. Got {trace}"
+        for i in range(0, len(trace), 4):
+            assert set(trace[i:i+2]) == pair, f"Check KV size and peers on hop {1+i//4}"
+            assert set(trace[i+2:i+4]) == {("wait", "isend"), ("wait", "irecv")}, "Wait for both requests."
+        torch.testing.assert_close(got, expected, atol=5e-5, rtol=5e-5)
+
+
+def check_stream(solution):
+    """Replay the last rank with identical tiles. Bound live storage, including views and lists."""
+    import weakref
+    from unittest.mock import patch
+    import torch
+    import torch.distributed as dist
+    from torch.utils._python_dispatch import TorchDispatchMode
+    from torch.utils._pytree import tree_leaves
+
+    p, b, d = 32, 8, 64
+    q, k, v = torch.zeros(b, d), torch.ones(b, d), torch.ones(b, d)
+    inputs = {t.untyped_storage() for t in (q, k, v)}
+    budget = 12 * b * 2 * d * q.element_size()
+
+    class StorageCheck(TorchDispatchMode):
+        def __init__(self):
+            super().__init__()
+            self.live = weakref.WeakKeyDictionary()
+
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            result = func(*args, **(kwargs or {}))
+            for t in tree_leaves(result):
+                if isinstance(t, torch.Tensor):
+                    storage = t.untyped_storage()
+                    if storage not in inputs:
+                        self.live[storage] = storage.nbytes()
+            used = sum(self.live.values())
+            assert used <= budget, (f"Streaming check: {used} live tensor bytes exceed {budget}. "
+                                    "Merge each tile and release it instead of keeping the KV history.")
+            return result
+
+    # Identical tiles allow loopback with any valid packing convention.
+    pending = {}
+    class Request:
+        def wait(self):
+            return True
+
+    def post(kind):
+        def transfer(tensor, *args, **kwargs):
+            pending[kind] = tensor
+            if len(pending) == 2:
+                pending["recv"].copy_(pending["send"])
+                pending.clear()
+            return Request()
+        return transfer
+
+    with patch.multiple(dist, get_world_size=lambda *a, **kw: p, get_rank=lambda *a, **kw: p-1,
+                        isend=post("send"), irecv=post("recv")):
+        solve = runpy.run_path(solution)["solve"]
+        with StorageCheck():
+            out, lse = solve(q, k, v)
+    torch.testing.assert_close(out, torch.ones_like(v), atol=5e-5, rtol=5e-5)
+    counts = torch.arange((p-1)*b + 1, p*b + 1, dtype=q.dtype)
+    torch.testing.assert_close(lse, counts.log(), atol=5e-5, rtol=5e-5)
+```
+
+### Hints
+- On hop h the tile belongs to (r − h) mod P. Skip arithmetic on future tiles, but never skip a required send or receive.
+- Let M be the larger of the old maximum m and the current tile maximum. Multiply each old sum by exp(m − M) and exponentiate the incoming scores relative to M.
+- Processing the diagonal block first guarantees at least one visible score in every row. This avoids subtracting negative infinity from itself.
+
+### Editorial
+After any prefix of tiles, mass is the sum of exponentials of all visible scores shifted by the running maximum. The numerator uses the same weights. Changing the shift from m to M multiplies both by exp(m − M), preserving their ratio. Divide once at the end. A rank stores a constant number of KV buffers, B² scores and B rows of accumulators, independent of P for fixed B.
+
+Each rank sends `(P - 1) * B * (D + E) * 2` bytes, or **1.75 MiB** here, and receives the same amount. Rank 0 uses only its triangular tile. Rank P − 1 also processes P − 1 full tiles. Equal network traffic can therefore coexist with uneven computation. As an extension, pair early and late sub-blocks on each rank and derive a mask from explicit global positions.
+
+# Capstone · Train a distributed transformer
+Build one decoder in seven milestones, from causal attention to profiling and recovery after a worker failure.
+
+## Project brief · One block across many ranks
+id: dist_transformer_study
+minutes: 9
+summary: Plan a tensor-parallel decoder block and trace one prediction from input features to vocabulary shards.
+concepts: transformer training, tensor parallelism, attention heads, residual connections
+
+Your team can fit one transformer block by splitting its weights across workers. The goal is to train **the same model** a single worker would train on the same tokens. Every rank must finish with its own slice of the reference weights. A matching loss on the first batch is just the first check.
+
+Each milestone has a short study, a quiz and a coding task. Keep the starter function names. The project workspace brings your previous passing Python code into an untouched starter. You can also import your previous draft. Each file runs independently, so edits to an earlier step leave your later work intact. Save before switching devices. From step 4 onward you can download your Python project. Use the project history to restore local snapshots or compare a newer draft with a passing submission.
+
+| Step | What you build | First thing to check |
+|---|---|---|
+| 1 | Causal attention, MLP and readout | Residuals agree across ranks |
+| 2 | Mean token loss and backward pass | All seven gradient shards match |
+| 3 | Clipping and sharded AdamW | The next step uses the updated state |
+| 4 | Character language model | Loss falls and the model completes a prompt |
+| 5 | Checkpoint and restart | The first update on a new rank count matches uninterrupted training |
+| 6 | Profile the training loop | Throughput counts every target exactly once |
+| 7 | Survive a failed worker | Replay from the latest intact generation agrees with uninterrupted training |
+
+#### Read the model
+
+Start with `x[B,T,D]`, a batch of B sequences with T token positions and D features. Assume a frozen input pipeline has already embedded tokens and positions. The target at each position is already the next token ID. There is no embedding update, dropout, bias, final normalization or trainable normalization parameter.
+
+Each worker sees the **same** x. We split attention by head, the feed-forward network by hidden unit and the classifier by vocabulary column. This differs from the ring exercise, where workers held different positions of the sequence. Here one rank can compute its head for all positions locally.
+
+```text
+x ─┬─ norm → head → project ┐
+   │                       SUM
+   └──── residual ──────── (+) → u
+
+u ─┬─ norm → local MLP ─────┐
+   │                       SUM
+   └──── residual ──────── (+) → z
+
+z → classifier → vocabulary slice
+```
+
+Both sublayers use **pre-normalization**. Normalize each token's D features before entering the branch. Preserve the original unnormalized input for the residual.
+
+#### Trace a head
+
+Use one head per rank. If P = 2 and D = 8, each head is four features wide. A query and key with dot product 6 get score `6 / √4 = 3`. Scaling by √8 would silently change the attention distribution. Every head uses the same causal rule. Query i can see keys 0 through i.
+
+Choose **Causal** and **Q0** below. Only one value can reach that query, even if another key has a much larger score. Now try Q4 and step through the tiles. Each head performs its own normalization over visible positions.
+
+```widget
+flash-attention mode=forward
+```
+
+#### Trace a residual
+
+For one output coordinate, suppose x is 3 and two heads contribute 2 and −1 after projection. Sum the contributions first. The answer is `3 + (2 - 1) = 4`. Including x on each rank before SUM would give 7. With P ranks this mistake adds P copies of x.
+
+The feed-forward branch repeats the pattern with its own weights. Each worker can emit its local vocabulary scores immediately after the second residual. The loss will need only a few summaries of those scores.
+
+**Your debugging plan.** Start with a sequence of length one. Its attention weight must be 1. Then change a future input and check that earlier outputs stay fixed. Finally compare a two-rank run with the single-worker calculation for the same weights. The grader performs dense comparisons at each milestone using Gloo on CPUs.
+
+## Quiz · Where does the residual belong?
+id: dist_transformer_quiz
+difficulty: medium
+minutes: 2
+summary: Predict the head scale, residual value and message size for a three-rank block.
+concepts: attention scaling, tensor parallelism, residual connections
+
+Three ranks share `x[2,5,12]`. Each owns one equal head. A query and a visible key have dot product 10. At one output coordinate, x is 4 and the projected head contributions are 3, −2 and 1.
+
+### Blanks
+The scaled attention score is [[5]].
+
+The first residual at this coordinate is [[6]].
+
+Each rank supplies [[120]] elements to the first SUM.
+
+### Hints
+- Divide model width by the number of heads. The local projection expands the head back to model width before communication.
+
+### Explanation
+The head width is 4, giving scale 1/2. The contributions sum to 2 and the residual adds 4 once. Each projection already has shape [2,5,12]. Reducing a 40-element head directly would add different features and lose the output projection.
+
+## Milestone 1 · Build the tensor-parallel decoder
+id: dist_transformer_forward
+difficulty: hard
+minutes: 40
+summary: Implement one local attention head, two residuals and a vocabulary shard with exactly two reductions.
+concepts: PyTorch, causal self-attention, tensor parallelism, pre-normalization
+
+Implement `solve(x, w)` for the [capstone model](#/gym/distributed-gpu/dist_transformer_study). Return `(u, z, logits)`. Every worker gets the same float32 `x[B,T,D]`. With P ranks, H = D/P is the head width, K the local hidden width and J the local vocabulary width. All partitions are equal and contiguous in rank order.
+
+| Local key in w | Shape | Role |
+|---|---|---|
+| `q`, `k`, `v` | [D,H] each | One head's projection columns |
+| `o` | [H,D] | Corresponding output rows |
+| `a` | [D,K] | Hidden columns |
+| `b` | [K,D] | Matching output rows |
+| `c` | [D,J] | Local classifier columns |
+
+1. Normalize x over D with `F.layer_norm(x, (D,), eps=1e-5)`. Project into q, k and v. Compute scores `q @ k.transpose(-1,-2) / sqrt(H)`. Mask future keys with negative infinity, apply softmax over keys, multiply by v and project with `w["o"]`.
+2. SUM the projected branch across ranks and add x once to form u.
+3. Normalize u the same way. Compute `relu(norm(u) @ w["a"]) @ w["b"]`. SUM this branch and add u once to form z.
+4. Return u and z of shape `[B,T,D]` and local `logits = z @ w["c"]` of shape `[B,T,J]`.
+
+Use exactly two synchronous `dist.all_reduce` calls, each summing B·T·D elements. No gathers. Both residuals are replicated. For B = 2, T = 4, D = 8, J = 5, each SUM carries 64 elements and each rank keeps 40 logits.
+
+**Project handoff.** Keep `attention` and `mlp` as differentiable local computations with no communication or residual addition inside them. Put the two reductions in `block`. The workspace reuses those helpers in milestone 2. The grader calls only `solve`.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    # Return just this head's projected contribution.
+    return torch.zeros_like(x)
+
+
+def mlp(u, w):
+    # Return the local contribution from the hidden shard.
+    return torch.zeros_like(u)
+
+
+@torch.no_grad()
+def block(x, w):
+    # Reduce each branch before adding its residual.
+    u = x
+    z = u
+    return u, z, z @ w["c"]
+
+
+def solve(x, w):
+    return block(x, w)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def solve(x, w):
+    return block(x, w)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    shared = Path(__file__).resolve().parents[1] / "dist_transformer_forward" / "project.py"
+    runpy.run_path(str(shared))["check_project"](solve, rank, p, trace, "forward")
+```
+
+```python file=project.py
+"""Independent dense model. Only the local slices enter the learner's function."""
+import torch
+import torch.nn.functional as F
+
+
+AXIS = {"q": 1, "k": 1, "v": 1, "o": 0, "a": 1, "b": 0, "c": 1}
+
+
+def dense(x, w, heads):
+    b, t, d = x.shape
+    h = d // heads
+    a = F.layer_norm(x, (d,))
+    def project(name):
+        return (a @ w[name]).reshape(b, t, heads, h).transpose(1, 2)
+    q, k, v = [project(key) for key in ("q", "k", "v")]
+    scores = q @ k.transpose(-1, -2) / h**0.5
+    causal = torch.ones(t, t, dtype=torch.bool).triu(1)
+    context = scores.masked_fill(causal, -torch.inf).softmax(-1) @ v
+    u = x + context.transpose(1, 2).reshape(b, t, d) @ w["o"]
+    z = u + F.relu(F.layer_norm(u, (d,)) @ w["a"]) @ w["b"]
+    return u, z, z @ w["c"]
+
+
+def check_project(solve, rank, p, trace, stage, stress=False):
+    required = ["attention", "mlp", "block"]
+    if stage != "forward":
+        required.append("differentiate")
+    for name in required:
+        assert callable(solve.__globals__.get(name)), f"Keep {name} as a top-level helper for the next milestone."
+
+    def shard(mapping):
+        return {k: t.detach().chunk(p, dim=AXIS[k])[rank].contiguous().clone()
+                for k, t in mapping.items()}
+
+    def same(actual, expected, name):
+        assert isinstance(actual, torch.Tensor), f"{name} must be a tensor"
+        torch.testing.assert_close(actual, expected, atol=3e-5, rtol=6e-5,
+                                   msg=lambda detail: f"{name} on rank {rank}: {detail}")
+
+    def state(actual, expected, name):
+        assert isinstance(actual, dict) and actual.keys() == AXIS.keys(), f"{name} needs all seven shards"
+        for key, ref in shard(expected).items():
+            same(actual[key], ref, f"{name}[{key}]")
+            assert not actual[key].requires_grad, f"Detach {name}[{key}] before returning it"
+
+    cases = [(2, 4, 4, 6, 5), (1, 1, 3, 5, 4), (2, 5, 2, 7, 3)]
+    if stress:
+        cases.append(cases[0])
+    for case, (batch, t, h, hidden, width) in enumerate(cases):
+        gen = torch.Generator().manual_seed(611 + case % 3)
+        d, n = p * h, batch * t
+        shapes = {key: (d, d) for key in ("q", "k", "v", "o")}
+        shapes.update(a=(d, p*hidden), b=(p*hidden, d), c=(d, p*width))
+        w = {key: torch.nn.Parameter(torch.randn(shape, generator=gen) / shape[0]**0.5)
+             for key, shape in shapes.items()}
+        if case == 3:
+            # A common offset leaves probabilities unchanged but can overflow exp.
+            with torch.no_grad():
+                w["c"][0, :] += 100.
+        local = shard(w)
+        lr = 0.003
+        if stage == "train":
+            opt = torch.optim.AdamW(list(w.values()), lr=lr, weight_decay=0.01, foreach=False)
+            m = {k: torch.zeros_like(a) for k, a in local.items()}
+            v = {k: torch.zeros_like(a) for k, a in local.items()}
+        for step in range(1, 4 if stage == "train" else 2):
+            x = torch.randn(batch, t, d, generator=gen)
+            labels = torch.randint(p*width, (batch, t), generator=gen)
+            if case == 2:
+                labels.remainder_(width)  # most ranks own no target
+            if n > 1:
+                labels[0, 1] = -100  # Later tokens still attend to this input.
+            u, z, logits = dense(x, w, p)
+            schedule = [("SUM", n*d)] * 2
+            trace.clear()
+            if stage == "forward":
+                out_u, out_z, local_logits = solve(x.clone(), local)
+                assert trace == schedule, f"Expected two residual reductions {schedule}, got {trace}"
+                same(out_u, u.detach(), "Attention residual")
+                same(out_z, z.detach(), "MLP residual")
+                same(local_logits, logits.detach().chunk(p, -1)[rank], "Vocabulary slice")
+                continue
+
+            schedule += [("MAX", n), ("SUM", 2*n), ("SUM", n*d), ("SUM", n*d)]
+            if stage == "train":
+                opt.zero_grad(set_to_none=True)
+            loss = F.cross_entropy(logits.flatten(0, 1), labels.flatten(), ignore_index=-100)
+            loss.backward()
+            if stage == "backward":
+                value, grads = solve(x.clone(), local, labels.clone())
+                assert trace == schedule, f"Check loss and backward reductions. Expected {schedule}, got {trace}"
+                same(value, loss.detach(), "Mean token loss")
+                state(grads, {k: a.grad for k, a in w.items()}, "Gradient")
+                continue
+
+            limit = [0.15, 100., 0.4][step-1]
+            norm = torch.nn.utils.clip_grad_norm_(list(w.values()), limit)
+            opt.step()
+            value, found, local, m, v = solve(x.clone(), local, labels.clone(), m, v, step, lr, limit)
+            schedule.append(("SUM", 1))
+            assert trace == schedule, f"Step {step}: expected {schedule}, got {trace}"
+            same(value, loss.detach(), f"Step {step} loss before update")
+            same(found, norm, f"Step {step} norm before clipping")
+            state(m, {k: opt.state[a]["exp_avg"] for k, a in w.items()}, f"Step {step} m")
+            state(v, {k: opt.state[a]["exp_avg_sq"] for k, a in w.items()}, f"Step {step} v")
+            state(local, w, f"Step {step} weights")
+```
+
+### Hints
+- Use the last two axes for the score matrix. An upper triangular mask with diagonal 1 excludes only future positions.
+- Both local branches end at width D. A SUM mutates its buffer, so keep the residual in a separate tensor.
+- If only logits fail, check whether you accidentally normalized z or applied softmax. The next milestone needs raw local scores.
+
+### Editorial
+The dense attention output concatenates the heads and multiplies by a matrix. Partition that matrix by rows. Its product becomes the sum of `head_r @ o_r`, so no worker needs the concatenated heads. The ReLU branch uses the same decomposition along its hidden dimension. The classifier splits the output dimension instead, so each column already contains a full dot product.
+
+For one-token sequences every head returns its sole value. Any sensitivity to q or k in that case points to an attention bug. For longer sequences compare the first residual before investigating the MLP. Save the three helpers for [milestone 2](#/gym/distributed-gpu/dist_transformer_backward).
+
+## Project lab · Follow a gradient across the shards
+id: dist_transformer_grad_study
+minutes: 8
+summary: Reconstruct a global loss from local scores and derive the two activation gradients that need a SUM.
+concepts: vocabulary parallelism, cross-entropy, residual gradients, recomputation
+
+The block now produces one vocabulary slice per worker. Every position has **one** target across the whole vocabulary. How can we compute its loss without moving all the logits? And how does a class on rank 1 train an attention head on rank 0?
+
+#### Trace one target
+
+Two ranks each own two classes. The target is global class 2. The four logits are `[0, 0, log(2), 0]`. After reducing the row maximum log(2) and subtracting it everywhere, the unnormalized weights are `[0.5, 0.5, 1, 0.5]`.
+
+| Owner | Mass | Selected shifted logit | Local probabilities |
+|---|---|---|---|
+| 0 | 1 | 0 | 0.2, 0.2 |
+| 1 | 1.5 | 0 | 0.4, 0.2 |
+
+The two zeros in the middle column have different meanings. Rank 0 owns no target. Rank 1 owns the winning score, whose shifted value is zero. A packed SUM gives mass 2.5 and selected score 0. The loss is `log(2.5) - 0`. For this one valid token the derivatives of the logits are `[0.2, 0.2, -0.6, 0.2]`.
+
+Try target 3. The mass stays fixed. The selected score becomes −log(2), so the loss rises to log(5). An implementation that always assumes the winner is correct misses this change.
+
+#### Cross the vocabulary boundary
+
+Call the logit derivative G. Flatten batch and time into rows. Each local classifier gradient is `z.T @ G`. Every class also contributes to the same residual stream, so compute `G @ c.T` locally and SUM to obtain dZ.
+
+#### Cross the residual boundary
+
+The second residual is `z = u + Σ mlp_r(u)`. Each rank has the full dZ. Use it as the upstream gradient of the local MLP. That gives complete gradients for a and b and a **partial** gradient for u. SUM the partials, then add dZ for the identity path.
+
+For one coordinate, if dZ is 3 and the two MLP branches contribute 4 and −2, the correct dU is 5. Adding the identity before the reduction would give 8. This is the same residual bug from forward, now running in reverse.
+
+Each attention head receives the full dU. Its q, k, v and o gradients are local. We stop at the frozen inputs, so we do not need dX.
+
+#### Separate the local graphs
+
+One implementation runs `block` without a tape, then recomputes each branch with gradients enabled. Make a fresh leaf with `u.detach().requires_grad_()` and similarly enable the local weight tensors. For a branch returning a tensor y, use `torch.autograd.grad(y, inputs, grad_outputs=upstream)`. That computes the gradient of the scalar product of y with the supplied upstream tensor. It includes the derivative of layer normalization.
+
+You choose where the two gradient SUMs occur. The grader checks them, so simply calling backward on a rank's local cross-entropy will not work.
+
+## Quiz · Where is a SUM missing?
+id: dist_transformer_grad_quiz
+difficulty: hard
+minutes: 2
+summary: Localize a missing gradient reduction using the first parameter family that disagrees.
+concepts: gradient synchronization, debugging, residual connections
+
+A two-rank run matches the dense loss. Every local classifier and MLP weight gradient is correct. Only the attention parameters disagree. At one coordinate, dZ = 2 and the local MLP contributions to dU are 5 and −1. The ranks use 7 and 1 as the upstream gradients for their attention heads. What is the fix?
+
+### Choices
+- [ ] Average the classifier weight gradients between the two vocabulary shards.
+- [x] SUM the MLP input contributions, then add dZ once to get 6 on both workers.
+- [ ] SUM the two observed upstream gradients to get 8 on both workers.
+- [ ] Average the observed gradients to get 4 because the ranks share a batch.
+
+### Hints
+- Which path from u to z is already replicated? Separate it from the local MLP derivatives.
+
+### Explanation
+Each worker included its own MLP contribution and one copy of dZ. The branch sum is 4 and the identity path contributes 2 once. Summing the observed gradients would double the identity. Averaging them would halve the contributions from different hidden units.
+
+## Milestone 2 · Backpropagate a sharded token loss
+id: dist_transformer_backward
+difficulty: hard
+minutes: 50
+summary: Train all seven parameter shards from shared labels using a stable loss and two activation-gradient reductions.
+concepts: vocabulary parallelism, cross-entropy, PyTorch autograd, activation recomputation
+
+Reuse the three functions from [milestone 1](#/gym/distributed-gpu/dist_transformer_forward). Implement `differentiate(x, w, targets)` and return `(loss, grads)` through `solve`. Inputs and the model are unchanged. The input weights arrive without gradient tracking. Enable it on local leaves as needed.
+
+The replicated int64 `targets[B,T]` already correspond to the logits at the same positions. Rank r owns classes `[r × J, (r + 1) × J)`. A target of −100 contributes zero loss and zero logit derivative. It does not remove that position from the attention context. There is at least one valid target globally.
+
+Compute mean cross-entropy over valid positions with no smoothing. Return a scalar tensor loss and a dictionary with all seven **detached** local gradients in the same shapes and keys as w. Do not average across ranks. With a single visible token the q and k gradients should be zero, even if the value gradient is nonzero.
+
+#### Communication contract
+
+Use only synchronous `dist.all_reduce` calls in the following order. N = B × T. The denominator of the mean is the replicated valid count, so there is no count collective.
+
+| Calls | Operation | Elements per call |
+|---|---|---|
+| 1–2 | SUM each forward branch | N × D |
+| 3 | MAX over vocabulary | N |
+| 4 | SUM mass and selected shifted score together | 2N |
+| 5 | SUM classifier contributions to dZ | N × D |
+| 6 | SUM MLP contributions to dU before the residual | N × D |
+
+Use a causal mask, both pre-normalizations and both residuals exactly as in milestone 1. Keep vocabulary scores and weight gradients sharded. See the [worked derivative](#/gym/distributed-gpu/dist_transformer_grad_study) if the loss agrees but earlier gradients fail.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+# Project import: attention, mlp and block from milestone 1.
+
+
+def differentiate(x, w, targets):
+    # u, z, logits = block(x, w)
+    # 1. Compute the mean loss and local logit derivative.
+    # 2. Form grads["c"] and synchronize dz.
+    # 3. Recompute the MLP, synchronize its du and add dz.
+    # 4. Differentiate the attention branch with that du.
+    return x.new_zeros(()), {k: torch.zeros_like(t) for k, t in w.items()}
+
+
+def solve(x, w, targets):
+    return differentiate(x, w, targets)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def solve(x, w, targets):
+    return differentiate(x, w, targets)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    shared = Path(__file__).resolve().parents[1] / "dist_transformer_forward" / "project.py"
+    runpy.run_path(str(shared))["check_project"](solve, rank, p, trace, "backward", stress=True)
+```
+
+### Hints
+- Compare each target with the global class IDs on this worker. Multiply the local shifted scores by that mask. Sum over the local class dimension, then pack the result with the local mass.
+- The derivative of mean cross-entropy is probability minus the target indicator, masked and divided by the valid count. A rank with no correct labels still contributes probability mass.
+- Use the local classifier transpose to propagate into z. For the MLP, include u among the differentiable inputs. Only its branch derivative crosses the network. The raw activation u must be normalized again inside the differentiable branch.
+
+### Editorial
+All workers use the same shifted denominator. The selected shifted score enters the global loss exactly once, on its owner. Subtracting the indicator from probabilities before masking gives the correct derivative even on a rank with no labels. Only valid positions contribute to the mean.
+
+Local matrix products give all seven weight gradients. Two SUMs reconnect the split computations where separate classes or hidden units depend on a shared input. A third would be necessary for the input gradient if earlier layers were trainable. The reference recomputes two local branches to avoid differentiating through the communication calls. Carry `differentiate` and its three helpers into [milestone 3](#/gym/distributed-gpu/dist_transformer_train).
+
+## Project lab · Budget and verify a training step
+id: dist_transformer_step_study
+minutes: 7
+summary: Count the bytes in seven reductions, estimate optimizer memory and design a three-step correctness check.
+concepts: sharded AdamW, gradient clipping, communication volume, performance engineering
+
+The seven parameter gradients are ready. Each rank owns different parameters, so adding gradients by local index would mix unrelated weights. To clip the model as a whole we only need one more number from each rank.
+
+#### Clip once across the entire model
+
+Sum the squared entries of **all seven** gradients on a rank. SUM those scalar results across workers and take the square root. If the two contributions are 9 and 16, the global norm is 5. With a limit of 1 every owner multiplies its gradients by approximately 0.2.
+
+AdamW uses the clipped gradients to update each shard's raw first and second moments. The owner also updates the weights. The next forward pass can begin directly with these new shards.
+
+#### Count persistent state
+
+Use B = 2, T = 4, D = 8 and P = 2. Each rank has head width H = 4, MLP width K = 6 and vocabulary width J = 5.
+
+| Local weights | Entries |
+|---|---|
+| q, k, v and o | 4 × 8 × 4 = 128 |
+| a and b | 2 × 8 × 6 = 96 |
+| c | 8 × 5 = 40 |
+
+Each owner keeps 264 weights plus 528 moment entries. At four bytes per entry this is **3168 bytes per rank** between steps. Gradients, activations and temporary tensors add to peak memory.
+
+#### Count communication
+
+There are four activation SUMs, one row MAX, one packed row SUM and one scalar SUM. With N = B × T, each rank supplies `4 × N × D + 3 × N + 1` elements across the seven calls.
+
+Run this model. Change T from 4 to 8. Which costs grow with the number of tokens? For a second experiment, set T back to 4 and vocabulary size to 12 so all widths divide evenly. Compare two and four ranks with those dimensions fixed.
+
+```python
+B, T, D, P = 2, 4, 8, 2
+hidden, vocab = 12, 10
+N = B*T
+local = (4*D*D + 2*D*hidden + D*vocab) // P
+payload = 4*N*D + 3*N + 1
+print("persistent bytes", 12*local)
+print("input bytes", 4*payload)
+print("ring bytes sent", 4*payload*2*(P-1)/P)
+print("ring rounds", 7*2*(P-1))
+```
+
+The reduction sizes are independent of vocabulary width. For two ranks the 281 input elements occupy 1124 bytes. An ideal equal-chunk ring sends that many bytes per rank, while four ranks would send 1686 bytes each. This is a bandwidth model that permits fractional chunks. It does not predict the actual algorithm used for the scalar reduction.
+
+#### Know what a passing step proves
+
+Use the loss **before** the update to verify forward. Compare the global norm before clipping, then raw moments and updated weights on every owner. Repeat on different inputs. A matching first update can hide an incorrect constant gradient scale because the ratio of first and second moments largely cancels it. Checking the unclipped norm and moment buffers exposes that bug.
+
+## Quiz · Account for one optimizer step
+id: dist_transformer_step_quiz
+difficulty: hard
+minutes: 2
+summary: Audit communication and state for a different transformer configuration.
+concepts: collective costs, memory accounting, AdamW
+
+Four ranks train a block with B = 1, T = 3, D = 8. Each worker owns head width H = 2, MLP width K = 4 and vocabulary width J = 3. Use float32 weights and two float32 moment buffers.
+
+### Blanks
+The number of parameter entries per rank is [[152]].
+
+Persistent weights and moments occupy [[1824]] bytes per rank.
+
+The number of input elements per rank across all seven reductions is [[106]].
+
+### Hints
+- Count four head projections, two MLP matrices and a classifier. Each parameter occupies three persistent float32 slots.
+- For the reductions, add four activation tensors, three row vectors and one scalar.
+
+### Explanation
+Each rank holds 64 attention, 64 MLP and 24 classifier entries. Multiplying 152 by 12 gives 1824 bytes. The reduction inputs total 4 × 3 × 8 + 3 × 3 + 1 = 106 elements. This last number counts buffers before any choice of network algorithm.
+
+## Milestone 3 · Train the distributed transformer
+id: dist_transformer_train
+difficulty: hard
+minutes: 45
+summary: Complete a three-step training run with distributed attention, vocabulary loss, global clipping and sharded AdamW.
+concepts: end-to-end training, tensor parallelism, gradient clipping, sharded optimizer, distributed correctness
+
+Implement **one** training step. The grader calls it three times, carrying your updated weights and moments into each new batch. Start with the helpers from [milestone 2](#/gym/distributed-gpu/dist_transformer_backward). The [block specification](#/gym/distributed-gpu/dist_transformer_forward) and the [communication budget](#/gym/distributed-gpu/dist_transformer_step_study) apply throughout.
+
+#### Inputs and result
+
+`x, w, targets` follow milestone 2. The dictionaries `m` and `v` have the same seven keys and local shapes as w. They start at zero. `step` is one-based. `lr` and `limit` are positive scalars.
+
+Return `(loss, norm, new_w, new_m, new_v)`. Both loss and norm are zero-dimensional tensors measured **before** the update. The norm is measured before clipping. Return detached state dictionaries on the original owners.
+
+1. Compute the distributed mean token loss and all seven gradients using the six reductions from milestone 2.
+2. Use one additional synchronous scalar SUM to measure the global L2 norm over all parameters. Multiply each local gradient by `min(1, limit / (norm + 1e-6))`. Do not average gradients across tensor-parallel workers.
+3. Update the raw moments with β₁ = 0.9 and β₂ = 0.999. Divide each by `1 - beta**step` for the update only. Apply `new_w = (1 - lr × 0.01) × w - lr × m_hat / (sqrt(v_hat) + 1e-8)`. Use these settings for all seven weights.
+
+Keep parameters, moments and vocabulary columns sharded throughout. No other communication is needed. Use float32 and the standard `torch.distributed` calls directly.
+
+#### Acceptance test
+
+The grader compares your trajectory with a dense PyTorch model trained by AdamW. It checks the collective sequence, loss, unclipped norm, both moment dictionaries and every updated weight on each rank. The clipping limit changes between steps. Cases include a one-token sequence, ignored labels and an entire vocabulary shard with no selected targets. **Submit** checks two and three Gloo processes.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+# Project import: attention, mlp, block and differentiate from milestone 2.
+
+
+def solve(x, w, targets, m, v, step, lr, limit):
+    # loss, grads = differentiate(x, w, targets)
+    # Sum squared gradients across all local tensors, then all ranks.
+    # Apply one clipping scale and update the owned parameter shards.
+    return x.new_zeros(()), x.new_zeros(()), w, m, v
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def solve(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    shared = Path(__file__).resolve().parents[1] / "dist_transformer_forward" / "project.py"
+    runpy.run_path(str(shared))["check_project"](solve, rank, p, trace, "train", stress=True)
+```
+
+### Hints
+- If the call trace is longer than seven entries, look for a norm reduction inside a loop. Add the squared contributions locally first.
+- If a step passes for the loss but fails for m, check the clipping scale and the gradient denominator. If only weights fail, check bias correction, decay and the placement of epsilon.
+- If step one passes but step two fails, inspect the state you returned. The next call needs raw moments and updated weights. Do not reset either moment at the start of a call.
+
+### Editorial
+The first six operations communicate only shared activations and vocabulary statistics. By the optimizer boundary each derivative is complete on its owner. A single scalar reduction suffices because the squared norm is additive over disjoint parameters. Decoupled decay changes the weight without entering either moment estimate.
+
+**Project retrospective.** A two-rank run of the first case has 264 local parameters, 3168 bytes of persistent trainable state and 1124 bytes of collective inputs per step. What would change if you trained the embedding layer? The frozen-input boundary would disappear. Each head would need to contribute to dX, and the residual would again be added once after the branch SUM. If you instead added a second data-parallel replica, synchronize the matching parameter gradients across replicas before computing the clipping norm.
+
+You have now trained a decoder block whose model state stays split from the first projection through the optimizer step. Next, [train on text](#/gym/distributed-gpu/dist_transformer_text_study) and use the model to finish a prompt.
+
+## Study · Turn a sentence into training data
+id: dist_transformer_text_study
+minutes: 8
+summary: Build next-character examples and decode across vocabulary shards.
+concepts: language modeling, teacher forcing, tensor parallelism, greedy decoding
+
+What should follow `the ca`? In our tiny corpus it is `t`. A causal model sees just the prefix at that position. During training we can predict every next character in one forward pass because the triangular mask hides the answers.
+
+#### Shift by one
+
+Encode characters using the 12 symbols in `" acehimnorst"`, starting with a space at ID 0. The string `"cat "` maps to [2, 1, 11, 0].
+
+| Visible prefix | Input at this position | Label |
+|---|---|---|
+| c | 2 | 1 (a) |
+| ca | 1 | 11 (t) |
+| cat | 11 | 0 (space) |
+
+Use the entire sequence except its last ID for the input. Remove the first ID for the labels. The supplied `features` turns each ID into a fixed one-hot vector plus a small sinusoidal position signal. The model still learns all seven projection matrices. Keeping embeddings fixed makes every parameter update testable using your existing backward pass.
+
+#### Keep the model fixed
+
+Earlier, each rank owned one head. Now fix D = 12 with **six heads of width 2**, MLP width 24 and 12 vocabulary entries. Two workers each own three heads. Three workers own two each. Compute each local head separately and add its projected contribution before the first SUM. The starter adapts your single-head function. Combining six projection columns into a single wide head would change both the scores and their scale.
+
+#### Read a training run
+
+Train repeatedly on `"the cat sat on the mat "` twice in a row. A uniform predictor has mean loss ln(12) ≈ 2.485. A falling loss measures how well the decoder fits this sequence. It says little about unseen sentences. Use `"the rain is on the sea "` as a held-out sequence. Run a forward pass on it without updating any weights. The same token shift and vocabulary reduction give mean negative log likelihood. Perplexity is the exponential of that mean.
+
+| Completed updates | Training loss | Held-out loss |
+|---|---|---|
+| 0 | 2.515 | 2.539 |
+| 8 | 1.543 | 2.410 |
+| 16 | 0.621 | 3.310 |
+| 40 | 0.025 | 10.866 |
+
+These are measurements from the seed-73 example. Among these four checkpoints, which would you keep for generalization? At step 8 the unseen sentence still benefits from training. By step 40 the decoder confidently memorizes a very short string. Compare several checkpoints and reserve a separate test set before making claims about a real model.
+
+For generation, append one character at a time. Take at most the last 12 IDs, recompute positions starting at zero, and select only the last row of local logits. Gather these short vectors in rank order. The index of the largest value in the concatenated vector is already a global token ID. A softmax would preserve the ordering. In a tie choose the lowest ID. Every rank must append the same token.
+
+## Quiz · Check the language model shapes
+id: dist_transformer_text_quiz
+difficulty: hard
+minutes: 2
+summary: Compute the prediction count, local head count and generation payload.
+concepts: next-token prediction, tensor parallelism
+
+A sequence contains 23 characters. Three ranks split six heads and a 12-character vocabulary evenly.
+
+### Blanks
+The number of next-character labels is [[22]].
+
+Each rank owns [[2]] heads.
+
+For one new character, each rank contributes [[4]] logits to the gather.
+
+### Hints
+- The last character has no successor.
+- Divide the head and vocabulary counts separately. Generation only needs the final position.
+
+### Explanation
+Shifting loses one position, so there are 22 training labels. Each rank owns two heads and four class scores for the final position.
+
+## Milestone 4 · Train and sample a language model
+id: dist_transformer_text
+difficulty: hard
+minutes: 35
+summary: Train a causal character model and generate text with distributed greedy decoding.
+concepts: language modeling, tensor parallelism, greedy decoding, AdamW
+
+Implement `fit(ids, state, steps, prompt, length)` and `validation_loss(ids, state)`. The workspace renames your [milestone 3](#/gym/distributed-gpu/dist_transformer_train) entry point to `train_step`. Keep its helpers and the supplied multi-head adapter above `fit`.
+
+- `ids` and `prompt` are 1-D long tensors with IDs in [0, 12). The prompt is nonempty. The corpus has at least two characters.
+- `state` contains `step` (completed updates, possibly nonzero) and dictionaries `w`, `m` and `v` with the local weights and raw moments from milestone 3. Use the [six-head layout](#/gym/distributed-gpu/dist_transformer_text_study).
+- For each of `steps` positive updates use the same whole corpus, one batch, shifted by one. Use `features` for inputs. Pass the next one-based step, learning rate 0.015 and clip limit 1.0 to `train_step`. Carry all returned state forward. Record the mean loss **before** every update.
+- Starting from `prompt`, greedily generate `length` characters using the final weights. Each character needs two block SUMs and one `dist.all_gather` of only the last position's local logits. Use the last 12 IDs or the full prefix if shorter. Never gather during training.
+- Return `(new_state, curve, suffix)`. The curve is a 1-D float tensor of length `steps`. The suffix is a 1-D long tensor containing only the generated IDs, empty if `length` is zero. Return detached weights and moments.
+
+For `validation_loss`, return a scalar float tensor giving mean next-character cross-entropy on the supplied sequence without changing the state. Use exactly the first four reductions from milestone 2, including the row maximum and packed statistics. No backward pass or gather. Keep `fit` as a top-level function so the exported project can call it. A prompt may be longer than the context window.
+
+Inspect the training and validation curves and generated text. The grader compares the held-out metric at each pre-update boundary against the dense trajectory. To train longer, download your Python project and run `torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40` with PyTorch installed. Try `--temperature 0.7` for seeded sampling, `--patience 4` for early stopping, or `--corpus text.txt --window 12 --batch 3 --accumulate 2 --warmup 4` for deterministic mini-batches with six windows per update. Supply text from the same alphabet. Accumulate equal-size micro-batches before clipping once. The default experiment uses fixed token features and the original full batch.
+
+### Starter
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+# Project import: train_step and helpers from milestone 3.
+
+if "attention" not in globals():
+    raise ValueError("Import the training helpers from milestone 3 first.")
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+def validation_loss(ids, state):
+    # Score held-out targets without a backward pass.
+    raise NotImplementedError
+
+
+def fit(ids, state, steps, prompt, length):
+    # Build one shifted batch, carry AdamW state, then decode from the prompt.
+    raise NotImplementedError
+
+
+def solve(ids, state, steps, prompt, length):
+    return fit(ids, state, steps, prompt, length)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+def solve(ids, state, steps, prompt, length):
+    return fit(ids, state, steps, prompt, length)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    shared = Path(__file__).with_name("language.py")
+    runpy.run_path(str(shared))["check_text"](solve, rank, p, trace)
+```
+
+```python file=language.py
+from pathlib import Path
+import runpy
+import torch
+import torch.nn.functional as F
+
+base = Path(__file__).resolve().parents[1]
+project = runpy.run_path(str(base / "dist_transformer_forward" / "project.py"))
+dense, axes = project["dense"], project["AXIS"]
+alphabet = " acehimnorst"
+
+
+def ids(text):
+    return torch.tensor([alphabet.index(c) for c in text])
+
+
+def encode(tokens):
+    t = torch.arange(len(tokens)).float().unsqueeze(1)
+    pos = (t * torch.arange(1., 13.) * 0.1).sin() / 10
+    return (torch.eye(12)[tokens] + pos)[None]
+
+
+def initial(seed):
+    rng = torch.Generator().manual_seed(seed)
+    shapes = {k: (12, 12) for k in axes}
+    shapes.update(a=(12, 24), b=(24, 12))
+    w = {k: torch.randn(*shape, generator=rng) * 0.12 for k, shape in shapes.items()}
+    return dict(step=0, w=w, m={k: torch.zeros_like(t) for k, t in w.items()},
+                v={k: torch.zeros_like(t) for k, t in w.items()})
+
+
+def shard(state, rank, p):
+    result = {"step": state["step"]}
+    for key in ("w", "m", "v"):
+        result[key] = {k: t.chunk(p, dim=axes[k])[rank].detach().clone().contiguous()
+                       for k, t in state[key].items()}
+    return result
+
+
+def teacher(tokens, seed, steps, prompt, length):
+    weights = {k: torch.nn.Parameter(t) for k, t in initial(seed)["w"].items()}
+    opt = torch.optim.AdamW(list(weights.values()), lr=0.015, weight_decay=0.01, foreach=False)
+    history, losses = [], []
+    for step in range(1, steps+1):
+        opt.zero_grad(set_to_none=True)
+        logits = dense(encode(tokens[:-1]), weights, 6)[2]
+        loss = F.cross_entropy(logits[0], tokens[1:])
+        losses.append(loss.detach())
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(list(weights.values()), 1.)
+        opt.step()
+        state = {"step": step, "w": {k: w.detach().clone() for k, w in weights.items()}}
+        for name, key in [("m", "exp_avg"), ("v", "exp_avg_sq")]:
+            state[name] = {k: opt.state[w][key].clone() for k, w in weights.items()}
+        history.append(state)
+    with torch.no_grad():
+        seq = prompt.clone()
+        for _ in range(length):
+            logits = dense(encode(seq[-12:]), weights, 6)[2]
+            seq = torch.cat((seq, logits[0, -1].argmax().view(1)))
+    return history, torch.stack(losses), seq[len(prompt):]
+
+
+def compare_state(got, expected, label):
+    assert got.keys() == expected.keys() and got["step"] == expected["step"], f"{label}: check completed step"
+    for group in ("w", "m", "v"):
+        assert got[group].keys() == axes.keys(), f"{label}: missing {group} entries"
+        for k, ref in expected[group].items():
+            value = got[group][k]
+            assert not value.requires_grad, f"Detach {group}[{k}]"
+            torch.testing.assert_close(value, ref, atol=0.00015, rtol=0.0002,
+                                       msg=lambda s: f"{label} {group}[{k}]: {s}")
+
+
+def schedule(tokens):
+    n = len(tokens)-1
+    return [("SUM", n*12)]*2 + [("MAX", n), ("SUM", 2*n)] + [("SUM", n*12)]*2 + [("SUM", 1)]
+
+
+def check_validation(fn, tokens, full, rank, p, trace):
+    local = shard(full, rank, p)
+    ref = F.cross_entropy(dense(encode(tokens[:-1]), full["w"], 6)[2][0], tokens[1:])
+    trace.clear()
+    result = fn(tokens.clone(), local)
+    assert trace == schedule(tokens)[:4], "Validation needs two residual SUMs, row MAX and packed SUM."
+    torch.testing.assert_close(result, ref, atol=0.00015, rtol=0.0002,
+                               msg=lambda s: "Check held-out loss. " + s)
+    compare_state(local, shard(full, rank, p), "Validation changed state")
+    return result.item()
+
+
+def check_text(solve, rank, p, trace, smoke=False):
+    ns = solve.__globals__
+    for helper in ("fit", "validation_loss", "block", "features", "train_step"):
+        assert callable(ns.get(helper)), f"Your downloadable project needs a top-level {helper} function."
+    cases = [
+        ("the cat sat on the mat " * 2, 73, 0, 16, "the ", 12),
+        ("the rain is on the sea ", 49, 3, 5, "rain ", 4),
+        ("a cat sits ", 55, 1, 2, "a ", 0),
+        ("the sea ", 14, 2, 2, "the cat sat on the mat ", 5),
+    ]
+    for i, (text, seed, warm, steps, prefix, length) in enumerate(cases):
+        if smoke and i != 3:
+            continue
+        tokens, prompt = ids(text), ids(prefix)
+        history, losses, suffix = teacher(tokens, seed, warm+steps, prompt, length)
+        start = initial(seed) if not warm else history[warm-1]
+        # Test the exported helper directly, as well as the exercise entry point.
+        functions = [ns["fit"]] if smoke else [solve] + ([ns["fit"]] if i == 3 else [])
+        for fn in functions:
+            trace.clear()
+            result, curve, generated = fn(tokens.clone(), shard(start, rank, p), steps, prompt.clone(), length)
+            expected = schedule(tokens)*steps
+            for j in range(length):
+                expected += [("SUM", 12*min(12, len(prompt)+j))]*2 + [("all_gather", 12//p)]
+            assert trace == expected, "Check greedy generation. Use seven reductions per update and two SUMs plus one last-row gather per character."
+            torch.testing.assert_close(curve, losses[warm:], atol=0.00015, rtol=0.0002,
+                                       msg=lambda s: "Check shifted labels and pre-update losses. " + s)
+            compare_state(result, shard(history[-1], rank, p), "Final")
+            torch.testing.assert_close(generated, suffix, msg=lambda s: "Check greedy generation, including long prompts. " + s)
+        held = ids("the rain is on the sea " if i == 0 else "a cat sits ")
+        points = [start] + history[:-1] if i == 0 else [history[-1]]
+        val = [check_validation(ns["validation_loss"], held, state, rank, p, trace) for state in points]
+        if i == 0 and rank == 0:
+            print("Training loss:", " ".join(f"{x:.3f}" for x in curve.tolist()))
+            print("Validation loss:", " ".join(f"{x:.3f}" for x in val))
+            print("Sample:", prefix + "".join(alphabet[k] for k in generated.tolist()))
+```
+
+### Hints
+- The target shape is [1, number of IDs − 1]. Start each iteration at the previous completed step plus one.
+- Slice one contiguous vector from batch zero and its final position. Gather equally shaped buffers. Append the resulting global ID on every rank.
+- If loss matches and generation diverges late, check how you truncate the context and reset positions.
+
+### Editorial
+The training sequence supplies the entire history in parallel. Decoding must wait for each prediction to extend that history. For 16 updates and 12 generated characters the model performs 112 training reductions, 24 inference reductions and 12 small gathers. A larger vocabulary could use a distributed maximum with an explicit tie rule. For this alphabet a tiny gather makes the ordering easy to audit.
+
+Try two prompts with identical last 12 characters. Once their contexts match, every subsequent greedy choice should match too. Next, [restart the model](#/gym/distributed-gpu/dist_transformer_resume_study) on a different number of workers.
+
+## Study · Resume with a different number of workers
+id: dist_transformer_resume_study
+minutes: 8
+summary: Reconstruct training state and redistribute it without changing the model.
+concepts: distributed checkpoints, resharding, AdamW
+
+A training job loses a worker after update 6. You have three replacement workers and two checkpoint files. Which tensors must move before update 7?
+
+#### Rebuild one parameter at a time
+
+In milestone 4 the model has a fixed number of heads. Worker count only changes ownership. Read the old pieces in old rank order, concatenate along the original split axis and split evenly across the new workers.
+
+| Matrix | Full shape | Two workers, each | Three workers, each | Split axis |
+|---|---|---|---|---|
+| q, k, v, c | 12 × 12 | 12 × 6 | 12 × 4 | 1 |
+| o | 12 × 12 | 6 × 12 | 4 × 12 | 0 |
+| a | 12 × 24 | 12 × 12 | 12 × 8 | 1 |
+| b | 24 × 12 | 12 × 12 | 8 × 12 | 0 |
+
+New rank 1 needs columns [4, 8) of q. Columns 4 and 5 came from old rank 0, columns 6 and 7 from old rank 1. Loading only the file with your own rank misses half the slice. Apply this same mapping to **both** moments for every weight.
+
+#### Test continuity
+
+A restored model can predict perfectly while its next update is wrong. Zeroing the moments keeps the logits unchanged but changes AdamW. Reusing step 6 instead of advancing to 7 changes bias correction. Compare all three groups just after loading and again after an update on the same corpus. Reduction order can change floating-point roundoff, so compare within tolerance.
+
+For this small deterministic run, every update uses the same data and there is no dropout. A shuffled or stochastic job would also need sampler and random generator state. Real large models should read only overlapping pieces. Here, reconstructing a matrix on CPU is small enough to reveal the layout clearly.
+
+## Quiz · Trace a shard across the restart
+id: dist_transformer_resume_quiz
+difficulty: hard
+minutes: 2
+summary: Locate the new interval and the correct AdamW step.
+concepts: checkpointing, resharding
+
+Two workers save a 12 × 24 projection a after step 6. Three workers load it. Columns use zero-based, half-open intervals.
+
+### Blanks
+New rank 1 starts at column [[8]].
+
+It needs [[4]] columns from old rank 0.
+
+The next AdamW bias correction uses step [[7]].
+
+### Hints
+- Old rank 0 owns [0, 12). The new ranks each own eight columns.
+
+### Explanation
+New rank 1 owns [8, 16). Four columns come from each old rank. Six updates have already completed.
+
+## Milestone 5 · Save, reshard and resume
+id: dist_transformer_resume
+difficulty: hard
+minutes: 40
+summary: Write real checkpoint files, restart on a new process group and match uninterrupted training.
+concepts: distributed checkpoints, fault recovery, resharding, AdamW
+
+Use your [language model](#/gym/distributed-gpu/dist_transformer_text) and implement `solve(folder, state, ids)`. The grader starts independent jobs, first on two ranks and then three, and tests the reverse direction too. The folder is shared. The writer job exits before the reader job begins.
+
+**Save when state is supplied.** Write one `rank-{rank}.pt` per worker in a fresh directory. Store exactly `rank`, `world`, `step` (integers) and `w`, `m`, `v` (detached CPU tensor dictionaries). Save local shards only, without collectives. Write a temporary file and rename it when complete. Return `None`.
+
+**Load when state is None.** Implement a separate `restore(folder, ids)` helper returning only the restored state. The launcher calls it to avoid taking a trial update. Read with `torch.load(path, map_location="cpu", weights_only=True)`. Check that all old ranks from 0 to world − 1 are present, agree on world size and step, and match their filenames. Raise `ValueError` for missing or inconsistent shards before any collective. Reject malformed or truncated files with `ValueError` as well. Keep the validation and generation functions working. Reshard each weight and both raw moments using the [layout table](#/gym/distributed-gpu/dist_transformer_resume_study). Put the new local tensors on `ids.device`.
+
+Return `(restored, continued)`. Keep the restored state intact. Use `fit` on the provided IDs for one more update with zero generation and return its new state as `continued`. This uses exactly seven reductions. No weights or moments travel through collectives.
+
+#### Run your project locally
+
+The grader uses temporary storage. Download the project to keep your checkpoint files. With PyTorch installed, use a fresh directory for each save.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16 --save step16
+torchrun --master-addr=127.0.0.1 --nproc-per-node=3 transformer.py --resume step16 --steps 4 --save step20
+```
+
+The launcher trains on two copies of the first sentence, using CPU processes by default. With a CUDA-enabled PyTorch build and one NVIDIA GPU per process, append `--cuda` to each command for NCCL. Compare with 20 uninterrupted updates on the same corpus. Inspect the final loss and generated text, then compare the moments. A production checkpoint format would also include a manifest that identifies a complete generation of files.
+
+### Starter
+```python
+from pathlib import Path
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+# Project import: fit and helpers from milestone 4.
+
+
+def restore(folder, ids):
+    # Validate and redistribute the saved tensors without a trial update.
+    raise NotImplementedError
+
+
+def solve(folder, state, ids):
+    if state is not None:
+        # Save this rank's local checkpoint.
+        raise NotImplementedError
+    # Validate old shards, resplit each tensor, then advance one update.
+    raise NotImplementedError
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+from pathlib import Path
+
+
+def solve(folder, state, ids):
+    folder = Path(folder)
+    rank = dist.get_rank()
+    world = dist.get_world_size()
+    if state is not None:
+        # The caller provides a fresh shared directory and joins all writers.
+        path = folder / f"rank-{rank}.pt"
+        tmp = path.with_suffix(".tmp")
+        payload = dict(rank=rank, world=world, step=state["step"])
+        for group in ("w", "m", "v"):
+            payload[group] = {k: t.detach().cpu().clone() for k, t in state[group].items()}
+        torch.save(payload, tmp)
+        tmp.replace(path)
+        return None
+
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    files = sorted(folder.glob("rank-*.pt"))
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
+    if not parts or any(files[i].name != f"rank-{i}.pt" or
+                        a["world"] != len(parts) or a["rank"] != i or
+                        a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
+        raise ValueError("Missing or inconsistent checkpoint shards")
+    restored = {"step": parts[0]["step"]}
+    for group in ("w", "m", "v"):
+        restored[group] = {}
+        for name in ("q", "k", "v", "o", "a", "b", "c"):
+            dim = 0 if name in ("o", "b") else 1
+            full = torch.cat([a[group][name] for a in parts], dim=dim)
+            local = full.chunk(world, dim=dim)[rank]
+            restored[group][name] = local.clone().contiguous().to(ids.device)
+    return restored
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import os
+import runpy
+import tempfile
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    helpers = runpy.run_path(str(worker))
+    problem = helpers["problem"](__file__)
+
+    def run(module, args):
+        size, = args
+        result = expected(size)
+        with tempfile.TemporaryDirectory(prefix="resume-") as tmp:
+            for phase, ranks in [("save", size), ("load", 5-size)]:
+                helpers["launch"](__file__, module.__file__, ranks,
+                                  {"CHECKPOINT_DIR": tmp, "CHECKPOINT_PHASE": phase})
+        return result + f", resumed on {5-size}"
+
+    expected = problem.reference
+    problem.reference = lambda world_size: expected(world_size) + f", resumed on {5-world_size}"
+    problem.call = run
+    return problem
+
+
+def check(solve, rank, p, trace):
+    import torch
+    base = Path(__file__).resolve().parents[1]
+    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    folder = Path(os.environ["CHECKPOINT_DIR"])
+    saving = os.environ["CHECKPOINT_PHASE"] == "save"
+    old = p if saving else 5-p
+    steps = 4 + old
+    ids = lib["ids"]("the cat sat on the mat ")
+    history, _, _ = lib["teacher"](ids, 90 + old, steps+1, ids[:3], 0)
+    ns = solve.__globals__
+    assert callable(ns.get("restore")), "Define restore for a read-only restart."
+    trace.clear()
+    if saving:
+        ref = lib["shard"](history[-2], rank, p)
+        from unittest.mock import patch
+        with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+            assert solve(folder, lib["shard"](history[-2], rank, p), ids.clone()) is None
+        assert any(len(call.args) >= 2 and Path(call.args[1]) == folder / f"rank-{rank}.pt" and
+                   Path(call.args[0]) != Path(call.args[1]) for call in moved.call_args_list + renamed.call_args_list), "Publish each shard with an atomic rename."
+        assert not trace, "Save only local state."
+        path = folder / f"rank-{rank}.pt"
+        assert path.is_file(), f"Missing {path.name}"
+        stored = torch.load(path, map_location="cpu", weights_only=True)
+        assert stored.pop("world") == p and stored.pop("rank") == rank, "Check checkpoint metadata."
+        lib["compare_state"](stored, ref, "On disk")
+    else:
+        # Reject missing and inconsistent parts before entering any collective.
+        with tempfile.TemporaryDirectory() as broken:
+            for i in range(old):
+                if i == old - 1:
+                    try:
+                        solve(Path(broken), None, ids.clone())
+                    except ValueError:
+                        pass
+                    else:
+                        raise AssertionError("Reject an incomplete checkpoint with ValueError.")
+                item = torch.load(folder / f"rank-{i}.pt", weights_only=True, map_location="cpu")
+                if i == old-1:
+                    item["step"] += 1
+                torch.save(item, Path(broken) / f"rank-{i}.pt")
+            try:
+                solve(Path(broken), None, ids.clone())
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Reject mixed checkpoint steps with ValueError.")
+            path = Path(broken) / f"rank-{old-1}.pt"
+            for field in ("rank", "world", "truncated"):
+                bad = dict(item, step=steps)
+                if field == "truncated":
+                    path.write_bytes(b"half")
+                else:
+                    bad[field] += 1
+                    torch.save(bad, path)
+                try:
+                    solve(Path(broken), None, ids.clone())
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError(f"Reject inconsistent {field} before training.")
+        state = ns["restore"](folder, ids.clone())
+        lib["compare_state"](state, lib["shard"](history[-2], rank, p), "Restored")
+        assert not trace, "Validate all parts before training."
+        restored, continued = solve(folder, None, ids.clone())
+        assert trace == lib["schedule"](ids), "Resume with exactly one training step."
+        lib["compare_state"](restored, lib["shard"](history[-2], rank, p), "Restored")
+        lib["compare_state"](continued, lib["shard"](history[-1], rank, p), "After resume")
+        lib["check_text"](solve, rank, p, trace, smoke=True)
+        if not rank:
+            print(f"Resumed {old} → {p} ranks at step {steps}. Step {steps+1} matches uninterrupted training.")
+```
+
+### Hints
+- Write distinct filenames for every rank. Check the number of files against the old world size before splitting.
+- Use the matrix name to choose the axis even when the matrix is square. Clone each new piece to avoid retaining the full storage.
+- Check the step and both moment buffers if the loss matches but the next weights differ.
+
+### Editorial
+Each file belongs to a particular partition of the model. Reassembling the logical matrices first separates the checkpoint format from the current process layout. A multi-rank save also needs a way to detect partial writes. A temporary file and rename protects each individual file. Checking membership and steps protects this exercise against a missing worker or a mixed generation.
+
+You have trained and restarted a language model. For a scaling experiment, measure checkpoint bytes per worker and peak host memory for two and three processes. Sketch a reader that loads only the intersecting columns or rows, and compare its peak memory with the full-matrix reader.
+
+## Study · Measure a real training step
+id: dist_transformer_profile_study
+minutes: 8
+summary: Time a synchronized training window and distinguish throughput, memory and communication costs.
+concepts: profiling, strong scaling, synchronization
+
+Your model fits on one worker. Does splitting it across three workers help? Hold the model, batch and number of updates fixed. Use the [scaling exercise](#/gym/distributed-gpu/dist_scale) as your prediction, then check it against the same code on different group sizes.
+
+#### Establish a fair baseline
+
+Warm up before measurement. Synchronize devices and align the ranks at the start. Time complete training updates, synchronizing the device before stopping the timer. Keep text generation, validation and filesystem work outside the window. Collect **one row per worker** after timing.
+
+| Rank | Elapsed ms | Inside reductions ms | Peak allocated bytes |
+|---|---|---|---|
+| 0 | 16 | 8 | 4096 |
+| 1 | 20 | 5 | 3584 |
+
+For 90 target positions the job processes 90 / 0.020 = 4500 tokens/s. Both ranks see the same 90 tokens. Counting twice would be a tensor-parallel accounting error. The critical rank spends 5 / 20 = 25% of elapsed time inside reductions. Peak allocation is the largest measurement on either rank. Against 3000 tokens/s on one device, efficiency is 4500 / (2 × 3000) = 75%.
+
+#### Interpret the measurement
+
+Synchronous call time includes waiting for peers. It cannot separate slow links from a worker arriving late. Compare a second run with a larger batch before drawing conclusions. The CPU lab reports persistent parameter and moment bytes as a lower bound. CUDA peak allocation also captures temporary tensors. Compare like with like.
+
+## Quiz · Read the slowest rank
+id: dist_transformer_profile_quiz
+difficulty: hard
+minutes: 2
+summary: Recover useful throughput and efficiency from a synchronized window.
+concepts: throughput, parallel efficiency
+
+Two ranks process the same 120 targets. They take 30 and 40 ms respectively. The second rank spends 10 ms in collectives. A single worker processes 2000 targets per second.
+
+### Blanks
+Throughput is [[3000]] tokens/s.
+
+The slowest rank spends [[25]] percent of the window in communication.
+
+Parallel efficiency is [[75]] percent.
+
+### Hints
+- Count each target once. Divide useful throughput by the ideal throughput at two workers.
+
+### Explanation
+The window lasts 0.040 seconds, so 120 targets give 3000 tokens/s. Communication accounts for 10 of 40 ms and ideal throughput is 4000 tokens/s.
+
+## Milestone 6 · Profile and optimize training
+id: dist_transformer_profile
+difficulty: hard
+minutes: 30
+summary: Measure actual training and aggregate throughput, collective share, memory and efficiency.
+concepts: profiling, distributed performance, critical path
+
+Keep your previous helpers. The workspace renames the milestone 5 entry point to `checkpoint`. Implement `profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)` and call it from `solve`.
+
+Each rank receives the same positive count of predicted tokens across the whole window and single-worker baseline in tokens/s. Local elapsed time is positive. Use exactly one `dist.all_gather` with three float64 elements per rank in the order elapsed ms, collective ms, memory bytes. Use CPU with Gloo and the current CUDA device with NCCL.
+
+Return the same tuple on every worker. Use ordinary Python numbers and do not round.
+
+1. Slowest rank ID, choosing the lowest ID on ties.
+2. Useful tokens per second using that rank's elapsed time.
+3. Percentage of that same rank's time inside collectives.
+4. Largest memory value across ranks, in bytes.
+5. Efficiency in percent relative to ideal linear scaling.
+
+The grader checks fixed examples and prints a real three-update Gloo measurement. Speed has no pass threshold.
+
+#### Optimize your own run
+
+Download your project. Run the same benchmark on one worker and record its tokens/s. Pass that rate as `--baseline` on the next run, replacing 3000 below.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=1 transformer.py --steps 20 --profile
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 20 --profile --baseline 3000
+```
+
+The launcher warms up a scratch copy and benchmarks a separate window before your requested training run. Repeat with three workers. Try batching the local attention heads into one matrix multiplication. Preserve the head dimension through softmax. Run the correctness checks before comparing medians across three runs. Report the fastest configuration, the memory cost and a reason the smaller group may win.
+
+### Starter
+```python
+# Project import: checkpoint, restore and training helpers from milestone 5.
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    # Gather measurements once, then choose the critical rank.
+    raise NotImplementedError
+
+
+def solve(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    return profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+from pathlib import Path
+
+
+def checkpoint(folder, state, ids):
+    folder = Path(folder)
+    rank = dist.get_rank()
+    world = dist.get_world_size()
+    if state is not None:
+        # The caller provides a fresh shared directory and joins all writers.
+        path = folder / f"rank-{rank}.pt"
+        tmp = path.with_suffix(".tmp")
+        payload = dict(rank=rank, world=world, step=state["step"])
+        for group in ("w", "m", "v"):
+            payload[group] = {k: t.detach().cpu().clone() for k, t in state[group].items()}
+        torch.save(payload, tmp)
+        tmp.replace(path)
+        return None
+
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    files = sorted(folder.glob("rank-*.pt"))
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
+    if not parts or any(files[i].name != f"rank-{i}.pt" or
+                        a["world"] != len(parts) or a["rank"] != i or
+                        a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
+        raise ValueError("Missing or inconsistent checkpoint shards")
+    restored = {"step": parts[0]["step"]}
+    for group in ("w", "m", "v"):
+        restored[group] = {}
+        for name in ("q", "k", "v", "o", "a", "b", "c"):
+            dim = 0 if name in ("o", "b") else 1
+            full = torch.cat([a[group][name] for a in parts], dim=dim)
+            local = full.chunk(world, dim=dim)[rank]
+            restored[group][name] = local.clone().contiguous().to(ids.device)
+    return restored
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    row = torch.tensor([elapsed_ms, collective_ms, peak_bytes], dtype=torch.float64,
+                       device='cuda' if dist.get_backend() == 'nccl' else 'cpu')
+    rows = [torch.empty_like(row) for _ in range(dist.get_world_size())]
+    dist.all_gather(rows, row)
+    times = torch.stack(rows)
+    slow = int(times[:, 0].argmax())
+    duration, communication, _ = times[slow].tolist()
+    rate = 1000 * tokens / duration
+    return (slow, rate, 100 * communication / duration,
+            int(times[:, 2].max()), 100 * rate / (baseline * len(rows)))
+
+
+def solve(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    return profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+import time
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    import torch.distributed as dist
+    ns = solve.__globals__
+    assert callable(ns.get("profile")), "Define profile for the exported project."
+    assert callable(ns.get("checkpoint")) and callable(ns.get("restore")), "Bring the checkpoint helpers from step 5."
+    base = Path(__file__).resolve().parents[1]
+    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    lib["check_text"](solve, rank, p, trace, smoke=True)
+    for fn, n, base_rate, rows in [
+        (solve, 90, 3000., [(21., 8., 400), (45., 3., 300), (36., 14., 502)]),
+        (ns["profile"], 50, 1000., [(20., 2., 97), (20., 8., 116), (18., 9., 5)]),
+        (solve, 120, 2400., [(31., 6., 200), (18., 9., 300), (54., 0., 100)]),
+    ]:
+        trace.clear()
+        result = fn(n, *rows[rank], base_rate)
+        assert trace == [("all_gather", 3)], "Gather exactly three numbers per rank."
+        slow = max(range(p), key=lambda r: rows[r][0])
+        ms, comm, _ = rows[slow]
+        rate = 1000*n/ms
+        ref = (slow, rate, comm/ms*100, max(x[2] for x in rows[:p]), rate/base_rate*100/p)
+        torch.testing.assert_close(result, ref, atol=1e-5, rtol=1e-5,
+                                   msg=lambda s: "Check slowest rank, token count, memory and efficiency. " + s)
+    # Measurements are displayed, never compared to a hardware-specific threshold.
+    tokens = lib["ids"]("the cat sat on the mat ")
+    state = lib["shard"](lib["initial"](49), rank, p)
+    state, _, _ = ns["fit"](tokens, state, 1, tokens[:3], 0)
+    resident = sum(t.numel()*t.element_size() for k in ("w", "m", "v") for t in state[k].values())
+    original = dist.all_reduce
+    comm = 0.
+    def timed(*args, **kwargs):
+        nonlocal comm
+        start = time.perf_counter()
+        value = original(*args, **kwargs)
+        comm += time.perf_counter()-start
+        return value
+    dist.barrier()
+    dist.all_reduce = timed
+    try:
+        start = time.perf_counter()
+        ns["fit"](tokens, state, 3, tokens[:3], 0)
+        ms = (time.perf_counter()-start)*1000
+    finally:
+        dist.all_reduce = original
+    slow, rate, share, size, _ = ns["profile"](3*(len(tokens)-1), ms, comm*1000, resident, 1.)
+    if not rank:
+        print(f"Profile {p} ranks: {rate:.0f} tokens/s, slowest rank {slow}, {share:.1f}% in reductions, {size} persistent bytes/rank.")
+```
+
+### Hints
+- Use equally shaped receive buffers in rank order. Keep the three columns together until you select the slowest row.
+- Convert milliseconds to seconds before computing the rate. The memory maximum can come from a different row.
+
+### Editorial
+Taking separate maxima for communication and total time can produce a ratio that no rank observed. Select the critical rank first. This metric describes where one worker spent time. A trace with per-operation timestamps would help locate the worker that delayed a collective.
+
+## Study · Survive an interrupted write
+id: dist_transformer_recover_study
+minutes: 8
+summary: Publish a complete generation, validate its contents and choose a restart point.
+concepts: fault tolerance, manifests, replay
+
+A training job has written four directories. Which one do you trust?
+
+| Step | Files | Validation loss | Decision |
+|---|---|---|---|
+| 2 | All shards and manifest | 1.1 | Best intact validation score |
+| 4 | All shards and manifest | 1.4 | Latest intact training state |
+| 6 | One truncated shard | 0.9 | Skip even though the score is attractive |
+| 7 | Worker lost before commit | Unknown | Ignore partial directory |
+
+A file rename protects one worker's output. A **manifest** makes the whole group visible together. Write into a new directory, wait for every worker, hash each finished file, then publish a small JSON manifest with an atomic rename on the same filesystem. Readers ignore directories without that final record. Recompute hashes before loading tensors. A digest detects accidental changes. Only load checkpoints from a trusted source.
+
+#### Resume the data stream too
+
+For deterministic replay store the seed, the index of the next training window, the optimizer step and the run configuration. The launcher derives each sampled window from the seed and cursor, so a different worker count reads the same data. A job using dropout would also need the relevant generator states. Use the latest valid step to minimize lost work. Choose the lowest validation loss for evaluation.
+
+A real rank failure can leave its peers blocked in a collective. Stop the failed group, start a fresh group and read the same selected generation on every rank. Here the launcher handles process lifetime and you implement the checkpoint protocol.
+
+## Quiz · How much work is lost?
+id: dist_transformer_recover_quiz
+difficulty: hard
+minutes: 2
+summary: Distinguish best, latest and incomplete checkpoint generations.
+concepts: fault recovery, validation
+
+Steps 3 and 9 are intact with validation losses 1.2 and 1.5. Step 12 has a broken hash. Step 15 has no manifest. Training must reach step 17.
+
+### Blanks
+For minimal replay choose step [[9]].
+
+For the best intact validation loss choose step [[3]].
+
+Minimal replay requires [[8]] more updates.
+
+### Hints
+- Discard unpublished or damaged directories before comparing step numbers and validation losses.
+
+### Explanation
+Only 3 and 9 qualify. The later state has completed nine updates, leaving eight. The lower validation loss belongs to the earlier state.
+
+## Milestone 7 · Recover after losing a worker
+id: dist_transformer_recover
+difficulty: hard
+minutes: 45
+summary: Commit checkpoint generations and replay training on a new process group after a worker failure.
+concepts: fault recovery, integrity checks, resharding, deterministic replay
+
+Keep the earlier helpers, including `profile`, `checkpoint`, `restore` and `fit`. Implement the following two functions using the standard library. No collectives are needed inside either function.
+
+**Publish.** The coordinator calls `commit(folder, meta)` after a barrier. A fresh `step-N` directory must contain exactly `rank-0.pt` through `rank-{world-1}.pt`. Raise `ValueError` if the set differs. The metadata dictionary contains integers `world`, `step`, `seed`, `cursor`, a finite numeric `validation` loss and possibly additional run settings. Preserve all fields. Atomically publish `manifest.json` with keys `meta` and `sha256`. The latter maps each filename to the lowercase SHA-256 hex digest of its bytes.
+
+**Select.** Implement `select_checkpoint(root, best=False)` and call it from `solve`. Examine `step-N` directories. Ignore missing or malformed manifests, mismatched step numbers, absent or extra shards, and any digest mismatch. World sizes are 1, 2, 3 or 6. Return `(folder, meta)` as a Path and dictionary. Choose the greatest valid numeric step by default. With `best=True` minimize validation loss and prefer the later step in a tie. Raise `ValueError` if nothing qualifies.
+
+The grader stops a writer before publication, truncates a newer committed shard and starts a fresh group. It checks both selection rules, all restored weights and moments, three replayed updates and generation. Both 2 → 3 and 3 → 2 are tested.
+
+#### Run a failure drill
+
+Use a fresh project directory. The first command intentionally exits unsuccessfully during the third save. The second resumes the last intact generation at step 8 and completes four more steps.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 12 --checkpoints runs --every 4 --fail-at 12
+torchrun --master-addr=127.0.0.1 --nproc-per-node=3 transformer.py --recover runs --steps 4 --save recovered
+```
+
+Compare with an uninterrupted 12-step run. For a second drill, corrupt a copy of the newest complete shard and predict the fallback step. Use `--best` with `--recover` to select for validation.
+
+### Starter
+```python
+# Project import: profile and checkpoint helpers from milestone 6.
+
+from pathlib import Path
+import hashlib
+import json
+
+
+def commit(folder, meta):
+    raise NotImplementedError
+
+
+def select_checkpoint(root, best=False):
+    raise NotImplementedError
+
+
+def solve(root, best=False):
+    return select_checkpoint(root, best)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+from pathlib import Path
+
+
+def checkpoint(folder, state, ids):
+    folder = Path(folder)
+    rank = dist.get_rank()
+    world = dist.get_world_size()
+    if state is not None:
+        # The caller provides a fresh shared directory and joins all writers.
+        path = folder / f"rank-{rank}.pt"
+        tmp = path.with_suffix(".tmp")
+        payload = dict(rank=rank, world=world, step=state["step"])
+        for group in ("w", "m", "v"):
+            payload[group] = {k: t.detach().cpu().clone() for k, t in state[group].items()}
+        torch.save(payload, tmp)
+        tmp.replace(path)
+        return None
+
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    files = sorted(folder.glob("rank-*.pt"))
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
+    if not parts or any(files[i].name != f"rank-{i}.pt" or
+                        a["world"] != len(parts) or a["rank"] != i or
+                        a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
+        raise ValueError("Missing or inconsistent checkpoint shards")
+    restored = {"step": parts[0]["step"]}
+    for group in ("w", "m", "v"):
+        restored[group] = {}
+        for name in ("q", "k", "v", "o", "a", "b", "c"):
+            dim = 0 if name in ("o", "b") else 1
+            full = torch.cat([a[group][name] for a in parts], dim=dim)
+            local = full.chunk(world, dim=dim)[rank]
+            restored[group][name] = local.clone().contiguous().to(ids.device)
+    return restored
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    row = torch.tensor([elapsed_ms, collective_ms, peak_bytes], dtype=torch.float64,
+                       device='cuda' if dist.get_backend() == 'nccl' else 'cpu')
+    rows = [torch.empty_like(row) for _ in range(dist.get_world_size())]
+    dist.all_gather(rows, row)
+    times = torch.stack(rows)
+    slow = int(times[:, 0].argmax())
+    duration, communication, _ = times[slow].tolist()
+    rate = 1000 * tokens / duration
+    return (slow, rate, 100 * communication / duration,
+            int(times[:, 2].max()), 100 * rate / (baseline * len(rows)))
+
+
+import hashlib
+import math
+import json
+from pathlib import Path
+
+
+def commit(folder, meta):
+    folder = Path(folder)
+    if {p.name for p in folder.glob("rank-*.pt")} != {f"rank-{i}.pt" for i in range(meta["world"])}:
+        raise ValueError("Unexpected checkpoint files")
+    hashes = {}
+    for i in range(meta["world"]):
+        path = folder / f"rank-{i}.pt"
+        if not path.is_file():
+            raise ValueError("Incomplete snapshot")
+        hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    tmp = folder / "manifest.tmp"
+    tmp.write_text(json.dumps(dict(meta=meta, sha256=hashes)))
+    tmp.replace(folder / "manifest.json")
+
+
+def select_checkpoint(root, best=False):
+    candidates = []
+    for folder in Path(root).glob("step-*"):
+        try:
+            data = json.loads((folder / "manifest.json").read_text())
+            meta, hashes = data["meta"], data["sha256"]
+            step, world = meta["step"], meta["world"]
+            if type(step) is not int or type(world) is not int or type(meta["validation"]) not in (int, float):
+                continue
+            if step < 0 or not math.isfinite(meta["validation"]) or not isinstance(hashes, dict):
+                continue
+            if folder.name != f"step-{step}" or world not in (1, 2, 3, 6):
+                continue
+            names = {f"rank-{i}.pt" for i in range(world)}
+            if names != set(hashes) or names != {f.name for f in folder.glob("rank-*.pt")}:
+                continue
+            if any(hashlib.sha256((folder / n).read_bytes()).hexdigest() != hashes[n] for n in names):
+                continue
+            if type(meta["cursor"]) is not int or type(meta["seed"]) is not int:
+                continue
+            key = (meta["validation"] if best else 0, -step)
+            candidates.append((key, folder, meta))
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+    if not candidates:
+        raise ValueError("No complete checkpoint")
+    _, path, meta = min(candidates, key=lambda item: item[0])
+    return path, meta
+
+
+def solve(root, best=False):
+    return select_checkpoint(root, best)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import os
+import json
+import runpy
+import tempfile
+import hashlib
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    helpers = runpy.run_path(str(worker))
+    problem = helpers["problem"](__file__)
+    expected = problem.reference
+
+    def run(module, args):
+        size, = args
+        message = expected(size)
+        with tempfile.TemporaryDirectory(prefix="failure-") as tmp:
+            env = {"RECOVERY_ROOT": tmp}
+            try:
+                helpers["launch"](__file__, module.__file__, size, env | {"PHASE": "save"})
+            except AssertionError as exc:
+                if "SIMULATED_RANK_LOSS" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("Missing worker interruption")
+            # Simulate disk damage in the newest committed generation.
+            path = Path(tmp) / "step-6" / "rank-0.pt"
+            path.write_bytes(path.read_bytes()[:-13])
+            helpers["launch"](__file__, module.__file__, 5-size, env | {"PHASE": "load"})
+        return message
+
+    problem.call = run
+    return problem
+
+
+def check(solve, rank, p, trace):
+    import torch
+    import torch.distributed as dist
+    base = Path(__file__).resolve().parents[1]
+    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    ns = solve.__globals__
+    for fn in ("commit", "select_checkpoint", "profile", "checkpoint", "restore", "fit"):
+        assert callable(ns.get(fn)), f"Missing project function {fn}."
+    root = Path(os.environ["RECOVERY_ROOT"])
+    saving = os.environ["PHASE"] == "save"
+    old = p if saving else 5-p
+    tokens = lib["ids"]("the cat sat on the mat ")
+    history, _, _ = lib["teacher"](tokens, 21, 7, tokens[:3], 0)
+    def metadata(step):
+        return dict(step=step, world=old, validation={2: 1.1, 4: 1.4, 6: 0.9}[step],
+                    seed=21, cursor=step*22, run="trial")
+    if saving:
+        for step in (2, 4, 6, 7):
+            folder = root / f"step-{step}"
+            folder.mkdir(exist_ok=True)
+            if step == 7 and rank == p-1:
+                print("SIMULATED_RANK_LOSS", flush=True)
+                os._exit(86)
+            state = lib["shard"](history[step-1], rank, p)
+            ns["checkpoint"](folder, state, tokens)
+            if step == 7:
+                return
+            dist.barrier()
+            if rank == 0:
+                meta = metadata(step)
+                from unittest.mock import patch
+                with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+                    ns["commit"](folder, dict(meta))
+                assert any(len(c.args) >= 2 and Path(c.args[1]) == folder / "manifest.json" and
+                           Path(c.args[0]) != Path(c.args[1]) for c in moved.call_args_list + renamed.call_args_list), "Publish the manifest by atomic rename."
+                data = json.loads((folder / "manifest.json").read_text())
+                assert data["meta"] == meta, "Preserve validation, sampler and run metadata."
+                assert data["sha256"] == {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+                                          for f in folder.glob("rank-*.pt")}, "Hash every saved shard."
+            dist.barrier()
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "step-4"
+            folder.mkdir()
+            (folder / "rank-0.pt").write_bytes(b"partial")
+            try:
+                ns["commit"](folder, metadata(4))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Reject a missing rank before publishing.")
+            (folder / "manifest.json").write_text("{")
+            try:
+                solve(Path(scratch), False)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("No valid generations must raise ValueError.")
+            for step in (9, 10):
+                folder = Path(scratch) / f"step-{step}"
+                folder.mkdir()
+                for i in range(old):
+                    (folder / f"rank-{i}.pt").write_bytes(b"complete")
+                ns["commit"](folder, dict(metadata(2), step=step))
+            for best in (True, False):
+                assert Path(solve(Path(scratch), best)[0]).name == "step-10", "Choose the later numeric step on a tie."
+        for fn, best, step in [(solve, False, 4), (solve, True, 2), (ns["select_checkpoint"], False, 4)]:
+            folder, meta = fn(root, best)
+            assert Path(folder) == root / f"step-{step}" and meta == metadata(step), "Skip damaged or incomplete generations and apply the requested selection rule."
+        trace.clear()
+        restored = ns["restore"](folder, tokens)
+        lib["compare_state"](restored, lib["shard"](history[3], rank, p), "Recovered")
+        result, _, _ = ns["fit"](tokens, restored, 3, tokens[:3], 0)
+        assert trace == lib["schedule"](tokens)*3, "Replay only steps 5 through 7."
+        lib["compare_state"](result, lib["shard"](history[6], rank, p), "Replay")
+        lib["check_text"](solve, rank, p, trace, smoke=True)
+        trace.clear()
+        profile = ns["profile"](100, 10*(rank+1), 2, 1024-rank, 5000.)
+        rate = 10000. / p
+        assert trace == [("all_gather", 3)], "Check the profiler gather."
+        torch.testing.assert_close(profile, (p-1, rate, 20./p, 1024, rate*100/(5000*p)),
+                                   atol=1e-5, rtol=1e-5)
+        if rank == 0:
+            print(f"Recovered {old} → {p} ranks. Ignored partial step 7 and damaged step 6. Replayed 5–7 from step 4. All weights and moments match.")
+```
+
+### Hints
+- Check the exact filename set independently of the hash table. Read only the expected rank files in that folder.
+- Compare integer steps. A string sort would put step 9 after step 10. Handle a bad directory locally, then keep searching.
+
+### Editorial
+The manifest is a commit point. All tensor files are immutable after publication. A fresh group can reconstruct the logical matrices and remap them to new workers. For a large checkpoint, read just the intersecting rows or columns and validate independently hashed chunks. Compare the extra storage cost with the replay cost you measured in the failure drill.
+
+# Optional hardware lab
+Run the same calculations with one process per worker and check every rank against a dense reference.
+
+## Run three collectives with torchrun
+id: torchrun_lab
+minutes: 30
+summary: Replace three incorrect local calculations with real distributed PyTorch code.
+concepts: torch.distributed, torchrun, Gloo, NCCL, all-reduce
+
+Save [distributed_gpu.py](/static/distributed_gpu.py) and open it in an editor. This optional lab runs on your machine with a distributed build of PyTorch. The starter sets up a process group, passes only local tensors to your functions and checks each result against a single-process calculation. It deliberately starts with three **local-only** implementations.
+
+#### Start on two CPU processes
+
+From the folder containing the file, run the first command. Read the per-rank error, fix `gradient` and run it again. Repeat for the other two functions.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py gradient
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py linear
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py softmax
+```
+
+| Function to edit | What is local | What to return |
+|---|---|---|
+| [gradient](#/gym/distributed-gpu/dist_gradient) | Mean gradient vector and integer count | Global example-weighted mean on every rank, including idle workers |
+| [linear](#/gym/distributed-gpu/dist_linear) | Input slice, matching weight rows and full bias | Full output vector on every rank |
+| [softmax](#/gym/distributed-gpu/dist_softmax) | One vocabulary shard | Just this shard's probabilities under the global softmax |
+
+Use `dist.all_reduce(buffer, op=dist.ReduceOp.SUM)` or `dist.ReduceOp.MAX`. These calls update the tensor in place. All ranks must make matching calls in the same order, even when the local example count is zero. A local vocabulary may have a different length from its neighbors, so reduce scalar summaries. Each process exercise includes the corresponding lab solution in its own editorial after submission. For credit on the board, submit the corresponding [gradient](#/gym/distributed-gpu/dist_gradient), [linear](#/gym/distributed-gpu/dist_linear) and [softmax](#/gym/distributed-gpu/dist_softmax) exercises.
+
+#### Change the world size and device
+
+Once each task passes, check all three together. The first command uses Gloo on three CPU processes. The second needs a CUDA build of PyTorch with NCCL and two visible NVIDIA GPUs.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=3 distributed_gpu.py all
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 distributed_gpu.py all --cuda
+```
+
+If Gloo cannot resolve the network interface on macOS, run `export GLOO_SOCKET_IFNAME=lo0` in the same terminal and retry. If the default port is busy, add `--master-port=29579` before the filename.
+
+The launcher sets `LOCAL_RANK` to select a device on this host. The process group rank identifies the worker across the job. The script checks every rank and prints a pass line per task. These checks run outside the board and do not affect your graded exercise count.
+
+**Explain your result.** Which functions return identical outputs across ranks? Why can two correct softmax outputs have different lengths? Predict which test breaks if you move bias inside the reduction, then try it.
