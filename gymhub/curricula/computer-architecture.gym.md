@@ -6,6 +6,7 @@ langs: python
 gpu: false
 order: 2.0
 prerequisites: digital-design
+next: memory-systems
 ---
 
 Follow one program from a Python loop to a working five-stage RISC-V CPU. Learn to read assembly, design a datapath and explain every cycle. Build and test a processor that implements 12 instructions from the RV32I base instruction set in SystemVerilog.
@@ -1923,4 +1924,4 @@ Imagine 16 lanes issuing the same load with different addresses. Our memory offe
 
 At the start you kept a running total in your head. You can now name the register that holds it, identify the wires that feed the adder, point to the cycle when a sample becomes available and explain how the processor prevents an early store. The final answer is still 8. The engineering result is a CPU and a set of experiments that tell you why it got there.
 
-Keep the CPU as a reference for the memory systems and GPU architecture stages of the [GPU design program](#/gyms/gpu-design).
+Connect your CPU to a write-back cache in [Memory Systems](#/gym/memory-systems) or explore the [GPU design program](#/gyms/gpu-design).

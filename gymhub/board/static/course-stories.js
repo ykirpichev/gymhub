@@ -29,6 +29,23 @@ const courseStories = {
       oracle: "Compare all input pairs with an independent model, then look for a lost or duplicated result that a multiplication test would miss.",
     },
   },
+  "memory-systems": {
+    hook: "A weather station needs to add three readings. Its CPU can do the arithmetic in a few ticks. How long does it spend waiting for the numbers?",
+    journey: "Build one memory system over ten chapters. Test your ideas in the simulator, write a Python model and connect your SystemVerilog cache to a running RISC-V CPU.",
+    reflect: "Which measurement would make you choose a different cache, and what would your current tests miss?",
+    chapters: {
+      first_miss: "Follow three temperature readings from RAM through the CPU. Build byte-addressable memory in Python.",
+      hierarchy: "Read a cell, open a DRAM row and route every legal address through your own decoder.",
+      address_map: "Turn a block number into a hardware lookup. Verify a cache that can fetch and hold a complete line.",
+      conflicts: "Give competing blocks a second home and test whether the extra choice helps.",
+      stored_sum: "Follow the result of a store until the last dirty word is safely back in RAM.",
+      amat: "Reconcile service time, pipeline clocks and bandwidth. Turn the Python model into a cycle trace.",
+      handshake: "Translate a request into a sequence of clocked transfers and verify the controller with a supplied processor.",
+      freeze: "Make the real pipeline wait, resume and retire exactly once. Compare its behavior with your model.",
+      flush: "Reason about translation, ownership and ordering. Catch a defect that hides behind a correct final register.",
+      transactions: "Map simultaneous requests onto lines and banks. Use your own measurements to choose a design.",
+    },
+  },
   "computer-architecture": {
     hook: "A sensor records three temperature changes, 3, −2 and 7. You know the sum. How would you build the CPU that computes it?",
     journey: "Trace the loop in RISC-V, wire up one instruction and overlap five stages of work. Use the original loop to check what your SystemVerilog processor does on every cycle.",

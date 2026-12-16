@@ -123,6 +123,22 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `mini-float` | Edit two 8-bit operands and follow rounding | |
 | `rv-core` | Step through the register and memory effects of a RISC-V sum loop | `step=2` |
 | `rv-fields` | Encode a signed BNE displacement and check target alignment | `offset=-12` |
+| `cache-machine` | Step through a persistent RISC-V pipeline and cache | `scene=sum` |
+| `cache-cell` | SRAM cell read | — |
+| `cache-charge` | DRAM charge sharing | — |
+| `cache-ways` | Compare replacement policies | — |
+| `cache-ahead` | Prefetch lead time | — |
+| `cache-window` | Miss concurrency | — |
+| `cache-share` | MSI coherence | — |
+| `cache-pages` | VIPT indexing | — |
+| `cache-lanes` | GPU bank map | — |
+| `cache-walk` | Follow readings between CPU registers and RAM | `step=0` |
+| `cache-cost` | Compare direct and cached read time | `count=3 setup=5` |
+| `cache-map` | Split a byte address into cache fields | `addr=92` |
+| `cache-trace` | Step through a write-back cache | `case=conflict step=2` |
+| `cache-stride` | Compare matrix layouts at fixed capacity | `stride=4 ways=1` |
+| `cache-dram` | Schedule an open DRAM row | `grouped=0 pre=3` |
+| `cache-bus` | Clock a dirty miss under backpressure | `dirty=1 gap=1 cycle=3` |
 | `rv-pipeline` | Compare two schedules on a five-stage CPU | `cycle=4 scheduled=0` |
 | `mul-pipeline` | Clock transactions through a stalled multiplier | `mode=global\|elastic` |
 | `cmos-inverter` | Switch paths and the output voltage after an input step | `input=0\|1` (new input), `r` (kΩ), `c` (fF) |

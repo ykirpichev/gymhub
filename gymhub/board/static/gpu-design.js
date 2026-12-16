@@ -1,6 +1,5 @@
 // The map uses the same learner-specific catalog and progress as the Learn page.
 const stages = [
-  ["Memory systems", "Build a cache controller", "Connect the core to a small write-back cache. Exercise conflict misses and dirty evictions, and measure traffic for contiguous and strided reads."],
   ["GPU architecture", "Build a SIMT core", "Replicate the arithmetic lane, add a scheduler and use masks to handle branches. Check that inactive lanes never write a result."],
   ["AI accelerators", "Build a matrix engine", "Feed a tile through a systolic array. Choose an accumulator width and compare cycles, data movement and numerical error against scalar execution."],
   ["Physical design", "Lay out the compute block", "Map RTL to standard cells, place and route the design, then use extracted timing, area and power estimates to justify a clock target."],
@@ -44,6 +43,8 @@ export async function render() {
       "Build a floating-point multiplier, investigate cancellation and design an elastic pipeline that absorbs stalls without losing data."],
     ["computer-architecture","Processors","rv32-core","A CPU die with gold bond wires",
       "Build a five-stage RISC-V CPU in SystemVerilog. Trace dependencies, squash wrong-path stores and make a loop run three cycles faster."],
+    ["memory-systems","Memory","cache-array","A highlighted row of on-chip memory",
+      "Find out why a CPU waits for data. Follow three readings through memory, then build a cache that keeps the RISC-V processor working when memory slows down."],
   ];
   const ids = available.map(row => row[0]);
   const gyms = await Promise.all(ids.map(async id => {
@@ -94,7 +95,7 @@ export async function render() {
     <h2>Planned courses</h2>
     <p>Open any stage to explore its design project.</p>
     <section class="gd-future">${stages.map(([title,project,detail],i)=>`<details>
-      <summary><span>0${i+4}</span><strong>${title}</strong><span>${project}</span></summary>
+      <summary><span>0${i+5}</span><strong>${title}</strong><span>${project}</span></summary>
       <p>${detail}</p></details>`).join("")}</section>
   </div>`;
   const tabs = view.querySelectorAll(".gd-tabs button");

@@ -1990,7 +1990,829 @@ const gymWidgets = (() => {
     rvSteps(ui,"cycle",[["Reset",1],["← Back",v=>v-1],["Clock ↑",v=>v+1],["Finish",40]]);
   }
 
+  // Course 4. Keep the word-level model separate from the edge-level bus trace.
+  const cacheColors = [rvPurple,rvMint,rvGold,rvBlue];
+  function cacheWalk(root,params) {
+    // Seven data operations from the same loop used by the instruction-level view.
+    const rows=rvLoop(false).filter(r=>["lw","add","sw"].includes(r.op));
+    const ui=frame(root,"A morning at the weather station",{
+      step:{label:"Action",min:0,max:rows.length,value:num(params,"step",0)}
+    },({step},pic,out)=>{
+      const r=rows[step-1], read=r?.op==="lw", add=r?.op==="add", write=r?.op==="sw";
+      const sample=r ? r.reg[4] : "–", total=r ? r.reg[3] : 0;
+      const ram=r ? r.ram : [3,-2,7,0], slot=(r?.address??-4)/4;
+      const previous=step>1 ? rows[step-2].reg[3] : 0;
+      const action=read?"Load reading "+(slot+1):add?"Add to total":write?"Store result":"Ready to start";
+      const why=read?"Copy "+sample+" from RAM into the reading register. The total stays at "+total+".":
+        add?"The adder combines "+previous+" and "+sample+". The total register now holds "+total+".":
+        write?"Copy the total into RAM. The result is now available outside the CPU.":
+        "The readings are in RAM. The CPU starts with a total of zero. Press Step to load the first reading.";
+      const {width:w,label,box,line}=scope(pic,282,action+". "+why);
+      const dx=(w-32)/4, a=16+dx, b=16+3*dx;
+      const arrow=(x,y,direction,c)=>line("M"+(x-5)+" "+(y-direction*6)+"l5 "+direction*6+" 5 "+(-direction*6),c,2);
+      box(8,8,w-16,119,"#122f49",10);
+      label(20,31,"CPU",rvBlue,"start",14);
+      label(w-20,31,action,"#eff8ff","end",14);
+      function register(x,title,value,active){
+        box(x-dx+4,43,2*dx-8,70,active?"#185854":"#1d405e",8);
+        label(x,65,title,active?rvMint:"#d1e5f6","middle",13);
+        label(x,97,String(value),"white","middle",24);
+      }
+      register(a,"Reading",sample,read||add);
+      register(b,"Total",total,add||write);
+      const col=i=>16+(i+.5)*dx;
+      box(8,176,w-16,98,"#122f49",10);
+      label(20,197,"RAM",rvPurple,"start",14);
+      for(let i=0;i<4;i++){
+        box(19+dx*i,206,dx-6,58,slot===i?"#66472d":"#253952",7);
+        label(col(i),225,i===3?"Result":"Hour "+(i+1),slot===i?rvGold:"#d1e5f6","middle",12);
+        label(col(i),252,String(ram[i]),"white","middle",20);
+      }
+      if(read){
+        line("M"+col(slot)+" 205V151H"+a+"V115",rvMint,2.5);
+        arrow(a,115,-1,rvMint);
+        label(b,156,"Load "+sample,rvMint);
+      } else if(write){
+        line("M"+b+" 115V151H"+col(3)+"V204",rvGold,2.5);
+        arrow(col(3),204,1,rvGold);
+        label(a,156,"Store "+total,rvGold);
+      } else if(add){
+        const expr=previous+(sample<0?" − "+Math.abs(sample):" + "+sample)+" = "+total;
+        line("M"+a+" 115V151H"+b+"V115",rvMint,2.5);
+        arrow(b,115,-1,rvMint);
+        box(w/2-58,134,116,34,"#184e49",7);
+        label(w/2,156,expr,rvMint,"middle",16);
+      } else label(w/2,156,"Waiting for the first load",rvBlue);
+      out.append(stat("Loads",Math.min(3,Math.ceil(step/2))),stat("Additions",Math.min(3,Math.floor(step/2))),
+        stat("Stores",write?1:0),note(why));
+    });
+    rvSteps(ui,"step",[["Reset",0],["← Back",v=>v-1],["Step →",v=>v+1],["Finish",7]]);
+  }
+
+
+  function cacheCost(root,params) {
+    frame(root,"Three readings, two ways to fetch them",{
+      count:{label:"Readings used",min:1,max:3,value:num(params,"count",3)},
+      setup:{label:"RAM preparation cycles",min:0,max:12,value:num(params,"setup",5)}
+    },({count,setup},pic,out)=>{
+      const direct=count*(setup+1), cached=1+setup+4+1+(count-1), saved=direct-cached;
+      const {width:w,label,box}=scope(pic,204,"Direct reads take "+direct+" cycles. Cached reads take "+cached+" cycles.");
+      const unit=(w-36)/Math.max(direct,cached);
+      const left=18;
+      function strip(y,name,cycles,segments){
+        label(left,y,name,"#eff8ff","start",14);
+        label(w-left,y,cycles+" cycles",rvBlue,"end",13);
+        let start=0;
+        for(const [n,color] of segments){
+          if(!n) continue;
+          const len=unit*n;
+          box(left+unit*start,y+10,len-1,32,color,3);
+          if(len>14) label(left+unit*start+len/2,y+31,n,"#102438","middle",13);
+          start+=n;
+        }
+      }
+      const work=[];
+      for(let i=0;i<count;i++) work.push([setup,rvPurple],[1,rvGold]);
+      strip(27,"Direct reads",direct,work);
+      strip(101,"With cache",cached,[[1,rvMint],[setup,rvPurple],[4,rvGold],[1,rvMint],[count-1,rvMint]]);
+      ["RAM setup","Data transfer","Cache check"].forEach((s,i)=>{
+        const color=[rvPurple,rvGold,rvMint][i], x=w*(i+.5)/3;
+        box(x-24,161,48,4,color,2);
+        label(x,184,s,color,"middle",12);
+      });
+      const verdict=saved===0?"Tie":Math.abs(saved)+(saved>0?" saved":" extra");
+      out.append(stat("Direct",direct),stat("Cached",cached),stat("Cycles",verdict),
+        note("RAM prepares "+count+(count===1?" request":" requests")+" for the direct path. The cache prepares one request for four words and serves "+(count-1)+(count===2?" hit.":" hits.")));
+    });
+  }
+
+
+  function cacheMap(root,params) {
+    const ui = frame(root,"Inside a 10-bit byte address",{
+      addr:{label:"Address",min:0,max:1020,step:4,value:num(params,"addr",92)}
+    },({addr},pic,out)=>{
+      const t=addr>>6, r=(addr>>4)&3, s=(addr>>2)&3, base=addr&~15;
+      const {width:w,box,label,line,dot}=scope(pic,248,"Tag "+t+", row "+r+", word "+s+", block base "+base);
+      const dx=(w-24)/10;
+      const bits=addr.toString(2).padStart(10,"0");
+      ["Tag","Row","Word","Byte"].forEach((title,i)=>{
+        const start=[0,4,6,8][i], len=i===0?4:2, color=cacheColors[i];
+        label(12+dx*(start+len/2),22,title,color);
+        for(let j=start;j<start+len;j++){
+          box(13+dx*j,32,dx-3,32,color+"29",5);
+          label(12+dx*(j+.5),54,bits[j],color,"middle",17);
+        }
+      });
+      const cell=(w-98)/4, y=107+36*r;
+      line("M"+(w/2)+" 67V79H65V"+y+"H76",rvMint,2);
+      dot(76,y,rvMint,3);
+      for(let i=0;i<4;i++) {
+        const shade=i===r?rvMint:"#96aabf";
+        label(32,112+i*36,"Row "+i,shade);
+        for(let j=0;j<4;j++){
+          const x=82+j*cell, active=i===r&&j===s;
+          box(x,92+i*36,cell-4,30,active?rvGold:i===r?"#195452":"#1d3751",5);
+          label(x+cell/2-2,112+i*36,i===r?base+4*j:"·",active?"#152535":shade);
+        }
+      }
+      out.append(stat("Tag",t),stat("Row",r),stat("Word",s),stat("Block base",base),
+        note("The highlighted row shows byte addresses for tag "+t+". Change the tag by adding or subtracting 64."));
+    });
+    rvSteps(ui,"addr",[["−64",v=>v-64],["−4",v=>v-4],["+4",v=>v+4],["+64",v=>v+64]]);
+  }
+
+  function cacheTrace(root,params) {
+    const programs = {sum:[[0],[4],[8],[12,8]],conflict:[[0],[4,99],[64],[4]],allocate:[[4,99],[0],[4],[8]]};
+    const ui=frame(root,"Follow the newest copy",{
+      mode:{label:"Program",options:[["sum","Sum loop"],["conflict","Collision"],["allocate","Store first"]],value:params.case||"conflict"},
+      step:{label:"Completed",min:0,max:4,value:num(params,"step",2)}
+    },({mode,step},pic,out)=>{
+      const ops=programs[mode], ram=[3,-2,7,0,...Array(12).fill(0),11,12,13,14];
+      let base=-1, words=[], dirty=false, reads=0,writes=0,hits=0, result="Cold", explanation="All four rows start invalid.";
+      const events=ops.slice(0,step).map(([a,v])=>{
+        const hit=base===(a&~15), slot=(a>>2)&3;
+        explanation="";
+        if (!hit) {
+          if (dirty) {
+            explanation+="Write "+base+"–"+(base+12)+" back. ";
+            ram.splice(base/4,4,...words);
+            writes+=4;
+          }
+          base=a&~15;
+          words=ram.slice(base/4,base/4+4);
+          dirty=false;
+          reads+=4;
+          explanation+="Read "+base+"–"+(base+12)+" into row 0. ";
+        } else hits++;
+        if (v!==undefined) {
+          words[slot]=v;
+          dirty=true;
+          explanation+="Store "+v+" in slot "+slot+". RAM stays unchanged.";
+        } else explanation+="Return "+words[slot]+" from slot "+slot+".";
+        result=hit?"Hit":"Miss";
+        return result;
+      });
+      const {width:w,box,label,line}=scope(pic,252,result+". "+explanation);
+      const dx=(w-20)/4, cell=(w-94)/4;
+      ops.forEach(([a,v],i)=>{
+        const color=i>=step?"#91a7bf":events[i]==="Hit"?rvMint:rvGold;
+        box(12+dx*i,10,dx-4,50,color+(i===step-1?"39":"10"),6);
+        label(10+dx*(i+.5),30,v===undefined?"R"+a:"W"+a+"="+v,color);
+        label(10+dx*(i+.5),49,events[i]||"·",color,"middle",12);
+        if(i===step-1)line("M"+(15+dx*i)+" 60h"+(dx-10),color,3);
+      });
+      label(14,88,step?"Row 0   ·   tag "+(base>>6)+"   ·   "+(dirty?"dirty":"clean"):"Row 0   ·   invalid",dirty?rvGold:rvMint,"start",14);
+      [["Cache",words],["RAM 0",ram.slice(0,4)],["RAM 64",ram.slice(16)]].forEach(([name,data],r)=>{
+        const y=99+r*47;
+        label(14,y+23,name,r?"#b2cbe1":rvMint,"start");
+        for(let j=0;j<4;j++){
+          const chosen=!r&&step&&((ops[step-1][0]>>2)&3)===j;
+          box(80+cell*j,y,cell-4,35,chosen?rvMint:r?"#203954":"#17514f",6);
+          label(78+cell*(j+.5),y+23,data[j]??"–",chosen?"#0c2b30":"#eff8ff","middle",15);
+        }
+      });
+      out.append(stat("Hits",hits),stat("RAM reads",reads),stat("RAM writes",writes),note(explanation));
+    });
+    rvSteps(ui,"step",[["Reset",0],["← Back",v=>v-1],["Step →",v=>v+1],["Finish",4]]);
+  }
+
+  function cacheStride(root,params) {
+    frame(root,"Read two matrix columns",{
+      stride:{label:"Stride in lines",min:1,max:12,value:num(params,"stride",4)},
+      ways:{label:"Ways",options:[[1,"1 · direct"],[2,"2 ways"],[4,"4 ways"]],value:num(params,"ways",1)}
+    },({stride,ways},pic,out)=>{
+      const count=4/ways, sets=Array.from({length:count},()=>[]);
+      let hits=0;
+      const {width:w,box,label,line}=scope(pic,255,"Sets visited for two columns with line stride "+stride);
+      const dx=(w-22)/8;
+      for(let i=0;i<8;i++){
+        const block=(i%4)*stride, s=block%count, row=sets[s], hit=row.includes(block);
+        if(hit){ hits++; row.splice(row.indexOf(block),1); }
+        else if(row.length===ways)row.shift();
+        row.push(block);
+        const x=11+dx*(i+.5), c=cacheColors[s];
+        label(x,49,block*16+(i>=4?4:0),"#e0f0ff");
+        line("M"+x+" 59V76",c,2);
+        box(x-dx/2+2,76,dx-4,28,c+"30",5);
+        label(x,95,"S"+s,c);
+        label(x,126,hit?"Hit":"Miss",hit?rvMint:rvGold,"middle",12);
+      }
+      label(w/4,22,"Column 0 · bytes",rvBlue);
+      label(3*w/4,22,"Column 1 · bytes",rvBlue);
+      line("M"+w/2+" 10V137","#6284a4",1,"3 4");
+      label(w/2,160,"Final blocks   ·   oldest first in each set");
+      sets.forEach((row,s)=>{
+        const size=(w-20)/count;
+        box(12+size*s,172,size-4,65,cacheColors[s]+"22",7);
+        label(10+size*(s+.5),195,"Set "+s,cacheColors[s]);
+        label(10+size*(s+.5),220,row.join("   →   ")||"empty","#fff");
+      });
+      out.append(stat("Sets used",sets.filter(s=>s.length).length+" / "+count),stat("Hits",hits+" / 8"),stat("Bytes fetched",(8-hits)*16),
+        note("Each number above a set is a byte address. Each block below contains four words. Total capacity stays at four lines."));
+    });
+  }
+
+  function cacheBus(root,params) {
+    const ui=frame(root,"One request, two handshakes",{
+      dirty:{label:"Before R64",options:[[1,"Dirty row 0"],[0,"Empty row 0"]],value:num(params,"dirty",1)},
+      gap:{label:"Pauses per beat",min:0,max:3,value:num(params,"gap",1)},
+      cycle:{label:"Cycle",min:1,max:34,value:num(params,"cycle",3)}
+    },({dirty,gap,cycle},pic,out,controls)=>{
+      const edges=[{phase:"Lookup",why:dirty?"Miss. Preserve tag 0 and begin writing the old block.":"Miss. Start fetching block 4."}];
+      for(const writing of (dirty?[true,false]:[false])){
+        for(let j=0;j<4;j++)for(let k=0;k<=gap;k++){
+          const addr=(writing?0:64)+j*4, value=(writing?[3,99,7,0]:[11,12,13,14])[j];
+          const fire=k===gap;
+          edges.push({phase:writing?"Drain":"Fill",j,addr,value,fire,writing,
+            why:!fire?"Ready is low. Keep the same address, direction and beat.":
+              (writing?"Write ":"Read ")+value+" at byte "+addr+". "+(j===3?(writing?"Release victim and begin refill.":"Publish tag 1 as valid. Replay next cycle."):"Advance to beat "+(j+1)+".")});
+        }
+      }
+      edges.push({phase:"Replay",done:true,why:"The held R64 now hits. Return 11 and advance the CPU exactly once."});
+      controls.cycle.input.max=edges.length;
+      cycle=Math.min(cycle,edges.length);
+      controls.cycle.set(cycle);
+      const e=edges[cycle-1], accepted=edges.slice(0,cycle).filter(b=>b.fire).length;
+      const {width:w,box,label,line}=scope(pic,266,"Cycle "+cycle+". "+e.phase+". "+e.why);
+      const dx=(w-20)/4, pitch=(w-26)/edges.length;
+      ["Lookup","Drain","Fill","Replay"].forEach((p,i)=>{
+        const x=10+dx*i;
+        box(x+2,12,dx-4,34,p===e.phase?cacheColors[i]:"#223b56",6);
+        label(x+dx/2,34,p,p===e.phase?"#0e2538":"#bcd6ef");
+      });
+      label(w/2,72,e.j===undefined?(e.done?"R64   →   11":"R64   ·   tag 1, row 0"):"Beat "+e.j+"   ·   "+(e.writing?"W":"R")+e.addr+"   ·   "+(e.fire?"accepted":"waiting"),"#f1f9ff","middle",15);
+      const rows=[["CPU ready",b=>b.done],["RAM valid",b=>b.j!==undefined],["RAM ready",b=>b.fire??(gap===0)],["Transfer",b=>b.fire]];
+      rows.forEach(([title,on],i)=>{
+        const y=95+32*i;
+        label(13,y+8,title,on(e)?rvMint:"#a7bad2","start",12);
+        const dx=(w-106)/edges.length;
+        edges.forEach((b,k)=>{
+          box(93+dx*k,y-9,Math.max(1,dx-1),19,on(b)?(i===3?rvGold:rvMint):"#223b56",2);
+        });
+        line("M"+(93+dx*(cycle-.5))+" "+(y-12)+"v25","#fff",2);
+      });
+      edges.forEach((b,i)=>box(13+i*pitch,221,pitch-1,6,cacheColors[["Lookup","Drain","Fill","Replay"].indexOf(b.phase)],1));
+      label(w/2,250,"Cycle "+cycle+" of "+edges.length+"   ·   "+(e.done?"CPU advances":"CPU held"),rvBlue);
+      out.append(stat("Phase",e.phase),stat("Transfers",accepted),stat("Total holds",edges.length-1),note(e.why));
+    });
+    rvSteps(ui,"cycle",[["Reset",1],["← Back",v=>v-1],["Clock ↑",v=>v+1],["Finish",34]]);
+  }
+
+
+
+  function cacheDram(root,params) {
+    frame(root,"One DRAM bank · four independent reads",{
+      grouped:{label:"Schedule",options:[[0,"Arrival order"],[1,"Group by row"]],value:num(params,"grouped",0)},
+      pre:{label:"Precharge cycles",min:1,max:6,value:num(params,"pre",3)}
+    },({grouped,pre},pic,out)=>{
+      let time=0, open=-1, hits=0, switches=0;
+      const schedule=(grouped?[0,16,64,80]:[0,64,16,80]).map(addr=>{
+        const row=addr>>6, spans=[];
+        const command=(name,n,color)=>{
+          spans.push({name,n,color,start:time});
+          time+=n;
+        };
+        if(open===row) hits++;
+        else {
+          if(open!==-1){ command("P",pre,rvGold); switches++; }
+          command("A",4,rvPurple);
+          open=row;
+        }
+        command("R",2,rvMint);
+        return {addr,row,spans,finish:time};
+      });
+      const {width:w,box,label,line}=scope(pic,245,time+" total cycles, "+hits+" row hits, "+switches+" precharges");
+      const scale=(w-99)/time;
+      [["P · Close",rvGold],["A · Open",rvPurple],["R · Read",rvMint]].forEach(([title,color],i)=>label(w*(i+.5)/3,24,title,color));
+      schedule.forEach(({addr,row,spans,finish},i)=>{
+        const y=45+i*43;
+        label(10,y+11,"R"+addr,"#eff8ff","start");
+        label(10,y+27,"row "+row,rvBlue,"start",11);
+        line("M62 "+(y+14)+"H"+(w-34),"#35516f",1,"2 4");
+        spans.forEach(({name,n,color,start})=>{
+          const x=62+start*scale;
+          box(x,y,n*scale-1,29,color,3);
+          if(n*scale>=12) label(x+n*scale/2-.5,y+19,name,"#0e2538","middle",11);
+        });
+        label(w-8,y+19,finish,"#deefff","end");
+      });
+      label(w/2,232,"Time →     ·     completion cycle at right");
+      out.append(stat("Cycles",time),stat("Row hits",hits),stat("Switches",switches),
+        note("R64 finishes at cycle "+schedule.find(r=>r.addr===64).finish+". Each strip shows commands required for one 16-byte block."));
+    });
+  }
+
+
+  // Clock-by-clock memory model. Only the two real RV32 loops include pipeline cycles.
+  const memoryTraces = {
+    conflict:[[0],[4,99],[64],[4]],
+    collision:Array.from({length:16},(_,i)=>[64*(i%2)]),
+    scan:Array.from({length:16},(_,i)=>[16*i]),
+    tile:Array.from({length:20},(_,i)=>[16*[0,4,0,2,4][i%5]]),
+    stream:Array.from({length:16},(_,i)=>[4*i]),
+    policy:[[0],[64],[0],[32],[64]],
+    dirty:[[84,99],[80],[16],[84]]
+  };
+  const machinePrograms=[["sum","Sensor loop"],["scheduled","Scheduled loop"],["conflict","Dirty collision"],
+    ["stream","Sequential words"],["policy","LRU vs FIFO"],["dirty","Lost update"],["collision","Alternating blocks"],
+    ["tile","Three-block tile"],["scan","One word per line"],["custom","My trace"]];
+  function parseMemoryTrace(raw) {
+    const tokens=raw.trim().split(/[\s,]+/);
+    if(tokens.length>32) return null;
+    const ops=[];
+    for(const token of tokens){
+      const read=/^R(\d+)$/i.exec(token), write=/^W(\d+)=(-?\d+)$/i.exec(token);
+      if(!read&&!write) return null;
+      const a=Number((read||write)[1]);
+      if(a>1020||a%4) return null;
+      if(write && Math.abs(Number(write[2]))>9999) return null;
+      ops.push(read?[a]:[a,Number(write[2])]);
+    }
+    return ops;
+  }
+
+  function memoryRun({program,lines,ways,policy,gap,custom}) {
+    const cpu=program==="sum"||program==="scheduled", sets=lines/ways;
+    const rom=cpu?rvCycles(program==="scheduled"):null;
+    const cache=Array(lines).fill(null), order=Array.from({length:sets},()=>[]);
+    const ram=Array.from({length:256},(_,i)=>program==="stream"?i:0);
+    if(program!=="stream"){
+      ram.splice(0,4,3,-2,7,0);
+      if(!cpu) ram.splice(16,4,11,12,13,14);
+    }
+    const frames=[], stats={hits:0,misses:0,reads:0,writes:0,held:0,retired:0,done:0};
+    let slots=[], op="", row=-1, a=-1, value, registers=[0,0,0,0],ramView=ram.slice();
+    function record(phase,why,{beat=null,accepted=false,hold=false,complete=false}={}){
+      if(hold) stats.held++;
+      if(accepted) stats[phase==="Drain"?"writes":"reads"]++;
+      if(complete) stats.done++;
+      if(!hold&&slots[4]){
+        stats.retired++;
+        registers=slots[4].reg.slice(1);
+      }
+      frames.push({phase,why,slots,op,row,a,beat,accepted,hold,complete,registers,ram:ramView,
+        queue:a<0?[]:order[(a>>4)%sets].map(i=>i%ways),
+        cache:cache.map(l=>l&&({...l,words:l.words.slice()})),...stats});
+    }
+    function access(addr,v) {
+      a=addr; value=v;
+      const block=a>>4, index=block%sets, offset=(a>>2)&3, base=index*ways;
+      const q=order[index], write=value!==undefined;
+      op=write?"W"+a+"="+value:"R"+a;
+      row=cache.findIndex(l=>l?.block===block);
+      const hit=row>=0;
+      if(!hit){
+        row=cache.findIndex((l,i)=>!l&&i>=base&&i<base+ways);
+        if(row<0) row=q[0];
+        const old=cache[row];
+        stats.misses++;
+        if(old&&!old.dirty) cache[row]=null;
+        record("Miss",old?.dirty?"Preserve block "+old.block+" until four writes complete.":"Fetch block "+block+" into set "+index+".",{hold:true});
+        function transfer(phase,b,j,data,commit){
+          const beat={address:16*b+4*j,j,data};
+          for(let t=0;t<gap;t++) record(phase,"RAM paused. Keep beat "+j+" stable.",{beat,hold:true});
+          commit();
+          record(phase,(phase==="Drain"?"Wrote ":"Read ")+data+" at byte "+beat.address+"."+
+            (j===3?(phase==="Fill"?" All words are valid.":" Victim released."):""),{beat,accepted:true,hold:true});
+        }
+        if(old?.dirty)for(let j=0;j<4;j++)transfer("Drain",old.block,j,old.words[j],()=>{
+          ram[4*old.block+j]=old.words[j];
+          ramView=ram.slice();
+          if(j===3)cache[row]=null;
+        });
+        for(let j=0;j<4;j++)transfer("Fill",block,j,ram[4*block+j],()=>{
+          if(!j) cache[row]={block,valid:false,dirty:false,words:Array(4).fill(null)};
+          cache[row].words[j]=ram[4*block+j];
+          cache[row].valid=j===3;
+        });
+      } else stats.hits++;
+      if(!hit||policy==="LRU"){
+        if(q.includes(row)) q.splice(q.indexOf(row),1);
+        q.push(row);
+      }
+      if(write){cache[row].words[offset]=value;cache[row].dirty=true;}
+      record(hit?"Hit":"Replay",write?"Store "+value+" in slot "+offset+". RAM is unchanged.":
+        "Return "+cache[row].words[offset]+" from slot "+offset+" to the CPU.",{complete:true});
+    }
+    if(cpu){
+      for(const c of rom){
+        slots=c.slots;
+        const m=slots[3];
+        if(m?.op==="lw"||m?.op==="sw")access(m.address,m.op==="sw"?m.ram[m.address/4]:undefined);
+        else {
+          row=-1; a=-1; op="";
+          record(c.stall?"Bubble":c.kill?"Redirect":"Advance",c.why);
+        }
+      }
+    } else for(const [address,v] of (program==="custom"?parseMemoryTrace(custom):memoryTraces[program])) access(address,v);
+    return frames;
+  }
+
+  const memoryKey="gymhub.memory.machine.v2";
+  let lastMachine;
+  function cacheMachine(root,params) {
+    const preset=machinePrograms.some(([v])=>v===params.scene)?params.scene:"sum";
+    const ways=[1,2,4].includes(+params.ways)?+params.ways:1;
+    const gap=[0,1,2,3].includes(+params.gap)?+params.gap:0;
+    const custom=params.trace && params.trace.length<=512 && parseMemoryTrace(params.trace)
+      ?params.trace.replaceAll(","," "):"R0 W4=99 R64 R4";
+    const defaults={program:preset,lines:4,ways,policy:"LRU",gap,cycle:1,custom,inspect:-1};
+    let saved=lastMachine;
+    if(!saved){try {saved=JSON.parse(localStorage.getItem(memoryKey));} catch{}}
+    const valid=s=>s&&machinePrograms.some(([v])=>v===s.program)&&[4,8,16].includes(s.lines)&&
+      [1,2,4].includes(s.ways)&&["LRU","FIFO"].includes(s.policy)&&[0,1,2,3].includes(s.gap)&&
+      Number.isInteger(s.cycle)&&Number.isInteger(s.inspect)&&s.inspect>=-1&&s.inspect<64&&
+      typeof s.custom==="string"&&s.custom.length<=512&&parseMemoryTrace(s.custom);
+    // Keep the latest experiment available in the standalone lab. Embedded
+    // lessons resume independently, even when two lessons use the same trace.
+    const lesson=params.lesson;
+    const runs=new Map(Array.isArray(saved?.runs) ? saved.runs.filter(pair=>
+      Array.isArray(pair)&&typeof pair[0]==="string"&&valid(pair[1])) : []);
+    const previous=lesson?runs.get(lesson):saved?.settings;
+    let settings=valid(previous)?{...previous}:{...defaults};
+    let pin=valid(saved?.pin)?saved.pin:null;
+    const group=(cls,...kids)=>el("div",{class:cls},...kids);
+    const button=(label,fn)=>el("button",{type:"button",text:label,onclick:fn});
+    const options={}, controls=group("machine-grid");
+    function select(key,label,items) {
+      const input=el("select",{"aria-label":label},items.map(([v,t])=>el("option",{value:v,text:t})));
+      options[key]=input;
+      input.addEventListener("change",()=>{
+        settings[key]=typeof items[0][0]==="number"?Number(input.value):input.value;
+        settings.cycle=1; settings.inspect=-1; recompute();
+      });
+      controls.append(el("label",{},el("span",{text:label}),input));
+    }
+    select("program","Workload",machinePrograms);
+    select("lines","Capacity",[[4,"64 B"],[8,"128 B"],[16,"256 B"]]);
+    select("ways","Ways",[[1,"1 · direct"],[2,"2 ways"],[4,"4 ways"]]);
+    select("policy","Policy",[["LRU","LRU"],["FIFO","FIFO"]]);
+    select("gap","Wait / beat",[0,1,2,3].map(n=>[n,String(n)]));
+    const raw=el("input",{type:"text",maxlength:"512","aria-label":"Custom trace",placeholder:"R0 W4=99 R64 R4"});
+    const warning=el("div",{role:"alert",class:"w-note"});
+    const trace=group("machine-custom",raw,button("Run trace",()=>{
+      if(!parseMemoryTrace(raw.value)){warning.textContent="Use 1–32 requests like R0 W4=99. Addresses must be multiples of 4 from 0 to 1020. Write values range from −9999 to 9999.";return;}
+      settings.custom=raw.value;settings.cycle=1;settings.inspect=-1;recompute();
+    }),warning);
+    const pic=group("w-picture"),out=group("w-readout"), legend=group("machine-note"), compare=group("machine-result");
+    const edges=el("input",{type:"range",min:1,step:1,"aria-label":"Clock cycle"});
+    const position=el("b",{}), live=el("div",{"aria-live":"polite",class:"machine-status"});
+    const inspect=el("select",{"aria-label":"Inspect RAM block"},el("option",{value:-1,text:"Follow active address"}),
+      ...Array.from({length:64},(_,b)=>el("option",{value:b,text:"Bytes "+(b*16)+"–"+(b*16+15)})));
+    inspect.addEventListener("change",()=>{settings.inspect=Number(inspect.value);show();});
+    const ramText=el("div",{class:"machine-values"});
+    const queue=el("div",{class:"machine-note"});
+    let history;
+    function jump(c){settings.cycle=clamp(c,1,history.length);show();}
+    function next(field){
+      const f=history[settings.cycle-1];
+      const index=history.findIndex((x,i)=>i>=settings.cycle&&x[field]>f[field]);
+      jump(index<0?history.length:index+1);
+    }
+    edges.addEventListener("input",()=>jump(Number(edges.value)));
+    const retire=button("Retire →",()=>next("retired"));
+    const labelConfig=s=>machinePrograms.find(([v])=>v===s.program)[1]+" · "+(16*s.lines)+" B · "+s.ways+" way · "+s.policy+" · gap "+s.gap;
+    const score=(s,run)=>{
+      const f=run[run.length-1];
+      return labelConfig(s)+" — "+run.length+" cycles, "+f.misses+(f.misses===1?" miss, ":" misses, ")+(f.reads+f.writes)*4+" B on RAM port";
+    };
+    const setup=el("span",{});
+    const title=el("div",{class:"w-title"});
+    function downloadRun(){
+      const rows=["cycle,request,phase,hold,ram_address,ram_accepted,transferred_word,completed,retired,hits,misses,reads,writes"];
+      history.forEach((f,i)=>rows.push([i+1,f.op,f.phase,+f.hold,f.beat?.address??"",+f.accepted,
+        f.accepted?f.beat.data:"",+f.complete,f.retired,f.hits,f.misses,f.reads,f.writes].join(",")));
+      const uri=URL.createObjectURL(new Blob([rows.join("\n")+"\n"],{type:"text/csv"}));
+      const link=el("a",{download:settings.program+"-cycles.csv",href:uri});
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(uri),1000);
+    }
+    const reset=button("Load lesson setup",()=>{settings={...defaults};recompute();});
+    root.append(title,group("machine-start",reset,setup), controls,trace,
+      group("machine-dial",position,edges),
+      group("w-steprow",button("Reset",()=>jump(1)),button("← Back",()=>jump(settings.cycle-1)),
+        button("Clock ↑",()=>jump(settings.cycle+1)),button("Access →",()=>next("done")),retire,
+        button("Finish",()=>jump(history.length))),pic,live,queue,out,legend,
+      group("machine-inspect",inspect,ramText),
+      group("w-steprow",button("Pin run",()=>{pin={...settings};show();}),button("Restore pin",()=>{if(pin){settings={...pin};recompute();}}),
+        button("Clear pin",()=>{pin=null;show();}),button("Save CSV",downloadRun)),compare);
+    function recompute(){
+      title.textContent="Memory lab · "+machinePrograms.find(([v])=>v===settings.program)[1];
+      setup.textContent="Setup · "+labelConfig(defaults);
+      for(const key in options)options[key].value=String(settings[key]);
+      trace.hidden=settings.program!=="custom"; raw.value=settings.custom;warning.textContent="";
+      inspect.value=String(settings.inspect);
+      history=memoryRun(settings); edges.max=history.length;
+      retire.hidden=!history[0].slots.length;
+      jump(settings.cycle);
+    }
+    function show(){
+      if(lesson) runs.set(lesson,{...settings});
+      lastMachine={settings:{...settings},pin,runs:Array.from(runs)};
+      try{localStorage.setItem(memoryKey,JSON.stringify(lastMachine));}catch{}
+      const {cycle,ways,lines}=settings, sets=lines/ways, f=history[cycle-1],cpu=f.slots.length>0;
+      edges.value=cycle;position.textContent=cycle+" / "+history.length;
+      const y0=cpu?159:111, h=y0+lines*31+94;
+      const {width:w,line,label,box}=scope(pic,h,"Cycle "+cycle+" · "+f.phase+". "+f.why);
+      const cell=(w-24)/5;
+      label(14,23,"CLOCK "+cycle,rvBlue,"start",12);
+      label(w-14,23,f.phase+" · "+(f.hold?"HOLD":f.complete?"DONE":"RUN"),f.hold?rvGold:rvMint,"end",13);
+      if(cpu){
+        f.slots.forEach((s,i)=>{
+          const x=12+cell*i, color=i===3&&f.op?rvGold:rvBlue;
+          box(x+1,34,cell-3,44,color+"1f",5);
+          label(x+cell/2,50,["IF","ID","EX","MEM","WB"][i],color,"middle",11);
+          label(x+cell/2,68,s?s.op+"·"+s.pc:"—","#fff","middle",w<400?10:13);
+        });
+      }
+      const y=y0-70;
+      const cap=f.a>=0?"Tag "+Math.floor(f.a/16/sets)+"   Set "+((f.a>>4)%sets)+"   Slot "+((f.a>>2)%4):"Data port idle";
+      label(14,y+12,f.op||"CPU",rvMint,"start",14);
+      label(w-14,y+12,cap,"#e2edf9","end",12);
+      const half=w-151, inc=half/4, col=i=>140+inc*(i+.5);
+      ["Set","Way","Tag","V·D"].forEach((s,j)=>label(24+j*32,y0-12,s,rvPurple,"middle",11));
+      for(let j=0;j<4;j++)label(col(j),y0-12,"W"+j,rvBlue,"middle",12);
+      const pick=f.beat?.j??((f.a>>2)&3);
+      if(f.row!==-1) {
+        const x=col(pick);
+        line("M16 "+(y+22)+"V"+(y+31)+"H"+x+"v7",rvMint,2);
+        line("M"+(x-4)+" "+(y+34)+"l4 5 4-5",rvMint,2);
+      }
+      f.cache.forEach((l,i)=>{
+        const active=i===f.row, y=y0+i*31;
+        box(9,y,w-18,28,active?"#235359":i%2?"#1e344d":"#152d44",4);
+        const data=[Math.floor(i/ways),i%ways,l?Math.floor(l.block/sets):"–",(l?.valid?1:0)+"·"+(l?.dirty?1:0)];
+        data.forEach((v,j)=>label(24+j*32,y+18,v,j===3&&l?.dirty?rvGold:active?rvMint:"#b1c2db","middle",12));
+        for(let j=0;j<4;j++){
+          const focus=active&&pick===j;
+          if(focus)box(col(j)-inc/2+2,y+2,inc-4,24,rvMint,4);
+          label(col(j),y+18,l?.words[j]??"·",focus?"#092c36":"#f0f5ff","middle",w<400?11:13);
+        }
+      });
+      const b=f.beat, selected=b?b.address:Math.max(0,f.a), start=selected&~15;
+      const msg=b?(f.phase==="Drain"?"↓ WRITE ":"↑ READ ")+b.address+"   ·   "+(f.accepted?"ACCEPT":"PAUSE")+"   ·   beat "+b.j:"RAM port idle";
+      label(w/2,h-71,msg,b?(f.accepted?rvMint:rvGold):rvBlue,"middle",13);
+      box(10,h-58,w-20,46,"#352f58",6);
+      label(18,h-30,"RAM @"+start,rvPurple,"start",12);
+      for(let j=0;j<4;j++)label(col(j),h-30,f.ram[start/4+j],b&&j===b.j?rvGold:"white","middle",12);
+      live.textContent=f.why;
+      queue.hidden=ways===1||f.a<0;
+      queue.textContent="Set "+((f.a>>4)%sets)+" · "+settings.policy+" ways, oldest first · "+
+        (f.queue.length?f.queue.join(" → "):"empty")+" · Updated on CPU completion.";
+      out.replaceChildren(stat("Hit rate",f.hits+f.misses?pct(f.hits/(f.hits+f.misses)):"—"),
+        stat("Misses",f.misses),stat("Holds",f.held),stat("RAM R / W",f.reads+" / "+f.writes),
+        stat("Bus B/cycle",((f.reads+f.writes)*4/cycle).toFixed(2)));
+      if(cpu)out.append(stat("Retired",f.retired),stat("CPI",f.retired?(cycle/f.retired).toFixed(2):"—"));
+      legend.textContent=(cpu?"x1…x4 after retirement · "+f.registers.join("  /  ")+". Stage labels show operation · PC. ":"Data-port trace only. ")+
+        "V = valid, D = dirty. Stage labels and signals describe the edge. Storage and counters include its effects.";
+      const inspectBase=settings.inspect===-1?start:settings.inspect*16;
+      ramText.textContent="@"+inspectBase+"   [ "+f.ram.slice(inspectBase/4,inspectBase/4+4).join(", ")+" ]";
+      compare.replaceChildren(note("Full run · "+score(settings,history)));
+      if(pin){
+        const old=memoryRun(pin);
+        compare.append(note("Pinned · "+score(pin,old)));
+        if(settings.program===pin.program&&(pin.program!=="custom"||settings.custom===pin.custom))
+          compare.append(note("Cycle change from pin · "+(history.length-old.length)));
+        else compare.append(note("Workloads differ. Compare equal work before inferring a speedup."));
+      }else compare.append(note("Pin a full run, then vary one setting to compare."));
+    }
+    recompute();
+  }
+
+  function cacheCell(root,params){
+    const ui=frame(root,"Read an SRAM cell",{
+      bit:{label:"Stored bit",options:[[1,"1"],[0,"0"]],value:1},
+      step:{label:"Phase",min:0,max:3,value:1}
+    },({bit,step},pic,out)=>{
+      const {width:w,box,line,label,dot}=scope(pic,225,"SRAM read phase "+step+", Q is "+bit);
+      const mid=w/2, on=step===1||step===2;
+      label(mid,23,["Precharge","Select row","Sense","Isolate"][step],rvMint,"middle",15);
+      line("M22 64H"+(w-22),on?rvMint:"#6882a3",2);
+      label(mid,55,on?"WL high":"WL low",on?rvMint:rvBlue);
+      for(const side of [-1,1]){
+        const x=mid+side*(mid-35), q=side<0?bit:1-bit, open=on&&!q;
+        const color=open?rvGold:rvBlue;
+        line("M"+x+" 42V184",color,3);
+        label(x,30,side<0?"BL":"BL′",color);
+        label(x,205,open?"drops":step===3?"idle":"high",color);
+        const inner=mid+side*49, gate=(inner+x)/2;
+        line("M"+gate+" 64V107",on?rvMint:"#6882a3");
+        line("M"+x+" 121H"+(gate+side*9)+"M"+(gate-side*9)+" 121H"+inner,rvBlue,2);
+        line("M"+(gate-side*9)+" 121L"+(gate+side*9)+" "+(on?121:110),on?rvMint:rvGold,3);
+        dot(inner,121,rvMint,4);
+        label(inner,106,(side<0?"Q ":"Q′ ")+q,rvMint);
+      }
+      box(mid-35,111,70,27,"#423b65",6);label(mid,129,"Latch",rvPurple);
+      label(mid,178,step===2?"Sense → "+bit:"Feedback holds "+bit,"white");
+      out.append(note(["Both read wires start at the same high voltage. The latch remains isolated.",
+        "The selected cell begins to discharge the side connected to zero.",
+        "The sense amplifier compares BL with BL′. A higher BL means one.",
+        "Disconnect the cell before preparing both wires again. The stored bit survives."][step]));
+    });
+    rvSteps(ui,"step",[["Reset",0],["← Back",v=>v-1],["Step →",v=>v+1]]);
+  }
+
+  function cacheCharge(root){
+    frame(root,"Charge sharing · ideal capacitors",{
+      bit:{label:"Cell voltage",options:[[1,"1 V"],[0,"0 V"]],value:1},
+      ratio:{label:"Bit line / cell",min:1,max:24,value:9}
+    },({bit,ratio},pic,out)=>{
+      const v=(bit+.5*ratio)/(1+ratio),mv=(v-.5)*1000;
+      const {width:w,box,label,line}=scope(pic,212,"After sharing "+v.toFixed(3)+" volts");
+      line("M14 102H"+(w-14),rvGold,1,"4 4");
+      [bit,.5,v,bit].forEach((level,i)=>{
+        const x=w*(i+.5)/4,c=[rvBlue,rvPurple,rvGold,rvMint][i];
+        box(x-17,44,34,116,"#213853",5);
+        if(level)box(x-17,160-level*116,34,level*116,c,4);
+        label(x,29,level.toFixed(3),c);
+        label(x,186,["Cell","Bit line","Shared","Restored"][i],c,"middle",12);
+      });
+      out.append(stat("Signal",(mv>0?"+":"")+Math.round(mv*10)/10+" mV"),note("The dashed reference is 0.5 V. The final column assumes ideal sensing and restoration."));
+    });
+  }
+
+  function cacheWays(root){
+    const ui=frame(root,"Same blocks · different victims",{
+      step:{label:"Access",min:1,max:5,value:3}
+    },({step},pic,out)=>{
+      const {width:w,label,box}=scope(pic,220,"LRU vs FIFO after "+step+" accesses");
+      const trace=[0,4,0,2,4],dx=(w-24)/5;
+      trace.forEach((b,i)=>{
+        box(14+i*dx,16,dx-5,32,step===i+1?rvMint:"#223953",6);
+        label(12+dx*(i+.5),37,b,step===i+1?"#163445":"#fff");
+      });
+      label(14,74,"Set 0   ·   oldest → newest",rvBlue,"start");
+      ["LRU","FIFO"].forEach((policy,i)=>{
+        const q=[]; let hits=0,event;
+        for(const b of trace.slice(0,step)){
+          const found=q.indexOf(b);
+          if(found>=0){
+            hits++;event="hit";
+            if(i===1)continue;
+            q.splice(found,1);
+          }else event=q.length===2?"evict "+q.shift():"fill";
+          q.push(b);
+        }
+        const y=90+i*56;
+        label(14,y+23,policy,rvBlue,"start");
+        for(let j=0;j<2;j++){
+          const x=w*(.3+j*.2);
+          box(x-24,y,48,35,"#3b395f",6);
+          label(x,y+23,q[j]??"–",rvPurple);
+        }
+        label(w-14,y+23,event,event==="hit"?rvMint:rvGold,"end");
+        out.append(stat(policy+" hits",hits));
+      });
+      out.append(note("Order shows replacement priority. A hit promotes its block only under LRU."));
+    });
+    rvSteps(ui,"step",[["Reset",1],["← Back",v=>v-1],["Step →",v=>v+1]]);
+  }
+
+  function cacheAhead(root){
+    frame(root,"Can the next line arrive on time?",{
+      distance:{label:"Lookahead",min:1,max:5,value:2}, period:{label:"Cycles per block",min:1,max:8,value:4},
+      latency:{label:"Fill latency",min:2,max:20,value:10}
+    },({distance,period,latency},pic,out)=>{
+      const need=period*distance, span=Math.max(need,latency);
+      const {width:w,box,label,line}=scope(pic,162,"Need cycle "+need+", arrives cycle "+latency);
+      const dx=(w-40)/span;
+      label(20,25,"Prefetch in flight",rvPurple,"start");
+      box(20,35,latency*dx,20,rvPurple,4);
+      label(20,83,"Useful work before demand",rvMint,"start");
+      box(20,92,need*dx,20,rvMint,4);
+      line("M"+(20+need*dx)+" 31V122",rvGold,2);
+      label(20,144,"0",rvBlue);label(w-20,144,span,rvBlue);
+      out.append(stat("Demand",need),stat("Arrival",latency),stat("Wait",Math.max(0,latency-need)),
+        note("Assumes enough slots, no queueing and no eviction before use."));
+    });
+  }
+
+  function cacheWindow(root){
+    frame(root,"Independent line reads · one issue port",{
+      slots:{label:"Miss entries",min:1,max:6,value:2},
+      latency:{label:"Latency",min:2,max:16,value:8}
+    },({slots,latency},pic,out)=>{
+      const ends=[],start=[];
+      for(let i=0;i<8;i++){
+        start.push(Math.max((start[i-1]??-1)+1,ends[i-slots]||0)); ends.push(start[i]+latency);
+      }
+      const {width:w,box,label}=scope(pic,244,"Eight fills finish in "+ends[7]+" cycles");
+      const dx=(w-85)/ends[7];
+      start.forEach((t,i)=>{
+        label(12,23+25*i,"B"+i,rvBlue,"start");
+        box(46+dx*t,10+25*i,dx*latency,17,cacheColors[i%4],4);
+        label(w-12,23+25*i,ends[i],"#fff","end");
+      });
+      label(w/2,229,"Time →    ·    completion at right");
+      out.append(stat("Last finish",ends[7]),stat("Peak in flight",Math.min(slots,latency)),
+        note("One start per cycle at most. A completed fill releases a slot immediately."));
+    });
+  }
+
+  function cacheShare(root){
+    const ui=frame(root,"Two cores · one physical line",{
+      step:{label:"Completed events",min:0,max:5,value:2},
+      protocol:{label:"Protocol",options:[[1,"Snooping MSI"],[0,"Private copies"]],value:1}
+    },({step,protocol},pic,out)=>{
+      const events=[[0],[1],[0,8],[1],[1,12]],state=["I","I"],values=[0,0];
+      let ram=0,why="No copies yet.",result="—";
+      for(const [i,v] of events.slice(0,step)){
+        const j=1-i,write=v!==undefined;
+        const intervene=protocol&&state[j]==="M"&&state[i]==="I";
+        if(intervene){ram=values[j];state[j]="S";}
+        if(state[i]==="I"){values[i]=ram;state[i]="S";}
+        if(write){
+          if(protocol)state[j]="I";
+          values[i]=v;state[i]="M";
+        }
+        result=values[i];
+        why=(intervene?"Owner writes back before the read. ":"")+"Core "+(i?"B":"A")+(write?" stores ":" reads ")+result+".";
+      }
+      const {width:w,box,label,line}=scope(pic,229,why);
+      const dx=(w-20)/5;
+      ["A R","B R","A W8","B R","B W12"].forEach((s,i)=>{
+        const x=10+i*dx;
+        box(x+2,10,dx-4,28,step===i+1?rvMint:"#243853",4);
+        label(x+dx/2,29,s,step===i+1?"#102738":"#fff","middle",12);
+      });
+      state.forEach((s,i)=>{
+        const x=w*(.25+.5*i),c=s==="I"?"#9fb4cd":s==="M"?rvGold:rvMint;
+        box(x-w*.21,56,w*.42,70,c+"20",7);
+        label(x,79,"Core "+(i?"B":"A")+" · "+s,c);
+        label(x,109,s==="I"?"—":values[i],"white","middle",19);
+        line("M"+x+" 127V150H"+w/2+"V172",c,2);
+      });
+      box(w/2-68,172,136,40,"#373957",6);
+      label(w/2,197,"RAM · "+ram,rvPurple);
+      out.append(stat("Last value",result),note(why+(protocol?"":" I, S and M now denote absent, clean and dirty local copies only.")));
+    });
+    rvSteps(ui,"step",[["Reset",0],["← Back",v=>v-1],["Step →",v=>v+1],["Finish",5]]);
+  }
+
+  function cachePages(root){
+    frame(root,"Index bits vs page offset",{
+      size:{label:"Capacity",options:[[16,"16 KiB"],[32,"32 KiB"],[64,"64 KiB"]],value:64},
+      ways:{label:"Ways",options:[[2,"2 ways"],[4,"4 ways"],[8,"8 ways"],[16,"16 ways"]],value:8}
+    },({size,ways},pic,out)=>{
+      const n=Math.log2(size*1024/64/ways),extra=Math.max(0,6+n-12);
+      const {width:w,box,label,line}=scope(pic,142,n+" index bits, "+extra+" outside the page offset");
+      const dx=(w-24)/16;
+      for(let i=0;i<16;i++){
+        const bit=15-i,c=bit<6?rvGold:bit>=6+n?rvPurple:bit>=12?"#ff8498":rvMint;
+        box(12+dx*i,49,dx-2,32,c+"32",3);
+        label(11+dx*(i+.5),69,bit,c,"middle",11);
+      }
+      line("M"+(12+4*dx)+" 33v62","#fff",2);
+      label(15+4*dx,25,"← 4 KiB boundary",rvBlue,"start");
+      label(w/2,119,"Tag   ·   set index   ·   6-bit offset",rvBlue);
+      out.append(stat("Sets",2**n),stat("Index bits",n),stat("Outside page",extra),
+        note("Low 16 bits shown. Pink bits need translation or extra alias handling. Line size is 64 bytes."));
+    });
+  }
+
+  function cacheLanes(root){
+    frame(root,"Eight lanes · two views of the same addresses",{
+      stride:{label:"Word stride",min:0,max:9,value:8},base:{label:"First word",min:0,max:7,value:0}
+    },({stride,base},pic,out)=>{
+      const banks=Array.from({length:8},()=>new Set()),blocks=new Set();
+      const {width:w,box,line,label}=scope(pic,213,"Bank map for word stride "+stride);
+      const dx=(w-20)/8, center=i=>10+(i+.5)*dx;
+      label(12,21,"Word per lane",rvBlue,"start");
+      for(let i=0;i<8;i++){
+        const word=base+i*stride,b=word%8;
+        blocks.add(word>>2);banks[b].add(word);
+        box(center(i)-dx/2+2,33,dx-4,30,"#273c5a",4);
+        label(center(i),53,word,"white");
+        line("M"+center(i)+" 64L"+center(b)+" 142",cacheColors[i%4],1.8);
+      }
+      banks.forEach((s,i)=>{
+        const c=s.size>1?rvGold:s.size?rvMint:rvBlue;
+        box(center(i)-dx/2+2,143,dx-4,30,c+"33",4);label(center(i),163,"B"+i,c);
+      });
+      label(12,198,"Banks · amber means multiple rounds",rvGold,"start",12);
+      out.append(stat("Lines",blocks.size),stat("Bank rounds",Math.max(...banks.map(b=>b.size))),
+        note("One transaction per distinct 16-byte line. One read per distinct word per bank, with broadcast."));
+    });
+  }
+
+
   const WIDGETS = {
+    "cache-machine": cacheMachine,
+    "cache-cell": cacheCell,
+    "cache-charge": cacheCharge,
+    "cache-ways": cacheWays,
+    "cache-ahead": cacheAhead,
+    "cache-window": cacheWindow,
+    "cache-share": cacheShare,
+    "cache-pages": cachePages,
+    "cache-lanes": cacheLanes,
+    "cache-dram": cacheDram,
+    "cache-walk": cacheWalk,
+    "cache-cost": cacheCost,
+    "cache-map": cacheMap,
+    "cache-trace": cacheTrace,
+    "cache-stride": cacheStride,
+    "cache-bus": cacheBus,
     quantum,
     "rv-core": rvCore,
     "rv-fields": rvFields,

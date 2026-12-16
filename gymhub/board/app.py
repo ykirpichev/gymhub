@@ -400,7 +400,7 @@ async def guard_requests(request: Request, call_next):
             return paused
     elif fuse.resting and not path.startswith(RESTING_PATHS):
         show_study = study.available(fuse)
-        reader = show_study and request.method == "GET" and path in (study.PATH, study.PAPERS_PATH, study.CPU_PATH)
+        reader = show_study and request.method == "GET" and path in (study.PATH, study.PAPERS_PATH, study.CPU_PATH, study.MEMORY_PATH)
         if not reader and not await run_in_threadpool(_is_admin_request, request, uid):
             return _resting_response(path, show_study)
     elif _catalog_deferred and not fuse.resting:
@@ -1868,6 +1868,7 @@ def browser_python(name: str):
 
 
 app.add_api_route(study.PATH, study.reader, methods=["GET"])
+app.add_api_route(study.MEMORY_PATH, study.reader, methods=["GET"])
 app.add_api_route(study.CPU_PATH, study.reader, methods=["GET"])
 app.add_api_route(study.PAPERS_PATH, study.reader, methods=["GET"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
