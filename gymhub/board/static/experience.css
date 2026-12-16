@@ -870,3 +870,111 @@
 @media (max-width: 360px) {
   .role-results :is(th,td) { padding-inline: 2px; }
 }
+
+/* Distributed GPU lab */
+.lab-chapter {
+  margin: 0; padding: 10px 22px; color: var(--muted); font-size: 14px; font-weight: 650;
+  border-top: 1px solid var(--line); background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+}
+.course-toc .lab-chapter { padding: 9px 10px; font-size: 12px; }
+.course-page .studio-banner.gpu-cover {
+  background: radial-gradient(ellipse at 24% 110%, #0a3545, transparent 67%), #061528;
+}
+.studio-banner.gpu-cover::before { display: none; }
+.studio-banner.gpu-cover::after {
+  inset: 0 0 0 auto; width: 54%; background: url("distributed-gpu.webp") center / contain no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 28%);
+}
+.course-page .studio-banner.gpu-cover :is(h2, p) { max-width: 50%; }
+@media (max-width: 760px) {
+  .course-page .studio-banner.gpu-cover { padding-top: clamp(142px, 39vw, 234px); }
+  .course-page .studio-banner.gpu-cover :is(h2, p) { max-width: none; }
+  .studio-banner.gpu-cover::after {
+    inset: 0 0 auto; width: 100%; height: clamp(142px, 40vw, 250px);
+    mask-image: linear-gradient(black 65%, transparent);
+  }
+}
+
+.widget[data-widget="distributed-gpu"] {
+  --mint: #7af4d4; --sky: #8ec9ff; --edge: #314968;
+  background: radial-gradient(ellipse at 80% 0, #113353, transparent 80%), #09182d;
+  color: #eff7ff; border: 1px solid var(--edge); border-radius: 16px;
+  padding: clamp(12px, 2vw, 20px); container-type: inline-size;
+}
+.dg-title, .dg-controls, .dg-mesh ~ .w-readout {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+}
+.dg-title { font-size: 15px; line-height: 1.4; }
+.dg-title span, .dg-controls span { font: 12px var(--mono); color: var(--mint); }
+.widget[data-widget="distributed-gpu"] .w-picture {
+  position: relative; display: grid; align-items: center; text-align: center; overflow: visible;
+  max-width: 460px; margin: 18px auto;
+  background: radial-gradient(#76bdff32 1px, transparent 1px) center / 13px 13px;
+}
+.widget[data-widget="distributed-gpu"] .w-readout {
+  color: #d4e4fa; font-size: 14px; line-height: 1.5; border-top: 1px solid var(--edge); padding-top: 12px;
+}
+.widget[data-widget="distributed-gpu"] button, .dg-card, .dg-route div span {
+  border: 1px solid var(--edge); border-radius: 10px; background: #122944; color: #eff7ff;
+  font: 600 clamp(12px, 4cqi, 14px)/1.45 var(--sans, sans-serif); padding: 9px 2px; min-width: 0;
+}
+.widget[data-widget="distributed-gpu"] button:hover { border-color: var(--mint); }
+.widget[data-widget="distributed-gpu"] button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.dg-mesh { --gap: clamp(12px, 5cqi, 22px); gap: var(--gap); }
+.dg-mesh button { position: relative; }
+.dg-mesh button span { display: block; font: clamp(10px, 3.4cqi, 12px)/1.6 var(--mono); }
+.widget .dg-batch { color: var(--mint); }
+.widget .dg-shard { color: var(--sky); }
+.widget .dg-mesh .dg-batch { border-color: var(--mint); color: var(--mint); background: #0a393d; }
+.widget .dg-mesh .dg-shard { border-color: var(--sky); color: var(--sky); background: #103560; }
+.dg-horizontal::before, .dg-vertical::after {
+  content: ""; position: absolute; background: var(--mint); box-shadow: 0 0 7px var(--mint);
+  width: var(--gap); height: 2px; top: 50%; right: calc(100% + 1px);
+}
+.dg-vertical::after {
+  top: auto; bottom: calc(100% + 1px); left: 50%; width: 2px; height: var(--gap);
+  background: var(--sky); box-shadow: 0 0 7px var(--sky);
+}
+.widget[data-widget="distributed-gpu"] button[aria-pressed="true"], .dg-route div .dg-hot, .dg-card .dg-hot {
+  background: var(--mint); color: #062339; border-color: #b0ffe7; box-shadow: 0 0 16px #53ffd037;
+}
+.dg-ring { grid-template-columns: 1fr 12% 1fr; }
+.dg-ring > span { color: var(--mint); font: 24px/1.25 var(--mono); }
+.dg-card { padding: 8px 5px; }
+.dg-card div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 6px; }
+.dg-card span { border-radius: 5px; background: #253f62; font: 600 clamp(11px, 4cqi, 14px)/2 var(--mono); }
+.dg-counts { grid-template-columns: 1fr 1fr; gap: 10px; }
+.dg-counts .dg-card { display: grid; gap: 5px; }
+.widget .dg-counts + .dg-controls button { flex: 1 0 auto; width: auto; padding-inline: 5px; white-space: nowrap; }
+.dg-controls:not(:empty) { margin: 0 auto 14px; max-width: 460px; }
+.widget .dg-controls button { width: 76px; }
+.dg-controls button:disabled { opacity: .5; }
+.dg-route { grid-template-columns: 26% 29% 26%; justify-content: space-between; }
+.dg-route > div { display: grid; z-index: 1; grid-auto-rows: 54px; align-items: center; }
+.dg-route > div:nth-of-type(2) span:last-child { grid-row: span 2; padding: 36px 0; }
+.widget .w-picture.dg-route svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #6885b0; stroke-width: 2; }
+.dg-route path.dg-hot { stroke: var(--mint); stroke-width: 3; filter: drop-shadow(0 0 2px #4febde99); }
+@container (width < 310px) {
+  .dg-title { font-size: 14px; }
+  .dg-title span { font-size: 11px; }
+}
+/* End distributed GPU lab */
+
+/* Distributed transformer workspace */
+.transformer-project {
+  padding: 13px; margin: 0 0 16px; border-radius: 12px; border: 1px solid var(--line);
+  color: var(--text); background: color-mix(in srgb, var(--accent) 5%, var(--panel)); font-size: 13px;
+}
+.transformer-project > div:first-child { display: flex; justify-content: space-between; align-items: baseline; }
+.transformer-project nav { display: flex; gap: 4px; flex-wrap: wrap; margin: 9px 0; }
+.transformer-project nav a {
+  padding: 6px 5px; flex: 1 0 auto; border: 1px solid var(--line); text-align: center;
+  background: var(--panel); color: var(--text); border-radius: 6px; text-decoration: none; font-size: 12px;
+}
+.transformer-project nav a[aria-current], .transformer-project nav a:hover {
+  border-color: var(--accent); color: var(--good); background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.transformer-project .project-note { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.transformer-project .project-actions:not(:empty) { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.transformer-project .project-curve:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; overflow-wrap: anywhere; }
+.transformer-project .project-curve svg { display: block; height: 56px; max-width: 100%; color: var(--good); }

@@ -512,7 +512,7 @@ function quantumSyllabus(problems, guest = false) {
 
 
 async function renderGym(gymId) {
-  const data = await flashCourse.load(gymId);
+  const data = await loadCoursePath(gymId);
   if (data.packages && gymId !== data.gym.id) {
     gymId = data.gym.id;
     history.replaceState(null, "", `#/gym/${gymId}`);
@@ -550,7 +550,7 @@ async function renderGym(gymId) {
   const phoneCount = problems.filter(goodOnPhone).length;
   const offerPhone = smallScreen() && phoneCount > 0 && phoneCount < problems.length;
   filters.phone = offerPhone && readPhoneFilter();
-  const href = (problem) => `#/gym/${encodeURIComponent(gym.id)}/${encodeURIComponent(problem.slug)}`;
+  const href = problem => outlineHref(gym.id, problem);
 
   // Owners and editors fork from the Manage panel; the header offers it to learners only.
   const manages = gym.role === "owner" || gym.role === "editor";
@@ -585,7 +585,7 @@ async function renderGym(gymId) {
         <a href="#/gyms" class="course-back">${studioIcon("arrow")} All courses</a>
         <div class="gym-intro-actions">${visibilityBadge(gym)}${reportButton}${leaveButton}${forkButton}</div>
       </div>
-      <div class="studio-feature studio-banner${hardwareCourse?.cover ? " " + hardwareCourse.cover : ""}">
+      <div class="studio-feature studio-banner${gymId === distributedLab ? " gpu-cover" : hardwareCourse?.cover ? " " + hardwareCourse.cover : ""}">
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
         <h2>${esc(gym.title)}</h2>
         ${intro ? `<p>${esc(intro)}</p>` : ""}
@@ -601,7 +601,7 @@ async function renderGym(gymId) {
       <div class="course-info">
         ${details ? `<details class="course-details"><summary>Course details and requirements ${studioIcon("chevron")}</summary>${details}</details>` : ""}
         ${Object.keys(bosses).length ? `<div class="gym-badges" title="Beat a track's boss to earn its badge">${studioIcon("trophy")} ${badges.length} of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
-        ${exerciseCoach.overview(gymId, practice, data.mastery)}
+        ${exerciseCoach.overview(gymId, practice.filter(p => !p.sharedLab), data.mastery)}
         ${data.calibration ? `<div class="gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">${studioIcon("target")} Your bets land within ${data.calibration.within}% (${data.calibration.bets} bets)</div>` : ""}
       </div>
       ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}
@@ -661,7 +661,7 @@ async function renderGym(gymId) {
     const levelPractice = gym.levels && filters.level ? practice.filter(p => p.difficulty === filters.level) : practice;
     const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
     const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
-    const started = gym.levels ? shown.some(p => p.status.solved) : solved;
+    const started = gym.levels ? shown.some(p => p.status.solved) : gymId === distributedLab ? path.some(p => p.status.solved) : solved;
     $("gym-next").innerHTML = target
       ? `<a class="button" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} ${studioIcon("arrow")}</a>`
       : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
@@ -694,14 +694,15 @@ async function renderGym(gymId) {
         : `<a class="muted small" href="${href(boss)}" title="Already know this? Solve the boss and the whole track counts as done">Know it already? Try the boss →</a>`) : "";
       return `<header class="track-head">
         <span class="path-step"><span class="visually-hidden">Track </span>${tracks.indexOf(track) + 1}</span>
-        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}</div>
+        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}
+          ${labLinksHtml(data.labLinks, track)}</div>
         ${counted.length ? `<span class="studio-progress"><progress aria-label="Track progress" value="${done}" max="${counted.length}"></progress>
           ${done} / ${counted.length}</span>` : ""}</header>`;
     };
     $("ex-list").innerHTML =
       groups
         .filter(([, items]) => items.length)
-        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${items.map(row).join("")}</section>`)
+        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${courseRows(items, row, story)}</section>`)
         .join("") || `<p class="panel muted">${problems.length ? "No activities match these filters." : "No exercises."}</p>`;
     const minutes = shown.reduce((sum, p) => sum + (Number(p.minutes) || 0), 0);
     const count = shown.length === problems.length ? shown.length : `${shown.length} of ${problems.length}`;
@@ -927,7 +928,18 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
   return api;
 }
 
+function mountTransformerProject(host, gym, problem, model, output) {
+  if (gym !== "distributed-gpu" || !problem.slug.startsWith("dist_transformer_") || !model) return;
+  const slot = document.createElement("div");
+  host.prepend(slot);
+  import("/static/transformer-project.js").then(project => project.mount(slot, problem, model, output))
+    .catch(() => { slot.textContent = "Project tools unavailable. Your editor is still usable."; });
+}
+
 function draftKey(gym, slug, lang) {
+  if (gym === "distributed-gpu" && slug.startsWith("dist_transformer_")) {
+    return `gymhub:draft:${state.me.user.uid}:${gym}:${slug}:${lang}`;
+  }
   return `gymhub:draft:${gym}:${slug}:${lang}`;
 }
 
@@ -1448,6 +1460,8 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     writeDraft(gymId, slug, lang, code === machine ? null : { code, base: existing?.base ?? machine });
   });
 
+  if (!review && !prep) mountTransformerProject($("tab-statement"), gymId, problem, editor, $("output"));
+
   $("lang").addEventListener("change", () => {
     lang = $("lang").value;
     try { localStorage.setItem(`gymhub:lang:${gymId}`, lang); } catch {}
@@ -1564,6 +1578,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   function renderJob(job) {
     $("output").textContent = outputWithHost(job, job.status === "queued" ? queueWarning || "Waiting for a machine…" : "");
     $("output").scrollTop = $("output").scrollHeight;
+    $("tab-statement")?.querySelector(".transformer-project")?.onJob(job);
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
@@ -2176,9 +2191,13 @@ async function route() {
         parts[1] = flashCourse.id;
         history.replaceState(null, "", courseHref(parts[1], parts[2]));
       }
+      if (parts[1] === distributedLab && parts[3] === "in" && distributedParents.includes(parts[4])) {
+        const parent = await courseOutline(parts[4]);
+        if (parent.problems.some(item => item.sharedLab && item.slug === parts[2])) scope.labParent = parts[4];
+      }
       await renderProblem(flashCourse.runtime(parts[1], parts[2]), parts[2]); // hands code exercises to the IDE view when that is chosen
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
-      await mountCourseNav(parts[1], parts[2], previousSlug);
+      await mountCourseNav(scope.labParent || parts[1], parts[2], previousSlug);
     }
     else await renderHome();
     const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && parts[2] === "pilot");

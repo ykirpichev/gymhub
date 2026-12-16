@@ -2795,6 +2795,138 @@ const gymWidgets = (() => {
     });
   }
 
+  // Distributed GPU lab
+  function distributedGpu(root, {mode}) {
+    const title = el("span");
+    const picture = el("div", {class: "w-picture"});
+    const note = el("div", {class: "w-readout", "aria-live": "polite"});
+    const controls = el("div", {class: "dg-controls"});
+    function layout(heading, kind) {
+      root.append(el("div", {class: "dg-title"}, el("b", {}, heading), title), picture, controls, note);
+      picture.classList.add(kind);
+    }
+
+    if (mode === "counts") {
+      layout("Two workers", "dg-counts");
+      title.textContent = "[correct, checked]";
+      const inputs = [[3, 4], [1, 4]];
+      const totals = inputs[0].map((value, i) => value + inputs[1][i]);
+      const pair = values => `[${values.join(", ")}]`;
+      const results = inputs.map(() => el("span", {class: "dg-hot"}));
+      inputs.forEach((values, rank) => picture.append(el("div", {class: "dg-card"},
+        el("b", {}, `Rank ${rank}`), el("span", {}, pair(values)), el("b", {"aria-hidden": true}, "↓"), results[rank])));
+      const choices = [
+        ["All-reduce", [totals, totals], "Add matching counts. Both ranks can report 4 out of 8 correct."],
+        ["All-gather", [inputs.flat(), inputs.flat()], "Keep the two pairs in order. Both ranks can inspect each worker’s score."],
+        ["Reduce-scatter", totals.map(value => [value]), "Add matching counts and split the totals. Rank 0 gets correct predictions and rank 1 gets images checked."],
+      ];
+      const buttons = choices.map(([name], i) =>
+        el("button", {type: "button", onclick: () => select(i)}, name));
+      controls.append(...buttons);
+      function select(index) {
+        const [, outputs, explanation] = choices[index];
+        buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(index === i)));
+        results.forEach((result, i) => { result.textContent = pair(outputs[i]); });
+        note.textContent = explanation;
+      }
+      select(0);
+    } else if (mode === "ring") {
+      layout("Ring all-reduce", "dg-ring");
+      const ranks = [0, 1, 2, 3];
+      const cards = ranks.map(r => el("div", {class: "dg-card"}, el("b", {}, `Rank ${r}`), el("div")));
+      const arrow = text => el("span", {"aria-hidden": true}, text);
+      picture.append(cards[0], arrow("→"), cards[1], arrow("↑"), arrow(""), arrow("↓"),
+        cards[3], arrow("←"), cards[2]);
+      let step = 0;
+      const back = el("button", {type: "button", onclick: () => show(step - 1)}, "Back");
+      const next = el("button", {type: "button", onclick: () => show(step === 6 ? 0 : step + 1)});
+      const count = el("span");
+      controls.append(back, count, next);
+      function show(n) {
+        step = n;
+        back.disabled = !step;
+        next.textContent = step === 6 ? "Reset" : "Next";
+        count.textContent = `${step} / 6`;
+        title.textContent = !n ? "Start" : n <= 3 ? "Reduce-scatter" : "All-gather";
+        let data = ranks.map(r => ranks.map(c => (r + 1) * (c + 1)));
+        const touched = [];
+        let event = "Follow the arrows. Each rank sends one chunk clockwise per step.";
+        for (let t = 0; t < n; t++) {
+          // All sends read from the previous round, even when the receiver also sends.
+          const previous = data;
+          data = previous.map(row => row.slice());
+          for (const r of ranks) {
+            const dest = (r + 1) % 4;
+            const c = (r + (t >= 3 ? 1 : 0) - t % 3 + 4) % 4;
+            const value = previous[r][c];
+            data[dest][c] = t < 3 ? previous[dest][c] + value : value;
+            touched[dest] = c;
+            if (!dest) event = `Rank 0 receives chunk ${c} from rank 3. ` + (t < 3
+              ? `Add ${previous[0][c]} + ${value} = ${data[0][c]}.` : `Copy ${value} into slot ${c}.`);
+          }
+        }
+        cards.forEach((card, r) => card.lastChild.replaceChildren(...data[r].map((v, c) =>
+          el("span", {class: touched[r] === c ? "dg-hot" : "", title: `Chunk ${c}`}, v))));
+        note.textContent = event + (n === 6 ? " All four ranks now hold the same sum." : "");
+      }
+      show(0);
+    } else if (mode === "route") {
+      layout("Expert routing", "dg-route");
+      title.textContent = "Select a token";
+      const tokens = [2, 3, 4], experts = [1, 0, 1], scales = [10, -1];
+      const paths = svg("svg", {viewBox: "0 0 100 120", preserveAspectRatio: "none", "aria-hidden": true});
+      picture.append(paths);
+      const lines = tokens.map((_, i) => {
+        const y = 20 + i * 40, mid = [60, 20, 100][i];
+        const path = svg("path", {d: `M18 ${y} C34 ${y} 28 ${mid} 42 ${mid} H58 C72 ${mid} 66 ${y} 82 ${y}`,
+          "vector-effect": "non-scaling-stroke"});
+        paths.append(path);
+        return path;
+      });
+      const inputs = tokens.map((v, i) => el("button", {type: "button", onclick: () => select(i),
+        "aria-label": `Token ${v} on rank ${i === 2 ? 1 : 0}`}, `R${i === 2 ? 1 : 0} · ${v}`));
+      const outputs = tokens.map((v, i) => el("span", {}, v * scales[experts[i]]));
+      const nodes = [el("span", {}, "E0 × 10"), el("span", {}, "E1 × −1")];
+      picture.append(el("div", {}, inputs), el("div", {}, nodes), el("div", {}, outputs));
+      function select(index) {
+        inputs.forEach((btn, i) => {
+          btn.setAttribute("aria-pressed", String(i === index));
+          for (const part of [lines[i], outputs[i]]) part.classList.toggle("dg-hot", i === index);
+        });
+        paths.append(lines[index]);
+        nodes.forEach((node, i) => node.classList.toggle("dg-hot", experts[index] === i));
+        note.textContent = `Expert ${experts[index]} maps ${tokens[index]} to ${outputs[index].textContent}. Return it to rank ${index === 2 ? 1 : 0}, position ${index === 1 ? 1 : 0}.`;
+      }
+      select(0);
+    } else {
+      layout("Device mesh", "dg-mesh");
+      title.textContent = "Select a rank";
+      const width = mode === "groups" ? 3 : 2;
+      picture.style.gridTemplateColumns = `repeat(${width}, 1fr)`;
+      const buttons = Array.from({length: 2 * width}, (_, r) =>
+        el("button", {type: "button", onclick: () => focusRank(r)}, el("b", {}, `Rank ${r}`),
+          el("span", {}, `${r < width ? "A" : "B"} · shard ${r % width}`)));
+      picture.append(...buttons);
+      function focusRank(rank) {
+        const row = [], column = [];
+        buttons.forEach((btn, i) => {
+          const sameBatch = Math.floor(i / width) === Math.floor(rank / width);
+          const sameShard = i % width === rank % width;
+          if (sameBatch) row.push(i);
+          if (sameShard) column.push(i);
+          btn.classList.toggle("dg-batch", sameBatch);
+          btn.classList.toggle("dg-shard", sameShard);
+          btn.classList.toggle("dg-horizontal", sameBatch && i % width !== 0);
+          btn.classList.toggle("dg-vertical", sameShard && i >= width);
+          btn.setAttribute("aria-pressed", String(i === rank));
+        });
+        note.replaceChildren(el("span", {class: "dg-batch"}, `Tensor group [${row.join(", ")}]`),
+          el("span", {class: "dg-shard"}, `Data group [${column.join(", ")}]`));
+      }
+      focusRank(width === 3 ? 4 : 0);
+    }
+  }
+  // End distributed GPU lab
 
   const WIDGETS = {
     "cache-machine": cacheMachine,
@@ -2826,6 +2958,7 @@ const gymWidgets = (() => {
     "cmos-inverter": cmosInverter,
     "counter-trace": counterTrace,
     "flash-attention": flashAttention,
+    "distributed-gpu": distributedGpu,
     "thread-index": threadIndex,
     coalescing,
     "bank-conflicts": bankConflicts,

@@ -1,0 +1,303 @@
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport: {width, height: 880}});
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const lab = "#/gym/distributed-gpu";
+  await page.goto(process.argv[2] + "/#/gyms");
+  const totals = {};
+  for (const course of ["gpu-interview", "pytorch-numpy", "distributed-gpu"]) {
+    totals[course] = await page.locator(`#gym-lists a[href="#/gym/${course}"] .gym-row-progress`).getAttribute("title");
+    assert.match(totals[course], /^1 of /);
+  }
+  await page.locator("#gym-search").fill("All-reduce an uneven batch");
+  assert.equal(await page.locator('#gym-lists a[href*="/dist_gradient"]').count(), 1);
+  await page.goto(process.argv[2] + "/#/gym/cuda");
+  await page.locator(`.track-head a[href="${lab}"]`).waitFor();
+  await page.goto(process.argv[2] + "/#/gym/llm-fundamentals");
+  for (const slug of ["sharded_sgd", "row_parallel", "vocab_softmax", "expert_exchange"]) {
+    await page.locator(`.track-head a[href="${lab}/${slug}"]`).waitFor();
+  }
+  await fits();
+  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 76], ["gpu-interview", "parallelism_lesson", 87]]) {
+    await page.goto(process.argv[2] + "/#/gym/" + course);
+    const track = page.locator(`.course-track:has(a[href="#/gym/${course}/${anchor}"]) + .course-track`);
+    const gradient = track.locator(`.ex-row[href="${lab}/dist_gradient/in/${course}"]`);
+    await track.locator(`.ex-row[href="${lab}/dist_transformer_resume/in/${course}"]`).waitFor();
+    await gradient.locator(".mark.good").waitFor();
+    assert.equal((await page.locator(".gym-intro .studio-progress").innerText()).trim(), totals[course]);
+    assert.equal(await track.locator(".ex-row").count(), count);
+    assert.equal(await track.locator('.ex-row[href*="_quiz/in/"]').count(), course === "pytorch-numpy" ? 24 : 26);
+    assert.equal(await track.locator(".ex-row").first().getAttribute("href"), `${lab}/dist_intro/in/${course}`);
+    assert.match(await track.locator(".lab-chapter").first().innerText(), /Intro/);
+    await fits();
+    await gradient.click();
+    await page.locator(`.cn-prev[href="${lab}/dist_process_quiz/in/${course}"]`).first().waitFor();
+    await page.locator(`.cn-next[href="${lab}/dist_linear/in/${course}"]`).first().waitFor();
+    await page.locator(".cn-toc-button").click();
+    await page.locator(".toc-track[open] .lab-chapter").filter({hasText: "Study · Ranks"}).waitFor();
+    assert.equal(await page.locator(".toc-gym").getAttribute("href"), "#/gym/" + course);
+    await page.locator(".toc-gym").click();
+    await track.locator(`a[href="${lab}"]`).waitFor();
+    if (course === "gpu-interview") await track.locator(`a[href="${lab}"]`).click();
+  }
+  await page.locator(".gym-intro h2").filter({hasText: "Distributed GPU programming"}).waitFor();
+  assert.equal(await page.locator(".ex-row").count(), 87);
+  assert.match(totals["distributed-gpu"], /^1 of 58 /);
+  await fits();
+  await page.locator(`.ex-row[href="${lab}/dist_gradient"] .mark.good`).waitFor();
+  const shot = async (node, name) => {
+    if (process.env.GYMHUB_UI_SCREENSHOTS) await node.screenshot({path: `${process.env.GYMHUB_UI_SCREENSHOTS}/${name}-${width}.png`});
+  };
+  const cover = page.locator(".gpu-cover");
+  assert.match(await cover.evaluate(node => getComputedStyle(node, "::after").backgroundImage), /distributed-gpu\.webp/);
+  await page.evaluate(async () => {
+    const image = new Image();
+    image.src = "/static/distributed-gpu.webp";
+    await image.decode();
+  });
+  await shot(cover, "cover");
+  const opening = page.locator(".course-track .track-head h3");
+  assert.deepEqual((await opening.allTextContents()).slice(0, 3).map(s => s.split(" · ")[0]), ["Intro", "Study", "Practice"]);
+  await page.locator(`#gym-next a[href="${lab}/dist_intro"]`).click();
+  await page.getByText(/Imagine you want to check/).waitFor();
+  await fits();
+  await shot(page.locator(".q-statement"), "intro");
+  if (width === 390) {
+    await page.locator("#q-submit").click();
+    await page.locator("#q-submit").filter({hasText:"Read ✓"}).waitFor();
+    await page.goto(process.argv[2] + "/" + lab);
+    const resume = page.locator(`#gym-next a[href="${lab}/dist_collectives"]`);
+    await resume.waitFor();
+    assert.equal((await page.locator(".gym-intro .studio-progress").innerText()).trim(), totals["distributed-gpu"]);
+    await resume.click();
+  } else {
+    await page.locator(`.cn-bottom .cn-next[href="${lab}/dist_collectives"]`).click();
+  }
+  const counts = page.locator(".dg-counts");
+  await counts.waitFor();
+  const outputs = () => counts.locator(".dg-hot").allTextContents();
+  assert.deepEqual(await outputs(), ["[4, 8]", "[4, 8]"]);
+  await page.getByRole("button", {name:"All-gather", exact:true}).click();
+  assert.deepEqual(await outputs(), ["[3, 4, 1, 4]", "[3, 4, 1, 4]"]);
+  await shot(page.locator(".widget:has(.dg-counts)"), "counts");
+  await page.getByRole("button", {name:"Reduce-scatter", exact:true}).click();
+  assert.deepEqual(await outputs(), ["[4]", "[8]"]);
+  await fits();
+  await page.locator(`.cn-bottom .cn-next[href="${lab}/rank_basics"]`).click();
+  await page.locator(`.cn-bottom .cn-next[href="${lab}/dist_groups_quiz"]`).click();
+  await page.locator(`.cn-bottom .cn-next[href="${lab}/rank_groups"]`).waitFor();
+  const blanks = page.locator(".q-blank");
+  assert.equal(await blanks.count(), 3);
+  await fits();
+  await shot(page.locator(".q-panel"), "quiz");
+  if (width === 390) {
+    for (const [i, answer] of ["0", "3", "6"].entries()) await blanks.nth(i).fill(answer);
+    await page.locator("#q-submit").click();
+    await page.locator("#q-result .badge.bad").waitFor();
+    assert.match(await page.locator(".q-feedback").innerText(), /2 of 3/);
+    await blanks.last().fill("12");
+    await page.locator("#q-submit").click();
+    await page.locator("#q-result .badge.good").waitFor();
+    assert.match(await page.locator(".q-feedback").innerText(), /both ranks in row A/);
+    await page.locator(`.cn-bottom .cn-next[href="${lab}/rank_groups"]`).click();
+    await page.locator(".dg-mesh").waitFor();
+    await page.goto(process.argv[2] + "/" + lab);
+    await page.locator(`.ex-row[href="${lab}/dist_groups_quiz"] .mark.good`).waitFor();
+    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 58/);
+  }
+  await page.goto(process.argv[2] + "/" + lab + "/model_quiz");
+  await page.locator(".q-match").waitFor();
+  await fits();
+  for (const [study, quiz, exercise, answers] of [
+    ["dist_post_study", "dist_post_quiz", "dist_ring", ["Post the send of chunk 0"]],
+    ["dist_mlp_study", "dist_mlp_quiz", "dist_mlp", [6,12,0]],
+    ["dist_moe_study", "dist_moe_quiz", "dist_moe", [0,5,2]],
+    ["dist_overlap_study", "dist_overlap_quiz", "dist_overlap", ["Both launch A with zeros"]],
+    ["dist_adam_study", "dist_adam_quiz", "dist_adamw", ["The new raw m is 0.054"]],
+    ["dist_link_study", "dist_link_quiz", "dist_link", [21,15,6]],
+    ["dist_algorithm_study", "dist_algorithm_quiz", "dist_algorithm", [14,42,60]],
+    ["dist_topology_study", "dist_topology_quiz", "dist_topology", [40,60]],
+    ["dist_bucket_study", "dist_bucket_quiz", "dist_bucket", [8,12,3]],
+    ["dist_scale_study", "dist_scale_quiz", "dist_scale", [100,3200,80]],
+    ["dist_memory_study", "dist_memory_quiz", "dist_memory", [400,1100,1250]],
+    ["dist_transformer_study", "dist_transformer_quiz", "dist_transformer_forward", [5,6,120]],
+    ["dist_transformer_grad_study", "dist_transformer_grad_quiz", "dist_transformer_backward", ["SUM the MLP input contributions"]],
+    ["dist_transformer_step_study", "dist_transformer_step_quiz", "dist_transformer_train", [152,1824,106]],
+    ["dist_transformer_text_study", "dist_transformer_text_quiz", "dist_transformer_text", [22,2,4]],
+    ["dist_transformer_resume_study", "dist_transformer_resume_quiz", "dist_transformer_resume", [8,4,7]],
+    ["dist_training_study", "dist_ddp_quiz", "dist_ddp", ["Remove g.div_", "Keep the first division"]],
+    ["dist_fsdp_study", "dist_training_quiz", "dist_fsdp", []],
+    ["dist_backward_study", "dist_backward_quiz", "dist_attention_backward", ["Sum the partial dQ"]],
+    ["dist_ring_study", "dist_ring_quiz", "dist_ring_attention", ["Keep its running maximum", "Send tile 3"]],
+  ]) {
+    await page.goto(process.argv[2] + "/" + lab + "/" + study);
+    const next = slug => page.locator(`.cn-bottom .cn-next[href="${lab}/${slug}"]`);
+    await next(quiz).waitFor();
+    const widget = page.locator('.widget[data-widget="flash-attention"]');
+    if (study === "dist_transformer_study") {
+      await widget.locator("select").first().selectOption({label:"Causal"});
+      await widget.locator("select").nth(1).selectOption({label:"Q0"});
+      await widget.getByRole("button", {name:"Next tile"}).click();
+    }
+    if (study === "dist_backward_study") {
+      await widget.locator("select").nth(1).selectOption({label:"Q1"});
+      await widget.getByRole("button", {name:"Negative"}).click();
+      await widget.locator(".fa-response.good").waitFor();
+      await widget.getByRole("button", {name:"Next key"}).click();
+      await widget.getByRole("button", {name:"Positive"}).click();
+      await widget.locator(".fa-response.good").waitFor();
+    }
+    if (study === "dist_ring_study") {
+      await widget.locator("select").first().selectOption({label:"log(4)"});
+      await widget.locator("select").last().selectOption({label:"Only z"});
+      assert.match(await widget.locator(".w-readout").innerText(), /12\.000/);
+      await widget.locator("select").last().selectOption({label:"Both"});
+      assert.match(await widget.locator(".w-readout").innerText(), /8\.000/);
+    }
+    if (study === "dist_overlap_study") {
+      const slider = page.locator('.widget[data-widget="streams"] input[type=range]').first();
+      await slider.focus();
+      await slider.press("ArrowRight");
+      assert.equal(await slider.inputValue(), "2");
+    }
+    await shot(page.locator(".q-statement"), study);
+    await fits();
+    await next(quiz).click();
+    await next(exercise).waitFor();
+    const numeric = typeof answers[0] === "number";
+    await page.locator(numeric ? ".q-blank" : answers.length ? ".q-choices" : ".q-order").first().waitFor();
+    if (width === 390 && answers.length) {
+      for (const [i, answer] of answers.entries()) {
+        if (numeric) {
+          await blanks.nth(i).fill(String(answer));
+          continue;
+        }
+        await page.locator(".q-choice").filter({hasText:answer}).click();
+      }
+      await page.locator("#q-submit").click();
+      await page.locator("#q-result .badge.good").waitFor();
+    }
+    await fits();
+    if (exercise.startsWith("dist_transformer_")) {
+      await next(exercise).click();
+      await page.locator(`.transformer-project [aria-current="step"][href$="/${exercise}"]`).waitFor();
+      await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve("));
+      assert.equal(await page.locator(".transformer-project a").count(), 5);
+      await fits();
+    }
+  }
+  await page.goto(process.argv[2] + "/" + lab + "/dist_attention_study");
+  await page.locator('.widget[data-widget="flash-attention"]').waitFor();
+  await fits();
+  await page.goto(process.argv[2] + "/" + lab);
+  await page.locator(`.ex-row[href="${lab}/dist_layout"]`).click();
+  await page.getByText("Choose what crosses the network", {exact: true}).first().waitFor();
+  await page.getByText(/Gathering all float32 logits/).first().waitFor();
+  await fits();
+  await page.goto(process.argv[2] + "/" + lab + "/dist_ring_attention");
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve(q, k, v):"));
+  await fits();
+  const diagram = page.locator('.widget[data-widget="distributed-gpu"]').first();
+  for (const slug of ["rank_basics", "rank_groups", "expert_exchange", "dist_moe", "dist_ring"]) {
+    await page.goto(process.argv[2] + "/" + lab + "/" + slug);
+    await page.waitForFunction(slug => location.hash.endsWith("/" + slug) &&
+      document.querySelector('.widget[data-widget="distributed-gpu"]'), slug);
+    await diagram.waitFor();
+    if (slug.startsWith("rank")) {
+      await diagram.getByRole("button", {name: /Rank 1/}).click();
+      assert.match(await diagram.innerText(), slug === "rank_groups" ? /Data group \[1, 4\]/ : /Data group \[1, 3\]/);
+    } else if (slug === "dist_ring") {
+      for (let i = 1; i <= 6; i++) {
+        await diagram.getByRole("button", {name: "Next"}).click();
+        if (i === 2) await shot(diagram, "transfer");
+      }
+      const values = () => diagram.locator(".dg-card span").allTextContents();
+      assert.deepEqual(await values(), Array(4).fill(["10","20","30","40"]).flat());
+      await diagram.getByRole("button", {name: "Back"}).click();
+      assert.match(await diagram.innerText(), /5 \/ 6/);
+    } else {
+      await diagram.getByRole("button", {name: /Token 3/}).click();
+      assert(await diagram.locator(".dg-route svg").evaluate(svg =>
+        Math.abs(svg.getBoundingClientRect().height - svg.parentNode.getBoundingClientRect().height) < 1));
+      assert.match(await diagram.innerText(), /maps 3 to 30.*rank 0, position 1/);
+    }
+    await shot(diagram, slug);
+    await fits();
+    await page.goto(process.argv[2] + "/" + lab);
+    await cover.waitFor();
+  }
+  await page.locator(`.ex-row[href="${lab}/torchrun_lab"]`).click();
+  const starter = page.locator('a[href="/static/distributed_gpu.py"]');
+  await starter.waitFor();
+  await fits();
+  const response = await page.request.get(await starter.evaluate(a => a.href));
+  assert.equal(response.status(), 200);
+  assert.match(await response.text(), /def gradient\(mean, count\)/);
+  await page.locator(`.q-statement a[href="${lab}/dist_gradient"]`).first().click();
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve(mean, count)"));
+  await page.goto(process.argv[2] + "/" + lab + "/weighted_gradient");
+  await page.waitForFunction(() => window.location.hash.endsWith("/weighted_gradient") &&
+    typeof state.editor?.getValue === "function" && state.editor.getValue().includes("def solve(means, counts)"));
+  await fits();
+  // A completed step is copied only into a clean starter. An edited file survives reload.
+  const prior = "dist_transformer_train";
+  const source = "# my passing step\ndef solve(x, w, targets, m, v, step, lr, limit):\n    pass\n";
+  await page.route("**/api/gyms/distributed-gpu/problems/" + prior, async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.jobs = [{id:"my-step", action:"test", ok:true, lang:"python", has_code:true}];
+    await route.fulfill({response, json:data});
+  });
+  await page.route("**/api/jobs/my-step/code", route => route.fulfill({json:{code:source}}));
+  await page.goto(process.argv[2] + "/" + lab + "/dist_transformer_text");
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("# my passing step"));
+  assert.match(await page.evaluate(() => state.editor.getValue()), /def train_step\(/);
+  await page.evaluate(() => state.editor.setValue(state.editor.getValue() + "\n# keep this draft"));
+  await page.reload();
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("# keep this draft"));
+  const workspace = page.locator(".transformer-project");
+  await workspace.evaluate(node => node.onJob({slug:"dist_transformer_text", action:"run",
+    output:"Rank 0: Training loss: 2.49 1.93 1.58\nSample: the cat"}));
+  await workspace.getByText("Sample · the cat").waitFor();
+  await shot(workspace, "workspace");
+  const received = page.waitForEvent("download");
+  await workspace.getByText("Download transformer.py").click();
+  const file = await received;
+  assert.equal(file.suggestedFilename(), "transformer.py");
+  const script = require("node:fs").readFileSync(await file.path(), "utf8");
+  assert.match(script, /# keep this draft/);
+  assert.match(script, /def _run_project/);
+  assert.doesNotMatch(script, /def teacher/);
+  await workspace.locator('a[href$="/dist_transformer_resume"]').click();
+  await workspace.getByText("Import draft", {exact:true}).click();
+  await page.waitForFunction(() => state.editor?.getValue?.().includes("def text_step("));
+  assert.match(await page.evaluate(() => state.editor.getValue()), /# keep this draft/);
+  if (width === 1280) {
+    await page.evaluate(() => localStorage.setItem("gymhub:view", "ide"));
+    await page.reload();
+    await page.locator("#ide-preview .transformer-project").waitFor();
+    await fits();
+  } else {
+    // The new context has no localStorage. It can only recover the server save.
+    await page.locator("#more-menu summary").click();
+    await page.locator("#btn-save").click();
+    await page.locator("#output").filter({hasText:"Saved to your workspace"}).waitFor({state:"attached"});
+    const second = await browser.newPage({viewport:{width:390, height:880}});
+    await second.goto(page.url());
+    await second.waitForFunction(() => state.editor?.getValue?.().includes("# keep this draft"));
+    await second.close();
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try { for (const width of [1280, 390]) await check(browser, width); }
+  finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

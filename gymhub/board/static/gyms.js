@@ -67,6 +67,7 @@ function learnTopics(gym) {
   const bundled = {
     algo: ["Algorithms"], consensus: ["Distributed systems"],
     cuda: ["GPU systems"], triton: ["GPU systems"], gpu: ["GPU systems"],
+    "distributed-gpu": ["GPU systems", "Distributed systems"],
     "gpu-interview": ["GPU systems", "Distributed systems"],
     "flash-attention": ["GPU systems", "Paper reading"], "flash-kernels": ["GPU systems"],
     llm: ["LLM serving"], "llm-fundamentals": ["LLM serving"],
@@ -96,7 +97,7 @@ async function renderGyms() {
   ]);
   if (here !== location.hash || me !== state.me) return;
   if (data) setRunnerPill(data.runners);
-  const gyms = flashCourse.catalog(data?.gyms || []);
+  const gyms = distributedCatalog(flashCourse.catalog(data?.gyms || []));
   const rows = repos?.tasks || [];
   if (me.env_tasks) me.practiceRepos = rows;
   state.practicePaths = [];
@@ -205,6 +206,7 @@ async function renderGyms() {
       if (progress.value && courseStatus(gym) !== progress.value) return false;
       if (exercises || (query && !type)) {
         for (const problem of exercises ? practiceProblems(gym) : gym.problem_list || []) {
+          if (problem.sharedLab) continue;
           if (matches(problem.title, problem.slug, problem.track, problem.difficulty, exercises ? gym.title : "")) {
             steps.push({gym, problem});
           }

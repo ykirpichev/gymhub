@@ -157,6 +157,7 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `roofline` | attainable FLOP/s for a kernel on a GPU and number format | `gpu=a100\|rtx4090\|h100\|h200\|b200`, `precision`, `kernel`, `n` |
 | `streams` | copy/compute overlap on a stream timeline | `chunks`, `engines`, `h2d`, `kernel`, `d2h` |
 | `formats` | a value stored in FP32, TF32, BF16, FP16, FP8 and FP4 | `value` |
+| `distributed-gpu` | Compare two-worker collectives, select ranks, trace a ring all-reduce or follow an expert route | `mode=counts\|mesh\|groups\|ring\|route` |
 | `flash-attention` | Explore online softmax, score gradients, score memory or FA4 conditional rescaling | `mode=forward\|backward\|memory\|rescale` |
 | `block-scale` | FP4 quantization with per-tensor, MXFP4 and NVFP4 scales | `outlier`, `scheme=tensor\|mxfp4\|nvfp4` |
 
