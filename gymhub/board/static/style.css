@@ -1693,3 +1693,68 @@ figure.quantum-figure { border: none; padding: 0; border-radius: 14px; margin: 2
 }
 .markdown .cpu-check summary { padding: 12px 0; color: var(--d-a-ink); cursor: pointer; font-weight: 600; }
 .markdown .cpu-check[open] summary { border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+
+/* Quantum computing syllabus and lecture notes */
+.course-page.qc-course .studio-banner {
+  background: #020f27; color: #fff; position: relative; isolation: isolate; overflow: hidden;
+}
+.course-page.qc-course .studio-banner::before { display: none; }
+.course-page.qc-course .studio-banner::after {
+  content: ""; display: block; position: absolute; inset: 0 0 0 auto; width: 50%; height: 100%;
+  background: url("/static/quantum-light.webp") center / auto 100% no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 38%); opacity: 1; transform: none; z-index: -1;
+}
+.course-page.qc-course .studio-banner h2 { font-family: Georgia, serif; font-weight: 500; line-height: 1.1; max-width: 60%; }
+.course-page.qc-course .studio-banner p { max-width: 55%; color: #d3e4f7; margin-block: 8px 14px; }
+.course-page.qc-course .course-stats { color: #9ae6df; }
+.qc-syllabus { margin: 8px 0 32px; color: var(--text); }
+.qc-heading, .qc-final { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 16px; font-size: 14px; }
+.qc-heading { justify-content: space-between; margin-bottom: 14px; }
+.qc-heading h3 { font-size: 21px; margin: 0; letter-spacing: -.025em; }
+.qc-units { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 0; }
+.qc-tag { font: 700 11px/1.45 var(--mono); text-transform: uppercase; letter-spacing: .1em;
+  color: color-mix(in srgb, #0fb8ae 45%, var(--text)); }
+.qc-unit { display: flex; flex-direction: column; gap: 6px; border-left: 1px solid var(--line); padding: 0 16px; }
+.qc-unit:first-child { border: none; padding-left: 0; }
+.qc-unit:last-child { padding-right: 0; }
+.qc-unit strong { font-size: clamp(15px,1.5vw,19px); line-height: 1.24; font-weight: 650; letter-spacing: -.02em; }
+.qc-unit strong a { color: var(--text); }
+.qc-unit small { margin-top: auto; }
+.qc-unit small, .qc-unit > div { color: var(--muted); font-size: 13px; }
+.qc-syllabus a { text-decoration: none; }
+.qc-syllabus a:hover, .qc-syllabus a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.qc-final { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.markdown .qc-objective, .markdown .qc-example { margin: 18px 0; padding: 16px 20px; border-radius: 4px 12px 12px 4px;
+  border-left: 3px solid #14a99c; background: color-mix(in srgb, #18b4a2 7%, var(--panel)); }
+.markdown .qc-objective p { margin: 4px 0 0; font-weight: 500; }
+.markdown .qc-example { padding: 22px 24px; border: 1px solid color-mix(in srgb,#328681 35%,var(--line)); border-radius: 12px; }
+.markdown .qc-example h4 { font: 500 clamp(21px, 3vw, 26px)/1.18 Georgia,serif; margin: 6px 0 12px; color: var(--text); }
+.markdown .qc-example ol { margin: 16px 0; padding: 0; list-style: none; counter-reset: qc-step; }
+.markdown .qc-example li { position: relative; padding-left: 36px; counter-increment: qc-step; margin: 14px 0; }
+.markdown .qc-example li::before { content: counter(qc-step); display: grid; place-items: center; position: absolute;
+  left: 0; top: 2px; width: 24px; height: 24px; border-radius: 50%; background: #126961; color: white; font: 600 13px var(--mono); }
+.markdown :is(.qc-example details,.qc-prep) { padding-top: 12px; border-top: 1px solid var(--line); }
+.markdown :is(.qc-example,.qc-prep) summary { cursor: pointer; font-weight: 600; }
+.markdown :is(.qc-example details,.qc-prep) p { margin: 8px 0 0; }
+.markdown .qc-practice { font-size: 14px; color: var(--muted); font-weight: 500; }
+@media (max-width: 840px) {
+  .qc-units { display: block; }
+  .qc-unit, .qc-unit:first-child { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; align-items: baseline;
+    padding: 12px 0; border: none; border-top: 1px solid var(--line); }
+  .qc-unit small { grid-area: 1 / 2; justify-self: end; }
+  .qc-unit > div { justify-self: end; }
+  .qc-final { margin-top: 0; }
+}
+@media (max-width: 640px) {
+  .course-page.qc-course .studio-banner { padding-top: 108px; }
+  .course-page.qc-course .studio-banner::after { inset: 0 0 auto 0; width: 100%; height: 114px; background-size: cover;
+    mask-image: linear-gradient(black 60%, transparent); }
+  .course-page.qc-course .studio-banner :is(h2, p) { max-width: 100%; }
+  .markdown .qc-example, .markdown .qc-objective { padding: 14px; }
+}
+.markdown .qc-guest-map { border-block: 1px solid var(--line); padding: 12px 0; margin: 14px 0; }
+.markdown .qc-guest-map summary { font-weight: 600; cursor: pointer; }
+.markdown .qc-guest-map p { color: var(--muted); font-size: 14px; }
+.qc-syllabus .qc-unit > div a, .qc-syllabus .qc-final a, .qc-syllabus .qc-heading a {
+  color: color-mix(in srgb, #0fb8ae 42%, var(--text)); font-weight: 600;
+}

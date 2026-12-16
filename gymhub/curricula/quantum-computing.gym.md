@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-What can a quantum computer tell us that a classical one would struggle to calculate? Start with a two-qubit experiment and work up to evaluating a proposed quantum chemistry calculation. The first five tracks use complex linear algebra, tensor products and probability. Python labs use the standard library. Six review tracks cover circuit fundamentals through benchmark analysis.
+Learn to evaluate a proposed quantum speedup, from the first two-qubit experiment to the final cost estimate. Each of five units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -25,21 +25,27 @@ What can a quantum computer tell us that a classical one would struggle to calcu
 - [Initial state preparation for quantum chemistry](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.040339): Compare state preparation cost with the number of repetitions it saves.
 - [Evaluating the evidence for exponential quantum advantage in ground-state quantum chemistry](https://www.nature.com/articles/s41467-023-37587-6): Examine which assumptions a speedup depends on.
 
-# Quantum information · Certifying entanglement
+# 01 · Entanglement and measurement
 Derive a state-independent Bell fidelity bound, simulate a partial trace and quantify how decoherence and sampling affect the claim.
 
 ## What can you learn from two bits?
 id: quantum_intro
 difficulty: medium
-minutes: 6
+minutes: 9
 summary: Run a two-qubit experiment and discover why the choice of measurement matters.
 concepts: qubits, measurement basis, interference, entanglement
 
-Imagine you want to predict the lowest energy of a molecule. A classical computer can do this for small systems. As the number of interacting electrons grows, keeping track of all their possible arrangements can become expensive. A quantum computer offers a way to represent those possibilities using another quantum system. There’s a catch. **When you measure the qubits, you get just one string of bits.**
+<aside class="qc-objective"><span class="qc-tag">Unit 01 of 05 · Learning goal</span><p>Distinguish a Bell pair from a shared random bit and explain what two noisy measurements can establish.</p></aside>
+
+Why might a quantum computer help with chemistry? Consider the task of finding the lowest energy of a molecule. Classical computers can solve small instances directly. As the number of interacting electrons grows, keeping track of all their possible arrangements can become expensive. A quantum computer offers a way to represent those possibilities using another quantum system. There’s a catch. **When you measure the qubits, you get just one string of bits.**
 
 <img class="quantum-art" src="/static/quantum-light.webp" alt="A wave of light splitting into two paths.">
 
-How do you get a useful answer out of that string? Start with two qubits and a puzzle you can solve in a minute.
+How do you get a useful answer from one string at a time? We’ll start with two **qubits**. Each gives one bit when you measure it. Choose a measurement that makes two competing explanations predict different results.
+
+**How to study.** Keep a lab notebook. Before each simulation, write down your prediction. Afterward, record the observation and one assumption that could change your conclusion. You’ll use the same three questions in your [final referee report](#/gym/quantum-computing/referee_report).
+
+<details class="qc-prep"><summary>What background do I need?</summary><p>The derivations use complex numbers, matrix multiplication, tensor products and probability. The labs use standard Python and run on a CPU. If a step feels unfamiliar, review <a href="#/gym/quantum-computing/first_shot">amplitudes and measurement</a>, <a href="#/gym/quantum-computing/interference">the Hadamard gate</a> or <a href="#/gym/quantum-computing/bell_pair">two-qubit states</a>. Return here for the experiment.</p></details>
 
 #### Two sources, identical results
 
@@ -49,11 +55,13 @@ One source flips a fair coin and prepares both qubits as 0 for heads or both as 
 00   11   11   00   11   00   00   11
 ```
 
-One **shot** means preparing a fresh pair and measuring it once. The two sources give exactly the same probabilities. Even a million shots in this setting couldn't tell them apart.
+One **shot** means preparing a fresh pair and measuring it once. The two sources give exactly the same probabilities. Even a million shots in this setting could not tell them apart.
 
 #### Change what you measure
 
-The simulator starts with a Bell pair at step 3. Leave **Error** set to **None**. Select **Run 100 shots** and check how often the bits disagree. Then select **H on both** at step 4 and run another 100 shots. What changed?
+1. **Predict.** If you measure two matching bits 100 times, have you proved that the qubits are entangled? Write down one alternative explanation.
+2. **Measure in Z.** At step 3, leave **Error** set to **None**. Select **Run 100 shots**. Count the disagreements by adding the counts for 01 and 10.
+3. **Measure in X.** Select **H on both** at step 4. Run 100 fresh shots. Compare the number of disagreements with your prediction.
 
 ```widget
 quantum mode=bell step=3
@@ -63,11 +71,56 @@ H is the Hadamard gate. Applying it to each qubit just before readout lets you m
 
 The bars show **amplitudes**, the numbers whose squared magnitudes give the outcome probabilities. Try **Z on A** in the Error menu. Compare steps 3 and 4 again. At step 3 the sign of one amplitude flips, but its probability stays the same. At step 4 the bits always disagree. This is **interference** at work. The final gates combine amplitudes so a previously invisible sign changes which outcomes can occur.
 
-#### From two bits to a research paper
+#### Read a laboratory record
 
-That sign is a clue to how quantum algorithms work. Later you'll use interference to estimate energy in a simple model. Along the way you'll [build a decoder](#/gym/quantum-computing/symplectic_checks) to protect quantum information and [turn a phase into an energy](#/gym/quantum-computing/two_level_model). Your final task is to [review a speedup claim](#/gym/quantum-computing/referee_report) using published gate counts.
+Suppose an unknown device sends a Bell pair on some trials and a shared coin on the rest. Assume ideal detectors. Here are illustrative counts from fresh preparations, with the same mixing fraction in both settings.
 
-If you'd like a refresher on the bars and signs, try [amplitudes](#/gym/quantum-computing/first_shot) and [the Hadamard gate](#/gym/quantum-computing/interference). Otherwise, take the experiment one step further. **If the bits sometimes disagree in both settings, how much noise can you tolerate before the evidence for entanglement disappears?**
+| Setting | 00 | 01 | 10 | 11 | Total |
+|---|---|---|---|---|---|
+| Z | 98 | 0 | 0 | 102 | 200 |
+| X | 83 | 16 | 14 | 87 | 200 |
+
+<section class="qc-example">
+<span class="qc-tag">Worked example 01</span>
+<h4>How often did the source send a Bell pair?</h4>
+<p>Let f be the fraction of Bell trials. Use the X row to estimate f.</p>
+<ol>
+<li><b>Count disagreements.</b> The 01 and 10 columns give 16 + 14 = 30. The observed rate is 30/200 = 0.15.</li><li><b>Write the prediction.</b> A Bell trial never disagrees in X. A coin trial disagrees half the time. The predicted rate is 0 × f + ½ × (1 − f).</li><li><b>Solve and check.</b> Set 0.15 = ½ × (1 − f). This gives f = 0.70. Of 200 trials, about 60 would be coin trials, producing 30 disagreements on average.</li>
+</ol>
+<details><summary>Could the Z row alone give the same estimate?</summary><p>No. Both sources always match in Z, so every value of f predicts the same Z distribution. The 70% estimate also depends on our two-source model. We will drop that assumption in the next lecture.</p></details>
+</section>
+
+**Your turn.** [Interpret a new pair of measurements](#/gym/quantum-computing/bell_counts).
+
+## Lab notebook · Infer the mixture
+id: bell_counts
+difficulty: medium
+minutes: 5
+concepts: measurement basis, conditional probability, statistical inference
+
+<p class="qc-practice">Problem set 01 · <a href="#/gym/quantum-computing/quantum_intro">Revisit the worked example</a></p>
+
+A device sends a positive-sign Bell pair with probability f and a shared random bit otherwise. An ideal X measurement gives a mismatch with probability zero on a Bell trial and ½ on a shared-bit trial. In Z, the bits always match for both sources.
+
+| Setting | 00 | 01 | 10 | 11 |
+|---|---|---|---|---|
+| Z | 149 | 0 | 0 | 151 |
+| X | 121 | 29 | 31 | 119 |
+
+Estimate f by matching the predicted X mismatch rate to the observed frequency. Then use the fitted model to predict the **expected number** of X mismatches in 500 fresh trials. Give both rates as decimals between 0 and 1.
+
+### Blanks
+Observed X mismatch rate [[0.20 ± 0.0001]]. Estimated Bell fraction [[0.60 ± 0.0001]]. Expected number of mismatches [[100]].
+
+### Hints
+- Only the 01 and 10 columns count as mismatches. Use the X row alone for the denominator.
+- Only the shared-bit trials can disagree, and half of them do so on average.
+- Multiply the predicted mismatch probability by the number of future trials.
+
+### Explanation
+The X row contains 300 trials with 29 + 31 = 60 mismatches. The observed rate is 0.20. Because only half the shared-bit trials are expected to disagree, their estimated fraction is twice 0.20, or 0.40. That leaves 0.60 for Bell pairs. The model predicts 500 × 0.20 = 100 disagreements on average.
+
+A different preparation error could also explain these data. In the [next lecture](#/gym/quantum-computing/certify_bell) you will use the two measurements to bound the overlap with a Bell pair without assuming this mixture.
 
 ## Can two measurement settings certify entanglement?
 id: certify_bell
@@ -76,7 +129,7 @@ minutes: 13
 summary: Bound the Bell fidelity of an arbitrary two-qubit state using two commuting observables.
 concepts: density operators, entanglement witness, Born rule, stabilizers, Bell fidelity
 
-In the [opening experiment](#/gym/quantum-computing/quantum_intro) we compared a Bell pair with one specific coin-based source. Now consider **every** source that prepares the qubits separately, possibly using shared randomness. Each such preparation is a product state, and randomly choosing among them gives a mixture of product states.
+The [lab notebook](#/gym/quantum-computing/bell_counts) asked how often a device used one of two known preparations. What if the device can prepare other states? Now consider **every** source that prepares the qubits separately, possibly using shared randomness. Each such preparation is a product state, and randomly choosing among them gives a mixture of product states.
 
 Our target Bell pair is $\lvert\Phi^+\rangle=(\lvert00\rangle+\lvert11\rangle)/\sqrt2$. The symbols $\lvert00\rangle$ and $\lvert11\rangle$ label two basis vectors. Their equal positive amplitudes give the matching outcomes we saw in both settings.
 
@@ -334,15 +387,20 @@ The damping strength is [[0.36 ± 0.001]]. The stochastic Z probability is [[0.2
 ### Explanation
 The X expectation is 0.74 − 0.26 = 0.48. Damping accounts for a factor of 0.8. That leaves 0.6, so p = 0.20. A coherent rotation with cosine 0.6 predicts exactly the same two numbers but a Y expectation of magnitude 0.8 × 0.8 = 0.64. The stochastic model predicts zero. A third measurement tests the assumption that made the original inference possible.
 
-# Quantum error correction · Build a decoder
+
+# 02 · Quantum error correction
 Use binary symplectic algebra to audit a five-qubit code, classify logical failures and implement exact maximum-likelihood decoding.
 
 ## From Pauli strings to a binary check matrix
 id: symplectic_checks
 difficulty: hard
-minutes: 12
+minutes: 15
 summary: Derive the symplectic syndrome rule and distinguish a code's stabilizer from its logical operators.
 concepts: Pauli group, stabilizer codes, symplectic form, syndrome, logical operators
+
+<aside class="qc-objective"><span class="qc-tag">Unit 02 of 05 · Learning goal</span><p>Translate a Pauli error into four check results and explain why more than one error can produce them.</p></aside>
+
+In the last unit you saw two noise processes produce identical observations. Can you learn enough about an error to reverse it while keeping the encoded state private?
 
 The Bell certificate used two commuting observables whose joint +1 eigenspace has dimension one. Quantum error correction deliberately leaves a larger eigenspace so an unknown state can live inside it. Our task is to discover which physical errors act identically on that space.
 
@@ -377,11 +435,25 @@ The stabilizer S contains the 16 products of generators. The set of Paulis commu
 
 **Critical distinction.** A zero syndrome says the state is in the code space. A logical operation can preserve the space while changing the encoded information. For the general construction, see [IBM's stabilizer code notes](https://quantum.cloud.ibm.com/learning/en/courses/foundations-of-quantum-error-correction/stabilizer-formalism/stabilizer-codes).
 
+<section class="qc-example">
+<span class="qc-tag">Worked example 02</span>
+<h4>Which checks detect a flip on wire three?</h4>
+<p>An X error on the third wire is written IIXII. Read the third column of the four checks above.</p>
+<ol>
+<li><b>Extract the column.</b> From top to bottom it reads Z, Z, X, I. The other four wires have identity errors, so they contribute zero.</li><li><b>Compare with X.</b> Each Z anticommutes with X and contributes 1. The X and I commute with X and contribute 0.</li><li><b>Write the syndrome.</b> In generator order the result is <code>1100</code>. It tells you which checks changed sign.</li>
+</ol>
+<details><summary>What would a Y on that same wire produce?</summary><p>Y anticommutes with both X and Z. The first three checks now change sign, giving 1110. Equivalently, XOR the X syndrome 1100 with the Z syndrome 0010.</p></details>
+</section>
+
+**Your turn.** [Diagnose a two-qubit error](#/gym/quantum-computing/syndrome_collision).
+
 ## Find a collision the decoder cannot resolve
 id: syndrome_collision
 difficulty: hard
 minutes: 7
 concepts: syndrome, logical errors, decoding ambiguity
+
+<p class="qc-practice">Problem set 02 · <a href="#/gym/quantum-computing/symplectic_checks">Revisit the worked example</a></p>
 
 The checks are `XZZXI, IXZZX, XIXZZ, ZXIXZ` in that order. Each contributes bit 1 if an odd number of sites contain distinct nonidentity letters. The true error is `XXIII`. The decoder chooses a single-qubit correction with the same syndrome.
 
@@ -633,17 +705,20 @@ For this fixed code the difference between logical and physical error changes si
 
 For an experimental comparison, inspect [the surface-code memory experiment](https://pubmed.ncbi.nlm.nih.gov/39653125/). Identify what changed between code sizes, what the authors measured per cycle and which extra evidence would be needed to forecast a long computation.
 
-# Advanced · Quantum phase estimation
+
+# 03 · Phase estimation
 Recover a hidden phase from controlled gates, derive the inverse Fourier transform readout and simulate finite precision.
 
 ## How can an invisible phase become measurable?
 id: phase_kickback
 difficulty: medium
-minutes: 8
+minutes: 11
 summary: Derive phase kickback by following the two branches of a controlled operation.
 concepts: eigenstates, complex numbers, controlled gates, phase kickback
 
-Suppose a machine applies a gate U to a particular state and returns that state multiplied by i. You can run U as often as you like. Measuring just that output gives exactly the same statistics as doing nothing. **How could you tell whether the machine worked?**
+<aside class="qc-objective"><span class="qc-tag">Unit 03 of 05 · Learning goal</span><p>Recover the direction of a phase using two interference experiments.</p></aside>
+
+A decoder can protect a superposition. What useful information can you extract from its phase? Suppose a machine applies a gate U to a particular state and returns that state multiplied by i. You can run U as often as you like. Measuring just that output gives exactly the same statistics as doing nothing. **How could you tell whether the machine worked?**
 
 You need access to a **controlled** version of the operation. We will derive why that changes the experiment. This track assumes the [Hadamard rule](#/gym/quantum-computing/interference) and the idea of a [control wire](#/gym/quantum-computing/bell_pair). The main new mathematical tool is a rotating arrow.
 
@@ -683,11 +758,25 @@ $$P(0)=\frac{1+\cos(2\pi\phi)}{2}.$$
 
 **Check the extremes.** For z = 1 the control always reads 0. For z = −1 it always reads 1. For z = i the answer is random. Unfortunately z = −i gives exactly the same distribution. One experiment has revealed something about the phase while leaving a genuine ambiguity.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example 03</span>
+<h4>Which way did the phase rotate?</h4>
+<p>Suppose the first experiment gives P(0) = 0.75 exactly. Restrict the phase to one turn.</p>
+<ol>
+<li><b>Recover the cosine.</b> Twice the probability minus one gives cos(2πφ) = 0.5. Both ⅙ and ⅚ of a turn fit.</li><li><b>Rotate the reference.</b> Insert a gate that multiplies the second branch by −i before the last H. This subtracts a quarter turn. The new cosine is the original sine.</li><li><b>Compare predictions.</b> At ⅙ of a turn the sine is √3/2, giving P(0) ≈ 0.933. At ⅚ the sine is negative, giving P(0) ≈ 0.067.</li>
+</ol>
+<details><summary>In 200 shots you see 14 zeros. Which direction fits?</summary><p>The observed frequency is 14/200 = 0.07, close to the prediction for ⅚ of a turn. Sampling makes this evidence for that candidate rather than an exact phase determination.</p></details>
+</section>
+
+**Your turn.** [Recover the missing direction](#/gym/quantum-computing/sine_probe).
+
 ## Recover the missing direction
 id: sine_probe
 difficulty: hard
 minutes: 5
 concepts: phase kickback, quadrature, complex phase
+
+<p class="qc-practice">Problem set 03 · <a href="#/gym/quantum-computing/phase_kickback">Revisit the worked example</a></p>
 
 The control before its final H is `[1, z]/√2` with $z=e^{2\pi i\phi}$. The standard experiment gives a 50% chance of zero. The only candidates are φ = ¼ and φ = ¾.
 
@@ -879,16 +968,19 @@ solve(4, 0.3125) == [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ### Editorial
 For each frequency y, use `angle = 2j * math.pi * (phase - y/m)`. Sum `cmath.exp(k * angle)` over k, divide by m, then square the magnitude. Moving abs inside the sum would erase the cancellation. This direct classical simulation uses O(M²) time and O(M) output space. A classical FFT can produce the distribution in O(M log M) time. The quantum circuit samples a bin, so comparing these runtimes alone cannot establish a speedup.
 
+**Next unit.** You can now predict which phase bins will light up. In [spectroscopy](#/gym/quantum-computing/two_level_model) you will infer physical energies from those bins.
 
-# Advanced · From phase to energy
+# 04 · Energy spectroscopy
 Solve a two-level Hamiltonian, identify ambiguous measurements and compare the cost of two ground-state experiments.
 
 ## What does it mean to measure energy?
 id: two_level_model
 difficulty: hard
-minutes: 8
+minutes: 11
 summary: Find the eigenstates of a two-site Hamiltonian and connect them to a circuit.
 concepts: Hamiltonian, eigenvalues, ground state, matrix multiplication
+
+<aside class="qc-objective"><span class="qc-tag">Unit 04 of 05 · Learning goal</span><p>Find an energy gap and predict which energies a measurement can return.</p></aside>
 
 Imagine a particle that can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
 
@@ -924,11 +1016,25 @@ K takes `[1, 0]` to `[2, −1]`. This is not a scalar multiple of the input. The
 
 For this little model, H sends the ground state to 0 and the excited state to 1. You can measure the energy with one H and a bit measurement because you already know the eigenbasis. The interesting problem is what to do when you can implement time evolution but do not know the full eigenbasis.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example 04</span>
+<h4>Predict a spectrum before running the circuit</h4>
+<p>Use the two-site model above. The preparation has probability ¼ of being in the ground state and ¾ in the excited state.</p>
+<ol>
+<li><b>Find the peaks.</b> The energy eigenvalues are 1 and 3. Their difference, the spectral gap, is 2.</li><li><b>Predict the counts.</b> Over 80 shots, expect 20 readings at 1 and 60 at 3. The initial state determines these weights.</li><li><b>Compute the mean.</b> The predicted sample mean is (20 × 1 + 60 × 3)/80 = 2.5. No individual measurement of this model can return 2.5.</li>
+</ol>
+<details><summary>If both diagonal entries increase by 5, which numbers change?</summary><p>Adding 5 times the identity preserves the eigenvectors. The peaks move to 6 and 8 and the mean to 7.5. The gap remains 2 and the weights stay the same.</p></details>
+</section>
+
+**Your turn.** [Calculate a new spectral gap](#/gym/quantum-computing/coupling_gap).
+
 ## Change the coupling
 id: coupling_gap
 difficulty: medium
 minutes: 4
 concepts: eigenstates, spectral gap, coupling
+
+<p class="qc-practice">Problem set 04 · <a href="#/gym/quantum-computing/two_level_model">Revisit the worked example</a></p>
 
 A new two-site Hamiltonian maps `[a, b]` to `[4a − 1.5b, −1.5a + 4b]`. Its two eigenstates are `[s, s]` and `[s, −s]` with `s = 1/√2`. An eigenvalue is the factor by which the matrix scales its eigenstate.
 
@@ -1162,17 +1268,20 @@ Squaring the amplitude gives `p = 2^(-n)`. At fixed confidence the proposed batc
 
 A better preparation could change the argument. It would need its own cost and overlap analysis. For a real example, revisit [the iron–molybdenum benchmark](#/gym/quantum-computing/evidence) and compare the assumptions with [the analysis of ground-state quantum advantage](https://www.nature.com/articles/s41467-023-37587-6). Ask which quantities were measured, which were extrapolated and which might change with a better algorithm.
 
-# Hamiltonian algorithms · Qubitization and resource estimates
+
+# 05 · Qubitization and resource estimates
 Build a unitary that encodes a Hamiltonian, derive its walk spectrum and audit the cost of a proposed chemistry calculation.
 
 ## How can a unitary encode a Hamiltonian?
 id: block_encoding
 difficulty: hard
-minutes: 12
+minutes: 15
 summary: Derive a block encoding from a signed sum of Pauli operators.
 concepts: linear combination of unitaries, block encoding, Hamiltonian simulation, ancillas
 
-The spectroscopy track assumed access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy. Start with a Hermitian Hamiltonian $K=\sum_j a_j P_j$ where the $P_j$ are Pauli strings and the coefficients are real and nonzero. Define $\lambda=\sum_j |a_j|$. The triangle inequality guarantees $\|K\|\le\lambda$ in operator norm.
+<aside class="qc-objective"><span class="qc-tag">Unit 05 of 05 · Learning goal</span><p>Build a block encoding and predict how a change in normalization affects the measured signal.</p></aside>
+
+So far we have priced repeated attempts assuming access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy. Start with a Hermitian Hamiltonian $K=\sum_j a_j P_j$ where the $P_j$ are Pauli strings and the coefficients are real and nonzero. Define $\lambda=\sum_j |a_j|$. The triangle inequality guarantees $\|K\|\le\lambda$ in operator norm.
 
 Use an index register alongside the system. PREPARE is any unitary A that maps the all-zero index to
 
@@ -1204,11 +1313,25 @@ The square roots in A are essential. Using amplitudes proportional to the coeffi
 
 For $K=3X+4Z$, λ = 7. Since XZ + ZX = 0, $K^2=25I$. An input of unit norm gives probability $\|K|\psi\rangle\|^2/\lambda^2=25/49$ of measuring index zero. The other outcome carries the remaining probability. Qubitization keeps both branches coherent and uses a reflection to turn the energy into a phase.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example 05</span>
+<h4>Price a known energy offset</h4>
+<p>Encode K = 6I + 3Z. On the state |1⟩, the Z eigenvalue is −1. Compare a direct encoding with one that removes the known offset.</p>
+<ol>
+<li><b>Direct encoding.</b> The energy is 6 − 3 = 3. Adding the absolute coefficients gives λ = 9. The zero-index probability is (3/9)² = 1/9.</li><li><b>Shifted encoding.</b> For 3Z alone the energy is −3 and λ = 3. The same probability becomes (−3/3)² = 1.</li><li><b>Recover the energy.</b> Add 6 to the signed estimate of −3 to recover 3. A larger success probability alone cannot tell you the sign.</li>
+</ol>
+<details><summary>Does this establish a ninefold reduction in runtime?</summary><p>No. This ratio describes one projection. A coherent walk uses both branches. Compare its query count, cost per query and state preparation overhead before claiming a time saving.</p></details>
+</section>
+
+**Your turn.** [Compare two encodings of the same problem](#/gym/quantum-computing/identity_shift).
+
 ## Remove an expensive identity term
 id: identity_shift
 difficulty: hard
 minutes: 6
 concepts: spectral shift, normalization, postselection
+
+<p class="qc-practice">Problem set 05 · <a href="#/gym/quantum-computing/block_encoding">Revisit the worked example</a></p>
 
 For $K=8I+3X+4Z$, prepare an eigenstate of $K-8I$ with eigenvalue −5. Compare two block encodings. The direct one uses all three terms. The shifted one omits the known 8I, then adds 8 to the final energy estimate. In each case use the sum of absolute coefficients as λ.
 
@@ -1407,13 +1530,15 @@ Runs [[11]], hours [[977.7778 ± 0.01]], coefficient of 10⁻¹⁴ [[2.84091 ± 
 ### Explanation
 Ten misses have probability 0.05631 and eleven have probability 0.04224. The minimum schedule uses 352 billion gates, taking at least 3,520,000 seconds. The union bound requires $p\cdot352\times10^9\le0.01$, giving $p\le2.84091\times10^{-14}$ to the displayed precision. Sampling failure and any gate fault together have probability at most about 5.224% under this model. The two separate budgets do not guarantee a combined 5% bound.
 
-## Referee report · Does the speedup survive?
+## Final assignment · Does the speedup survive?
 id: referee_report
 difficulty: hard
 minutes: 20
 words: 120-320
 pass_score: 0.8
 concepts: peer review, quantum advantage, chemistry, classical baselines
+
+<aside class="qc-objective"><span class="qc-tag">Final assignment · Referee report</span><p>Use your lab notebook to separate the reported measurement, the model assumptions and the conclusion. Your reader is deciding whether to fund a larger calculation.</p></aside>
 
 A proposal claims **“Tensor hypercontraction makes the Li calculation 16.6 times faster and establishes quantum advantage.”** Write a referee report of 120–320 words. Recommend accepting, qualifying or rejecting the claim. State the strongest narrower result the data support.
 
