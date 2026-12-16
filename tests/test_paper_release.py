@@ -117,3 +117,41 @@ def test_publisher_transmits_only_paper_ids_and_matching_exercises(tmp_path):
     (tmp_path / "QUEUE").write_text("bad/id")
     with pytest.raises(ValueError):
         publish.batch(tmp_path)
+
+
+def test_temporary_source_failure_can_recover_without_spending_an_extra_slot(board, monkeypatch):
+    pid = paper().arxiv
+    board.store.set(papers.META, "automatic", {"window": 4, "ids": [pid, "2612.00002"]})
+    attempts = []
+
+    def fetch(arxiv):
+        attempts.append(arxiv)
+        if len(attempts) == 1:
+            raise release.httpx.ReadTimeout("timeout")
+        return paper()
+
+    monkeypatch.setattr(release.pp, "fetch", fetch)
+    monkeypatch.setattr(release.time, "sleep", lambda delay: None)
+    approved = assess(sample())
+    monkeypatch.setattr(release, "assess", lambda source, exercise: approved)
+    items = [{"id": pid}, {"id": "2612.00003"}]
+    assert not release.run(board.store, items, 4)
+    assert not release.run(board.store, items, 4)
+    assert attempts == [pid, pid]
+    assert board.store.get(papers.META, "automatic")["charged"] == [pid]
+    assert board.store.get(papers.META, "daily")["count"] == 1
+
+
+def test_partial_job_receipt_still_checks_successes_and_reports_drafts(tmp_path, monkeypatch):
+    items = [{"id": "2612.00001"}, {"id": "2612.00002"}, {"id": "2612.00003"}]
+    rows = [dict(id=item["id"], status=status) for item, status in zip(items, ("failed", "draft", "published"))]
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setattr(publish.subprocess, "run", lambda cmd: SimpleNamespace(returncode=1))
+    monkeypatch.setattr(publish.subprocess, "check_output", lambda cmd: json.dumps([{"jsonPayload": {"results": rows}}]))
+    seen = []
+    monkeypatch.setattr(publish, "public", lambda pid: seen.append(pid) or True)
+    with pytest.raises(RuntimeError, match="processing failure"):
+        publish.publish(items)
+    assert seen == ["2612.00003"]
+    summary = (tmp_path / "summary").read_text()
+    assert "1 published" in summary and "1 awaiting review" in summary and "2612.00001" in summary

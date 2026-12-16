@@ -37,7 +37,7 @@ A missing feed day or unavailable PDF produces a warning. If all feeds or the li
 
 ### Publication and review
 
-The private Cloud Run job receives only public arXiv IDs and related exercise examples. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per paper, with bounded input and output. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
+The private Cloud Run job receives only public arXiv IDs and related exercise examples. Transient source failures retry twice before consuming a model slot. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per paper, with bounded input and output. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
 
 Each public path must have five steps including prediction and transfer. Every reading step must retain its source link and quote. A different model solves the five exercises and the prediction without seeing their keys, then evaluates the full lesson against the source in a separate call. A missing vote, unsupported claim, ambiguous question or disagreement blocks automatic publication. These checks can miss errors. They do not reproduce experiments.
 

@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from urllib.request import urlopen
 
 
@@ -32,30 +33,30 @@ def publish(items):
     payload = base64.b64encode(json.dumps(items).encode()).decode()
     if len(payload) > 16000:
         raise ValueError("Oversize selection")
+    receipt = uuid.uuid4().hex
     result = subprocess.run(["gcloud", "run", "jobs", "execute", "gymhub-paper-publish",
-                             "--region=us-central1", "--wait", "--format=value(metadata.name)",
-                             "--update-env-vars=GYMHUB_PAPER_BATCH=" + payload], stdout=subprocess.PIPE, text=True)
-    result.check_returncode()
-    execution = result.stdout.strip()
-    if not re.fullmatch("gymhub-paper-publish-[a-z0-9]+", execution):
-        raise ValueError("Expected Cloud Run execution name")
+                             "--region=us-central1", "--wait",
+                             "--update-env-vars=GYMHUB_RECEIPT=" + receipt + ",GYMHUB_PAPER_BATCH=" + payload])
     query = ('resource.type="cloud_run_job" AND resource.labels.job_name="gymhub-paper-publish" '
-             f'AND labels."run.googleapis.com/execution_name"="{execution}" AND jsonPayload.outcome:*')
+             f'AND jsonPayload.receipt="{receipt}" AND jsonPayload.outcome="complete"')
     ids = {item["id"] for item in items}
     for _ in range(12):
-        logs = json.loads(subprocess.check_output(["gcloud", "logging", "read", query, "--limit=10",
+        logs = json.loads(subprocess.check_output(["gcloud", "logging", "read", query, "--limit=1",
                                                   "--format=json(jsonPayload)"]))
-        outcomes = {e["jsonPayload"]["paper"]: e["jsonPayload"]["outcome"] for e in logs}
-        if "complete" in outcomes.values():
+        if logs:
+            outcomes = {e["id"]: e["status"] for e in logs[0]["jsonPayload"].get("results", [])}
             break
         time.sleep(5)
     else:
         raise RuntimeError("Missing job receipt")
     released = {pid for pid in ids if outcomes.get(pid) == "published"}
     pending = {pid for pid in ids if outcomes.get(pid) == "draft"}
+    failures = {pid for pid in ids if outcomes.get(pid) == "failed"}
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print("## Publication\n", file=summary)
         print(f"{len(released)} published · {len(pending)} awaiting review", file=summary)
+        if failures:
+            print("Processing failed for " + ", ".join(sorted(failures)), file=summary)
         if pending:
             print("\n[Review uncertain drafts in Papers](https://gymhub.dev/#/papers)", file=summary)
         for pid in sorted(released):
@@ -73,6 +74,8 @@ def publish(items):
             if time.monotonic() > deadline:
                 raise RuntimeError("Published paths missing from the guest reader")
             time.sleep(15)
+    if result.returncode or failures:
+        raise RuntimeError("Publication job reported a processing failure")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,8 @@ import os
 import re
 import time
 
+import httpx
+
 from gymhub import llm, paperpaths as pp
 from gymhub.board import papers
 from gymhub.store import open_store, now
@@ -23,6 +25,9 @@ page link with a short verbatim find phrase and one claim with an exact 8-30 wor
 Preserve punctuation and every measured value. Use only a single passage per quote. Keep quotes under
 260 characters. All aids should teach a concrete mechanism in 80-140 words. Include a worked toy example,
 a specific limitation and a control. Do not reveal the main result before the prediction.
+The title, blurb, problem and method must not state the outcome. Identify the precise data, metric,
+hardware or resource caps and any exceptions behind the chosen result. Do not generalize outside them.
+Make the final check a counterfactual or small calculation that depends on the specific mechanism in the paper.
 On the results step include "prediction": {"prompt":"...", "options":["...","..."], "correct":0,
 "why":"..."} asking for the direction of a measured comparison. Zero-based index. Name both conditions.
 All five checks need distinct questions, a useful "hint" and a worked "why". Use plausible distractors.
@@ -50,12 +55,28 @@ class AlreadyHandled(Exception):
 
 
 def reserve(store, pid, window):
+    """Charge only after successful source retrieval. Preserve earlier pre-fetch reservations."""
     def claim(doc):
-        ids = doc["ids"] if doc and doc["window"] == window else []
-        if (doc and doc["window"] > window) or pid in ids or len(ids) >= MAX_PAPERS:
+        if doc and doc["window"] > window:
             raise AlreadyHandled
-        return {"window": window, "ids": ids + [pid]}
+        current = doc if doc and doc["window"] == window else {}
+        ids = current.get("ids", [])
+        charged = current.get("charged", [])
+        if pid in charged or (pid not in ids and len(ids) >= MAX_PAPERS):
+            raise AlreadyHandled
+        return {"window": window, "ids": list(dict.fromkeys(ids + [pid])), "charged": charged + [pid]}
     store.transact(papers.META, "automatic", claim)
+
+
+def fetch_source(pid):
+    for attempt in range(3):
+        try:
+            return pp.fetch(pid)
+        except (httpx.HTTPError, LookupError) as exc:
+            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            if attempt == 2 or (code and code < 500 and code not in (408, 429)):
+                raise
+            time.sleep(7 * (attempt + 1))
 
 
 def issues(path, report):
@@ -192,7 +213,7 @@ def save(store, pid, path, report, window):
 
 
 def run(store, batch, window):
-    failed = False
+    outcomes = {}
     count = 0
     for item in batch[:4]:
         pid = item["id"]
@@ -201,26 +222,35 @@ def run(store, batch, window):
         try:
             if papers._available(store, pid):
                 continue
+            state = store.get(papers.META, "automatic") or {}
+            if state.get("window") == window:
+                if pid in state.get("charged", []):
+                    continue
+                if len(state["ids"]) >= MAX_PAPERS and pid not in state["ids"]:
+                    continue
+            paper = fetch_source(pid)
             reserve(store, pid, window)
             count += 1
-            paper = pp.fetch(pid)
             papers._take_slot(store)
             path, report = assess(paper, item.get("exercise"))
             path["submitted"] = paper.published
             status = save(store, pid, path, report, window)
+            outcomes[pid] = status
             print(json.dumps({"paper": pid, "outcome": status, "cost": report["usd"]}), flush=True)
         except AlreadyHandled:
             continue
         except Exception as exc:
             # Never put source, credentials, model output or request bodies into logs.
+            outcomes[pid] = "failed"
+            code = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else getattr(exc, "status", None)
             print(json.dumps({"paper": pid, "outcome": "failed", "error": type(exc).__name__,
-                              "status": getattr(exc, "status", None)}), flush=True)
-            failed = True
+                              "status": code}), flush=True)
         if count >= MAX_PAPERS:
             break
         time.sleep(3.1)
-    print(json.dumps({"paper": "cycle", "outcome": "complete"}), flush=True)
-    return failed
+    print(json.dumps({"paper": "cycle", "outcome": "complete", "receipt": os.getenv("GYMHUB_RECEIPT", ""),
+                      "results": [{"id": k, "status": v} for k, v in outcomes.items()]}), flush=True)
+    return "failed" in outcomes.values()
 
 
 if __name__ == "__main__":
