@@ -65,6 +65,43 @@ def test_core_units_pair_examples_with_practice(course):
         assert any(course.meta(slug)["kind"] == "code" for slug in rest)
 
 
+def test_advanced_unit_transitions(course):
+    units = [track["exercises"] for track in course.manifest["tracks"][1:6]]
+    bridges = ["parity_probe", "logical_phase", "phase_to_energy", "price_a_call"]
+    for unit, bridge, following in zip(units[:-1], bridges, units[1:], strict=True):
+        assert unit[-1] == bridge
+        assert course.meta(bridge)["kind"] == "lesson"
+        assert f"#/gym/quantum-computing/{following[0]}" in course.statement(bridge)
+        assert f"#/gym/quantum-computing/{bridge}" in course.statement(following[0])
+
+    for slug in bridges + [
+        "schmidt_spectrum", "channel_identification", "logical_cosets", "controlled_powers",
+        "fourier_readout", "energy_spectrum", "overlap_budget", "walk_spectrum", "chemistry_resources",
+    ]:
+        text = course.statement(slug)
+        assert '<section class="qc-example">' in text and "<details><summary>" in text, slug
+
+
+def test_advanced_examples_match_lab_solutions(course):
+    gym = load_gym(course.root)
+    reduced = gym.load("reduced_qubit").reference
+    assert reduced([[[0.5, 0], [0.5, 0]], [[0.5, 0], [-0.5, 0]]]) == pytest.approx([0.5, 0, 0, 0.5, 1])
+    assert reduced([[[0.5, 0], [0.5, 0]], [[0.5, 0], [0, 0.5]]])[1:3] == pytest.approx([0.25, -0.25])
+
+    readout = gym.load("qpe_distribution").reference
+    assert readout(3, 20/64)[2:4] == pytest.approx([0.41053, 0.41053], abs=0.000005)
+    for bits, bins in [(3, [7, 5]), (4, [14, 10])]:
+        for energy, peak in zip([1, 3], bins, strict=True):
+            phase = (-energy/8) % 1
+            assert readout(bits, phase)[peak] == pytest.approx(1)
+
+    price = gym.load("price_experiment").reference
+    assert price([[0, 50]], 6, 200, 95) == [0, 5, 63000]
+    assert price([[0, 50]], 5, 500, 95) == [0, 5, 77500]
+    apply_filter = gym.load("spectral_filter").reference
+    assert apply_filter([[0.5, 0], [0, 0]], [2, 3], [0, 0, 1]) == pytest.approx([-1, -3])
+
+
 def test_lab_notebook_uses_only_x_measurements(course):
     slug = "bell_counts"
     key = course.answer_key(slug)

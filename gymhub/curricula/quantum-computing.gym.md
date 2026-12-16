@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. Each of five advanced units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
+Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. In each of five advanced units, work through examples, solve problems and test your reasoning in Python. Each unit ends with a question that leads into the next, until you reach the final report. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -760,7 +760,7 @@ The common radius is `sqrt(log(40)/1600) ≈ 0.048016`. The bound is `1 − 92/8
 ## What disappears when you trace out a subsystem?
 id: schmidt_spectrum
 difficulty: hard
-minutes: 12
+minutes: 14
 summary: Relate the reduced density matrix to the singular values of a wavefunction.
 concepts: partial trace, Schmidt decomposition, entropy, tensor networks
 
@@ -792,6 +792,19 @@ The complex conjugate on the right vector comes from the adjoint in the matrix f
 $$S(A)=-\sum_{p_j>0}p_j\log_2 p_j.$$
 
 For the coefficient matrix with rows `[0.6, 0]` and `[0, 0.8]` the spectrum is 0.36, 0.64. The entropy is about 0.943 bits. The purity is `0.36² + 0.64² = 0.5392`. A local basis change can alter every entry of C while leaving these numbers fixed.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Partial trace</span>
+<h4>Can a single minus sign change the entanglement?</h4>
+<ol>
+<li><b>Start with equal odds.</b> Take the two rows of C to be [½, ½] and [½, −½]. Each joint outcome has probability ¼. Each row contributes ¼ + ¼ = ½ to its diagonal entry in the reduced matrix.</li>
+<li><b>Compute the upper-right entry.</b> Multiply the first row by the conjugate of the second, column by column. The sum is ¼ − ¼ = 0. The reduced matrix is diagonal with eigenvalues ½ and ½.</li>
+<li><b>Read the spectrum.</b> The purity is ¼ + ¼ = ½ and the entropy is −2 × ½ × log₂(½) = 1 bit. A is maximally mixed even though the joint state is pure.</li>
+</ol>
+<details><summary>What changes if you erase the minus sign?</summary><p>The joint counts stay the same. The off-diagonal entries become ½. Both rows of the reduced matrix are now identical, so its eigenvalues are 1 and 0. Its purity is 1 and the entropy falls to zero.</p></details>
+</section>
+
+**For the [partial trace lab](#/gym/quantum-computing/reduced_qubit).** Try replacing −½ with i/2. The upper-right entry should be (1 − i)/4. A plus sign on i here means you conjugated the other row.
 
 #### What a classical simulator can discard
 
@@ -891,7 +904,7 @@ Accumulate one diagonal entry and the upper-right coherence as you stream throug
 ## Which noise channel produced the data?
 id: channel_identification
 difficulty: hard
-minutes: 11
+minutes: 13
 summary: Distinguish channels that agree on computational-basis measurements.
 concepts: Kraus operators, dephasing, amplitude damping, channel identification
 
@@ -918,6 +931,19 @@ Now prepare the plus state and measure X. The mean of the ±1 outcomes equals tw
 
 These two experiments assume this specific channel family and ideal preparation and readout. An extra coherent Z rotation could also reduce the X contrast. To check for it, measure Y on another plus-state batch. A nonzero Y expectation contradicts the two-parameter model in the absence of statistical or calibration error.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example · Recover two noise rates</span>
+<h4>How much of the lost contrast came from random Z gates?</h4>
+<ol>
+<li><b>Measure survival.</b> Prepare 1 on 100 fresh trials. If 81 survive, estimate γ = 1 − 0.81 = 0.19. Damping alone would leave √0.81 = 0.90 of the initial contrast.</li>
+<li><b>Convert counts to contrast.</b> On 100 new plus-state trials, suppose X gives 68 positive and 32 negative outcomes. The mean is (68 − 32)/100 = 0.36.</li>
+<li><b>Remove the damping factor.</b> Divide 0.36 by 0.90 to obtain 1 − 2p = 0.40. Solve for p = 0.30. Substituting back gives 0.90 × 0.40 = 0.36.</li>
+</ol>
+<details><summary>Could you still estimate p if every excited state decayed?</summary><p>If γ = 1, the contrast is zero for every p. A larger sample of these two measurements cannot recover the lost information.</p></details>
+</section>
+
+**Your turn.** [Test a competing explanation](#/gym/quantum-computing/noise_inverse). Then ask [what we can measure while a computation is still running](#/gym/quantum-computing/parity_probe).
+
 ## Diagnose the channel and a competing explanation
 id: noise_inverse
 difficulty: hard
@@ -939,19 +965,64 @@ The damping strength is [[0.36 ± 0.001]]. The stochastic Z probability is [[0.2
 The X expectation is 0.74 − 0.26 = 0.48. Damping accounts for a factor of 0.8. That leaves 0.6, so p = 0.20. A coherent rotation with cosine 0.6 predicts exactly the same two numbers but a Y expectation of magnitude 0.8 × 0.8 = 0.64. The stochastic model predicts zero. A third measurement tests the assumption that made the original inference possible.
 
 
+## How can we detect an error without reading the answer?
+id: parity_probe
+difficulty: medium
+minutes: 4
+summary: Detect a bit flip with a helper qubit and explain why one flag cannot tell you which wire flipped.
+concepts: parity measurement, syndrome, coherence
+
+<span class="qc-tag">Unit 1 → 2 · From measurement to correction</span>
+
+To estimate noise rates we prepared fresh qubits and measured them at the end of each trial. The chemist now wants to catch a bit flip **during** a calculation. In the [Bell experiment](#/gym/quantum-computing/quantum_intro) we read two bits and checked whether they matched. This time we need both qubits for the next gate. Reading both would destroy the superposition. Could we record just their agreement?
+
+Suppose the data are a|00⟩ + b|11⟩. Add a helper qubit in |0⟩. Use each data qubit in turn to control a flip of the helper, just as in the [CNOT circuit](#/gym/quantum-computing/joint_states). Both gates target the same helper. We read only the helper at the end.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 170" role="img" aria-label="The first and second data wires each control a flip on the bottom helper wire. Only the helper is measured.">
+<path class="q-wire" d="M85 30H378M85 78H378M85 132H341"/>
+<path class="q-link" d="M142 30V132M242 78V132"/>
+<g fill="#5df3d4"><circle cx="142" cy="30" r="6"/><circle cx="242" cy="78" r="6"/></g>
+<g class="q-gate"><circle cx="142" cy="132" r="16"/><circle cx="242" cy="132" r="16"/></g>
+<path class="q-link" d="M130 132H154M142 120V144M230 132H254M242 120V144"/>
+<rect class="q-node" x="310" y="114" width="45" height="36" rx="7"/>
+<path class="q-link" d="M320 140A12 12 0 0 1 344 140M332 140L342 122"/>
+<g class="q-label"><text x="43" y="35">Data A</text><text x="43" y="83">Data B</text><text x="43" y="137">Helper |0⟩</text><text x="330" y="101">Read here</text></g>
+<text class="q-symbol" x="377" y="138">?</text>
+</svg>
+<figcaption>The helper records whether an odd number of flips occurred. Both data wires continue to the right.</figcaption>
+</figure>
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Trace the helper</span>
+<h4>Can the helper flag a flip while keeping both branches intact?</h4>
+<ol>
+<li><b>Follow 00.</b> Neither control fires. The helper stays at 0.</li>
+<li><b>Follow 11.</b> The first gate flips the helper to 1. The second flips it back to 0. Both branches end with the same helper, so reading it reveals nothing about a or b.</li>
+<li><b>Flip the first data qubit before the check.</b> The state becomes a|10⟩ + b|01⟩. Each branch flips the helper once. We read 1 with certainty, and the two amplitudes stay together.</li>
+</ol>
+<details><summary>What if we read the helper between gates?</summary><p>At that point 00 has left it at 0 and 11 has flipped it to 1. Reading it would reveal the branch and destroy their interference. Waiting for both gates matters.</p></details>
+</section>
+
+**In your notebook.** If the helper reads 1 and exactly one bit flipped, which data qubit should you correct?
+
+<details class="qc-prep"><summary>Check whether the evidence is sufficient</summary><p>Either flip produces 1. Guessing the wrong qubit exchanges the two encoded components. A second independent comparison could tell us where the flip happened.</p></details>
+
+**Continue to Unit 2.** [Add a third data qubit and locate the error](#/gym/quantum-computing/symplectic_checks).
+
 # 02 · Quantum error correction
 Use binary symplectic algebra to audit a five-qubit code, classify logical failures and implement exact maximum-likelihood decoding.
 
 ## From Pauli strings to a binary check matrix
 id: symplectic_checks
 difficulty: hard
-minutes: 15
+minutes: 17
 summary: Derive the symplectic syndrome rule and distinguish a code's stabilizer from its logical operators.
 concepts: Pauli group, stabilizer codes, symplectic form, syndrome, logical operators
 
 <aside class="qc-objective"><span class="qc-tag">Unit 02 of 05 · Learning goal</span><p>Translate a Pauli error into four check results and explain why more than one error can produce them.</p></aside>
 
-In the last unit you saw two noise processes produce identical observations. Can you learn enough about an error to reverse it while keeping the encoded state private?
+In the [two-wire experiment](#/gym/quantum-computing/parity_probe), one parity flag could detect a bit flip but left us guessing which wire to correct. Add a third data qubit. Can two overlapping comparisons locate the error while keeping the encoded state private?
 
 The Bell certificate used two commuting observables whose joint +1 eigenspace has dimension one. Quantum error correction deliberately leaves a larger eigenspace so an unknown state can live inside it. Our task is to discover which physical errors act identically on that space.
 
@@ -978,6 +1049,19 @@ For example, XZI is (100 | 010) and ZXI is (010 | 100). The first dot product pa
 $$s=GJe^\mathsf{T}\pmod2,\qquad J=\begin{pmatrix}0&I\\I&0\end{pmatrix}.$$
 
 Why is this measurable? Let g be a check with $g\lvert\psi\rangle=\lvert\psi\rangle$. Then $gE\lvert\psi\rangle=(-1)^\omega E\lvert\psi\rangle$. A check returning −1 contributes syndrome bit 1. The eigenvalue is independent of the logical amplitudes.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Audit a small code</span>
+<h4>How many logical qubits do XX and ZZ leave us?</h4>
+<ol>
+<li><b>Check commutation.</b> X and Z anticommute on both wires. Two minus signs cancel, so the checks commute.</li>
+<li><b>List the products.</b> Ignoring overall phases, the two checks generate II, XX, ZZ and YY. Neither check is a product of the other, so there are two independent constraints.</li>
+<li><b>Count dimensions.</b> Two wires give four dimensions. Each independent check halves that number. The joint +1 space has dimension 4/2² = 1. It fixes a Bell state and leaves zero logical qubits.</li>
+</ol>
+<details><summary>Would including YY add another independent constraint?</summary><p>No. The binary row for YY is the XOR of the other two. Keep track of signs when specifying eigenvalues. XX times ZZ equals −YY, so the joint +1 state has YY eigenvalue −1.</p></details>
+</section>
+
+In the [code audit lab](#/gym/quantum-computing/audit_code), the same count on n wires with r independent commuting checks gives $2^{n-r}$ dimensions, enough for n − r logical qubits.
 
 #### The five-qubit code
 
@@ -1107,7 +1191,7 @@ The brute-force search takes O(4ⁿrn) time and O(2ʳn) storage for r rows. Bina
 ## What does a decoder actually optimize?
 id: logical_cosets
 difficulty: hard
-minutes: 12
+minutes: 15
 summary: Derive the maximum-likelihood recovery rule by summing over stabilizer-equivalent errors.
 concepts: degeneracy, maximum likelihood, logical cosets, Bayesian decoding
 
@@ -1141,11 +1225,26 @@ $$P_{\rm fail}=1-\sum_s\max_L p_{s,L}.$$
 
 This is a minimum over all syndrome-dependent Pauli recoveries for the specified stochastic Pauli noise and ideal checks. It counts any residual logical Pauli as failure even if a special input happens to be its eigenstate.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example · From one syndrome to total risk</span>
+<h4>How much does the syndrome in the chart contribute to failure?</h4>
+<ol>
+<li><b>Set the frequency.</b> Suppose this syndrome occurs in 10% of trials. The bars show probabilities conditional on being in that 10%.</li>
+<li><b>Group equivalent events.</b> The two X events together have probability 0.19 + 0.19 = 0.38. This exceeds 0.30 for I. Inverting the X class succeeds on 0.10 × 0.38 = 0.038 of all trials.</li>
+<li><b>Count the misses.</b> This syndrome contributes 0.10 − 0.038 = 0.062 to the failure probability. Repeat for each other syndrome and add the contributions.</li>
+</ol>
+<details><summary>What would choosing the most likely single event cost?</summary><p>Choosing I contributes 0.10 × (1 − 0.30) = 0.070 to failure. The extra 0.008 means eight more failures per thousand trials on average.</p></details>
+</section>
+
 #### A shortcut that avoids choosing representatives
 
 For each physical word E, record the four syndrome bits and two more bits telling whether it anticommutes with XXXXX and ZZZZZ. At **fixed syndrome**, equal pairs of extra bits identify the same logical class. To prove it, multiply the two words. The product now commutes with the four checks and both logical generators. Those six independent constraints leave dimension 10 − 6 = 4, exactly the dimension of S, which is contained in that kernel.
 
 For nonzero syndrome, the labels depend on the convention for the logical representatives. Their grouping and maximum mass are what matter. This reasoning also works for a correlated prior if you know the full distribution of words.
+
+**Before the [decoder lab](#/gym/quantum-computing/optimal_recovery).** Suppose a burst flips all five qubits with probability 0.10. Otherwise, each qubit independently suffers X with probability 0.20. What mass should you assign to XXXXX before grouping the words?
+
+<details class="qc-prep"><summary>Check both routes to the same word</summary><p>The burst contributes 0.10. Independent noise contributes 0.90 × 0.20⁵ = 0.000288. Put their sum, 0.100288, into one class. Every other word receives only its independent contribution, weighted by 0.90.</p></details>
 
 ## What fails at second order?
 id: leading_failure
@@ -1267,6 +1366,48 @@ For this fixed code the difference between logical and physical error changes si
 For an experimental comparison, inspect [the surface-code memory experiment](https://pubmed.ncbi.nlm.nih.gov/39653125/). Identify what changed between code sizes, what the authors measured per cycle and which extra evidence would be needed to forecast a long computation.
 
 
+## Which error would spoil a phase measurement?
+id: logical_phase
+difficulty: medium
+minutes: 5
+summary: Follow a logical sign error through the final gate of an interference experiment.
+concepts: logical error, relative phase, interference, measurement basis
+
+<span class="qc-tag">Unit 2 → 3 · From correction to phase estimation</span>
+
+The [decoder lab](#/gym/quantum-computing/optimal_recovery) counted a residual logical Z as a failure even when every check passed. Let’s see what that failure would do to the chemist’s calculation.
+
+Think of the protected block as one logical qubit. For this experiment the simulator shows its ideal logical action. It omits the physical wires and the decoder. A logical Z reverses the sign of the second amplitude, just like Z on one physical qubit.
+
+**Predict first.** Prepare equal positive amplitudes. Would the error change the counts if we measured immediately? What if we applied H first?
+
+Choose **No gate** and run 100 shots at step 2. Repeat with **Z**, then compare both choices again at step 3.
+
+```widget
+quantum mode=gates step=2
+```
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · A silent error</span>
+<h4>How does a sign error change a batch of readings?</h4>
+<ol>
+<li><b>Without the last H.</b> Either preparation gives equal odds for 0 and 1. A sign error is invisible in these counts.</li>
+<li><b>With the last H.</b> The equal signs give 0 with certainty. Opposite signs give 1 with certainty.</li>
+<li><b>Mix the runs.</b> Suppose the only fault is a residual logical Z with probability 0.03 per run. Over 200 fresh runs we expect 200 × 0.03 = 6 ones after H.</li>
+</ol>
+<details><summary>Would six ones prove a decoder fault?</summary><p>No. A deliberate Z in the program on six trials would give the same record. We need a known reference circuit to separate a fault from an intended operation.</p></details>
+</section>
+
+#### A sign can also carry the answer
+
+Until now, the sign change was an error. Suppose instead the program is designed to reveal whether a particular operation multiplies a state by +1 or −1. Multiplying the **whole** state by −1 leaves every measurement probability unchanged. To detect the sign we must apply the operation on just one branch and leave another branch as a reference.
+
+**Readiness check.** Let s = 1/√2. Which vector will the final H distinguish from [s, s] in a single ideal shot, [−s, −s] or [s, −s]?
+
+<details class="qc-prep"><summary>Check the reference branch</summary><p>H maps [−s, −s] to [−1, 0], still giving 0. It maps [s, −s] to [0, 1]. The measurable difference is the phase of one branch relative to the other.</p></details>
+
+**Continue to Unit 3.** [Replace the sign with a rotation through an unknown angle](#/gym/quantum-computing/phase_kickback).
+
 # 03 · Phase estimation
 Recover a hidden phase from controlled gates, derive the inverse Fourier transform readout and simulate finite precision.
 
@@ -1279,9 +1420,9 @@ concepts: eigenstates, complex numbers, controlled gates, phase kickback
 
 <aside class="qc-objective"><span class="qc-tag">Unit 03 of 05 · Learning goal</span><p>Recover the direction of a phase using two interference experiments.</p></aside>
 
-A decoder can protect a superposition. What useful information can you extract from its phase? Suppose a machine applies a gate U to a particular state and returns that state multiplied by i. You can run U as often as you like. Measuring just that output gives exactly the same statistics as doing nothing. **How could you tell whether the machine worked?**
+In the [logical qubit experiment](#/gym/quantum-computing/logical_phase), the final H exposed a relative sign. Can we use the same reference branch to read a quarter turn instead of a half turn? Suppose a machine applies a gate U to a particular state and returns that state multiplied by i. You can run U as often as you like. Measuring just that output gives exactly the same statistics as doing nothing. **How could you tell whether the machine worked?**
 
-You need access to a **controlled** version of the operation. We will derive why that changes the experiment. This track assumes the [Hadamard rule](#/gym/quantum-computing/interference) and the idea of a [control wire](#/gym/quantum-computing/bell_pair). The main new mathematical tool is a rotating arrow.
+You need access to a **controlled** version of the operation. We will derive why that changes the experiment. You’ll reuse the [Hadamard rule](#/gym/quantum-computing/wave_signs) and the idea of a [control wire](#/gym/quantum-computing/joint_states). The main new mathematical tool is a rotating arrow.
 
 #### Read a complex number as a direction
 
@@ -1369,7 +1510,7 @@ A quarter turn gives z = i. Multiplication by −i changes that to 1. A three-qu
 ## Encode several bits in one register
 id: controlled_powers
 difficulty: hard
-minutes: 7
+minutes: 9
 summary: Use powers of U to write a phase pattern across a superposition of integers.
 concepts: controlled powers, binary representation, phase estimation, query cost
 
@@ -1398,6 +1539,17 @@ For 101, the exponents add to 5. The same binary rule works for every branch. Af
 
 **Try measuring now.** Every integer would occur with probability ⅛ for every φ. The information is in how the arrows turn from one branch to the next. We need a final operation to compare their directions.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example · Binary powers</span>
+<h4>Where does the arrow for branch 110 point?</h4>
+<ol>
+<li><b>Read the bits.</b> With three controls, 110 selects U⁴ and U². Together they act as U⁶ on this branch.</li>
+<li><b>Accumulate the phase.</b> Take φ = 3/8 of a turn. Six applications produce 18/8 turns, or two complete turns and a quarter.</li>
+<li><b>Recover the amplitude.</b> The remaining quarter turn points up, so the factor is i. The amplitude is i/√8. Its squared magnitude is still ⅛.</li>
+</ol>
+<details><summary>Which way does the arrow for 010 point?</summary><p>Only U² acts. Two times 3/8 gives ¾ of a turn, pointing down. The two arrows cancel if added with equal weights.</p></details>
+</section>
+
 #### Count the work
 
 For m readout qubits, write $M=2^m$. There are m controlled powers, ending at $U^{M/2}$. If we build those powers by repeating controlled-U, the count is `1 + 2 + … + M/2 = M − 1`, where each term doubles. Adding one readout bit almost doubles that cost. Some structured operations admit faster implementations of their powers, so check how a paper prices them.
@@ -1423,7 +1575,7 @@ The exponent is 8 + 2 + 1 = 11. The total is 33/8 turns. Four full turns leave 1
 ## How the inverse Fourier transform finds a peak
 id: fourier_readout
 difficulty: hard
-minutes: 9
+minutes: 11
 summary: Derive a measurement distribution by lining up complex arrows and adding them.
 concepts: inverse QFT, phase estimation, spectral leakage, finite precision
 
@@ -1456,6 +1608,17 @@ For phases off the grid, taking the squared magnitude of the geometric sum gives
 $$P(y)=\left(\frac{\sin(\pi M\delta)}{M\sin(\pi\delta)}\right)^2.$$
 
 When δ is an integer use the original sum, which gives probability 1. The sine ratio would divide zero by zero. Move the slider to 63/64 with five readout qubits. The two nearest bins lie at opposite ends of the chart because phases wrap around.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Check the simulator</span>
+<h4>Why did the two tallest bars each reach about 41%?</h4>
+<ol>
+<li><b>Find the mismatch.</b> Take M = 8 and φ = 20/64. For bin 2 the offset is 20/64 − 2/8 = 1/16. For bin 3 it is −1/16. Squaring the ratio removes the sign.</li>
+<li><b>Substitute in radians.</b> For bin 2 the numerator is sin(π/2) = 1. The denominator is 8 sin(π/16) ≈ 1.561. Squaring the ratio gives about 0.41053 per bin.</li>
+<li><b>Account for every shot.</b> Using the unrounded probabilities, the other six bins together receive about 0.17893. In 1,000 shots expect about 179 outside the two peaks.</li>
+</ol>
+<details><summary>What does the sine formula give at M = 16 and y = 5?</summary><p>The offset is zero. Both sines vanish, so go back to the sum. All sixteen arrows line up and the probability is 1. This is a useful test for your phase estimator.</p></details>
+</section>
 
 #### How reliable is a single readout?
 
@@ -1542,7 +1705,59 @@ solve(4, 0.3125) == [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ### Editorial
 For each frequency y, use `angle = 2j * math.pi * (phase - y/m)`. Sum `cmath.exp(k * angle)` over k, divide by m, then square the magnitude. Moving abs inside the sum would erase the cancellation. This direct classical simulation uses O(M²) time and O(M) output space. A classical FFT can produce the distribution in O(M log M) time. The quantum circuit samples a bin, so comparing these runtimes alone cannot establish a speedup.
 
-**Next unit.** You can now predict which phase bins will light up. In [spectroscopy](#/gym/quantum-computing/two_level_model) you will infer physical energies from those bins.
+**Next.** [Calibrate the phase bins](#/gym/quantum-computing/phase_to_energy) to estimate an energy difference.
+
+## What physical quantity does a phase bin measure?
+id: phase_to_energy
+difficulty: medium
+minutes: 5
+summary: Calibrate the phase register using a known energy and identify an ambiguity that more bins cannot fix.
+concepts: calibration, phase estimation, energy, aliasing
+
+<span class="qc-tag">Unit 3 → 4 · From a phase to an energy</span>
+
+Your [phase estimator](#/gym/quantum-computing/qpe_distribution) reports a bin number. The chemist wants an energy difference. What information do you need to put an energy scale on the horizontal axis?
+
+Imagine an arrow attached to a state of definite energy. During a fixed waiting time, the arrow rotates relative to a reference. Higher energy means faster rotation. For this calibration, suppose each unit of energy turns the arrow **one eighth of a turn clockwise**. The phase estimator counts counterclockwise turns and drops whole turns. Assume the phase lies exactly on the eight-bin grid.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 190" role="img" aria-label="Eight bins on a circle with zero on the right. One clockwise step lands on bin seven. Three clockwise steps land on bin five.">
+<circle class="q-node" cx="101" cy="94" r="64"/>
+<path class="q-guide" d="M37 94H165M101 30V158M56 49L146 139M56 139L146 49"/>
+<g class="q-label"><text x="182" y="99">0</text><text x="158" y="42">1</text><text x="101" y="17">2</text><text x="44" y="42">3</text><text x="20" y="99">4</text><text x="44" y="156">5</text><text x="101" y="180">6</text><text x="158" y="156">7</text></g>
+<path class="q-link" d="M101 94L146 139L145 128M146 139L135 138"/>
+<path stroke="#ffb57b" stroke-width="2.5" fill="none" d="M101 94L56 139L57 128M56 139L67 138"/>
+<circle cx="101" cy="94" r="4" fill="white"/>
+<g class="q-label"><text x="295" y="50">1 clockwise step</text><text x="295" y="122">3 clockwise steps</text></g>
+<text class="q-vector" x="295" y="75">E = 1 → bin 7</text>
+<text x="295" y="147" fill="#ffb57b" text-anchor="middle" font-size="16">E = 3 → bin 5</text>
+</svg>
+<figcaption>Read the numbers counterclockwise from zero. Our simulated time evolution moves clockwise, so a larger positive energy can give a smaller bin.</figcaption>
+</figure>
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Calibrate the register</span>
+<h4>The two peaks sit at 7 and 5. What is the gap?</h4>
+<p>We know independently that both energies lie between 0 inclusive and 8 exclusive.</p>
+<ol>
+<li><b>Bin 7.</b> Seven eighths of a counterclockwise turn is one eighth clockwise. The energy is 1.</li>
+<li><b>Bin 5.</b> Five eighths counterclockwise is three eighths clockwise. The energy is 3.</li>
+<li><b>Subtract.</b> The gap is 3 − 1 = 2 energy units. The taller peak need not be the lower energy.</li>
+</ol>
+<details><summary>If the allowed range extended to 12, what else could bin 7 mean?</summary><p>Energy 9 adds a whole clockwise turn to energy 1. The two arrows coincide. More bins cannot separate them at this waiting time.</p></details>
+</section>
+
+**Try it.** With three readout qubits, set the eigenphase to 56/64, then 40/64. Check both peaks. Now switch to four qubits. Predict the two new bin labels before looking.
+
+```widget
+quantum mode=phase
+```
+
+<details class="qc-prep"><summary>Did doubling the bin count double the energy?</summary><p>The labels double to 14 and 10. Dividing by 16 gives the same phases as 7/8 and 5/8. The calibration and energies stay fixed.</p></details>
+
+Those energies are the ones we used for shape A in the [introductory lab](#/gym/quantum-computing/energy_lab). We assumed them there. Now we can derive them from the way the two sites interact.
+
+**Continue to Unit 4.** [Find the two states whose energies we just read](#/gym/quantum-computing/two_level_model).
 
 # 04 · Energy spectroscopy
 Solve a two-level Hamiltonian, identify ambiguous measurements and compare the cost of two ground-state experiments.
@@ -1556,7 +1771,7 @@ concepts: Hamiltonian, eigenvalues, ground state, matrix multiplication
 
 <aside class="qc-objective"><span class="qc-tag">Unit 04 of 05 · Learning goal</span><p>Find an energy gap and predict which energies a measurement can return.</p></aside>
 
-Return to shape A in the [two-site experiment](#/gym/quantum-computing/energy_lab). We used a lookup table to turn one bit into an energy. Now we can derive that table. The particle can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
+Our [calibrated register](#/gym/quantum-computing/phase_to_energy) turned bins 7 and 5 into energies 1 and 3. Why those two energies? Let’s derive the lookup table for shape A in the [two-site experiment](#/gym/quantum-computing/energy_lab). The particle can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
 
 The energy operator is called the **Hamiltonian**. We will write it as K to keep H free for the Hadamard gate. Here is a two-site model, with energies in arbitrary units.
 
@@ -1635,7 +1850,7 @@ The equal-sign state has eigenvalue 4 − 1.5 = 2.5. The opposite-sign state has
 ## Turn a clock into an energy measurement
 id: energy_spectrum
 difficulty: hard
-minutes: 9
+minutes: 11
 summary: Map an eigenvalue to a phase, interpret a histogram and expose aliasing.
 concepts: time evolution, phase estimation, aliasing, spectral decomposition
 
@@ -1669,6 +1884,17 @@ At t = π, energies 1 and 3 produce −½ and −3/2 turns. Both wrap to ½, giv
 Energies separated by ${2\pi/t}$ share a phase. If the possible energies lie in a known interval narrower than that spacing, you can unwrap the result uniquely for an exact phase. Within that interval, neighboring bins are separated by ${2\pi/(Mt)}$ energy units.
 
 Longer t improves the spacing while narrowing the unambiguous range. Increasing M keeps the range but can make the controlled evolution expensive. Grid spacing describes resolution. It does not guarantee that a finite-precision measurement lands in the nearest bin.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Choose a range and a register</span>
+<h4>Can bin 7 tell us that the energy is 9?</h4>
+<ol>
+<li><b>Recover the possible energies.</b> Keep t = π/4 and M = 8. Bin 7 gives phase 7/8 for an exact grid point. The energy could be 1, 9, 17 or any other value differing from 1 by a multiple of 8.</li>
+<li><b>Use independent information.</b> Suppose a separate estimate places the energy between 8.5 and 15. Only 9 fits. The prior resolved the ambiguity.</li>
+<li><b>Refine the grid.</b> For another run at the same t, aim for spacing at most 0.30. We need 8/M ≤ 0.30, so M must be at least 27. The next power of two is 32. Five readout qubits give spacing 0.25 and cost 31 base calls by repetition.</li>
+</ol>
+<details><summary>Could the larger register distinguish 1 from 9 without the prior?</summary><p>Both energies still give phase 7/8, now at bin 28. To separate them we could halve the waiting time. That doubles the range to 16 and doubles the grid spacing at fixed M.</p></details>
+</section>
 
 #### Account for approximate evolution
 
@@ -1719,13 +1945,13 @@ The range is 16, wide enough for the stated interval. We need `16/M ≤ 0.05`, h
 ## When a better starting state pays for itself
 id: overlap_budget
 difficulty: hard
-minutes: 8
+minutes: 9
 summary: Turn a ground-state overlap into a repetition budget and assess a research estimate.
 concepts: state preparation, ground-state overlap, confidence, resource estimation
 
 The lowest energy may be a small peak. If your prepared state is $\lvert\psi\rangle$ and the ground state is $\lvert g\rangle$, their inner product $\langle g\vert\psi\rangle$ is the amplitude along the ground state. Compute it by conjugating each entry of g, multiplying by the corresponding entry of ψ and adding. For real entries this is the ordinary dot product.
 
-For an isolated ground energy exactly on the phase grid with no aliasing, ideal phase estimation returns that energy with probability
+Assume a unique ground state and suppose every populated energy lands exactly on the phase grid without aliasing. Then ideal phase estimation returns the ground energy with probability
 
 $$w=|\langle g\vert\psi\rangle|^2.$$
 
@@ -1749,7 +1975,16 @@ The ceiling rounds up. With w = 1 you need one run. With w = 0 repetition cannot
 <figcaption>Each bar gives the minimum number of ideal runs needed for at least a 95% chance of observing the ground energy once.</figcaption>
 </figure>
 
-Suppose a cheap preparation costs 2 work units and gives w = 0.10. A careful one costs 15 and gives w = 0.50. The phase measurement costs 8 per run. Planning the full batch costs 29 × 10 = 290 units with the cheap preparation and 5 × 23 = 115 with the careful one. If the careful preparation cost 60, its total would rise to 340. The best overlap can lose on total cost.
+<section class="qc-example">
+<span class="qc-tag">Worked example · Plan a full batch</span>
+<h4>When is better preparation worth paying for?</h4>
+<ol>
+<li><b>Cheap preparation.</b> Pay 2 units to achieve w = 0.10. The ratio of logs is about 28.43. Round up to 29 runs. After 28 the miss probability is still 0.9²⁸ ≈ 0.0523.</li>
+<li><b>Careful preparation.</b> Pay 15 units to achieve w = 0.50. Four misses have probability 0.0625, five just 0.03125. Plan five runs.</li>
+<li><b>Include readout.</b> Suppose each measurement costs 8 units. The cheap plan costs 29 × (2 + 8) = 290. The careful plan costs 5 × (15 + 8) = 115.</li>
+</ol>
+<details><summary>How expensive could the careful preparation become before the plans tie?</summary><p>Solve 5 × (cost + 8) = 290. At 50 units per preparation they tie. At 60 the careful plan would cost 340. In the experiment planner, compute the measurement cost from the number of calls instead of assuming 8.</p></details>
+</section>
 
 #### Read the assumptions in a paper
 
@@ -1851,6 +2086,45 @@ Squaring the amplitude gives `p = 2^(-n)`. At fixed confidence the proposed batc
 A better preparation could change the argument. It would need its own cost and overlap analysis. For a real example, revisit [the iron–molybdenum benchmark](#/gym/quantum-computing/evidence) and compare the assumptions with [the analysis of ground-state quantum advantage](https://www.nature.com/articles/s41467-023-37587-6). Ask which quantities were measured, which were extrapolated and which might change with a better algorithm.
 
 
+## How much work is hidden in one controlled operation?
+id: price_a_call
+difficulty: medium
+minutes: 5
+summary: Reprice the same experiment under two implementations and identify what a gate count must include.
+concepts: query cost, gate count, precision, resource estimates
+
+<span class="qc-tag">Unit 4 → 5 · From an experiment to a circuit</span>
+
+In the [experiment planner](#/gym/quantum-computing/price_experiment), you entered a number called <code>unit_cost</code>. Imagine the chemist asking where that number came from. How many elementary gates will it take to apply the controlled operation even once?
+
+Keep the model, initial state and accuracy target fixed. Two teams propose different circuits. Both get a usable result on half of their independent attempts. Assume both meet the required precision on a successful run. These figures are illustrative.
+
+| Design | Calls per attempt | Gates per call |
+|---|---|---|
+| A | 63 | 200 |
+| B | 31 | 500 |
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Compare two designs</span>
+<h4>Should we choose the circuit with fewer calls?</h4>
+<ol>
+<li><b>Check the repetition budget.</b> Aim for at least a 95% chance of one usable result. Four attempts miss with probability 1/16. Five miss with probability 1/32. Use five to stay below 5%.</li>
+<li><b>Price each attempt.</b> A uses 63 × 200 = 12,600 gates. B uses 31 × 500 = 15,500. Ignore other costs for now.</li>
+<li><b>Price the full batch.</b> A uses 63,000 gates and B uses 77,500. B makes fewer calls, but each call costs more than twice as much.</li>
+</ol>
+<details><summary>What is the largest whole number of gates per call at which B beats A?</summary><p>Both need five attempts, so compare 31 × cost with 12,600. At 406 gates B uses 12,586 per attempt. At 407 it uses 12,617. The break-even point lies between them.</p></details>
+</section>
+
+#### Why the circuit design matters
+
+Recall shape A. Its energy operator sends a left-site input [1, 0] to [2, −1]. The length changes from 1 to √5. A quantum gate must preserve length. In Unit 4 we handled that restriction by using time evolution. Could we instead fit a scaled copy of the energy operator inside a larger gate?
+
+**Predict.** Divide [2, −1] by 3 and square the magnitudes. How much probability is left for the other outputs of the larger gate?
+
+<details class="qc-prep"><summary>Check the missing probability</summary><p>The selected outputs carry 4/9 + 1/9 = 5/9. That leaves 4/9. In the next circuit a helper qubit tells us which group of outputs we are looking at.</p></details>
+
+**Continue to Unit 5.** [Build the larger gate and follow both paths](#/gym/quantum-computing/block_encoding).
+
 # 05 · Qubitization and resource estimates
 Build a unitary that encodes a Hamiltonian, derive its walk spectrum and audit the cost of a proposed chemistry calculation.
 
@@ -1863,11 +2137,11 @@ concepts: linear combination of unitaries, block encoding, Hamiltonian simulatio
 
 <aside class="qc-objective"><span class="qc-tag">Unit 05 of 05 · Learning goal</span><p>Build a block encoding and predict how a change in normalization affects the measured signal.</p></aside>
 
-So far we have priced repeated attempts assuming access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy.
+In the [circuit comparison](#/gym/quantum-computing/price_a_call), the cheaper call won even though we needed more calls. To estimate what a call costs, we need to see inside the circuit. We’ll build an alternative to time evolution, then show how to read energies from its phases.
 
 #### Start with the chemist’s two sites
 
-The matrix for shape A is $K=2I-X$. Acting on [1, 0] gives [2, −1], whose squared length is 5. A gate must preserve length. Instead we will arrange for **one part** of a larger circuit output to equal $K|\psi\rangle/3$. The other part will account for the remaining probability.
+The matrix for shape A is $K=2I-X$. Recall that K stretches the left-site input [1, 0] to length √5, which a gate cannot do. Instead we will arrange for **one part** of a larger circuit output to equal $K|\psi\rangle/3$. The other part will account for the remaining probability.
 
 Add a helper qubit, called the index. Give its 0 branch probability ⅔ and its 1 branch probability ⅓. On the first branch leave the system alone. On the second apply −X. Undo the helper preparation. The amplitude for returning the helper to 0 now contains two contributions.
 
@@ -1949,9 +2223,11 @@ The direct eigenvalue is 3 with λ = 15. This gives 9/225. The shifted eigenvalu
 ## Derive the two-dimensional walk
 id: walk_spectrum
 difficulty: hard
-minutes: 16
+minutes: 20
 summary: Prove the eigenphase map and the Chebyshev recurrence using two reflections.
 concepts: qubitization, invariant subspace, Chebyshev polynomials, quantum phase estimation
+
+The helper can come back as 0 or leave by a different path. If we keep both paths available, amplitude can leave on one step and return on the next. We’ll follow that return and use it to recover an energy. The key is that, for one energy eigenstate, just two directions are enough to describe the entire motion.
 
 Let U be the Hermitian involution from the [block encoding](#/gym/quantum-computing/block_encoding). Define $\Pi=|0\rangle\langle0|\otimes I$ and one walk step $Q=(2\Pi-I)U$. Both factors are reflections. For an eigenvector u of K with eigenvalue E, put $|a\rangle=|0\rangle|u\rangle$ and $x=E/\lambda$. The block identity gives $\Pi U|a\rangle=x|a\rangle$.
 
@@ -1965,6 +2241,17 @@ $$Q=\begin{pmatrix}x&s\\-s&x\end{pmatrix}.$$
 
 The eigenvalues are $x\pm is=e^{\pm i\theta}$ with $\theta=\arccos x$. The initial a has equal squared overlap with the two eigenvectors. At $x=\pm1$, a is already an eigenvector and there is no need to define b.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example · Trace two walk steps</span>
+<h4>How much amplitude returns through the second path?</h4>
+<ol>
+<li><b>Choose an energy.</b> Take E = 2 and λ = 4. Then x = ½ and s = √3/2. Starting in a, the first column of Q gives amplitudes [½, −√3/2] after one step.</li>
+<li><b>Follow both paths back.</b> Multiply by the first row of Q. Staying in a contributes ½ × ½ = ¼. Returning through b contributes (√3/2)(−√3/2) = −¾.</li>
+<li><b>Combine before measuring.</b> The return amplitude is ¼ − ¾ = −½. The probability of finding a after two steps is ¼.</li>
+</ol>
+<details><summary>What if we keep only runs that measure a after each step?</summary><p>Each projection succeeds with probability ¼ conditional on reaching it. Only 1/16 of the original runs survive both. The intermediate measurement removes the return path through b.</p></details>
+</section>
+
 #### Two ways to use the rotation
 
 **Estimate an energy.** Phase estimation reads turns. For bin y out of M return $\hat E=\lambda\cos(2\pi y/M)$. The two branches give the same exact energy because cosine is even. On the event that the nearest bin is observed, the angular error is at most π/M. Since the absolute slope of cosine is at most one,
@@ -1973,11 +2260,27 @@ $$|\hat E-E|\le\pi\lambda/M.$$
 
 Using binary powers with M a power of two costs M − 1 controlled walk applications per run if each power is made by repetition. This precision bound is conditional. [Spectral leakage](#/gym/quantum-computing/fourier_readout), input overlap and synthesis errors still affect success.
 
+<section class="qc-example">
+<span class="qc-tag">Worked example · Price a walk</span>
+<h4>How many gates do we need for a nearest-bin error bound of 0.10?</h4>
+<p>Count just one expensive type of gate. A Toffoli flips its target when both of its controls are 1. We’ll use this same cost measure to read a chemistry paper.</p>
+<ol>
+<li><b>Reserve accuracy.</b> Suppose the total tolerance is 0.12 and approximating K can cost 0.02. Adding worst-case errors leaves 0.10 for phase readout.</li>
+<li><b>Choose the register.</b> With λ = 4, require M ≥ 4π/0.10 ≈ 125.66. Seven bits give 128 bins and a bound of about 0.0982.</li>
+<li><b>Count the gates.</b> If each controlled step costs 300 Toffoli gates, the walk uses 127 × 300 = 38,100 Toffolis per attempt.</li>
+</ol>
+<details><summary>Does this guarantee an answer within 0.12 on every attempt?</summary><p>No. We assumed the target eigenstate and a nearest-bin outcome. A preparation failure or a readout in the tail can spoil an attempt.</p></details>
+</section>
+
 **Transform a spectrum.** After k steps, the component along a is $\cos(k\theta)=T_k(x)$. By the spectral theorem the zero-index block of $Q^k$ equals $T_k(K/\lambda)$. The cosine addition law gives
 
 $$T_{k+1}(x)=2xT_k(x)-T_{k-1}(x),$$
 
 with $T_0=1$ and $T_1=x$. Projecting after every step would instead give powers of x as unnormalized amplitudes. The return paths through b create the difference. Compare this construction with [Low and Chuang's qubitization paper](https://arxiv.org/abs/1610.06546).
+
+**Before the [filter lab](#/gym/quantum-computing/spectral_filter).** Check the recurrence on a diagonal matrix B with diagonal [½, 0] and vector v = [2, 3]. The first two vectors are v and Bv = [1, 0]. Predict the third.
+
+<details class="qc-prep"><summary>Check the vector and the return amplitude</summary><p>Multiplying [1, 0] by 2B gives [1, 0]. Subtract [2, 3] to get [−1, −3]. The first coordinate has been multiplied by −½, exactly the two-step return amplitude we computed above.</p></details>
 
 ## What does an intermediate measurement destroy?
 id: coherent_return
@@ -2076,9 +2379,11 @@ The grid must satisfy $M\ge\pi\lambda/0.008$. The continuous requirements are ab
 ## Read a resource estimate like a referee
 id: chemistry_resources
 difficulty: hard
-minutes: 11
+minutes: 14
 summary: Separate algorithmic cost, logical width, physical overhead and evidence of advantage.
 concepts: quantum chemistry, tensor hypercontraction, fault tolerance, Toffoli count
+
+We’ve seen how the number of walk steps and the price of each step combine. Now imagine a research team hands you its totals. Before comparing two numbers, check which molecule, model and accuracy each calculation used.
 
 In [Lee et al., PRX Quantum 2, 030305, p. 6](https://journals.aps.org/prxquantum/pdf/10.1103/PRXQuantum.2.030305#page=6), two FeMoCo Hamiltonians describe different choices of active orbitals. Keep the Hamiltonian fixed when comparing algorithms. The paper estimates the resources needed for phase estimation at a target chemical accuracy.
 
@@ -2108,6 +2413,19 @@ This explains why an audit should ask how the fitting error was translated into 
 A logical Toffoli is a reversible controlled-controlled-X gate. Its cost on a fault-tolerant machine depends on the implementation. With a sustained supply of at most r Toffolis per second, G gates require at least G/r seconds. Dependencies, data movement and decoding may make execution slower. A logical qubit count also omits the overhead of encoding each qubit and supplying auxiliary states.
 
 Finally, consider the initial state. If the desired energy is obtained independently with probability w per run, limiting the chance of missing it to δ requires at least $\lceil\log(\delta)/\log(1-w)\rceil$ runs for 0 < w < 1. A cost per phase estimate is only one factor in the cost of a reliable answer.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Referee’s notebook</span>
+<h4>Does a 60-second lower bound beat a 90-second classical run?</h4>
+<ol>
+<li><b>Plan the attempts.</b> Consider a hypothetical circuit with independent success probability 0.40 per ideal run. Five runs miss with probability 0.6⁵ ≈ 0.0778. Six bring it down to 0.046656, within a 5% sampling budget.</li>
+<li><b>Compute the time bound.</b> At two million Toffolis per attempt, six runs require twelve million. A ceiling of 200,000 Toffolis per second gives a minimum of 60 seconds. At half that rate the same gates take at least 120 seconds.</li>
+<li><b>Budget faults separately.</b> Suppose every gate has fault probability at most p. The chance of any fault is at most the sum of the gate probabilities, even for correlated faults. To keep that sum within 0.006, require p ≤ 0.006/12,000,000 = 5 × 10⁻¹⁰.</li>
+</ol>
+<details><summary>What can you tell the authors about their speedup claim?</summary><p>The 60-second floor allows runtimes on either side of 90 seconds. Ask for a sustained rate, a schedule including overhead, and a classical comparison at matching accuracy and confidence. The combined failure bound is 0.046656 + 0.006 = 0.052656, so it also falls short of certifying 95% overall success.</p></details>
+</section>
+
+**Finish the review.** [Set a fault budget for the Li calculation](#/gym/quantum-computing/fault_budget), then [write your referee report](#/gym/quantum-computing/referee_report). If you’re following the lectures, write two sentences in your notebook. Identify one quantity the published table lets you compare directly and one measurement you would still need before recommending a machine.
 
 ## Charge every repetition to the error budget
 id: fault_budget
