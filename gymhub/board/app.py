@@ -1326,10 +1326,18 @@ def diagnostic_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(c
 
 
 @app.get("/api/gyms/{gym}")
-def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
+def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""):  # also personal API tokens (gymhub.cli)
     doc = require_gym(user, gym)  # unlisted gyms open only after joining with the link's code (POST .../join)
-    problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
+    # Course screens do not use the worker's benchable flag. Keep the full API for CLI clients.
+    if view in ("course", "progress"):
+        problems = catalog.browse(store, gym, doc)
+    else:
+        problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
     problems.sort(key=lambda problem: problem.get("order", 0))
+    if view == "progress":
+        # The GPU design map and paper links need only the ordered list and current learner's marks.
+        return {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems,
+                "progress": progress_for(user, gym, doc)}
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "mastery": {r["slug"]: reviews.summary(r) for _, r in store.where_all("reviews", {"uid": user.uid, "gym": gym})
@@ -1366,10 +1374,12 @@ def _path_links(user: User, gym: str, doc: dict) -> dict:
 
 def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict[str, list[str]]:
     """slug -> languages whose last passing submission ran against tests that have changed since."""
+    if not any(current.values()):
+        return {}
     changed: dict[str, list[str]] = {}
-    for _id, solve in store.where("solves", "uid", user.uid):
+    for _id, solve in store.where_all("solves", {"uid": user.uid, "gym": gym}):
         slug = solve.get("slug")
-        if solve.get("gym") == gym and current.get(slug) and solve.get("tests_hash") != current[slug]:
+        if current.get(slug) and solve.get("tests_hash") != current[slug]:
             changed.setdefault(slug, []).append(solve.get("lang") or "")
     return changed
 
@@ -1664,7 +1674,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
 
 
 def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None,
-                 runners: list | None = None) -> tuple[dict | None, set, int, int]:
+                 runners: list | None = None, *, listed_doc: dict | None = None) -> tuple[dict | None, set, int, int]:
     """The first online machine this user may use that can run the job (None when there is none), and
     for messages: what the others lack, how many are online, and how many of those grade only their
     owners' jobs. A pool bridge counts with the pool's capabilities for the jobs it grades there
@@ -1679,7 +1689,7 @@ def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job
             continue
         online += 1
         # Whose jobs it takes (private unless shared, gymhub/board/workers.py), which gyms may reach it.
-        if not runtargets.allowed(store, runner_id, runner, job):
+        if not runtargets.allowed(store, runner_id, runner, job, listed_doc=listed_doc):
             private += 1
             continue
         if not routing.serves(runner, gym, bundle):
@@ -1701,7 +1711,7 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     bundle = doc.get("bundle") if gymversions.is_bundle_gym(doc) else None
     job = {"isolated": uses_workspace(user, doc), "action": "test", "gym_public": gymaccess.public(doc)}
     requires = routing.requirements(gym_id, doc, "")
-    grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners)
+    grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners, listed_doc=doc)
     if grader is None:
         if requires.get("gpu"):
             return gpufallback.available(store)

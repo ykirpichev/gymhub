@@ -592,11 +592,16 @@ def is_shared(worker: Worker) -> bool:
     return worker.shared_everyone or bool(worker.shared_uids)
 
 
-def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: bool = True):
+def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: bool = True,
+                 *, listing: tuple[str, dict] | None = None):
     """skip(job): the rules of who may run what on this worker. `head_start`: also leave a fresh job
     to its submitter's own machine (off when only asking whether the worker could take it)."""
     prefer_own = _prefer_own_machine(store, worker) if is_shared(worker) and head_start else None
+    # Home already has this course for its availability hint. Actual leases always
+    # start with an empty cache and read current permissions from the store.
     gym_docs: dict[str, dict | None] = {}
+    if listing is not None and not head_start:
+        gym_docs[listing[0]] = listing[1]
     fallback = worker.owner_is_admin and gpufallback.is_fallback_host(capabilities)
     own_cache: dict = {}
 

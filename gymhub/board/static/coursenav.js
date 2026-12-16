@@ -251,7 +251,7 @@ const flashCourse = (() => {
   }
 
   async function load(gym) {
-    const get = key => api(`/api/gyms/${encodeURIComponent(key)}`);
+    const get = key => api(`/api/gyms/${encodeURIComponent(key)}?view=course`);
     if (canonical(gym) !== id) return get(gym);
     // A local CPU-only board can have just the Python package. Respect each
     // package's access checks and never include an unavailable part.

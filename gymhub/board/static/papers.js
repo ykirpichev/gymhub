@@ -331,7 +331,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const solved = new Set();
     if (!paper.course || guestMode() || typeof api !== "function") return {solved};
     const lists = await Promise.all([paper.course, "flash-kernels"].map(gym =>
-      api(`/api/gyms/${encodeURIComponent(gym)}`).catch(() => null)));
+      api(`/api/gyms/${encodeURIComponent(gym)}?view=progress`).catch(() => null)));
     for (const gym of lists)
       for (const [slug, entry] of Object.entries(gym?.progress?.exercises || {}))
         if (Object.values(entry?.langs || {}).some(lang => lang?.first_solved)) solved.add(slug);
