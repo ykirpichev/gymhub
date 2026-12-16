@@ -862,6 +862,8 @@ def launch(path, solution, size, extra_env=None):
                 if time.monotonic() > deadline:
                     raise AssertionError("Rank timeout. Check collective order, peer indices and waits.")
                 time.sleep(0.05)
+            # A peer can report a disconnect before the root cause reaches its log.
+            failures = []
             for rank, rc in enumerate(results):
                 if rc is None:  # A different rank failed first. Report its error.
                     continue
@@ -869,9 +871,14 @@ def launch(path, solution, size, extra_env=None):
                     stream.seek(max(0, stream.seek(0, 2) - 4096))
                     log = stream.read().decode(errors="replace").strip()
                 if rc != 0 or not log.endswith("RANK_OK"):
-                    raise AssertionError(f"Rank {rank} failed. Check matching calls on every rank.\n{log[-1300:]}")
+                    failures.append((rank, log))
+                    continue
                 if output := log.removesuffix("RANK_OK").strip():
-                    print(f"Rank {rank}: {output[-500:]}")
+                    print(f"Rank {rank}: {output[-1200:]}")
+            if failures:
+                rank, log = min(failures, key=lambda pair: ("Connection closed by peer" in pair[1],
+                                                            "AssertionError" not in pair[1]))
+                raise AssertionError(f"Rank {rank} failed. Check matching calls on every rank.\n{log[-1500:]}")
         finally:
             for proc in procs:
                 if proc.poll() is None:
@@ -3538,7 +3545,7 @@ After any prefix of tiles, mass is the sum of exponentials of all visible scores
 Each rank sends `(P - 1) * B * (D + E) * 2` bytes, or **1.75 MiB** here, and receives the same amount. Rank 0 uses only its triangular tile. Rank P − 1 also processes P − 1 full tiles. Equal network traffic can therefore coexist with uneven computation. As an extension, pair early and late sub-blocks on each rank and derive a mask from explicit global positions.
 
 # Capstone · Train a distributed transformer
-Build one decoder in five milestones, from causal attention to text generation and checkpoint recovery.
+Build one decoder in seven milestones, from causal attention to profiling and recovery after a worker failure.
 
 ## Project brief · One block across many ranks
 id: dist_transformer_study
@@ -3548,7 +3555,7 @@ concepts: transformer training, tensor parallelism, attention heads, residual co
 
 Your team can fit one transformer block by splitting its weights across workers. The goal is to train **the same model** a single worker would train on the same tokens. Every rank must finish with its own slice of the reference weights. A matching loss on the first batch is just the first check.
 
-Each milestone has a short study, a quiz and a coding task. Keep the starter function names. The project workspace brings your previous passing Python code into an untouched starter. You can also import your previous draft. Each file runs independently, so edits to an earlier step leave your later work intact. Save before switching devices. In the last two steps you can download a runnable Python file.
+Each milestone has a short study, a quiz and a coding task. Keep the starter function names. The project workspace brings your previous passing Python code into an untouched starter. You can also import your previous draft. Each file runs independently, so edits to an earlier step leave your later work intact. Save before switching devices. From step 4 onward you can download your Python project. Use the project history to restore local snapshots or compare a newer draft with a passing submission.
 
 | Step | What you build | First thing to check |
 |---|---|---|
@@ -3557,6 +3564,8 @@ Each milestone has a short study, a quiz and a coding task. Keep the starter fun
 | 3 | Clipping and sharded AdamW | The next step uses the updated state |
 | 4 | Character language model | Loss falls and the model completes a prompt |
 | 5 | Checkpoint and restart | The first update on a new rank count matches uninterrupted training |
+| 6 | Profile the training loop | Throughput counts every target exactly once |
+| 7 | Survive a failed worker | Replay from the latest intact generation agrees with uninterrupted training |
 
 #### Read the model
 
@@ -3750,6 +3759,12 @@ def dense(x, w, heads):
 
 
 def check_project(solve, rank, p, trace, stage, stress=False):
+    required = ["attention", "mlp", "block"]
+    if stage != "forward":
+        required.append("differentiate")
+    for name in required:
+        assert callable(solve.__globals__.get(name)), f"Keep {name} as a top-level helper for the next milestone."
+
     def shard(mapping):
         return {k: t.detach().chunk(p, dim=AXIS[k])[rank].contiguous().clone()
                 for k, t in mapping.items()}
@@ -4295,7 +4310,16 @@ Earlier, each rank owned one head. Now fix D = 12 with **six heads of width 2**,
 
 #### Read a training run
 
-Train repeatedly on `"the cat sat on the mat "` twice in a row. A uniform predictor has mean loss ln(12) ≈ 2.485. A falling loss measures how well the decoder fits this sequence. It says little about unseen sentences. A useful extension is to compare loss on another sentence before and after training.
+Train repeatedly on `"the cat sat on the mat "` twice in a row. A uniform predictor has mean loss ln(12) ≈ 2.485. A falling loss measures how well the decoder fits this sequence. It says little about unseen sentences. Use `"the rain is on the sea "` as a held-out sequence. Run a forward pass on it without updating any weights. The same token shift and vocabulary reduction give mean negative log likelihood. Perplexity is the exponential of that mean.
+
+| Completed updates | Training loss | Held-out loss |
+|---|---|---|
+| 0 | 2.515 | 2.539 |
+| 8 | 1.543 | 2.410 |
+| 16 | 0.621 | 3.310 |
+| 40 | 0.025 | 10.866 |
+
+These are measurements from the seed-73 example. Among these four checkpoints, which would you keep for generalization? At step 8 the unseen sentence still benefits from training. By step 40 the decoder confidently memorizes a very short string. Compare several checkpoints and reserve a separate test set before making claims about a real model.
 
 For generation, append one character at a time. Take at most the last 12 IDs, recompute positions starting at zero, and select only the last row of local logits. Gather these short vectors in rank order. The index of the largest value in the concatenated vector is already a global token ID. A softmax would preserve the ordering. In a tie choose the lowest ID. Every rank must append the same token.
 
@@ -4329,7 +4353,7 @@ minutes: 35
 summary: Train a causal character model and generate text with distributed greedy decoding.
 concepts: language modeling, tensor parallelism, greedy decoding, AdamW
 
-Implement `fit(ids, state, steps, prompt, length)`. The workspace renames your [milestone 3](#/gym/distributed-gpu/dist_transformer_train) entry point to `train_step`. Keep its helpers and the supplied multi-head adapter above `fit`.
+Implement `fit(ids, state, steps, prompt, length)` and `validation_loss(ids, state)`. The workspace renames your [milestone 3](#/gym/distributed-gpu/dist_transformer_train) entry point to `train_step`. Keep its helpers and the supplied multi-head adapter above `fit`.
 
 - `ids` and `prompt` are 1-D long tensors with IDs in [0, 12). The prompt is nonempty. The corpus has at least two characters.
 - `state` contains `step` (completed updates, possibly nonzero) and dictionaries `w`, `m` and `v` with the local weights and raw moments from milestone 3. Use the [six-head layout](#/gym/distributed-gpu/dist_transformer_text_study).
@@ -4337,7 +4361,9 @@ Implement `fit(ids, state, steps, prompt, length)`. The workspace renames your [
 - Starting from `prompt`, greedily generate `length` characters using the final weights. Each character needs two block SUMs and one `dist.all_gather` of only the last position's local logits. Use the last 12 IDs or the full prefix if shorter. Never gather during training.
 - Return `(new_state, curve, suffix)`. The curve is a 1-D float tensor of length `steps`. The suffix is a 1-D long tensor containing only the generated IDs, empty if `length` is zero. Return detached weights and moments.
 
-Inspect the training loss and sample in the run output. To train longer, download your Python project and run `torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40` with PyTorch installed.
+For `validation_loss`, return a scalar float tensor giving mean next-character cross-entropy on the supplied sequence without changing the state. Use exactly the first four reductions from milestone 2, including the row maximum and packed statistics. No backward pass or gather. Keep `fit` as a top-level function so the exported project can call it. A prompt may be longer than the context window.
+
+Inspect the training and validation curves and generated text. The grader compares the held-out metric at each pre-update boundary against the dense trajectory. To train longer, download your Python project and run `torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 40` with PyTorch installed. Try `--temperature 0.7` for seeded sampling, `--patience 4` for early stopping, or `--corpus text.txt --window 12 --batch 3 --accumulate 2 --warmup 4` for deterministic mini-batches with six windows per update. Supply text from the same alphabet. Accumulate equal-size micro-batches before clipping once. The default experiment uses fixed token features and the original full batch.
 
 ### Starter
 ```python
@@ -4346,6 +4372,9 @@ import torch.distributed as dist
 import torch.nn.functional as F
 
 # Project import: train_step and helpers from milestone 3.
+
+if "attention" not in globals():
+    raise ValueError("Import the training helpers from milestone 3 first.")
 
 # One local shard can now contain several independent 2-wide heads.
 one_head = attention
@@ -4366,6 +4395,11 @@ def features(ids):
     positions = torch.arange(len(ids), device=ids.device)[:, None]
     frequencies = torch.arange(1, 13, device=ids.device)[None, :]
     return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+def validation_loss(ids, state):
+    # Score held-out targets without a backward pass.
+    raise NotImplementedError
 
 
 def fit(ids, state, steps, prompt, length):
@@ -4480,6 +4514,20 @@ def features(ids):
     positions = torch.arange(len(ids), device=ids.device)[:, None]
     frequencies = torch.arange(1, 13, device=ids.device)[None, :]
     return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
 
 
 def fit(ids, state, steps, prompt, length):
@@ -4599,28 +4647,54 @@ def schedule(tokens):
     return [("SUM", n*12)]*2 + [("MAX", n), ("SUM", 2*n)] + [("SUM", n*12)]*2 + [("SUM", 1)]
 
 
-def check_text(solve, rank, p, trace):
-    for text, seed, warm, steps, prefix, length in [
+def check_validation(fn, tokens, full, rank, p, trace):
+    local = shard(full, rank, p)
+    ref = F.cross_entropy(dense(encode(tokens[:-1]), full["w"], 6)[2][0], tokens[1:])
+    trace.clear()
+    result = fn(tokens.clone(), local)
+    assert trace == schedule(tokens)[:4], "Validation needs two residual SUMs, row MAX and packed SUM."
+    torch.testing.assert_close(result, ref, atol=0.00015, rtol=0.0002,
+                               msg=lambda s: "Check held-out loss. " + s)
+    compare_state(local, shard(full, rank, p), "Validation changed state")
+    return result.item()
+
+
+def check_text(solve, rank, p, trace, smoke=False):
+    ns = solve.__globals__
+    for helper in ("fit", "validation_loss", "block", "features", "train_step"):
+        assert callable(ns.get(helper)), f"Your downloadable project needs a top-level {helper} function."
+    cases = [
         ("the cat sat on the mat " * 2, 73, 0, 16, "the ", 12),
         ("the rain is on the sea ", 49, 3, 5, "rain ", 4),
         ("a cat sits ", 55, 1, 2, "a ", 0),
-    ]:
+        ("the sea ", 14, 2, 2, "the cat sat on the mat ", 5),
+    ]
+    for i, (text, seed, warm, steps, prefix, length) in enumerate(cases):
+        if smoke and i != 3:
+            continue
         tokens, prompt = ids(text), ids(prefix)
         history, losses, suffix = teacher(tokens, seed, warm+steps, prompt, length)
         start = initial(seed) if not warm else history[warm-1]
-        trace.clear()
-        result, curve, generated = solve(tokens.clone(), shard(start, rank, p), steps, prompt.clone(), length)
-        expected = schedule(tokens)*steps
-        for i in range(length):
-            expected += [("SUM", 12*min(12, len(prompt)+i))]*2 + [("all_gather", 12//p)]
-        assert trace == expected, "Use seven reductions per update and two SUMs plus one last-row gather per character."
-        torch.testing.assert_close(curve, losses[warm:], atol=0.00015, rtol=0.0002,
-                                   msg=lambda s: "Check shifted labels and pre-update losses. " + s)
-        compare_state(result, shard(history[-1], rank, p), "Final")
-        torch.testing.assert_close(generated, suffix, msg=lambda s: "Check greedy generation. " + s)
-        if not rank and not warm:
+        # Test the exported helper directly, as well as the exercise entry point.
+        functions = [ns["fit"]] if smoke else [solve] + ([ns["fit"]] if i == 3 else [])
+        for fn in functions:
+            trace.clear()
+            result, curve, generated = fn(tokens.clone(), shard(start, rank, p), steps, prompt.clone(), length)
+            expected = schedule(tokens)*steps
+            for j in range(length):
+                expected += [("SUM", 12*min(12, len(prompt)+j))]*2 + [("all_gather", 12//p)]
+            assert trace == expected, "Check greedy generation. Use seven reductions per update and two SUMs plus one last-row gather per character."
+            torch.testing.assert_close(curve, losses[warm:], atol=0.00015, rtol=0.0002,
+                                       msg=lambda s: "Check shifted labels and pre-update losses. " + s)
+            compare_state(result, shard(history[-1], rank, p), "Final")
+            torch.testing.assert_close(generated, suffix, msg=lambda s: "Check greedy generation, including long prompts. " + s)
+        held = ids("the rain is on the sea " if i == 0 else "a cat sits ")
+        points = [start] + history[:-1] if i == 0 else [history[-1]]
+        val = [check_validation(ns["validation_loss"], held, state, rank, p, trace) for state in points]
+        if i == 0 and rank == 0:
             print("Training loss:", " ".join(f"{x:.3f}" for x in curve.tolist()))
-            print("Sample:", prefix + "".join(alphabet[i] for i in generated.tolist()))
+            print("Validation loss:", " ".join(f"{x:.3f}" for x in val))
+            print("Sample:", prefix + "".join(alphabet[k] for k in generated.tolist()))
 ```
 
 ### Hints
@@ -4693,7 +4767,7 @@ Use your [language model](#/gym/distributed-gpu/dist_transformer_text) and imple
 
 **Save when state is supplied.** Write one `rank-{rank}.pt` per worker in a fresh directory. Store exactly `rank`, `world`, `step` (integers) and `w`, `m`, `v` (detached CPU tensor dictionaries). Save local shards only, without collectives. Write a temporary file and rename it when complete. Return `None`.
 
-**Load when state is None.** Read with `torch.load(path, map_location="cpu", weights_only=True)`. Check that all old ranks from 0 to world − 1 are present, agree on world size and step, and match their filenames. Raise `ValueError` for missing or inconsistent shards before any collective. Reshard each weight and both raw moments using the [layout table](#/gym/distributed-gpu/dist_transformer_resume_study). Put the new local tensors on `ids.device`.
+**Load when state is None.** Implement a separate `restore(folder, ids)` helper returning only the restored state. The launcher calls it to avoid taking a trial update. Read with `torch.load(path, map_location="cpu", weights_only=True)`. Check that all old ranks from 0 to world − 1 are present, agree on world size and step, and match their filenames. Raise `ValueError` for missing or inconsistent shards before any collective. Reject malformed or truncated files with `ValueError` as well. Keep the validation and generation functions working. Reshard each weight and both raw moments using the [layout table](#/gym/distributed-gpu/dist_transformer_resume_study). Put the new local tensors on `ids.device`.
 
 Return `(restored, continued)`. Keep the restored state intact. Use `fit` on the provided IDs for one more update with zero generation and return its new state as `continued`. This uses exactly seven reductions. No weights or moments travel through collectives.
 
@@ -4716,6 +4790,11 @@ import torch.distributed as dist
 import torch.nn.functional as F
 
 # Project import: fit and helpers from milestone 4.
+
+
+def restore(folder, ids):
+    # Validate and redistribute the saved tensors without a trial update.
+    raise NotImplementedError
 
 
 def solve(folder, state, ids):
@@ -4831,6 +4910,20 @@ def features(ids):
     return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
 
 
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
 def fit(ids, state, steps, prompt, length):
     x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
     losses = []
@@ -4867,8 +4960,29 @@ def solve(folder, state, ids):
         tmp.replace(path)
         return None
 
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
     files = sorted(folder.glob("rank-*.pt"))
-    parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
     if not parts or any(files[i].name != f"rank-{i}.pt" or
                         a["world"] != len(parts) or a["rank"] != i or
                         a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
@@ -4881,8 +4995,7 @@ def solve(folder, state, ids):
             full = torch.cat([a[group][name] for a in parts], dim=dim)
             local = full.chunk(world, dim=dim)[rank]
             restored[group][name] = local.clone().contiguous().to(ids.device)
-    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
-    return restored, continued
+    return restored
 ```
 
 ### Files
@@ -4923,10 +5036,16 @@ def check(solve, rank, p, trace):
     steps = 4 + old
     ids = lib["ids"]("the cat sat on the mat ")
     history, _, _ = lib["teacher"](ids, 90 + old, steps+1, ids[:3], 0)
+    ns = solve.__globals__
+    assert callable(ns.get("restore")), "Define restore for a read-only restart."
     trace.clear()
     if saving:
         ref = lib["shard"](history[-2], rank, p)
-        assert solve(folder, lib["shard"](history[-2], rank, p), ids.clone()) is None
+        from unittest.mock import patch
+        with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+            assert solve(folder, lib["shard"](history[-2], rank, p), ids.clone()) is None
+        assert any(len(call.args) >= 2 and Path(call.args[1]) == folder / f"rank-{rank}.pt" and
+                   Path(call.args[0]) != Path(call.args[1]) for call in moved.call_args_list + renamed.call_args_list), "Publish each shard with an atomic rename."
         assert not trace, "Save only local state."
         path = folder / f"rank-{rank}.pt"
         assert path.is_file(), f"Missing {path.name}"
@@ -4954,11 +5073,28 @@ def check(solve, rank, p, trace):
                 pass
             else:
                 raise AssertionError("Reject mixed checkpoint steps with ValueError.")
+            path = Path(broken) / f"rank-{old-1}.pt"
+            for field in ("rank", "world", "truncated"):
+                bad = dict(item, step=steps)
+                if field == "truncated":
+                    path.write_bytes(b"half")
+                else:
+                    bad[field] += 1
+                    torch.save(bad, path)
+                try:
+                    solve(Path(broken), None, ids.clone())
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError(f"Reject inconsistent {field} before training.")
+        state = ns["restore"](folder, ids.clone())
+        lib["compare_state"](state, lib["shard"](history[-2], rank, p), "Restored")
         assert not trace, "Validate all parts before training."
         restored, continued = solve(folder, None, ids.clone())
         assert trace == lib["schedule"](ids), "Resume with exactly one training step."
         lib["compare_state"](restored, lib["shard"](history[-2], rank, p), "Restored")
         lib["compare_state"](continued, lib["shard"](history[-1], rank, p), "After resume")
+        lib["check_text"](solve, rank, p, trace, smoke=True)
         if not rank:
             print(f"Resumed {old} → {p} ranks at step {steps}. Step {steps+1} matches uninterrupted training.")
 ```
@@ -4972,6 +5108,859 @@ def check(solve, rank, p, trace):
 Each file belongs to a particular partition of the model. Reassembling the logical matrices first separates the checkpoint format from the current process layout. A multi-rank save also needs a way to detect partial writes. A temporary file and rename protects each individual file. Checking membership and steps protects this exercise against a missing worker or a mixed generation.
 
 You have trained and restarted a language model. For a scaling experiment, measure checkpoint bytes per worker and peak host memory for two and three processes. Sketch a reader that loads only the intersecting columns or rows, and compare its peak memory with the full-matrix reader.
+
+## Study · Measure a real training step
+id: dist_transformer_profile_study
+minutes: 8
+summary: Time a synchronized training window and distinguish throughput, memory and communication costs.
+concepts: profiling, strong scaling, synchronization
+
+Your model fits on one worker. Does splitting it across three workers help? Hold the model, batch and number of updates fixed. Use the [scaling exercise](#/gym/distributed-gpu/dist_scale) as your prediction, then check it against the same code on different group sizes.
+
+#### Establish a fair baseline
+
+Warm up before measurement. Synchronize devices and align the ranks at the start. Time complete training updates, synchronizing the device before stopping the timer. Keep text generation, validation and filesystem work outside the window. Collect **one row per worker** after timing.
+
+| Rank | Elapsed ms | Inside reductions ms | Peak allocated bytes |
+|---|---|---|---|
+| 0 | 16 | 8 | 4096 |
+| 1 | 20 | 5 | 3584 |
+
+For 90 target positions the job processes 90 / 0.020 = 4500 tokens/s. Both ranks see the same 90 tokens. Counting twice would be a tensor-parallel accounting error. The critical rank spends 5 / 20 = 25% of elapsed time inside reductions. Peak allocation is the largest measurement on either rank. Against 3000 tokens/s on one device, efficiency is 4500 / (2 × 3000) = 75%.
+
+#### Interpret the measurement
+
+Synchronous call time includes waiting for peers. It cannot separate slow links from a worker arriving late. Compare a second run with a larger batch before drawing conclusions. The CPU lab reports persistent parameter and moment bytes as a lower bound. CUDA peak allocation also captures temporary tensors. Compare like with like.
+
+## Quiz · Read the slowest rank
+id: dist_transformer_profile_quiz
+difficulty: hard
+minutes: 2
+summary: Recover useful throughput and efficiency from a synchronized window.
+concepts: throughput, parallel efficiency
+
+Two ranks process the same 120 targets. They take 30 and 40 ms respectively. The second rank spends 10 ms in collectives. A single worker processes 2000 targets per second.
+
+### Blanks
+Throughput is [[3000]] tokens/s.
+
+The slowest rank spends [[25]] percent of the window in communication.
+
+Parallel efficiency is [[75]] percent.
+
+### Hints
+- Count each target once. Divide useful throughput by the ideal throughput at two workers.
+
+### Explanation
+The window lasts 0.040 seconds, so 120 targets give 3000 tokens/s. Communication accounts for 10 of 40 ms and ideal throughput is 4000 tokens/s.
+
+## Milestone 6 · Profile and optimize training
+id: dist_transformer_profile
+difficulty: hard
+minutes: 30
+summary: Measure actual training and aggregate throughput, collective share, memory and efficiency.
+concepts: profiling, distributed performance, critical path
+
+Keep your previous helpers. The workspace renames the milestone 5 entry point to `checkpoint`. Implement `profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)` and call it from `solve`.
+
+Each rank receives the same positive count of predicted tokens across the whole window and single-worker baseline in tokens/s. Local elapsed time is positive. Use exactly one `dist.all_gather` with three float64 elements per rank in the order elapsed ms, collective ms, memory bytes. Use CPU with Gloo and the current CUDA device with NCCL.
+
+Return the same tuple on every worker. Use ordinary Python numbers and do not round.
+
+1. Slowest rank ID, choosing the lowest ID on ties.
+2. Useful tokens per second using that rank's elapsed time.
+3. Percentage of that same rank's time inside collectives.
+4. Largest memory value across ranks, in bytes.
+5. Efficiency in percent relative to ideal linear scaling.
+
+The grader checks fixed examples and prints a real three-update Gloo measurement. Speed has no pass threshold.
+
+#### Optimize your own run
+
+Download your project. Run the same benchmark on one worker and record its tokens/s. Pass that rate as `--baseline` on the next run, replacing 3000 below.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=1 transformer.py --steps 20 --profile
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 20 --profile --baseline 3000
+```
+
+The launcher warms up a scratch copy and benchmarks a separate window before your requested training run. Repeat with three workers. Try batching the local attention heads into one matrix multiplication. Preserve the head dimension through softmax. Run the correctness checks before comparing medians across three runs. Report the fastest configuration, the memory cost and a reason the smaller group may win.
+
+### Starter
+```python
+# Project import: checkpoint, restore and training helpers from milestone 5.
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    # Gather measurements once, then choose the critical rank.
+    raise NotImplementedError
+
+
+def solve(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    return profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+from pathlib import Path
+
+
+def checkpoint(folder, state, ids):
+    folder = Path(folder)
+    rank = dist.get_rank()
+    world = dist.get_world_size()
+    if state is not None:
+        # The caller provides a fresh shared directory and joins all writers.
+        path = folder / f"rank-{rank}.pt"
+        tmp = path.with_suffix(".tmp")
+        payload = dict(rank=rank, world=world, step=state["step"])
+        for group in ("w", "m", "v"):
+            payload[group] = {k: t.detach().cpu().clone() for k, t in state[group].items()}
+        torch.save(payload, tmp)
+        tmp.replace(path)
+        return None
+
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    files = sorted(folder.glob("rank-*.pt"))
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
+    if not parts or any(files[i].name != f"rank-{i}.pt" or
+                        a["world"] != len(parts) or a["rank"] != i or
+                        a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
+        raise ValueError("Missing or inconsistent checkpoint shards")
+    restored = {"step": parts[0]["step"]}
+    for group in ("w", "m", "v"):
+        restored[group] = {}
+        for name in ("q", "k", "v", "o", "a", "b", "c"):
+            dim = 0 if name in ("o", "b") else 1
+            full = torch.cat([a[group][name] for a in parts], dim=dim)
+            local = full.chunk(world, dim=dim)[rank]
+            restored[group][name] = local.clone().contiguous().to(ids.device)
+    return restored
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    row = torch.tensor([elapsed_ms, collective_ms, peak_bytes], dtype=torch.float64,
+                       device='cuda' if dist.get_backend() == 'nccl' else 'cpu')
+    rows = [torch.empty_like(row) for _ in range(dist.get_world_size())]
+    dist.all_gather(rows, row)
+    times = torch.stack(rows)
+    slow = int(times[:, 0].argmax())
+    duration, communication, _ = times[slow].tolist()
+    rate = 1000 * tokens / duration
+    return (slow, rate, 100 * communication / duration,
+            int(times[:, 2].max()), 100 * rate / (baseline * len(rows)))
+
+
+def solve(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    return profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import runpy
+import time
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    return runpy.run_path(str(worker))["problem"](__file__)
+
+
+def check(solve, rank, p, trace):
+    import torch
+    import torch.distributed as dist
+    ns = solve.__globals__
+    assert callable(ns.get("profile")), "Define profile for the exported project."
+    assert callable(ns.get("checkpoint")) and callable(ns.get("restore")), "Bring the checkpoint helpers from step 5."
+    base = Path(__file__).resolve().parents[1]
+    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    lib["check_text"](solve, rank, p, trace, smoke=True)
+    for fn, n, base_rate, rows in [
+        (solve, 90, 3000., [(21., 8., 400), (45., 3., 300), (36., 14., 502)]),
+        (ns["profile"], 50, 1000., [(20., 2., 97), (20., 8., 116), (18., 9., 5)]),
+        (solve, 120, 2400., [(31., 6., 200), (18., 9., 300), (54., 0., 100)]),
+    ]:
+        trace.clear()
+        result = fn(n, *rows[rank], base_rate)
+        assert trace == [("all_gather", 3)], "Gather exactly three numbers per rank."
+        slow = max(range(p), key=lambda r: rows[r][0])
+        ms, comm, _ = rows[slow]
+        rate = 1000*n/ms
+        ref = (slow, rate, comm/ms*100, max(x[2] for x in rows[:p]), rate/base_rate*100/p)
+        torch.testing.assert_close(result, ref, atol=1e-5, rtol=1e-5,
+                                   msg=lambda s: "Check slowest rank, token count, memory and efficiency. " + s)
+    # Measurements are displayed, never compared to a hardware-specific threshold.
+    tokens = lib["ids"]("the cat sat on the mat ")
+    state = lib["shard"](lib["initial"](49), rank, p)
+    state, _, _ = ns["fit"](tokens, state, 1, tokens[:3], 0)
+    resident = sum(t.numel()*t.element_size() for k in ("w", "m", "v") for t in state[k].values())
+    original = dist.all_reduce
+    comm = 0.
+    def timed(*args, **kwargs):
+        nonlocal comm
+        start = time.perf_counter()
+        value = original(*args, **kwargs)
+        comm += time.perf_counter()-start
+        return value
+    dist.barrier()
+    dist.all_reduce = timed
+    try:
+        start = time.perf_counter()
+        ns["fit"](tokens, state, 3, tokens[:3], 0)
+        ms = (time.perf_counter()-start)*1000
+    finally:
+        dist.all_reduce = original
+    slow, rate, share, size, _ = ns["profile"](3*(len(tokens)-1), ms, comm*1000, resident, 1.)
+    if not rank:
+        print(f"Profile {p} ranks: {rate:.0f} tokens/s, slowest rank {slow}, {share:.1f}% in reductions, {size} persistent bytes/rank.")
+```
+
+### Hints
+- Use equally shaped receive buffers in rank order. Keep the three columns together until you select the slowest row.
+- Convert milliseconds to seconds before computing the rate. The memory maximum can come from a different row.
+
+### Editorial
+Taking separate maxima for communication and total time can produce a ratio that no rank observed. Select the critical rank first. This metric describes where one worker spent time. A trace with per-operation timestamps would help locate the worker that delayed a collective.
+
+## Study · Survive an interrupted write
+id: dist_transformer_recover_study
+minutes: 8
+summary: Publish a complete generation, validate its contents and choose a restart point.
+concepts: fault tolerance, manifests, replay
+
+A training job has written four directories. Which one do you trust?
+
+| Step | Files | Validation loss | Decision |
+|---|---|---|---|
+| 2 | All shards and manifest | 1.1 | Best intact validation score |
+| 4 | All shards and manifest | 1.4 | Latest intact training state |
+| 6 | One truncated shard | 0.9 | Skip even though the score is attractive |
+| 7 | Worker lost before commit | Unknown | Ignore partial directory |
+
+A file rename protects one worker's output. A **manifest** makes the whole group visible together. Write into a new directory, wait for every worker, hash each finished file, then publish a small JSON manifest with an atomic rename on the same filesystem. Readers ignore directories without that final record. Recompute hashes before loading tensors. A digest detects accidental changes. Only load checkpoints from a trusted source.
+
+#### Resume the data stream too
+
+For deterministic replay store the seed, the index of the next training window, the optimizer step and the run configuration. The launcher derives each sampled window from the seed and cursor, so a different worker count reads the same data. A job using dropout would also need the relevant generator states. Use the latest valid step to minimize lost work. Choose the lowest validation loss for evaluation.
+
+A real rank failure can leave its peers blocked in a collective. Stop the failed group, start a fresh group and read the same selected generation on every rank. Here the launcher handles process lifetime and you implement the checkpoint protocol.
+
+## Quiz · How much work is lost?
+id: dist_transformer_recover_quiz
+difficulty: hard
+minutes: 2
+summary: Distinguish best, latest and incomplete checkpoint generations.
+concepts: fault recovery, validation
+
+Steps 3 and 9 are intact with validation losses 1.2 and 1.5. Step 12 has a broken hash. Step 15 has no manifest. Training must reach step 17.
+
+### Blanks
+For minimal replay choose step [[9]].
+
+For the best intact validation loss choose step [[3]].
+
+Minimal replay requires [[8]] more updates.
+
+### Hints
+- Discard unpublished or damaged directories before comparing step numbers and validation losses.
+
+### Explanation
+Only 3 and 9 qualify. The later state has completed nine updates, leaving eight. The lower validation loss belongs to the earlier state.
+
+## Milestone 7 · Recover after losing a worker
+id: dist_transformer_recover
+difficulty: hard
+minutes: 45
+summary: Commit checkpoint generations and replay training on a new process group after a worker failure.
+concepts: fault recovery, integrity checks, resharding, deterministic replay
+
+Keep the earlier helpers, including `profile`, `checkpoint`, `restore` and `fit`. Implement the following two functions using the standard library. No collectives are needed inside either function.
+
+**Publish.** The coordinator calls `commit(folder, meta)` after a barrier. A fresh `step-N` directory must contain exactly `rank-0.pt` through `rank-{world-1}.pt`. Raise `ValueError` if the set differs. The metadata dictionary contains integers `world`, `step`, `seed`, `cursor`, a finite numeric `validation` loss and possibly additional run settings. Preserve all fields. Atomically publish `manifest.json` with keys `meta` and `sha256`. The latter maps each filename to the lowercase SHA-256 hex digest of its bytes.
+
+**Select.** Implement `select_checkpoint(root, best=False)` and call it from `solve`. Examine `step-N` directories. Ignore missing or malformed manifests, mismatched step numbers, absent or extra shards, and any digest mismatch. World sizes are 1, 2, 3 or 6. Return `(folder, meta)` as a Path and dictionary. Choose the greatest valid numeric step by default. With `best=True` minimize validation loss and prefer the later step in a tie. Raise `ValueError` if nothing qualifies.
+
+The grader stops a writer before publication, truncates a newer committed shard and starts a fresh group. It checks both selection rules, all restored weights and moments, three replayed updates and generation. Both 2 → 3 and 3 → 2 are tested.
+
+#### Run a failure drill
+
+Use a fresh project directory. The first command intentionally exits unsuccessfully during the third save. The second resumes the last intact generation at step 8 and completes four more steps.
+
+```bash
+torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 12 --checkpoints runs --every 4 --fail-at 12
+torchrun --master-addr=127.0.0.1 --nproc-per-node=3 transformer.py --recover runs --steps 4 --save recovered
+```
+
+Compare with an uninterrupted 12-step run. For a second drill, corrupt a copy of the newest complete shard and predict the fallback step. Use `--best` with `--recover` to select for validation.
+
+### Starter
+```python
+# Project import: profile and checkpoint helpers from milestone 6.
+
+from pathlib import Path
+import hashlib
+import json
+
+
+def commit(folder, meta):
+    raise NotImplementedError
+
+
+def select_checkpoint(root, best=False):
+    raise NotImplementedError
+
+
+def solve(root, best=False):
+    return select_checkpoint(root, best)
+```
+
+### Solution
+```python
+import torch
+import torch.distributed as dist
+import torch.nn.functional as F
+
+
+def attention(x, w):
+    a = F.layer_norm(x, (x.size(-1),))
+    q, k, v = (a @ w[key] for key in ("q", "k", "v"))
+    scores = (q @ k.transpose(-1, -2)) / q.size(-1)**0.5
+    mask = torch.ones_like(scores, dtype=torch.bool).triu(1)
+    probs = scores.masked_fill(mask, -torch.inf).softmax(-1)
+    return (probs @ v) @ w["o"]
+
+
+def mlp(u, w):
+    a = F.layer_norm(u, (u.size(-1),))
+    return F.relu(a @ w["a"]) @ w["b"]
+
+
+@torch.no_grad()
+def block(x, w):
+    branch = attention(x, w)
+    dist.all_reduce(branch)
+    u = x + branch
+    branch = mlp(u, w)
+    dist.all_reduce(branch)
+    z = u + branch
+    return u, z, z @ w["c"]
+
+
+def differentiate(x, w, targets):
+    u, z, logits = block(x, w)
+    peak = logits.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    shifted = logits - peak.unsqueeze(-1)
+    width = logits.size(-1)
+    ids = dist.get_rank() * width + torch.arange(width, device=x.device)
+    hit = targets.unsqueeze(-1) == ids
+    exp = shifted.exp()
+    stats = torch.stack([exp.sum(-1), (shifted * hit).sum(-1)])
+    dist.all_reduce(stats)
+    denom, selected = stats
+    valid = targets != -100
+    count = valid.sum()
+    loss = ((denom.log() - selected) * valid).sum() / count
+    dlogits = (exp / denom.unsqueeze(-1) - hit.float()) * valid.unsqueeze(-1) / count
+
+    grads = {"c": z.flatten(0, 1).T @ dlogits.flatten(0, 1)}
+    dz = dlogits @ w["c"].T
+    dist.all_reduce(dz)
+
+    leaves = {name: t.detach().requires_grad_() for name, t in w.items()}
+    u = u.detach().requires_grad_()
+    du, grads["a"], grads["b"] = torch.autograd.grad(
+        mlp(u, leaves), (u, leaves["a"], leaves["b"]), dz)
+    du = du.contiguous()
+    dist.all_reduce(du)
+    du = du + dz
+    names = ("q", "k", "v", "o")
+    values = torch.autograd.grad(attention(x, leaves), [leaves[k] for k in names], du)
+    grads.update(zip(names, values))
+    return loss, grads
+
+
+def train_step(x, w, targets, m, v, step, lr, limit):
+    loss, grads = differentiate(x, w, targets)
+    squared = sum(g.square().sum() for g in grads.values())
+    dist.all_reduce(squared)
+    norm = squared.sqrt()
+    scale = (limit / (norm + 1e-6)).clamp(max=1)
+    updated, first, second = {}, {}, {}
+    with torch.no_grad():
+        for name, g in grads.items():
+            clipped = scale * g
+            first[name] = 0.9 * m[name] + 0.1 * clipped
+            second[name] = 0.999 * v[name] + 0.001 * clipped.square()
+            mh = first[name] / (1 - 0.9**step)
+            vh = second[name] / (1 - 0.999**step)
+            updated[name] = (1 - lr * 0.01) * w[name] - lr * mh / (vh.sqrt() + 1e-8)
+    return loss.detach(), norm.detach(), updated, first, second
+
+
+# One local shard can now contain several independent 2-wide heads.
+one_head = attention
+
+
+def attention(x, w):
+    parts = []
+    for i in range(0, w["q"].size(1), 2):
+        one = {name: w[name][:, i:i+2] for name in ("q", "k", "v")}
+        one["o"] = w["o"][i:i+2]
+        parts.append(one_head(x, one))
+    return sum(parts)
+
+
+def features(ids):
+    # Shared, frozen token and position features. No trainable embedding table.
+    tokens = F.one_hot(ids, 12).float()
+    positions = torch.arange(len(ids), device=ids.device)[:, None]
+    frequencies = torch.arange(1, 13, device=ids.device)[None, :]
+    return (tokens + 0.1 * torch.sin(positions * frequencies * 0.1)).unsqueeze(0)
+
+
+@torch.no_grad()
+def validation_loss(ids, state):
+    scores = block(features(ids[:-1]), state["w"])[2][0]
+    peak = scores.amax(-1)
+    dist.all_reduce(peak, op=dist.ReduceOp.MAX)
+    scores = scores - peak[:, None]
+    width = scores.size(-1)
+    classes = dist.get_rank() * width + torch.arange(width, device=ids.device)
+    hit = ids[1:, None] == classes
+    stats = torch.stack([scores.exp().sum(-1), (scores * hit).sum(-1)])
+    dist.all_reduce(stats)
+    return (stats[0].log() - stats[1]).mean()
+
+
+def fit(ids, state, steps, prompt, length):
+    x, targets = features(ids[:-1]), ids[1:].unsqueeze(0)
+    losses = []
+    for _ in range(steps):
+        step = state["step"] + 1
+        loss, _, w, m, v = train_step(x, state["w"], targets, state["m"], state["v"], step, 0.015, 1.)
+        losses.append(loss.detach())
+        state = dict(step=step, w=w, m=m, v=v)
+    sequence = prompt.clone()
+    for _ in range(length):
+        logits = block(features(sequence[-12:]), state["w"])[2][0, -1].contiguous()
+        shards = [torch.empty_like(logits) for _ in range(dist.get_world_size())]
+        dist.all_gather(shards, logits)
+        token = torch.cat(shards).argmax().reshape(1)
+        sequence = torch.cat([sequence, token])
+    return state, torch.stack(losses), sequence[len(prompt):]
+
+
+from pathlib import Path
+
+
+def checkpoint(folder, state, ids):
+    folder = Path(folder)
+    rank = dist.get_rank()
+    world = dist.get_world_size()
+    if state is not None:
+        # The caller provides a fresh shared directory and joins all writers.
+        path = folder / f"rank-{rank}.pt"
+        tmp = path.with_suffix(".tmp")
+        payload = dict(rank=rank, world=world, step=state["step"])
+        for group in ("w", "m", "v"):
+            payload[group] = {k: t.detach().cpu().clone() for k, t in state[group].items()}
+        torch.save(payload, tmp)
+        tmp.replace(path)
+        return None
+
+    restored = restore(folder, ids)
+    continued, _, _ = fit(ids, restored, 1, ids[:3], 0)
+    return restored, continued
+
+
+def restore(folder, ids):
+    folder = Path(folder)
+    rank, world = dist.get_rank(), dist.get_world_size()
+    files = sorted(folder.glob("rank-*.pt"))
+    try:
+        parts = [torch.load(f, map_location="cpu", weights_only=True) for f in files]
+        for item in parts:
+            if not isinstance(item, dict) or any(type(item[k]) is not int for k in ("world", "rank", "step")):
+                raise ValueError("Bad metadata")
+            for group in ("w", "m", "v"):
+                for key in "qkvoabc":
+                    t = item[group][key]
+                    shape = list({"a": (12, 24), "b": (24, 12)}.get(key, (12, 12)))
+                    shape[0 if key in ("o", "b") else 1] //= len(files)
+                    if list(t.shape) != shape or t.dtype != torch.float32 or not t.isfinite().all():
+                        raise ValueError("Invalid tensor")
+    except Exception as exc:
+        raise ValueError("Malformed checkpoint") from exc
+    if not parts or any(files[i].name != f"rank-{i}.pt" or
+                        a["world"] != len(parts) or a["rank"] != i or
+                        a["step"] != parts[0]["step"] for i, a in enumerate(parts)):
+        raise ValueError("Missing or inconsistent checkpoint shards")
+    restored = {"step": parts[0]["step"]}
+    for group in ("w", "m", "v"):
+        restored[group] = {}
+        for name in ("q", "k", "v", "o", "a", "b", "c"):
+            dim = 0 if name in ("o", "b") else 1
+            full = torch.cat([a[group][name] for a in parts], dim=dim)
+            local = full.chunk(world, dim=dim)[rank]
+            restored[group][name] = local.clone().contiguous().to(ids.device)
+    return restored
+
+
+def profile(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
+    row = torch.tensor([elapsed_ms, collective_ms, peak_bytes], dtype=torch.float64,
+                       device='cuda' if dist.get_backend() == 'nccl' else 'cpu')
+    rows = [torch.empty_like(row) for _ in range(dist.get_world_size())]
+    dist.all_gather(rows, row)
+    times = torch.stack(rows)
+    slow = int(times[:, 0].argmax())
+    duration, communication, _ = times[slow].tolist()
+    rate = 1000 * tokens / duration
+    return (slow, rate, 100 * communication / duration,
+            int(times[:, 2].max()), 100 * rate / (baseline * len(rows)))
+
+
+import hashlib
+import math
+import json
+from pathlib import Path
+
+
+def commit(folder, meta):
+    folder = Path(folder)
+    if {p.name for p in folder.glob("rank-*.pt")} != {f"rank-{i}.pt" for i in range(meta["world"])}:
+        raise ValueError("Unexpected checkpoint files")
+    hashes = {}
+    for i in range(meta["world"]):
+        path = folder / f"rank-{i}.pt"
+        if not path.is_file():
+            raise ValueError("Incomplete snapshot")
+        hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    tmp = folder / "manifest.tmp"
+    tmp.write_text(json.dumps(dict(meta=meta, sha256=hashes)))
+    tmp.replace(folder / "manifest.json")
+
+
+def select_checkpoint(root, best=False):
+    candidates = []
+    for folder in Path(root).glob("step-*"):
+        try:
+            data = json.loads((folder / "manifest.json").read_text())
+            meta, hashes = data["meta"], data["sha256"]
+            step, world = meta["step"], meta["world"]
+            if type(step) is not int or type(world) is not int or type(meta["validation"]) not in (int, float):
+                continue
+            if step < 0 or not math.isfinite(meta["validation"]) or not isinstance(hashes, dict):
+                continue
+            if folder.name != f"step-{step}" or world not in (1, 2, 3, 6):
+                continue
+            names = {f"rank-{i}.pt" for i in range(world)}
+            if names != set(hashes) or names != {f.name for f in folder.glob("rank-*.pt")}:
+                continue
+            if any(hashlib.sha256((folder / n).read_bytes()).hexdigest() != hashes[n] for n in names):
+                continue
+            if type(meta["cursor"]) is not int or type(meta["seed"]) is not int:
+                continue
+            key = (meta["validation"] if best else 0, -step)
+            candidates.append((key, folder, meta))
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+    if not candidates:
+        raise ValueError("No complete checkpoint")
+    _, path, meta = min(candidates, key=lambda item: item[0])
+    return path, meta
+
+
+def solve(root, best=False):
+    return select_checkpoint(root, best)
+```
+
+### Files
+```python file=problem.py
+from pathlib import Path
+import os
+import json
+import runpy
+import tempfile
+import hashlib
+
+
+def build():
+    worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
+    helpers = runpy.run_path(str(worker))
+    problem = helpers["problem"](__file__)
+    expected = problem.reference
+
+    def run(module, args):
+        size, = args
+        message = expected(size)
+        with tempfile.TemporaryDirectory(prefix="failure-") as tmp:
+            env = {"RECOVERY_ROOT": tmp}
+            try:
+                helpers["launch"](__file__, module.__file__, size, env | {"PHASE": "save"})
+            except AssertionError as exc:
+                if "SIMULATED_RANK_LOSS" not in str(exc):
+                    raise
+            else:
+                raise AssertionError("Missing worker interruption")
+            # Simulate disk damage in the newest committed generation.
+            path = Path(tmp) / "step-6" / "rank-0.pt"
+            path.write_bytes(path.read_bytes()[:-13])
+            helpers["launch"](__file__, module.__file__, 5-size, env | {"PHASE": "load"})
+        return message
+
+    problem.call = run
+    return problem
+
+
+def check(solve, rank, p, trace):
+    import torch
+    import torch.distributed as dist
+    base = Path(__file__).resolve().parents[1]
+    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    ns = solve.__globals__
+    for fn in ("commit", "select_checkpoint", "profile", "checkpoint", "restore", "fit"):
+        assert callable(ns.get(fn)), f"Missing project function {fn}."
+    root = Path(os.environ["RECOVERY_ROOT"])
+    saving = os.environ["PHASE"] == "save"
+    old = p if saving else 5-p
+    tokens = lib["ids"]("the cat sat on the mat ")
+    history, _, _ = lib["teacher"](tokens, 21, 7, tokens[:3], 0)
+    def metadata(step):
+        return dict(step=step, world=old, validation={2: 1.1, 4: 1.4, 6: 0.9}[step],
+                    seed=21, cursor=step*22, run="trial")
+    if saving:
+        for step in (2, 4, 6, 7):
+            folder = root / f"step-{step}"
+            folder.mkdir(exist_ok=True)
+            if step == 7 and rank == p-1:
+                print("SIMULATED_RANK_LOSS", flush=True)
+                os._exit(86)
+            state = lib["shard"](history[step-1], rank, p)
+            ns["checkpoint"](folder, state, tokens)
+            if step == 7:
+                return
+            dist.barrier()
+            if rank == 0:
+                meta = metadata(step)
+                from unittest.mock import patch
+                with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+                    ns["commit"](folder, dict(meta))
+                assert any(len(c.args) >= 2 and Path(c.args[1]) == folder / "manifest.json" and
+                           Path(c.args[0]) != Path(c.args[1]) for c in moved.call_args_list + renamed.call_args_list), "Publish the manifest by atomic rename."
+                data = json.loads((folder / "manifest.json").read_text())
+                assert data["meta"] == meta, "Preserve validation, sampler and run metadata."
+                assert data["sha256"] == {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+                                          for f in folder.glob("rank-*.pt")}, "Hash every saved shard."
+            dist.barrier()
+    else:
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "step-4"
+            folder.mkdir()
+            (folder / "rank-0.pt").write_bytes(b"partial")
+            try:
+                ns["commit"](folder, metadata(4))
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("Reject a missing rank before publishing.")
+            (folder / "manifest.json").write_text("{")
+            try:
+                solve(Path(scratch), False)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("No valid generations must raise ValueError.")
+            for step in (9, 10):
+                folder = Path(scratch) / f"step-{step}"
+                folder.mkdir()
+                for i in range(old):
+                    (folder / f"rank-{i}.pt").write_bytes(b"complete")
+                ns["commit"](folder, dict(metadata(2), step=step))
+            for best in (True, False):
+                assert Path(solve(Path(scratch), best)[0]).name == "step-10", "Choose the later numeric step on a tie."
+        for fn, best, step in [(solve, False, 4), (solve, True, 2), (ns["select_checkpoint"], False, 4)]:
+            folder, meta = fn(root, best)
+            assert Path(folder) == root / f"step-{step}" and meta == metadata(step), "Skip damaged or incomplete generations and apply the requested selection rule."
+        trace.clear()
+        restored = ns["restore"](folder, tokens)
+        lib["compare_state"](restored, lib["shard"](history[3], rank, p), "Recovered")
+        result, _, _ = ns["fit"](tokens, restored, 3, tokens[:3], 0)
+        assert trace == lib["schedule"](tokens)*3, "Replay only steps 5 through 7."
+        lib["compare_state"](result, lib["shard"](history[6], rank, p), "Replay")
+        lib["check_text"](solve, rank, p, trace, smoke=True)
+        trace.clear()
+        profile = ns["profile"](100, 10*(rank+1), 2, 1024-rank, 5000.)
+        rate = 10000. / p
+        assert trace == [("all_gather", 3)], "Check the profiler gather."
+        torch.testing.assert_close(profile, (p-1, rate, 20./p, 1024, rate*100/(5000*p)),
+                                   atol=1e-5, rtol=1e-5)
+        if rank == 0:
+            print(f"Recovered {old} → {p} ranks. Ignored partial step 7 and damaged step 6. Replayed 5–7 from step 4. All weights and moments match.")
+```
+
+### Hints
+- Check the exact filename set independently of the hash table. Read only the expected rank files in that folder.
+- Compare integer steps. A string sort would put step 9 after step 10. Handle a bad directory locally, then keep searching.
+
+### Editorial
+The manifest is a commit point. All tensor files are immutable after publication. A fresh group can reconstruct the logical matrices and remap them to new workers. For a large checkpoint, read just the intersecting rows or columns and validate independently hashed chunks. Compare the extra storage cost with the replay cost you measured in the failure drill.
 
 # Optional hardware lab
 Run the same calculations with one process per worker and check every rank against a dense reference.

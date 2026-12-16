@@ -1575,10 +1575,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   let queueWarning = "";
-  function renderJob(job) {
+  function renderJob(job, source) {
     $("output").textContent = outputWithHost(job, job.status === "queued" ? queueWarning || "Waiting for a machine…" : "");
     $("output").scrollTop = $("output").scrollHeight;
-    $("tab-statement")?.querySelector(".transformer-project")?.onJob(job);
+    $("tab-statement")?.querySelector(".transformer-project")?.onJob(job, source);
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
@@ -1591,7 +1591,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   async function poll(jobId, attempt) {
     try {
-      const job = await followJob(jobId, update => { if (state.selectionScope === scope) renderJob(update); });
+      const job = await followJob(jobId, update => { if (state.selectionScope === scope) renderJob(update, attempt.code); });
       activeJob = null;
       if (state.selectionScope !== scope) return;
       if (!review) studySkills.graded(gymId,slug,job);
@@ -1652,7 +1652,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       if (state.selectionScope !== scope) return;
       activeJob = id;
       queueWarning = warning || "";
-      renderJob({ status: "queued", action, lang, output: "" });
+      renderJob({ status: "queued", action, lang, slug, output: "" });
       poll(id, latestAttempt);
     } catch (error) {
       activeJob = null;

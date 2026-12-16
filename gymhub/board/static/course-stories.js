@@ -75,6 +75,7 @@ const courseStories = {
       dist_layout: "Memory is tight again. Keep part of the vocabulary and optimizer on each worker and decide which totals everyone needs.",
       dist_link_study: "Which would you change first, the algorithm, the rank placement or the bucket size? Use timings and memory budgets to test your choice.",
       dist_attention_study: "One query needs keys from every worker. Pass blocks around a ring and check the result and its gradients against a single calculation.",
+      dist_transformer_study: "Build a decoder, train on text and measure the cost of each update. Can a new group of workers recover your model after an interrupted save?",
       torchrun_lab: "Ready to try another machine? Launch a process per worker and collect evidence that every rank agrees with the reference.",
     },
   },

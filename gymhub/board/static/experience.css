@@ -978,3 +978,13 @@
 .transformer-project .project-actions:not(:empty) { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .transformer-project .project-curve:not(:empty) { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; overflow-wrap: anywhere; }
 .transformer-project .project-curve svg { display: block; height: 56px; max-width: 100%; color: var(--good); }
+/* Capstone history */
+.transformer-project summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.transformer-project .project-history { border-top: 1px solid var(--line); margin-top: 8px; }
+.transformer-project .project-note { margin-top: 6px; }
+.transformer-project .project-actions select { max-width: 100%; min-width: 0; flex: 1 0 100%; }
+.transformer-project small { display: block; color: var(--muted); margin-top: 6px; }
+.transformer-project pre { max-height: 230px; overflow: auto; white-space: pre; font-size: 12px; }
+.transformer-project pre[hidden] { display: none; }
+.transformer-project .project-curve svg { height: 76px; width: 100%; }
+.transformer-project .project-curve strong { color: var(--good); }

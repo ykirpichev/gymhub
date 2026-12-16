@@ -33,7 +33,7 @@ DISTRIBUTED = {"dist_gradient", "dist_linear", "dist_softmax", "dist_ring", "dis
                "dist_fsdp", "dist_mlp", "dist_moe", "dist_overlap", "dist_cross_entropy",
                "dist_adamw", "dist_attention", "dist_attention_backward", "dist_ring_attention",
                "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
-               "dist_transformer_text", "dist_transformer_resume"}
+               "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}
 
 QUIZZES = {
     "rank_groups": "dist_groups_quiz",
@@ -62,6 +62,8 @@ QUIZZES = {
     "dist_transformer_train": "dist_transformer_step_quiz",
     "dist_transformer_text": "dist_transformer_text_quiz",
     "dist_transformer_resume": "dist_transformer_resume_quiz",
+    "dist_transformer_profile": "dist_transformer_profile_quiz",
+    "dist_transformer_recover": "dist_transformer_recover_quiz",
 }
 
 
@@ -77,7 +79,7 @@ def test_path_teaches_each_layout_before_its_exercises(lab):
         "dist_topology", "dist_bucket", "dist_scale", "dist_memory", "dist_attention",
         "dist_attention_backward", "dist_ring_attention",
         "dist_transformer_forward", "dist_transformer_backward", "dist_transformer_train",
-        "dist_transformer_text", "dist_transformer_resume",
+        "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover",
     ]
     assert {p["slug"] for p in items if p["kind"] not in ("lesson", "code")} == set(QUIZZES.values())
     for i, item in enumerate(items):
@@ -118,6 +120,8 @@ def test_quizzes_grade_answers_and_keep_explanations_for_feedback(lab):
         "dist_transformer_step_quiz": [152, 1824, 106],
         "dist_transformer_text_quiz": [22, 2, 4],
         "dist_transformer_resume_quiz": [8, 4, 7],
+        "dist_transformer_profile_quiz": [3000, 25, 75],
+        "dist_transformer_recover_quiz": [9, 3, 8],
     }
     assert set(answers) == set(QUIZZES.values())
     for slug, expected in answers.items():
@@ -237,7 +241,7 @@ def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
     script = tmp_path / "transformer.py"
     source = lab.references("dist_transformer_resume")["python"].read_text()
     launcher = STARTER.with_name("transformer_run.py").read_text()
-    script.write_text(source + "\n\n_CHECKPOINTS = True\n" + launcher)
+    script.write_text(source + "\n\n_MILESTONE = 5\n" + launcher)
 
     def train(ranks, steps, destination, *options):
         with socket.socket() as sock:
@@ -264,6 +268,41 @@ def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
         torch.testing.assert_close(*states, atol=0.00015, rtol=0.0002)
 
 
+def test_recovery_export_replays_minibatches(lab, tmp_path):
+    torch = pytest.importorskip("torch")
+    if not torch.distributed.is_gloo_available():
+        pytest.skip("requires Gloo")
+    script = tmp_path / "transformer.py"
+    script.write_text(lab.references("dist_transformer_recover")["python"].read_text()
+                      + "\n_MILESTONE = 7\n" + STARTER.with_name("transformer_run.py").read_text())
+
+    def launch(size, steps, *options):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        run = subprocess.run(
+            [sys.executable, "-m", "torch.distributed.run", "--master-addr=127.0.0.1",
+             f"--master-port={port}", f"--nproc-per-node={size}", str(script), "--steps", str(steps),
+             "--window", "12", "--batch", "2", "--accumulate", "2", "--warmup", "3", *options],
+            cwd=tmp_path, capture_output=True, text=True, timeout=90)
+        if "--fail-at" in options:
+            assert run.returncode and "Simulated worker loss" in run.stderr
+        else:
+            assert run.returncode == 0, run.stderr
+        return run.stdout
+
+    launch(2, 6, "--checkpoints", "runs", "--every", "2", "--fail-at", "6")
+    assert not (tmp_path/"runs/step-6/manifest.json").exists()
+    (tmp_path/"runs/step-4/rank-0.pt").write_bytes(b"broken")
+    output = launch(3, 4, "--recover", "runs", "--save", "replay")
+    assert "Restored step 2 on 3 ranks, next window 8" in output
+    assert "tokens/s" in launch(3, 6, "--save", "whole", "--profile")
+    for i in range(3):
+        states = [torch.load(tmp_path/name/f"rank-{i}.pt", weights_only=True, map_location="cpu")
+                  for name in ("replay", "whole")]
+        torch.testing.assert_close(*states, atol=0.00015, rtol=0.0002)
+
+
 def test_pool_grading_without_reference_files(lab, tmp_path, monkeypatch):
     from gymhub.runner import slices
 
@@ -271,7 +310,7 @@ def test_pool_grading_without_reference_files(lab, tmp_path, monkeypatch):
     gym = load_gym(slices.gym_slice(lab.root))
     for slug in sorted(SIMULATIONS | {"dist_softmax", "dist_attention_backward", "dist_ring_attention",
                                       "dist_transformer_backward", "dist_transformer_train",
-                                      "dist_transformer_text", "dist_transformer_resume"}):
+                                      "dist_transformer_text", "dist_transformer_resume", "dist_transformer_profile", "dist_transformer_recover"}):
         assert not (gym.root / "problems" / slug / "solution").exists()
         assert run_functional(gym, gym.load(slug), "python", record=False, path=lab.references(slug)["python"])
 
@@ -334,6 +373,15 @@ def test_overlap_rejects_wait_before_compute(lab, tmp_path):
     ("dist_transformer_train", "shifted = logits - peak.unsqueeze(-1)", "shifted = logits", "loss before update"),
     ("dist_transformer_train", "u, z, logits = block(x, w)",
      "x = x.masked_fill((targets == -100).unsqueeze(-1), 0.)\n    u, z, logits = block(x, w)", "loss before update"),
+    ("dist_transformer_text", "sequence = prompt.clone()", "sequence = prompt[:12].clone()", "greedy generation"),
+    ("dist_transformer_text", "def fit(ids,", "def train_only(ids,", "top-level fit"),
+    ("dist_transformer_text", "return (stats[0].log()", "return (1 + stats[0].log()", "held-out loss"),
+    ("dist_transformer_resume", 'a["rank"] != i', "False", "inconsistent rank"),
+    ("dist_transformer_resume", 'torch.save(payload, tmp)\n        tmp.replace(path)', "torch.save(payload, path)", "atomic rename"),
+    ("dist_transformer_resume", "for _ in range(length):", "for _ in range(0):", "greedy generation"),
+    ("dist_transformer_profile", "1000 * tokens / duration", "1000 * tokens * len(rows) / duration", "slowest rank"),
+    ("dist_transformer_recover", "if best else 0, -step", "if best else 0, step", "later numeric step"),
+    ("dist_transformer_recover", "if any(hashlib.sha256", "if False and any(hashlib.sha256", "Skip damaged"),
     ("dist_transformer_text", "torch.cat(shards).argmax()", "torch.cat(shards).argmin()", "greedy generation"),
     ("dist_transformer_text", "ids[1:].unsqueeze(0)", "ids[:-1].unsqueeze(0)", "shifted labels"),
     ("dist_transformer_resume", 'a["step"] != parts[0]["step"]', 'False', "mixed checkpoint steps"),

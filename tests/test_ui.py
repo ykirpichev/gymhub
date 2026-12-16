@@ -214,7 +214,7 @@ def test_main_pages_load_without_errors(live_board):
 @pytest.mark.parametrize("live_board", ["distributed"], indirect=True)
 def test_distributed_gpu_lab(live_board):
     base, _ = live_board
-    subprocess.run(["node", str(REPO / "tests/ui/check_distributed_gpu.cjs"), base], cwd=REPO, check=True, timeout=90)
+    subprocess.run(["node", str(REPO / "tests/ui/check_distributed_gpu.cjs"), base], cwd=REPO, check=True, timeout=180)
 
 
 def test_course_navigation_on_exercise_pages(live_board):

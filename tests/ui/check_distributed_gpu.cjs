@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 
 async function check(browser, width) {
   const page = await browser.newPage({viewport: {width, height: 880}});
-  page.setDefaultTimeout(8000);
+  page.setDefaultTimeout(16000);
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -23,15 +23,15 @@ async function check(browser, width) {
     await page.locator(`.track-head a[href="${lab}/${slug}"]`).waitFor();
   }
   await fits();
-  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 76], ["gpu-interview", "parallelism_lesson", 87]]) {
+  for (const [course, anchor, count] of [["pytorch-numpy", "ddp_lesson", 82], ["gpu-interview", "parallelism_lesson", 93]]) {
     await page.goto(process.argv[2] + "/#/gym/" + course);
     const track = page.locator(`.course-track:has(a[href="#/gym/${course}/${anchor}"]) + .course-track`);
     const gradient = track.locator(`.ex-row[href="${lab}/dist_gradient/in/${course}"]`);
-    await track.locator(`.ex-row[href="${lab}/dist_transformer_resume/in/${course}"]`).waitFor();
+    await track.locator(`.ex-row[href="${lab}/dist_transformer_recover/in/${course}"]`).waitFor();
     await gradient.locator(".mark.good").waitFor();
     assert.equal((await page.locator(".gym-intro .studio-progress").innerText()).trim(), totals[course]);
     assert.equal(await track.locator(".ex-row").count(), count);
-    assert.equal(await track.locator('.ex-row[href*="_quiz/in/"]').count(), course === "pytorch-numpy" ? 24 : 26);
+    assert.equal(await track.locator('.ex-row[href*="_quiz/in/"]').count(), course === "pytorch-numpy" ? 26 : 28);
     assert.equal(await track.locator(".ex-row").first().getAttribute("href"), `${lab}/dist_intro/in/${course}`);
     assert.match(await track.locator(".lab-chapter").first().innerText(), /Intro/);
     await fits();
@@ -46,8 +46,8 @@ async function check(browser, width) {
     if (course === "gpu-interview") await track.locator(`a[href="${lab}"]`).click();
   }
   await page.locator(".gym-intro h2").filter({hasText: "Distributed GPU programming"}).waitFor();
-  assert.equal(await page.locator(".ex-row").count(), 87);
-  assert.match(totals["distributed-gpu"], /^1 of 58 /);
+  assert.equal(await page.locator(".ex-row").count(), 93);
+  assert.match(totals["distributed-gpu"], /^1 of 62 /);
   await fits();
   await page.locator(`.ex-row[href="${lab}/dist_gradient"] .mark.good`).waitFor();
   const shot = async (node, name) => {
@@ -108,7 +108,7 @@ async function check(browser, width) {
     await page.locator(".dg-mesh").waitFor();
     await page.goto(process.argv[2] + "/" + lab);
     await page.locator(`.ex-row[href="${lab}/dist_groups_quiz"] .mark.good`).waitFor();
-    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 58/);
+    assert.match(await page.locator(".gym-intro .studio-progress").innerText(), /2 of 62/);
   }
   await page.goto(process.argv[2] + "/" + lab + "/model_quiz");
   await page.locator(".q-match").waitFor();
@@ -130,6 +130,8 @@ async function check(browser, width) {
     ["dist_transformer_step_study", "dist_transformer_step_quiz", "dist_transformer_train", [152,1824,106]],
     ["dist_transformer_text_study", "dist_transformer_text_quiz", "dist_transformer_text", [22,2,4]],
     ["dist_transformer_resume_study", "dist_transformer_resume_quiz", "dist_transformer_resume", [8,4,7]],
+    ["dist_transformer_profile_study", "dist_transformer_profile_quiz", "dist_transformer_profile", [3000,25,75]],
+    ["dist_transformer_recover_study", "dist_transformer_recover_quiz", "dist_transformer_recover", [9,3,8]],
     ["dist_training_study", "dist_ddp_quiz", "dist_ddp", ["Remove g.div_", "Keep the first division"]],
     ["dist_fsdp_study", "dist_training_quiz", "dist_fsdp", []],
     ["dist_backward_study", "dist_backward_quiz", "dist_attention_backward", ["Sum the partial dQ"]],
@@ -187,7 +189,7 @@ async function check(browser, width) {
       await next(exercise).click();
       await page.locator(`.transformer-project [aria-current="step"][href$="/${exercise}"]`).waitFor();
       await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve("));
-      assert.equal(await page.locator(".transformer-project a").count(), 5);
+      assert.equal(await page.locator(".transformer-project a").count(), 7);
       await fits();
     }
   }
@@ -196,7 +198,7 @@ async function check(browser, width) {
   await fits();
   await page.goto(process.argv[2] + "/" + lab);
   await page.locator(`.ex-row[href="${lab}/dist_layout"]`).click();
-  await page.getByText("Choose what crosses the network", {exact: true}).first().waitFor();
+  await page.getByText("Choose what crosses the network", {exact:true}).filter({visible:true}).first().waitFor();
   await page.getByText(/Gathering all float32 logits/).first().waitFor();
   await fits();
   await page.goto(process.argv[2] + "/" + lab + "/dist_ring_attention");
@@ -261,10 +263,21 @@ async function check(browser, width) {
   await page.reload();
   await page.waitForFunction(() => state.editor?.getValue?.().includes("# keep this draft"));
   const workspace = page.locator(".transformer-project");
-  await workspace.evaluate(node => node.onJob({slug:"dist_transformer_text", action:"run",
-    output:"Rank 0: Training loss: 2.49 1.93 1.58\nSample: the cat"}));
+  await workspace.evaluate(node => node.onJob({slug:"dist_transformer_text", action:"run", status:"done", ok:true, id:"trial-1",
+    output:"Rank 0: Training loss: 2.49 1.93 1.58\nValidation loss: 2.8 2.7 2.9\nSample: the cat"}, state.editor.getValue()));
   await workspace.getByText("Sample · the cat").waitFor();
   await shot(workspace, "workspace");
+  await workspace.getByText(/best at step 1/).waitFor();
+  await workspace.evaluate(node => node.onJob({slug:"dist_transformer_text", action:"run", status:"done", ok:false,
+    output:"AssertionError", id:"trial-2"}, state.editor.getValue()));
+  assert.equal(await workspace.locator(".project-curve").innerText(), "");
+  await workspace.getByText("Snapshot", {exact:true}).click();
+  await page.evaluate(() => state.editor.setValue(state.editor.getValue() + "\\n# temporary edit"));
+  await workspace.getByText("Versions & runs", {exact:true}).click();
+  await workspace.getByText("Compare", {exact:true}).click();
+  await workspace.locator(".project-history pre").filter({hasText:"temporary edit"}).waitFor();
+  await workspace.getByText("Restore", {exact:true}).click();
+  assert.doesNotMatch(await page.evaluate(() => state.editor.getValue()), /temporary edit/);
   const received = page.waitForEvent("download");
   await workspace.getByText("Download transformer.py").click();
   const file = await received;
@@ -291,6 +304,21 @@ async function check(browser, width) {
     await second.goto(page.url());
     await second.waitForFunction(() => state.editor?.getValue?.().includes("# keep this draft"));
     await second.close();
+  }
+  if (width === 390) {
+    await page.evaluate(() => {
+      const gym = "distributed-gpu";
+      writeDraft(gym, "dist_transformer_train", "python", {base:"",code:"# my newer draft\ndef solve(*args): pass"});
+    });
+    await page.goto(process.argv[2] + "/" + lab + "/dist_transformer_text");
+    await workspace.getByText("Import from step 3").click();
+    await workspace.getByText("Compare draft", {exact:true}).click();
+    await workspace.locator(".project-diff").filter({hasText:"my newer draft"}).waitFor();
+    await workspace.getByText("Import draft", {exact:true}).click();
+    const updated = await page.evaluate(() => state.editor.getValue());
+    assert.match(updated, /my newer draft/);
+    assert.match(updated, /keep this draft/);
+    assert.doesNotMatch(updated, /my passing step/);
   }
   assert.deepEqual(errors, []);
   await page.close();
