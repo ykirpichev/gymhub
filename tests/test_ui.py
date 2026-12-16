@@ -92,7 +92,7 @@ def live_board(tmp_path, request):
         gym_id = built_in[request.param]
         ids = ["flash-attention", "flash-kernels"] if request.param in ("kernels", "prep") else [gym_id]
         if request.param == "chip-design":
-            ids.extend(["digital-design", "computer-architecture"])
+            ids.extend(["digital-design", "computer-architecture", "memory-systems"])
         for course in courses.courses(only=ids):
             package = packages.unpack(courses._pack(course), tmp_path / course.id)
             data = packages.public_catalog(package)

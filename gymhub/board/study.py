@@ -29,6 +29,13 @@ CPU_GZIP = gzip.compress(CPU, mtime=0)
 CPU_ETAG = 'W/"' + hashlib.sha256(CPU).hexdigest() + '"'
 
 
+MEMORY_PATH = "/study/memory-systems"
+MEMORY_FILE = Path(__file__).with_name("memory-study.html")
+MEMORY = MEMORY_FILE.read_bytes() if MEMORY_FILE.is_file() else b""
+MEMORY_GZIP = gzip.compress(MEMORY, mtime=0)
+MEMORY_ETAG = 'W/"' + hashlib.sha256(MEMORY).hexdigest() + '"'
+
+
 def available(fuse) -> bool:
     """Only a database limit permits continued reading. Respect traffic and transfer caps."""
     if not PAGE or not fuse.reason.startswith("Firestore"):
@@ -37,7 +44,7 @@ def available(fuse) -> bool:
     limits = guard.daily_limits()
     for key in ("requests", "egress"):
         limit = limits[key] * (1 + totals.get("extra", 0))
-        if limit and totals.get(key, 0) + fuse.pending[key] + (max(len(PAGE), len(PAPERS), len(CPU)) if key == "egress" else 0) >= limit:
+        if limit and totals.get(key, 0) + fuse.pending[key] + (max(len(PAGE), len(PAPERS), len(CPU), len(MEMORY)) if key == "egress" else 0) >= limit:
             return False
     return True
 
@@ -45,6 +52,7 @@ def available(fuse) -> bool:
 def reader(request: Request) -> Response:
     page, compressed, etag = {
         PATH: (PAGE, COMPRESSED, ETAG),
+        MEMORY_PATH: (MEMORY, MEMORY_GZIP, MEMORY_ETAG),
         CPU_PATH: (CPU, CPU_GZIP, CPU_ETAG),
         PAPERS_PATH: (PAPERS, PAPERS_GZIP, PAPERS_ETAG),
     }[request.url.path]
@@ -66,6 +74,7 @@ def pause_page(message: str, show_reader: bool) -> str:
     <p><a href="/study/papers">Read the December 15 papers →</a></p>
     <p><a href="/study/flash-attention">Study FlashAttention →</a></p>
     <p><a href="/study/computer-architecture">Study Computer Architecture →</a></p>
+    <p><a href="/study/memory-systems">Study Memory Systems →</a></p>
     <p>Lessons and interactive diagrams are available. Progress sync and grading are paused.</p>
     <script>
     const match = location.hash.match(/^#\\/gym\\/flash-attention\\/study(?:\\/(\\w+))?$/);

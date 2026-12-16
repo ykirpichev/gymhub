@@ -570,6 +570,7 @@ async function renderGym(gymId) {
     "chip-design": {number: 1, cover: "gd-wafer"},
     "digital-design": {number: 2, cover: "gd-die"},
     "computer-architecture": {number: 3, cover: "gd-cpu"},
+    "memory-systems": {number: 4, cover: "gd-memory"},
   }[gymId];
   const stats = [
     tracks.length > 1 ? tracks.length + " tracks" : "",
@@ -591,6 +592,7 @@ async function renderGym(gymId) {
         ${story ? `<p>${esc(story.journey)}</p>` : ""}
         <div class="studio-actions">
           <span id="gym-next"></span>
+          ${gymId === "memory-systems" ? '<a class="button" href="/study/memory-systems#simulator">Open simulator</a>' : ""}
           ${practice.length ? `<span class="studio-progress">
             <progress aria-label="Course progress" value="${solved}" max="${practice.length}"></progress>
             ${solved} of ${practice.length} solved</span>` : ""}

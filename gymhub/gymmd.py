@@ -70,7 +70,10 @@ EXERCISE_KEYS = {
 # first line names one and sets its starting values: occupancy arch=h100 threads=256.
 WIDGETS = ("quantum", "thread-index", "coalescing", "bank-conflicts", "occupancy", "roofline", "divergence", "reduction",
            "tiling", "streams", "formats", "block-scale", "flash-attention", "cmos-inverter", "counter-trace",
-           "logic-lab", "mini-float", "mul-pipeline", "rv-core", "rv-fields", "rv-pipeline", "mos-section", "clock-window", "fused-path")
+           "logic-lab", "mini-float", "mul-pipeline",
+           "cache-machine", "cache-cell", "cache-charge", "cache-ways", "cache-ahead", "cache-window", "cache-share", "cache-pages", "cache-lanes",
+           "cache-walk", "cache-cost", "cache-map", "cache-trace", "cache-stride", "cache-bus", "cache-dram",
+           "rv-core", "rv-fields", "rv-pipeline", "mos-section", "clock-window", "fused-path")
 SECTIONS = {"hints", "choices", "order", "match", "blanks", "answer", "explanation", "rubric", "checklist",
             "starter", "solution", "tests", "files", "editorial", "ladder"}
 # A section that only one kind has decides the kind, so "kind:" is rarely needed.
