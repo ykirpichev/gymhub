@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from gymhub.board import paper_release as release, papers
+from gymhub.board import paper_budget, paper_release as release, papers
 from learning import publish
 from tests.test_board_auth import H, board, client  # noqa: F401
 from tests.test_paperpaths import _people, paper, raw
@@ -97,17 +97,15 @@ def test_unsafe_draft_and_invalid_answers_fail_closed():
     assert release.disagreements([(1, .001)], [float("nan")])
 
 
-def test_window_capacity_and_duplicate_reservations(board):
-    reserve = lambda pid, window: release.reserve(board.store, pid, window)
-    reserve("a", 1)
-    with pytest.raises(release.AlreadyHandled):
-        reserve("a", 1)
-    reserve("b", 1)
-    with pytest.raises(release.AlreadyHandled):
-        reserve("c", 1)
-    reserve("c", 2)
-    with pytest.raises(release.AlreadyHandled):
-        reserve("d", 1)
+def test_daily_capacity_including_upgrade_and_late_retries(board):
+    board.store.set(papers.META, "automatic", {"window": 1, "charged": ["a", "b"], "ids": ["a", "b"]})
+    for window in (1, 2, 3):
+        with pytest.raises(paper_budget.BudgetReached):
+            release.reserve(board.store, "c", window)
+    release.reserve(board.store, "c", 4)
+    for window in (1, 4, 7):
+        with pytest.raises(paper_budget.BudgetReached):
+            release.reserve(board.store, "d", window)
 
 
 def test_publisher_transmits_only_paper_ids_and_matching_exercises(tmp_path):
@@ -133,10 +131,12 @@ def test_temporary_source_failure_can_recover_without_spending_an_extra_slot(boa
     monkeypatch.setattr(release.pp, "fetch", fetch)
     monkeypatch.setattr(release.time, "sleep", lambda delay: None)
     approved = assess(sample())
-    monkeypatch.setattr(release, "assess", lambda source, exercise: approved)
+    monkeypatch.setattr(release, "assess", lambda source, exercise, complete: approved)
     items = [{"id": pid}, {"id": "2612.00003"}]
     assert not release.run(board.store, items, 4)
     assert not release.run(board.store, items, 4)
+    assert not release.run(board.store, [{"id": "2612.00004"}], 7, list(papers.PRACTICE)[:3])
+    assert board.store.get(papers.META, "practice")["window"] == 7
     assert attempts == [pid, pid]
     assert board.store.get(papers.META, "automatic")["charged"] == [pid]
     assert board.store.get(papers.META, "daily")["count"] == 1
