@@ -1596,3 +1596,93 @@ dialog.content-comment::backdrop { background: #0005; }
 .gd-challenges a { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 10px; }
 .gd-challenges small { white-space: nowrap; color: var(--muted); }
 .gd-cards { align-items: start; }
+
+/* Quantum lessons. Shared inks keep positive and negative amplitudes consistent. */
+.quantum-art { display: block; width: 100%; aspect-ratio: 3; border-radius: 14px; margin: 16px auto; }
+.quantum-photo { margin: 18px 0; }
+.quantum-photo .quantum-art { margin-bottom: 8px; }
+.quantum-photo figcaption { color: var(--muted); font-size: 13px; }
+figure.quantum-figure, .widget .q-steps, .widget .q-circle {
+  background: radial-gradient(ellipse at 15% 0%, #0c636c55, transparent 60%),
+    radial-gradient(#bedaff1a 0.9px, transparent 1px) 0 0 / 16px 16px, linear-gradient(116deg, #061729, #101e38);
+}
+figure.quantum-figure { border: none; padding: 0; border-radius: 14px; margin: 20px 0; }
+.diagram.quantum-figure svg[viewBox] { display: block; width: 100%; min-width: 0; max-width: 580px; margin: auto; padding: 8px; }
+.diagram.quantum-figure figcaption { margin: 0; color: #d0dfef; padding: 12px 16px; font-size: 13px; line-height: 1.5;
+  background: #05142480; border-top: 1px solid #9cc4ee26; }
+.quantum-figure .q-label, .quantum-figure .q-vector, .quantum-figure .q-symbol { text-anchor: middle; }
+.quantum-figure .q-label { fill: #c2d3e8; font-size: 14px; }
+.quantum-figure .q-symbol { font-weight: 650; fill: #f4fbff; font-size: 18px; }
+.quantum-figure .q-vector { font: 600 16px var(--mono); fill: #79efda; }
+.quantum-figure .q-node { fill: #19344d; stroke: #6991b4; }
+.quantum-figure .q-halo { fill: #5df3d421; }
+.quantum-figure .q-gate { fill: #074a50; stroke: #58e7ce; stroke-width: 1.4; }
+.quantum-figure .q-invert { fill: #673722; stroke: #ffb57b; stroke-width: 1.4; }
+.quantum-figure .q-wire, .quantum-figure .q-arrow, .quantum-figure .q-link, .quantum-figure .q-guide {
+  fill: none; stroke: #a2bfd9; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
+.quantum-figure .q-link { stroke: #5df3d4; stroke-width: 2.2; }
+.quantum-figure .q-guide { stroke: #96c6df65; stroke-dasharray: 3 5; stroke-width: 1; }
+.quantum-figure .q-arrow { stroke: #839db6; }
+.widget[data-widget="quantum"] { container-type: inline-size; padding: clamp(10px, 2vw, 20px); border-radius: 15px; }
+.widget[data-widget="quantum"] .w-title { font-size: 16px; font-weight: 650; }
+.widget[data-widget="quantum"] .w-control { min-width: 0; gap: 5px; flex-direction: row; flex-wrap: wrap; align-items: center; }
+.widget[data-widget="quantum"] .w-label { flex: 0 0 100%; }
+.widget[data-widget="quantum"] .w-controls { align-items: stretch; gap: 12px; }
+.widget[data-widget="quantum"] .w-control:has(input) { flex: 1; min-width: 118px; }
+.widget[data-widget="quantum"] .w-control input[type=range] { flex: 1; width: 0; min-width: 55px; margin: 0; }
+.widget[data-widget="quantum"] .w-value { font-weight: 600; margin-left: 4px; }
+.widget[data-widget="quantum"] select + output { display: none; }
+.widget[data-widget="quantum"] select { min-width: 92px; padding: 6px 8px; }
+.widget .q-circle { border-radius: 11px; padding: 8px 0; margin-bottom: 6px; }
+.widget .q-circle svg { width: min(100%, 485px); margin: auto; display: block; }
+.widget .q-steps { display: flex; gap: 4px; border-radius: 11px; padding: 8px; }
+.widget .q-steps button { position: relative; flex: 1; min-width: 0; font-size: 12px; line-height: 1.25;
+  padding: 6px 0; border: 1px solid transparent; border-radius: 8px; color: #c4d8ed; background: transparent; }
+.widget .q-steps button:hover { background: #ffffff14; }
+.widget .q-steps button:focus-visible { outline: 2px solid white; }
+.widget .q-steps button[aria-current] { background: #52ebd118; color: white; border-color: #68e9da; font-weight: 600; }
+.widget .q-steps button small { display: block; font: 12px var(--mono); color: #b5cbe2; }
+.widget .q-steps [aria-current] small { color: #6cf1d7; }
+.widget .q-snapshot { position: relative; height: 52px; margin: 4px 6%; display: flex; justify-content: center; gap: 5%; }
+.widget .q-snapshot::before { position: absolute; content: ""; left: 0; right: 0; top: 50%; border-top: 1px solid #a2bcdd85; }
+.widget .q-snapshot i { position: relative; top: 50%; transform: translateY(-100%); width: 15%; max-width: 16px;
+  border-radius: 2px 2px 0 0; background: linear-gradient(#70f8db, #06abaf); }
+.widget .q-snapshot i.negative { transform: none; background: linear-gradient(#ea7a48, #ffc798); border-radius: 0 0 2px 2px; }
+.widget .q-key { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; margin: 8px 0; align-items: center; }
+.widget .q-key span:last-child { margin-left: auto; font-family: var(--mono); }
+.widget .q-key span:not(:last-child)::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: #06abaf; }
+.widget .q-key span:nth-child(2)::before { background: #ea7a48; }
+.widget[data-widget="quantum"] .w-table { display: table; margin: 0; border: 0; border-collapse: collapse; }
+.widget[data-widget="quantum"] .w-table tr > :is(th, td) { padding: 10px 8px; font-size: 13px; background: transparent; border: none; border-bottom: 1px solid var(--line); }
+.widget[data-widget="quantum"] .w-table tr > :nth-child(2) { width: 100%; }
+.widget[data-widget="quantum"] .w-table tr > :not(:nth-child(2)) { min-width: 4em; text-align: center; white-space: nowrap; }
+.widget .q-amp { display: grid; grid-template-columns: minmax(30px, 1fr) 6ch; gap: 5px; text-align: right; align-items: center; }
+.widget .q-axis { position: relative; height: 12px; background: var(--code-bg); border-radius: 4px; }
+.widget .q-axis::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--muted); }
+.widget .q-axis i { position: absolute; height: 100%; background: linear-gradient(90deg,#078d93,#22cabe); border-radius: 3px; }
+.widget .q-axis i.negative { background: linear-gradient(90deg,#ffb268,#dc6832); }
+.widget .q-ring { display: inline-block; width: 18px; height: 18px; vertical-align: middle; margin-right: 6px; border-radius: 50%;
+  background: conic-gradient(var(--outcome) var(--chance), var(--line) 0); mask: radial-gradient(circle, transparent 40%, black 45%); }
+.widget[data-widget="quantum"] .w-readout { align-items: center; }
+.widget[data-widget="quantum"] .w-readout button { color: white; font-weight: 600; font-size: 13px; background: #086f68; border: 0; padding: 9px 15px; border-radius: 8px; }
+.widget[data-widget="quantum"] .w-readout button:hover { background: #065751; }
+.widget[data-widget="quantum"] .w-readout .w-cap { margin: 0; font-size: 12px; }
+.widget[data-widget="quantum"] [data-outcome="0"] { --outcome: #19b8ac; }
+.widget[data-widget="quantum"] [data-outcome="1"] { --outcome: #a88bf5; }
+.widget[data-widget="quantum"] [data-outcome="2"] { --outcome: #f49b51; }
+.widget[data-widget="quantum"] [data-outcome="3"] { --outcome: #619df2; }
+.widget .q-results { flex-basis: 100%; display: grid; gap: 3px; grid-template-columns: repeat(20, 1fr); margin-top: 5px; }
+.widget .q-results:empty { display: none; }
+.widget .q-results span, .widget[data-widget="quantum"] tbody th b { text-align: center; border-radius: 4px; color: var(--text);
+  font: 600 12px/1.8 var(--mono); background: color-mix(in srgb, var(--outcome) 30%, var(--panel)); }
+.widget[data-widget="quantum"] tbody th b { display: inline-block; min-width: 30px; }
+@container (max-width: 495px) {
+  .widget .q-results { grid-template-columns: repeat(10, 1fr); }
+  .widget .q-steps { gap: 1px; padding: 5px; }
+  .widget .q-steps button { font-size: 11px; }
+  .widget .q-steps button span { display: flex; min-height: 2.5em; align-items: center; justify-content: center; }
+  .widget .q-key { gap: 4px 8px; font-size: 11px; }
+  .widget .q-key span:last-child { margin-left: 0; }
+  .widget .q-ring { display: none; }
+  .widget[data-widget="quantum"] .w-table tr > :is(th, td) { padding: 8px 3px; min-width: 0; font-size: 12px; }
+}

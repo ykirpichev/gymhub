@@ -87,6 +87,252 @@ const gymWidgets = (() => {
   const codeLine = (text) => el("pre", { class: "w-code" }, el("code", { text }));
   const num = (params, key, fallback) => (params[key] != null && isFinite(Number(params[key])) ? Number(params[key]) : fallback);
 
+  // A unit circle for the two real amplitudes used in the first lesson.
+  function amplitudeCircle([a, b]) {
+    const x = 80 + 54*a, y = 80 - 54*b;
+    const plot = svg("svg", { viewBox: "0 0 360 160", role: "img",
+      "aria-label": `Real amplitudes a = ${fmt(a)}, b = ${fmt(b)} on a unit circle. Squaring gives ${pct(a*a)} and ${pct(b*b)}.` });
+    const label = (x, y, text, size = 14, fill = "#c7daef") =>
+      svg("text", { x, y, fill, "font-size": size, "text-anchor": "middle" }, text);
+    plot.append(svg("circle", { cx: 80, cy: 80, r: 54, stroke: "#5cafca", fill: "#0d3451" }),
+      svg("path", { d: "M14 80H146M80 20V143", stroke: "#97b4cb" }),
+      label(152, 84, "a"), label(80, 15, "b"),
+      svg("path", { d: `M${x} 80V${y}H80`, stroke: "#c8e1ee", fill: "none", "stroke-dasharray": "3 3" }),
+      svg("path", { d: `M80 80L${x} ${y}`, stroke: "white", "stroke-width": 2 }),
+      svg("circle", { cx: x, cy: y, r: 11, fill: "#5df3d435" }),
+      svg("circle", { cx: x, cy: y, r: 5, fill: "#5df3d4", stroke: "#ddfffa" }),
+      label(217, 34, "Amplitude"), label(313, 34, "Chance"));
+    [a, b].forEach((v, i) => {
+      const row = 72 + 46*i;
+      const value = Math.abs(v) === Math.SQRT1_2 ? (v < 0 ? "−1/√2" : "1/√2") : fmt(v);
+      plot.append(label(217, row, (i ? "b = " : "a = ") + value, 16, v < 0 ? "#ffb57b" : "#72f4d8"),
+        label(270, row, "→", 18), label(316, row, pct(v*v), 19, "white"));
+    });
+    return el("div", { class: "q-circle" }, plot);
+  }
+
+  // Resolve the inverse Fourier transform of a phase ramp into M measurement bins.
+  function phaseProbabilities(turns, m) {
+    return Array.from({ length: m }, (_, y) => {
+      const delta = 2 * Math.PI * (turns - y / m);
+      let re = 0, im = 0;
+      for (let k = 0; k < m; k++) {
+        re += Math.cos(k * delta);
+        im += Math.sin(k * delta);
+      }
+      return (re * re + im * im) / (m * m);
+    });
+  }
+
+  function quantumSpectrum(root, energy) {
+    const specs = energy ? {
+      weight: { label: "Ground-state weight", min: 0, max: 100, step: 5, value: 25, show: n => n + "%" },
+      time: { label: "Evolution time", value: 1, options: [[1, "π/4"], [2, "π/2"], [4, "π"]] },
+    } : {
+      phase: { label: "Eigenphase (turns)", min: 0, max: 64, value: 24, show: n => n + "/64" },
+      bits: { label: "Readout qubits", value: 3, options: [2, 3, 4, 5].map(n => [n, n]) },
+    };
+    frame(root, energy ? "Energy spectrum · Two levels" : "Phase estimation · Inverse QFT", specs,
+      ({ weight, time, phase, bits }, picture, readout) => {
+        const m = energy ? 8 : 2 ** bits;
+        // Orthogonal energy states contribute probabilities, even when their peaks coincide.
+        const components = energy ? [[-time / 8, weight / 100], [-3 * time / 8, 1 - weight / 100]]
+          : [[phase / 64, 1]];
+        const layers = components.map(([turns, w]) => phaseProbabilities(turns, m).map(v => w * v));
+        const probs = layers[0].map((v, y) => v + (layers[1]?.[y] ?? 0));
+        const peak = Math.max(...probs);
+        const peaks = probs.flatMap((v, y) => Math.abs(v - peak) < 1e-10 ? [y] : []);
+        const chart = svg("svg", { viewBox: "0 0 390 192", role: "img",
+          "aria-label": "Probability by bin. " + probs.map((v, y) => y + " = " + pct(v)).join(", ") });
+        const label = (x, y, value, anchor = "middle", fill = "#c7daef") =>
+          svg("text", { x, y, fill, "font-size": 13, "text-anchor": anchor }, value);
+        for (const fraction of [0, 0.5, 1]) {
+          const y = 140 - fraction * 118;
+          chart.append(svg("path", { d: `M48 ${y}H378`, stroke: "#52718c", "stroke-dasharray": "3 4" }),
+            label(41, y + 4, pct(fraction), "end"));
+        }
+        const step = 330 / m, width = Math.min(38, step * 0.73);
+        // Coincident levels are indistinguishable in the observed histogram.
+        const aliased = energy && time === 4;
+        const visible = aliased ? [probs] : layers;
+        probs.forEach((v, bin) => {
+          const x = 48 + (bin + 0.5) * step;
+          let top = 140;
+          visible.forEach((layer, i) => {
+            const height = 118 * layer[bin];
+            top -= height;
+            if (height < 1e-9) return;
+            const bar = svg("rect", { x: x - width / 2, y: top, width, height,
+              fill: aliased ? "#c6b9ff" : i ? "#ffb57b" : "#5df3d4", rx: Math.min(3, height / 4) });
+            bar.append(svg("title", {}, `Bin ${bin} · ${pct(v)}`));
+            chart.append(bar);
+          });
+          if (m <= 16 || bin % 4 === 0) chart.append(label(x, 159, bin));
+        });
+        chart.append(label(210, 182, "Measured integer y"));
+        picture.append(el("div", { class: "q-circle" }, chart));
+        readout.setAttribute("aria-live", "polite");
+        readout.append(stat(peaks.length === 1 ? "Peak bin" : "Tied bins", peaks.join(", ")),
+          stat("Chance per peak", pct(peak)));
+        if (energy) {
+          readout.append(note(aliased ? "Both energies give bin 4. The measurement cannot tell them apart." :
+            `Ground state (teal) → bin ${(8 - time) % 8}. Excited state (orange) → bin ${(8 - 3*time) % 8}.`));
+        } else {
+          readout.append(stat("Grid spacing", "1/" + m), stat("Uses of U by repetition", m - 1),
+            note(`The ideal bin coordinate is ${fmt(phase * m / 64, 5)}. Bin ${m} wraps to bin 0.`));
+        }
+      });
+  }
+
+  function bellCertificate(root) {
+    frame(root, "Bell fidelity · Finite samples", {
+      shots: { label: "Shots per setting", min: 50, max: 2400, step: 50, value: 800 },
+      bias: { label: "Bias bound per setting", min: 0, max: 10, step: 0.5, value: 0, show: v => pct(v/100) },
+    }, ({ shots, bias }, picture, readout) => {
+      // Observed disagreement rates are 0.12 and 0.20. Half the failure budget goes to each tail.
+      const lower = n => Math.max(0, 1 - 0.12 - 0.20 - 2 * (Math.sqrt(Math.log(40)/(2*n)) + bias/100));
+      const bound = lower(shots);
+      const x = n => 44 + (n - 50) * 318 / 2350, y = f => 163 - 192 * f;
+      const chart = svg("svg", { viewBox: "0 0 390 208", role: "img",
+        "aria-label": `95% lower confidence bound on fidelity is ${pct(bound)} at ${shots} shots per setting. Entanglement threshold is 50%.` });
+      const label = (a, b, value, anchor = "middle", fill = "#c7daef") =>
+        svg("text", { x: a, y: b, fill, "font-size": 13, "text-anchor": anchor }, value);
+      for (const f of [0, 0.25, 0.5, 0.68]) {
+        chart.append(svg("path", { d: `M44 ${y(f)}H362`, stroke: f === 0.5 ? "#ffb57b" : "#52718c",
+          "stroke-dasharray": "4 3" }), label(38, y(f)+4, pct(f), "end"));
+      }
+      chart.append(label(44, 20, "95% lower bound", "start", "#5df3d4"),
+        label(362, 20, "50% separable limit", "end", "#ffb57b"));
+      const points = Array.from({ length: 48 }, (_, i) => 50*(i+1)).map(n => `${x(n)},${y(lower(n))}`);
+      chart.append(svg("polyline", { points: points.join(" "), fill: "none", stroke: "#5df3d4", "stroke-width": 2.5 }),
+        svg("circle", { cx: x(shots), cy: y(bound), r: 5, fill: "white", stroke: "#0a9993", "stroke-width": 2 }));
+      for (const n of [50, 600, 1200, 1800, 2400]) chart.append(label(x(n), 181, n));
+      chart.append(label(198, 201, "Shots per setting"));
+      picture.append(el("div", { class: "q-circle" }, chart));
+      readout.setAttribute("aria-live", "polite");
+      readout.append(stat("Disagreements X / Z", `${Math.round(0.12*shots)} / ${Math.round(0.20*shots)}`),
+        stat("Fidelity floor", pct(bound)), stat("Entanglement", bound > 0.5 ? "Certified" : "Inconclusive"),
+        note("Fixed observed rates of 12% and 20%. Each point is a separate fixed-size experiment."));
+    });
+  }
+
+  // Real amplitudes in computational basis order, with A as the left bit.
+  function quantum(root, p) {
+    if (p.mode === "certificate") return bellCertificate(root);
+    if (p.mode === "phase" || p.mode === "spectrum") return quantumSpectrum(root, p.mode === "spectrum");
+    const s = Math.SQRT1_2;
+    const h = ([a, b]) => [(a + b) * s, (a - b) * s];
+    const x = ([a, b]) => [b, a];
+    const z = ([a, b]) => [a, -b];
+    const bothH = ([a, b, c, d]) => {
+      const [u, v] = h([a, c]), [w, t] = h([b, d]);
+      return [...h([u, w]), ...h([v, t])];
+    };
+    const labels = ["00", "01", "10", "11"];
+    const step = (max, start) => ({ label: "Step", min: 0, max, value: num(p, "step", start) });
+    let title, specs, trace;
+    if (p.mode === "gates") {
+      title = "One qubit · Interference";
+      specs = {
+        gate: { label: "Middle gate", value: "Z", options: [["Z", "Z"], ["X", "X"], ["I", "No gate"]] },
+        step: step(3, 1),
+      };
+      trace = ({ gate }) => {
+        const first = h([1, 0]);
+        const middle = gate === "Z" ? z(first) : gate === "X" ? x(first) : first;
+        return [["Start", [1, 0]], ["H", first], [gate === "I" ? "Wait" : gate, middle], ["H", h(middle)]];
+      };
+    } else if (p.mode === "bell") {
+      title = "Two qubits · Bell pair";
+      specs = {
+        error: { label: "Error", value: "I", options: [["I", "None"], ["X", "X on A"], ["Z", "Z on A"], ["XZ", "X then Z on A"]] },
+        step: step(4, 2),
+      };
+      trace = ({ error }) => {
+        const pair = [s, 0, 0, s];
+        let state = pair;
+        if (error.includes("X")) state = [...state.slice(2), ...state.slice(0, 2)];
+        if (error.includes("Z")) state = state.map((v, i) => i < 2 ? v : -v);
+        return [["Start", [1, 0, 0, 0]], ["H on A", [s, 0, s, 0]], ["CNOT", pair],
+          [error === "I" ? "No error" : error + " on A", state], ["H on both", bothH(state)]];
+      };
+    } else if (p.mode === "search") {
+      title = "Grover search · Four candidates";
+      specs = {
+        target: { label: "Marked string", value: "10", options: labels.map(v => [v, v]) },
+        step: step(4, 1),
+      };
+      trace = ({ target }) => {
+        const stages = [["Uniform", [0.5, 0.5, 0.5, 0.5]]];
+        for (let i = 1; i <= 2; i++) {
+          const marked = stages.at(-1)[1].map((v, j) => labels[j] === target ? -v : v);
+          const mean = marked.reduce((sum, v) => sum + v, 0) / 4;
+          stages.push(["Mark " + i, marked], ["Reflect " + i, marked.map(v => 2 * mean - v)]);
+        }
+        return stages;
+      };
+    } else {
+      title = "One qubit · Measurement";
+      const states = [[0.6, -0.8], [1, 0], [0, 1], [s, s], [s, -s]];
+      specs = { state: { label: "Prepared amplitudes", value: 0, options:
+        ["[0.6, −0.8]", "[1, 0]", "[0, 1]", "[1/√2, 1/√2]", "[1/√2, −1/√2]"].map((v, i) => [i, v]) } };
+      trace = ({ state }) => [["Prepared", states[state]]];
+    }
+    frame(root, title, specs, (values, picture, readout, controls) => {
+      const stages = trace(values);
+      const index = values.step || 0;
+      const amplitudes = stages[index][1];
+      const probs = amplitudes.map(v => v * v);
+      const bits = amplitudes.length === 2 ? ["0", "1"] : labels;
+      if (stages.length === 1) {
+        picture.append(amplitudeCircle(amplitudes));
+      } else {
+        const steps = el("div", { class: "q-steps", role: "group", "aria-label": "Circuit steps" });
+        stages.forEach(([name, state], i) => {
+          const bars = el("div", { class: "q-snapshot", "aria-hidden": "true" }, state.map(v =>
+            el("i", { class: v < 0 ? "negative" : null, style: `height:${Math.abs(v)*50}%` })));
+          steps.append(el("button", { type: "button", "aria-current": i === index ? "step" : null,
+            "aria-label": `Step ${i}, ${name}. Amplitudes ${state.map(v => fmt(v)).join(", ")}`,
+            onclick() {
+              controls.step.set(i);
+              controls.step.input.dispatchEvent(new Event("input"));
+              picture.querySelector('[aria-current="step"]').focus({ preventScroll: true });
+            } }, el("small", { text: i }), bars, el("span", { text: name })));
+        });
+        picture.append(steps, el("div", { class: "q-key" },
+          el("span", { text: "Above zero (+)" }), el("span", { text: "Below zero (−)" }),
+          el("span", { text: bits.join(" · ") })));
+      }
+      const counts = amplitudes.map(() => el("td", { text: "–" }));
+      const rows = amplitudes.map((v, i) => {
+        const bar = el("div", { class: "q-axis", "aria-hidden": "true" },
+          el("i", { class: v < 0 ? "negative" : null, style: `width:${Math.abs(v)*50}%;${v < 0 ? "right" : "left"}:50%` }));
+        return el("tr", { "data-outcome": i }, el("th", { scope: "row" }, el("b", { text: bits[i] })),
+          el("td", {}, el("div", { class: "q-amp" }, bar, fmt(v))),
+          el("td", {}, el("i", { class: "q-ring", "aria-hidden": "true", style: `--chance:${pct(probs[i])}` }),
+            pct(probs[i])), counts[i]);
+      });
+      picture.append(el("table", { class: "w-table", "aria-label": stages[index][0] + " measurement predictions" },
+        el("thead", {}, el("tr", {}, ["Bits", "Amplitude", "Chance", "Count"].map(text => el("th", { scope: "col", text })))),
+        el("tbody", {}, rows)));
+      const summary = el("span", { class: "w-cap", "aria-live": "polite", text: "Each shot starts fresh." });
+      const strip = el("div", { class: "q-results", "aria-hidden": "true" });
+      const sample = () => {
+        const hits = probs.map(() => 0);
+        strip.replaceChildren();
+        for (let i = 0; i < 100; i++) {
+          let r = Math.random(), j = 0;
+          while (j < probs.length - 1 && r >= probs[j]) r -= probs[j++];
+          hits[j]++;
+          strip.append(el("span", { "data-outcome": j, text: bits[j] }));
+        }
+        counts.forEach((cell, i) => { cell.textContent = hits[i]; });
+        summary.textContent = "Last 100 shots · " + hits.map((n, i) => bits[i] + " × " + n).join(", ");
+      };
+      readout.append(el("button", { type: "button", text: "Run 100 shots", onclick: sample }), summary, strip);
+    });
+  }
+
   // ---- hardware tables (public spec sheets; dense peaks, no sparsity) --------------------------------
   // Occupancy limits per SM from the CUDA programming guide's compute capability table.
   const SM = {
@@ -1724,6 +1970,7 @@ const gymWidgets = (() => {
   }
 
   const WIDGETS = {
+    quantum,
     "rv-core": rvCore,
     "rv-fields": rvFields,
     "rv-pipeline": rvPipeline,

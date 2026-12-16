@@ -1,0 +1,2575 @@
+---
+id: quantum-computing
+title: Quantum computing · Algorithms and error correction
+publish: upload
+langs: python
+gpu: false
+order: 5
+---
+
+What can a quantum computer tell us that a classical one would struggle to calculate? Start with a two-qubit experiment and work up to evaluating a proposed quantum chemistry calculation. The first five tracks use complex linear algebra, tensor products and probability. Python labs use the standard library. Six review tracks cover circuit fundamentals through benchmark analysis.
+
+- [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
+- [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
+- [IBM Quantum Learning · Stabilizer codes](https://quantum.cloud.ibm.com/learning/en/courses/foundations-of-quantum-error-correction/stabilizer-formalism/stabilizer-codes) connects commutation rules to quantum error correction.
+- [Hamiltonian simulation by qubitization](https://arxiv.org/abs/1610.06546) develops the walk underlying the final algorithm.
+- [Quantum chemistry through tensor hypercontraction](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.2.030305) supplies the resource estimates for the referee report.
+- [IBM Quantum Learning · Single systems](https://quantum.cloud.ibm.com/learning/en/courses/basics-of-quantum-information/single-systems/quantum-information): Explore complex amplitudes, measurement and gates.
+- [IBM Quantum Learning · Multiple systems](https://quantum.cloud.ibm.com/learning/en/courses/basics-of-quantum-information/multiple-systems/quantum-information): Work through tensor products, partial measurements and entanglement.
+- [Grover's algorithm](https://quantum.cloud.ibm.com/learning/en/modules/computer-science/grovers): See the geometry of amplitude amplification and a Qiskit implementation.
+- [Repetition codes](https://quantum.cloud.ibm.com/learning/en/courses/foundations-of-quantum-error-correction/correcting-quantum-errors/repetition-codes): Derive the failure probability and explore the quantum bit-flip code.
+- [Reinforcement learning control of quantum error correction](https://pubmed.ncbi.nlm.nih.gov/42420457/): See how researchers adjust a processor as its behavior drifts.
+- [Quantifying quantum computational advantage on a processor of ultracold atoms](https://journals.aps.org/prx/abstract/10.1103/5mqb-3by1): Examine a sampling benchmark for a system of interacting atoms.
+- [Classical quantum chemical solution of the FeMo-cofactor model](https://pubmed.ncbi.nlm.nih.gov/42905822/): Explore how better classical methods change the case for quantum computing.
+- [IBM Quantum Learning · Phase estimation](https://quantum.cloud.ibm.com/learning/en/courses/fundamentals-of-quantum-algorithms/phase-estimation-and-factoring/phase-estimation-procedure): Derive the output distribution for an arbitrary eigenphase.
+- [Initial state preparation for quantum chemistry](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.040339): Compare state preparation cost with the number of repetitions it saves.
+- [Evaluating the evidence for exponential quantum advantage in ground-state quantum chemistry](https://www.nature.com/articles/s41467-023-37587-6): Examine which assumptions a speedup depends on.
+
+# Quantum information · Certifying entanglement
+Derive a state-independent Bell fidelity bound, simulate a partial trace and quantify how decoherence and sampling affect the claim.
+
+## What can you learn from two bits?
+id: quantum_intro
+difficulty: medium
+minutes: 6
+summary: Run a two-qubit experiment and discover why the choice of measurement matters.
+concepts: qubits, measurement basis, interference, entanglement
+
+Imagine you want to predict the lowest energy of a molecule. A classical computer can do this for small systems. As the number of interacting electrons grows, keeping track of all their possible arrangements can become expensive. A quantum computer offers a way to represent those possibilities using another quantum system. There’s a catch. **When you measure the qubits, you get just one string of bits.**
+
+<img class="quantum-art" src="/static/quantum-light.webp" alt="A wave of light splitting into two paths.">
+
+How do you get a useful answer out of that string? Start with two qubits and a puzzle you can solve in a minute.
+
+#### Two sources, identical results
+
+One source flips a fair coin and prepares both qubits as 0 for heads or both as 1 for tails. The other prepares an entangled state called a **Bell pair**. Read both qubits in the usual way, called a Z measurement. Either source produces a record like this.
+
+```text
+00   11   11   00   11   00   00   11
+```
+
+One **shot** means preparing a fresh pair and measuring it once. The two sources give exactly the same probabilities. Even a million shots in this setting couldn't tell them apart.
+
+#### Change what you measure
+
+The simulator starts with a Bell pair at step 3. Leave **Error** set to **None**. Select **Run 100 shots** and check how often the bits disagree. Then select **H on both** at step 4 and run another 100 shots. What changed?
+
+```widget
+quantum mode=bell step=3
+```
+
+H is the Hadamard gate. Applying it to each qubit just before readout lets you measure in a different basis, called X. The ideal Bell pair still gives matching bits. For the coin source, H turns either definite input into a 50–50 result on each qubit, independently. The two bits now disagree **half the time**.
+
+The bars show **amplitudes**, the numbers whose squared magnitudes give the outcome probabilities. Try **Z on A** in the Error menu. Compare steps 3 and 4 again. At step 3 the sign of one amplitude flips, but its probability stays the same. At step 4 the bits always disagree. This is **interference** at work. The final gates combine amplitudes so a previously invisible sign changes which outcomes can occur.
+
+#### From two bits to a research paper
+
+That sign is a clue to how quantum algorithms work. Later you'll use interference to estimate energy in a simple model. Along the way you'll [build a decoder](#/gym/quantum-computing/symplectic_checks) to protect quantum information and [turn a phase into an energy](#/gym/quantum-computing/two_level_model). Your final task is to [review a speedup claim](#/gym/quantum-computing/referee_report) using published gate counts.
+
+If you'd like a refresher on the bars and signs, try [amplitudes](#/gym/quantum-computing/first_shot) and [the Hadamard gate](#/gym/quantum-computing/interference). Otherwise, take the experiment one step further. **If the bits sometimes disagree in both settings, how much noise can you tolerate before the evidence for entanglement disappears?**
+
+## Can two measurement settings certify entanglement?
+id: certify_bell
+difficulty: hard
+minutes: 13
+summary: Bound the Bell fidelity of an arbitrary two-qubit state using two commuting observables.
+concepts: density operators, entanglement witness, Born rule, stabilizers, Bell fidelity
+
+In the [opening experiment](#/gym/quantum-computing/quantum_intro) we compared a Bell pair with one specific coin-based source. Now consider **every** source that prepares the qubits separately, possibly using shared randomness. Each such preparation is a product state, and randomly choosing among them gives a mixture of product states.
+
+Our target Bell pair is $\lvert\Phi^+\rangle=(\lvert00\rangle+\lvert11\rangle)/\sqrt2$. The symbols $\lvert00\rangle$ and $\lvert11\rangle$ label two basis vectors. Their equal positive amplitudes give the matching outcomes we saw in both settings.
+
+Out of 800 pairs measured in Z, 36 disagree. On a fresh batch of 800 measured in X, 56 disagree. **Can you rule out every mixture of product states?** Assume repeated independent preparations of the same two-qubit state and trusted, ideal measurements. You have no model of the preparation errors.
+
+#### Replace the noise model with an operator inequality
+
+Represent any preparation by a positive semidefinite matrix ρ with trace one. A mixture of pure states has $\rho=\sum_j p_j\lvert\psi_j\rangle\langle\psi_j\rvert$. A projector P clicks with probability $\operatorname{Tr}(\rho P)$. Use the squared-fidelity convention $F=\langle\Phi^+\rvert\rho\lvert\Phi^+\rangle$.
+
+Write XX for $X\otimes X$ and similarly for ZZ. A check passes when the two local measurement signs multiply to +1. The pass projectors are $P_X=(I+XX)/2$ and $P_Z=(I+ZZ)/2$. Measure X locally by applying H before a Z readout.
+
+On one qubit XZ = −ZX. Swapping XX and ZZ introduces two minus signs, so their projectors commute. Their joint eigenspaces have a particularly useful structure.
+
+| Bell vector, normalization omitted | XX | ZZ |
+|---|---|---|
+| 00 + 11 | +1 | +1 |
+| 00 − 11 | −1 | +1 |
+| 01 + 10 | +1 | −1 |
+| 01 − 10 | −1 | −1 |
+
+Only the target passes both. Thus $P_XP_Z=\lvert\Phi^+\rangle\langle\Phi^+\rvert$. Expand the positive projector onto the double-failure subspace.
+
+$$(I-P_X)(I-P_Z)\succeq0$$
+
+Rearrange and take the expectation in ρ. With $q_X,q_Z$ denoting the true disagreement probabilities, you get
+
+$$F\geq 1-q_X-q_Z.$$
+
+The measurements came from different pairs. We could combine them because they estimate expectations on the same ρ. Multiplying the two pass probabilities would impose an unjustified independence assumption about the two checks.
+
+#### Why one half is the critical value
+
+For any normalized product vector $\lvert a\rangle\otimes\lvert b\rangle$, the squared overlap with the target is $|a_0 b_0+a_1 b_1|^2/2$. Cauchy–Schwarz bounds it by ½. Since F is linear in ρ for a fixed pure target, the same ceiling applies to every convex mixture of product states. A lower bound above ½ certifies entanglement.
+
+Inserting the observed frequencies gives 0.885. That is a **sample estimate**. Before signing off, derive the tightest interval consistent with exact checks and then account for finite data. [Kalev, Kyrillidis and Linke](https://arxiv.org/abs/1808.10786) treat the general stabilizer-state validation problem.
+
+#### Stress test the certificate
+
+Consider a second source with observed disagreement rates of 12% and 20%. For N shots per setting, add a statistical margin $\sqrt{\log(40)/(2N)}$ to each rate. This one-sided Hoeffding bound allows a 2.5% chance of underestimating each true rate, at most 5% for either. Also add b to each rate if the readout could bias it by up to b in absolute probability.
+
+```widget
+quantum mode=certificate
+```
+
+Find two ways to lose the certificate without changing either observed frequency. Can collecting more shots compensate for every bias? Interpret each point as a separate fixed-size experiment. Stopping as soon as the curve crosses ½ would need a bound valid under repeated looks at the data.
+
+## Construct the two worst-case states
+id: bell_interval
+difficulty: hard
+minutes: 8
+concepts: convex optimization, Bell diagonal states, identifiability
+
+Suppose the exact failure probabilities for XX and ZZ are 0.12 and 0.20. The target is the unique joint +1,+1 eigenstate. Let d be the weight of the joint −1,−1 eigenspace. The four joint eigenspaces span the two-qubit space. Every nonnegative assignment of weights summing to one is realized by a mixture of Bell states.
+
+Find the **tight** range of target fidelities. To establish tightness, construct a valid distribution at each endpoint before entering the values.
+
+### Blanks
+The minimum F is [[0.68 ± 0.0001]]. The maximum F is [[0.80 ± 0.0001]]. At the maximum, the double-failure weight d is [[0.12 ± 0.0001]].
+
+### Hints
+- Order the weights as pass both, fail X only, fail Z only, fail both.
+- Each marginal counts the double failure once. Express all four weights in terms of d and impose nonnegativity.
+
+### Explanation
+The weights are `[0.68 + d, 0.12 − d, 0.20 − d, d]`. Hence d ranges from 0 to 0.12. The endpoint mixtures are `[0.68, 0.12, 0.20, 0]` and `[0.80, 0, 0.08, 0.12]`. Coherences in the Bell basis cannot widen this interval because all three observables are diagonal in that basis. This solves a small optimization problem over density matrices without assuming the source was Bell diagonal.
+
+## Put a confidence level on the certificate
+id: finite_certificate
+difficulty: hard
+minutes: 8
+concepts: Hoeffding inequality, multiple comparisons, entanglement certification
+
+The XX measurement gives 56 disagreements in 800 independent shots. ZZ gives 36 in 800. Assume the state is stationary and the measurements ideal. The true fidelity obeys $F\ge1-q_X-q_Z$.
+
+For either check, one-sided Hoeffding gives $\Pr(q-\hat q\ge t)\le e^{-2Nt^2}$. Use the union bound and split a total failure budget of 0.05 equally across both checks. What **95% lower confidence bound** on F follows? Give a decimal. Use natural logarithms.
+
+### Answer
+- 0.78896772 ± 0.0005
+
+### Hints
+- Each of the two upper bounds on an error rate may fail with probability at most 0.025.
+- Add a radius to each measured failure frequency before subtracting both from one.
+
+### Explanation
+The common radius is `sqrt(log(40)/1600) ≈ 0.048016`. The bound is `1 − 92/800 − 2 × 0.048016 ≈ 0.78897`. This exceeds ½. Under repeated sampling the procedure covers the true fidelity at least 95% of the time. Calibration bias and drift are outside that guarantee.
+
+## What disappears when you trace out a subsystem?
+id: schmidt_spectrum
+difficulty: hard
+minutes: 12
+summary: Relate the reduced density matrix to the singular values of a wavefunction.
+concepts: partial trace, Schmidt decomposition, entropy, tensor networks
+
+A Bell pair is globally pure. Each individual qubit is maximally mixed. You can derive both facts from the same array of coefficients.
+
+Write a normalized bipartite state as $\lvert\psi\rangle=\sum_{a,b} C_{ab}\lvert a\rangle\lvert b\rangle$. Put A on the rows and B on the columns of C. To predict an observable O acting only on A, expand its expectation and use the orthogonality of the B basis. Terms with different b vanish.
+
+$$\begin{aligned}
+(\rho_A)_{aa'}&=\sum_b C_{ab}C^*_{a'b}\\
+&=(CC^\dagger)_{aa'}.
+\end{aligned}$$
+
+This **partial trace** retains every local expectation because $\langle O\otimes I\rangle=\operatorname{Tr}(O\rho_A)$. For a Bell pair $C=I/\sqrt2$, so $\rho_A=I/2$. The classical mixture of 00 and 11 also gives I/2 locally. Any protocol confined to A, even with arbitrarily many copies, sees identical statistics.
+
+#### Derive the Schmidt coefficients
+
+Take the compact singular value decomposition $C=U\Sigma V^\dagger$. Each singular value gives one term in the Schmidt decomposition,
+
+$$|\psi\rangle=\sum_j\sigma_j|u_j\rangle\otimes|v_j^*\rangle.$$
+
+The complex conjugate on the right vector comes from the adjoint in the matrix factorization. Both sets of vectors are orthonormal. Tracing out B kills the cross terms and gives $\rho_A=U\Sigma^2 U^\dagger$. The nonzero eigenvalues of either reduced state are the squared singular values $p_j=\sigma_j^2$. In the pure-state case the entanglement entropy across the cut is
+
+$$S(A)=-\sum_{p_j>0}p_j\log_2 p_j.$$
+
+For the coefficient matrix with rows `[0.6, 0]` and `[0, 0.8]` the spectrum is 0.36, 0.64. The entropy is about 0.943 bits. The purity is `0.36² + 0.64² = 0.5392`. A local basis change can alter every entry of C while leaving these numbers fixed.
+
+#### What a classical simulator can discard
+
+A rank-χ approximation retains at most χ Schmidt terms. The optimal squared overlap with a normalized rank-χ state equals the sum of the χ largest weights. To see why, any candidate lives on some χ-dimensional subspace of A. Its squared overlap cannot exceed the weight projected there. In the eigenbasis of ρ the diagonal entries of a rank-χ projector lie in [0,1] and sum to χ. Placing all that budget on the largest eigenvalues maximizes the projected weight. Normalizing the projected state attains the bound.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 147" role="img" aria-label="Schmidt weights 0.58, 0.26, 0.12 and 0.04. Retaining two terms captures 84 percent of the weight.">
+<g class="q-label"><text x="143" y="28">Keep two terms</text><text x="335" y="28">Discard</text></g>
+<rect class="q-gate" x="16" y="44" width="212" height="42" rx="5"/><rect class="q-gate" x="230" y="44" width="94" height="42" rx="5"/>
+<rect class="q-invert" x="326" y="44" width="42" height="42" rx="4"/><rect class="q-invert" x="370" y="44" width="14" height="42" rx="3"/>
+<g class="q-symbol"><text x="122" y="71">58%</text><text x="277" y="71">26%</text></g>
+<path class="q-link" d="M16 95v7h308v-7"/><path class="q-wire" d="M326 95v7h58v-7"/>
+<g class="q-label"><text x="170" y="127">84% retained</text><text x="355" y="127">16%</text></g>
+</svg>
+<figcaption>Area represents squared singular value. A rank-two approximation on this cut can reach fidelity 0.84.</figcaption>
+</figure>
+
+A matrix product state with bond dimension χ has Schmidt rank at most χ across that bond. A slowly decaying spectrum can make a small χ inadequate. One easy cut cannot guarantee an easy simulation. You must examine the other cuts and how the spectra evolve.
+
+## Find a memory bottleneck from a spectrum
+id: schmidt_budget
+difficulty: hard
+minutes: 6
+concepts: Schmidt rank, approximation error, tensor networks
+
+Across one cut of a pure many-body state, the largest Schmidt weight is 0.60. Another 400 weights are equal and exhaust the remaining probability. A normalized approximation of rank χ across this cut has maximum squared overlap equal to the sum of the χ largest weights.
+
+What is the minimum χ compatible with a squared overlap of at least 0.995?
+
+### Answer
+- 396 ± 0.001
+
+### Hints
+- The tail carries 0.40 in total. How much squared overlap do you gain with each extra term?
+- Include the leading term in your final rank.
+
+### Explanation
+Each tail weight is 0.001. Capturing 0.395 more requires 395 tail terms. With the leading term that gives 396. The state has one dominant coefficient, yet almost the whole tail is needed at this accuracy. This lower bound applies to any matrix product representation using this cut.
+
+## Python lab · Compute the reduced state without the full projector
+id: reduced_qubit
+difficulty: hard
+minutes: 18
+concepts: partial trace, complex amplitudes, eigenvalues, numerical linear algebra
+
+The input is a normalized pure state on one qubit A and a D-dimensional system B. `rows` has shape `[2, D, 2]`. Each innermost pair stores a real and an imaginary part of the coefficient C[a,b]. D ranges from 1 to 4,096.
+
+Return `[rho00, Re(rho01), Im(rho01), purity, entropy]` for A. Use base-two entropy and omit zero eigenvalues. Use only the Python standard library. Work in O(D) time with constant auxiliary storage. Building the full joint density matrix would require O(D²) entries.
+
+For `rows = [[[0.6, 0]], [[0, 0.8]]]` return `[0.36, 0, -0.48, 1, 0]`. Use the **upper-right** entry for the coherence. Small floating-point differences are allowed.
+
+### Starter
+```python
+import math
+
+def solve(rows):
+    # Each column is one environment outcome.
+    pass
+```
+
+### Hints
+- The upper-right entry is the sum of C[0,b] times the conjugate of C[1,b]. Python accepts complex(real, imag).
+- For a trace-one Hermitian matrix with diagonal p, 1−p and coherence c, the eigenvalue gap is the square root of (2p−1)² + 4|c|².
+- Clip a gap a few rounding units above 1 before taking logarithms.
+
+### Solution
+```python
+import math
+
+def solve(rows):
+    p = 0.0
+    c = 0j
+    for left, right in zip(*rows):
+        a, b = complex(*left), complex(*right)
+        p += abs(a)**2
+        c += a * b.conjugate()
+    gap = min(1.0, math.hypot(2*p - 1, 2*abs(c)))
+    eig = [(1+gap)/2, (1-gap)/2]
+    purity = sum(v*v for v in eig)
+    entropy = -sum(v * math.log2(v) for v in eig if v > 0)
+    return [p, c.real, c.imag, purity, entropy]
+```
+
+### Tests
+```python
+solve([[[0.6, 0]], [[0, 0.8]]]) == [0.36, 0, -0.48, 1, 0]
+solve([[[0, 0]], [[1, 0]]]) == [0, 0, 0, 1, 0]
+solve([[[0.7071067811865476, 0], [0, 0]], [[0, 0], [0.7071067811865476, 0]]]) == [0.5, 0, 0, 0.5, 1]
+solve([[[0.6, 0], [0, 0]], [[0, 0], [0, 0.8]]]) == [0.36, 0, 0, 0.5392, 0.9426831893]
+solve([[[0, 0.5], [0.5, 0]], [[0.5, 0], [0, -0.5]]]) == [0.5, 0, 0.5, 1, 0]
+solve([[[0.5, 0], [0, 0], [0, 0.5], [0, 0]], [[0, 0], [0.5, 0], [0, 0], [-0.5, 0]]]) == [0.5, 0, 0, 0.5, 1]
+```
+
+### Editorial
+Accumulate one diagonal entry and the upper-right coherence as you stream through the columns. The other diagonal follows from normalization. The characteristic polynomial is `λ² − λ + p(1−p) − |c|²`. Its two roots give the entropy and purity. Conjugating the wrong factor flips the imaginary part while leaving the eigenvalues unchanged. A test that checks entropy alone would miss that bug.
+
+## Which noise channel produced the data?
+id: channel_identification
+difficulty: hard
+minutes: 11
+summary: Distinguish channels that agree on computational-basis measurements.
+concepts: Kraus operators, dephasing, amplitude damping, channel identification
+
+A single-qubit channel admits a Kraus representation $\mathcal E(\rho)=\sum_j K_j\rho K_j^\dagger$ with $\sum_j K_j^\dagger K_j=I$ for trace preservation. The latter identity follows by moving each factor around inside the trace. The Kraus form guarantees positivity even when the qubit is entangled with a reference.
+
+Take an input with excited-state population b and upper-right coherence c. Amplitude damping with probability γ uses
+
+$$K_0=\begin{pmatrix}1&0\\0&\sqrt{1-\gamma}\end{pmatrix},
+\quad K_1=\begin{pmatrix}0&\sqrt\gamma\\0&0\end{pmatrix}.$$
+
+Multiplying through gives $b'=(1-\gamma)b$ and $c'=\sqrt{1-\gamma}\,c$. Follow this by a stochastic Z gate with probability p. It leaves both populations alone and changes the sign of the coherence on a fraction p of runs. Thus the combined channel obeys
+
+$$c''=(1-2p)\sqrt{1-\gamma}\,c.$$
+
+#### Identify what the experiment can learn
+
+Prepare 1 and measure Z. The fraction of zeros estimates γ. Repeat this measurement a billion times and it still carries no information about p. Every p gives exactly the same likelihood for those data.
+
+Now prepare the plus state and measure X. The mean of the ±1 outcomes equals twice the real part of the final coherence, so the X contrast is $(1-2p)\sqrt{1-\gamma}$. This separates the parameters unless γ = 1. Near that endpoint, dividing by a tiny number amplifies the uncertainty. The model can be identifiable in principle and poorly conditioned in practice.
+
+These two experiments assume this specific channel family and ideal preparation and readout. An extra coherent Z rotation could also reduce the X contrast. To check for it, measure Y on another plus-state batch. A nonzero Y expectation contradicts the two-parameter model in the absence of statistical or calibration error.
+
+## Diagnose the channel and a competing explanation
+id: noise_inverse
+difficulty: hard
+minutes: 6
+concepts: channel estimation, dephasing, identifiability
+
+An amplitude damping channel of strength γ is followed by a random Z gate of probability p. Preparing 1 gives a final probability 0.64 of reading 1. Preparing the plus state gives probability 0.74 of the +1 outcome in X. Treat the frequencies as exact.
+
+The survival probability is `1 − γ` and the X expectation is `(1 − 2p)√(1 − γ)`. In a competing model replace the random Z by a fixed rotation around Z through angle θ. Its X expectation is `cos(θ)√(1 − γ)`.
+
+### Blanks
+The damping strength is [[0.36 ± 0.001]]. The stochastic Z probability is [[0.20 ± 0.001]]. A fixed rotation gives the same data when cos(θ) is [[0.60 ± 0.001]].
+
+### Hints
+- An expectation of a ±1 variable is twice the probability of +1 minus one.
+- Divide the X expectation by the surviving amplitude before interpreting the phase noise.
+
+### Explanation
+The X expectation is 0.74 − 0.26 = 0.48. Damping accounts for a factor of 0.8. That leaves 0.6, so p = 0.20. A coherent rotation with cosine 0.6 predicts exactly the same two numbers but a Y expectation of magnitude 0.8 × 0.8 = 0.64. The stochastic model predicts zero. A third measurement tests the assumption that made the original inference possible.
+
+# Quantum error correction · Build a decoder
+Use binary symplectic algebra to audit a five-qubit code, classify logical failures and implement exact maximum-likelihood decoding.
+
+## From Pauli strings to a binary check matrix
+id: symplectic_checks
+difficulty: hard
+minutes: 12
+summary: Derive the symplectic syndrome rule and distinguish a code's stabilizer from its logical operators.
+concepts: Pauli group, stabilizer codes, symplectic form, syndrome, logical operators
+
+The Bell certificate used two commuting observables whose joint +1 eigenspace has dimension one. Quantum error correction deliberately leaves a larger eigenspace so an unknown state can live inside it. Our task is to discover which physical errors act identically on that space.
+
+Use binary arithmetic throughout. Represent an n-qubit Pauli string by a row $(x\mid z)$ of length 2n, suppressing the overall phase. A local pair of bits represents I = 00, X = 10, Z = 01 or Y = 11. The last choice works because Y equals iXZ. Products reduce to XOR of the rows when phases are irrelevant.
+
+#### Derive the commutator
+
+To commute $X^xZ^z$ past $X^{x'}Z^{z'}$, count the swaps of an X with a Z on the same wire. The exchange sign is $(-1)^\omega$ with
+
+$$\omega=x\cdot z'+z\cdot x'\pmod2.$$
+
+For example, XZI and ZXI anticommute locally on two wires and commute globally. If the check matrix G contains the generator rows and e is an error row, the syndrome is
+
+$$s=GJe^\mathsf{T}\pmod2,\qquad J=\begin{pmatrix}0&I\\I&0\end{pmatrix}.$$
+
+Why is this measurable? Let g be a check with $g\lvert\psi\rangle=\lvert\psi\rangle$. Then $gE\lvert\psi\rangle=(-1)^\omega E\lvert\psi\rangle$. A check returning −1 contributes syndrome bit 1. The eigenvalue is independent of the logical amplitudes.
+
+#### The five-qubit code
+
+Use these generators in order, reading words from left to right. Their phases are positive. We ignore phases when comparing error actions up to a global phase, but the check signs still define which eigenspace encodes the data.
+
+```text
+g1   X Z Z X I
+g2   I X Z Z X
+g3   X I X Z Z
+g4   Z X I X Z
+```
+
+Verify $GJG^\mathsf{T}=0$ by counting mismatches of nonidentity letters. The four rows are independent. Each new independent check halves the dimension. Equivalently, expand the code projector $\prod_j(I+g_j)/2$. Only the identity term has nonzero trace, giving `32/16 = 2`. We encode one qubit.
+
+The stabilizer S contains the 16 products of generators. The set of Paulis commuting with every check is the **centralizer**. It has binary dimension 10 − 4 = 6. Modulo S, four actions remain. Representatives are I, logical X = XXXXX, logical Z = ZZZZZ and their product. Logical X and Z commute with every check but anticommute with each other because there are five local exchanges.
+
+**Critical distinction.** A zero syndrome says the state is in the code space. A logical operation can preserve the space while changing the encoded information. For the general construction, see [IBM's stabilizer code notes](https://quantum.cloud.ibm.com/learning/en/courses/foundations-of-quantum-error-correction/stabilizer-formalism/stabilizer-codes).
+
+## Find a collision the decoder cannot resolve
+id: syndrome_collision
+difficulty: hard
+minutes: 7
+concepts: syndrome, logical errors, decoding ambiguity
+
+The checks are `XZZXI, IXZZX, XIXZZ, ZXIXZ` in that order. Each contributes bit 1 if an odd number of sites contain distinct nonidentity letters. The true error is `XXIII`. The decoder chooses a single-qubit correction with the same syndrome.
+
+Determine the syndrome and the single-qubit correction. Write the syndrome as four digits and the correction as a five-letter Pauli word.
+
+### Blanks
+The syndrome is [[1001]]. The correction is [[IIIZI]].
+
+### Hints
+- The syndrome of a product is the bitwise XOR of the individual syndromes.
+- A Z on one wire anticommutes with every generator containing X on that wire. Compare the columns.
+
+### Explanation
+The first X gives 0001 and the second gives 1000. Only the fourth wire contains X in exactly rows one and four. The residual after correction is `XXIZI`. It commutes with all checks but anticommutes with XXXXX and commutes with ZZZZZ. Those are the signatures of logical Z. A second perfect syndrome measurement now gives 0000, even though the encoded relative phase has flipped.
+
+## Python lab · Audit a stabilizer code
+id: audit_code
+difficulty: hard
+minutes: 22
+concepts: Python, stabilizer codes, binary rank, code distance, exhaustive search
+
+Given a nonempty list of equal-length Pauli strings, return `[k, d]`, the number of logical qubits and the minimum weight of a nontrivial logical Pauli. Use n ≤ 6 wires and at most n generators. Reject dependent rows and anticommuting checks by returning `[-1, -1]`. Inputs use only I, X, Y and Z. Treat Paulis as binary words up to phase. For a valid code with k = 0 return `[0, 0]` by convention.
+
+Use I = 00, X = 10, Z = 01 and Y = 11 at each site. Multiplication modulo phase is bitwise XOR. Weight counts **sites** with a nonidentity, so Y has weight one. Two words anticommute when they have an odd number of distinct nonidentity pairs.
+
+For r independent commuting generators, k = n − r. The distance d is the smallest weight among words that commute with every generator but lie outside the binary span of the generators.
+
+For `solve(["ZZI", "IZZ"])` return `[1, 1]`. A single Z commutes with both checks and lies outside their span. This code protects against bit flips only.
+
+### Starter
+```python
+def solve(generators):
+    n = len(generators[0])
+    pass
+```
+
+### Hints
+- Start the span with the identity. For each new generator, reject it if it is already present. Otherwise extend the span with every old element multiplied by it.
+- Enumerate at most 4⁶ candidates with itertools.product. Test membership in the span separately from commutation.
+- Searching in alphabetical order does not imply increasing weight. Keep the minimum or generate by weight.
+
+### Solution
+```python
+from itertools import product
+
+def solve(generators):
+    n = len(generators[0])
+    def anticommutes(a, b):
+        return sum(x != y and x != 'I' and y != 'I'
+                   for x, y in zip(a, b)) % 2
+
+    def multiply(a, b):
+        letters = "IZXY"
+        return "".join(letters[letters.index(x) ^ letters.index(y)]
+                       for x, y in zip(a, b))
+
+    span = {"I"*n}
+    for i, g in enumerate(generators):
+        if g in span or any(anticommutes(g, h) for h in generators[:i]):
+            return [-1, -1]
+        span |= {multiply(g, h) for h in span}
+    k = n - len(generators)
+    if not k:
+        return [0, 0]
+    d = n + 1
+    for chars in product("IXYZ", repeat=n):
+        word = "".join(chars)
+        if word not in span and not any(anticommutes(word, g) for g in generators):
+            d = min(d, n-word.count("I"))
+    return [k, d]
+```
+
+### Tests
+```python
+solve(["ZZI", "IZZ"]) == [1, 1]
+solve(["XX", "ZZ"]) == [0, 0]
+solve(["IX", "IZ"]) == [-1, -1]
+solve(["III"]) == [-1, -1]
+solve(["XXI", "ZZI", "YYI"]) == [-1, -1]
+solve(["XXXX", "ZZZZ"]) == [2, 2]
+solve(["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ"]) == [1, 3]
+solve(["XXXXXX", "ZZZZZZ"]) == [4, 2]
+```
+
+### Editorial
+The span doubles at each independent row, so a set of words is enough for this small audit. Enumerate the centralizer and remove the span. The minimum remaining weight is d. For the five-qubit code you should find a weight-three logical operator and no smaller one.
+
+The brute-force search takes O(4ⁿrn) time and O(2ʳn) storage for r rows. Binary Gaussian elimination scales better for the rank and span tests. It does not automatically solve the minimum-weight search.
+
+## What does a decoder actually optimize?
+id: logical_cosets
+difficulty: hard
+minutes: 12
+summary: Derive the maximum-likelihood recovery rule by summing over stabilizer-equivalent errors.
+concepts: degeneracy, maximum likelihood, logical cosets, Bayesian decoding
+
+Suppose a decoder finds the most probable physical error compatible with its syndrome. Is its recovery necessarily optimal? Two different physical errors can have the same effect on every encoded state. The objective is to maximize the probability of restoring the **logical** information.
+
+Fix a syndrome s. Choose any Pauli $T_s$ with that syndrome. Every compatible error can be written, up to phase, as
+
+$$E=T_s L g,\qquad g\in S,$$
+
+where L is one of the four logical representatives for our one encoded qubit. Indeed, multiplying by $T_s$ removes the syndrome and leaves a centralizer element. Dividing the centralizer into cosets of S leaves the four possible logical actions.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 165" role="img" aria-label="One syndrome partitions compatible errors into four logical classes. Class I has one event of 0.30. Class X has two events of 0.19 each. Classes Z and Y have 0.18 and 0.14.">
+<g class="q-label"><text x="26" y="32">I</text><text x="26" y="67">X</text><text x="26" y="102">Z</text><text x="26" y="137">Y</text></g>
+<rect class="q-invert" x="50" y="14" width="210" height="25" rx="5"/>
+<g class="q-gate"><rect x="50" y="49" width="133" height="25" rx="5"/><rect x="183" y="49" width="133" height="25" rx="5"/></g>
+<g class="q-node"><rect x="50" y="84" width="126" height="25" rx="5"/><rect x="50" y="119" width="98" height="25" rx="5"/></g>
+<g class="q-label"><text x="155" y="32">0.30</text><text x="116" y="67">0.19</text><text x="250" y="67">0.19</text><text x="113" y="102">0.18</text><text x="99" y="137">0.14</text></g>
+<text class="q-vector" x="354" y="67">0.38</text>
+</svg>
+<figcaption>Conditional probabilities for one illustrative syndrome. The single most likely event favors I. The largest combined probability favors X.</figcaption>
+</figure>
+
+#### Derive the risk
+
+For each syndrome and logical class, sum the **unconditional** prior masses $p_{s,L}=\sum_{g\in S}\Pr(T_s L g)$. Dividing by the probability of the syndrome would multiply all four classes by the same constant. It cannot change the winner.
+
+Choose the recovery that inverts the winning class. All its constituent errors leave a stabilizer after recovery. The total probability of a nontrivial residual logical Pauli is
+
+$$P_{\rm fail}=1-\sum_s\max_L p_{s,L}.$$
+
+This is a minimum over all syndrome-dependent Pauli recoveries for the specified stochastic Pauli noise and ideal checks. It counts any residual logical Pauli as failure even if a special input happens to be its eigenstate.
+
+#### A shortcut that avoids choosing representatives
+
+For each physical word E, record the four syndrome bits and two more bits telling whether it anticommutes with XXXXX and ZZZZZ. At **fixed syndrome**, equal pairs of extra bits identify the same logical class. To prove it, multiply the two words. The product now commutes with the four checks and both logical generators. Those six independent constraints leave dimension 10 − 6 = 4, exactly the dimension of S, which is contained in that kernel.
+
+For nonzero syndrome, the labels depend on the convention for the logical representatives. Their grouping and maximum mass are what matter. This reasoning also works for a correlated prior if you know the full distribution of words.
+
+## What fails at second order?
+id: leading_failure
+difficulty: hard
+minutes: 7
+concepts: distance three, depolarizing noise, asymptotic analysis
+
+For the five-qubit code there are 15 nonzero syndromes, each occupied by a unique weight-one Pauli. Every nonidentity stabilizer has weight four. The decoder inverts the weight-one representative of each nonzero syndrome.
+
+Each qubit independently has a nonidentity Pauli with total probability p, split uniformly among X, Y and Z. The checks are perfect. In the small-p expansion $P_{\rm fail}=c p^2+O(p^3)$, what is c?
+
+### Answer
+- 10 ± 0.001
+
+### Hints
+- Could a weight-two error have zero syndrome? A nontrivial logical has weight at least three.
+- Correcting a weight-two error with a weight-one Pauli leaves weight at most three. Can that product be a stabilizer?
+
+### Explanation
+Every weight-two error has nonzero syndrome. Its correction produces a nonidentity centralizer word of weight at most three. A nonidentity stabilizer would require weight four, so all such errors cause logical failure. The probability of exactly two faulty sites is `10 p²(1−p)³`. The leading coefficient is 10. The three possible letters on each faulty site were already included in p.
+
+## Python lab · Decode all 1,024 physical errors
+id: optimal_recovery
+difficulty: hard
+minutes: 25
+concepts: Python, optimal decoding, Pauli channel, stabilizer degeneracy
+
+Compute the minimum probability of a nontrivial logical Pauli after recovery on the five-qubit code. Assume ideal syndrome measurement. `rates` gives probabilities in order **I, X, Y, Z** for one site. The entries are nonnegative and sum to one. With probability `burst`, all five sites undergo X together. Otherwise the five sites are independent with identical rates. The two branches are mutually exclusive and `burst` ranges from 0 to 1.
+
+Use these checks in order.
+
+```text
+XZZXI
+IXZZX
+XIXZZ
+ZXIXZ
+```
+
+Enumerate every five-letter error word. Weight the product of the five site probabilities by 1 − burst. Add the burst probability to XXXXX, which can arise through either branch. For each check, the syndrome bit is the parity of positions with distinct nonidentity letters. Use the same rule against XXXXX and ZZZZZ to obtain two additional bits. For a fixed syndrome, words with the same extra bits are corrected together.
+
+Choose one class per syndrome to maximize total restored mass. Return the minimum failure probability, a single float. For `solve([0.25, 0.25, 0.25, 0.25], 0)` return `0.75`. Never assume the most likely word has weight one.
+
+### Starter
+```python
+from itertools import product
+
+def solve(rates, burst):
+    checks = ["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ"]
+    pass
+```
+
+### Hints
+- Use a dictionary from syndrome to another dictionary of class masses. Add a word's probability to its class before taking a maximum.
+- Keep the masses unconditional. Their sum over all syndromes and all classes should be one.
+- A deterministic error can be inverted even if it affects all five sites.
+
+### Solution
+```python
+from itertools import product
+from math import prod
+
+def solve(rates, burst):
+    checks = ["XZZXI", "IXZZX", "XIXZZ", "ZXIXZ", "XXXXX", "ZZZZZ"]
+    prior = dict(zip("IXYZ", rates))
+    mass = {}
+    for e in product("IXYZ", repeat=5):
+        p = (1-burst) * prod(prior[a] for a in e)
+        if e == tuple("XXXXX"):
+            p += burst
+        bits = tuple(sum(a != b and a != "I" and b != "I"
+                         for a, b in zip(e, g)) % 2 for g in checks)
+        groups = mass.setdefault(bits[:4], {})
+        label = bits[4:]
+        groups[label] = groups.get(label, 0) + p
+    return max(0.0, 1 - sum(max(groups.values()) for groups in mass.values()))
+```
+
+### Tests
+```python
+solve([0.25, 0.25, 0.25, 0.25], 0) == 0.75
+solve([1, 0, 0, 0], 0) == 0.0
+solve([0, 0, 0, 1], 0) == 0.0
+solve([0.97, 0.01, 0.01, 0.01], 0) == 0.0084142848
+solve([0.85, 0.05, 0.05, 0.05], 0) == 0.15864
+solve([0.8, 0.2, 0, 0], 0) == 0.05792
+solve([0.7, 0.01, 0.04, 0.25], 0) == 0.3083582325
+solve([0.4, 0.1, 0.15, 0.35], 0) == 0.7304678125
+solve([1, 0, 0, 0], 0.8) == 0.2
+solve([1, 0, 0, 0], 0.5) == 0.5
+```
+
+### Editorial
+Group each word by its six commutation bits. The first four select the observation and the last two select a correctable class within it. Sum within classes, maximize within each observation, then sum across observations. Interchanging those operations changes the decision problem.
+
+With identity-only independent noise and an 80% burst probability, the syndrome is always zero. The best correction is XXXXX. A minimum-weight decoder would choose identity and fail four times as often.
+
+For the five-qubit code there are 16 syndromes and four classes per syndrome, each containing 16 physical words. A direct generalization costs O(4ⁿnr) time for r tested strings. Exact enumeration is a useful baseline for a small code. It becomes impractical when the number of physical qubits grows.
+
+## Would you call this a threshold?
+id: threshold_claim
+difficulty: hard
+minutes: 7
+concepts: fault tolerance, pseudothreshold, experimental design
+
+An exact decoder gives logical failure 0.0084143 at physical error probability 0.03 and 0.15864 at 0.15. Both points use the same five-qubit code, one round of independent depolarizing noise, perfect stabilizer measurements and perfect recovery.
+
+A team concludes that any processor below 3% physical error can run arbitrarily deep circuits with negligible overhead. Which **two** statements are justified?
+
+### Choices
+- [x] The results bracket a crossing of the logical and physical error curves for this fixed code and model, assuming continuity.
+- [ ] The crossing gives the universal threshold for circuits with noisy syndrome extraction.
+- [x] A scaling claim needs a family of increasing protection levels and a specified fault model covering the operations used in correction.
+- [ ] Exact maximum-likelihood decoding guarantees efficient classical processing for an arbitrarily large code.
+- [ ] A residual logical Pauli always changes the measured computational-basis bit.
+
+### Explanation
+For this fixed code the difference between logical and physical error changes sign. That crossing is a model-specific **pseudothreshold**. A threshold claim concerns how logical errors behave as protection increases. Faults during checks, correlations, leakage, decoder latency and the logical gate implementation matter. A logical Z can leave a Z measurement unchanged while corrupting a superposition.
+
+For an experimental comparison, inspect [the surface-code memory experiment](https://pubmed.ncbi.nlm.nih.gov/39653125/). Identify what changed between code sizes, what the authors measured per cycle and which extra evidence would be needed to forecast a long computation.
+
+# Advanced · Quantum phase estimation
+Recover a hidden phase from controlled gates, derive the inverse Fourier transform readout and simulate finite precision.
+
+## How can an invisible phase become measurable?
+id: phase_kickback
+difficulty: medium
+minutes: 8
+summary: Derive phase kickback by following the two branches of a controlled operation.
+concepts: eigenstates, complex numbers, controlled gates, phase kickback
+
+Suppose a machine applies a gate U to a particular state and returns that state multiplied by i. You can run U as often as you like. Measuring just that output gives exactly the same statistics as doing nothing. **How could you tell whether the machine worked?**
+
+You need access to a **controlled** version of the operation. We will derive why that changes the experiment. This track assumes the [Hadamard rule](#/gym/quantum-computing/interference) and the idea of a [control wire](#/gym/quantum-computing/bell_pair). The main new mathematical tool is a rotating arrow.
+
+#### Read a complex number as a direction
+
+A complex number $x+iy$ is a point with horizontal coordinate x and vertical coordinate y. A unit arrow making φ turns counterclockwise from the positive horizontal axis has the value
+
+$$z=e^{2\pi i\phi}=\cos(2\pi\phi)+i\sin(2\pi\phi).$$
+
+Multiplying by z rotates an amplitude by φ turns without changing its magnitude. A quarter turn gives i, a half turn gives −1, and a whole turn brings you back to 1. Two successive rotations add their angles. We report phases in turns from 0 up to, but excluding, 1.
+
+A state $\lvert u\rangle$ is an **eigenstate** of U if $U\lvert u\rangle=z\lvert u\rangle$ for some number z called the eigenvalue. A unitary gate preserves length, so z has magnitude one. Its angle in turns is the **eigenphase**. For example, the S gate maps `[a, b]` to `[a, ib]`. The state `[0, 1]` is its eigenstate with eigenphase ¼.
+
+#### Put the operation on one branch
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 148" role="img" aria-label="A control starting at zero goes through H, controls U on an eigenstate, then goes through H before readout. The target returns to the same eigenstate.">
+<path class="q-wire" d="M43 41H354M43 109H354"/>
+<g class="q-symbol"><text x="22" y="47">|0⟩</text><text x="22" y="115">|u⟩</text><text x="376" y="115">|u⟩</text></g>
+<g class="q-gate"><rect x="72" y="23" width="36" height="36" rx="8"/><rect x="266" y="23" width="36" height="36" rx="8"/></g>
+<path class="q-link" d="M187 41V91"/><circle class="q-halo" cx="187" cy="41" r="13"/><circle cx="187" cy="41" r="6" fill="#69f4d2"/>
+<rect class="q-invert" x="169" y="91" width="36" height="36" rx="8"/>
+<g class="q-symbol"><text x="90" y="47">H</text><text x="284" y="47">H</text><text x="187" y="115">U</text><text x="370" y="47">?</text></g>
+<g class="q-label"><text x="90" y="80">Split</text><text x="187" y="18">Control</text><text x="284" y="80">Combine</text></g>
+</svg>
+<figcaption>Only the control's 1 branch applies U. The target factors out, leaving a relative phase on the control.</figcaption>
+</figure>
+
+After the first H, the two control branches have equal amplitude. The 0 branch leaves the target alone. The 1 branch applies U. Since the target is an eigenstate, both branches contain the same target state and we can factor it out.
+
+$$\frac{\lvert0\rangle\lvert u\rangle+\lvert1\rangle U\lvert u\rangle}{\sqrt2}
+=\frac{\lvert0\rangle+z\lvert1\rangle}{\sqrt2}\lvert u\rangle.$$
+
+This is **phase kickback**. The final H gives the control amplitudes `[(1+z)/2, (1−z)/2]`. Squaring the magnitude of the first gives
+
+$$P(0)=\frac{1+\cos(2\pi\phi)}{2}.$$
+
+**Check the extremes.** For z = 1 the control always reads 0. For z = −1 it always reads 1. For z = i the answer is random. Unfortunately z = −i gives exactly the same distribution. One experiment has revealed something about the phase while leaving a genuine ambiguity.
+
+## Recover the missing direction
+id: sine_probe
+difficulty: hard
+minutes: 5
+concepts: phase kickback, quadrature, complex phase
+
+The control before its final H is `[1, z]/√2` with $z=e^{2\pi i\phi}$. The standard experiment gives a 50% chance of zero. The only candidates are φ = ¼ and φ = ¾.
+
+You repeat the experiment, this time inserting the inverse S gate before the final H. It multiplies the second entry by −i. Now the ideal probability of zero is 1. What is φ in **turns**, as a decimal?
+
+### Answer
+- 0.25 ± 0.0001
+
+### Hints
+- H produces zero with certainty when its two input amplitudes are equal.
+- What value of z makes −iz equal to 1?
+
+### Explanation
+A quarter turn gives z = i. Multiplication by −i changes that to 1. A three-quarter turn gives −i, which becomes −1 and would yield a certain 1 at readout. In general the modified experiment has `P(0) = (1 + sin(2πφ))/2`. Together the two settings give the horizontal and vertical components of the phase.
+
+## Encode several bits in one register
+id: controlled_powers
+difficulty: hard
+minutes: 7
+summary: Use powers of U to write a phase pattern across a superposition of integers.
+concepts: controlled powers, binary representation, phase estimation, query cost
+
+One control measures a single interference pattern. What happens if three controls apply different powers of U to the **same** eigenstate?
+
+Start the controls in 000. Apply H to each so every integer k from 0 through 7 has amplitude ${1/\sqrt8}$. Let the left bit control $U^4$, the middle bit control $U^2$ and the right bit control U. Each power acts only when its bit is 1.
+
+| Bits | Powers that act | Phase factor |
+|---|---|---|
+| 000 | None | 1 |
+| 001 | U | z |
+| 011 | U² and U | z³ |
+| 101 | U⁴ and U | z⁵ |
+| 111 | U⁴, U² and U | z⁷ |
+
+For 101, the exponents add to 5. The same binary rule works for every branch. After kickback, branch k carries the factor $z^k=e^{2\pi i k\phi}$. Adjacent entries differ by the same rotation. This is a **phase ramp**.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 117" role="img" aria-label="For phase one quarter, eight arrows point right, up, left, down and repeat. All have equal length.">
+<g class="q-node"><circle cx="32" cy="44" r="19"/><circle cx="80" cy="44" r="19"/><circle cx="128" cy="44" r="19"/><circle cx="176" cy="44" r="19"/><circle cx="224" cy="44" r="19"/><circle cx="272" cy="44" r="19"/><circle cx="320" cy="44" r="19"/><circle cx="368" cy="44" r="19"/></g>
+<path class="q-link" d="M32 44h14l-5-5m5 5-5 5 M80 44V30l-5 5m5-5 5 5 M128 44h-14l5-5m-5 5 5 5 M176 44v14l-5-5m5 5 5-5 M224 44h14l-5-5m5 5-5 5 M272 44V30l-5 5m5-5 5 5 M320 44h-14l5-5m-5 5 5 5 M368 44v14l-5-5m5 5 5-5"/>
+<g class="q-vector"><text x="32" y="86">1</text><text x="80" y="86">i</text><text x="128" y="86">−1</text><text x="176" y="86">−i</text><text x="224" y="86">1</text><text x="272" y="86">i</text><text x="320" y="86">−1</text><text x="368" y="86">−i</text></g>
+</svg>
+<figcaption>With φ = ¼, every step rotates by 90°. The arrows show the phase factors for k = 0 through 7. Each amplitude has the same magnitude.</figcaption>
+</figure>
+
+**Try measuring now.** Every integer would occur with probability ⅛ for every φ. The information is in how the arrows turn from one branch to the next. We need a final operation to compare their directions.
+
+#### Count the work
+
+For m readout qubits, write $M=2^m$. There are m controlled powers, ending at $U^{M/2}$. If we build those powers by repeating controlled-U, the count is `1 + 2 + … + M/2 = M − 1`, where each term doubles. Adding one readout bit almost doubles that cost. Some structured operations admit faster implementations of their powers, so check how a paper prices them.
+
+## Follow a single branch
+id: branch_phase
+difficulty: hard
+minutes: 4
+concepts: modular arithmetic, controlled powers
+
+The register is ordered from most to least significant bit. Its four controls apply U⁸, U⁴, U² and U to an eigenstate with eigenphase 3/8 of a turn. What is the **fractional turn** on branch 1011 after removing all complete turns? Give a decimal in the interval from 0 inclusive to 1 exclusive.
+
+### Answer
+- 0.125 ± 0.0001
+
+### Hints
+- Add the exponents controlled by the 1 bits.
+- Multiply that sum by 3/8. Two phases separated by an integer number of turns describe the same arrow.
+
+### Explanation
+The exponent is 8 + 2 + 1 = 11. The total is 33/8 turns. Four full turns leave 1/8. Counting the three enabled controls as three identical applications would miss the binary weights.
+
+## How the inverse Fourier transform finds a peak
+id: fourier_readout
+difficulty: hard
+minutes: 9
+summary: Derive a measurement distribution by lining up complex arrows and adding them.
+concepts: inverse QFT, phase estimation, spectral leakage, finite precision
+
+Think of each possible readout y as a proposed phase y/M. The **inverse quantum Fourier transform** (inverse QFT) compares the incoming ramp with every proposed ramp through interference.
+
+To calculate one output by hand, rotate the arrow for branch k backward by ky/M turns. Add the resulting arrows and divide by M. One factor of ${1/\sqrt M}$ comes from preparation and one from the inverse transform. The result is the complex amplitude
+
+$$A_y=\frac{1}{M}\sum_{k=0}^{M-1} e^{2\pi i k(\phi-y/M)}.$$
+
+The probability of measuring y is $|A_y|^2$. The hardware performs a single transform and a measurement returns one integer. The simulator calculates all of these probabilities so you can inspect them.
+
+#### Work a four-arrow example
+
+Set M = 4 and φ = ¼. The incoming factors are `[1, i, −1, −i]`. For y = 0, nothing rotates back and the sum is zero. For y = 1, the inverse factors are `[1, −i, −1, i]`. Multiplying entry by entry gives `[1, 1, 1, 1]`. The mean is 1, so the measurement must give 1. Divide by 4 to recover the phase.
+
+**Try a phase between bins.** Start with three readout qubits. At 24/64 of a turn, predict the peak. Move to 20/64, then change only the number of readout qubits to four.
+
+```widget
+quantum mode=phase
+```
+
+With eight bins, 20/64 lands at coordinate 2.5. Bins 2 and 3 each get about 41.1% and the rest receive smaller probabilities. This spread is called **spectral leakage**. With sixteen bins the same phase lands exactly at bin 5. The distribution sharpens because the grid changed. The input phase stayed fixed.
+
+#### Why exact cancellation works
+
+Write δ = φ − y/M and $r=e^{2\pi i\delta}$. The sum is `1 + r + … + r^(M−1)`. Multiply by `1 − r` and all the middle terms cancel, leaving `1 − r^M`. When the phase lies exactly on the grid, every wrong bin has $r^M=1$ and $r\ne1$, so its amplitude vanishes. At the correct bin r = 1, and all M terms add.
+
+For phases off the grid, taking the squared magnitude of the geometric sum gives
+
+$$P(y)=\left(\frac{\sin(\pi M\delta)}{M\sin(\pi\delta)}\right)^2.$$
+
+When δ is an integer use the original sum, which gives probability 1. The sine ratio would divide zero by zero. Move the slider to 63/64 with five readout qubits. The two nearest bins lie at opposite ends of the chart because phases wrap around.
+
+#### How reliable is a single readout?
+
+Take a closest bin, wrapping δ into the interval from −½ to ½. Then $|\delta|\le1/(2M)$. Concavity of sine on the first quadrant gives $\sin u\ge 2u/\pi$ there. Apply that bound to the numerator with $u=\pi M|\delta|$ and use $|\sin v|\le |v|$ in the denominator. For a nonzero offset,
+
+$$P(y)\ge\left(\frac{2M|\delta|}{M\pi|\delta|}\right)^2=\frac{4}{\pi^2}.$$
+
+At zero offset the probability is one. Even with an exact eigenstate, asking for the closest bin does not guarantee a majority in that bin. This matters when [budgeting energy precision](#/gym/quantum-computing/walk_budget).
+
+## The missing probability
+id: leakage_tail
+difficulty: hard
+minutes: 5
+concepts: spectral leakage, error bounds, phase estimation
+
+A two-qubit readout has four bins. The true phase is 1/8 of a turn, halfway between bins 0 and 1. Let δ = φ − y/4. Each bin has probability `[sin(4πδ) / (4 sin(πδ))]²`.
+
+What is the probability that one measurement lands **outside** the two nearest bins? Give a decimal. Use radians on your calculator.
+
+### Answer
+- 0.14644661 ± 0.0005
+
+### Hints
+- For the two nearest bins, δ is either 1/8 or −1/8. The two squared ratios are equal.
+- Subtract the combined probability of these two bins from one.
+
+### Explanation
+Each nearest bin receives `1 / (16 sin²(π/8)) ≈ 0.426777`. The remaining probability is about 0.146447. Even an ideal machine can return a distant answer. An error estimate for a real experiment must account for this algorithmic uncertainty as well as hardware noise.
+
+## Python lab · Build a phase estimator
+id: qpe_distribution
+difficulty: hard
+minutes: 14
+summary: Implement the complex interference sum and test exact, off-grid and wrapped phases.
+concepts: Python, complex numbers, inverse QFT, simulation
+
+Return the probabilities of all output bins in increasing order y = 0 through M − 1. The input `bits` is an integer from 1 through 6, `M = 2**bits` and `phase` is in turns between 0 and 1 inclusive. Phase 1 is equivalent to phase 0.
+
+For each y, average the M complex numbers `exp(2πi k (phase − y/M))` for k from 0 to M − 1. Return the squared magnitude of that average. Python uses `1j` for i, `cmath.exp` for the complex exponential and `abs(z)` for magnitude.
+
+For `solve(2, 0.25)` return `[0, 1, 0, 0]`. Small floating-point differences are fine. Do not round phases to the nearest bin.
+
+### Starter
+```python
+import cmath
+import math
+
+def solve(bits, phase):
+    m = 2 ** bits
+    pass
+```
+
+### Hints
+- Form a complex sum before calling abs. Every individual exponential has magnitude one.
+- At phase zero the first probability must be one. At every phase the probabilities must sum to one.
+
+### Solution
+```python
+import cmath
+import math
+
+def solve(bits, phase):
+    m = 2 ** bits
+    result = []
+    for y in range(m):
+        angle = 2j * math.pi * (phase - y/m)
+        amplitude = sum(cmath.exp(k * angle) for k in range(m)) / m
+        result.append(abs(amplitude) ** 2)
+    return result
+```
+
+### Tests
+```python
+solve(2, 0.25) == [0, 1, 0, 0]
+solve(1, 0.0) == [1, 0]
+solve(1, 0.25) == [0.5, 0.5]
+solve(2, 1.0) == [1, 0, 0, 0]
+solve(2, 0.125) == [0.4267766953, 0.4267766953, 0.0732233047, 0.0732233047]
+solve(2, 0.875) == [0.4267766953, 0.0732233047, 0.0732233047, 0.4267766953]
+solve(3, 0.3125) == [0.0226009796, 0.0506223251, 0.4105334745, 0.4105334745, 0.0506223251, 0.0226009796, 0.0162432208, 0.0162432208]
+solve(4, 0.3125) == [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+```
+
+### Editorial
+For each frequency y, use `angle = 2j * math.pi * (phase - y/m)`. Sum `cmath.exp(k * angle)` over k, divide by m, then square the magnitude. Moving abs inside the sum would erase the cancellation. This direct classical simulation uses O(M²) time and O(M) output space. A classical FFT can produce the distribution in O(M log M) time. The quantum circuit samples a bin, so comparing these runtimes alone cannot establish a speedup.
+
+
+# Advanced · From phase to energy
+Solve a two-level Hamiltonian, identify ambiguous measurements and compare the cost of two ground-state experiments.
+
+## What does it mean to measure energy?
+id: two_level_model
+difficulty: hard
+minutes: 8
+summary: Find the eigenstates of a two-site Hamiltonian and connect them to a circuit.
+concepts: Hamiltonian, eigenvalues, ground state, matrix multiplication
+
+Imagine a particle that can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
+
+The energy operator is called the **Hamiltonian**. We will write it as K to keep H free for the Hadamard gate. Here is a two-site model, with energies in arbitrary units.
+
+$$K=\begin{pmatrix}2&-1\\-1&2\end{pmatrix}$$
+
+The diagonal terms assign the same local energy to each site. The off-diagonal terms couple the two sites. To apply the matrix to `[a, b]`, multiply each row by the column of amplitudes and add across the row. The result is `[2a − b, −a + 2b]`. This calculation describes the energy operator. K itself need not preserve length, so we cannot simply put it into a circuit as a gate.
+
+An **energy eigenstate** satisfies $K\lvert u\rangle=E\lvert u\rangle$. The matrix only scales the vector. Its scale factor E is the energy you would measure with certainty.
+
+#### Try two relative signs
+
+Set `s = 1/√2`. For `[s, s]` the output is `[s, s]`, so E = 1. For `[s, −s]` the output is `[3s, −3s]`, so E = 3. These two perpendicular vectors span the whole two-dimensional space. The lower energy belongs to the **ground state**.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 176" role="img" aria-label="The excited state has opposite signs and energy three. The ground state has equal signs and energy one. Both give equal odds for the left and right sites.">
+<path class="q-wire" d="M34 150V22l-5 6m5-6 5 6"/>
+<path class="q-link" d="M55 125H200"/>
+<path stroke="#ffb57b" stroke-width="2" d="M55 48H200"/>
+<g class="q-label"><text x="20" y="18">E</text><text x="18" y="53">3</text><text x="18" y="130">1</text><text x="125" y="37">Excited</text><text x="125" y="114">Ground</text><text x="263" y="159">Left</text><text x="341" y="159">Right</text></g>
+<path class="q-wire" d="M263 48H341M263 125H341"/>
+<g class="q-gate"><circle cx="263" cy="48" r="19"/><circle cx="263" cy="125" r="19"/><circle cx="341" cy="125" r="19"/></g>
+<circle class="q-invert" cx="341" cy="48" r="19"/>
+<g class="q-symbol"><text x="263" y="54">+</text><text x="341" y="54">−</text><text x="263" y="131">+</text><text x="341" y="131">+</text></g>
+</svg>
+<figcaption>Both states put half the probability on each site. Their relative signs give different energies. The plus and minus symbols show amplitude signs.</figcaption>
+</figure>
+
+#### Return to the left site
+
+K takes `[1, 0]` to `[2, −1]`. This is not a scalar multiple of the input. The left state equals the sum of the ground and excited states divided by √2. An energy measurement gives 1 or 3 with probability ½ each. The **mean** is 2, even though a single ideal energy measurement can never return 2.
+
+For this little model, H sends the ground state to 0 and the excited state to 1. You can measure the energy with one H and a bit measurement because you already know the eigenbasis. The interesting problem is what to do when you can implement time evolution but do not know the full eigenbasis.
+
+## Change the coupling
+id: coupling_gap
+difficulty: medium
+minutes: 4
+concepts: eigenstates, spectral gap, coupling
+
+A new two-site Hamiltonian maps `[a, b]` to `[4a − 1.5b, −1.5a + 4b]`. Its two eigenstates are `[s, s]` and `[s, −s]` with `s = 1/√2`. An eigenvalue is the factor by which the matrix scales its eigenstate.
+
+What is the **spectral gap**, the higher energy minus the lower energy?
+
+### Answer
+- 3 ± 0.001
+
+### Hints
+- Substitute each vector into the rule. Divide the first output component by the first input component.
+- Check your result with the second component, keeping its sign.
+
+### Explanation
+The equal-sign state has eigenvalue 4 − 1.5 = 2.5. The opposite-sign state has eigenvalue 4 + 1.5 = 5.5. The gap is 3. Adding the same constant to both diagonal entries shifts both energies equally and preserves the gap.
+
+## Turn a clock into an energy measurement
+id: energy_spectrum
+difficulty: hard
+minutes: 9
+summary: Map an eigenvalue to a phase, interpret a histogram and expose aliasing.
+concepts: time evolution, phase estimation, aliasing, spectral decomposition
+
+Use units where the reduced Planck constant is one. For a time-independent Hamiltonian K, the gate for evolution over time t is $U(t)=e^{-iKt}$. To understand the matrix exponential here, use just one rule. On an energy eigenstate with energy E, the gate multiplies the state by $e^{-iEt}$. Its angle in turns is
+
+$$\phi=\left(-\frac{Et}{2\pi}\right)\bmod 1.$$
+
+The minus sign comes from our time-evolution convention. Taking the result modulo one means discarding whole turns. For example −⅛ and ⅞ give the same arrow. A controlled implementation of this gate lets [phase estimation](#/gym/quantum-computing/fourier_readout) read the angle.
+
+#### Predict the peaks
+
+Take t = π/4 and three readout qubits, so M = 8. The two energies from our model map exactly onto the grid.
+
+| Energy | Raw turns | Wrapped phase | Bin y |
+|---|---|---|---|
+| 1 | −1/8 | 7/8 | 7 |
+| 3 | −3/8 | 5/8 | 5 |
+
+Now prepare a state with amplitude ½ on the ground state and √3/2 on the excited state. The squared amplitudes, called the **weights**, are ¼ and ¾. Phase estimation acts on both components. The energy states are orthogonal, so when you read only the phase register, the probabilities from the two components add. Here you obtain 7 on 25% of shots and 5 on 75%.
+
+```widget
+quantum mode=spectrum
+```
+
+Move the ground-state weight to 75%. Which feature changes, the locations of the peaks or their heights? Then choose **π** as the evolution time. Move the weight again. Can you recover it from the readout?
+
+At t = π, energies 1 and 3 produce −½ and −3/2 turns. Both wrap to ½, giving bin 4. This is **aliasing**. Even infinitely many readout qubits at this same time would give the same phase for both energies. Choose a shorter base time or combine data from different times.
+
+#### A design trade-off
+
+Energies separated by ${2\pi/t}$ share a phase. If the possible energies lie in a known interval narrower than that spacing, you can unwrap the result uniquely for an exact phase. Within that interval, neighboring bins are separated by ${2\pi/(Mt)}$ energy units.
+
+Longer t improves the spacing while narrowing the unambiguous range. Increasing M keeps the range but can make the controlled evolution expensive. Grid spacing describes resolution. It does not guarantee that a finite-precision measurement lands in the nearest bin.
+
+#### Account for approximate evolution
+
+For $K=A+B$ with noncommuting terms, replace a short evolution of duration h by $e^{-iAh}e^{-iBh}$. Expand each exponential to second order and subtract $e^{-iKh}$. The leading difference is $-h^2[A,B]/2$, where $[A,B]=AB-BA$. For A = X and B = Z the commutator has norm 2, so the leading local error has norm h².
+
+For r steps of size t/r, expand the difference of the two rth powers as a telescoping sum. Unitary factors preserve the operator norm, so the total error is at most r times the local error. This gives order $t^2/r$ at fixed t as r grows. A phase-estimation circuit uses a sequence of longer controlled evolutions. Giving each a fixed step count can make the longest evolution dominate the error. The [walk construction](#/gym/quantum-computing/block_encoding) offers a different way to encode the energy.
+
+## Decode a wrapped energy
+id: unwrap_energy
+difficulty: hard
+minutes: 4
+concepts: energy estimation, aliasing, prior information
+
+A controlled evolution uses t = π/4 and the convention `φ = (−Et / 2π) mod 1`. Four readout qubits give M = 16. For an eigenstate known to lie exactly on the phase grid, you observe y = 6, so φ = 6/16.
+
+Independent physics tells you the energy lies between 10 and 16. What is the energy?
+
+### Answer
+- 13 ± 0.001
+
+### Hints
+- Here −E/8 differs from 6/16 by an integer.
+- Find one positive solution first. Other solutions are separated by 8 energy units.
+
+### Explanation
+The equation is `−E/8 = 3/8 + n` for an integer n. Rearranging gives `E = −3 − 8n`. The possibilities include 5, 13 and 21. Only 13 lies in the specified interval. A precise phase reading alone leaves all three possibilities open.
+
+## Design a readout register
+id: energy_precision
+difficulty: hard
+minutes: 5
+concepts: precision, quantum resources, controlled powers
+
+The base evolution time is π/8. Your target energies lie in the interval from 0 to 10. A register of m readout qubits gives M = 2ᵐ bins across an energy range of 2π/t. The required **grid spacing** is at most 0.05 energy units.
+
+You synthesize each controlled power by repeating the base controlled operation. Use the smallest register that meets the target.
+
+### Blanks
+Use [[9 ± 0.001]] readout qubits. The controlled powers together need [[511 ± 0.001]] calls to the base operation per attempt.
+
+### Hints
+- Divide the energy range by M to get the spacing. Round M up to a power of two.
+- Count all the powers, including the first one. Their exponents are 1, 2, 4 and so on through M/2.
+
+### Explanation
+The range is 16, wide enough for the stated interval. We need `16/M ≤ 0.05`, hence M ≥ 320. Eight qubits give only 256 bins. Nine give 512 bins and a spacing of 0.03125. The controlled powers cost `1 + 2 + 4 + … + 256 = 511` base calls. That count excludes state preparation, inverse QFT and readout.
+
+## When a better starting state pays for itself
+id: overlap_budget
+difficulty: hard
+minutes: 8
+summary: Turn a ground-state overlap into a repetition budget and assess a research estimate.
+concepts: state preparation, ground-state overlap, confidence, resource estimation
+
+The lowest energy may be a small peak. If your prepared state is $\lvert\psi\rangle$ and the ground state is $\lvert g\rangle$, their inner product $\langle g\vert\psi\rangle$ is the amplitude along the ground state. Compute it by conjugating each entry of g, multiplying by the corresponding entry of ψ and adding. For real entries this is the ordinary dot product.
+
+For an isolated ground energy exactly on the phase grid with no aliasing, ideal phase estimation returns that energy with probability
+
+$$w=|\langle g\vert\psi\rangle|^2.$$
+
+For example, take `g = [s, s]` and `ψ = [0.8, −0.6]`, with `s = 1/√2`. Their inner product is `0.2s`, giving w = 0.02. Two large input amplitudes can nearly cancel when projected onto a particular eigenstate.
+
+#### Budget for a 95% chance of seeing the ground energy
+
+Prepare a fresh state on each run. If the runs are independent, the chance of missing the ground energy R times is $(1-w)^R$. Take the smallest R with $(1-w)^R\leq0.05$. For w strictly between zero and one you can compute it as
+
+$$R=\left\lceil\frac{\log(0.05)}{\log(1-w)}\right\rceil.$$
+
+The ceiling rounds up. With w = 1 you need one run. With w = 0 repetition cannot help.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 152" role="img" aria-label="At 95 percent target confidence, 10 percent ground weight requires 29 runs, 25 percent needs 11 runs, and 50 percent needs 5 runs.">
+<g class="q-label"><text x="42" y="21">Weight</text><text x="216" y="21">Independent runs needed</text><text x="42" y="53">10%</text><text x="42" y="92">25%</text><text x="42" y="131">50%</text></g>
+<rect class="q-invert" x="85" y="36" width="261" height="23" rx="5"/>
+<g class="q-gate"><rect x="85" y="75" width="99" height="23" rx="5"/><rect x="85" y="114" width="45" height="23" rx="5"/></g>
+<g class="q-symbol"><text x="368" y="54">29</text><text x="207" y="93">11</text><text x="149" y="132">5</text></g>
+</svg>
+<figcaption>Each bar gives the minimum number of ideal runs needed for at least a 95% chance of observing the ground energy once.</figcaption>
+</figure>
+
+Suppose a cheap preparation costs 2 work units and gives w = 0.10. A careful one costs 15 and gives w = 0.50. The phase measurement costs 8 per run. Planning the full batch costs 29 × 10 = 290 units with the cheap preparation and 5 × 23 = 115 with the careful one. If the careful preparation cost 60, its total would rise to 340. The best overlap can lose on total cost.
+
+#### Read the assumptions in a paper
+
+[A study of initial states for quantum chemistry](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.040339) estimates how paying more to prepare a state can reduce the total work for iron–sulfur models. These are algorithmic resource estimates. Our numbers above are illustrative.
+
+In a real problem the true ground state is usually unknown. Observing a low energy does not certify that no lower state exists. Finite resolution, noise and several close levels complicate the inference. The repetition formula gives a conditional probability of sampling the target component under the model. It cannot certify an unknown overlap.
+
+## Python lab · Price a phase-estimation experiment
+id: price_experiment
+difficulty: hard
+minutes: 13
+summary: Select the cheapest feasible preparation for a fixed confidence target.
+concepts: Python, resource estimation, state preparation, repetitions
+
+A simulation team has several state preparations. Each entry in `plans` is `[prep_cost, weight_percent]`. The weight is already the **squared** overlap as an integer percentage from 0 to 100. All runs use the same readout register of `bits` qubits. Each of the `2**bits − 1` repeated controlled operations costs `unit_cost`. Ignore other costs.
+
+For each plan choose the smallest positive number of independent runs R giving at least `confidence` percent chance of observing the target energy once. With `p = weight_percent / 100` the chance is `1 − (1 − p)**R`. All planned runs are paid for, even if an early run succeeds. Each run uses the same preparation. Assume exact grid phases, perfect gates and no aliasing.
+
+Return `[plan_index, runs, total_cost]` for the cheapest feasible plan. Indices start at zero. Prefer the earlier index on a tie. Return `[-1, 0, 0]` if none is feasible. There are 0 to 100 plans, 1 to 20 readout qubits, integer confidence from 1 to 99, nonnegative integer preparation costs and a positive integer unit cost.
+
+For `solve([[2, 10], [15, 50]], 3, 1, 95)` the second plan needs five runs at 15 + 7 units each. Return `[1, 5, 110]`.
+
+### Starter
+```python
+def solve(plans, bits, unit_cost, confidence):
+    evolution = (2**bits - 1) * unit_cost
+    pass
+```
+
+### Hints
+- A plan with zero weight never succeeds. For any positive weight, keep multiplying the miss probability until it meets the limit.
+- To handle exact thresholds, keep the miss probability as a fraction. After R runs its numerator is (100 − weight) raised to R and its denominator is 100 raised to R.
+- Compare full batch costs. Replace your current winner only on a strict improvement.
+
+### Solution
+```python
+def solve(plans, bits, unit_cost, confidence):
+    evolution = (2**bits - 1) * unit_cost
+    best = [-1, 0, 0]
+    for i, (prep, weight) in enumerate(plans):
+        if weight == 0:
+            continue
+        miss, scale, runs = 1, 1, 0
+        while 100 * miss > (100 - confidence) * scale:
+            miss *= 100 - weight
+            scale *= 100
+            runs += 1
+        cost = runs * (prep + evolution)
+        if best[0] == -1 or cost < best[2]:
+            best = [i, runs, cost]
+    return best
+```
+
+### Tests
+```python
+solve([[2, 10], [15, 50]], 3, 1, 95) == [1, 5, 110]
+solve([], 2, 1, 95) == [-1, 0, 0]
+solve([[1, 0], [2, 0]], 1, 1, 50) == [-1, 0, 0]
+solve([[0, 0], [0, 100]], 20, 2, 99) == [1, 1, 2097150]
+solve([[2, 50], [5, 100]], 1, 1, 75) == [0, 2, 6]
+solve([[1, 10]], 2, 3, 19) == [0, 2, 20]
+solve([[0, 1]], 1, 1, 99) == [0, 459, 459]
+solve([[2, 10], [60, 50]], 3, 1, 95) == [0, 29, 261]
+solve([[2, 10], [60, 50]], 8, 1, 95) == [1, 5, 1575]
+```
+
+### Editorial
+Use `miss / scale` for the probability of failing every run. Start at 1/1 and multiply by `(100 − weight) / 100` until `100 * miss ≤ (100 − confidence) * scale`. The integer comparison avoids adding a run when the target is met exactly. A weight of zero must be skipped before the loop.
+
+The cost per run is `prep + (2**bits − 1) * unit_cost`. Multiply by the number of runs, then keep the lowest total. The loop takes at most 459 iterations per positive-weight plan under these bounds. It stores a fixed number of integers whose bit lengths grow with the number of repetitions.
+
+## Review a claim of exponential advantage
+id: advantage_review
+difficulty: hard
+minutes: 6
+summary: Evaluate which assumptions could overturn a proposed quantum speedup.
+concepts: quantum advantage, asymptotic cost, classical algorithms, ground-state overlap
+
+A hypothetical paper considers systems of size n. It estimates that one ideal phase-estimation run at the required precision takes n³ operations, including preparation. A direct classical state-vector calculation costs 2ⁿ operations in the authors' model. The paper concludes that ground-state energy estimation has an exponential quantum advantage.
+
+The appendix says the ground-state **amplitude** is ${2^{-n/2}}$, and the authors budget enough independent runs for at least a 95% chance of sampling the ground energy once. Assume exact, unambiguous readout and no additional amplification. For small probability p, the required number of trials at a fixed high confidence grows proportionally to 1/p.
+
+Which **two** objections are supported?
+
+### Choices
+- [x] The squared overlap is 2⁻ⁿ, so the proposed repetition scheme can require exponentially many runs.
+- [ ] The amplitude is ${2^{-n/2}}$, so the required number of runs grows only as ${2^{n/2}}$.
+- [x] A direct classical state-vector calculation can miss a faster classical algorithm that exploits the structure of these systems.
+- [ ] Doubling the number of readout bits necessarily doubles the ground-state weight.
+- [ ] The comparison proves that no quantum algorithm can help this class of systems.
+
+### Hints
+- Separate the cost of one run from the cost of seeing the desired energy with high confidence.
+- Ask whether the paper gives a lower bound for every classical approach or the cost of one approach.
+
+### Explanation
+Squaring the amplitude gives `p = 2^(-n)`. At fixed confidence the proposed batch costs on the order of `n³ × 2^n` operations. The single-run estimate hid the dominant cost. On the classical side, the cost of one simulation method supplies no lower bound on every method.
+
+A better preparation could change the argument. It would need its own cost and overlap analysis. For a real example, revisit [the iron–molybdenum benchmark](#/gym/quantum-computing/evidence) and compare the assumptions with [the analysis of ground-state quantum advantage](https://www.nature.com/articles/s41467-023-37587-6). Ask which quantities were measured, which were extrapolated and which might change with a better algorithm.
+
+# Hamiltonian algorithms · Qubitization and resource estimates
+Build a unitary that encodes a Hamiltonian, derive its walk spectrum and audit the cost of a proposed chemistry calculation.
+
+## How can a unitary encode a Hamiltonian?
+id: block_encoding
+difficulty: hard
+minutes: 12
+summary: Derive a block encoding from a signed sum of Pauli operators.
+concepts: linear combination of unitaries, block encoding, Hamiltonian simulation, ancillas
+
+The spectroscopy track assumed access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy. Start with a Hermitian Hamiltonian $K=\sum_j a_j P_j$ where the $P_j$ are Pauli strings and the coefficients are real and nonzero. Define $\lambda=\sum_j |a_j|$. The triangle inequality guarantees $\|K\|\le\lambda$ in operator norm.
+
+Use an index register alongside the system. PREPARE is any unitary A that maps the all-zero index to
+
+$$A\lvert0\rangle=\sum_j\sqrt{|a_j|/\lambda}\,\lvert j\rangle.$$
+
+SELECT applies $V_j=\operatorname{sgn}(a_j)P_j$ to the system conditional on index j. Use the identity on unused indices. Each branch squares to the identity and is Hermitian. So is the conjugated unitary $U=(A^\dagger\otimes I)\,\mathrm{SELECT}\,(A\otimes I)$.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 157" role="img" aria-label="The index passes through preparation, controlled selection and inverse preparation. On the zero index output the system contains the scaled Hamiltonian applied to the input.">
+<path class="q-wire" d="M38 43H362 M38 110H362"/>
+<path class="q-link" d="M195 43V110"/>
+<circle cx="195" cy="43" r="5" fill="#58e7ce"/>
+<rect class="q-gate" x="53" y="22" width="81" height="42" rx="9"/>
+<rect class="q-invert" x="151" y="89" width="88" height="42" rx="9"/>
+<rect class="q-gate" x="256" y="22" width="81" height="42" rx="9"/>
+<g class="q-symbol"><text x="94" y="49">A</text><text x="296" y="49">A†</text><text x="195" y="116">Vⱼ</text></g>
+<g class="q-label"><text x="20" y="48">|0⟩</text><text x="20" y="115">|ψ⟩</text><text x="379" y="48">⟨0|</text><text x="195" y="24">index j</text><text x="195" y="149">SELECT</text></g>
+</svg>
+<figcaption>Reading the zero-to-zero block. Each path contributes its preparation amplitude twice, once conjugated, and a signed Pauli action.</figcaption>
+</figure>
+
+#### Follow one path through the circuit
+
+Project the final index onto zero. Each j contributes $|\langle j|A|0\rangle|^2 V_j$. Summing paths gives the operator identity
+
+$$(\langle0|\otimes I)U(|0\rangle\otimes I)=K/\lambda.$$
+
+The square roots in A are essential. Using amplitudes proportional to the coefficients would square their magnitudes in this block. The sign must enter SELECT because the preparation phase cancels.
+
+For $K=3X+4Z$, λ = 7. Since XZ + ZX = 0, $K^2=25I$. An input of unit norm gives probability $\|K|\psi\rangle\|^2/\lambda^2=25/49$ of measuring index zero. The other outcome carries the remaining probability. Qubitization keeps both branches coherent and uses a reflection to turn the energy into a phase.
+
+## Remove an expensive identity term
+id: identity_shift
+difficulty: hard
+minutes: 6
+concepts: spectral shift, normalization, postselection
+
+For $K=8I+3X+4Z$, prepare an eigenstate of $K-8I$ with eigenvalue −5. Compare two block encodings. The direct one uses all three terms. The shifted one omits the known 8I, then adds 8 to the final energy estimate. In each case use the sum of absolute coefficients as λ.
+
+For an eigenstate of energy E relative to the encoded operator, the probability of measuring the index back at zero is $(E/\lambda)^2$. Compute both probabilities and the ratio of direct λ to shifted λ.
+
+### Blanks
+Direct probability [[0.04 ± 0.0001]], shifted probability [[0.510204 ± 0.0001]], normalization ratio [[2.142857 ± 0.0001]].
+
+### Hints
+- The eigenvectors survive a scalar shift. The eigenvalues move by the shift.
+- Check whether the numerator and denominator both change.
+
+### Explanation
+The direct eigenvalue is 3 with λ = 15. This gives 9/225. The shifted eigenvalue is −5 with λ = 7, giving 25/49. The ratio 15/7 enters the worst-case query bound for a fixed absolute energy precision. A real circuit cost comparison also needs the cost per query.
+
+## Derive the two-dimensional walk
+id: walk_spectrum
+difficulty: hard
+minutes: 16
+summary: Prove the eigenphase map and the Chebyshev recurrence using two reflections.
+concepts: qubitization, invariant subspace, Chebyshev polynomials, quantum phase estimation
+
+Let U be the Hermitian involution from the [block encoding](#/gym/quantum-computing/block_encoding). Define $\Pi=|0\rangle\langle0|\otimes I$ and one walk step $Q=(2\Pi-I)U$. Both factors are reflections. For an eigenvector u of K with eigenvalue E, put $|a\rangle=|0\rangle|u\rangle$ and $x=E/\lambda$. The block identity gives $\Pi U|a\rangle=x|a\rangle$.
+
+For $|x|<1$, set $s=\sqrt{1-x^2}$ and define
+
+$$|b\rangle=(U|a\rangle-x|a\rangle)/s.$$
+
+Apply Π to the numerator. It vanishes, so b is orthogonal to the entire zero-index subspace. Its norm is one because U preserves norm and the discarded component has squared norm x². From $U^2=I$ we get $U|b\rangle=s|a\rangle-x|b\rangle$. The reflection preserves a and negates b. In the ordered basis (a,b),
+
+$$Q=\begin{pmatrix}x&s\\-s&x\end{pmatrix}.$$
+
+The eigenvalues are $x\pm is=e^{\pm i\theta}$ with $\theta=\arccos x$. The initial a has equal squared overlap with the two eigenvectors. At $x=\pm1$, a is already an eigenvector and there is no need to define b.
+
+#### Two ways to use the rotation
+
+**Estimate an energy.** Phase estimation reads turns. For bin y out of M return $\hat E=\lambda\cos(2\pi y/M)$. The two branches give the same exact energy because cosine is even. On the event that the nearest bin is observed, the angular error is at most π/M. Since the absolute slope of cosine is at most one,
+
+$$|\hat E-E|\le\pi\lambda/M.$$
+
+Using binary powers with M a power of two costs M − 1 controlled walk applications per run if each power is made by repetition. This precision bound is conditional. [Spectral leakage](#/gym/quantum-computing/fourier_readout), input overlap and synthesis errors still affect success.
+
+**Transform a spectrum.** After k steps, the component along a is $\cos(k\theta)=T_k(x)$. By the spectral theorem the zero-index block of $Q^k$ equals $T_k(K/\lambda)$. The cosine addition law gives
+
+$$T_{k+1}(x)=2xT_k(x)-T_{k-1}(x),$$
+
+with $T_0=1$ and $T_1=x$. Projecting after every step would instead give powers of x as unnormalized amplitudes. The return paths through b create the difference. Compare this construction with [Low and Chuang's qubitization paper](https://arxiv.org/abs/1610.06546).
+
+## What does an intermediate measurement destroy?
+id: coherent_return
+difficulty: hard
+minutes: 7
+concepts: measurement backaction, Chebyshev polynomials, postselection
+
+Take an eigenstate with $x=E/\lambda=0.6$. Experiment A takes two coherent walk steps and accepts if the final index is zero. Experiment B measures after each step and accepts only if both outcomes are zero. The step matrix in the initial and orthogonal directions is $\left(\begin{smallmatrix}x&s\\-s&x\end{smallmatrix}\right)$ where $s=\sqrt{1-x^2}$.
+
+### Blanks
+The signed return amplitude in A is [[-0.28 ± 0.0001]]. The acceptance probability in A is [[0.0784 ± 0.0001]]. The joint acceptance probability in B is [[0.1296 ± 0.0001]].
+
+### Hints
+- Add the amplitudes for staying in the initial direction and leaving then returning.
+- In B the first accepted measurement resets the system to the initial ray.
+
+### Explanation
+The two paths contribute 0.36 and −0.64, so the coherent amplitude is −0.28. Squaring gives 0.0784. In B the second path is discarded. The first success has probability 0.36 and so does the second given the first, giving 0.1296. Postselection can increase this particular acceptance probability by eliminating destructive interference.
+
+## Python lab · Apply a polynomial spectral filter
+id: spectral_filter
+difficulty: hard
+minutes: 22
+concepts: matrix functions, Chebyshev recurrence, spectral methods, Python
+
+Implement a classical reference for testing a proposed quantum filter. Given a real symmetric matrix B with spectrum in [−1,1], a real vector v and coefficients c in **increasing Chebyshev degree**, return the vector $\sum_{k=0}^d c_k T_k(B)v$. Use $T_0(B)=I$, $T_1(B)=B$ and $T_{k+1}=2BT_k-T_{k-1}$.
+
+The matrix is a list of n rows of length n with 1 ≤ n ≤ 64. There are 1 to 101 coefficients. Use only the standard library, at most d matrix-vector products and O(n) auxiliary storage. Do not form matrix powers. For example, with B = `[[0,1],[1,0]]` and v = [2,3], the filter with coefficients [0,0,1] returns [2,3] because B² = I.
+
+### Starter
+```python
+def solve(matrix, vector, coeffs):
+    # Keep only two neighboring degrees and a running sum.
+    pass
+```
+
+### Hints
+- Start from T₀(B)v = v. If there is only one coefficient, no multiplication is needed.
+- Write a helper for the dot product of each matrix row with the current vector.
+- Rotate the previous and current vector references only after computing every entry of the next vector.
+
+### Solution
+```python
+def solve(matrix, vector, coeffs):
+    def apply(v):
+        return [sum(a*b for a, b in zip(row, v)) for row in matrix]
+
+    prev = vector
+    total = [coeffs[0]*a for a in prev]
+    if len(coeffs) == 1:
+        return total
+    curr = apply(prev)
+    for k in range(1, len(coeffs)):
+        total = [t + coeffs[k]*a for t, a in zip(total, curr)]
+        if k + 1 < len(coeffs):
+            prev, curr = curr, [2*a - b for a, b in zip(apply(curr), prev)]
+    return total
+```
+
+### Tests
+```python
+solve([[0, 1], [1, 0]], [2, 3], [0, 0, 1]) == [2, 3]
+solve([[0.5]], [3], [2]) == [6]
+solve([[0.6]], [1], [0, 0, 1]) == [-0.28]
+solve([[0.5, 0], [0, -0.5]], [2, -1], [1, 2, 3, 4]) == [-7, -2.5]
+solve([[0, 1], [1, 0]], [2, 3], [1, -1, 2, 0.5]) == [4.5, 8]
+solve([[0, 0.5, 0], [0.5, 0, 0.5], [0, 0.5, 0]], [1, 0, 0], [0, 0, 1]) == [-0.5, 0, 0.5]
+solve([[1, 0], [0, -1]], [1, 2], [0, 0, 0, 0, 0, 1]) == [1, -2]
+```
+
+### Editorial
+For each eigencomponent the recurrence evolves as cos(kθ) with θ = arccos(x). Linearity lets us do this for every component with the same matrix-vector products. The running sum uses the coefficient for the current degree before advancing the recurrence. The dense cost is O(dn² + n) time and O(n) extra space.
+
+The classical calculation permits any coefficients. A unitary block must have norm at most one. If your polynomial exceeds one in magnitude on the spectrum, you need a normalization before proposing that block. Its scale can affect the probability of a successful projection.
+
+## From energy precision to a circuit budget
+id: walk_budget
+difficulty: hard
+minutes: 9
+concepts: query complexity, phase resolution, error budget, resource estimation
+
+You need an absolute energy error of at most 0.01 on the nearest-bin event. Reserve 0.002 for Hamiltonian approximation and combine errors by the triangle inequality. For the remaining error use the conservative bound $\pi\lambda/M$ for the walk of the approximate Hamiltonian. M must be a power of two and one run uses M − 1 controlled steps.
+
+Two encodings implement the same approximation. A has λ = 15 and uses 900 Toffoli gates per controlled step. B has λ = 7 and uses 2,100 per controlled step. Ignore all other gates. Choose the smallest M satisfying the bound in each case. Enter the total Toffoli count for the cheaper run.
+
+### Blanks
+M for A [[8192]], M for B [[4096]], lower Toffoli count [[7371900]].
+
+### Hints
+- Allocate the remaining error before rounding M upward.
+- Compare the products of step counts and per-step costs.
+
+### Explanation
+The grid must satisfy $M\ge\pi\lambda/0.008$. The continuous requirements are about 5,890.5 and 2,748.9. Rounding gives 8,192 and 4,096. A costs 8,191 × 900 = 7,371,900 gates. B costs 4,095 × 2,100 = 8,599,500. B wins on queries while A wins on gates. Even this ordering could change when depths, available qubits and state preparation are priced.
+
+## Read a resource estimate like a referee
+id: chemistry_resources
+difficulty: hard
+minutes: 11
+summary: Separate algorithmic cost, logical width, physical overhead and evidence of advantage.
+concepts: quantum chemistry, tensor hypercontraction, fault tolerance, Toffoli count
+
+In [Lee et al., PRX Quantum 2, 030305, p. 6](https://journals.aps.org/prxquantum/pdf/10.1103/PRXQuantum.2.030305#page=6), two FeMoCo Hamiltonians describe different choices of active orbitals. Keep the Hamiltonian fixed when comparing algorithms. The paper estimates the resources needed for phase estimation at a target chemical accuracy.
+
+| Model and encoding | Logical qubits | Billions of Toffolis |
+|---|---|---|
+| Reiher, sparse | 2,190 | 88 |
+| Reiher, THC | 2,142 | 5.3 |
+| Li, sparse | 2,489 | 44 |
+| Li, THC | 2,196 | 32 |
+
+#### Where does the saving come from?
+
+A two-electron integral tensor has four orbital indices. A schematic tensor hypercontraction (THC) approximation writes it as
+
+$$V_{pqrs}\approx \sum_{\mu,\nu} B_{pq,\mu} Z_{\mu\nu} B_{rs,\nu},$$
+
+where $B_{pq,\mu}=\chi_{p\mu}\chi_{q\mu}$ for real factors. With n orbitals and R auxiliary indices, storing χ and Z takes nR + R² numbers instead of n⁴ dense entries. The circuit can use this structure to select orbital combinations. The savings depend on how large R must be for the required accuracy, the normalization and the cost of implementing each walk step.
+
+A smaller tensor residual in a convenient norm does not by itself specify the ground-energy error. For a Hermitian perturbation ΔK, minimize the Rayleigh quotient of K + ΔK and use $|\langle v|\Delta K|v\rangle|\le\|\Delta K\|$ for every unit vector v. Applying the argument in both directions gives
+
+$$|E_0(K+\Delta K)-E_0(K)|\le\|\Delta K\|.$$
+
+This explains why an audit should ask how the fitting error was translated into energy error. The operator-norm bound may be conservative.
+
+#### Convert counts into a testable claim
+
+A logical Toffoli is a reversible controlled-controlled-X gate. Its cost on a fault-tolerant machine depends on the implementation. With a sustained supply of at most r Toffolis per second, G gates require at least G/r seconds. Dependencies, data movement and decoding may make execution slower. A logical qubit count also omits the overhead of encoding each qubit and supplying auxiliary states.
+
+Finally, consider the initial state. If the desired energy is obtained independently with probability w per run, limiting the chance of missing it to δ requires at least $\lceil\log(\delta)/\log(1-w)\rceil$ runs for 0 < w < 1. A cost per phase estimate is only one factor in the cost of a reliable answer.
+
+## Charge every repetition to the error budget
+id: fault_budget
+difficulty: hard
+minutes: 8
+concepts: union bound, non-Clifford gates, repetition, logical error probability
+
+Consider the Li model with THC. For this **hypothetical machine**, take 32 billion logical Toffolis per run, a throughput ceiling of 100,000 per second and a per-run probability of ¼ of observing the target energy in an otherwise ideal run. Runs are independent for energy sampling. Make the ideal probability of missing the target at most 5%.
+
+Allocate a separate 1% budget to the probability of **any** Toffoli fault over the whole experiment. Use a union bound with a common per-gate probability ceiling, allowing correlated faults. Ignore other fault sources. Give the minimum number of runs, the throughput lower bound in hours, and the largest per-gate ceiling justified by this bound in units of 10⁻¹⁴.
+
+### Blanks
+Runs [[11]], hours [[977.7778 ± 0.01]], coefficient of 10⁻¹⁴ [[2.84091 ± 0.001]].
+
+### Hints
+- Compare successive powers of 0.75 with 0.05.
+- Divide 0.01 by the gate count across every run before changing units.
+
+### Explanation
+Ten misses have probability 0.05631 and eleven have probability 0.04224. The minimum schedule uses 352 billion gates, taking at least 3,520,000 seconds. The union bound requires $p\cdot352\times10^9\le0.01$, giving $p\le2.84091\times10^{-14}$ to the displayed precision. Sampling failure and any gate fault together have probability at most about 5.224% under this model. The two separate budgets do not guarantee a combined 5% bound.
+
+## Referee report · Does the speedup survive?
+id: referee_report
+difficulty: hard
+minutes: 20
+words: 120-320
+pass_score: 0.8
+concepts: peer review, quantum advantage, chemistry, classical baselines
+
+A proposal claims **“Tensor hypercontraction makes the Li calculation 16.6 times faster and establishes quantum advantage.”** Write a referee report of 120–320 words. Recommend accepting, qualifying or rejecting the claim. State the strongest narrower result the data support.
+
+The [published comparison](https://journals.aps.org/prxquantum/pdf/10.1103/PRXQuantum.2.030305#page=6) gives sparse and THC Toffoli counts of 88 and 5.3 billion for Reiher, and 44 and 32 billion for Li. On Li the corresponding logical widths are 2,489 and 2,196. For this exercise treat these as costs per attempt. Assume identical throughput and negligible setup. Under a **hypothetical** preparation strategy, each Li sparse attempt succeeds with probability ½ and each Li THC attempt with probability ¼. Use independent repetitions until the chance of missing the target is at most 5% for each design.
+
+Check both ratios, compute the two full budgets, identify what could change the timing and propose a fair classical comparison. Use [a classical FeMoCo calculation](https://pubmed.ncbi.nlm.nih.gov/42905822/) as a starting point. Explain what must match before its results can be compared.
+
+### Rubric
+1. Identifies the 16.6 ratio with Reiher and computes the Li per-attempt ratio of 1.375.
+2. Finds five attempts for sparse and eleven for THC using the miss probability.
+3. Compares 220 billion with 352 billion gates and identifies the reversal under the hypothetical assumptions.
+4. Distinguishes logical resources from elapsed time and names a relevant implementation constraint.
+5. Rejects an established quantum advantage without a classical baseline matched on Hamiltonian, target observable and accuracy.
+
+### Explanation
+I would reject the headline. The 88/5.3 ≈ 16.6 reduction in Toffoli count belongs to the Reiher Hamiltonian. For Li, THC reduces the estimated count per attempt by a factor of 44/32 = 1.375 and uses 293 fewer logical qubits. Those are useful savings.
+
+For the proposed preparations, five sparse attempts leave a miss probability of 1/32. THC needs eleven because 0.75 raised to the tenth power still exceeds 0.05. At the stated confidence, sparse therefore costs 220 billion gates and THC 352 billion. At equal sustained throughput the THC schedule takes 1.6 times as long. The reversal depends on the assumed overlaps. I would request measured overlaps, preparation costs, achievable gate throughput and a schedule accounting for circuit dependencies and error correction.
+
+Both estimates describe quantum methods. To assess advantage I would run a competitive classical solver on the same active-space Hamiltonian, targeting the same energy and error tolerance. I would compare validated errors, elapsed time and resources, including any extrapolation needed by the classical solver.
+
+# Review · One qubit at a time
+Read a state vector, calculate the odds of each outcome and interpret a sample of measurements.
+
+## What comes out of a quantum computer?
+id: first_shot
+minutes: 6
+summary: Run the same preparation 100 times and explain why the counts vary.
+concepts: qubits, measurement, amplitudes, Born rule, shots
+
+For the advanced sequence, [start with the two-qubit experiment](#/gym/quantum-computing/quantum_intro).
+
+<img class="quantum-art" src="/static/quantum-light.webp" alt="A glass sphere splitting a wave of light into two strands, illustrating the two possible outcomes of a qubit measurement.">
+
+A machine prints a string of bits. You ask for one bit at a time and see `1 0 1 1 0 1`. Could you predict the next bit? Could you predict how many ones will appear in the next thousand runs? Those are different questions.
+
+A quantum circuit prepares **qubits**, changes their state with operations called **gates**, then measures them to produce ordinary bits. One complete run is a **shot**. Our first circuit prepares just one qubit. Each shot starts fresh.
+
+#### Read the two numbers
+
+For the pure states in these experiments, a qubit has a pair of **amplitudes** `[a, b]`. The first belongs to outcome 0, the second to outcome 1. In the usual measurement, called the computational or Z basis, **square the magnitude** of each amplitude to get the probability of that outcome. This is the Born rule.
+
+Try `[0.6, −0.8]`. The probabilities are 0.36 and 0.64. Their sum is 1, as it must be. The negative sign will matter when we combine amplitudes later.
+
+**Predict first.** In 100 shots, how often do you expect a 1? Press **Run 100 shots** twice. Compare the counts, then select `[1, 0]` and try again.
+
+```widget
+quantum mode=shots
+```
+
+**Follow the dot.** Its horizontal position is a and its vertical position is b. For real amplitudes, the rule a² + b² = 1 puts the dot on a circle. Switch between the last two preparations. The dot moves across the horizontal axis while both probabilities stay the same.
+
+For the original state the expected count is 64 ones. Getting 60 is ordinary sampling variation. For `[1, 0]` even one result of 1 would contradict the ideal model. The simulator can show the amplitudes because it calculates them. A single measurement on a device gives you just the outcome.
+
+#### Translate the notation
+
+Physicists write the same state as $a\lvert 0\rangle + b\lvert 1\rangle$. Read $\lvert 0\rangle$ as “ket zero.” It names the state `[1, 0]`. Likewise $\lvert 1\rangle$ means `[0, 1]`. A state with both amplitudes nonzero is a **superposition** of these basis states.
+
+Amplitudes can be complex. If an amplitude is $x+iy$, where $i^2=-1$, its squared magnitude is $x^2+y^2$. For instance, `0.6 + 0.8i` has squared magnitude 1. The first simulator uses real amplitudes. In [phase estimation](#/gym/quantum-computing/phase_kickback), you will use the direction of a complex amplitude to measure a physical quantity.
+
+**How to take this course.** Try each prediction before moving a control. You can follow the whole argument without programming. Each section ends with an optional Python lab for building and checking the calculation yourself.
+
+## Which preparation is possible?
+id: valid_state
+difficulty: easy
+minutes: 2
+concepts: normalization, amplitudes
+
+Which pair is a normalized qubit state? The squares of the magnitudes must sum to 1.
+
+### Choices
+- [ ] `[0.5, 0.5]`
+- [ ] `[1, −1]`
+- [x] `[−0.8, 0.6]`
+- [ ] `[0.2, 0.8]`
+
+### Explanation
+The squares of −0.8 and 0.6 sum to 0.64 + 0.36 = 1. The other sums are 0.5, 2 and 0.68. A pair that adds to one can describe probabilities directly, but it still needs a separate check if you want to use it as amplitudes.
+
+## Predict a count
+id: expected_count
+difficulty: easy
+minutes: 2
+concepts: Born rule, expectation
+
+Prepare `[−0.6, 0.8]` independently 250 times. Each time, measure in the computational basis. What is the expected number of **zeros**?
+
+### Answer
+- 90 ± 0.001
+
+### Hints
+- Use the first amplitude. Multiply its squared magnitude by the number of shots.
+
+### Explanation
+The chance of a zero is (−0.6)² = 0.36. Over 250 shots the expected count is 250 × 0.36 = 90. An individual batch can fall above or below 90.
+
+## A second look at the same qubit
+id: repeat_measurement
+difficulty: easy
+minutes: 3
+concepts: projective measurement, state preparation
+
+An ideal computational-basis measurement leaves the qubit in the basis state it reported. You measure an equal superposition and see 1. Immediately measure **that same qubit** again in the same basis, with no intervening gate or noise. What happens?
+
+### Choices
+- [ ] The two outcomes are equally likely again.
+- [x] The second result is certainly 1.
+- [ ] The second result is certainly 0 because the first was 1.
+- [ ] The second measurement reveals the original amplitudes.
+
+### Explanation
+The first measurement left the state `[0, 1]`. Its probability of 1 is now one. To sample the original distribution again, repeat the preparation. That is what the simulator does for every shot.
+
+## Python lab · Predict the histogram
+id: histogram
+difficulty: easy
+minutes: 7
+concepts: Python, complex amplitudes, expected counts
+
+Each amplitude is a pair `[real, imaginary]`. Its squared magnitude is `real**2 + imaginary**2`. Given a normalized list of amplitudes and a nonnegative integer `shots`, return the **expected counts** in input order. Keep fractional values. Do not draw random samples.
+
+For `solve([[0.6, 0], [0, -0.8]], 10)` return `[3.6, 6.4]`. The list may represent more than one qubit.
+
+### Starter
+```python
+def solve(amplitudes, shots):
+    pass
+```
+
+### Hints
+- Unpack each entry into two numbers, then square them separately.
+- Check that your counts add up to the number of shots, allowing for rounding.
+
+### Solution
+```python
+def solve(amplitudes, shots):
+    return [shots * (x*x + y*y) for x, y in amplitudes]
+```
+
+### Tests
+```python
+solve([[0.6, 0], [0, -0.8]], 10) == [3.6, 6.4]
+solve([[0, 0], [0, 1]], 0) == [0, 0]
+solve([[-1, 0], [0, 0]], 7) == [7, 0]
+solve([[0.5, -0.5], [-0.5, -0.5]], 5) == [2.5, 2.5]
+solve([[0, 0.5], [0.5, 0], [0, -0.5], [-0.5, 0]], 100) == [25, 25, 25, 25]
+solve([[0, 0], [0, 0], [0.3, 0.4], [0.5, 0], [0, 0], [0, 0.5], [0, 0], [-0.5, 0]], 8) == [0, 0, 2, 2, 0, 2, 0, 2]
+```
+
+### Editorial
+Multiply the squared length of each complex number by the batch size. Squaring the sum of the two components would add a spurious cross term. Each entry takes constant work, so time is linear in the number of amplitudes.
+
+```python
+return [shots * (x*x + y*y) for x, y in amplitudes]
+```
+
+# Review · Gates and interference
+Trace the sign of an amplitude through three gates and turn it into a predictable bit.
+
+## Two states with identical odds
+id: interference
+minutes: 8
+summary: Use a Hadamard gate to reveal a relative phase.
+concepts: Hadamard, Pauli X, Pauli Z, relative phase, interference
+
+Consider `[s, s]` and `[s, −s]`, with $s=1/\sqrt{2}$, about 0.707. Both give a 50% chance of 1. Can one more gate tell them apart with certainty?
+
+A gate transforms the amplitudes. Ideal gates are **unitary**, meaning they preserve inner products. For our examples, you can check two consequences by hand. The probabilities still sum to one, and each gate has an inverse.
+
+| Gate | Output for input `[a, b]` | What changes |
+|---|---|---|
+| X | `[b, a]` | Swaps the two amplitudes |
+| Z | `[a, −b]` | Reverses the sign of the second amplitude |
+| H (Hadamard) | `[(a+b)s, (a−b)s]` | Combines the two paths by adding and subtracting |
+
+Read a circuit from left to right. Each box uses both amplitudes from the previous step.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 162" role="img" aria-label="H, Z, H applied to zero. Amplitudes change from 1 and 0 to s and s, then s and minus s, then 0 and 1.">
+<path class="q-wire" d="M43 39H356M348 34l8 5-8 5"/>
+<path class="q-guide" d="M40 62v23M144 62v23M248 62v23M352 62v23"/>
+<g class="q-gate"><rect x="124" y="19" width="40" height="40" rx="10"/><rect x="332" y="19" width="40" height="40" rx="10"/></g>
+<rect class="q-invert" x="228" y="19" width="40" height="40" rx="10"/>
+<circle class="q-node" cx="40" cy="39" r="20"/>
+<g class="q-symbol"><text x="40" y="45">|0⟩</text><text x="144" y="45">H</text><text x="248" y="45">Z</text><text x="352" y="45">H</text></g>
+<g class="q-label"><text x="40" y="98">Start</text><text x="144" y="98">Split</text><text x="248" y="98">Flip sign</text><text x="352" y="98">Combine</text></g>
+<g class="q-vector"><text x="40" y="134">[1, 0]</text><text x="144" y="134">[s, s]</text><text x="248" y="134">[s, <tspan fill="#ffb57b">−s</tspan>]</text><text x="352" y="134">[0, 1]</text></g>
+<path class="q-arrow" d="M83 129h18m-4-4 4 4-4 4M187 129h18m-4-4 4 4-4 4M291 129h18m-4-4 4 4-4 4"/>
+</svg>
+<figcaption>Follow the amplitudes below the wire. The middle gate changes one sign. The last gate turns that difference into a definite 1.</figcaption>
+</figure>
+
+**Trace it.** Start at `[1, 0]`. The first H gives `[s, s]`. Z turns it into `[s, −s]`. At the last H, the first output is `(s − s)s = 0`. The second is `(s + s)s = 1`. Measuring now gives 1 with certainty.
+
+```widget
+quantum mode=gates
+```
+
+Select the chart for step 2. Each chart shows the amplitudes in order, with negative values below the line. Switch the middle gate between Z and no gate. Which column changes? Now move to 3 and switch again. Adding amplitudes before squaring lets two contributions cancel or reinforce each other. This is **interference**.
+
+#### Which signs matter?
+
+A sign change on just one of two nonzero amplitudes changes their **relative phase**. Multiplying the entire vector by −1 changes only the **global phase**. Every subsequent linear gate carries that overall minus sign along, and squaring removes it. No measurement can distinguish two states that differ only by global phase.
+
+Try measuring right after the first H instead. The result leaves either `[1, 0]` or `[0, 1]`. Each gives a 50/50 split after Z and the final H. That early measurement destroys the certainty we just engineered.
+
+## Identify a gate by its output
+id: identify_gate
+difficulty: easy
+minutes: 3
+concepts: gates, state vectors
+
+Start each experiment at `[0.6, 0.8]`. Match each gate to its output, using `s = 1/√2`. X swaps the entries, Z negates the second, and H returns the sum and difference scaled by s.
+
+### Match
+| Operation | Result |
+|---|---|
+| X | `[0.8, 0.6]` |
+| Z | `[0.6, −0.8]` |
+| H | `[1.4s, −0.2s]` |
+| | `[−0.6, −0.8]` |
+
+### Explanation
+H uses the old entries for both calculations. In particular the difference is 0.6 − 0.8 = −0.2. The spare option multiplies both amplitudes by −1 and preserves their relative sign.
+
+## Which change is invisible?
+id: global_sign
+difficulty: medium
+minutes: 3
+concepts: global phase, relative phase
+
+You receive a qubit in `[0.6, −0.8]`. Which replacement would give the same measurement probabilities after **every** possible sequence of gates?
+
+### Choices
+- [ ] `[0.6, 0.8]`
+- [ ] `[−0.8, 0.6]`
+- [x] `[−0.6, 0.8]`
+- [ ] `[0.8, 0.6]`
+
+### Explanation
+Negating both entries multiplies every later amplitude by the same −1. The first choice changes only the relative sign. H exposes that difference because the two sums are −0.2 and 1.4. The other two choices already give different odds without any gate.
+
+## A detector in the middle
+id: early_read
+difficulty: medium
+minutes: 3
+concepts: interference, measurement
+
+Start in `[1, 0]`. Apply H, measure in the computational basis and discard the result, then apply H again. What is the probability of a final 0? H maps each basis state to a 50/50 superposition.
+
+### Answer
+- 0.5 ± 0.001
+
+### Explanation
+The intermediate reading leaves either basis state with probability ½. Each branch then has a ½ chance of 0, giving ½ × ½ + ½ × ½ = ½. Without that measurement the two H gates would undo each other, producing 0 every time.
+
+## Tell two complex phases apart in one shot
+id: phase_detective
+difficulty: medium
+minutes: 4
+summary: Choose a circuit that converts an imaginary amplitude into a definite bit.
+concepts: complex amplitudes, S gate, interference, measurement basis
+
+A colleague sends you one qubit. They promise it is either **A** = `[s, is]` or **B** = `[s, −is]`, where `s = 1/√2` and `i² = −1`. You only get one shot. Measuring directly gives a fair coin for either input.
+
+You can use a new gate called **S**. It multiplies just the second amplitude by i. For example, S takes `[s, s]` to `[s, is]`. Applying S twice has the same effect as Z because multiplying by i twice reverses the sign.
+
+H still maps `[a, b]` to `[(a+b)s, (a−b)s]`. For a complex amplitude `x + iy`, the probability is `x² + y²`.
+
+Which sequence makes **A produce 1 and B produce 0** with certainty? Read the gates left to right, then measure.
+
+### Choices
+- [ ] H then S
+- [ ] Z then H
+- [x] S then H
+- [ ] S then S
+
+### Hints
+- Work backward. Which two real input states does H take to the two basis states?
+- Compare i × i with i × (−i). Keep the sign when the result becomes real.
+
+### Explanation
+S changes A to `[s, −s]` and B to `[s, s]`. H then gives `[0, 1]` and `[1, 0]` respectively. Reversing the gate order fails. H first gives amplitudes of the form `(1 ± i)/2`, each with squared magnitude ½. A final S preserves those probabilities.
+
+## Python lab · Run a one-qubit circuit
+id: run_gates
+difficulty: medium
+minutes: 10
+concepts: Python, simulation, interference
+
+Given a real initial state `[a, b]` and a string of gates in execution order, return the two final **amplitudes**. X swaps the entries, Z negates the second, and H maps them to `[(a+b)/√2, (a−b)/√2]`. The empty string leaves the state unchanged.
+
+For `solve([1, 0], "HZH")` return `[0, 1]`. Preserve the sign even when two answers would differ only by global phase. Floating-point roundoff is allowed.
+
+### Starter
+```python
+def solve(state, gates):
+    a, b = state
+    # Apply one gate at a time.
+    return [a, b]
+```
+
+### Hints
+- Python evaluates both right-hand expressions in a simultaneous assignment before updating either variable.
+- Each of X, Z and H undoes itself. Test pairs of identical gates.
+
+### Solution
+```python
+def solve(state, gates):
+    a, b = state
+    s = 2 ** -0.5
+    for gate in gates:
+        if gate == "X":
+            a, b = b, a
+        elif gate == "Z":
+            b = -b
+        else:
+            a, b = (a+b)*s, (a-b)*s
+    return [a, b]
+```
+
+### Tests
+```python
+solve([1, 0], "HZH") == [0, 1]
+solve([-0.6, 0.8], "") == [-0.6, 0.8]
+solve([0, 1], "H") == [0.7071067811865476, -0.7071067811865476]
+solve([0.6, 0.8], "XZ") == [0.8, -0.6]
+solve([0.6, 0.8], "ZX") == [-0.8, 0.6]
+solve([0.6, -0.8], "HHZZXXHH") == [0.6, -0.8]
+solve([0, 1], "HXH") == [0, -1]
+solve([1, 0], "XZXZ") == [-1, 0]
+```
+
+### Editorial
+Walk through the string once. On H, compute both outputs from the same original pair with `a, b = (a+b)*s, (a-b)*s`. On X use `a, b = b, a`, and on Z use `b = -b`. The two variables are all the state you need. Runtime grows linearly with the number of gates and extra storage stays constant.
+
+# Review · Entanglement
+Build a Bell pair and design a test that distinguishes it from two copies of a random classical bit.
+
+## When two random bits always agree
+id: bell_pair
+minutes: 8
+summary: Build a Bell state with H and CNOT and compare it with independent qubits.
+concepts: Bell state, tensor product, CNOT, entanglement
+
+Two people each receive a random bit. When they compare records, their bits always agree. One explanation is that someone flipped a single coin and sent them both the result. Here is a quantum way to produce the same data.
+
+#### Keep four amplitudes
+
+Write the top qubit A first, then B. Our list is always in the order **00, 01, 10, 11**. For instance `[0, 0, 1, 0]` means A is 1 and B is 0. A measurement gives one two-bit string.
+
+For independently prepared qubits `[a, b]` and `[c, d]`, multiply the entries in pairs. Their joint state is `[ac, ad, bc, bd]`. This operation is called a **tensor product**. With `s = 1/√2`, preparing A in `[s, s]` and B in `[1, 0]` gives `[s, 0, s, 0]`.
+
+#### Connect the wires
+
+A **controlled X** (CNOT) flips B on exactly the branches where A is 1. It swaps the amplitudes for 10 and 11, leaving 00 and 01 alone.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 166" role="img" aria-label="H on A followed by a CNOT from A to B. Joint readout gives 00 or 11 with equal probability.">
+<path class="q-wire" d="M64 49H230M64 119H230"/>
+<g class="q-label"><text x="18" y="54">A</text><text x="18" y="124">B</text></g>
+<g class="q-symbol"><text x="45" y="55">|0⟩</text><text x="45" y="125">|0⟩</text></g>
+<rect class="q-gate" x="86" y="30" width="38" height="38" rx="9"/>
+<text class="q-symbol" x="105" y="55">H</text>
+<path class="q-link" d="M177 49V119"/>
+<circle class="q-halo" cx="177" cy="49" r="13"/><circle fill="#5df3d4" cx="177" cy="49" r="6"/>
+<circle class="q-gate" cx="177" cy="119" r="15"/>
+<path class="q-link" d="M162 119h30m-15-15v30"/>
+<g class="q-label"><text x="177" y="25">Control</text><text x="177" y="153">Target</text><text x="327" y="25">Read both</text></g>
+<rect class="q-node" x="220" y="35" width="36" height="98" rx="10"/>
+<path class="q-wire" d="M228 88a10 10 0 0 1 20 0m-10 0 7-13"/>
+<path class="q-link" d="M256 84C274 84 269 61 289 61M256 84C274 84 269 108 289 108"/>
+<rect class="q-gate" x="288" y="44" width="99" height="34" rx="9"/>
+<rect class="q-gate" x="288" y="91" width="99" height="34" rx="9"/>
+<g class="q-vector"><text x="310" y="66">00</text><text x="310" y="113">11</text></g>
+<g class="q-symbol"><text x="357" y="67">50%</text><text x="357" y="114">50%</text></g>
+</svg>
+<figcaption>The dot and circled plus form one CNOT gate. The meter reads both wires together. Only matching pairs appear.</figcaption>
+</figure>
+
+The output `[s, 0, 0, s]` is a **Bell state**. The probability that A is 0 is the sum for 00 and 01, or ½. The same holds for B. Once you learn A is 0, however, B must be 0 too.
+
+```widget
+quantum mode=bell
+```
+
+Slide from step 1 to 2. Follow the amplitude that moves from 10 to 11. Run 100 shots. How many unequal pairs do you see? Save steps 3 and 4 for the next lesson.
+
+#### Why call it entangled?
+
+A pure state is entangled if you cannot write it as a product of individual states. Suppose `[s, 0, 0, s]` were `[ac, ad, bc, bd]`. Both ac and bd are nonzero, so all four factors must be nonzero. Then ad cannot be zero. That contradiction proves the claim for this state.
+
+This argument uses the **amplitudes** we know from the preparation. Matching measurement records alone leave the shared-coin explanation open.
+
+## Reverse the control
+id: control_wire
+difficulty: easy
+minutes: 2
+concepts: CNOT, bit order
+
+You start in 01, with A on the left and B on the right. This time **B controls A**. A CNOT flips the target exactly when the control is 1. Which string comes out?
+
+### Choices
+- [ ] 00
+- [ ] 01
+- [ ] 10
+- [x] 11
+
+### Explanation
+B is 1 and stays 1. It triggers the flip of A from 0 to 1. The result 01 would be correct if A were the control.
+
+## Recover one qubit's odds
+id: marginal
+difficulty: medium
+minutes: 3
+concepts: joint probability, marginal probability
+
+A pair has real amplitudes `[0.5, −0.5, 0.7, 0.1]` in order 00, 01, 10, 11. What is the probability of measuring **B = 1** regardless of the outcome for A?
+
+### Answer
+- 0.26 ± 0.001
+
+### Hints
+- B is the right digit. The two distinct strings are mutually exclusive measurement results.
+
+### Explanation
+The strings ending in 1 are 01 and 11. Add their probabilities to get (−0.5)² + 0.1² = 0.26. Adding the amplitudes first would mix two distinct outcomes.
+
+## A second test for the shared coin
+id: second_basis
+minutes: 6
+summary: Compare direct measurements with measurements after H on both qubits.
+concepts: measurement basis, coherence, classical mixture, Bell state
+
+A source either makes the Bell state `[s, 0, 0, s]` or randomly prepares 00 or 11 with equal odds, where `s = 1/√2`. The second process is a **mixture**. Each shot starts from one of two different states. There is no coherent sum between shots.
+
+To distinguish these two sources, apply H to **both** qubits just before measuring. This is an X-basis measurement. Work out what each original basis state contributes using the tensor product rule.
+
+| Input | After H on both, in order 00, 01, 10, 11 |
+|---|---|
+| 00 | `[½, ½, ½, ½]` |
+| 11 | `[½, −½, −½, ½]` |
+
+**Bell source.** Multiply each row by s and add the rows before squaring. The middle entries cancel, leaving `[s, 0, 0, s]`. The bits still agree.
+
+**Shared coin.** For either row separately, squaring gives four chances of ¼. Averaging these probabilities still gives ¼ each. The bits disagree half the time.
+
+```widget
+quantum mode=bell step=4
+```
+
+Keep the error setting at **None**. Compare step 2 with step 4. Then choose **Z on A** and compare again. At step 3 the second row has acquired a minus sign relative to the first. Predict which two entries now cancel before moving to step 4.
+
+An unequal pair after H rules out the ideal positive-sign Bell state. A single equal pair is compatible with both sources. Repeating the test on fresh pairs makes a long run of perfect agreement increasingly unlikely under the shared-coin model.
+
+## How surprising is a streak?
+id: coin_streak
+difficulty: medium
+minutes: 3
+concepts: independence, hypothesis testing
+
+After applying H to both qubits, a shared-coin source gives equal bits with probability ½ on each independent shot. What is the probability that **all five pairs** agree in this test? Give a decimal between 0 and 1.
+
+### Answer
+- 0.03125 ± 0.00001
+
+### Explanation
+The joint probability is (½)⁵ = 1/32. A streak is evidence against this particular model. It does not by itself give the probability that the source is entangled.
+
+## How often did the source prepare a Bell pair?
+id: estimate_bell_fraction
+difficulty: hard
+minutes: 5
+summary: Separate preparation errors from errors in a detector's report.
+concepts: Bell state, mixtures, readout error, inference
+
+A source prepares a positive-sign Bell pair on an unknown fraction of shots. On the rest it sends 00 or 11 with equal probability. You apply H to both qubits and measure. The Bell pair always gives matching bits in this setting. The other preparation gives unequal bits half the time.
+
+There is a catch. After comparing the two bits, the detector **reverses its equal/unequal report** with probability 0.10, independently on each shot. That error can turn a match into a mismatch or hide a real mismatch.
+
+You see 180 reports of unequal bits in 1,000 shots. Treat that frequency as your estimate of the reporting probability. What fraction of shots do you estimate were Bell pairs? Give a decimal between 0 and 1.
+
+### Answer
+- 0.8 ± 0.001
+
+### Hints
+- Imagine using each source alone. What fraction of unequal reports would each produce after the detector error?
+- The observed rate is a weighted average of the two reporting rates. The weights are the Bell fraction and its complement.
+
+### Explanation
+The Bell source produces 10% unequal reports. For the other source, false mismatches and hidden mismatches balance, so it still produces 50%. If f is the Bell fraction, then `0.18 = 0.10f + 0.50(1 − f)`. Solving gives **0.80**.
+
+Check the estimate with counts. Of 800 Bell shots you expect 80 unequal reports. Of 200 shared-coin shots you expect 100. Together they account for all 180. Ignoring detector error would give 0.64, making the source look worse than it is.
+
+## Python lab · Change the measurement basis
+id: both_h
+difficulty: medium
+minutes: 12
+concepts: Python, Hadamard, two-qubit simulation
+
+Apply H to A and then H to B. Return the four real amplitudes in the original order **00, 01, 10, 11**. H maps a pair `[u, v]` to `[(u+v)/√2, (u−v)/√2]`. For each gate, pair entries whose strings differ only in the bit that gate acts on. Put the entry with bit 0 first.
+
+For `solve([1, 0, 0, 0])` return `[0.5, 0.5, 0.5, 0.5]`. Return amplitudes including their signs. Floating-point roundoff is allowed.
+
+### Starter
+```python
+def solve(state):
+    a, b, c, d = state
+    pass
+```
+
+### Hints
+- H on A mixes indices 0 and 2, then 1 and 3. H on B mixes adjacent indices.
+- Two scale factors of 1/√2 give a single factor of ½.
+
+### Solution
+```python
+def solve(state):
+    a, b, c, d = state
+    p, q, r, t = a+c, b+d, a-c, b-d
+    return [(p+q)/2, (p-q)/2, (r+t)/2, (r-t)/2]
+```
+
+### Tests
+```python
+solve([1, 0, 0, 0]) == [0.5, 0.5, 0.5, 0.5]
+solve([0, 1, 0, 0]) == [0.5, -0.5, 0.5, -0.5]
+solve([0, 0, 1, 0]) == [0.5, 0.5, -0.5, -0.5]
+solve([0, 0, 0, 1]) == [0.5, -0.5, -0.5, 0.5]
+solve([0.7071067811865476, 0, 0, -0.7071067811865476]) == [0, 0.7071067811865476, 0.7071067811865476, 0]
+solve([0.5, -0.5, 0.7, 0.1]) == [0.4, 0.8, -0.4, 0.2]
+```
+
+### Editorial
+Defer the common scale until the end. H on A produces the unscaled entries `p, q, r, t = a+c, b+d, a-c, b-d`. H on B yields `[p+q, p-q, r+t, r-t]`. Divide each entry by two. This fixed two-qubit transform takes constant time and space. Applying it twice should recover any starting state.
+
+# Review · Grover's search
+Find one marked string among four, then test when an extra round helps or hurts.
+
+## Make one answer stand out
+id: grover_search
+minutes: 8
+summary: Use a phase oracle and a reflection to turn four equal chances into one certain outcome.
+concepts: Grover search, phase oracle, amplitude amplification, diffusion
+
+Someone has chosen one of 00, 01, 10 and 11. They lend you a circuit that reverses the sign of the chosen string's amplitude. You can use the circuit without seeing how it is wired. This **phase oracle** is the only part of your algorithm that depends on their secret.
+
+Can you identify the string with one use of the oracle? Let's use 10 as the secret so we can check each step.
+
+#### Prepare, mark and reflect
+
+1. Start at 00. H on both qubits prepares `[½, ½, ½, ½]`.
+2. Call the oracle. Now you have `[½, ½, −½, ½]`. Measuring now would still give each candidate a ¼ chance.
+3. Compute the mean amplitude m after marking. Here m = (½ + ½ − ½ + ½) / 4 = ¼. **Reflect** each amplitude a about the mean by replacing it with `2m − a`. This operation is called diffusion.
+4. Each unmarked amplitude becomes ½ − ½ = 0. The marked amplitude becomes ½ − (−½) = 1. Measure to get 10.
+
+```widget
+quantum mode=search
+```
+
+Compare steps 0 and 1. The marked bar drops below zero while all four chances stay equal. Move to step 2, then change the marked string. The same reflection works for every secret. Predict what a second round will do before moving to step 4.
+
+#### How can a gate know the mean?
+
+The arithmetic above describes a fixed linear operation. A circuit can implement it without reading any amplitudes. Apply H to both qubits, keep the sign of 00 and negate the other three, then apply H to both again. The first H layer collects the sum into the 00 amplitude. The last layer mixes that sum back into each output. You can check the sequence with the previous Python lab.
+
+#### Why the success probability oscillates
+
+For M marked items out of N, use the uniform states on marked and unmarked items as an ordered orthonormal basis. Assume 0 < M < N. The starting vector is $v=(\sin\theta,\cos\theta)^T$ where $\sin^2\theta=M/N$. The oracle O negates the first coordinate. Diffusion is the reflection $D=2vv^T-I$. Multiplying the matrices gives
+
+$$DO=\begin{pmatrix}\cos 2\theta&\sin 2\theta\\-\sin 2\theta&\cos 2\theta\end{pmatrix}.$$
+
+Every round adds twice θ to the angle measured from the unmarked axis. After k rounds success is $\sin^2((2k+1)\theta)$. The first peak lies near $k=\pi/(4\theta)-1/2$. Round to a neighboring integer and check both sides. This same two-dimensional geometry reappears in [qubitization](#/gym/quantum-computing/walk_spectrum).
+
+#### What got faster?
+
+For a single marked item among N unstructured candidates, Grover search needs on the order of $\sqrt{N}$ oracle calls for high success probability. Classical search with a yes/no checker needs on the order of N checks for a comparable chance of success. An ideal four-item case happens to succeed exactly in one round.
+
+This comparison counts calls. Building the oracle, preparing inputs and running the other gates all cost time. The simulator itself updates a list of N entries on a classical computer. Doubling the qubit count from 10 to 20 takes that list from 1,024 to 1,048,576 entries. A useful speedup depends on the full problem and implementation.
+
+## Reconstruct the search
+id: search_order
+difficulty: easy
+minutes: 2
+concepts: algorithm design, Grover search
+
+Start with two qubits in 00 and a phase oracle that marks one of four strings. Arrange the operations to find the marked string with certainty in the ideal model.
+
+### Order
+1. Prepare the uniform state by applying H on both wires.
+2. Reverse the sign of the marked amplitude with the oracle.
+3. Reflect all amplitudes about their new mean.
+4. Measure both qubits in the computational basis.
+
+### Explanation
+The oracle gives the target a distinct sign. The reflection turns that difference into a distinct probability. Measuring between these two operations would lose the information stored in the sign.
+
+## What if two strings are marked?
+id: two_targets
+difficulty: medium
+minutes: 4
+concepts: diffusion, multiple solutions
+
+A four-item oracle marks 00 and 11. After marking, the vector is `[−0.5, 0.5, 0.5, −0.5]`. Apply one reflection `a → 2m − a` with m equal to the mean of this vector. What is the total probability of measuring **either** marked string?
+
+### Answer
+- 0.5 ± 0.001
+
+### Explanation
+The mean is zero, so the reflection negates every amplitude. Each marked entry still has probability ¼. Adding those two probabilities gives ½. The guarantee for a unique target does not carry over to this case.
+
+## Know when to stop
+id: overshoot
+difficulty: medium
+minutes: 4
+concepts: Grover iterations, overshoot
+
+After one successful round the state is `[0, 0, 1, 0]`. You have not measured yet. The next oracle call changes it to `[0, 0, −1, 0]`. What is the chance of 10 after another reflection `a → 2m − a` about the new mean m?
+
+### Answer
+- 0.25 ± 0.001
+
+### Explanation
+The new mean is −¼. The marked amplitude becomes −½ − (−1) = ½, giving a ¼ chance. The other amplitudes are all −½. Repeating the round took probability away from the target. The number of rounds is part of the algorithm.
+
+**Try a harder question.** If each round takes time, could a lower success probability actually get you an answer sooner? [Compare two search strategies](#/gym/quantum-computing/time_to_answer).
+
+## Python lab · Simulate amplitude amplification
+id: amplify
+difficulty: hard
+minutes: 14
+concepts: Python, Grover search, state vector simulation
+
+Start with `n` equal real amplitudes, each `1/√n`. The list `marked` contains distinct zero-based indices. For each round, negate every marked amplitude, then reflect **all** amplitudes about their mean after marking. Return the final probability of measuring any marked index.
+
+`n` is a power of two from 2 to 1,024. There are 0 to 50 rounds. The marked list can be empty or include all indices. Use a deterministic calculation.
+
+For `solve(4, [2], 1)` return `1.0`. For zero rounds return the initial chance of success.
+
+### Starter
+```python
+def solve(n, marked, rounds):
+    state = [n ** -0.5] * n
+    pass
+```
+
+### Hints
+- Compute the mean once per round. Updating it midway changes the operation.
+- Square only after the last round. Add the probabilities for the marked indices.
+
+### Solution
+```python
+def solve(n, marked, rounds):
+    state = [n ** -0.5] * n
+    for _ in range(rounds):
+        for i in marked:
+            state[i] *= -1
+        m = sum(state) / n
+        state = [2*m - a for a in state]
+    return sum(state[i] ** 2 for i in marked)
+```
+
+### Tests
+```python
+solve(4, [2], 1) == 1.0
+solve(4, [0], 2) == 0.25
+solve(4, [0, 3], 1) == 0.5
+solve(8, [1], 1) == 0.78125
+solve(8, [7], 2) == 0.9453125
+solve(16, [1, 2, 15], 0) == 0.1875
+solve(16, [], 10) == 0.0
+solve(2, [0, 1], 3) == 1.0
+solve(1024, [0, 77, 511, 1023], 12) == 0.9999470421032736
+```
+
+### Editorial
+Use the sign change in place, compute `m = sum(state) / n`, then build `[2*m - a for a in state]`. At the end sum the squares at the marked indices. Each simulated round costs linear time in n. The vector needs linear space. This is a classical simulation of a quantum query algorithm.
+
+# Review · Errors and evidence
+Separate sampling variation from circuit faults, then diagnose a Bell source with two measurement settings.
+
+## When a wrong answer is evidence
+id: error_checks
+minutes: 7
+summary: Use forbidden outcomes and parity checks to locate a bit flip.
+concepts: noise, shot noise, bit flips, parity, error correction
+
+An ideal Bell pair produces 00 or 11 at random. Suppose a device returns 53 copies of 00 and 47 copies of 11. A 50/50 prediction allows that imbalance. Now suppose it returns even one 01. That event had **zero probability** in the ideal circuit. Something about the preparation, measurement or model needs investigation.
+
+An X error on A turns 00 into 10 and 11 into 01. A Z error on A changes the relative sign but keeps the direct probabilities intact. The second measurement setting from the Bell experiment gives us a way to look for that hidden error.
+
+#### Check agreement without reading the data
+
+We can also design a simple code to correct a specific kind of fault. Start with `a|0⟩ + b|1⟩` and two extra qubits in zero. Use the original as control for two CNOTs, one to each extra qubit. This encodes one logical qubit as `a|000⟩ + b|111⟩`. The three qubits jointly carry the information.
+
+Assume at most one X error. Ask two **parity** questions. Do A and B differ? Do B and C differ? Write 1 for different and 0 for equal. The two bits form the **syndrome**.
+
+| Error | Branch from 000 | Branch from 111 | AB, BC |
+|---|---|---|---|
+| None | 000 | 111 | 00 |
+| X on A | 100 | 011 | 10 |
+| X on B | 010 | 101 | 11 |
+| X on C | 001 | 110 | 01 |
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 174" role="img" aria-label="A flip on B turns 000 into 010 and 111 into 101. In each branch, A differs from B and B differs from C, so both checks report 1.">
+<g class="q-label"><text x="42" y="28">Start</text><text x="122" y="28">A</text><text x="162" y="28">B</text><text x="202" y="28">C</text><text x="315" y="28">AB</text><text x="361" y="28">BC</text></g>
+<path class="q-arrow" d="M69 68h22m-5-5 5 5-5 5M69 126h22m-5-5 5 5-5 5"/>
+<g class="q-vector"><text x="42" y="73">000</text><text x="42" y="131">111</text></g>
+<path class="q-wire" d="M122 68h80M122 126h80"/>
+<g class="q-node"><circle cx="122" cy="68" r="16"/><circle cx="202" cy="68" r="16"/><circle cx="122" cy="126" r="16"/><circle cx="202" cy="126" r="16"/></g>
+<g class="q-invert"><circle cx="162" cy="68" r="16"/><circle cx="162" cy="126" r="16"/></g>
+<g class="q-symbol"><text x="122" y="74">0</text><text x="162" y="74">1</text><text x="202" y="74">0</text><text x="122" y="132">1</text><text x="162" y="132">0</text><text x="202" y="132">1</text></g>
+<path class="q-link" d="M225 68C257 68 248 97 277 97H292M225 126C257 126 248 97 277 97"/>
+<g class="q-gate"><rect x="296" y="78" width="38" height="38" rx="9"/><rect x="342" y="78" width="38" height="38" rx="9"/></g>
+<g class="q-symbol"><text x="315" y="103">1</text><text x="361" y="103">1</text></g>
+<path class="q-guide" d="M315 36v34M361 36v34"/>
+</svg>
+<figcaption>After a flip on B, both branches give the same syndrome. The checks reveal the error location while keeping the encoded value private.</figcaption>
+</figure>
+
+Apply X to B again to restore the encoded state. To measure AB parity, use A and B as controls for two CNOTs targeting the same fresh helper qubit initially in 0. Measure only the helper. Use another helper for BC. Because the two branches give the same syndrome, these ideal checks preserve their superposition.
+
+Measuring all three data bits directly would reveal which branch you have and destroy the superposition. This code also misses a Z error, and two X errors can imitate a single X on the remaining wire. Error correction depends on which errors you expect.
+
+## Read a syndrome
+id: decode_syndrome
+difficulty: medium
+minutes: 3
+concepts: bit-flip code, syndrome
+
+A three-qubit code starts in a superposition of 000 and 111. At most one X error occurs. The parity checks report A = B and B ≠ C. Which recovery restores the state?
+
+### Choices
+- [ ] Flip A.
+- [ ] Flip B.
+- [x] Flip C.
+- [ ] Measure all three data bits and prepare the majority result.
+
+### Explanation
+A and B agree, and C is the odd one out. X on C restores both branches while preserving their relative phase. A majority vote on the measured data would discard the encoded superposition.
+
+## When the code fails
+id: logical_failure
+difficulty: medium
+minutes: 4
+concepts: independent errors, logical error rate
+
+Each of three qubits flips independently with probability 0.1. All other operations are perfect. A majority decoder fails if exactly two or all three flip. What is the probability of failure?
+
+### Answer
+- 0.028 ± 0.0001
+
+### Hints
+- Exactly two flips can happen in three ways. All three can flip in only one way.
+
+### Explanation
+The probability of exactly two flips is 3 × 0.1² × 0.9 = 0.027. Add 0.1³ = 0.001 for three flips. The total is 0.028. Correlated errors or faulty checks would require a different model.
+
+## When majority voting makes things worse
+id: paired_flips
+difficulty: hard
+minutes: 4
+summary: Infer a better recovery rule when faults come in pairs.
+concepts: correlated errors, repetition code, syndrome, decoding
+
+Three qubits encode a bit as 000 or 111. The device either leaves all three alone or flips **exactly two**. The pairs AB, AC and BC are equally likely when a fault occurs. No other faults occur. Each individual qubit flips on 10% of all runs.
+
+The usual decoder trusts the majority. It corrects the odd bit to match the other two. A different decoder can use the fact that single flips never happen here. Both decoders get perfect parity checks, which tell them whether A differs from B and whether B differs from C.
+
+### Blanks
+Give probabilities as decimals. The probability that a pair flips is [[0.15 ± 0.001]]. The usual majority decoder fails with probability [[0.15 ± 0.001]]. The lowest failure probability achievable by a decoder that knows this noise model is [[0 ± 0.0001]].
+
+### Hints
+- In what fraction of the three possible pairs does A appear?
+- Suppose A and B agree but C differs. Which two bits could have flipped together?
+
+### Explanation
+A participates in two of the three pairs, so `0.10 = (2/3) × P(pair)`. The pair probability is 0.15. Every pair flip defeats the majority. A single unencoded bit would fail only 10% of the time.
+
+With this noise model, the odd bit is the one that survived. If A and B agree but C differs, flip A and B back. The same argument works for every odd bit. When all agree, do nothing. This restores every allowed input. If single flips were possible too, the syndrome alone could no longer distinguish a flip on C from a flip on AB.
+
+## Capstone · Diagnose a Bell source
+id: bell_diagnosis
+minutes: 7
+summary: Design two batches of shots that reveal different kinds of errors.
+concepts: Bell state, phase flips, measurement basis, diagnosis
+
+A source is meant to prepare `(|00⟩ + |11⟩)/√2`. A faulty setting applies the same operation to A on every shot. The candidates are no error, X, Z or X followed by Z. Your job is to identify the setting using only measurement records.
+
+**First batch.** Measure directly after the suspected error, at step 3. Count unequal pairs, 01 and 10. X swaps which bit appears on A, so this count detects the X part of the fault.
+
+**Second batch.** Prepare fresh pairs. Apply H to both after the suspected error, then measure at step 4. H turns a relative sign into a change in which strings survive. This count detects the Z part.
+
+```widget
+quantum mode=bell step=3
+```
+
+Choose **X on A**, run 100 shots at each of steps 3 and 4 and record the two unequal counts. Repeat with each remaining setting. For an extra challenge, use only the grid of measured bits and ignore the predictions above it.
+
+#### Allow occasional bad readings
+
+Suppose the direct batch gives counts `[7, 42, 48, 3]` for 00, 01, 10, 11. That is 90 unequal pairs out of 100. The second batch gives `[48, 4, 3, 45]`, only 7 unequal pairs. The majorities suggest X alone.
+
+This rule assumes a stable fault from the four candidates and reliable enough measurements for each majority to be meaningful. A tie gives no preference. Even a narrow majority can be weak evidence. Real devices can mix several noise processes, and these two summaries cannot uniquely identify arbitrary noise.
+
+## Which error did the first batch hide?
+id: hidden_fault
+difficulty: medium
+minutes: 4
+concepts: evidence, phase error, Bell state
+
+The four columns are counts of measured strings. A fixed X on A causes mostly unequal pairs in direct measurements. A fixed Z on A causes mostly unequal pairs after H on both qubits. Either or both errors can be present. Which setting best matches these batches?
+
+| Measurement | 00 | 01 | 10 | 11 |
+|---|---|---|---|---|
+| Direct | 46 | 1 | 3 | 50 |
+| H on both | 2 | 48 | 47 | 3 |
+
+### Choices
+- [ ] No error
+- [ ] X alone
+- [x] Z alone
+- [ ] Both X and Z
+
+### Explanation
+Only 4% of direct outcomes disagree, but 95% disagree after the basis change. That pattern points to Z. The first batch alone looks almost ideal and would have missed the phase error.
+
+## Python lab · Write the diagnostic
+id: classify_bell
+difficulty: hard
+minutes: 10
+concepts: Python, measurement counts, error diagnosis
+
+Two lists contain nonnegative integer counts in order **00, 01, 10, 11**. The batches may have different sizes. In each batch compare unequal pairs (01 and 10) with equal pairs (00 and 11).
+
+- A strict unequal majority in `direct` indicates an X error.
+- A strict unequal majority in `rotated` indicates a Z error.
+- Return `"I"` for neither, `"X"` or `"Z"` for just one, or `"XZ"` for both.
+- Return `"uncertain"` if either batch is tied, including a batch with no shots.
+
+For `solve([7, 42, 48, 3], [48, 4, 3, 45])` return `"X"`. You are classifying the observed majorities under this model. The result does not assign a confidence level.
+
+### Starter
+```python
+def solve(direct, rotated):
+    pass
+```
+
+### Hints
+- Subtract the number of equal pairs from the number of unequal pairs in each batch.
+- Check for a tie before converting the two signs to a diagnosis.
+
+### Solution
+```python
+def solve(direct, rotated):
+    def margin(counts):
+        a, b, c, d = counts
+        return b + c - a - d
+
+    x, z = margin(direct), margin(rotated)
+    if x == 0 or z == 0:
+        return "uncertain"
+    return ("X" if x > 0 else "") + ("Z" if z > 0 else "") or "I"
+```
+
+### Tests
+```python
+solve([7, 42, 48, 3], [48, 4, 3, 45]) == "X"
+solve([5, 0, 0, 5], [1, 0, 0, 0]) == "I"
+solve([46, 1, 3, 50], [2, 48, 47, 3]) == "Z"
+solve([0, 0, 1, 0], [1, 7, 8, 2]) == "XZ"
+solve([1, 1, 1, 1], [3, 0, 0, 3]) == "uncertain"
+solve([0, 0, 1, 0], [0, 0, 0, 0]) == "uncertain"
+solve([50000, 49999, 50001, 50000], [0, 1, 0, 0]) == "uncertain"
+solve([3, 3, 3, 2], [3000, 2000, 2999, 2000]) == "X"
+```
+
+### Editorial
+Calculate `counts[1] + counts[2] - counts[0] - counts[3]` separately for each batch. A zero margin means the rule cannot decide. Otherwise append X for a positive first margin and Z for a positive second one, returning I for an empty result. The input has eight counts regardless of the number of shots, so time and storage are constant for fixed-width counters.
+
+**Final experiment.** Replace the strict majority with a rule that requires at least 70% agreement or disagreement in each batch. Which previous classifications would become uncertain? This is a way to request more evidence before acting on a close result.
+
+# Review · What does the benchmark prove?
+Compare search strategies, estimate the reliability of a long run and decide how much a published speedup tells you.
+
+## Can a less accurate circuit finish sooner?
+id: time_to_answer
+difficulty: hard
+minutes: 10
+summary: Optimize the restart angle for Grover search and derive the leading constant in its expected query cost.
+concepts: Grover search, expected time, verification, retries
+
+For one target among N candidates, the first success peak takes about $(\pi/4)\sqrt N$ oracle calls. Can a strategy that deliberately stops early beat that constant? Work out the optimum before reading the derivation below. For the full research sequence, [start with the two-qubit experiment](#/gym/quantum-computing/quantum_intro).
+
+You need one correct answer. You can check a candidate cheaply and retry from scratch if it fails. Should you always run the circuit with the highest chance of success?
+
+Take the four-item search again. One **round** means a mark followed by a reflection. One **attempt** includes preparation, your chosen number of rounds, measurement and verification.
+
+```widget
+quantum mode=search step=0
+```
+
+Compare steps 0 and 2. With zero rounds you guess, so each attempt succeeds with probability ¼. With one round you succeed every time in the ideal circuit. Suppose the fixed work takes 2 microseconds per attempt and a round costs another 8 microseconds. These are invented timings.
+
+| Strategy | Time per attempt | Success chance | Mean time to a verified answer |
+|---|---|---|---|
+| Guess and check | 2 µs | ¼ | 8 µs |
+| One round | 10 µs | 1 | 10 µs |
+
+**Why divide by the success probability?** Let T be the expected total time. Every attempt takes time t. With probability 1 − p you pay for a fresh start, which takes another T on average. So `T = t + (1 − p)T`. Rearranging gives **T = t / p** for p greater than zero. This assumes independent, identically distributed attempts and perfect verification.
+
+Now raise the fixed cost to 4 µs. Guessing takes 16 µs on average and one round takes 12 µs. The better strategy changed even though the quantum states stayed exactly the same.
+
+This compares two ways to run a circuit. To argue for a quantum speedup you would also need a strong classical competitor. For example, a classical search could remember which candidates it had already ruled out.
+
+#### Derive the optimal restart angle
+
+Let $\theta=\arcsin(1/\sqrt N)$ and $y=(2k+1)\theta$ after k rounds. By the [two-dimensional rotation formula](#/gym/quantum-computing/grover_search), success is $\sin^2 y$. Charge one query per round and a fixed positive cost for preparation and verification. For fixed y in the first lobe and large N, $k\sim y\sqrt N/2$. The expected cost in units of √N tends to
+
+$$f(y)=\frac{y}{2\sin^2 y}.$$
+
+Differentiate. The sign of the derivative before the first peak is the sign of $\sin y-2y\cos y$. The optimum inside that interval solves $\tan y=2y$. The tangent starts with slope one and is strictly convex there, so it crosses the line exactly once away from zero. After the peak the cost is at least π/4 because success cannot exceed one.
+
+The positive root is about 1.16556 radians. Each attempt now succeeds about 84.46% of the time and the expected cost is $\approx 0.690\sqrt N$ queries, compared with $\approx 0.785\sqrt N$ at the first peak. For finite N, evaluate the two neighboring integers and restore the fixed cost. If preparation itself grows like √N, it changes the leading constant. How would you modify the stationarity equation in that case?
+
+## Find the break-even point
+id: search_crossover
+difficulty: hard
+minutes: 5
+concepts: expected time, amplitude amplification, break-even analysis
+
+Search eight candidates with one marked item. A one-round Grover attempt succeeds with probability 100/128. Two rounds raise it to 121/128. You can reproduce those probabilities with the [amplitude amplification lab](#/gym/quantum-computing/amplify).
+
+Each round costs 21 µs. Every attempt also pays a fixed cost F for preparation, measurement and perfect verification. Failed attempts restart independently. The expected time to success equals the time per attempt divided by its success probability.
+
+At what **fixed cost F in microseconds** do the two strategies tie?
+
+### Answer
+- 79 ± 0.01
+
+### Hints
+- The two attempt times are F + 21 and F + 42.
+- Set the expected times equal. Cancel the common factor of 128 and cross-multiply.
+
+### Explanation
+The equality reduces to `121(F + 21) = 100(F + 42)`. Subtracting gives `21F = 1,659`, so F = 79 µs. Both strategies then take 128 µs on average. Above that point, avoiding expensive retries makes the second round worth paying for.
+
+## Beat a deadline with two different circuits
+id: search_deadline
+difficulty: hard
+minutes: 5
+summary: Choose a retry schedule when the chance of finishing on time matters most.
+concepts: Grover search, independent trials, expected time, scheduling
+
+You have **147 µs** to find one marked item among eight. These are the only two circuits available. Each time includes preparation and perfect verification.
+
+| Attempt | Duration | Success chance |
+|---|---|---|
+| Short · one Grover round | 63 µs | 100/128 |
+| Long · two Grover rounds | 84 µs | 121/128 |
+
+With unlimited retries, repeating Short takes 80.64 µs on average. Repeating Long takes about 88.86 µs. Now the goal is to **maximize the probability of a verified answer by the deadline**.
+
+Run one attempt at a time. Stop on success. Each retry starts fresh and independent. Finishing exactly at 147 µs counts. If two schedules have the same chance of success, pick the one with **lower expected time spent**, including failed runs. Stop when the schedule ends.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 144" role="img" aria-label="One short attempt uses three of seven available time slots. One long attempt uses four. Each slot lasts 21 microseconds.">
+<g class="q-label"><text x="42" y="53">Short</text><text x="42" y="99">Long</text><text x="80" y="22">0</text><text x="206" y="22">63</text><text x="248" y="22">84</text><text x="355" y="22">147 µs</text></g>
+<path class="q-guide" d="M80 30v86M122 30v86M164 30v86M206 30v86M248 30v86M290 30v86M332 30v86"/>
+<path class="q-link" d="M374 30v86"/>
+<rect class="q-gate" x="80" y="34" width="126" height="28" rx="6"/>
+<rect class="q-invert" x="80" y="80" width="168" height="28" rx="6"/>
+<g class="q-symbol"><text x="143" y="54">63 µs</text><text x="164" y="100">84 µs</text></g>
+<text class="q-label" x="226" y="134">Each interval is 21 µs</text>
+</svg>
+<figcaption>Compare the time left after a failed first attempt. Only completed attempts can deliver a verified result.</figcaption>
+</figure>
+
+Which schedule meets both goals?
+
+### Choices
+- [ ] Short, then Short if needed
+- [ ] Long only
+- [ ] Long, then Short if needed
+- [x] Short, then Long if needed
+
+### Hints
+- For a two-attempt schedule, multiply the two failure probabilities and subtract the result from one.
+- The first attempt always costs time. Weight the second duration by the probability that the first attempt fails.
+
+### Explanation
+Two short attempts succeed by the deadline with probability `1 − (28/128)² ≈ 95.21%`. A single long attempt succeeds about 94.53% of the time. A third short attempt or a second long one would run past the deadline.
+
+Both mixed schedules fit exactly and succeed with probability `1 − (28/128)(7/128) ≈ 98.80%`. Their expected times differ.
+
+- Short first costs `63 + (28/128) × 84 = 81.375 µs` on average.
+- Long first costs `84 + (7/128) × 63 ≈ 87.45 µs` on average.
+
+Short first wins the tie. The deadline changes which circuit you should use **after a failure**, even though the success probabilities never change.
+
+## How long can a logical qubit last?
+id: logical_lifetime
+difficulty: medium
+minutes: 4
+summary: Turn a reported error per correction cycle into a prediction with explicit assumptions.
+concepts: logical qubits, surface codes, drift, reliability
+
+In the three-qubit code, two parity checks diagnosed a single bit flip. A **surface code** uses a grid of physical qubits and repeated local checks to protect a logical qubit against both bit and phase errors. A decoder interprets the history of check results to infer likely errors.
+
+One research problem is **drift**. Settings that gave accurate gates this morning can give worse results later. In a [2026 experiment on the Willow processor](https://pubmed.ncbi.nlm.nih.gov/42420457/), researchers used reinforcement learning to adjust controls during operation. They reported an average logical error rate of about 0.000772 per correction cycle for their surface code. That number describes the tested memory under particular conditions.
+
+#### From one cycle to a long run
+
+Imagine a simplified model. Each cycle independently introduces a logical error with fixed probability p. To pass an error-free test, every cycle must succeed. For N cycles the chance of zero errors is
+
+$$P(\text{zero errors})=(1-p)^N.$$
+
+Using the reported rate as a model input, 100 cycles give `(1 − 0.000772)¹⁰⁰ ≈ 0.926`. That 92.6% is **our calculation**. The researchers did not need to run this particular test for us to estimate it.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 211" role="img" aria-label="Modeled probability of zero errors falls from 100 percent to about 21 percent over 2,000 independent cycles at error rate 0.000772.">
+<text x="51" y="23" fill="#dbf5ff" font-size="14" font-weight="600">Chance of zero errors</text>
+<path class="q-guide" d="M51 42H375M51 102H375M51 162H375"/>
+<path class="q-halo" d="M51,42.00 57.48,45.65 63.96,49.19 70.44,52.62 76.92,55.95 83.4,59.17 89.88,62.30 96.36,65.34 102.84,68.28 109.32,71.13 115.8,73.89 122.28,76.57 128.76,79.17 135.24,81.69 141.72,84.13 148.2,86.50 154.68,88.80 161.16,91.02 167.64,93.18 174.12,95.28 180.6,97.31 187.08,99.27 193.56,101.18 200.04,103.03 206.52,104.83 213,106.57 219.48,108.25 225.96,109.89 232.44,111.47 238.92,113.01 245.4,114.50 251.88,115.94 258.36,117.35 264.84,118.70 271.32,120.02 277.8,121.30 284.28,122.54 290.76,123.74 297.24,124.90 303.72,126.03 310.2,127.12 316.68,128.18 323.16,129.21 329.64,130.21 336.12,131.18 342.6,132.12 349.08,133.02 355.56,133.91 362.04,134.76 368.52,135.59 375,136.39 L375 162H51Z"/>
+<polyline class="q-link" points="51,42.00 57.48,45.65 63.96,49.19 70.44,52.62 76.92,55.95 83.4,59.17 89.88,62.30 96.36,65.34 102.84,68.28 109.32,71.13 115.8,73.89 122.28,76.57 128.76,79.17 135.24,81.69 141.72,84.13 148.2,86.50 154.68,88.80 161.16,91.02 167.64,93.18 174.12,95.28 180.6,97.31 187.08,99.27 193.56,101.18 200.04,103.03 206.52,104.83 213,106.57 219.48,108.25 225.96,109.89 232.44,111.47 238.92,113.01 245.4,114.50 251.88,115.94 258.36,117.35 264.84,118.70 271.32,120.02 277.8,121.30 284.28,122.54 290.76,123.74 297.24,124.90 303.72,126.03 310.2,127.12 316.68,128.18 323.16,129.21 329.64,130.21 336.12,131.18 342.6,132.12 349.08,133.02 355.56,133.91 362.04,134.76 368.52,135.59 375,136.39"/>
+<g class="q-label"><text x="25" y="47">100%</text><text x="25" y="107">50%</text><text x="25" y="167">0%</text><text x="51" y="181">0</text><text x="132" y="181">500</text><text x="213" y="181">1,000</text><text x="294" y="181">1,500</text><text x="375" y="181">2,000</text><text x="211" y="203">Correction cycles</text></g>
+<circle fill="#ffbd84" cx="67.2" cy="50.92" r="4"/>
+<path stroke="#ffbd84" fill="none" d="M67.2 51 92 34h27"/>
+<text x="123" y="39" fill="#ffbd84" font-size="13">92.6% after 100 cycles</text>
+</svg>
+<figcaption>Model prediction using a fixed error rate of 0.000772 per cycle. The curve assumes independent errors.</figcaption>
+</figure>
+
+An error-free history is a stricter requirement than a correct final bit. Two flips can cancel. Errors can also occur in bursts, violating independence. A memory experiment alone cannot tell you the error rate of a complete algorithm that also performs logical gates.
+
+## Budget for a thousand cycles
+id: thousand_cycles
+difficulty: medium
+minutes: 3
+concepts: logical error rate, independence, compounding
+
+Assume a logical memory has an independent error probability of 0.000772 per cycle. Over 1,000 cycles, what is the probability of **at least one** logical error? Give a decimal between 0 and 1. A calculator or Python is fine.
+
+### Answer
+- 0.53805 ± 0.001
+
+### Hints
+- First calculate the probability that every cycle succeeds. Subtract that from one.
+
+### Explanation
+`1 − (1 − 0.000772)¹⁰⁰⁰ ≈ 0.53805`. The product 1,000 × 0.000772 = 0.772 is the expected **number** of errors. Some runs have several errors and still count as just one run with an error.
+
+## Read a quantum advantage claim
+id: evidence
+difficulty: medium
+minutes: 5
+summary: Compare a fast quantum sampler with a case where classical methods improved.
+concepts: quantum simulation, quantum advantage, classical baselines, benchmarking
+
+The Bell experiment used correlations between two bits. Imagine asking how groups of atoms move together as they interact. A classical simulator that stores every amplitude of n qubits needs ${2^n}$ entries. A quantum experiment can let the atoms evolve and estimate a particular correlation from repeated measurements. That is one reason **quantum simulation** is promising.
+
+A large state vector alone settles very little. Recall that two independent qubits needed only two pairs of numbers to describe their product state. Classical algorithms can sometimes exploit structure to avoid storing the full vector. And a quantum experiment may need many samples to estimate a small effect accurately.
+
+<figure class="quantum-photo">
+<img class="quantum-art" src="/static/quantum-lattice.webp" alt="An illustration of glowing atoms occupying selected sites in an optical lattice.">
+<figcaption>In an optical lattice, light creates a grid of potential wells for atoms. This illustration shows one possible arrangement.</figcaption>
+</figure>
+
+#### Two results worth reading together
+
+**An experiment.** In a [2026 study of ultracold atoms](https://journals.aps.org/prx/abstract/10.1103/5mqb-3by1), a team studied up to 20 atoms on 64 sites. They reported a sampling rate about 1,000 times their supercomputer comparison for that task. They used the samples to study correlations that distinguish two regimes of the system. The rate measures how quickly samples arrive. The time needed to reach a particular precision also depends on how many samples you need.
+
+**A stronger classical competitor.** In [a separate 2026 chemistry study](https://pubmed.ncbi.nlm.nih.gov/42905822/), researchers estimated the lowest energy of a model of an iron–molybdenum cluster, a common quantum computing benchmark. They exploited the structure of competing electronic states and used classical calculations with extrapolation to reach an estimated uncertainty around the target chemical accuracy. This result changes the comparison for that model. It addresses a different problem from the atom experiment.
+
+When reading a result, write down the output you need, the allowed error, the best competing method and the costs included in the clock. Try that on the next claim.
+
+## Review the headline
+id: review_headline
+difficulty: hard
+minutes: 4
+concepts: end-to-end speedup, sampling, experimental design
+
+A fictional press release says “Quantum simulation delivers answers 1,000 times faster.” Both teams estimate the same correlation. They report the following costs to reach the same precision and confidence. Setup happens once per job. Ignore other overhead.
+
+| Method | Setup | Samples per second | Samples needed |
+|---|---|---|---|
+| Quantum | 8 s | 100,000 | 500,000 |
+| Classical | 1 s | 100 | 2,000 |
+
+Which **two** conclusions follow from the table?
+
+### Choices
+- [x] The quantum sampling rate is 1,000 times the classical rate.
+- [ ] The quantum job finishes 1,000 times faster at the requested precision.
+- [x] The quantum job finishes about 1.62 times as fast when setup is included.
+- [ ] The classical method wins because it needs fewer samples.
+- [ ] The ratio is enough to predict the winner for a system twice as large.
+
+### Hints
+- Divide the required samples by the sampling rate, then add setup once for each method.
+- For a speedup factor, divide the classical time by the quantum time.
+
+### Explanation
+The quantum job takes 8 + 5 = 13 seconds. The classical job takes 1 + 20 = 21 seconds. The end-to-end speedup is 21/13 ≈ 1.62. The sampling-rate ratio is 100,000/100 = 1,000. Both numbers are correct, but only the first answers the question in the headline. A larger problem needs new measurements or a justified scaling model.
+
+## Python lab · Pick a search strategy
+id: choose_rounds
+difficulty: hard
+minutes: 8
+concepts: Python, optimization, verification, expected time
+
+A simulator gives you a list `success`. Entry k is the exact chance of a verified answer after k Grover rounds, expressed as an integer numerator over a **common** denominator. For example, `[16, 100, 121]` with denominator 128 represents the zero-, one- and two-round strategies for eight candidates.
+
+Each attempt costs `fixed + k * per_round` microseconds. A failed attempt restarts independently with the same strategy. Return the **index k** with the smallest expected time to success. Skip zero chances. Return the smaller k on a tie, or −1 if every chance is zero.
+
+Both costs are positive integers. The list contains 1 to 10,000 nonnegative integers. You can compare the ratios exactly without knowing the shared denominator.
+
+For `solve([16, 100, 121], 79, 21)` return `1`. One and two rounds tie and both beat guessing.
+
+### Starter
+```python
+def solve(success, fixed, per_round):
+    pass
+```
+
+### Hints
+- The common denominator multiplies every expected time by the same amount. Leave it out.
+- For positive b and d, compare a/b and c/d by comparing a × d and c × b. Update only on a strict improvement.
+
+### Solution
+```python
+def solve(success, fixed, per_round):
+    best = -1
+    for k, weight in enumerate(success):
+        if weight == 0:
+            continue
+        cost = fixed + k * per_round
+        if best == -1 or cost * success[best] < (fixed + best * per_round) * weight:
+            best = k
+    return best
+```
+
+### Tests
+```python
+solve([16, 100, 121], 79, 21) == 1
+solve([16, 100, 121], 80, 21) == 2
+solve([16, 100, 121], 78, 21) == 1
+solve([1, 4, 1], 2, 8) == 0
+solve([1, 4, 1], 4, 8) == 1
+solve([0], 9, 3) == -1
+solve([0, 0, 3, 4], 1, 1) == 2
+solve([0, 1, 5, 0, 2, 11, 4, 6, 1, 2, 0, 0], 20, 1) == 5
+```
+
+### Editorial
+The objective is proportional to `(fixed + k * per_round) / success[k]`. Keep the first feasible index. Replace it only if the new cost times the old weight is strictly smaller than the old cost times the new weight. This preserves the earliest tie and uses one pass with constant extra storage.
+
+**One last check.** What if the list came from just ten hardware shots per strategy? A zero count would no longer establish zero probability. You would want more shots and uncertainty estimates before ruling a strategy out.
