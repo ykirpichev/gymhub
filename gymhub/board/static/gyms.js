@@ -91,7 +91,7 @@ async function renderGyms() {
   const me = state.me;
   setCrumbs([]);
   const [data, repos] = await Promise.all([
-    api("/api/home").catch(() => null),
+    api("/api/home?view=learn").catch(() => null),
     practiceTasks().then(tasks => ({tasks})).catch(() => null),
   ]);
   if (here !== location.hash || me !== state.me) return;

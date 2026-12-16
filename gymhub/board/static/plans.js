@@ -1557,7 +1557,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
       if (location.hash === hash) return renderCases(parts);
       return;
     }
-    const gyms = state.guest ? guestGyms : (await api("/api/home")).gyms;
+    const gyms = state.guest ? guestGyms : (await api("/api/home?view=learn")).gyms;
     if (location.hash !== hash) return;
     if (parts[1] === "numpy") {
       const {renderLab} = await import("./numpy-lab.js");

@@ -744,7 +744,7 @@ function homeStart(focus) {
 async function renderHome() {
   const here = location.hash;
   setCrumbs([]);
-  const [data, me] = await Promise.all([api("/api/home"), api("/api/me").catch(() => null)]);
+  const [data, me] = await Promise.all([api("/api/home?view=home"), api("/api/me").catch(() => null)]);
   if (location.hash !== here) return;
   if (me) {
     state.me = me;
