@@ -284,9 +284,9 @@ def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
 
 
 @pytest.mark.workers_only
-@pytest.mark.parametrize("with_worker", [False, True])
-def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
-    """One warm production instance, minute watchdog, optional always-connected admin machine."""
+@pytest.mark.parametrize("worker_count", [0, 1, 2])
+def test_whole_idle_day_read_budget(board, monkeypatch, worker_count):
+    """One warm production instance, minute watchdog and staggered idle admin machines."""
     from fastapi import Request
 
     from gymhub import guard
@@ -295,9 +295,11 @@ def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
 
     owner = client(board)
     sign_in(owner, "owner")
-    token = owner.post("/api/workers", json={"name": "idle"}, headers=H).json()["token"]
-    headers = [(b"authorization", f"Bearer {token}".encode())]
-    def request(path):
+    tokens = [owner.post("/api/workers", json={"name": f"idle-{i}"}, headers=H).json()["token"]
+              for i in range(worker_count)]
+
+    def request(path, token):
+        headers = [(b"authorization", f"Bearer {token}".encode())]
         return Request({"type": "http", "path": "/v1/worker/" + path, "headers": headers})
 
     # Drive the real handlers and meter synchronously. Offset heartbeats from lease requests.
@@ -310,26 +312,27 @@ def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
     meter = guard.Fuse(lambda: board.store)
     monkeypatch.setattr(board, "fuse", meter)
     monkeypatch.setattr(board.store.inner, "fuse", meter)
-    beat = 0
+    beat = [90 * i for i in range(worker_count)]
     for elapsed in range(86400):
         if elapsed % 60 == 0:
             meter.add("requests", 1)
             assert hosted_execution.poll() == {"runs": []}
-        if with_worker and elapsed == beat:
-            meter.add("requests", 1)
-            reply = workers.report_heartbeat(workers.Heartbeat(gyms=["algo"]), request("heartbeat"))
-            beat += reply["heartbeat_ms"] // 1000 + 2
-        if with_worker and elapsed % 30 == 0:
-            meter.add("requests", 1)
-            worker = workers._lease_worker(request("lease"))
-            reply = workers.lease(workers.LeaseRequest(gyms=["algo"]), worker)
-            assert reply == {"job": None, "poll_ms": 30_000}
-        if elapsed % 30 == 0 and meter.due():
+        for i, token in enumerate(tokens):
+            if elapsed == beat[i]:
+                meter.add("requests", 1)
+                reply = workers.report_heartbeat(workers.Heartbeat(gyms=["algo"]), request("heartbeat", token))
+                beat[i] += reply["heartbeat_ms"] // 1000 + 2
+            if elapsed % 30 == i * 10:
+                meter.add("requests", 1)
+                worker = workers._lease_worker(request("lease", token))
+                reply = workers.lease(workers.LeaseRequest(gyms=["algo"]), worker)
+                assert reply == {"job": None, "poll_ms": 30_000}
+        if meter.due():
             meter.flush()
     meter.flush()  # include the final partial batch and its metering transaction
     reads = meter.totals["reads"] + meter.pending["reads"]
     print("Idle daily reads", reads)
-    assert 400 <= reads < 500
+    assert 384 <= reads < 500  # five-minute work checks and quarter-hour accounting
     assert not meter.resting
 
 
