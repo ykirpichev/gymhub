@@ -24,7 +24,7 @@ async function check(browser, base, ide) {
     efforts:[{id:"fast", label:"Fast", hint:"Answers at once"}, {id:"balanced", label:"Balanced", hint:"Thinks briefly first"},
              {id:"deep", label:"Deep", hint:"Thinks it through"}]}}));
   if (ide) {
-    await page.route("**/api/gyms/algo", async route => {
+    await page.route("**/api/gyms/algo?view=course", async route => {
       const response = await route.fetch(), data = await response.json();
       data.gym.tutor = true;
       await route.fulfill({response, json:data});

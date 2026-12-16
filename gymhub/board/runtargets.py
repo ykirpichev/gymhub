@@ -35,7 +35,7 @@ def _worker(store, runner_id: str, runner: dict):
     return worker_from_doc(runner_id, doc)
 
 
-def allowed(store, runner_id: str, runner: dict, job: dict) -> bool:
+def allowed(store, runner_id: str, runner: dict, job: dict, *, listed_doc: dict | None = None) -> bool:
     """May this runner take the user's job at all (whose jobs, which gyms, the sandbox)? Says nothing
     of whether it is online or able."""
     from gymhub.board.workers import _lease_rules
@@ -45,7 +45,8 @@ def allowed(store, runner_id: str, runner: dict, job: dict) -> bool:
         return False
     if worker == "direct":
         return _direct_may_take(job)
-    return not _lease_rules(store, worker, runner.get("capabilities"), head_start=False)(job)
+    listing = (job["gym"], listed_doc) if listed_doc is not None else None
+    return not _lease_rules(store, worker, runner.get("capabilities"), head_start=False, listing=listing)(job)
 
 
 def _direct_may_take(job: dict) -> bool:
