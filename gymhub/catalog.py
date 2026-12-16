@@ -110,12 +110,30 @@ class Watched:
 
     def __init__(self, inner):
         self.inner = inner
+        self._work_lock = threading.Lock()
+        self._work_until = 0.0
+        self._work_revision = None
         self.catalog_cache: dict = {"gyms": None, "gyms_at": 0.0, "problems": {}}
+
+    def work_revision(self):
+        """One bounded cross-instance check for the dispatcher and all idle machines.
+        Source writes replace the marker in their transaction. Force a full recovery
+        scan every six hours even for out-of-band writes that bypass the store.
+        """
+        with self._work_lock:
+            stamp = time.monotonic()
+            if stamp >= self._work_until:
+                self._work_revision = (self.inner.get("board_cache", "work") or {}).get("rev")
+                self._work_until = stamp + 300
+            return self._work_revision, int(stamp // 21600)
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
 
     def _wrote(self, collection: str, doc_id: str) -> None:
+        if collection == "users":
+            with self._work_lock:
+                self._work_until = 0.0
         if collection not in WATCHED:
             return
         gym_id = doc_id if collection == "gyms" else doc_id.split("__", 1)[0]  # problems/{gym}__{slug}
@@ -134,6 +152,12 @@ class Watched:
         result = self.inner.delete(collection, doc_id)
         self._wrote(collection, doc_id)
         return result
+
+    def delete_older(self, collection, doc_id, gym, version):
+        deleted = self.inner.delete_older(collection, doc_id, gym, version)
+        if deleted:
+            self._wrote(collection, doc_id)
+        return deleted
 
     def claim(self, collection, doc_id, expect, update):
         result = self.inner.claim(collection, doc_id, expect, update)

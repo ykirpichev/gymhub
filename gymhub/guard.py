@@ -30,7 +30,7 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 
-from gymhub.store import expires_in
+from gymhub.store import change_marker, expires_in
 
 FLUSH_SECONDS = 60
 IDLE_FLUSH_SECONDS = 600
@@ -173,15 +173,26 @@ class Metered:
                 self.fuse.add("reads", max(1, len(result["items"])))
                 return result
             return page
+        if name == "delete_older":
+            def remove(*args, **kwargs):
+                self.fuse.add("reads", 1)
+                deleted = attr(*args, **kwargs)
+                if deleted:
+                    self.fuse.add("writes", 1)
+                return deleted
+            return remove
         if name in ("set", "delete"):
             def write(*args, **kwargs):
-                self.fuse.add("writes", 1)
+                data = args[2] if len(args) > 2 else kwargs.get("data")
+                marker = change_marker(*args[:2], data) if len(args) >= 2 else None
+                self.fuse.add("writes", 1 + bool(marker))
                 return attr(*args, **kwargs)
             return write
         if name in ("claim", "transact"):
             def read_write(*args, **kwargs):
                 self.fuse.add("reads", 1)
-                self.fuse.add("writes", 1)
+                marker = change_marker(*args[:2], args[3] if len(args) > 3 else None) if len(args) >= 2 else None
+                self.fuse.add("writes", 1 + bool(marker))
                 return attr(*args, **kwargs)
             return read_write
         if name in ("watch", "watch_doc"):
@@ -225,6 +236,12 @@ class Fuse:
             if kind in ("reads", "writes"):
                 counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
                 counts[kind] += amount
+
+    def route_request(self) -> None:
+        # The router has resolved the template by now, including for zero-read requests.
+        with self._lock:
+            counts = self.by_route.setdefault(_endpoint(), {"reads": 0, "writes": 0})
+            counts["requests"] = counts.get("requests", 0) + 1
 
     @staticmethod
     def staging() -> bool:
@@ -280,7 +297,11 @@ class Fuse:
                 routes = dict(doc.get("by_route") or {})
                 for route, counts in by_route.items():
                     previous = routes.get(route, {})
-                    routes[route] = {k: previous.get(k, 0) + n for k, n in counts.items()}
+                    merged = {**previous, **{k: previous.get(k, 0) + n for k, n in counts.items()}}
+                    # Exclude traffic recorded before request counting was deployed.
+                    if "requests" in counts and "requests" not in previous and previous.get("reads"):
+                        merged["prior_reads"] = previous["reads"]
+                    routes[route] = merged
                 doc["by_route"] = routes
                 over = over_limits(doc, limits)
                 doc["resting"] = bool(over)
@@ -343,12 +364,17 @@ class Fuse:
         doc = self._store_fn().get(USAGE, today()) or {}
         limits = daily_limits()
         extra = doc.get("extra", 0)
+        routes = doc.get("by_route") or {}
+        for counts in routes.values():
+            if counts.get("requests"):
+                reads = counts["reads"] - counts.get("prior_reads", 0)
+                counts["reads_per_request"] = round(reads / counts["requests"], 3)
         return {
             "day": today(), "resting": bool(doc.get("resting")), "reason": doc.get("reason") or "",
             "used": {kind: doc.get(kind, 0) for kind in self.KINDS}, "signups": doc.get("signups", 0),
             "limits": {kind: limit * (1 + extra) for kind, limit in limits.items()}, "extra": extra,
             "closing": os.environ.get("GYMHUB_GUARD_TOPIC", "") != "",
-            "by_route": dict(sorted((doc.get("by_route") or {}).items(),
+            "by_route": dict(sorted(routes.items(),
                                     key=lambda item: -item[1]["reads"])),
         }
 

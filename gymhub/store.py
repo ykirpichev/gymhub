@@ -167,6 +167,29 @@ def _id_result(items, scope, limit, after):
     return {"items": items, "next": {"scope": scope, "id": items[-1][0]} if len(items) == limit else None}
 
 
+def change_marker(collection, doc_id, data=None):
+    """Replace a derived cache atomically with its source write, including in prefixed stores.
+    Last-seen heartbeats must not wake idle workers. Streamed job output needs no wake either.
+    """
+    # Integrity audits can encounter malformed records. Such values cannot queue work.
+    if data is not None and not isinstance(data, dict):
+        return None
+    for name in ("gyms", "gym_versions", "workers", "users", "settings", "jobs", "hosted_attempts"):
+        if not collection.endswith(name):
+            continue
+        if name == "settings" and doc_id != "activity":
+            return None
+        if name == "workers" and data and set(data) == {"last_seen"}:
+            return None
+        if name == "users" and data and not {"role", "status", "email"}.intersection(data):
+            return None
+        if name == "jobs" and (data or {}).get("status") != "queued":
+            return None
+        key = "guest" if name in ("gyms", "gym_versions") else "work"
+        return collection.removesuffix(name) + "board_cache", key
+    return None
+
+
 class Store:
     def get(self, collection: str, doc_id: str) -> Doc | None:
         raise NotImplementedError
@@ -238,6 +261,10 @@ class Store:
         """
         raise NotImplementedError
 
+    def delete_older(self, collection: str, doc_id: str, gym: str, version: int) -> bool:
+        """Remove a superseded exercise or key only if a newer publication has not replaced it."""
+        raise NotImplementedError
+
     def delete_expired(self, collection: str) -> int:
         """Delete documents whose expire_at has passed; returns how many. Firestore's TTL policy does
         this by itself, so only backends without one do anything here."""
@@ -270,9 +297,16 @@ class SqliteStore(Store):
             row = db.execute("select data from docs where coll=? and id=?", (collection, doc_id)).fetchone()
         return _loads(row[0]) if row else None
 
+    @staticmethod
+    def _mark(db, collection, doc_id, data=None):
+        marker = change_marker(collection, doc_id, data)
+        if marker:
+            db.execute("insert or replace into docs values (?, ?, ?)", (*marker, _dumps({"rev": uuid.uuid4().hex})))
+
     def set(self, collection, doc_id, data, merge=False):
         with self._lock, self._connect() as db:
             db.execute("begin immediate")
+            self._mark(db, collection, doc_id, data)
             if merge:
                 row = db.execute("select data from docs where coll=? and id=?", (collection, doc_id)).fetchone()
                 if row:
@@ -284,8 +318,18 @@ class SqliteStore(Store):
             db.execute("commit")
 
     def delete(self, collection, doc_id):
-        with self._connect() as db:
+        with self._lock, self._connect() as db:
+            db.execute("begin immediate")
             db.execute("delete from docs where coll=? and id=?", (collection, doc_id))
+            self._mark(db, collection, doc_id)
+            db.execute("commit")
+
+    def delete_older(self, collection, doc_id, gym, version):
+        with self._connect() as db:
+            return bool(db.execute(
+                "delete from docs where coll=? and id=? and json_extract(data, '$.gym')=? "
+                "and coalesce(json_extract(data, '$.version'), 0) < ?", (collection, doc_id, gym, version)
+            ).rowcount)
 
     def delete_expired(self, collection):
         cutoff = datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -359,6 +403,7 @@ class SqliteStore(Store):
             if any(doc.get(key) != value for key, value in expect.items()):
                 db.execute("rollback")
                 return False
+            self._mark(db, collection, doc_id, update)
             doc.update(update)
             db.execute("update docs set data=? where coll=? and id=?", (_dumps(doc), collection, doc_id))
             db.execute("commit")
@@ -370,6 +415,7 @@ class SqliteStore(Store):
             try:
                 row = db.execute("select data from docs where coll=? and id=?", (collection, doc_id)).fetchone()
                 new = fn(_loads(row[0]) if row else None)
+                self._mark(db, collection, doc_id, new)
                 db.execute(
                     "insert or replace into docs (coll, id, data) values (?, ?, ?)", (collection, doc_id, _dumps(new))
                 )
@@ -431,11 +477,41 @@ class FirestoreStore(Store):
         snapshot = self._ref(collection, doc_id).get()
         return snapshot.to_dict() if snapshot.exists else None
 
+    def _mark(self, batch, collection, doc_id, data=None):
+        marker = change_marker(collection, doc_id, data)
+        if marker:
+            batch.set(self._ref(*marker), {"rev": uuid.uuid4().hex})
+
     def set(self, collection, doc_id, data, merge=False):
-        self._ref(collection, doc_id).set(data, merge=merge)
+        if not change_marker(collection, doc_id, data):
+            self._ref(collection, doc_id).set(data, merge=merge)
+            return
+        batch = self.client.batch()
+        batch.set(self._ref(collection, doc_id), data, merge=merge)
+        self._mark(batch, collection, doc_id, data)
+        batch.commit()
 
     def delete(self, collection, doc_id):
-        self._ref(collection, doc_id).delete()
+        if not change_marker(collection, doc_id):
+            self._ref(collection, doc_id).delete()
+            return
+        batch = self.client.batch()
+        batch.delete(self._ref(collection, doc_id))
+        self._mark(batch, collection, doc_id)
+        batch.commit()
+
+    def delete_older(self, collection, doc_id, gym, version):
+        ref = self._ref(collection, doc_id)
+
+        @self._firestore.transactional
+        def apply(txn):
+            row = ref.get(transaction=txn).to_dict() or {}
+            if row.get("gym") != gym or (row.get("version") or 0) >= version:
+                return False
+            txn.delete(ref)
+            return True
+
+        return apply(self.client.transaction())
 
     def where(self, collection, field, value):
         from google.cloud.firestore_v1.base_query import FieldFilter
@@ -524,6 +600,7 @@ class FirestoreStore(Store):
             if any(doc.get(key) != value for key, value in expect.items()):
                 return False
             txn.update(ref, update)
+            self._mark(txn, collection, doc_id, update)
             return True
 
         return apply(transaction)
@@ -536,6 +613,7 @@ class FirestoreStore(Store):
             snapshot = ref.get(transaction=txn)
             new = fn(snapshot.to_dict() if snapshot.exists else None)
             txn.set(ref, new)
+            self._mark(txn, collection, doc_id, new)
             return new
 
         return apply(self.client.transaction())
@@ -575,6 +653,9 @@ class PrefixedStore(Store):
 
     def delete(self, collection, doc_id):
         return self.inner.delete(self.prefix + collection, doc_id)
+
+    def delete_older(self, collection, doc_id, gym, version):
+        return self.inner.delete_older(self.prefix + collection, doc_id, gym, version)
 
     def where(self, collection, field, value):
         return self.inner.where(self.prefix + collection, field, value)

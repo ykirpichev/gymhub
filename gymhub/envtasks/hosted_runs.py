@@ -445,10 +445,14 @@ def _wake_dispatcher():
 def sweep(store, *, idle_backoff=False) -> list[dict]:
     """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
     global _empty_until
+    revision = store.work_revision() if idle_backoff and hasattr(store, "work_revision") else None
     with _poll_lock:
         generation = _generation
-        if idle_backoff and _empty_until and _empty_until[0] is store and time.monotonic() < _empty_until[1]:
-            return []
+        if idle_backoff and _empty_until and _empty_until[0] is store:
+            if revision is not None and revision == _empty_until[2]:
+                return []
+            if revision is None and time.monotonic() < _empty_until[1]:
+                return []
     attempts = store.where(COLLECTION, "open", True)
     if attempts:
         _wake_dispatcher()
@@ -456,7 +460,7 @@ def sweep(store, *, idle_backoff=False) -> list[dict]:
         with _poll_lock:
             # A launch can commit while the query is in flight.
             if generation == _generation:
-                _empty_until = (store, time.monotonic() + IDLE_SWEEP_SECONDS)
+                _empty_until = (store, time.monotonic() + IDLE_SWEEP_SECONDS, revision)
     pending = []
     for sid, doc in attempts:
         still_open = False

@@ -1059,13 +1059,18 @@ def test_empty_dispatcher_backs_off_and_launch_wakes_next_tick(live, monkeypatch
         return where(*args)
     monkeypatch.setattr(t.store, "where", counted)
     monkeypatch.setattr(runs.time, "monotonic", lambda: tick)
+    monkeypatch.setattr(t.store, "_work_until", 0.0)  # reset pre-fixture monotonic time
     for tick in range(0, 360, 60):
         assert hosted_execution.poll() == {"runs": []}
-    assert queries == [0, 300]
+    assert queries == [0]  # five-minute shared marker was unchanged
+    t.store.inner.set("hosted_attempts", "changed-elsewhere", {"open": False})
+    tick = 600
+    assert hosted_execution.poll() == {"runs": []}
+    assert queries == [0, 600]
     launched(t)
-    for tick in (360, 420):
+    for tick in (660, 720):
         assert len(hosted_execution.poll()["runs"]) == 2
-    assert queries == [0, 300, 360, 420]
+    assert queries == [0, 600, 660, 720]
 
 
 def test_launch_during_empty_query_cannot_be_lost(live, monkeypatch):

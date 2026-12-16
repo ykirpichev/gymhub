@@ -125,7 +125,7 @@ app.router.on_startup.append(_restore_daily_limits)
 
 def _seed_courses_at_start():
     # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
-    # running after start may be throttled between requests. An unchanged course takes one read.
+    # running after start may be throttled between requests. An already seeded revision takes one read.
     seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
     seeding.start()
     seeding.join(timeout=60)
@@ -406,7 +406,10 @@ async def guard_requests(request: Request, call_next):
     elif _catalog_deferred and not fuse.resting:
         await run_in_threadpool(_resume_catalog)
     with guard.request_usage(request.scope):
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        finally:
+            fuse.route_request()
     if hosted and not bucket and 200 <= response.status_code < 300 and request.path_params.get("run_id"):
         limiter.hosted_bucket(path, auth_header, verified_run=request.path_params["run_id"])
     fuse.add("egress", int(response.headers.get("content-length") or 0))
@@ -414,7 +417,7 @@ async def guard_requests(request: Request, call_next):
         if fuse.staging():
             await run_in_threadpool(fuse.flush, if_due=True)
         else:
-            asyncio.get_running_loop().run_in_executor(None, fuse.flush)
+            asyncio.get_running_loop().run_in_executor(None, lambda: fuse.flush(if_due=True))
     return response
 
 

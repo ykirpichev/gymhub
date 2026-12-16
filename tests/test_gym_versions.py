@@ -399,7 +399,7 @@ def test_repo_publication_indexes_only_runnable_guest_steps_without_a_cold_scan(
     guest = client(board)
     path = "/api/guest/courses"
     [course] = guest.get(path).json()["courses"]
-    assert counter.reads == 3  # two gym docs, one published version, no exercise query
+    assert counter.reads == 4  # marker, two gym docs, one published version, no exercise query
     assert [s["slug"] for s in course["steps"]] == ["sum_list"]
     assert all(k not in course["steps"][0] for k in ("examples", "starters", "editorial", "answer"))
     assert guest.get(path + "/hello/is_palindrome").status_code == 404
@@ -408,3 +408,38 @@ def test_repo_publication_indexes_only_runnable_guest_steps_without_a_cold_scan(
     assert guest.get(path + "/hello/sum_list").status_code == 404
     board.store.set("gyms", "hello", {"bundle": {"sha": "changed"}}, merge=True)
     assert guest.get(path).json() == {"courses": []}
+
+
+def test_catalog_delta_removes_only_superseded_rows_and_repairs_drift(tmp_path):
+    from gymhub import guard, gymversions
+    from gymhub.blobs import FileBlobs
+    from gymhub.store import SqliteStore
+    import json
+
+    raw = SqliteStore(tmp_path / "delta.db")
+    meter = guard.Fuse(lambda: raw)
+    store = guard.Metered(raw, meter)
+    blobs = FileBlobs(tmp_path / "objects")
+    questions = [{"slug": str(i), "kind": "choice"} for i in range(100)]
+
+    def publish(number, rows):
+        version = {"sha": str(number) * 64, "version": number}
+        manifest = {"gym": {"title": "Quiz"}, "problems": rows}
+        blobs.put(gymversions.catalog_key("quiz", version["sha"]), json.dumps(manifest).encode())
+        prior = gymversions._previous_catalog(blobs, "quiz", store.get("gyms", "quiz") or {})
+        gymversions._publish(store, "quiz", version, manifest, {}, prior)
+        gymversions._publish_keys(store, "quiz", version, manifest, {}, prior)
+
+    publish(1, questions)
+    before = meter.pending["reads"]
+    publish(2, [{"slug": "1"}, *questions[2:]])
+    assert meter.pending["reads"] - before <= 7
+    assert raw.get("problems", "quiz__0") is None
+    assert raw.get("answer_keys", "quiz__0") is None
+    assert raw.get("answer_keys", "quiz__1") is None
+    assert raw.get("problems", "quiz__1")["version"] == 2
+    raw.set("problems", "quiz__orphan", {"gym": "quiz", "version": 1})
+    raw.set("answer_keys", "quiz__2", {"gym": "quiz", "version": 4})
+    publish(3, questions[3:])
+    assert raw.get("problems", "quiz__orphan") is None
+    assert raw.get("answer_keys", "quiz__2")["version"] == 4

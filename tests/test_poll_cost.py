@@ -317,8 +317,7 @@ def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
             assert hosted_execution.poll() == {"runs": []}
         if with_worker and elapsed == beat:
             meter.add("requests", 1)
-            worker = workers.current_worker(request("heartbeat"))
-            reply = workers.heartbeat(workers.Heartbeat(gyms=["algo"]), worker)
+            reply = workers.report_heartbeat(workers.Heartbeat(gyms=["algo"]), request("heartbeat"))
             beat += reply["heartbeat_ms"] // 1000 + 2
         if with_worker and elapsed % 30 == 0:
             meter.add("requests", 1)
@@ -330,7 +329,7 @@ def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
     meter.flush()  # include the final partial batch and its metering transaction
     reads = meter.totals["reads"] + meter.pending["reads"]
     print("Idle daily reads", reads)
-    assert 400 <= reads < (2000 if with_worker else 500)
+    assert 400 <= reads < 500
     assert not meter.resting
 
 
@@ -495,3 +494,48 @@ def test_home_with_online_member_worker_does_not_reread_every_gym(board, monkeyp
     job = {"uid": worker.owner_uid, "gym": "algo", "bundle": doc["bundle"], "action": "test"}
     skip = workers._lease_rules(board.store, worker, {"bundles": True}, listing=("algo", doc))
     assert skip(job)
+
+
+@pytest.mark.workers_only
+@pytest.mark.parametrize("change", ["disabled", "revoked", "job"])
+def test_idle_worker_sees_remote_changes_within_five_minutes(board, monkeypatch, change):
+    from gymhub import catalog
+    from gymhub.board import workers
+
+    tick = 0
+    monkeypatch.setattr(time, "monotonic", lambda: tick)
+    _owner, ann, _bob, machine, wid = _setup(board)
+    assert _lease(machine) is None
+    assert wid in workers._empty_queues
+    remote = catalog.Watched(board.store.inner)
+    if change == "disabled":
+        remote.set("users", "g_2", {"status": "disabled"}, merge=True)
+    elif change == "revoked":
+        remote.set("workers", wid, {"revoked": True}, merge=True)
+    else:
+        remote.set("workers", wid, {"owner_active_at": time.time()}, merge=True)
+        remote.set("jobs", "remote", {**JOB, "uid": "g_2", "status": "queued", "created_at": time.time()})
+    tick = 300
+    if change == "job":
+        assert _lease(machine)["id"] == "remote"
+    else:
+        response = machine.post("/v1/worker/lease", json={"gyms": ["algo"]})
+        assert response.status_code == (401 if change == "revoked" else 403)
+        assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).status_code == response.status_code
+
+
+def test_work_and_guest_markers_are_scoped_and_heartbeats_do_not_wake(tmp_path):
+    from gymhub.store import PrefixedStore
+    raw = SqliteStore(tmp_path / "markers.db")
+    staging = PrefixedStore(raw, "staging-")
+    staging.set("gyms", "gym", {"visibility": "public"})
+    rev = staging.get("board_cache", "guest")
+    assert rev and raw.get("board_cache", "guest") is None
+    assert staging.claim("gyms", "gym", {"visibility": "public"}, {"hidden": True})
+    assert staging.get("board_cache", "guest") != rev
+    staging.set("workers", "w", {"revoked": False})
+    rev = staging.get("board_cache", "work")
+    staging.set("workers", "w", {"last_seen": 1}, merge=True)
+    assert rev and staging.get("board_cache", "work") == rev
+    staging.transact("users", "u", lambda _: {"status": "disabled"})
+    assert staging.get("board_cache", "work") != rev and raw.get("board_cache", "work") is None
