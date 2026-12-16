@@ -38,8 +38,15 @@ def test_guided_foundations(course):
 def test_opening_experiment_and_course_links(course):
     first_unit = course.manifest["tracks"][1]
     first = first_unit["exercises"]
-    assert first[:3] == ["quantum_intro", "bell_counts", "certify_bell"]
-    assert course.meta(first[0])["kind"] == "lesson"
+    assert first[:5] == ["quantum_intro", "bell_counts", "same_counts", "bell_matrix", "certify_bell"]
+    assert "#/gym/quantum-computing/same_counts" in course.answer_key("bell_counts")["explanation"]
+    # Guests skip the graded problem. Both paths should reach the same worked examples before the proof.
+    for slug, following in (("quantum_intro", "same_counts"), ("same_counts", "bell_matrix"),
+                            ("bell_matrix", "certify_bell")):
+        assert course.meta(slug)["kind"] == "lesson"
+        assert f"#/gym/quantum-computing/{following}" in course.statement(slug)
+        assert "<details" in course.statement(slug)
+    assert "quantum mode=bell step=3" in course.statement("same_counts")
     assert "quantum mode=bell step=3" in course.statement(first[0])
     slugs = set(course.slugs())
     for slug in slugs:
