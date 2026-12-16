@@ -124,6 +124,7 @@ const guestPractice = (() => {
           const last = read("last");
           const rows = courses.flatMap(course => {
             const steps = course.steps;
+            const story = courseStory(course);
             const match = !words || course.title.toLowerCase().includes(words);
             const matches = match ? steps : steps.filter(s => [s.title, s.track, kind[s.kind]].join(" ").toLowerCase().includes(words));
             if (!matches.length) return [];
@@ -137,6 +138,7 @@ const guestPractice = (() => {
             return [`<details class="guest-course panel" ${!match ? "open" : ""}>
               <summary>${courseMark(course)}<span><b>${esc(course.title)}</b><small>${esc(counts)}</small></span>
                 <span class="guest-count">${completed}/${steps.length}</span></summary>
+              ${story ? `<p class="guest-intro">${esc(story.hook)}</p>` : ""}
               <a class="guest-continue" href="#/gym/${keyFor(course,next)}">${resume ? "Resume" : completed === steps.length ? "Review" : "Start"} · ${esc(next.title)} →</a>
               ${matches.map(step => `<a class="guest-step" href="#/gym/${keyFor(course,step)}">
                 <span>${done(course,step) ? "✓ " : ""}${esc(step.title)}</span><small>${kind[step.kind]}</small></a>`).join("")}
@@ -187,7 +189,7 @@ const guestPractice = (() => {
     draft(pad.editor, "scratch", view.querySelector("#scratch-status"));
   }
 
-  async function activity(gym, slug, here) {
+  async function activity(gym, slug, here, previousSlug) {
     const key = encodeURIComponent(gym) + "/" + encodeURIComponent(slug);
     const [step, {courses}] = await Promise.all([problem(key), catalog()]);
     if (location.hash !== here) return;
@@ -195,16 +197,19 @@ const guestPractice = (() => {
     const pos = course?.steps.findIndex(s => s.slug === slug) ?? -1;
     if (pos < 0) throw new Error("Unavailable");
     const next = course.steps[pos + 1];
+    const moment = storyMoment(courseStory(course), course.steps, pos, previousSlug);
     const code = step.kind === "code";
     save("last", key);
-    view.innerHTML = `<article class="studio guest-activity">
+    view.innerHTML = `<article class="studio guest-activity" data-slug="${esc(slug)}">
       <header class="studio-head"><a class="guest-back" href="#/gyms">← All courses</a><span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
       <div class="guest-work ${code ? "coding" : ""}">
         <section class="panel"><span class="eyebrow">${kind[step.kind]}</span><h1>${esc(step.title)}</h1>
           ${code ? '<button class="guest-jump">Jump to Python editor ↓</button>' : ""}
+          ${moment.before}
           <div class="markdown">${md(step.statement)}</div>
           ${(step.hints || []).map((h,i) => `<details><summary>Hint ${i+1}</summary><div class="markdown">${md(h)}</div></details>`).join("")}
           <div id="guest-check"></div>
+          ${moment.after}
         </section>
         ${code ? `<section class="panel guest-code"><div class="studio-head"><h2>Python</h2><button id="guest-reset">Restore starter</button></div>
           <div id="guest-editor"></div><div class="studio-head"><button class="primary" id="guest-run">Run examples</button><small id="guest-save">Drafts stay in this browser</small></div>
@@ -304,6 +309,7 @@ const guestPractice = (() => {
 
   async function render() {
     const here = location.hash;
+    const previousSlug = view.querySelector(".guest-activity")?.dataset.slug;
     clearTimers();
     window.scrollTo(0,0);
     view.innerHTML = '<p class="muted" role="status">Loading practice…</p>';
@@ -321,7 +327,7 @@ const guestPractice = (() => {
       if (area === "tasks" && section === "benchmarks") return await agentBench.render(id);
       if (area === "tasks" && section === "lab") return visualLabs.render(id);
       if (area === "tasks") return section === "drill" ? renderDrill(id) : simulations();
-      if (area === "gym" && section && id) return await activity(section,id,here);
+      if (area === "gym" && section && id) return await activity(section,id,here,previousSlug);
       if (area === "plans") {
         if (section === "scratch") return await scratch(here);
         if (section === "debug" || section === "numpy" || section === "retention") return await studyPlans.render(parts);

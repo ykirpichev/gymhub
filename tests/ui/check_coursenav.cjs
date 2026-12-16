@@ -25,6 +25,8 @@ async function main() {
 
   await page.goto(`${base}/${href(second)}`, { waitUntil: "load" });
   await at(second, "opening the page");
+  const opening = page.locator(".chapter-opening");
+  if (gym === "ml-fundamentals" && !await opening.isVisible()) problems.push("deep link has no chapter context");
   const links = await page.evaluate(() => ({
     prev: document.querySelector(".cn-top .cn-prev")?.getAttribute("href"),
     next: document.querySelector(".cn-top .cn-next")?.getAttribute("href"),
@@ -37,6 +39,7 @@ async function main() {
   await notTyping();
   await page.keyboard.press("]");
   await at(third, "]");
+  if (gym === "ml-fundamentals" && await opening.count()) problems.push("opening repeated on the next question");
   await notTyping();
   await page.keyboard.press("[");
   await at(second, "[");
@@ -60,6 +63,14 @@ async function main() {
   if (prevOnFirst) problems.push("the first exercise has a Previous link");
   const drawerOpen = await page.evaluate(() => !document.querySelector("#course-toc")?.classList.contains("hidden"));
   if (drawerOpen) problems.push("Contents stayed open after picking an exercise");
+
+  if (gym === "ml-fundamentals") {
+    if (!await opening.isVisible()) problems.push("course opening is missing");
+    const last = toc.items.at(-1).split("/").pop();
+    await page.goto(`${base}/${href(last)}`);
+    await at(last, "closing the course");
+    if (!await page.locator(".course-reflection").isVisible()) problems.push("final reflection is missing");
+  }
 
   await browser.close();
   console.log(JSON.stringify({ problems }));
