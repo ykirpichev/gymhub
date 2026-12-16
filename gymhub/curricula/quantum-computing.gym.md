@@ -391,7 +391,13 @@ Keep **Shape B** and **Energy**. Prepare **Left only**. The final H sends `[1, 0
 
 <details class="qc-prep"><summary>Could the average be an energy you never saw?</summary><p>Yes. With 47 zeros and 53 ones, the average would be (47 × 1.4 + 53 × 2.6)/100 = 2.036. The theoretical mean is 2. Neither is an individual reading. A low average and a reliable ground-state preparation are different claims.</p></details>
 
-We knew exactly how our simulator prepared the electron. In the lab, the source might be faulty. How could you test the preparation using only the bits you receive?
+#### Before you leave the lab
+
+Close the simulator and try to describe your measurement to another student. Which gate did you add, what did you measure, and what did you learn that a site detector could never tell you?
+
+<details class="qc-prep"><summary>Check your explanation before Unit 1</summary><p>Both energy states put half the probability on each site. H combines the amplitudes so that equal signs give 0 and opposite signs give 1. The choice of measurement determines which distinction we can see. If that step is unclear, <a href="#/gym/quantum-computing/wave_signs">replay the interference experiment</a>.</p></details>
+
+The chemist now wants to include a second particle. Before trusting a calculation with two qubits, she needs to check whether the device can prepare them in the right joint state. We’ll test it on a pair whose behavior we can predict by hand.
 
 **Continue to Unit 1.** [Can two detectors tell an entangled pair from a shared coin?](#/gym/quantum-computing/quantum_intro)
 
@@ -401,11 +407,13 @@ Derive a state-independent Bell fidelity bound, simulate a partial trace and qua
 ## What can you learn from two bits?
 id: quantum_intro
 difficulty: medium
-minutes: 9
+minutes: 11
 summary: Run a two-qubit experiment and discover why the choice of measurement matters.
 concepts: qubits, measurement basis, interference, entanglement
 
-In the [two-site lab](#/gym/quantum-computing/energy_lab), the two energy states looked identical when we measured position. A final H made them easy to tell apart. We’ll try that strategy on the [pair we built with CNOT](#/gym/quantum-computing/joint_states). Now imagine a device with two outputs, A and B. Each looks random on its own, yet every time A reads 1, B reads 1 too. The same goes for 0.
+In the [two-site lab](#/gym/quantum-computing/energy_lab), one qubit represented two possible locations. Now we use **two qubits**. Each shot produces two bits, one from A and one from B. Our question changes from “Which site clicked?” to “Do the two bits agree?”
+
+Recall the [pair we built with CNOT](#/gym/quantum-computing/joint_states). Its amplitudes in the order 00, 01, 10, 11 were [s, 0, 0, s], with s = 1/√2. Each bit looks random on its own. Together they always agree in a direct measurement.
 
 One possibility is **entanglement**. An entangled pair has a joint quantum state that we cannot reproduce by preparing the two qubits separately, even if we coordinate those preparations with a shared coin. Before we accept that explanation, let’s see how far the coin alone can get us.
 
@@ -423,17 +431,27 @@ One **shot** means preparing a fresh pair and measuring it once. The two sources
 
 #### Change what you measure
 
-1. **Predict.** If you measure two matching bits 100 times, have you proved that the qubits are entangled? Write down one alternative explanation.
-2. **Measure in Z.** At step 3, leave **Error** set to **None**. Select **Run 100 shots**. Count the disagreements by adding the counts for 01 and 10.
-3. **Measure in X.** Select **H on both** at step 4. Run 100 fresh shots. Compare the number of disagreements with your prediction.
+We’ll use the same last gate as in the chemistry lab. **Z readout** means measuring directly. **X readout** means applying H to each qubit and then measuring. The X here names the measurement basis. Leave the simulator’s Error menu at **None**.
+
+1. **Predict.** If we apply H to each member of a fixed 00 pair, how often should the two bits disagree? List the four possible outputs first.
+2. **Measure in Z.** The simulator prepares the Bell pair. At step 3 select **Run 100 shots**. Add the counts for 01 and 10 to find the number of disagreements.
+3. **Measure in X.** Select **H on both** at step 4. Run 100 fresh shots. Compare the number of disagreements with your prediction for 00.
 
 ```widget
 quantum mode=bell step=3
 ```
 
-H is the Hadamard gate. Applying it to each qubit just before readout lets you measure in a different basis, called X. The ideal Bell pair still gives matching bits. For the coin source, H turns either definite input into a 50–50 result on each qubit, independently. The two bits now disagree **half the time**.
+#### Why does the coin give a different answer?
 
-The bars show **amplitudes**, the numbers whose squared magnitudes give the outcome probabilities. Try **Z on A** in the Error menu. Compare steps 3 and 4 again. At step 3 the sign of one amplitude flips, but its probability stays the same. At step 4 the bits always disagree. This is **interference** at work. The final gates combine amplitudes so a previously invisible sign changes which outcomes can occur.
+For a fixed 00 input, H gives each qubit equal odds independently. All four strings occur with probability ¼. Two of them, 01 and 10, disagree. Starting from 11 changes some signs but leaves all four probabilities at ¼. So the shared coin gives **50% disagreements** in X.
+
+A Bell pair contains both contributions in the same state. We add their amplitudes before squaring, just as we did with one qubit. Follow the paths to a single mismatch, 01.
+
+<details class="qc-prep"><summary>Work through the cancellation for 01</summary><p>Each component starts with amplitude s. From 00 the two H gates contribute s × s = ½ to the path to 01. From 11 they contribute s × (−s) = −½. The combined amplitude is s/2 − s/2 = 0. Swapping A and B gives the same cancellation for 10. That leaves only matching outcomes.</p></details>
+
+**Check yourself.** In 100 X shots, how many disagreements would you expect from a batch with 80 Bell trials and 20 coin trials?
+
+<details class="qc-prep"><summary>Count the trials that can disagree</summary><p>Only the coin trials contribute, giving 20 × ½ = 10 expected disagreements. Now reverse that reasoning. If you observe the disagreements, can you estimate the number of coin trials?</p></details>
 
 #### Read a laboratory record
 
@@ -455,6 +473,8 @@ Suppose an unknown device sends a Bell pair on some trials and a shared coin on 
 </section>
 
 **Your turn.** [Interpret a new pair of measurements](#/gym/quantum-computing/bell_counts).
+
+**Next lesson.** [Can a different source explain these same 30 disagreements?](#/gym/quantum-computing/same_counts)
 
 ## Lab notebook · Infer the mixture
 id: bell_counts
@@ -484,18 +504,147 @@ Observed X mismatch rate [[0.20 ± 0.0001]]. Estimated Bell fraction [[0.60 ± 0
 ### Explanation
 The X row contains 300 trials with 29 + 31 = 60 mismatches. The observed rate is 0.20. Because only half the shared-bit trials are expected to disagree, their estimated fraction is twice 0.20, or 0.40. That leaves 0.60 for Bell pairs. The model predicts 500 × 0.20 = 100 disagreements on average.
 
-A different preparation error could also explain these data. In the [next lecture](#/gym/quantum-computing/certify_bell) you will use the two measurements to bound the overlap with a Bell pair without assuming this mixture.
+You estimated the fraction under the stated two-source model. In the [next lesson](#/gym/quantum-computing/same_counts), try a different explanation for the disagreements in the worked example.
+
+## Can two different sources explain the same counts?
+id: same_counts
+difficulty: medium
+minutes: 5
+summary: Use the same measurement record to test two explanations and identify what the data actually determine.
+concepts: statistical inference, phase errors, model assumptions
+
+Return to the [worked example](#/gym/quantum-computing/quantum_intro). In Z all 200 pairs agreed. In X we saw 30 disagreements out of 200. We estimated that the source sent our target Bell pair 70% of the time. A lab partner looks at the same numbers and gets **85%**. Where did the extra 15 percentage points come from?
+
+Let’s use the observed rates as if they were exact while we compare the explanations. We’ll account for the uncertainty from 200 shots later.
+
+#### Two explanations for 30 disagreements
+
+Our target has equal signs on the amplitudes for 00 and 11. Call it the **plus pair**. A Z gate on the first qubit changes the sign on 11. Call that the **minus pair**. Both pairs still give only 00 and 11 in Z.
+
+**Make a prediction.** What will the minus pair do in X? In the simulator choose **Z on A** under Error. Compare step 3 with step 4, **H on both**. Run 100 shots at each step. Switch back to **None** to check the plus pair.
+
+```widget
+quantum mode=bell step=3
+```
+
+<details class="qc-prep"><summary>Which outcomes changed?</summary><p>In X the plus pair always agrees. The minus pair always disagrees. Changing the sign switches which outputs cancel, just as it did in the one-qubit interference experiment.</p></details>
+
+Now count how many trials each explanation needs to produce 30 disagreements on average.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 182" role="img" aria-label="Of 200 trials, model A uses 140 plus pairs and 60 coin trials. Model B uses 170 plus pairs and 30 minus pairs. Both predict 30 disagreements in X.">
+<g class="q-label"><text x="200" y="21">A · Half the coin trials disagree</text><text x="200" y="108">B · Every minus pair disagrees</text></g>
+<g class="q-gate"><rect x="20" y="33" width="250" height="36" rx="6"/><rect x="20" y="120" width="304" height="36" rx="6"/></g>
+<g class="q-invert"><rect x="274" y="33" width="106" height="36" rx="6"/><rect x="328" y="120" width="52" height="36" rx="6"/></g>
+<g class="q-symbol"><text x="145" y="57">140 plus</text><text x="327" y="57">60 coin</text><text x="172" y="144">170 plus</text><text x="354" y="144">30</text></g>
+</svg>
+<figcaption>Expected counts for 200 trials. Both explanations give 170 agreements in X, but they assign those agreements to different preparations.</figcaption>
+</figure>
+
+- **A · Shared coin.** Of the 60 coin trials, about 30 agree and 30 disagree. The other 140 trials are plus pairs. The fraction prepared as plus pairs is 140/200 = 70%.
+- **B · Sign error.** All 30 minus pairs disagree. The remaining 170 trials are plus pairs. Now the fraction is 170/200 = 85%.
+
+**Try a new record.** Suppose 10 of 100 pairs disagree in X and none disagree in Z. What fraction of plus pairs would each explanation predict?
+
+<details class="qc-prep"><summary>Check both estimates</summary><p>A needs 20 coin trials, leaving 80 plus pairs. B needs 10 minus pairs, leaving 90 plus pairs. Even perfectly precise disagreement rates cannot tell us which recipe the source used.</p></details>
+
+#### Change the question
+
+The chemist needs to know how well the output will work in the next calculation. She can test the state that arrived even if the device kept no record of how it was made. Imagine an ideal test that accepts the plus pair with certainty and rejects every state perpendicular to it. The probability of passing this test is called **fidelity** to the plus pair. We use the squared-overlap convention throughout.
+
+A coin trial can also pass that test. In the next lesson you’ll calculate its chance and see why both recipes above give the same fidelity.
+
+**Next.** [Build a matrix for each recipe](#/gym/quantum-computing/bell_matrix).
+
+## From a hidden sign to a density matrix
+id: bell_matrix
+difficulty: medium
+minutes: 8
+summary: Build a small matrix one entry at a time and use it to distinguish the source recipe from the state it produces.
+concepts: outer product, density matrix, coherence, fidelity
+
+In the [two explanations for the same data](#/gym/quantum-computing/same_counts), one source sometimes sent a shared coin and the other sometimes sent a minus pair. Let’s calculate what arrives at the detector.
+
+In Z, these two sources produce only 00 and 11. For the next few steps, keep just those two entries in that order. In this smaller table, [1, 0] means 00 and [0, 1] means 11. The plus pair is [s, s] and the minus pair is [s, −s], with s = 1/√2.
+
+#### 1 · Make a table of products
+
+For a single pure state, put the amplitudes down the left and their complex conjugates across the top. Multiply the row and column labels to fill each cell. This is an **outer product**. Our numbers are real, so conjugating them changes nothing.
+
+| Plus pair | 00 (s) | 11 (s) |
+|---|---|---|
+| 00 (s) | s × s = ½ | s × s = ½ |
+| 11 (s) | s × s = ½ | s × s = ½ |
+
+The diagonal gives the ordinary Z probabilities. The other two entries track how the components can interfere. We call these entries **coherences**.
+
+**Your turn.** Replace the second s with −s on both edges. Which cells change sign?
+
+<details class="qc-prep"><summary>Check the minus pair</summary><p>The diagonal still reads ½, ½ because each sign there appears twice. Both off-diagonal entries become −½. The Z probabilities alone hide the difference.</p></details>
+
+#### 2 · Average over preparations
+
+When the source randomly chooses a preparation, make its product table first, then average the tables with the source probabilities. The result is a **density matrix**, written ρ. A fair shared coin gives 00 half the time and 11 otherwise. Each individual table has a single 1 on its diagonal. Their average has zeros off the diagonal.
+
+| State | Diagonal entries | Off-diagonal entries |
+|---|---|---|
+| Plus | ½, ½ | ½, ½ |
+| Coin | ½, ½ | 0, 0 |
+| Minus | ½, ½ | −½, −½ |
+
+All three have the same diagonal. We can compare the recipes by working out just the top right entry. The bottom left is its complex conjugate.
+
+- **A.** 70% plus and 30% coin give 0.70 × ½ + 0.30 × 0 = 0.35.
+- **B.** 85% plus and 15% minus give 0.85 × ½ − 0.15 × ½ = 0.35.
+
+Both recipes give the same matrix. That’s a stronger result than matching two sets of counts. **No measurement on the delivered pair alone can distinguish these recipes.**
+
+#### 3 · Ask how well the state matches the target
+
+To test for a normalized target vector, multiply the density matrix by that vector. Then take the inner product of the target with the result. We call this number F. Here the target is the plus pair.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Fidelity</span>
+<h4>How often would the plus-pair test pass?</h4>
+<ol>
+<li><b>Multiply the first row.</b> For the target [s, s], we get 0.50s + 0.35s = 0.85s.</li>
+<li><b>Multiply the second row.</b> We get 0.35s + 0.50s = 0.85s. The result is [0.85s, 0.85s].</li>
+<li><b>Take the inner product.</b> Multiply corresponding entries by the conjugated target entries and add. This gives F = 0.85s² + 0.85s² = 0.85.</li>
+</ol>
+<details><summary>What would the shared coin alone score?</summary><p>Set the off-diagonal entries to zero. Each row gives 0.50s, so F = 0.50. That explains recipe A’s score. The plus trials contribute 0.70 and the coin trials contribute 0.30 × 0.50 = 0.15.</p></details>
+</section>
+
+In symbols, the target column is called |Φ⁺⟩ and its conjugate row is ⟨Φ⁺|. The calculation you just did is $F=\langle\Phi^+|\rho|\Phi^+\rangle$.
+
+**Check your understanding.** Suppose the two diagonal entries stay at ½ but the off-diagonal entries fall to 0.20. Predict F before opening the answer.
+
+<details class="qc-prep"><summary>Check your multiplication</summary><p>Each row gives 0.70s. The target therefore passes with probability 0.70. The sum of the diagonal entries is still one. This sum is called the trace.</p></details>
+
+#### 4 · Bring back the missing outcomes
+
+Put 01 and 10 back between 00 and 11. For our two recipes the extra rows and columns are zero. The four corners still contain the numbers you calculated.
+
+$$\rho=\begin{pmatrix}
+0.50&0&0&0.35\\
+0&0&0&0\\
+0&0&0&0\\
+0.35&0&0&0.50
+\end{pmatrix}.$$
+
+A real device might also produce 01 or 10 in Z. Then our two-entry shortcut fails. We’ll keep all four outcomes and see how much we can prove without reconstructing every cell. For more practice, see [IBM Quantum Learning on density matrices](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/density-matrices/density-matrix-basics).
+
+**Next.** [Bound the fidelity when either measurement can fail](#/gym/quantum-computing/certify_bell).
 
 ## Can two measurement settings certify entanglement?
 id: certify_bell
 difficulty: hard
-minutes: 13
+minutes: 15
 summary: Bound the Bell fidelity of an arbitrary two-qubit state using two commuting observables.
 concepts: density operators, entanglement witness, Born rule, stabilizers, Bell fidelity
 
-The [lab notebook](#/gym/quantum-computing/bell_counts) asked how often a device used one of two known preparations. What if the device can prepare other states? Now consider **every** source that prepares the qubits separately, possibly using shared randomness. Each such preparation is a product state, and randomly choosing among them gives a mixture of product states.
+In the [matrix calculation](#/gym/quantum-computing/bell_matrix) we found a fidelity of 0.85 by writing down the whole state. Now the device sometimes produces 01 and 10 too. We have only two sets of counts. Can we say how low the fidelity could be, even in the worst case?
 
-Our target Bell pair is $\lvert\Phi^+\rangle=(\lvert00\rangle+\lvert11\rangle)/\sqrt2$. The symbols $\lvert00\rangle$ and $\lvert11\rangle$ label two basis vectors. Their equal positive amplitudes give the matching outcomes we saw in both settings.
+Our target remains the plus pair $\lvert\Phi^+\rangle=(\lvert00\rangle+\lvert11\rangle)/\sqrt2$. A source that prepares A and B separately produces a **product state**. If the source uses a shared random choice to decide which product state to send, it produces a **mixture of product states**. We’ll prove that none of these mixtures can score above ½ on the plus-pair test.
 
 Out of 800 pairs measured in Z, 36 disagree. On a fresh batch of 800 measured in X, 56 disagree. **Can you rule out every mixture of product states?** Assume repeated independent preparations of the same two-qubit state and trusted, ideal measurements. You have no model of the preparation errors.
 
@@ -507,29 +656,25 @@ If the true failure rates were 36/800 and 56/800, at most 92 out of every 800 in
 
 **What still needs proof?** We measured different pairs in each setting. We need to show that the two agreement tests admit a common set of outcomes for an arbitrary quantum state. Then we need to allow for sampling uncertainty.
 
-#### From a table to a matrix
+#### Turn an agreement test into a matrix
 
-A **projector** keeps the components that pass a test and sets the others to zero. In the order 00, 01, 10, 11, the Z agreement test keeps the first and last components. Its matrix is diagonal with entries [1, 0, 0, 1].
+Call a matching pair a pass. Label each measured 0 with +1 and each 1 with −1. Multiplying the two signs gives +1 for a pass and −1 for a failure. This product is called the **parity**.
 
-Take our shared coin source. Half the time it prepares 00, half the time 11. We describe that random preparation by a matrix called a **density matrix**. Its diagonal entries are the four outcome probabilities. Compare the two preparations side by side.
+A **projector** keeps components that pass and sets the others to zero. For agreement in Z we keep 00 and 11, so the projector is diagonal with entries [1, 0, 0, 1]. In the last lesson's matrix, the first and last diagonal entries were each 0.50. The pass probability was their sum, 1.
 
-$$\rho_{\rm coin}=\tfrac12\begin{pmatrix}1&0&0&0\\0&0&0&0\\0&0&0&0\\0&0&0&1\end{pmatrix}$$
+More generally, multiply the density matrix ρ by the projector P and add the diagonal entries of the result. This gives the pass probability $\operatorname{Tr}(\rho P)$. For the projector onto our target it gives exactly the fidelity F.
 
-$$\rho_{\rm Bell}=\tfrac12\begin{pmatrix}1&0&0&1\\0&0&0&0\\0&0&0&0\\1&0&0&1\end{pmatrix}$$
+<details class="qc-prep"><summary>Read the notation used in the proof</summary><p>I is the identity matrix. A ket |ψ⟩ is a column of amplitudes and a bra ⟨ψ| is its conjugate row. Their outer product |ψ⟩⟨ψ| projects onto the normalized state ψ. Averaging such products with preparation probabilities gives a density matrix of trace one.</p><p>A matrix M is positive semidefinite, written M ⪰ 0, if ⟨v|M|v⟩ is nonnegative for every vector v. A projector has this property because this expression is the squared length of the part that passes.</p></details>
 
-For the Bell state we multiplied the column [s, 0, 0, s] by its conjugate row. That outer product supplies the two extra corner entries, each s² = ½. For the coin we averaged the two individual outer products. Only the Bell preparation retains the cross terms that give interference.
-
-The **trace** of a matrix is the sum of its diagonal entries. Multiplying by the Z agreement projector selects the relevant rows. Taking the trace then gives ½ + ½ = 1 for either state. This is one concrete instance of the general probability rule below.
-
-#### Replace the noise model with an operator inequality
-
-Represent any preparation by a positive semidefinite matrix ρ with trace one. A mixture of pure states has $\rho=\sum_j p_j\lvert\psi_j\rangle\langle\psi_j\rvert$. A projector P clicks with probability $\operatorname{Tr}(\rho P)$. Use the squared-fidelity convention $F=\langle\Phi^+\rvert\rho\lvert\Phi^+\rangle$.
+#### Why can we combine the two checks?
 
 X exchanges |0⟩ and |1⟩. Z leaves |0⟩ unchanged and negates |1⟩. Consequently $Z\otimes Z$ has diagonal [1, −1, −1, 1]. Adding the identity and dividing by two turns its signs into the pass/fail entries [1, 0, 0, 1].
 
 Write XX for $X\otimes X$ and similarly for ZZ. A check passes when the two local measurement signs multiply to +1. The pass projectors are $P_X=(I+XX)/2$ and $P_Z=(I+ZZ)/2$. Measure X locally by applying H before a Z readout.
 
-On one qubit XZ = −ZX. Swapping XX and ZZ introduces two minus signs, so their projectors commute. Their joint eigenspaces have a particularly useful structure.
+On one qubit XZ = −ZX. Try it on |0⟩. Applying Z first and then X gives |1⟩. Reversing the order gives −|1⟩. On two qubits, exchanging XX and ZZ introduces a minus sign on each wire. The signs cancel. The two **agreement checks** commute, even though the individual X and Z measurements on a single qubit do not.
+
+That means we can find states with definite outcomes for both agreement checks. If applying XX leaves a vector unchanged, write +1. If it reverses its sign, write −1. These numbers are its eigenvalues. For example, XX swaps 00 and 11, leaving their sum unchanged and reversing their difference.
 
 | Bell vector, normalization omitted | XX | ZZ |
 |---|---|---|
@@ -538,11 +683,15 @@ On one qubit XZ = −ZX. Swapping XX and ZZ introduces two minus signs, so their
 | 01 + 10 | +1 | −1 |
 | 01 − 10 | −1 | −1 |
 
-Only the target passes both. Thus $P_XP_Z=\lvert\Phi^+\rangle\langle\Phi^+\rvert$. Expand the positive projector onto the double-failure subspace.
+**Read one row.** Which pair passes Z but fails X? The second row is the minus pair you tested in the [sign-error experiment](#/gym/quantum-computing/same_counts). The four rows form the common basis we needed for the counting argument.
+
+#### Prove the bound
+
+Only the target passes both. Thus $P_XP_Z=\lvert\Phi^+\rangle\langle\Phi^+\rvert$. If P tests for a pass, I − P tests for a failure. Because the checks commute, multiplying their failure projectors tests for failing both. Its expectation cannot be negative.
 
 $$(I-P_X)(I-P_Z)\succeq0$$
 
-Expanding gives $I-P_X-P_Z+P_XP_Z\succeq0$. Move the first three terms to the right. The product on the left tests for both passes, while the right side counts each pass once and subtracts one. Write $q_X,q_Z$ for the true disagreement probabilities. Taking expectations yields $F\ge (1-q_X)+(1-q_Z)-1$, or
+Expanding gives $I-P_X-P_Z+P_XP_Z\succeq0$. Move the first three terms to the right. The product on the left tests for both passes. The right side counts each pass once and subtracts one. Write $q_X,q_Z$ for the true disagreement probabilities. Taking expectations yields $F\ge (1-q_X)+(1-q_Z)-1$, or
 
 $$F\geq 1-q_X-q_Z.$$
 
@@ -550,19 +699,23 @@ The measurements came from different pairs. We could combine them because they e
 
 #### Why one half is the critical value
 
-For any normalized product vector $\lvert a\rangle\otimes\lvert b\rangle$, the squared overlap with the target is $|a_0 b_0+a_1 b_1|^2/2$. Cauchy–Schwarz bounds it by ½. Since F is linear in ρ for a fixed pure target, the same ceiling applies to every convex mixture of product states. A lower bound above ½ certifies entanglement.
+For any normalized product vector $\lvert a\rangle\otimes\lvert b\rangle$, the squared overlap with the target is $|a_0 b_0+a_1 b_1|^2/2$. Cauchy–Schwarz bounds it by ½. Each vector has length one, so the magnitude of the sum in the numerator is at most 1. Averaging numbers no larger than ½ cannot give a number larger than ½. This proves the ceiling for every mixture of product states. A lower bound above ½ certifies entanglement.
 
 Inserting the observed frequencies gives 0.885. That is a **sample estimate**. Before signing off, derive the tightest interval consistent with exact checks and then account for finite data. [Kalev, Kyrillidis and Linke](https://arxiv.org/abs/1808.10786) treat the general stabilizer-state validation problem.
 
 #### Stress test the certificate
 
-Consider a second source with observed disagreement rates of 12% and 20%. For N shots per setting, add a statistical margin $\sqrt{\log(40)/(2N)}$ to each rate. This one-sided Hoeffding bound allows a 2.5% chance of underestimating each true rate, at most 5% for either. Also add b to each rate if the readout could bias it by up to b in absolute probability.
+To see how much the sample size matters, switch to a second source with observed disagreement rates of 12% and 20%. Ignoring uncertainty gives a floor of 1 − 0.12 − 0.20 = 0.68. For N shots per setting, add a statistical margin $\sqrt{\log(40)/(2N)}$ to each rate. This one-sided Hoeffding bound allows a 2.5% chance of underestimating each true rate, at most 5% for either. Also add b to each rate if the readout could bias it by up to b in absolute probability.
 
 ```widget
 quantum mode=certificate
 ```
 
 Find two ways to lose the certificate without changing either observed frequency. Can collecting more shots compensate for every bias? Interpret each point as a separate fixed-size experiment. Stopping as soon as the curve crosses ½ would need a bound valid under repeated looks at the data.
+
+<details class="qc-prep"><summary>Check two ways to lose the certificate</summary><p>At 800 shots per setting with no bias the floor is about 58.4%. Lower the sample size to 200 and it falls to 48.8%. Alternatively, restore 800 shots and allow 5 percentage points of bias in each rate. The floor drops to 48.4%. More shots shrink the sampling margin, but a bias allowance of 9 percentage points per setting already consumes all 18 points above the threshold.</p></details>
+
+**Next.** [Find the range allowed by exact rates](#/gym/quantum-computing/bell_interval), then [return to the two batches of 800](#/gym/quantum-computing/finite_certificate). If you’re following the lectures, [see what a single detector can tell you](#/gym/quantum-computing/schmidt_spectrum).
 
 ## Construct the two worst-case states
 id: bell_interval
@@ -611,7 +764,13 @@ minutes: 12
 summary: Relate the reduced density matrix to the singular values of a wavefunction.
 concepts: partial trace, Schmidt decomposition, entropy, tensor networks
 
-A Bell pair is globally pure. Each individual qubit is maximally mixed. You can derive both facts from the same array of coefficients.
+The [certificate](#/gym/quantum-computing/certify_bell) relied on comparing two detectors. What if detector B goes offline? In Z, A reads 0 for 00 or 01. To get its probability, add those two diagonal entries of the joint density matrix. For the plus pair, that gives ½ + 0 = ½.
+
+We can apply the same rule to the other entries. Keep only terms with the same B label on both sides, then sum over that label. The corner linking 00 to 11 disappears because the B labels differ. So A alone has two equal probabilities and zero coherence. Its matrix is I/2, called the **maximally mixed state**. The pair as a whole still has a single state vector, so it is **pure**.
+
+#### Compute just the information A needs
+
+In the [matrix lesson](#/gym/quantum-computing/bell_matrix) we built a full table of products. The Python lab asks you to skip that large table. Instead, arrange the four amplitudes as two rows, one for each value of A. For the plus pair the rows are [s, 0] and [0, s]. Each row has squared length ½ and their inner product is zero. Those three numbers already give the reduced matrix.
 
 Write a normalized bipartite state as $\lvert\psi\rangle=\sum_{a,b} C_{ab}\lvert a\rangle\lvert b\rangle$. Put A on the rows and B on the columns of C. To predict an observable O acting only on A, expand its expectation and use the orthogonality of the B basis. Terms with different b vanish.
 
@@ -735,6 +894,10 @@ difficulty: hard
 minutes: 11
 summary: Distinguish channels that agree on computational-basis measurements.
 concepts: Kraus operators, dephasing, amplitude damping, channel identification
+
+The [reduced-state lab](#/gym/quantum-computing/reduced_qubit) gave us a way to describe one qubit. Now ask how its matrix changes as the qubit interacts with its surroundings. A rule that takes an input density matrix to an output density matrix in a physically allowed way is a **quantum channel**.
+
+For example, let the qubit pass unchanged half the time and apply Z the other half. The two versions have identical diagonal entries and opposite off-diagonal entries. Their average has zero coherence, just like the shared coin. We can write the average as (ρ + ZρZ)/2. Absorbing the factor of ½ into the two sides of each product gives the operators I/√2 and Z/√2.
 
 A single-qubit channel admits a Kraus representation $\mathcal E(\rho)=\sum_j K_j\rho K_j^\dagger$ with $\sum_j K_j^\dagger K_j=I$ for trace preservation. The latter identity follows by moving each factor around inside the trace. The Kraus form guarantees positivity even when the qubit is entangled with a reference.
 
