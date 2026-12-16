@@ -58,6 +58,8 @@ specified instance where applying the mechanism matters. Show all intermediate c
 A learner should be able to solve the recall from its prompt and the learned principle alone.
 A new story around the same arithmetic is insufficient. Ask for a design choice, diagnose a failure,
 or reverse a decision under a counterfactual. Require at least two interacting parts of the mechanism.
+Give the actual experimental constant alongside any toy value. Preserve percent units and distinguish
+percentage points from relative changes. Never infer unmeasured gate behavior from an aggregate score.
 If the full paper title favors one method, predict between two settings WITHIN that method instead.
 Choose a comparison that can plausibly go either way. Test what can be inferred from the pattern.
 """
@@ -82,7 +84,9 @@ changed fields. Use the prior check schema. A choice check needs 3-5 [text,boole
 true, prompt, hint and why. Make the correct choice defensible from the question without access to the
 lesson. For a prediction change, update the results aid, claim, reading link, interpretation question
 and prediction together. Use prediction {prompt,options:[text,text],correct:zero_based_index,why}.
-Use claims:[{text,page,quote}] and read:[{label,page,find}] for changed citations. Never change a claim
+For changed citations use exactly ONE claim in claims:[{text,page,quote}] and exactly ONE reading in
+read:[{label,page,find}]. Do not include auxiliary links. Never quote a whole table. Prefer a narrow
+claim and one short contiguous excerpt, with the additional comparisons explained in the aid. Never change a claim
 to fit a proposed answer. Resolve any ambiguity. An inconclusive reviewer note requires substantive
 improvement to the results exercise and its controls, even if the note sounds positive."""
 SOLVE = RULES + """
@@ -265,7 +269,15 @@ def anchor_links(paper, raw):
     for step in raw["steps"]:
         links = step.get("read") or []
         claims = step.get("claims") or []
-        if not step.get("recall") and len(links) == len(claims) == 1:
+        if not step.get("recall") and len(links) > 1 and len(claims) == 1:
+            # A single unambiguous primary reading, only when every proposed target actually exists.
+            primary = [link for link in links if link.get("page") == claims[0].get("page")]
+            if (len(primary) == 1 and pp.claim_ok(claims[0], paper.pages) is None
+                    and all(link.get("label") and pp.on_page(link.get("find") or link["label"],
+                                                            paper.pages, link.get("page")) for link in links)):
+                step = {**step, "read": primary}
+                changes.append(step["id"])
+        elif not step.get("recall") and len(links) == len(claims) == 1:
             link, claim = links[0], claims[0]
             if (link.get("label") and not pp.on_page(link.get("find") or link["label"], paper.pages, link.get("page"))
                     and pp.claim_ok(claim, paper.pages) is None):
@@ -275,7 +287,7 @@ def anchor_links(paper, raw):
     return {**raw, "steps": steps}, changes
 
 
-def assess(paper, suggestion, complete=llm.complete, *, held=None, focus=None):
+def assess(paper, suggestion, complete=llm.complete, *, held=None, focus=None, correction=None):
     source = pp.prompt_text(paper, limit=65000)
     if "[Page 1]" not in source:
         raise ValueError("No source pages")
@@ -307,7 +319,9 @@ def assess(paper, suggestion, complete=llm.complete, *, held=None, focus=None):
             raise ValueError("No change to the lesson")
         return candidate
 
-    if focus is not None:
+    if correction is not None:
+        raw = patch_steps(restore(held[0]), {"results": correction}, ["results"])
+    elif focus is not None:
         prior, advice = held
         raw = rewrite(restore(prior), {**advice, "suggestion": focus})
     elif held:
@@ -319,7 +333,10 @@ def assess(paper, suggestion, complete=llm.complete, *, held=None, focus=None):
     previous = [lesson_content(held[0])] if held else []
     raw, anchored = anchor_links(paper, raw)
     path, report, editorial = validate(paper, raw, ask, reviewer, previous)
-    if editorial:
+    if correction is not None:
+        # Preserve the supplied edit exactly. Never retry a verdict on the same content.
+        report["source_correction"] = True
+    elif editorial:
         # One revision for a specific citation defect or an explicit safe editorial decision.
         # No previous keys, grades or feedback reach the new independent checks.
         try:
@@ -334,7 +351,8 @@ def assess(paper, suggestion, complete=llm.complete, *, held=None, focus=None):
             report["revised"] = editorial["criteria"]
     if anchored:
         report["reanchored"] = anchored
-    report.update(model=writer.model, reviewer=reviewer.model, usd=round(cost, 4),
+    model = writer.model if correction is None else held[0]["drafted"]["model"]
+    report.update(model=model, reviewer=reviewer.model, usd=round(cost, 4),
                   source_hash=source_hash(paper))
     return path, report
 
