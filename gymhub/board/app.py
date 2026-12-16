@@ -429,6 +429,8 @@ async def count_active_members(request: Request, call_next):
 
 def _flush_metrics_at_exit() -> None:
     metrics.activity.flush(store)  # Cloud Run stops an idle instance: keep the members it saw
+    if not fuse.staging() and fuse.pending["requests"]:
+        fuse.flush()  # persist a sparse final batch before scale-down
 
 
 app.router.on_shutdown.append(_flush_metrics_at_exit)
@@ -1050,6 +1052,7 @@ def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher)):
         docs = docs[:50]
     live = {}
     for doc in docs:
+        doc.pop("guest_steps", None)
         if doc["gym"] not in live:
             live[doc["gym"]] = (store.get("gyms", doc["gym"]) or {}).get("version")
         doc["live"] = live[doc["gym"]] == doc.get("version")

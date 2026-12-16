@@ -383,3 +383,28 @@ def test_publish_counts_then_prunes_stale_rows(tmp_path):
     assert raw.get("answer_keys", "quiz__new")["version"] == 3
     publish(4, [{"slug": "new"}])
     assert raw.where("answer_keys", "gym", "quiz") == []
+
+
+def test_repo_publication_indexes_only_runnable_guest_steps_without_a_cold_scan(board, monkeypatch):
+    from tests.test_poll_cost import _counting
+
+    owner = _owner(board)
+    version = _upload(owner, packages.pack(HELLO)).json()["version"]
+    worker = _worker(board, owner)
+    job = worker.post("/v1/worker/lease", json={"gyms": ["algo"]}).json()["job"]
+    board.store.set("gym_versions", job["version_doc"], {"source": "repo", "initial_visibility": "public"}, merge=True)
+    enrich = {"sum_list": {"examples": '{"cases":[{"args":[[1]],"expected":1}]}'}}
+    assert complete_validation(worker, job, enrich=enrich).status_code == 200
+    counter = _counting(board, monkeypatch)
+    guest = client(board)
+    path = "/api/guest/courses"
+    [course] = guest.get(path).json()["courses"]
+    assert counter.reads == 3  # two gym docs, one published version, no exercise query
+    assert [s["slug"] for s in course["steps"]] == ["sum_list"]
+    assert all(k not in course["steps"][0] for k in ("examples", "starters", "editorial", "answer"))
+    assert guest.get(path + "/hello/is_palindrome").status_code == 404
+    assert guest.get(path + "/hello/sum_list").status_code == 200
+    board.store.set("problems", "hello__sum_list", {"version": version["version"] + 1}, merge=True)
+    assert guest.get(path + "/hello/sum_list").status_code == 404
+    board.store.set("gyms", "hello", {"bundle": {"sha": "changed"}}, merge=True)
+    assert guest.get(path).json() == {"courses": []}

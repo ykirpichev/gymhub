@@ -15,6 +15,8 @@ import math
 import os
 import re
 import secrets
+import threading
+import time
 from decimal import Decimal, ROUND_CEILING
 from fractions import Fraction
 from urllib.parse import urlsplit
@@ -188,6 +190,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
         return doc
 
     result = store.transact(COLLECTION, session_id, apply)
+    _wake_dispatcher()
     return view(result, result["launches"][identity]["runs"])
 
 
@@ -410,6 +413,7 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
         doc["open"] = any(_needs_watch(r) for r in doc["runs"].values())
         return doc
     result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    _wake_dispatcher()
     if finished and result.get("sandbox_id"):
         # Only a confirmed identified sandbox can release its capacity early. Ambiguous creates
         # retain the slot until the hard deadline, even when the supervisor reports failure.
@@ -423,10 +427,38 @@ def _needs_watch(run: dict) -> bool:
     return run["state"] in ACTIVE or bool(run.get("sandbox_id") and not run.get("cleaned"))
 
 
-def sweep(store) -> list[dict]:
+# One board store per process. Only an empty outbox may be skipped. A launch
+# invalidates the hint immediately here, and other instances retry within five minutes.
+IDLE_SWEEP_SECONDS = 300
+_poll_lock = threading.Lock()
+_empty_until = None
+_generation = 0
+
+
+def _wake_dispatcher():
+    global _empty_until, _generation
+    with _poll_lock:
+        _empty_until = None
+        _generation += 1
+
+
+def sweep(store, *, idle_backoff=False) -> list[dict]:
     """Watchdog and durable outbox. Safe to repeat, including after dispatcher crashes."""
+    global _empty_until
+    with _poll_lock:
+        generation = _generation
+        if idle_backoff and _empty_until and _empty_until[0] is store and time.monotonic() < _empty_until[1]:
+            return []
+    attempts = store.where(COLLECTION, "open", True)
+    if attempts:
+        _wake_dispatcher()
+    elif idle_backoff:
+        with _poll_lock:
+            # A launch can commit while the query is in flight.
+            if generation == _generation:
+                _empty_until = (store, time.monotonic() + IDLE_SWEEP_SECONDS)
     pending = []
-    for sid, doc in store.where(COLLECTION, "open", True):
+    for sid, doc in attempts:
         still_open = False
         held = None
         available = doc["max_parallel"] - len(_occupied(doc, now()))

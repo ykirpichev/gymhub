@@ -438,3 +438,28 @@ def test_staging_flushes_read_bursts_and_keeps_request_protection(monkeypatch):
     fuse.resting = True
     fuse.add("requests", 500)
     assert fuse.due()
+
+
+def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatch):
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "100000")
+    fuse = guard.Fuse(lambda: None)
+    fuse.flushed_at -= 61
+    fuse.add("requests", 2)
+    assert not fuse.due()
+    fuse.totals = {"reads": 99998}
+    assert fuse.due()
+    fuse.totals = {}
+    fuse.resting = True
+    assert fuse.due()
+    fuse.resting = False
+    fuse.day = "yesterday"
+    assert fuse.due()
+    fuse.day = guard.today()
+    for kind, threshold in guard.IDLE_BATCH.items():
+        fuse.add(kind, threshold)
+        assert fuse.due()
+        fuse.add(kind, -threshold)
+    assert not fuse.due()
+    fuse.flushed_at -= 540
+    assert fuse.due()

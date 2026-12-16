@@ -187,7 +187,13 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
         keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
     except Exception:  # versions uploaded before non-code kinds existed have none
         keys = {}
-    _publish(store, gym_id, version, catalog, enrich)
+    published = _publish(store, gym_id, version, catalog, enrich)
+    if version.get("source") == "repo":
+        # Build after validation so code without runnable examples stays out. Leave room
+        # for Firestore field overhead and fall back to live reads for oversized versions.
+        summary = json.dumps(guest_steps(published, version["version"]), separators=(",", ":"))
+        if len(summary) + len(json.dumps({**version, **fields}, default=str)) < 800_000:
+            fields["guest_steps"] = summary
     _publish_keys(store, gym_id, version, catalog, keys)
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
 
@@ -212,7 +218,28 @@ def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str]) 
             store.delete(collection, doc_id)
 
 
-def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict) -> None:
+def guest_activity(problem: dict, version: int) -> bool:
+    if problem.get("version") != version or not problem.get("slug"):
+        return False
+    kind = problem.get("kind")
+    if kind in ("lesson", "checklist"):
+        return True
+    if kind != "code" or not (problem.get("starters") or {}).get("python"):
+        return False
+    try:
+        cases = json.loads(problem.get("examples") or "{}").get("cases")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return isinstance(cases, list) and bool(cases)
+
+
+def guest_steps(problems, version: int) -> list[dict]:
+    fields = ("slug", "title", "kind", "minutes", "difficulty", "track", "order")
+    return [{k: p[k] for k in fields if k in p} for p in problems if guest_activity(p, version)]
+
+
+def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict) -> list[dict]:
+    published = []
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
     for problem in catalog["problems"]:
@@ -225,8 +252,9 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if "examples" in extra and not (isinstance(extra["examples"], str) and len(extra["examples"]) <= MAX_EXAMPLES):
             extra.pop("examples")  # a JSON string from gymkit/examples.py; anything else is dropped
         slugs.add(slug)
-        store.set("problems", problem_id(gym_id, slug),
-                  {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()})
+        row = {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()}
+        store.set("problems", problem_id(gym_id, slug), row)
+        published.append(row)
     prune_gym_rows(store, "problems", gym_id, slugs)
     live = store.get("gyms", gym_id)
     fields = {
@@ -244,6 +272,7 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions
+    return published
 
 
 def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict) -> None:

@@ -6,7 +6,7 @@ Three layers, cheapest first:
    machine or caller address gets GYMHUB_REQUESTS_PER_MINUTE requests a minute (default 300), and a
    caller who is not signed in GYMHUB_ANON_WRITES_PER_MINUTE writes (default 30: signing in).
 2. `Fuse`, shared by every instance through one document a day (board_usage/{UTC day}, written about
-   once a minute while there is traffic): the board counts its Firestore reads and writes, the bytes
+   once a minute under load or every ten minutes when quiet): the board counts its Firestore reads and writes, the bytes
    it sends and the requests it answers. Past a daily limit it rests until 00:00 UTC: admins and
    their machines are served on production. Staging pauses admin work and idle workers as well.
    An admin can give it another day's
@@ -33,6 +33,9 @@ from contextvars import ContextVar
 from gymhub.store import expires_in
 
 FLUSH_SECONDS = 60
+IDLE_FLUSH_SECONDS = 600
+# Maximum unreported cost per quiet instance before returning to the normal cadence.
+IDLE_BATCH = {"reads": 20, "writes": 20, "requests": 60, "egress": 100_000}
 STAGING_REST_SECONDS = 15 * 60
 USAGE = "board_usage"  # board_usage/{YYYYMMDD}: reads, writes, egress, requests, signups, extra, resting, close_sent
 
@@ -197,8 +200,9 @@ class Fuse:
     """The board's usage today, from every instance, and whether it is resting.
 
     Each instance counts what it did since its last flush and adds that to board_usage/{day} in one
-    transaction about once a minute, learning the board's total in the same step. Staging
-    also flushes on bursts and backs off while paused. In-flight work can still overshoot.
+    transaction about once a minute under load or every ten minutes when quiet, learning the
+    board's total in the same step. Staging also flushes on bursts and backs off while paused.
+    In-flight work can still overshoot.
     """
 
     KINDS = ("reads", "writes", "egress", "requests")
@@ -240,7 +244,13 @@ class Fuse:
             if self.resting and max(self.pending["reads"], self.pending["writes"]) < 10:
                 # Idle polls should not trigger a transaction every minute per instance.
                 interval = STAGING_REST_SECONDS
-        return time.monotonic() - self.flushed_at > interval
+        elif not self.resting and all(self.pending[k] < n for k, n in IDLE_BATCH.items()):
+            # Keep checking once a minute near any limit, including small custom budgets.
+            scale = 1 + self.totals.get("extra", 0)
+            if all(not limit or self.totals.get(k, 0) + 2 * IDLE_BATCH[k] < limit * scale
+                   for k, limit in daily_limits().items()):
+                interval = IDLE_FLUSH_SECONDS
+        return time.monotonic() - self.flushed_at >= interval
 
     def flush(self, *, if_due: bool = False) -> None:
         """Add this instance's counts to today's document and decide whether the board rests."""
@@ -255,7 +265,7 @@ class Fuse:
                 by_route, self.by_route = self.by_route, {}
                 self.pending = dict.fromkeys(self.KINDS, 0)
                 self.flushed_at = time.monotonic()
-                if today() != day:  # a new UTC day: yesterday's last minute is dropped
+                if today() != day:  # a new UTC day: yesterday's last batch is dropped
                     self.day, day = today(), today()
                     self.resting, self.reason, self.totals = False, "", {}
                     pending = dict.fromkeys(self.KINDS, 0)
@@ -329,7 +339,7 @@ class Fuse:
         return totals
 
     def report(self) -> dict:
-        """For the Admin page: today's usage against the limits (this instance's view, up to a minute old)."""
+        """For the Admin page: today's usage against the limits (this instance's view, up to ten minutes old when quiet)."""
         doc = self._store_fn().get(USAGE, today()) or {}
         limits = daily_limits()
         extra = doc.get("extra", 0)
