@@ -210,6 +210,25 @@ def test_a_busy_owners_polls_read_only_their_own_queued_jobs(board, monkeypatch)
     assert _lease(machine)["id"] == own
 
 
+def test_listing_checks_the_tutor_setting_once_per_request(board, monkeypatch):
+    owner = client(board)
+    sign_in(owner, "owner")
+    for n in range(20):
+        board.store.set("gyms", f"course{n}", {"title": "Course", "updated_at": n, "langs": []})
+    checks = []
+
+    def enabled(store):
+        checks.append(store)
+        return True
+
+    monkeypatch.setattr(board.tutor, "enabled", enabled)
+    for path in ("/api/home?view=home", "/api/home?view=learn", "/api/overview?view=gyms"):
+        checks.clear()
+        gyms = owner.get(path).json()["gyms"]
+        assert len(gyms) == 21 and all(gym["tutor"] for gym in gyms)
+        assert checks == [board.store]
+
+
 def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
     for n in range(150):
         board.store.set("jobs", f"j{n}", {"gym": "algo", "uid": "g_1", "action": "test", "status": "done", "created_at": n})

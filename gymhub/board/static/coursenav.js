@@ -61,7 +61,7 @@ function nextProblem(gymId, slug, {gym, problems}, origin = slug) {
 
 async function nextAfterPass(gymId, slug, origin) {
   if (!origin) return nextProblem(gymId, slug, await courseOutline(gymId, true));
-  const {reviews, gyms} = await api("/api/home");
+  const {reviews, gyms} = await api("/api/home?view=home");
   const due = reviews?.due?.find(item => item.gym !== gymId || (item.slug !== origin && item.slug !== slug));
   if (due) return {label: "Next review", title: due.title, slug: due.slug, href: exerciseCoach.path(due.gym, due.slug)};
   const gym = gyms?.find(item => item.id === gymId);

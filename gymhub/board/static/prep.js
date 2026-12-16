@@ -191,7 +191,7 @@ const interviewPrep = (() => {
   async function render(parts) {
     const hash = location.hash;
     const mode = ["week", "short"].includes(parts[1]) ? parts[1] : pace();
-    const {gyms} = await api("/api/home");
+    const {gyms} = await api("/api/home?view=learn");
     if (location.hash !== hash) return;
     const data = plan(gyms, mode);
     try { localStorage.setItem(preference(), mode); } catch {}

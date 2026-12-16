@@ -154,6 +154,10 @@ class Worker(BaseModel):
     shared_everyone: bool = False
 
 
+class PollPaused(Exception):
+    """An authenticated poll needs an idle reply so existing runners back off."""
+
+
 def current_worker(request: Request) -> Worker:
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ").strip()
@@ -172,6 +176,8 @@ def current_worker(request: Request) -> Worker:
     # must still be able to finish its own lease using the usual token and lease checks.
     draining = fuse.staging_paused() and request.url.path.startswith(("/v1/worker/jobs/", "/v1/worker/sessions/"))
     if fuse.resting and not worker.owner_is_admin and not draining:
+        if request.url.path in ("/v1/worker/lease", "/v1/worker/heartbeat"):
+            raise PollPaused
         raise HTTPException(503, "The board is resting until 00:00 UTC (it used today's allowance)")
     return worker
 

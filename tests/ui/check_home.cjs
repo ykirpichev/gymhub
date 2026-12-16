@@ -23,6 +23,7 @@ async function check(browser, width) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
     const key = url.pathname;
+    if (key === "/api/home" && !url.searchParams.has("view")) errors.push("Home requested full history");
     if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
     if (route.request().method() !== "GET" || key.startsWith("/api/env/")) errors.push(key);
     const fixtures = {

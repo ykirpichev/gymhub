@@ -93,10 +93,22 @@ def test_a_members_machine_waits_while_the_board_rests(board, monkeypatch):
     monkeypatch.setenv("GYMHUB_DAILY_WRITES", "1")
     board.fuse.flush()
     assert board.fuse.resting
-    for who, status in (("owner", 200), ("ann", 503)):
+    assert client(board).post("/v1/worker/lease", json={"gyms": []}).status_code == 401
+    for who in tokens:
         machine = client(board)
         machine.headers.update({"Authorization": f"Bearer {tokens[who]}"})
-        assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).status_code == status, who
+        for action in ("heartbeat", "lease"):
+            response = machine.post("/v1/worker/" + action, json={"gyms": ["algo"]})
+            assert response.status_code == 200
+            reply = response.json()
+            if who == "owner":
+                assert not reply.get("resting")
+            else:
+                assert reply["resting"] and reply["job"] is None and not reply["can_publish"]
+                assert min(reply["poll_ms"], reply["heartbeat_ms"]) >= 300_000
+                assert "worker" not in reply
+        if who == "ann":
+            assert machine.post("/v1/worker/progress", json={"gym": "algo", "data": {}}).status_code == 503
 
 
 def test_too_many_requests_asks_the_kill_switch_once(board, monkeypatch):

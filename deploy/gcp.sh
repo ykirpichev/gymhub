@@ -70,7 +70,7 @@ EOF
   [[ -z "${DOMAIN:-}" ]] || echo "DOMAIN=$DOMAIN" >> "$ENV_FILE"  # deploy/gcp.sh domain
   # Keep deploy-only planner fields out of BOARD_SETTINGS, which also reaches staging.
   local name
-  for name in $BOARD_SETTINGS PRODUCTION_PLANNER PRODUCTION_PLANNER_ENDPOINT PRODUCTION_PLANNER_SECRET; do
+  for name in $BOARD_SETTINGS PRODUCTION_DAILY_READS PRODUCTION_PLANNER PRODUCTION_PLANNER_ENDPOINT PRODUCTION_PLANNER_SECRET; do
     [[ -z "${!name:-}" ]] || printf '%s=%q\n' "$name" "${!name}" >> "$ENV_FILE"
   done
 }
@@ -362,6 +362,21 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
   local settings
   settings="$(board_settings)"
   env="$env$settings$hosted_env"
+  # --set-env-vars replaces the service configuration. Keep the serving board's
+  # read limit on rebuilds and promotions without raising the staging limit.
+  if [[ "$target" == production ]]; then
+    local daily_reads="${PRODUCTION_DAILY_READS:-}"
+    if [[ -z "$daily_reads" ]]; then
+      daily_reads="$("$PYTHON" "$HERE/hosted_production.py" "$PROJECT_ID" "$REGION" --daily-reads)"
+    fi
+    if [[ -n "$daily_reads" ]]; then
+      if [[ ! "$daily_reads" =~ ^[0-9]+$ ]]; then
+        echo "Expected an integer for PRODUCTION_DAILY_READS." >&2
+        return 1
+      fi
+      env="$env|GYMHUB_DAILY_READS=$daily_reads"
+    fi
+  fi
   # Environment tasks (docs/design/stateful-tasks/): on for every member of staging (STAGING_ENV_TASKS=0 turns
   # it off); production runs them as a pilot by default: admins and members with a pilot invite
   # (docs/design/stateful-tasks/pilot.md). PRODUCTION_ENV_TASKS=1 opens them to every member, 0 turns them off.

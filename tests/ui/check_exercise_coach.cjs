@@ -159,7 +159,7 @@ async function check(browser, base, ide) {
     if (!ide) {
       // Let the new editor mount before starting a separate review navigation.
       await page.waitForFunction(() => state.editor?.textarea?.isConnected && state.selectionScope?.reading?.slug === "gpu_busy_time");
-      await page.route("**/api/home", route => route.fulfill({json:{reviews:{due:[
+      await page.route("**/api/home?view=home", route => route.fulfill({json:{reviews:{due:[
         {gym:"algo", slug:"merge_intervals"}, {gym:"algo", slug:"meeting_rooms", title:"Meeting rooms"}
       ]}}}));
       await page.goto(base + "/#/review/algo/merge_intervals");
@@ -171,7 +171,7 @@ async function check(browser, base, ide) {
       await page.locator(".review-note").waitFor();
       assert(!await page.evaluate(() => state.editor.getValue().includes("a scratch attempt")));
       // A late recommendation must not navigate away from a new edit.
-      await page.route("**/api/home", async route => {
+      await page.route("**/api/home?view=home", async route => {
         await page.evaluate(() => state.editor.setValue("new edit"));
         await route.fulfill({json:{reviews:{due:[{gym:"algo", slug:"peak_memory", title:"Peak memory"}]}}});
       });

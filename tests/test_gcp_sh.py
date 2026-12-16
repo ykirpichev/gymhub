@@ -280,6 +280,26 @@ def _app_env(**extra):
                 GOOGLE_CLIENT_ID="example", RETRY_SECONDS="0", **extra)
 
 
+def test_production_read_limit_survives_deploys_without_changing_staging(gcp):
+    service = {"metadata": {"name": "gymhub-board"}, "status": {"url": "https://board.test", "traffic": [
+        {"revisionName": "preview", "tag": "candidate"}, {"revisionName": "live", "percent": 100}]}}
+    env = _app_env(FAKE_SERVICES=json.dumps([service]), DEPLOY_IMAGE="test-image")
+    setting = {"name": "GYMHUB_DAILY_READS", "value": "100000"}
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": [setting]}]}}))
+    result, calls = gcp("deploy", **env)
+    assert result.returncode == 0, result.stderr
+    assert any(c.startswith("run revisions describe live ") for c in calls)
+    assert "GYMHUB_DAILY_READS=100000" in next(c for c in calls if c.startswith("run deploy"))
+    result, calls = gcp("deploy", PRODUCTION_DAILY_READS="40000", **env)
+    assert result.returncode == 0, result.stderr
+    assert "GYMHUB_DAILY_READS=40000" in next(c for c in calls if c.startswith("run deploy"))
+    result, calls = gcp("deploy", "staging", PRODUCTION_DAILY_READS="100000", **env)
+    assert result.returncode == 0, result.stderr
+    assert not any("GYMHUB_DAILY_READS=" in c for c in calls)
+    result, calls = gcp("deploy", PRODUCTION_DAILY_READS="3|GYMHUB_AUTH=dev", **env)
+    assert result.returncode and not any(c.startswith("run deploy") for c in calls)
+
+
 def test_a_deploy_fails_unless_its_revision_serves_and_reports_its_commit(gcp):
     """Prod kept serving a hand-pinned revision through two "successful" deploys (2026-12-14)."""
     if not shutil.which("rsync"):

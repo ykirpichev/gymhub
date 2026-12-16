@@ -2540,7 +2540,7 @@ async function renderProfile() {
   setCrumbs([]);
   const {user, env_tasks} = state.me;
   const [home, practice] = await Promise.all([
-    api("/api/home").catch(() => null),
+    api("/api/home?view=learn").catch(() => null),
     env_tasks ? api("/api/env/profile").catch(() => null) : null,
   ]);
   if (location.hash !== here || !state.me) return;

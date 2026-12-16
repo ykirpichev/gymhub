@@ -331,6 +331,18 @@ RESTING = ("This board has used today's free allowance and is resting until 00:0
            "Your code and progress are kept. Please come back later.")
 
 
+@app.exception_handler(workers.PollPaused)
+async def _paused_worker_response(request: Request, exc: workers.PollPaused) -> Response:
+    return _idle_poll()
+
+
+def _idle_poll() -> Response:
+    # Existing runners retry a 503 five times. No identity, new work or publishing rights.
+    return JSONResponse({"resting": True, "job": None, "poll_ms": 300_000,
+                         "heartbeat_ms": 300_000, "can_publish": False},
+                        headers={"Cache-Control": "no-store"})
+
+
 def _paused_staging_response(request: Request) -> Response | None:
     """Do no lookup for idle traffic, including admin machines. Drain existing work through
     the normal authenticated handlers. No new lease, signup, publish or inference is allowed."""
@@ -339,11 +351,7 @@ def _paused_staging_response(request: Request) -> Response | None:
         return None
     if request.method == "POST":
         if path in ("/v1/worker/lease", "/v1/worker/heartbeat"):
-            # A 503 makes existing runners retry five times. An explicit idle response grants
-            # no identity or permissions and disables catalog sync until the next real heartbeat.
-            return JSONResponse({"resting": True, "job": None, "poll_ms": 300_000,
-                                 "heartbeat_ms": 300_000, "can_publish": False},
-                                headers={"Cache-Control": "no-store"})
+            return _idle_poll()
         if path == "/api/admin/guard/resume" or path.startswith(("/v1/worker/jobs/", "/v1/worker/sessions/")):
             return None
         if ((path.startswith("/api/env/hosted-worker/") and path.endswith("/cleaned")) or
@@ -1134,9 +1142,10 @@ def overview(user: User = Depends(current_user), view: str = ""):
     owner's job list is read from the whole board, a Firestore read per job."""
     gyms = []
     mine = _user_progresses(user)
+    tutor_enabled = tutor.enabled(store)
     for doc_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if gymaccess.listed(user.uid, user.is_admin, doc):
-            gyms.append({**_public_gym(doc, user), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
+            gyms.append({**_public_gym(doc, user, tutor_enabled), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
     if view == "gyms":
         return {"gyms": gyms}
     # Run-mode jobs are scratch work: never listed. 15 are shown; a few more are read for the run-mode ones.
@@ -1188,6 +1197,7 @@ def home(user: User = Depends(current_user), view: str = ""):
     progress_only = view in ("practice", "skills")
     gyms = []
     runner_docs = [] if progress_only else _runner_docs(user)
+    tutor_enabled = not progress_only and tutor.enabled(store)
     if view == "practice":
         # Guided paths use a single course. Apply the same listing rules as Home.
         slo = catalog.gym(store, "slo")
@@ -1207,7 +1217,7 @@ def home(user: User = Depends(current_user), view: str = ""):
         row = {"id": gym_id, "title": doc.get("title"), "problem_list": problems,
                "progress": progress_for(user, gym_id, doc, mine)}
         if not progress_only:
-            row = {**_public_gym(doc, user), **row, "gradable": _gradable(user, gym_id, doc, runner_docs)}
+            row = {**_public_gym(doc, user, tutor_enabled), **row, "gradable": _gradable(user, gym_id, doc, runner_docs)}
         gyms.append(row)
     if progress_only:
         return {"gyms": gyms}
@@ -1222,14 +1232,14 @@ def home(user: User = Depends(current_user), view: str = ""):
     return data
 
 
-def _public_gym(doc: dict, user: User) -> dict:
+def _public_gym(doc: dict, user: User, tutor_enabled: bool | None = None) -> dict:
     """A gym document as this user may see it: sharing lists and the join code only for its owner."""
     current = gym_role(user, doc)
     shown = {key: value for key, value in doc.items() if key not in {"editors", "learners", "share_code"}}
     shown.update({
         "role": current, "visibility": gymaccess.visibility(doc), "can_fork": gymaccess.can_fork(current, doc),
         "tags": doc.get("tags") or [],
-        "tutor": bool(doc.get("tutor", True)) and tutor.enabled(store),
+        "tutor": bool(doc.get("tutor", True)) and (tutor.enabled(store) if tutor_enabled is None else tutor_enabled),
     })
     return shown
 

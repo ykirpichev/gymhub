@@ -183,6 +183,9 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   (`GYMHUB_DAILY_READS`, `_WRITES`, `_EGRESS_MB`, `_REQUESTS`; 0 turns one off); staging's are lower, so
   the two stay inside Firestore's free tier together. **Admin → Daily limits** shows today's usage and,
   while resting, *Resume* gives the board another day's allowance for today.
+  Production deploys preserve the serving revision's `GYMHUB_DAILY_READS` setting. To change it,
+  set `PRODUCTION_DAILY_READS` in `deploy/gcp.env`. Staging keeps its own limit.
+  A higher cap can incur additional Firestore charges. Check the daily route counts before raising it.
 - **A sign-up gate.** With open sign-up, the first `signups_per_day` new accounts a day (100, Admin →
   Access settings) join at once; later ones wait, and get in by signing in again on a later day or when
   an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
