@@ -88,3 +88,9 @@ test("ignore the front page, prose and contents listings when mapping PDF pages"
   assert.deepEqual(pageMap(text),{method:2,results:3,limits:4});
   assert.deepEqual(pageMap(""),{});
 });
+
+test("prefer explicit results and limitations to table labels and discussion examples", () => {
+  const text = "Title\fTable 1\nMethod\nAccuracy\fArchitecture\nDiscussion\f3\n\nMethod\f4 Experiments\f4.1 Main Results\f5 Conclusion\fLimitations";
+  assert.deepEqual(pageMap(text),{method:4,results:6,limits:8,conclusion:7});
+  assert.deepEqual(pageMap("Title\fMethod\nYear\fConclusion"),{conclusion:3});
+});

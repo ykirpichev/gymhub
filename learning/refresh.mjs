@@ -98,19 +98,34 @@ export function plan(docs, issues, papers, previous, now) {
 }
 
 export function pageMap(text) {
-  const pages = text.split("\f");
+  const headings = [];
+  for (const [i,page] of text.split("\f").entries()) {
+    if (i === 0) continue;
+    const lines = page.split("\n").map(s => s.trim()).filter(Boolean);
+    for (const [j,line] of lines.entries()) {
+      const heading = line.replace(/^\d+[\d.]*\s+/, "");
+      if (heading.length >= 52 || /[.,:;!?]/.test(heading)) continue;
+      // Often the section number is on its own line. Bare "Method" and
+      // "Architecture" are also common table columns, so require a number.
+      const numbered = heading !== line || /^\d+[\d.]*$/.test(lines[j-1]);
+      if (!numbered && (/^(?:method|architecture)$/i.test(heading) || heading.split(/\s+/).length > 3)) continue;
+      headings.push({heading,page:i+1});
+    }
+  }
   const result = {};
-  for (const [section,pattern] of Object.entries({
-    method:/^(?:method(?:s|ology)?|approach|architecture|framework|proposed method)\b/i,
-    results:/^(?:main results|results|experiments?|evaluation|experimental results|ablations?)\b/i,
-    limits:/^(?:limitations?|discussion|conclusions?|failure cases)\b/i
+  for (const [section,patterns] of Object.entries({
+    method:[/^(?:methods?|methodology|approach|architecture|framework|proposed method)\b/i],
+    results:[/^(?:main |experimental )?results\b/i,/^(?:experiments?|evaluation|ablations?)\b/i],
+    limits:[/^(?:limitations?|failure cases)\b/i],
+    conclusion:[/^conclusions?\b/i]
   })) {
-    const page = pages.findIndex((p,i) => i > 0 && p.split("\n").some(line => {
-      const heading = line.trim().replace(/^\d+[\d.]*\s*/, "");
-      return heading.length < 52 && !/[.,:;!?]/.test(heading) && pattern.test(heading) &&
-        (/^\d+[\d.]*\s+/.test(line.trim()) || heading.split(/\s+/).length <= 3);
-    }));
-    if (page >= 0) result[section] = page + 1;
+    for (const pattern of patterns) {
+      const hit = headings.find(h => pattern.test(h.heading));
+      if (hit) {
+        result[section] = hit.page;
+        break;
+      }
+    }
   }
   return result;
 }
