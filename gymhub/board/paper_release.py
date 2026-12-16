@@ -14,7 +14,7 @@ import time
 import httpx
 
 from gymhub import llm, paperpaths as pp
-from gymhub.board import paper_budget, papers
+from gymhub.board import paper_budget, papers, relay_exercise
 from gymhub.store import open_store, now
 
 STEPS = ["problem", "method", "results", "new", "recall"]
@@ -337,7 +337,12 @@ def challenge(prior, advice, ask, writer):
         tasks.append("prediction")
     if criteria & {"exercises", "transfer"}:
         tasks.append("recall")
-    edit = ask(writer, CHALLENGE, {"tasks": tasks, "prior": prior, "critique": advice}, 4200)
+    simulate = relay_exercise.applies(prior["steps"], criteria)
+    if simulate:
+        seed = int(hashlib.sha256(prior["steps"][1]["aid"].encode()).hexdigest(), 16)
+        edit = relay_exercise.generate(seed)
+    else:
+        edit = ask(writer, CHALLENGE, {"tasks": tasks, "prior": prior, "critique": advice}, 4200)
     patch = {}
     if "prediction" in tasks:
         patch["results"] = {"prediction": edit["prediction"]}
@@ -349,6 +354,8 @@ def challenge(prior, advice, ask, writer):
                 raise ValueError("Unknown exercise")
             patch.setdefault(sid, {})["check"] = check
     raw = patch_steps(prior, patch, set(patch))
+    if simulate:
+        raw["_simulation"] = "relay"
     for sid, field in (("results", "prediction"), ("recall", "check")):
         if field in patch.get(sid, {}):
             old = prior["steps"][STEPS.index(sid)][field]["prompt"]
@@ -429,13 +436,14 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
     else:
         raw = ask(writer, WRITE, {"optional_practice": suggestion}, 7200)
         raw.pop("_contrast", None)
+        raw.pop("_simulation", None)
     previous = [lesson_content(held[0])] if held else []
     raw, anchored = anchor_links(paper, raw)
     path, report, editorial = validate(paper, raw, ask, reviewer, previous)
     if correction is not None:
         # Preserve the supplied edit exactly. Never retry a verdict on the same content.
         report["source_correction"] = True
-    elif editorial:
+    elif editorial and not raw.get("_simulation"):
         # One revision for a specific citation defect or an explicit safe editorial decision.
         # No previous keys, grades or feedback reach the new independent checks.
         try:
@@ -464,6 +472,8 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
 def validate(paper, raw, ask, reviewer, previous=()):
     path, report = pp.verify(paper, raw)
     path["prediction_first"] = True
+    if raw.get("_simulation") == "relay":
+        report["simulation"] = "relay"
     if lesson_content(path) in previous:
         raise ValueError("Unchanged lesson after verification")
     text = json.dumps({k: v for k, v in path.items() if k != "pdf"}, ensure_ascii=False, allow_nan=False)
