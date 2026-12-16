@@ -41,11 +41,24 @@ Cloud Scheduler starts the same private job at 00:47, 06:47, 12:47 and 18:47 UTC
 
 Every production cycle publishes three ungraded **Quick practice** questions on Papers, even if no paper qualifies. The job selects only distinct keys from the versioned `gymhub/board/practice.json` bank. The catalog build regenerates this bank from the eight templates, and the tests independently solve all 96 variants. The board supplies the trusted prompts, hints and solutions. A later run in the same window cannot replace the set. The workflow verifies the public feed after publishing.
 
-The private Cloud Run job receives only public arXiv IDs and related exercise examples. Transient source failures retry twice before consuming a model slot. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per pass, with bounded input and output. A safe draft with actionable editorial feedback can receive one revision and one fresh set of checks, up to six calls per paper. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
+The private Cloud Run job receives only public arXiv IDs and related exercise examples. Transient source failures retry twice before consuming a model slot. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per pass, with bounded input and output. A specific quote defect or actionable feedback from a complete, safe review can trigger one revision and a fresh set of checks, up to six calls per paper. The writer sees the affected step, source page and unsupported numbers, including digits embedded in model names. A reordered answer list alone never counts as a correction. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
 
 Each public path must have five steps including prediction and transfer. Every reading step must retain its source link and quote. A different model solves the five exercises and the prediction without seeing their keys, then evaluates the full lesson against the source in a separate call. A missing vote, unsupported claim, ambiguous question or disagreement blocks automatic publication. The job never retries an unsafe verdict, an incomplete review or a blind answer mismatch. Any revised draft has to pass the same checks without exposing the first verdict to the new reviewer. These checks can miss errors. They do not reproduce experiments.
 
 Open **Papers** as an admin. Drafts marked **Needs review** appear first with the reasons. Edit, publish or hide them there. To retract a release use **Hide**. An existing entry in any state prevents automatic replacement. Input, infrastructure and malformed-output failures fail the run without publishing the affected item. Check the Cloud Run execution logs for the affected IDs. Successful runs check guest access after allowing for the board cache. Published paths feed the live practice deck and the next coverage pass.
+
+#### Repair an existing machine draft
+
+The scheduled job only creates new paths. An operator can explicitly select a held paper for a one-time repair with the private job. Use its numeric arXiv ID in the production project.
+
+```sh
+gcloud run jobs execute gymhub-paper-publish --region us-central1 --wait \
+  --args="-m,gymhub.board.paper_repair,$ARXIV_ID"
+```
+
+The job requires an untouched automatic draft and an actionable source or editorial defect. It reads the PDF again, diagnoses the prior critique, and drafts a replacement. Neither the repair plan nor the previous verdict reaches the new blind solver or editorial reviewer. It checks the same evidence, questions, prediction and transfer requirements as the six-hour job. One diagnostic call and up to two writing and validation passes cost at most seven model calls. Each repair consumes a daily draft slot, separately from scheduled discovery.
+
+The transaction checks the original snapshot before writing. It saves the previous path and report privately and publishes only if the new review has no concerns. A held replacement stays in Papers with its reasons. An edit, status change or previous completed repair prevents replacement. The guest API can take five minutes to refresh.
 
 The job uses a pinned board image. After changing the publisher, provision it from the newly tested production image with the following command in the production project. Use the board service account and versioned image digest, with no end-user HTTP endpoint.
 
