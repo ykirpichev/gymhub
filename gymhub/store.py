@@ -171,6 +171,9 @@ def change_marker(collection, doc_id, data=None):
     """Replace a derived cache atomically with its source write, including in prefixed stores.
     Last-seen heartbeats must not wake idle workers. Streamed job output needs no wake either.
     """
+    # Integrity audits can encounter malformed records. Such values cannot queue work.
+    if data is not None and not isinstance(data, dict):
+        return None
     for name in ("gyms", "gym_versions", "workers", "users", "settings", "jobs", "hosted_attempts"):
         if not collection.endswith(name):
             continue
