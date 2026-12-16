@@ -33,7 +33,9 @@ The run summary shows the shortlist, estimated PDF section links and practice qu
 - `state.json` carries seven days of selected IDs and exercise keys forward from the last successful main run. The same inputs in a six-hour window reproduce the selection. An expired or unavailable snapshot starts a fresh rotation.
 - `review.json` groups open learning requests with explicit permission. Unresolved groups may include related paper IDs. No issue text, learner activity, identities or PDF text go into the artifact. Requests are matched locally and reread on each run.
 
-A missing feed day or unavailable PDF produces a warning. If all feeds or the live catalog fail, the job reports failure and still uploads the exercise and coverage review. The preparation job uses no inference and makes no repository writes. A separate main-only job publishes when the repository variable `PAPER_PUBLISH_ENABLED` is `1`. Set it to `0` to pause future releases while discovery continues.
+A missing feed day or unavailable PDF produces a warning. If all feeds or the live catalog fail, the job reports failure and still uploads the exercise and coverage review. The preparation job uses no inference and makes no repository writes. A separate main-only job publishes when the repository variable `PAPER_PUBLISH_ENABLED` is `1`. To pause all publication, set it to `0` and pause the fallback with `gcloud scheduler jobs pause gymhub-paper-fallback --location us-central1`. Discovery continues.
+
+Cloud Scheduler starts the same private job at 00:47, 06:47, 12:47 and 18:47 UTC. The timer uses a dedicated invoker with no argument overrides. Without a supplied batch, the job checks whether the practice set already shipped in this UTC window. If so, it exits before any source or model calls. After a missed window it rotates three tested exercises and samples recent AI research using the public feed. The fallback skips issue triage. Both paths use the same review checks, stored reservations, moderation rules and spending limits. Use `gcloud scheduler jobs resume gymhub-paper-fallback --location us-central1` to restart the timer.
 
 ### Publication and review
 
@@ -51,7 +53,7 @@ The job uses a pinned board image. After changing the publisher, provision it fr
 gcloud run jobs deploy gymhub-paper-publish --region us-central1 \
   --image "$IMAGE_DIGEST" --service-account "$BOARD_ACCOUNT" \
   --command python --args=-m,gymhub.board.paper_release \
-  --set-env-vars "GYMHUB_STORE=firestore:$PROJECT_ID,GYMHUB_OPENAI_DISCOVER=0" \
+  --set-env-vars "GYMHUB_STORE=firestore:$PROJECT_ID,GYMHUB_OPENAI_DISCOVER=0,GYMHUB_PAPER_TIMER=1" \
   --set-secrets OPENAI_API_KEY=gymhub-openai-key:latest \
   --tasks 1 --max-retries 0 --task-timeout 900s --memory 2Gi --cpu 1
 ```

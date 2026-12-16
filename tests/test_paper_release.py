@@ -212,3 +212,33 @@ def test_verified_practice_ships_without_a_paper_and_rejects_unknown_keys(board)
     assert not payload["papers"]
     assert release.release_practice(board.store, keys[::-1], 6) == keys[::-1]
     assert release.release_practice(board.store, keys, 5) == keys[::-1]
+
+
+def test_missed_window_runs_once_and_uses_checked_practice(board, monkeypatch):
+    monkeypatch.delenv("GYMHUB_PAPER_BATCH", raising=False)
+    monkeypatch.setenv("GYMHUB_PAPER_TIMER", "1")
+    calls = []
+    def fallback(store, window):
+        calls.append(window)
+        return [], list(papers.PRACTICE)[:3], True
+    monkeypatch.setattr(release, "fallback_batch", fallback)
+    assert not release.main(board.store, 90)
+    assert not release.main(board.store, 90)
+    assert not release.main(board.store, 89)
+    assert calls == [90]
+    assert board.store.get(papers.META, "practice")["window"] == 90
+
+
+def test_fallback_filters_sources_and_rotates_all_variants(board, monkeypatch):
+    def feed(self, url, params):
+        today = params["date"]
+        rows = [{"paper": {"id": pid, "title": "Inference", "publishedAt": today}}
+                for pid in ["2205.14135", "not-an-id", "2612.12345", "2612.12345"]]
+        return release.httpx.Response(200, json=rows, request=release.httpx.Request("GET", url))
+    monkeypatch.setattr(release.httpx.Client, "get", feed)
+    keys = []
+    for window in range(83212, 83244):
+        batch, selection, available = release.fallback_batch(board.store, window)
+        assert available and batch == [{"id": "2612.12345"}]
+        keys.extend(selection)
+    assert len(set(keys)) == len(keys) == 96
