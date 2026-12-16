@@ -41,7 +41,9 @@ Cloud Scheduler starts the same private job at 00:47, 06:47, 12:47 and 18:47 UTC
 
 Every production cycle publishes three ungraded **Quick practice** questions on Papers, even if no paper qualifies. The job selects only distinct keys from the versioned `gymhub/board/practice.json` bank. The catalog build regenerates this bank from the eight templates, and the tests independently solve all 96 variants. The board supplies the trusted prompts, hints and solutions. A later run in the same window cannot replace the set. The workflow verifies the public feed after publishing.
 
-The private Cloud Run job receives only public arXiv IDs and related exercise examples. Transient source failures retry twice before consuming a model slot. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per pass, with bounded input and output. A specific quote defect or actionable feedback from a complete, safe review can trigger one revision and a fresh set of checks, up to six calls per paper. When a heading cannot be located, the engine can link directly to a verified source passage from the same step. If the writer includes extra links, the engine selects a single primary reading only when every target checks out and exactly one points to the quoted page. It never invents evidence for a missing quote. Isolated transfer issues change only the final exercise. Prediction and experimental condition issues target the results step. The writer sees the affected step, source page and unsupported numbers, including digits embedded in model names. A reordered answer list alone never counts as a correction. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
+The private Cloud Run job receives only public arXiv IDs and related exercise examples. Transient source failures retry twice before consuming a model slot. It rechecks stored and bundled papers and reserves at most one new candidate per UTC day across both triggers and reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per pass, with bounded input and output. A specific quote defect or actionable feedback from a complete, safe review can trigger one revision and a fresh set of checks, up to six calls per paper. When a heading cannot be located, the engine can link directly to a verified source passage from the same step. If the writer includes extra links, the engine selects a single primary reading only when every target checks out and exactly one points to the quoted page. It never invents evidence for a missing quote. Isolated transfer issues change only the final exercise. Prediction and experimental condition issues target the results step. The writer sees the affected step, source page and unsupported numbers, including digits embedded in model names. A reordered answer list alone never counts as a correction. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
+
+**The private job has a $5 model allowance per UTC calendar month.** New paths, reviews, revisions and operator repairs of automatic drafts share the same Firestore counter, `paper_paths_meta/automatic-cost-YYYY-MM`, in millionths of a dollar. Before each call the publisher reserves the full output limit plus a conservative input estimate at the configured model rates. It settles to the estimated charge from the returned token counts. Uncertain charges stay reserved. A `budget_reached` event identifies the limit that stopped work. Discovery and Quick practice continue. This allowance excludes interactive member imports and infrastructure.
 
 Each public path must have five steps including prediction and transfer. Every reading step must retain its source link and quote. A different model solves the five exercises and the prediction without seeing their keys, then evaluates the full lesson against the source in a separate call. A missing vote, unsupported claim, ambiguous question or disagreement blocks automatic publication. The job never retries an unsafe verdict, an incomplete review or a blind answer mismatch. Any revised draft has to pass the same checks without exposing the first verdict to the new reviewer. These checks can miss errors. They do not reproduce experiments.
 
@@ -70,18 +72,20 @@ A safe review flagging only prediction, exercises or transfer triggers targeted 
 
 For an untouched held draft with these specific flags, append `,teach` to the private repair command. This is a one-time repair using the PDF and stored critique alone. It accepts no operator edits and requires an unchanged source hash and machine timestamp. It can address a teaching issue found after a previous source correction. It uses one slot and up to six calls, retains the old version privately, and rechecks the entire lesson before publication. No uncertain verdict or incorrect solution can be published by this command.
 
+Keep the job entry point pinned to `gymhub.board.paper_budget`. An image missing that module cannot start scheduled publishing. The board image build checks that the publisher and repair module share the $5 limit. For image-only updates, preserve the command and arguments. Never reset the monthly counter during rollout.
+
 The job uses a pinned board image. After changing the publisher, provision it from the newly tested production image with the following command in the production project. Use the board service account and versioned image digest, with no end-user HTTP endpoint.
 
 ```sh
 gcloud run jobs deploy gymhub-paper-publish --region us-central1 \
   --image "$IMAGE_DIGEST" --service-account "$BOARD_ACCOUNT" \
-  --command python --args=-m,gymhub.board.paper_release \
+  --command python --args=-m,gymhub.board.paper_budget \
   --set-env-vars "GYMHUB_STORE=firestore:$PROJECT_ID,GYMHUB_OPENAI_DISCOVER=0,GYMHUB_PAPER_TIMER=1" \
   --set-secrets OPENAI_API_KEY=gymhub-openai-key:latest \
   --tasks 1 --max-retries 0 --task-timeout 900s --memory 2Gi --cpu 1
 ```
 
-Run `python -m pytest -q tests/test_paper_release.py tests/test_paperpaths.py` to check publication, privacy, moderation and rerun behavior.
+Run `python -m pytest -q tests/test_paper_budget.py tests/test_paper_release.py tests/test_paper_repair.py tests/test_paperpaths.py` to check publication, privacy, moderation and rerun behavior.
 
 For a local pass, install Node 22+, curl and pdftotext (Poppler), then run
 

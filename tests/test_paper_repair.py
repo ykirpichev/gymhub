@@ -78,11 +78,10 @@ def test_revalidate_held_draft(board, monkeypatch, outcome):
                     result.update(transfer=False, reason="Repeated problem")
                 if outcome == "concurrent_edit":
                     board.store.set(papers.COLLECTION, doc_id, {"status": "hidden"}, merge=True)
-        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end", input_tokens=100, output_tokens=100)
 
-    assess = release.assess
     monkeypatch.setattr(release, "fetch_source", lambda pid: paper())
-    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    monkeypatch.setattr(release.llm, "complete", complete)
     if outcome == "concurrent_edit":
         with pytest.raises(release.AlreadyHandled):
             repair.repair(board.store, paper().arxiv)
@@ -90,6 +89,8 @@ def test_revalidate_held_draft(board, monkeypatch, outcome):
         return
 
     receipt = repair.repair(board.store, paper().arxiv)
+    ledger = board.store.get(papers.META, "automatic-cost-" + papers._today()[:7])
+    assert ledger["micro_usd"] == round(receipt["cost"] * 1_000_000)
     assert receipt["outcome"] == ("published" if outcome == "pass" else "draft")
     saved = board.store.get(papers.COLLECTION, doc_id)
     assert saved["before_repair"]["path"] == original["path"]
@@ -200,16 +201,15 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
                 result.update(transfer=False, reason="Same calculation")
             if mode == "concern":
                 result.update(reason="Still unclear")
-        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end", input_tokens=100, output_tokens=100)
 
     if mode == "scheduled":
         revised, checked = release.assess(source, None, complete)
         assert not checked["review"] and revised["steps"][:-1] == path["steps"][:-1]
         assert calls == [release.WRITE, release.SOLVE, release.AUDIT, release.CHALLENGE, release.SOLVE, release.AUDIT]
         return
-    assess = release.assess
     monkeypatch.setattr(release, "fetch_source", lambda pid: source)
-    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    monkeypatch.setattr(release.llm, "complete", complete)
     if mode in {"unsafe", "updated", "changed_source"}:
         with pytest.raises(ValueError if mode == "changed_source" else release.AlreadyHandled):
             repair.repair(board.store, source.arxiv, focus="")
@@ -277,11 +277,10 @@ def test_bound_results_correction_never_writes_a_verdict(board, monkeypatch, cas
             result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
             if case == "reject":
                 result.update(conditions=False, reason="Check workload again")
-        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end", input_tokens=100, output_tokens=100)
 
-    assess = release.assess
     monkeypatch.setattr(release, "fetch_source", lambda pid: source)
-    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    monkeypatch.setattr(release.llm, "complete", complete)
     if case in {"stale", "unsafe", "unchanged"}:
         with pytest.raises(ValueError if case == "unchanged" else release.AlreadyHandled):
             repair.repair(board.store, source.arxiv, correction=edit)
@@ -353,11 +352,10 @@ def test_repair_spoiler_and_weak_exercise_without_operator_answers(board, monkey
             result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
             if case == "leak":
                 result["reason"] = "Still a cue"
-        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end", input_tokens=100, output_tokens=100)
 
-    assess = release.assess
     monkeypatch.setattr(release, "fetch_source", lambda pid: source)
-    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    monkeypatch.setattr(release.llm, "complete", complete)
     if case not in {"ok", "leak"}:
         with pytest.raises(release.AlreadyHandled if case in {"manual", "incomplete", "stale"} else ValueError):
             repair.repair(board.store, source.arxiv, teaching=True)

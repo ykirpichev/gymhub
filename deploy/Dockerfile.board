@@ -19,4 +19,6 @@ COPY pool/__init__.py pool/client.py pool/
 COPY gymkit/compare.py gymkit/examples.py gymkit/
 RUN useradd --uid 10001 board
 USER board
+# Reject images missing the shared publisher and repair budget before deployment.
+RUN python -m gymhub.board.paper_budget --check
 CMD exec uvicorn gymhub.board.app:app --host 0.0.0.0 --port ${PORT:-8080} --proxy-headers --forwarded-allow-ips='*'

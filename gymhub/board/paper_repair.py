@@ -6,7 +6,7 @@ import os
 import re
 import sys
 
-from gymhub.board import paper_release as release, papers
+from gymhub.board import paper_budget, paper_release as release, papers
 from gymhub.store import now, open_store
 
 
@@ -102,7 +102,8 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False):
         if len(focus or "") > 2200 or snapshot["report"].get("source_hash") != release.source_hash(paper):
             raise ValueError("Invalid suggestion or changed source")
     papers._take_slot(store)
-    path, report = release.assess(paper, None, held=(prior, advice), focus=focus, correction=correction, teaching=teaching)
+    path, report = release.assess(paper, None, paper_budget.completion(store), held=(prior, advice),
+                                  focus=focus, correction=correction, teaching=teaching)
     approved = report["review"] == []
     stamp = now()
     path.update(id=doc_id, submitted=paper.published,
@@ -136,6 +137,8 @@ if __name__ == "__main__":
         if mode == "correct" and not isinstance(edit, dict):
             raise ValueError("Expected an exact edit")
         result = repair(open_store(), sys.argv[1], focus=focus, correction=edit, teaching=mode == "teach")
+    except paper_budget.BudgetReached as exc:
+        result = {"outcome": "budget_reached", "limit": str(exc)}
     except release.AlreadyHandled:
         result = {"outcome": "skipped"}
     except Exception as exc:
