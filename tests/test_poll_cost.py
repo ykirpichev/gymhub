@@ -210,6 +210,46 @@ def test_a_busy_owners_polls_read_only_their_own_queued_jobs(board, monkeypatch)
     assert _lease(machine)["id"] == own
 
 
+@pytest.mark.workers_only
+@pytest.mark.parametrize("view", ["home", "learn"])
+@pytest.mark.parametrize("who", ["owner", "ann"])
+def test_navigation_read_budget_on_cold_and_warm_instances(board, tmp_path, monkeypatch, view, who):
+    """Count metered reads for both roles, including admins who can see the full job history."""
+    import json
+
+    from gymhub import catalog
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    owner.put("/api/admin/settings", json={"open_signup": True}, headers=H)
+    visitor = client(board)
+    assert sign_in(visitor, who).status_code == 200
+    uid = "g_1" if who == "owner" else "g_2"
+    items = [{"slug": f"p{n}", "title": f"Problem {n}", "order": n} for n in range(80)]
+    gyms = ["algo", *(f"course{n}" for n in range(19))]
+    packed = {gym: {"sha": gym, "problems": items} for gym in gyms}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    for gym in gyms:
+        board.store.set("gyms", gym, {"title": gym, "visibility": "public", "updated_at": 1,
+                                      "source": "bundle", "bundle": {"sha": gym}, "problems": len(items)})
+    for n in range(100):
+        board.store.set("jobs", f"j{n}", {"uid": uid, "action": "test", "created_at": n, "isolated": True})
+
+    # A cold instance reads the gym documents once. On both paths leave a small
+    # allowance for authentication, progress, reviews, runners and tutor settings.
+    for visit, budget in (("cold", len(gyms) + 8), ("warm", 8)):
+        before = board.fuse.pending["reads"]
+        response = visitor.get(f"/api/home?view={view}")
+        reads = board.fuse.pending["reads"] - before
+        assert 0 < reads <= budget, f"{visit} {view} for {who} used {reads} reads"
+        assert response.status_code == 200
+        data = response.json()
+        assert "jobs" not in data and ("reviews" in data) == (view == "home")
+        assert {g["id"] for g in data["gyms"]} == set(gyms)
+        assert all(len(g["problem_list"]) == len(items) for g in data["gyms"])
+
+
 def test_listing_checks_the_tutor_setting_once_per_request(board, monkeypatch):
     owner = client(board)
     sign_in(owner, "owner")

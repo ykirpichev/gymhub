@@ -19,6 +19,11 @@ async function checkPage(context, base, hash, phone) {
     if (message.type() === "error") problems.push(`console error: ${message.text()} (${message.location().url || "?"})`);
   });
   page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin === new URL(base).origin && url.pathname === "/api/home" &&
+        !["home", "learn", "practice", "skills"].includes(url.searchParams.get("view"))) {
+      problems.push("Navigation requested the full catalog and job history");
+    }
     if (response.url().startsWith(base) && response.status() >= 400) problems.push(`HTTP ${response.status()} ${response.url()}`);
   });
   await page.goto(`${base}/${hash}`, { waitUntil: "load" });

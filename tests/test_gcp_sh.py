@@ -36,6 +36,7 @@ case "$*" in
     echo "{\\"status\\": {\\"latestReadyRevisionName\\": \\"$4-$suffix\\", \\"traffic\\": [{\\"revisionName\\": \\"${FAKE_PINNED:-$4-$suffix}\\", \\"percent\\": 100}]}}" ;;
   "run services describe "*"value(status.url)"*) echo "https://$4-test.run.app" ;;
   "run services list"*) echo "${FAKE_SERVICES:-[]}" ;;
+  "run revisions describe prod-live "*) echo "$FAKE_PROD" ;;
   "run revisions describe"*) cat "$GCLOUD_SERVICE_ENV" ;;
   "run services describe"*) cat "$GCLOUD_SERVICE_ENV" 2> /dev/null || true ;;
 esac
@@ -342,6 +343,23 @@ def test_promote_deploys_staging_image_to_production_without_building(gcp):
     gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": []}]}, "status": {"imageDigest": digest}}))
     result, calls = gcp("promote", **env)
     assert result.returncode != 0 and "deploy/gcp.sh deploy" in result.stderr and not any(c.startswith("run deploy") for c in calls)
+
+
+def test_promote_uses_the_live_production_read_cap_instead_of_staging(gcp):
+    # Cloud Run can return latestRevision without a revisionName for the traffic target.
+    live = {"metadata": {"name": "gymhub-board"}, "status": {"url": "https://board.test",
+            "latestReadyRevisionName": "prod-live", "traffic": [{"latestRevision": True, "percent": 100}]}}
+    staging = {"status": {"traffic": [{"revisionName": "stage-live", "percent": 100}]}}
+    digest = "us-central1-docker.pkg.dev/test-project/cloud-run-source-deploy/gymhub-board-staging@sha256:" + "a" * 64
+    gcp.service_env.write_text(json.dumps({"spec": {"containers": [{"env": [
+        {"name": "GYMHUB_COMMIT", "value": "a" * 40}, {"name": "GYMHUB_DAILY_READS", "value": "10000"}]}]},
+        "status": {"imageDigest": digest}}))
+    production = {"spec": {"containers": [{"env": [{"name": "GYMHUB_DAILY_READS", "value": "100000"}]}]}}
+    env = _app_env(FAKE_STAGING=json.dumps(staging), FAKE_SERVICES=json.dumps([live]), FAKE_PROD=json.dumps(production))
+    result, calls = gcp("promote", **env)
+    assert result.returncode == 0, result.stderr
+    deploy = next(c for c in calls if c.startswith("run deploy gymhub-board "))
+    assert re.findall(r"GYMHUB_DAILY_READS=([0-9]+)", deploy) == ["100000"]
 
 
 def test_local_settings_save_keeps_planner_metadata(tmp_path):

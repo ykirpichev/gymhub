@@ -111,6 +111,31 @@ def test_a_members_machine_waits_while_the_board_rests(board, monkeypatch):
             assert machine.post("/v1/worker/progress", json={"gym": "algo", "data": {}}).status_code == 503
 
 
+@pytest.mark.workers_only
+def test_production_paused_polls_leave_queued_work_untouched_until_reset(board, monkeypatch):
+    from tests.test_sharing import JOB, _lease, _setup
+
+    _, ann, _, machine, _ = _setup(board)
+    job_id = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "100000")
+    board.store.set(guard.USAGE, guard.today(), {"reads": 100001})
+    board.fuse.flush()
+    assert board.fuse.resting
+    before = board.fuse.pending.copy()
+    for _ in range(5):
+        for route in ("heartbeat", "lease"):
+            reply = machine.post("/v1/worker/" + route, json={"gyms": ["algo"]})
+            assert reply.status_code == 200  # a 503 would trigger five attempts per poll
+            assert reply.json()["resting"] and reply.json()["job"] is None
+    # Authentication is already warm. No new queue scans or heartbeat writes.
+    for kind in ("reads", "writes"):
+        assert board.fuse.pending[kind] == before[kind]
+    assert board.store.get("jobs", job_id)["status"] == "queued"
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    assert _lease(machine)["id"] == job_id
+    assert not board.fuse.resting
+
+
 def test_too_many_requests_asks_the_kill_switch_once(board, monkeypatch):
     closed = []
     monkeypatch.setattr(guard, "close", lambda reason: closed.append(reason) or True)
