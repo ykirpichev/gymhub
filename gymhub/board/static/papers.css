@@ -153,3 +153,9 @@
 .research-metrics dl div { flex: 1 1 110px; max-width: 260px; }
 .research-metrics dt { font-size: 13px; color: #cee7e2; }
 .research-metrics dd { margin: 2px 0 0; font-size: clamp(24px, 3vw, 34px); color: #99f5ce; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+.paper-practice { margin: 16px 0; padding: clamp(16px, 3vw, 26px); }
+.paper-practice form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.paper-practice input { min-width: 0; max-width: 100%; font-size: 16px; }
+.paper-practice [data-next] { margin-inline-start: auto; }
+.paper-practice #practice-prompt { font-size: 18px; line-height: 1.5; max-width: 68ch; }

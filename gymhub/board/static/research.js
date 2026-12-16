@@ -22,7 +22,7 @@ const research = (() => {
           primary:engine.terms([p.title,p.full,p.topic,...p.tags].join(" ")),
           extra:engine.terms(p.blurb || "")});
       }
-      return {...engine, ...index};
+      return {...engine, ...index, exercises:live?.exercises};
     }).catch(() => { pending = null; return null; });
     return pending;
   }
@@ -157,9 +157,58 @@ const research = (() => {
     mount(root, engine, deck, visitor, {exclude:doc.id});
   }
 
+function practice(root, exercises) {
+    if (!exercises?.length) return;
+    let index = 0;
+    const done = new Set();
+    function draw() {
+      const {key,topic,check} = exercises[index];
+      root.innerHTML = `<section class="panel paper-practice" aria-label="Quick practice">
+        <div class="research-top"><strong>Quick practice · ${esc(topic)}</strong>
+          <small>${index + 1} of ${exercises.length} · ${done.size} solved</small></div>
+        <p id="practice-prompt" tabindex="-1">${esc(check.prompt)}</p>
+        <form><input required inputmode="decimal" aria-label="Your answer" aria-describedby="practice-prompt" placeholder="Your answer">
+          <button class="button primary">Check answer</button>
+          <button class="button" type="button" data-hint>Hint</button>
+          <button class="button" type="button" data-next>Next exercise →</button></form>
+        <p role="status" hidden></p>
+        <small class="muted">Hypothetical example · Ungraded · New set every six hours</small>
+      </section>`;
+      const form = root.querySelector("form"), input = form.querySelector("input");
+      const status = root.querySelector("[role=status]");
+      function feedback(message) { status.hidden = false; status.textContent = message; }
+      form.querySelector("[data-hint]").onclick = () => feedback(check.hint);
+      form.querySelector("[data-next]").onclick = () => {
+        index = (index + 1) % exercises.length;
+        draw();
+        root.querySelector("#practice-prompt").focus();
+      };
+      function solved() {
+        done.add(key);
+        input.disabled = true;
+        input.value = String(check.answer);
+        form.querySelector(".primary").disabled = true;
+        form.querySelector("[data-hint]").disabled = true;
+        root.querySelector(".research-top small").textContent = (index + 1) + " of " + exercises.length + " · " + done.size + " solved";
+        feedback((done.size === exercises.length ? "Set complete. " : "Correct. ") + check.why);
+      }
+      if (done.has(key)) solved();
+      form.onsubmit = event => {
+        event.preventDefault();
+        const value = input.value.trim().replace(",", ".");
+        if (!value || !Number.isFinite(Number(value))) feedback("Enter a number.");
+        else if (Math.abs(Number(value) - check.answer) <= check.tolerance) solved();
+        else feedback("Try again. " + check.hint);
+      };
+    }
+    draw();
+  }
+
   async function library(root, cards, visitor) {
     const engine = await load();
     if (!engine || !root.isConnected) return;
+    const slot = root.parentElement.querySelector("[data-practice-set]");
+    if (slot) practice(slot, engine.exercises);
     const live = new Map(cards.map(c => [c.id,c.arxiv]));
     const deck = engine.papers.filter(d => live.get(d.id.slice(7)) === d.arxiv);
     deck.sort((a,b) => Number(b.id === "papers/rsi-drift") - Number(a.id === "papers/rsi-drift"));

@@ -347,6 +347,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <header class="studio-head"><h1>Read a paper fast</h1></header>
       <p class="papers-lead">Understand a paper in under an hour: the core idea in plain words, the key figure or equation, what the authors measured, what is actually new, then a recall question. Every claim links to its page in the PDF. FlashAttention has a 20-minute first read too, and ends with a CPU exercise and a GPU kernel.</p>
       <div data-round></div>
+      <div data-practice-set></div>
       ${anyPaperHtml()}
       ${Object.values(papers).map(paperCard).join("")}
       <div data-library></div>

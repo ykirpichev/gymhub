@@ -1,5 +1,6 @@
 // Offline, reproducible catalog build and read-only triage. Run from repo root.
 import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {topics as families} from "./practice.mjs";
 import {triage} from "./requests.mjs";
 import {rank, terms} from "../gymhub/board/static/discovery.mjs";
 
@@ -68,9 +69,16 @@ const output = board + "/static/discovery.json";
 // One record per line keeps future imports easy to review.
 const rows = list => list.map(d => JSON.stringify(d)).join(",\n");
 const bytes = '{"papers":[\n' + rows(index.papers) + '\n],"courses":[\n' + rows(index.courses) + '\n]}\n';
+const bank = families.flatMap(({name, draft}) => Array.from({length:12}, (_, i) =>
+  ({key:name + "/" + (i+2), topic:name, check:draft(i+2)})));
+const practice = board + "/practice.json";
+const practiceBytes = "[\n" + rows(bank) + "\n]\n";
 if (process.argv.includes("--refresh") || process.argv.includes("--check") || process.argv.includes("--issues")) {
-  if (readFileSync(output, "utf8") !== bytes) throw Error("Run node learning/prepare.mjs and review the diff");
-} else writeFileSync(output, bytes);
+  if (readFileSync(output, "utf8") !== bytes || readFileSync(practice, "utf8") !== practiceBytes) throw Error("Run node learning/prepare.mjs and review the diff");
+} else {
+  writeFileSync(output, bytes);
+  writeFileSync(practice, practiceBytes);
+}
 console.log(papers.length, "papers,", papers.filter(p=>p.prediction).length, "prediction pairs,",
   courses.length, "course activities,", aliases.size, "reviewed phrases");
 

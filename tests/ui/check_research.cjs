@@ -6,6 +6,7 @@ const path = require("node:path");
 const staticDir = process.argv[2];
 const index = require(path.join(staticDir, "discovery.json"));
 const cards = index.papers.map(p => ({...p, id:p.id.slice(7), topic:p.topics[0], steps:5}));
+const exercises = require(path.join(staticDir,"../practice.json")).filter((_,i)=>i%12===0).slice(0,3);
 const drift = index.papers.find(d=>d.id === "papers/rsi-drift");
 const origin = "http://gymhub.test";
 
@@ -27,7 +28,7 @@ async function check(browser, width) {
       "/api/home":{gyms:[{id:"quantum-computing",title:"Quantum computing",problem_list:[
         {slug:"bell_pair",title:"Make a Bell pair",kind:"lesson"}]}],runners:[]},
       "/api/guest/papers":{papers:cards},
-      "/api/guest/paper-practice":{papers:[{id:"arxiv-2612-00001", arxiv:"2612.00001",
+      "/api/guest/paper-practice":{exercises,papers:[{id:"arxiv-2612-00001", arxiv:"2612.00001",
         title:"Speculative Widgets", topic:"llm", tags:[], steps:5, minutes:25,
         prediction:{...drift.prediction, prompt:"Will verification latency fall?"}, transfer:drift.transfer}]},
       "/api/guest/papers/rsi-drift":JSON.parse(fs.readFileSync(path.join(staticDir,"../paper_paths/rsi-drift.json"))),
@@ -66,6 +67,19 @@ async function check(browser, width) {
   assert.equal(await page.locator("#step-results .paper-evidence[hidden]").count(),0);
   await page.goto(origin+"/#/papers");
   await round.getByText("Try a related case").waitFor();
+  const set = page.locator(".paper-practice");
+  await set.locator("input").fill("-999");
+  await set.locator(".primary").click();
+  assert((await set.innerText()).includes(exercises[0].check.hint));
+  for (const e of exercises) {
+    assert.equal(await set.locator("#practice-prompt").innerText(),e.check.prompt);
+    await set.locator("input").fill(String(e.check.answer));
+    await set.locator(".primary").click();
+    assert((await set.innerText()).includes(e.check.why));
+    await set.locator("[data-next]").click();
+  }
+  assert.match(await set.innerText(),/Set complete/);
+  await shot("quick-practice");
   const related = await round.locator(".research-top a").getAttribute("href");
   assert.notEqual(related,"#/papers/rsi-drift");
   assert(index.papers.find(d=>"#/"+d.id===related).topics.some(t=>drift.topics.includes(t)));

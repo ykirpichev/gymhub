@@ -45,6 +45,8 @@ MODELS = ("claude", "openai", "deepseek")  # first configured one drafts; GYMHUB
 RESERVED = {"flash-attention"}  # hand-written paths in papers.js
 
 _cache: dict = {}
+_practice_cache: dict = {}
+PRACTICE = {row["key"]: row for row in json.loads(Path(__file__).with_name("practice.json").read_text())}
 BUNDLED = Path(__file__).with_name("paper_paths")  # reviewed paths shipped with the board: <id>.json, published
 
 
@@ -107,6 +109,7 @@ def _published(store) -> dict[str, dict]:
 
 def _forget():
     _cache.clear()
+    _practice_cache.clear()
 
 
 def card(path: dict) -> dict:
@@ -152,7 +155,13 @@ def published_practice():
         if pages:
             deck.append({**card(path), "prediction": {**pred["prediction"], "pages": pages},
                          "transfer": recall["check"]})
-    return {"papers": deck}
+    store = _store()
+    hit = _practice_cache.get(id(store))
+    if not hit or time.monotonic() - hit[0] >= CACHE_SECONDS:
+        hit = time.monotonic(), store.get(META, "practice") or {}
+        _practice_cache.clear()
+        _practice_cache[id(store)] = hit
+    return {"papers": deck, "exercises": [PRACTICE[k] for k in hit[1].get("keys", []) if k in PRACTICE]}
 
 
 @router.get("/api/guest/papers/{paper_id}")

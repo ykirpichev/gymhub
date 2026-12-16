@@ -144,14 +144,17 @@ def test_temporary_source_failure_can_recover_without_spending_an_extra_slot(boa
 
 def test_partial_job_receipt_still_checks_successes_and_reports_drafts(tmp_path, monkeypatch):
     items = [{"id": "2612.00001"}, {"id": "2612.00002"}, {"id": "2612.00003"}]
+    keys = list(papers.PRACTICE)[:3]
     rows = [dict(id=item["id"], status=status) for item, status in zip(items, ("failed", "draft", "published"))]
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
     monkeypatch.setattr(publish.subprocess, "run", lambda cmd: SimpleNamespace(returncode=1))
-    monkeypatch.setattr(publish.subprocess, "check_output", lambda cmd: json.dumps([{"jsonPayload": {"results": rows}}]))
+    monkeypatch.setattr(publish.subprocess, "check_output", lambda cmd: json.dumps([{"jsonPayload": {"results": rows, "exercises": keys}}]))
+    import io
+    monkeypatch.setattr(publish, "urlopen", lambda *a, **kw: io.StringIO(json.dumps({"exercises": [papers.PRACTICE[k] for k in keys]})))
     seen = []
     monkeypatch.setattr(publish, "public", lambda pid: seen.append(pid) or True)
     with pytest.raises(RuntimeError, match="processing failure"):
-        publish.publish(items)
+        publish.publish(items, keys)
     assert seen == ["2612.00003"]
     summary = (tmp_path / "summary").read_text()
     assert "1 published" in summary and "1 awaiting review" in summary and "2612.00001" in summary
@@ -195,3 +198,17 @@ def test_one_edit_requires_new_blind_and_editorial_checks(outcome):
     assert report["usd"] == pytest.approx(len(calls) * .01)
     if outcome == "corrected":
         assert path["steps"][0]["claims"][0][0] == "A token waits for the previous one."
+
+
+def test_verified_practice_ships_without_a_paper_and_rejects_unknown_keys(board):
+    guest = client(board)
+    keys = list(papers.PRACTICE)[::12][:3]
+    with pytest.raises(ValueError):
+        release.release_practice(board.store, keys[:2] + ["untrusted"], 5)
+    assert not release.run(board.store, [], 5, keys)
+    assert release.release_practice(board.store, keys[::-1], 5) == keys
+    payload = guest.get("/api/guest/paper-practice").json()
+    assert payload["exercises"] == [papers.PRACTICE[k] for k in keys]
+    assert not payload["papers"]
+    assert release.release_practice(board.store, keys[::-1], 6) == keys[::-1]
+    assert release.release_practice(board.store, keys, 5) == keys[::-1]
