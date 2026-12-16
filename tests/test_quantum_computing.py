@@ -17,8 +17,27 @@ def course(tmp_path_factory):
     return packages.unpack(courses._pack(source), tmp_path_factory.mktemp("quantum"))
 
 
+def test_guided_foundations(course):
+    intro, first_unit, *_ = course.manifest["tracks"]
+    lessons = intro["exercises"]
+    assert lessons == [
+        "quantum_start", "physical_qubit", "reading_amplitudes", "wave_signs",
+        "circuit_trace", "joint_states", "fair_comparison", "energy_lab",
+    ]
+    assert 45 <= sum(course.meta(slug)["minutes"] for slug in lessons) <= 60
+    for slug, following in zip(lessons, lessons[1:] + first_unit["exercises"][:1], strict=True):
+        assert course.meta(slug)["kind"] == "lesson"
+        text = course.statement(slug)
+        assert "<details" in text
+        assert f"#/gym/quantum-computing/{following}" in text
+    assert "quantum mode=gates step=2" in course.statement("wave_signs")
+    assert "quantum mode=sites" in course.statement("energy_lab")
+    assert "#/gym/quantum-computing/energy_lab" in course.statement("two_level_model")
+
+
 def test_opening_experiment_and_course_links(course):
-    first = course.manifest["tracks"][0]["exercises"]
+    first_unit = course.manifest["tracks"][1]
+    first = first_unit["exercises"]
     assert first[:3] == ["quantum_intro", "bell_counts", "certify_bell"]
     assert course.meta(first[0])["kind"] == "lesson"
     assert "quantum mode=bell step=3" in course.statement(first[0])
@@ -29,7 +48,7 @@ def test_opening_experiment_and_course_links(course):
 
 
 def test_core_units_pair_examples_with_practice(course):
-    for number, track in enumerate(course.manifest["tracks"][:5], start=1):
+    for number, track in enumerate(course.manifest["tracks"][1:6], start=1):
         lecture, practice, *rest = track["exercises"]
         text = course.statement(lecture)
         assert f"Worked example {number:02}" in text and "<details>" in text

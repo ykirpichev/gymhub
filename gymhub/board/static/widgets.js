@@ -242,6 +242,17 @@ const gymWidgets = (() => {
         const middle = gate === "Z" ? z(first) : gate === "X" ? x(first) : first;
         return [["Start", [1, 0]], ["H", first], [gate === "I" ? "Wait" : gate, middle], ["H", h(middle)]];
       };
+    } else if (p.mode === "sites") {
+      title = "Two sites · Compare molecular shapes";
+      specs = {
+        coupling: { label: "Model", value: 1, options: [[1, "Shape A"], [0.6, "Shape B"]] },
+        state: { label: "Preparation", value: "+", options: [["+", "Equal signs"], ["-", "Opposite signs"], ["L", "Left only"]] },
+        basis: { label: "Readout", value: "site", options: [["site", "Site"], ["energy", "Energy"]] },
+      };
+      trace = ({ state, basis }) => {
+        const input = state === "L" ? [1, 0] : [s, state === "+" ? s : -s];
+        return [[basis === "energy" ? "Energy" : "Site", basis === "energy" ? h(input) : input]];
+      };
     } else if (p.mode === "bell") {
       title = "Two qubits · Bell pair";
       specs = {
@@ -315,6 +326,16 @@ const gymWidgets = (() => {
       picture.append(el("table", { class: "w-table", "aria-label": stages[index][0] + " measurement predictions" },
         el("thead", {}, el("tr", {}, ["Bits", "Amplitude", "Chance", "Count"].map(text => el("th", { scope: "col", text })))),
         el("tbody", {}, rows)));
+      if (p.mode === "sites") {
+        // K = 2I − tX has the same eigenvectors at both couplings. Only the bit labels change.
+        const t = values.coupling, energy = values.basis === "energy";
+        picture.append(el("div", { class: "w-readout", "aria-live": "polite" },
+          stat("Coupling", "t = " + fmt(t)),
+          stat("Bit 0", energy ? "E = " + fmt(2 - t) : "Left"),
+          stat("Bit 1", energy ? "E = " + fmt(2 + t) : "Right")));
+        picture.append(note(energy ? "H applied before readout. The amplitudes are now in the energy basis."
+          : "Direct readout. A click tells you which site was detected."));
+      }
       const summary = el("span", { class: "w-cap", "aria-live": "polite", text: "Each shot starts fresh." });
       const strip = el("div", { class: "q-results", "aria-hidden": "true" });
       const sample = () => {

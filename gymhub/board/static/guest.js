@@ -224,7 +224,7 @@ const guestPractice = (() => {
     if (gym === "quantum-computing") {
       const available = new Set(course.steps.map(item => item.slug));
       const article = view.querySelector(".guest-work .markdown");
-      if (slug === "quantum_intro") {
+      if (slug === "quantum_intro" || course.steps[pos].track === course.steps.find(p => p.slug === "quantum_start")?.track) {
         const syllabus = quantumSyllabus(course.steps, true);
         if (syllabus) article.insertAdjacentHTML("afterbegin", syllabus);
       }

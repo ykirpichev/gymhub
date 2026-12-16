@@ -467,7 +467,7 @@ function runChart(runs, targets, next) {
 }
 
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
-// The quantum course has five core units followed by optional review tracks.
+// The quantum course starts with a guided introduction before five core units and optional review.
 function quantumSyllabus(problems, guest = false) {
   const units = [
     ["quantum_intro", "bell_counts", "reduced_qubit", "Entanglement"],
@@ -477,10 +477,18 @@ function quantumSyllabus(problems, guest = false) {
     ["block_encoding", "identity_shift", "spectral_filter", "Qubitization"],
   ];
   const entries = new Map(problems.map(p => [p.slug, p]));
-  const link = (slug, label) => `<a href="#/gym/quantum-computing/${slug}" title="${esc(entries.get(slug).title)}">${label}</a>`;
+  const link = (slug, label) => `<a href="#/gym/quantum-computing/${encodeURIComponent(slug)}" title="${esc(entries.get(slug).title)}">${label}</a>`;
+  const start = entries.get("quantum_start");
+  const foundations = start ? problems.filter(p => p.track === start.track) : [];
+  const minutes = group => group.reduce((total, p) => total + (Number(p.minutes) || 0), 0);
+  const introduction = foundations.length > 1 ? `<details class="qc-foundations">
+    <summary>Unit 0 · Why quantum computing? <small>${foundations.length} lessons · ${minutes(foundations)} min</small></summary>
+    <ol>${foundations.map(p => `<li>${link(p.slug, esc(p.title))}</li>`).join("")}</ol>
+  </details>` : start ? link(start.slug, "Course introduction") : "";
   if (guest) {
     if (!units.every(([slug]) => entries.has(slug))) return "";
-    return `<details class="qc-guest-map"><summary>Course syllabus · Five units</summary>
+    return `<details class="qc-guest-map"><summary>Course syllabus</summary>
+      ${introduction}
       <ol>${units.map(([slug, , lab, title]) => `<li>${link(slug, title)}${entries.has(lab) ? " · " + link(lab, "Python lab") : ""}</li>`).join("")}</ol>
       <p>Use the worked examples and self-checks here. Sign in for graded problem sets and the final report.</p>
     </details>`;
@@ -488,9 +496,10 @@ function quantumSyllabus(problems, guest = false) {
   if (!["first_shot", "referee_report", ...units.flatMap(row => row.slice(0, 3))].every(id => entries.has(id))) return "";
   return `<nav class="qc-syllabus" aria-label="Quantum computing syllabus">
     <div class="qc-heading"><h3>Course syllabus</h3>${link("first_shot", "Review the fundamentals →")}</div>
+    ${introduction}
     <div class="qc-units">${units.map(([lecture, practice, lab, title], i) => {
       const group = problems.filter(p => p.track === entries.get(lecture).track);
-      const duration = group.reduce((total, p) => total + (Number(p.minutes) || 0), 0);
+      const duration = minutes(group);
       return `<div class="qc-unit">
         <span class="qc-tag">Unit 0${i + 1}</span>
         <strong>${link(lecture, title)}</strong><small>${duration} min</small>
