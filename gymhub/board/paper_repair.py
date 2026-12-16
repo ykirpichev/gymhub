@@ -10,9 +10,10 @@ from gymhub.board import paper_budget, paper_release as release, papers
 from gymhub.store import now, open_store
 
 
-def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=False):
+def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=False, simulate=False):
     if (not doc or doc.get("status") != "draft" or doc.get("kind") != "paper" or doc.get("arxiv") != pid
-            or doc.get("requested_by") or doc.get("edited") or "before_teaching" in doc
+            or doc.get("requested_by") or doc.get("edited") or "before_simulation" in doc
+            or ("before_teaching" in doc) != simulate or (simulate and not teaching)
             or (not teaching and "before_correction" in doc)
             or not doc.get("created_at") or not doc.get("updated_at")
             or (not teaching and not correcting and (("before_repair" in doc) != focused or "before_focus" in doc))
@@ -34,6 +35,9 @@ def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=Fals
                 or report.get("claims_kept") != 4 or any(report.get(k) != [] for k in
                                                          ("claims_dropped", "steps_dropped", "links_dropped"))
                 or release.issues(path, report) or release.evidence_defects(path)):
+            raise release.AlreadyHandled
+        if simulate and (report.get("simulation") or report.get("contrast_verified") is not True
+                         or not release.relay_exercise.applies(path["steps"], criteria)):
             raise release.AlreadyHandled
         return path, release.repair_context(path, criteria, reasons[0])
     if correcting:
@@ -80,7 +84,8 @@ def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=Fals
     return path, release.repair_context(path, criteria, reason)
 
 
-def repair(store, pid, *, focus=None, correction=None, teaching=False):
+def repair(store, pid, *, focus=None, correction=None, teaching=False, simulate=False):
+    teaching = teaching or simulate
     if not re.fullmatch(r"\d{4}\.\d{4,5}", pid):
         raise ValueError("Expected arXiv ID")
     doc_id = "arxiv-" + pid.replace(".", "-")
@@ -89,7 +94,7 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False):
     if teaching and (focus is not None or correcting):
         raise ValueError("Automatic teaching repairs take no external edits")
     prior, advice = eligible(snapshot, pid, doc_id, focused=focus is not None, correcting=correcting,
-                             teaching=teaching)
+                             teaching=teaching, simulate=simulate)
     if correcting:
         if (focus is not None or correction["id"] != doc_id or correction["at"] != snapshot["updated_at"]
                 or not isinstance(correction["results"].get("aid"), str)):
@@ -104,6 +109,8 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False):
     papers._take_slot(store)
     path, report = release.assess(paper, None, paper_budget.completion(store), held=(prior, advice),
                                   focus=focus, correction=correction, teaching=teaching)
+    if simulate and report.get("simulation") != "relay":
+        raise ValueError("Expected computed exercise")
     approved = report["review"] == []
     stamp = now()
     path.update(id=doc_id, submitted=paper.published,
@@ -118,7 +125,7 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False):
         # The previous version is private. Only the current path is served to guests.
         archive = "before_correction" if correcting else ("before_focus" if focus is not None else "before_repair")
         if teaching:
-            archive = "before_teaching"
+            archive = "before_simulation" if simulate else "before_teaching"
         return {**doc, archive: {"path": doc["path"], "report": doc["report"]},
                 "status": status, "updated_at": stamp, "path": papers.encode_path(path), "report": report}
 
@@ -128,15 +135,15 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] in {"focus", "correct", "teach"}):
-        raise SystemExit("Expected one arXiv ID and optional focus, correct or teach")
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] in {"focus", "correct", "teach", "simulate"}):
+        raise SystemExit("Expected one arXiv ID and optional focus, correct, teach or simulate")
     mode = sys.argv[2] if len(sys.argv) == 3 else None
     focus = os.environ.get("GYMHUB_EDITOR_NOTE", "") if mode == "focus" else None
     try:
         edit = json.loads(os.environ["GYMHUB_RESULT_EDIT"]) if mode == "correct" else None
         if mode == "correct" and not isinstance(edit, dict):
             raise ValueError("Expected an exact edit")
-        result = repair(open_store(), sys.argv[1], focus=focus, correction=edit, teaching=mode == "teach")
+        result = repair(open_store(), sys.argv[1], focus=focus, correction=edit, teaching=mode == "teach", simulate=mode == "simulate")
     except paper_budget.BudgetReached as exc:
         result = {"outcome": "budget_reached", "limit": str(exc)}
     except release.AlreadyHandled:
