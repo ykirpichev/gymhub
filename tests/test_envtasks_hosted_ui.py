@@ -133,11 +133,16 @@ def test_lead_reviews_one_hosted_agent_while_another_keeps_working(live, board_u
             assert "Fix boundary" not in tool(1, "inbox")
             assert not runs.heartbeat(t.store, t.sid, peer["id"])["stop"]
             second = propose(2)
-            for _ in range(200):
-                if t.store.get("sessions", t.sid)["team"]["workspaces"][t.uid].get("syncing") or browser.poll() is not None:
-                    break
+            # sync_workspace writes the flag before it queues the job. Wait for both.
+            job = None
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and browser.poll() is None:
+                if t.store.get("sessions", t.sid)["team"]["workspaces"][t.uid].get("syncing"):
+                    job = _lease(t.host)
+                    if job is not None:
+                        break
                 time.sleep(.1)
-            job = _lease(t.host)
+            assert job is not None, "The host did not receive the workspace sync job"
             assert (job["action"], job["sandbox_id"], job["to_rev"]) == ("session_sync", "sb-lead", 1)
             _complete(t.host, job, {"status": "done", "ok": True, "output": "", "sync": {"conflicts": []}})
             assert browser.wait(timeout=35) == 0

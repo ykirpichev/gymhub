@@ -48,7 +48,7 @@ export async function render() {
   const ids = available.map(row => row[0]);
   const gyms = await Promise.all(ids.map(async id => {
     try {
-      const {gym, problems, progress} = await api("/api/gyms/" + id);
+      const {gym, problems, progress} = await api("/api/gyms/" + id + "?view=progress");
       return {...gym, problem_list:problems, progress};
     } catch (error) {
       if ([403,404].includes(error.status)) return null;

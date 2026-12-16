@@ -5,7 +5,12 @@ const assert = require("node:assert/strict");
 async function check(browser, base, width) {
   const page = await browser.newPage({viewport: {width, height: 910}, colorScheme: width < 600 ? "dark" : "light"});
   page.setDefaultTimeout(10000);
-  const errors = [];
+  const errors = [], views = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (/^\/api\/gyms\/(chip-design|digital-design|computer-architecture)$/.test(url.pathname))
+      views.push(url.searchParams.get("view"));
+  });
   page.on("pageerror", e => errors.push(e.message));
   const course = base + "/#/gym/chip-design/";
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
@@ -20,6 +25,7 @@ async function check(browser, base, width) {
     [...document.querySelectorAll(".gd-cover")].every(img=>img.naturalWidth>0));
   assert.match(await page.locator(".gd-card").first().innerText(), /18 lessons · 20 exercises/);
   assert.match(await page.locator(".gd-card").nth(1).innerText(), /15 lessons · 20 exercises/);
+  assert.deepEqual(views, ["course", "progress", "progress", "progress"]);
   assert.equal(await page.locator(".gd-future details").count(), 5);
   assert.equal(await page.locator(".gd-challenges a").count(),26);
   assert.match(await page.locator(".gd-card").last().innerText(), /22 lessons · 20 exercises/);

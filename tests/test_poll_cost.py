@@ -346,3 +346,152 @@ def test_idle_lease_still_checks_tokens_and_rechecks_owner_before_work(board):
     board.store.set("users", "g_2", {"status": "disabled"}, merge=True)
     auth.forget_user("g_2")
     assert machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).status_code == 403
+
+
+@pytest.mark.workers_only
+def test_live_bundle_missing_from_image_uses_one_upload_catalog_and_fresh_progress(board, tmp_path, monkeypatch):
+    import json
+    from gymhub import catalog, gymversions
+    from gymhub.blobs import bundle_key, open_blobs
+
+    owner, ann, bob, _machine, _id = _setup(board)
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    monkeypatch.setenv("GYMHUB_BLOBS", f"file:{tmp_path}/blobs")
+    blobs = open_blobs()
+    n = 198
+    rows = [{"slug": f"step{i}", "title": "Exercise", "order": i, "tests_hash": "current",
+             "editorial": "hidden solution", "starters": {"python": "code"}} for i in range(n)]
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps({"algo": {"sha": "old", "problems": rows}}))
+
+    def publish(version, sha):
+        rows[0]["title"] = f"Version {version}"
+        blobs.put(gymversions.catalog_key("algo", sha), json.dumps({"problems": rows[::-1]}).encode())
+        board.store.set("gyms", "algo", {"title": "Algo", "source": "bundle", "visibility": "shared",
+            "learners": ["g_2"], "version": version, "updated_at": version, "problems": n,
+            "bundle": {"key": bundle_key("algo", sha), "version": version, "sha": sha}})
+
+    publish(1, "a" * 64)
+    fetched = []
+    get = blobs.get
+    def counted(key, **kwargs):
+        fetched.append(key)
+        return get(key, **kwargs)
+    monkeypatch.setattr(blobs, "get", counted)
+    assert bob.get("/api/gyms/algo?view=progress").status_code == 404
+    assert bob.get("/api/home?view=learn").json()["gyms"] == []
+    assert not fetched
+
+    counter = _counting(board, monkeypatch)
+    for view in ["home", "learn"]:
+        before = counter.reads
+        res = ann.get("/api/home?view=" + view)
+        [gym] = res.json()["gyms"]
+        assert len(gym["problem_list"]) == n and gym["problem_list"][0]["title"] == "Version 1"
+        assert "hidden solution" not in res.text and "starters" not in res.text
+        assert counter.reads - before <= 9
+    for view in ["course", "progress"]:
+        res = ann.get("/api/gyms/algo?view=" + view)
+        assert res.json()["problems"] == gym["problem_list"]
+        assert "hidden solution" not in res.text
+    assert fetched == [gymversions.catalog_key("algo", "a" * 64)]
+    marks = {"exercises": {"step1": {"langs": {"python": {"first_solved": 123}}}}}
+    board.store.set("user_progress", "g_2__algo", {"uid": "g_2", "gym": "algo", "data": marks})
+    assert ann.get("/api/gyms/algo?view=progress").json()["progress"]["exercises"] == marks["exercises"]
+    assert not owner.get("/api/gyms/algo?view=progress").json()["progress"]["exercises"]
+    publish(2, "b" * 64)
+    assert ann.get("/api/gyms/algo?view=course").json()["problems"][0]["title"] == "Version 2"
+    board.store.set("gyms", "algo", {"visibility": "private"}, merge=True)
+    for view in ("course", "progress"):
+        assert ann.get("/api/gyms/algo?view=" + view).status_code == 404
+
+
+@pytest.mark.parametrize("bad", [None, b"not JSON", b'{"problems":[]}',
+                                 b'{"problems":[{"slug":"dup"},{"slug":"dup"}]}'])
+def test_unusable_upload_catalog_falls_back_to_live_once(board, monkeypatch, bad):
+    from gymhub import gymversions
+    from gymhub.blobs import bundle_key, open_blobs
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    sha = "c" * 64
+    board.store.set("gyms", "algo", {"source": "bundle", "problems": 2, "version": 1,
+        "bundle": {"key": bundle_key("algo", sha), "version": 1, "sha": sha}}, merge=True)
+    board.store.set("problems", "algo__q", {"gym": "algo", "slug": "q", "order": 1})
+    blobs = open_blobs()
+    if bad is not None:
+        blobs.put(gymversions.catalog_key("algo", sha), bad)
+    fetched = []
+    get = blobs.get
+    def counted(key, **kw):
+        fetched.append(key)
+        return get(key, **kw)
+    monkeypatch.setattr(blobs, "get", counted)
+    for _ in range(2):
+        data = owner.get("/api/gyms/algo?view=progress").json()
+        assert [row["slug"] for row in data["problems"]] == ["p", "q"]
+    assert len(fetched) == 1
+
+
+@pytest.mark.workers_only
+def test_course_reads_ignore_unrelated_solves_and_use_packed_rows(board, monkeypatch, tmp_path):
+    import json
+    from gymhub import catalog
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    items = [{"slug": f"p{i}", "title": "Exercise", "order": i, "tests_hash": "new"} for i in range(80)]
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps({"algo": {"sha": "v1", "problems": items}}))
+    board.store.set("gyms", "algo", {"source": "bundle", "bundle": {"sha": "v1"}, "problems": len(items)}, merge=True)
+    board.store.delete("problems", "algo__p")
+    for item in items:
+        board.store.set("problems", "algo__" + item["slug"], {**item, "gym": "algo", "benchable": True})
+    for i in range(100):
+        board.store.set("solves", str(i), {"uid": "g_1", "gym": "elsewhere", "slug": "p0", "lang": "cpp"})
+    board.store.set("solves", "mine", {"uid": "g_1", "gym": "algo", "slug": "p0", "lang": "python", "tests_hash": "old"})
+    board.store.set("solves", "theirs", {"uid": "g_2", "gym": "algo", "slug": "p0", "lang": "cpp"})
+    board.store.set("reviews", "check", {"uid": "g_1", "gym": "algo", "slug": "p1", "independent_at": 1})
+    counter = _counting(board, monkeypatch)
+    data = owner.get("/api/gyms/algo?view=course").json()
+    assert counter.reads <= 7 and len(data["problems"]) == 80
+    assert data["tests_changed"] == {"p0": ["python"]} and "p1" in data["mastery"]
+    before = counter.reads
+    progress = owner.get("/api/gyms/algo?view=progress").json()
+    assert counter.reads - before == 2
+    assert set(progress) == {"gym", "problems", "progress"} and progress["problems"] == data["problems"]
+    board.store.set("solves", "mine", {"tests_hash": "new"}, merge=True)
+    assert owner.get("/api/gyms/algo?view=course").json()["tests_changed"] == {}
+    full = owner.get("/api/gyms/algo").json()
+    assert full["problems"][0]["benchable"] and full["tests_changed"] == {}
+
+
+@pytest.mark.workers_only
+def test_home_with_online_member_worker_does_not_reread_every_gym(board, monkeypatch, tmp_path):
+    import json
+    from gymhub import catalog
+
+    _owner, ann, _bob, machine, worker_id = _setup(board)
+    machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"], "capabilities": {"bundles": True}})
+    gyms = ["algo"] + [f"course{i}" for i in range(20)]
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    packed = {g: {"sha": g, "problems": [{"slug": "p", "order": 1}]} for g in gyms}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    for gym in gyms:
+        board.store.set("gyms", gym, {"source": "bundle", "title": gym, "updated_at": 1,
+                         "visibility": "public", "bundle": {"sha": gym}, "problems": 1})
+    counter = _counting(board, monkeypatch)
+    for budget in (len(gyms) + 8, 8):
+        before = counter.reads
+        response = ann.get("/api/home?view=home").json()
+        assert len(response["gyms"]) == len(gyms)
+        assert counter.reads - before <= budget
+
+    # The display hint cannot grant a lease after access changes on a different instance.
+    from gymhub.board import workers
+
+    doc = board.store.get("gyms", "algo")
+    board.store.set("gyms", "algo", {"visibility": "private", "owner_uid": "g_1"}, merge=True)
+    worker = workers.worker_from_doc(worker_id, workers.worker_doc(worker_id))
+    job = {"uid": worker.owner_uid, "gym": "algo", "bundle": doc["bundle"], "action": "test"}
+    skip = workers._lease_rules(board.store, worker, {"bundles": True}, listing=("algo", doc))
+    assert skip(job)

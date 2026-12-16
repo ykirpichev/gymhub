@@ -138,8 +138,10 @@ Firestore's daily allowance (50,000 reads, 20,000 writes). Cloud Run (2 million 
 vCPU-seconds a month), Cloud Storage (5 GB) and Cloud Logging (50 GB) are far from their limits at that
 size. What the board does to stay inside it:
 
-- **The gym catalog is cached in each instance** (`gymhub/catalog.py`): a Home page reads about 5
-  documents instead of every exercise of every gym. A new instance reads the catalog once.
+- **Each instance caches the course catalog** (`gymhub/catalog.py`). Home and course pages use the
+  deployment's list when the bundle hash matches. For other versions the board reads the catalog
+  saved with the upload and caches only navigation fields. If neither source is usable, it reads
+  live exercises. Learner progress and course-specific test changes are fetched separately.
 - **A member's pages read only their own things**: their jobs (a composite index on `jobs`
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
   progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.

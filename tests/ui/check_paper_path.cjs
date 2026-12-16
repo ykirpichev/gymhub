@@ -18,6 +18,7 @@ async function check(browser, width) {
     const key = url.pathname;
     if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
     if (route.request().method() !== "GET") errors.push(key);
+    if (key.startsWith("/api/gyms/") && url.searchParams.get("view") !== "progress") errors.push(key);
     const fixtures = {
       "/api/me": {user: {name: "Maya", uid: "maya"}, can_run: true, env_tasks: false, auth: "local"},
       "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
