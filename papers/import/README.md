@@ -53,3 +53,7 @@ The December 15 pilot used arXiv citation metadata and locally cached page text 
 14 papers from December 12–14. The production catalog was unavailable during selection,
 so the shipped paths and stored arXiv IDs were checked separately. All 14 batch requests
 completed. After review the paths contain 98 checked claims and 122 reading links.
+
+After exporting reviewed paths, run `node learning/prepare.mjs` to include them in
+Home search and the prediction deck. Review the [catalog checks](../../learning/README.md)
+and commit the regenerated index with the paths.

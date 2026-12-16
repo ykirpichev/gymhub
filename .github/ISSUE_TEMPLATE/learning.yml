@@ -1,0 +1,32 @@
+name: Request learning material
+description: Suggest a lesson, exercise or paper for the public GymHub catalog.
+title: "[Learning] "
+body:
+  - type: markdown
+    attributes:
+      value: This is a public issue. Include only the skill you want to learn. Leave out names, work details, private links, code and account information. GymHub can group this request with others and compare it with published material. A maintainer reviews proposed links and changes.
+  - type: input
+    id: skill
+    attributes:
+      label: Skill
+      placeholder: How can I entangle two qubits?
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options:
+        - Any
+        - Lesson
+        - Exercise
+        - Paper
+    validations:
+      required: true
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Permission
+      options:
+        - label: I agree to public processing of this request.
+          required: true
