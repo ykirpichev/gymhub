@@ -444,7 +444,7 @@ function goalIntro(visitor = false, joining = false, focus = null) {
       </form>
       <div class="goal-links">${visitor
         ? `<a class="guest-start" href="/guest">Practice as a guest</a><span>No sign-up needed</span>`
-        : `<a href="#/papers">${studioIcon("book")} Papers</a>
+        : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
@@ -501,9 +501,10 @@ function goalHas(tokens, term) {
   return tokens.some(w => w === term || w + "s" === term || w === term + "s");
 }
 
-function goalMatches(goal, gyms, visitor, lab) {
+function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
   const terms = goalTerms(goal).filter(word => !/^(about|complete|courses?|find|full|please|show|study|take|tutorials?)$/.test(word));
   const courses = [], drills = [];
+  const reviewed = new Set(discoveries.filter(x => x.score >= 70).map(x => x.doc.id));
   const matches = [];
   if (!terms.length) return {courses, drills, matches};
   const covers = tokens => terms.every(term => goalHas(tokens, term));
@@ -516,6 +517,8 @@ function goalMatches(goal, gyms, visitor, lab) {
       else if (!goalHas(secondary, term)) continue;
       hits++;
     }
+    // Only boost an approved course route if this learner can already open the step.
+    if (reviewed.has(href.split("#/")[1])) hits = direct = terms.length + 1;
     if (hits && (!requireDirect || direct)) matches.push({title, detail, href, minutes, offline, hits, direct, inCourse});
   }
   const base = visitor ? "/guest" : "";
@@ -578,8 +581,14 @@ function goalMatches(goal, gyms, visitor, lab) {
     b.direct - a.direct || Number(a.offline) - Number(b.offline));
   // A broad course match alone shouldn't fill the list when we found the
   // requested skill, e.g. other NumPy drills for “NumPy broadcasting”.
-  return {courses, drills, matches: matches.filter(item => item.hits === matches[0].hits &&
-    (!courses.length || item.inCourse || item.direct))};
+  const results = matches.filter(item => item.hits === matches[0].hits &&
+    (!courses.length || item.inCourse || item.direct));
+  const papers = discoveries.filter(x => x.doc.format === "Paper");
+  const paths = papers.map(({doc}) => ({title:doc.title, detail:"Paper · arXiv " + doc.arxiv,
+    href:base + "#/" + doc.id, minutes:doc.minutes, paper:doc}));
+  const preferPaper = papers.length && (papers[0].score >= 70 || !results.length ||
+    /\b(papers?|arxiv|research)\b/i.test(goal));
+  return {courses, drills, matches: preferPaper ? paths.concat(results) : results.concat(paths)};
 }
 
 function goalCourse({gym, steps}, visitor) {
@@ -625,11 +634,15 @@ function bindGoal(gyms) {
     if (response.ok) guestCatalog = (await response.json()).courses;
     return guestCatalog;
   }
+  research.warm();
+  const recall = view.querySelector("[data-paper-recall]");
+  if (recall) research.due(recall, visitor);
   const input = form.querySelector("input");
   const results = view.querySelector(".goal-results");
   input.oninput = () => {
     input.setCustomValidity("");
     results.hidden = true;
+    if (recall) recall.hidden = Boolean(input.value.trim());
   };
   form.onsubmit = async event => {
     event.preventDefault();
@@ -641,12 +654,13 @@ function bindGoal(gyms) {
     }
     results.hidden = false;
     results.textContent = "Finding practice…";
-    const [catalog, lab] = await Promise.all([
+    const [catalog, lab, engine] = await Promise.all([
       visitor ? guestCatalog || guestCourses().catch(() => null) : gyms,
       import("./numpy-tasks.js").then(module => module.guide ? module : null).catch(() => null),
+      Promise.race([research.load(), new Promise(resolve => setTimeout(resolve, 750))]),
     ]);
     if (!form.isConnected || goal !== input.value.trim() || results.hidden) return;
-    const {courses, drills, matches} = goalMatches(goal, catalog || [], visitor, lab);
+    const {courses, drills, matches} = goalMatches(goal, catalog || [], visitor, lab, research.search(engine, goal));
     const prep = !visitor && /\binterviews?\b/i.test(goal) && /\b(ml|machine learning)\b/i.test(goal) ? interviewPrep.entry(gyms) : "";
     const featured = courses.length || drills.length;
     results.innerHTML = `${courses.length ? `<div class="studio-head"><h2>${visitor ? "Guest courses" : courses.length === 1 ? "Course" : "Courses"}</h2></div>
@@ -664,7 +678,9 @@ function bindGoal(gyms) {
       ${matches.some(item => item.minutes) ? `<select aria-label="Maximum session length" id="session-length">
         <option value="0">Any duration</option><option value="10">Up to 10 min</option>
         <option value="20">Up to 20 min</option><option value="45">Up to 45 min</option></select>` : ""}</div>
-      <div class="goal-list"></div>`);
+      <div data-research></div>
+      <div class="goal-list"></div>
+      <p class="small muted">Missing a topic? <a href="https://github.com/ykirpichev/gymhub/issues/new?template=learning.yml" target="_blank" rel="noopener noreferrer">Request material on GitHub ↗</a> · Public form. Your search stays here.</p>`);
     const limit = results.querySelector("select");
     const list = results.querySelector(".goal-list");
     const links = items => items.map(item => `<a href="${esc(item.href)}">
@@ -674,6 +690,11 @@ function bindGoal(gyms) {
       const minutes = Number(limit?.value || 0);
       const choices = matches.filter(item => !minutes || (item.minutes > 0 && item.minutes <= minutes));
       const plan = !minutes ? prep : "";
+      const round = results.querySelector("[data-research]");
+      round.replaceChildren();
+      if (choices[0]?.paper?.prediction) {
+        research.mount(round, engine, choices.filter(c => c.paper).map(c => c.paper), visitor, {explicit:true});
+      }
       list.innerHTML = plan + links(choices.slice(0, 5)) + (choices.length > 5
         ? `<details class="goal-list"><summary>Show ${choices.length - 5} more</summary></details>` : "");
       const more = list.querySelector("details.goal-list");
@@ -738,7 +759,7 @@ function homeStart(focus) {
       <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
     </header>
     <section class="panel daily" data-today></section>
-    ${goalIntro(false, false, focus)}`;
+    ${goalIntro(false, false, focus)}<div data-paper-recall></div>`;
 }
 
 async function renderHome() {

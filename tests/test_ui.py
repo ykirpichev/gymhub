@@ -367,6 +367,11 @@ def test_home_recommendations_goals_and_search():
     _check_static_ui("check_home.cjs")
 
 
+def test_research_recommendations():
+    _check_static_ui("check_research.cjs")
+
+
+
 def test_paper_path():
     _check_static_ui("check_paper_path.cjs")
 

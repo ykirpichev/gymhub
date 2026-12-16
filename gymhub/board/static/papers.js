@@ -346,6 +346,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head"><h1>Read a paper fast</h1></header>
       <p class="papers-lead">Understand a paper in under an hour: the core idea in plain words, the key figure or equation, what the authors measured, what is actually new, then a recall question. Every claim links to its page in the PDF. FlashAttention has a 20-minute first read too, and ends with a CPU exercise and a GPU kernel.</p>
+      <div data-round></div>
       ${anyPaperHtml()}
       ${Object.values(papers).map(paperCard).join("")}
       <div data-library></div>
@@ -358,6 +359,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       slot.innerHTML = '<p role="alert">The paper library could not load. <button class="small-button">Retry</button></p>';
       slot.querySelector("button").onclick = list;
     } else if (slot?.isConnected && cards.length) {
+      research.library(view.querySelector("[data-round]"), cards, guestMode());
       const topics = [...new Set(cards.flatMap(paperTopics))].sort();
       slot.innerHTML = `<h2 class="papers-section">New papers</h2>
         <div class="paper-filters">
@@ -573,8 +575,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   function nextHtml(paper) {
     return `<section class="panel paper-prove" id="prove">
       <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
-      <p>This paper has no graded build: its key idea is not a kernel or a program you could check here, so the recall question is the test. Come back in a few days and try it again without notes.</p>
+      <p>Use the recall question to check whether you can apply the idea without notes.</p>
       <p><a href="${base()}#/papers">More papers →</a></p>
+      <div data-related></div>
     </section>`;
   }
 
@@ -602,9 +605,14 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     document.title = paper.title + " · Papers · GymHub";
     if (id === "flash-attention" && parts[2] === "pilot") return flashPilot.render(paper);
     const data = load(id);
+    const picked = research.prediction(paper);
+    const result = paper.steps.find(s => s.prediction);
+    if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
+      data.predictions = {...data.predictions, [result.id]:picked};
     const remaining = paper.steps.filter(s => !data.done.includes(s.id));
     const current = remaining.find(s => !data.skipped?.includes(s.id)) || remaining[0];
     const next = paper.steps.indexOf(current);
+    const requested = ["method", "results"].includes(parts[2]) ? paper.steps.findIndex(s => s.id === parts[2]) : -1;
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
     view.innerHTML = `<div class="studio paper-path">
@@ -618,10 +626,17 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
         ${id === "flash-attention" ? flashPilot.link() : ""}
       </header>
-      ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === next)).join("")}
+      ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
     </div>`;
+    if (requested >= 0) {
+      view.querySelector(".paper-step[open]")?.scrollIntoView({block:"start"});
+      // Only the initial navigation should select this step. Continue normally on skip or next.
+      parts = parts.slice(0,2);
+    }
+    const related = view.querySelector("[data-related]");
+    if (related && done === paper.steps.length) research.related(related, paper, guestMode());
     bindLab(view);
     for (const button of view.querySelectorAll("[data-pick]")) {
       button.onclick = () => {
@@ -630,6 +645,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const pick = Number(button.dataset.pick);
         const latest = load(id);
         latest.predictions = {...latest.predictions, [step.id]: pick};
+        if (pick >= 0) research.fromReader(paper, step, pick);
         save(id, latest);
         el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
         el.querySelector(".paper-evidence").hidden = false;
@@ -690,6 +706,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       status.textContent = data.done.length === paper.steps.length ?
         (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") :
         `${data.done.length} of ${paper.steps.length} done.`;
+      const related = view.querySelector("[data-related]");
+      if (related && data.done.length === paper.steps.length) research.related(related, paper, guestMode());
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "button paper-next";
