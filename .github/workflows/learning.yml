@@ -1,5 +1,7 @@
 name: Prepare learning catalog
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   workflow_dispatch:
   pull_request:
     paths:
@@ -11,13 +13,17 @@ on:
       - '.github/workflows/learning.yml'
 permissions:
   contents: read
+concurrency:
+  group: learning-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     permissions:
       contents: read
       issues: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,19 +32,37 @@ jobs:
         with:
           node-version: '22'
       - run: node learning/prepare.mjs --check
-      - run: node --test learning/test.mjs
-      - name: Group open requests for review
-        if: github.event_name == 'workflow_dispatch'
+      - run: node --test learning/test.mjs learning/refresh.test.mjs
+      - name: Read opt-in requests and the last successful main snapshot
+        if: github.event_name != 'pull_request'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
             --jq '.[] | select(.pull_request == null and (.title | startswith("[Learning] "))) | {number,state,body,user:{type:.user.type}}' \
             | jq -s . > "$RUNNER_TEMP/requests.json"
-          node learning/prepare.mjs --issues "$RUNNER_TEMP/requests.json"
+          last=$(gh run list --workflow learning.yml --branch main --status success --limit 30 \
+            --json databaseId,event --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].databaseId // empty')
+          if [[ -n "$last" ]]; then
+            gh run download "$last" --name learning-review --dir "$RUNNER_TEMP/previous" ||
+              echo "::warning::Previous snapshot unavailable. Starting a new review window."
+          fi
+      - name: Discover papers, map coverage and draft practice
+        if: github.event_name != 'pull_request'
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          fi
+          node learning/prepare.mjs --refresh "$RUNNER_TEMP/requests.json" \
+            "$RUNNER_TEMP/review" "$RUNNER_TEMP/previous/state.json"
+      - name: Show review in Actions
+        if: "!cancelled() && github.event_name != 'pull_request'"
+        run: cat "$RUNNER_TEMP/review/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+        if: "!cancelled() && github.event_name != 'pull_request'"
         with:
           name: learning-review
-          path: review.json
-          retention-days: 7
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 14
