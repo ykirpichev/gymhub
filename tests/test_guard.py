@@ -310,6 +310,8 @@ def test_daily_report_groups_reads_by_route_without_ids_or_queries(board):
     report = board.fuse.report()
     routes = report["by_route"]
     assert routes["GET /api/jobs/{job_id}"]["reads"] >= 2, routes
+    row = routes["GET /api/jobs/{job_id}"]
+    assert row["requests"] == 2 and row["reads_per_request"] == row["reads"] / 2
     assert routes["POST /api/auth/google"]["writes"] > 0
     assert "private-job" not in json.dumps(routes) and "never-save" not in json.dumps(routes)
     for kind in ("reads", "writes"):
@@ -463,3 +465,14 @@ def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatc
     assert not fuse.due()
     fuse.flushed_at -= 540
     assert fuse.due()
+
+
+def test_route_average_includes_zero_read_requests_and_excludes_legacy_traffic(board):
+    key = "GET /api/version"
+    board.store.set(guard.USAGE, guard.today(), {"by_route": {key: {"reads": 100, "writes": 0}}})
+    c = client(board)
+    for _ in range(2):
+        assert c.get("/api/version").status_code == 200
+        board.fuse.flush()
+    row = board.fuse.report()["by_route"][key]
+    assert row["reads"] == 100 and row["requests"] == 2 and row["reads_per_request"] == 0

@@ -344,10 +344,7 @@ function pendingNote(emails) {
 }
 
 async function renderManage(gym, host) {
-  const [settings, stats] = await Promise.all([
-    api(`/api/gyms/${encodeURIComponent(gym.id)}/settings`),
-    api(`/api/gyms/${encodeURIComponent(gym.id)}/stats`),
-  ]);
+  const settings = await api(`/api/gyms/${encodeURIComponent(gym.id)}/settings`);
   const owner = settings.role === "owner";
   const disabled = owner ? "" : "disabled";
   host.innerHTML = `<details class="panel manage" ${state.manageOpen === gym.id ? "open" : ""}><summary><h3>Manage this gym</h3>
@@ -381,7 +378,7 @@ async function renderManage(gym, host) {
     ${owner && settings.share_code && settings.visibility !== "private" ? `<div class="share-link"><label class="wide">Join link
         <input readonly id="join-link" value="${esc(joinLink(gym.id, settings.share_code))}"></label>
       <button class="small-button" id="copy-join">Copy</button> <button class="small-button ghost" id="new-join">New link</button></div>` : ""}
-    <h4>Progress</h4>${statsTable(stats)}
+    <h4>Progress</h4><div class="gym-progress"></div>
     ${settings.uploaded ? `<h4>Versions</h4>${settings.has_draft ? `<p><a class="button-link" href="#/edit-gym/${encodeURIComponent(gym.id)}">Edit in the browser</a></p>` : ""}<div id="gym-versions"></div>` : ""}
     ${gym.can_fork && state.me?.can_run ? `<p><button class="small-button" id="manage-fork">Fork into a new gym</button></p>` : ""}
     ${owner && settings.uploaded ? `<div id="github-host"></div>
@@ -390,7 +387,23 @@ async function renderManage(gym, host) {
         <button class="small-button danger" id="delete-gym">Delete this gym</button></p>` : ""}
   </details>`;
   const details = host.querySelector("details");
-  details.addEventListener("toggle", () => (state.manageOpen = details.open ? gym.id : null));
+  const progress = details.querySelector(".gym-progress");
+  async function loadStats() {
+    if (!details.open || progress.dataset.loaded) return;
+    progress.dataset.loaded = "1";
+    progress.textContent = "Loading progress…";
+    try {
+      progress.innerHTML = statsTable(await api(`/api/gyms/${encodeURIComponent(gym.id)}/stats`));
+    } catch (error) {
+      delete progress.dataset.loaded;
+      progress.textContent = "Could not load progress. Reopen this panel to retry.";
+    }
+  }
+  details.addEventListener("toggle", () => {
+    state.manageOpen = details.open ? gym.id : null;
+    loadStats();
+  });
+  loadStats();
   document.getElementById("manage-fork")?.addEventListener("click", () => forkGym(gym.id, gym.title));
   if (settings.uploaded) {
     const { versions } = await api(`/api/gym-versions?gym=${encodeURIComponent(gym.id)}`);

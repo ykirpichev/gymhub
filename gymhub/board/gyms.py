@@ -120,8 +120,7 @@ def guest_page():
 _GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
 
 
-def _guest_course(store, gym: str, doc: dict | None) -> list[dict] | None:
-    """Return the public steps, including an empty list, or None if access is denied."""
+def _guest_version(store, gym: str, doc: dict | None) -> dict | None:
     # Public community uploads still require membership. Check visibility on each call.
     if not doc or doc.get("visibility") != "public" or doc.get("hidden") or not gymversions.is_bundle_gym(doc):
         return None
@@ -129,45 +128,64 @@ def _guest_course(store, gym: str, doc: dict | None) -> list[dict] | None:
     sha = (doc.get("bundle") or {}).get("sha")
     if not isinstance(version, int) or not sha:
         return None
-    cache = getattr(store, "catalog_cache", {}).setdefault("guest_versions", {})
-    entry = cache.get(gym)
-    if entry and entry[:2] == (version, sha):
-        return entry[2]
     record = store.get("gym_versions", gymversions.version_id(gym, version)) or {}
     if record.get("status") != "published" or record.get("sha") != sha or record.get("source") != "repo":
+        return None
+    return record
+
+
+def _guest_course(store, gym, doc):
+    record = _guest_version(store, gym, doc)
+    if not record:
         return None
     # The image also contains summaries for versions published before this field existed.
     packed = _GUEST_INDEX.get(gym, {})
     if "guest_steps" in record:
-        steps = json.loads(record["guest_steps"])
-    elif packed.get("sha") == sha:
-        steps = packed["steps"]
-    else:
-        return gymversions.guest_steps((p for _, p in catalog.problems(store, gym)), version)
-    cache[gym] = (version, sha, steps)
-    return steps
+        return json.loads(record["guest_steps"])
+    if packed.get("sha") == record["sha"]:
+        return packed["steps"]
+    return gymversions.guest_steps((p for _, p in store.where("problems", "gym", gym)), doc["version"])
+
+
+def _guest_index(store):
+    # The store replaces this document atomically on gym/version changes. Fill it
+    # once on first demand. Never install a stale snapshot over a newer revision.
+    for _ in range(3):
+        marker = store.get("board_cache", "guest")
+        if marker is None:  # migration of existing boards
+            marker = store.transact("board_cache", "guest", lambda doc: doc or {"rev": "initial"})
+        if marker.get("index"):
+            return json.loads(marker["index"])
+        courses = []
+        # Bypass instance caches while building the shared snapshot.
+        for gym, doc in store.recent("gyms", "updated_at", catalog.MAX_GYMS):
+            steps = _guest_course(store, gym, doc)
+            if steps:
+                courses.append({"id": gym, "title": doc.get("title", gym),
+                                "steps": sorted(steps, key=lambda p: p.get("order", 0)),
+                                "version": doc["version"], "sha": doc["bundle"]["sha"]})
+        courses.sort(key=lambda c: c["title"])
+        encoded = json.dumps(courses, separators=(",", ":"))
+        if len(encoded) > 900_000:  # serve oversized catalogs without storing them
+            if (store.get("board_cache", "guest") or {}).get("rev") == marker["rev"]:
+                return courses
+        elif store.claim("board_cache", "guest", {"rev": marker["rev"]}, {"index": encoded}):
+            return courses
+    raise HTTPException(503, "Courses are being updated. Please retry.")
 
 
 @router.get("/api/guest/courses")
 def guest_courses():
-    store = _board().store
-    courses = []
-    for gym, doc in catalog.gyms(store):
-        steps = _guest_course(store, gym, doc)
-        if steps:
-            steps = sorted(steps, key=lambda p: p.get("order", 0))
-            courses.append({"id": gym, "title": doc.get("title", gym), "steps": steps})
-    return {"courses": sorted(courses, key=lambda c: c["title"])}
+    return {"courses": [{k: course[k] for k in ("id", "title", "steps")}
+                        for course in _guest_index(_board().store)]}
 
 
 @router.get("/api/guest/courses/{gym}/{slug}")
 def guest_step(gym: str, slug: str):
     store = _board().store
     missing = HTTPException(404, "This activity is unavailable for guest practice.")
-    # Look up candidates in the bounded public index, not arbitrary document IDs.
-    doc = next((d for key, d in catalog.gyms(store) if key == gym), None)
-    steps = _guest_course(store, gym, doc)
-    if not steps or not any(s["slug"] == slug for s in steps):
+    doc = next((course for course in _guest_index(store) if course["id"] == gym), None)
+    if not doc or not any(s["slug"] == slug for s in doc["steps"]):
         raise missing
     problem = store.get("problems", problem_id(gym, slug))
     if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
@@ -176,8 +194,8 @@ def guest_step(gym: str, slug: str):
         raise missing
     # Another board instance may have changed visibility since the index was built.
     live = store.get("gyms", gym)
-    if (not _guest_course(store, gym, live) or live["version"] != doc["version"]
-            or live["bundle"]["sha"] != doc["bundle"]["sha"]):
+    if (not _guest_version(store, gym, live) or live["version"] != doc["version"]
+            or live["bundle"]["sha"] != doc["sha"]):
         raise missing
     result = {k: problem[k] for k in ("slug", "title", "kind", "statement", "hints") if k in problem}
     if problem["kind"] == "code":
@@ -596,7 +614,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
     progresses = [(item.get("data") or {}) for _id, item in store.where("user_progress", "gym", gym)]
     if doc.get("source") != "bundle":
         progresses.append((store.get("progress", gym) or {}).get("data") or {})  # the owner's local files
-    problems = sorted((item for _id, item in store.where("problems", "gym", gym)), key=lambda item: item.get("order", 0))
+    problems = sorted(catalog.browse(store, gym, doc), key=lambda item: item.get("order") or 0)
     rows = []
     for problem in problems:
         slug = problem["slug"]
@@ -619,7 +637,7 @@ def gym_stats(gym: str, user: User = Depends(current_user)):
             else:
                 attempts_stuck.append(attempts)
         rows.append({
-            "slug": slug, "title": problem.get("title", slug), "started": started, "solved": solved,
+            "slug": slug, "title": problem.get("title") or slug, "started": started, "solved": solved,
             "stuck": started - solved, "solve_rate": round(solved / started, 2) if started else None,
             "attempts_to_solve": round(sum(attempts_solved) / len(attempts_solved), 1) if attempts_solved else None,
             "attempts_while_stuck": round(sum(attempts_stuck) / len(attempts_stuck), 1) if attempts_stuck else None,

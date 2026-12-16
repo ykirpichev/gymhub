@@ -148,11 +148,14 @@ size. What the board does to stay inside it:
 - **Idle workers.** In workers-only mode the board validates the machine token on each poll.
   When idle it can return an empty reply without looking up the owner. It checks owner permissions
   before granting work. Submissions and page views wake the owner's machines on this instance.
-  Other instances refresh activity within five minutes. A recovery check every 15 minutes covers
-  missing signals. Active workers send heartbeats every two minutes and idle workers every five.
+  Other instances refresh activity within five minutes. The board checks nonempty queues at
+  least every 15 minutes. Active workers send heartbeats every two minutes and idle workers every five.
   A machine counts as online for eight minutes after the last written heartbeat.
-- **Idle board.** The hosted dispatcher still calls every minute. An empty query is reused up to
-  five minutes per instance. Launching a run clears the local result. The daily usage counter
+- **Idle board.** The hosted dispatcher still calls every minute. One shared change marker
+  per board covers empty queues and unchanged idle heartbeats. Each instance reads it every
+  five minutes. Store writes that affect pending work or worker access update the marker atomically.
+  Launching a run clears the local result. A full check every six hours covers changes made
+  outside the store. The daily usage counter
   batches quiet production traffic for up to ten minutes and resumes minute checks under load
   or near a limit. Staging keeps its separate limits.
 - **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
@@ -161,10 +164,16 @@ size. What the board does to stay inside it:
   documents and is cached for 5 minutes. About 2 writes per active member a day.
 
 The daily regression test in `tests/test_poll_cost.py` budgets fewer than 500 reads for one
-warm instance with just the dispatcher and fewer than 2,000 with one always-connected idle
+warm instance running the dispatcher with or without one always-connected idle
 admin worker. Cold starts, additional instances and workers, guest visits, jobs and signed-in
-traffic add reads. The guest list uses a summary built from validated public repository
-activities and falls back to the live catalog for older bundles without a matching index.
+traffic add reads. The first guest request after a gym or version write builds a shared
+summary from validated public repository activities. Later requests read one document.
+Activity detail always rechecks live visibility and publication. A completed course seeding
+pass is reused for the same revision, manifest and admin set.
+
+The daily usage report includes request counts and mean reads per request under `by_route`.
+Only resolved route templates are recorded. The average includes requests with zero reads
+and excludes reads from before counting began. Background operations have no request average.
 
 Costs that are not Google Cloud's: the AI tutor and essay grading spend on Anthropic's API only when
 an API key is stored (`deploy/gcp.sh anthropic-key`), up to the monthly cap on the Admin page

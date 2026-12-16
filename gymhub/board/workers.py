@@ -159,14 +159,19 @@ class PollPaused(Exception):
     """An authenticated poll needs an idle reply so existing runners back off."""
 
 
-def _verified_token(request: Request) -> tuple[str, dict]:
+def _token_parts(request: Request) -> tuple[str, str]:
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ").strip()
     if not token.startswith("gw_") or token.count("_") < 2:
         raise HTTPException(401, "Missing or malformed worker token")
     _prefix, worker_id, secret = token.split("_", 2)
+    return worker_id, _hash(secret)
+
+
+def _verified_token(request: Request) -> tuple[str, dict]:
+    worker_id, digest = _token_parts(request)
     doc = worker_doc(worker_id)
-    if not doc or doc.get("revoked") or not hmac.compare_digest(doc.get("token_hash", ""), _hash(secret)):
+    if not doc or doc.get("revoked") or not hmac.compare_digest(doc.get("token_hash", ""), digest):
         raise HTTPException(401, "This worker token is not valid (revoked or wrong)")
     return worker_id, doc
 
@@ -368,8 +373,56 @@ class Heartbeat(BaseModel):
     pool_report: dict | None = None  # a pool bridge's view of its pool, for the Compute page (gymhub/poolview.py)
 
 
+# Hints are only for declining leases and repeating identical idle status.
+# No grant of work, changed capabilities, or other worker action may use one.
+_idle_beats: dict[str, tuple[tuple, dict, Worker, dict]] = {}
+_empty_queues: dict[str, tuple] = {}
+
+
+def _idle_worker(request, revision, body=None):
+    from gymhub.board.app import fuse
+
+    worker_id, digest = _token_parts(request)
+    hint = _idle_beats.get(worker_id)
+    if not hint or fuse.resting or pools_enabled():
+        return None
+    seen, doc, worker, previous = hint
+    if not hmac.compare_digest(doc["token_hash"], digest):
+        return None
+    if seen != revision:
+        # A marker can change just after an ordinary token lookup. Never bind the
+        # new revision to those old credentials or to a stale activity timestamp.
+        with _lock:
+            _cache.pop(worker_id, None)
+            _idle_beats.pop(worker_id, None)
+            _activity["read"] = 0.0
+        auth.forget_user(worker.owner_uid)
+        return None
+    if (_cache.get(worker_id, (0, None))[1] is not doc
+            or (body is not None and previous != body.model_dump())
+            or time.time() - (doc.get("owner_active_at") or 0) < ACTIVE_WINDOW
+            or (worker.owner_is_admin and time.time() - _activity["at"] < ACTIVE_WINDOW)):
+        return None
+    return worker
+
+
 @router.post("/v1/worker/heartbeat")
-def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
+def report_heartbeat(body: Heartbeat, request: Request):
+    revision = _store().work_revision()
+    repeat = _idle_worker(request, revision, body)
+    if repeat:
+        return heartbeat(body, repeat, repeat=True)
+    worker = current_worker(request)
+    _idle_beats.pop(worker.id, None)
+    before = _cache.get(worker.id)
+    reply = heartbeat(body, worker)
+    if (before and not body.stopping and reply["heartbeat_ms"] == IDLE_HEARTBEAT_MS
+            and before is _cache.get(worker.id)):
+        _idle_beats[worker.id] = (revision, before[1], worker, body.model_dump())
+    return reply
+
+
+def heartbeat(body: Heartbeat, worker: Worker, *, repeat=False):
     store = _store()
     fields = body.model_dump(exclude={"stopping", "pool_report"})
     if isinstance(fields.get("capabilities"), dict) and not worker.owner_is_admin:
@@ -388,7 +441,7 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     # Written when something changed (busy, capabilities, gyms, ...), when the machine stops, and
     # otherwise every HEARTBEAT_WRITE_SECONDS: a write per heartbeat for every machine was most of the
     # board's Firestore writes. A machine counts as online for RUNNER_ONLINE_SECONDS after the last write.
-    poll_ms = poll_interval_ms(worker)
+    poll_ms = IDLE_POLL_MS if repeat else poll_interval_ms(worker)
     idle = (poll_ms == IDLE_POLL_MS and not pools_enabled() and not body.busy
             and not (body.capabilities or {}).get("wake_url"))
     heartbeat_ms = IDLE_HEARTBEAT_MS if idle else HEARTBEAT_MS
@@ -490,7 +543,14 @@ def _lease_worker(request: Request) -> Worker | None:
     """Skip the owner lookup only to return no work. No cached hint can grant a lease."""
     from gymhub.board.app import fuse
 
+    revision = _store().work_revision()
+    idle = _idle_worker(request, revision)
+    if idle and _empty_queues.get(idle.id) == revision:
+        return None
     worker_id, doc = _verified_token(request)
+    if _empty_queues.get(worker_id) not in (None, revision):
+        _empty_queues.pop(worker_id, None)
+        _idle_checked.pop(worker_id, None)
     stamp = time.time()
     caps = _capabilities.get(worker_id)
     last, board_jobs = _idle_checked.get(worker_id, (0, False))
@@ -511,7 +571,10 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
     poll_ms = poll_interval_ms(worker)
     # An on-demand host (one with a wake link) runs only when the board woke it for a job: always look.
     woken = worker.owner_is_admin and bool((_worker_capabilities(store, worker.id) or {}).get("wake_url"))
-    if poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken:
+    idle = poll_ms == IDLE_POLL_MS and not pools_enabled() and not woken
+    revision = store.work_revision()
+    _empty_queues.pop(worker.id, None)
+    if idle:
         # Workers only and nobody this machine works for is using the board: its owner's jobs come
         # from the owner's own page views and submissions, which mark it active first. So the queue
         # is not read, except every IDLE_LEASE_CHECK_SECONDS in case a job slipped past that.
@@ -524,6 +587,12 @@ def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
     capabilities = _worker_capabilities(store, worker.id)
     job = jobqueue.lease(store, body.gyms, worker.id, capabilities=capabilities, skip=_lease_rules(store, worker, capabilities),
                          name=worker.name, scopes=_lease_scopes(worker, capabilities))
+    # Only skip recovery sweeps on a genuinely empty board. Running jobs still
+    # need expiry checks, even if they belong to a different machine.
+    if (idle and job is None
+            and not store.count_where("jobs", "status", "running")
+            and not store.count_where("jobs", "status", "queued")):
+        _empty_queues[worker.id] = revision
     return {"job": job, "poll_ms": _next_poll(worker.id, poll_ms, job is not None)}
 
 
