@@ -4,7 +4,7 @@ import {rank, terms} from "../gymhub/board/static/discovery.mjs";
 // The issue number links reviewers back to the original request and consent.
 const form = /^### Skill\s+([^\r\n]{3,180})\s+### Format\s+(Lesson|Exercise|Paper|Any)\s+### Permission\s+- \[[xX]\] I agree to public processing of this request\.$/;
 
-export function triage(issues, docs) {
+export function triage(issues, docs, research = []) {
   const groups = new Map();
   const seen = new Set();
   for (const issue of issues) {
@@ -24,7 +24,12 @@ export function triage(issues, docs) {
     // Different phrasings of an approved resolution share a group. A weak
     // match must never hide an unresolved goal in an existing course.
     const key = (verified ? candidates[0].id : words.sort().join(" ")) + "/" + format;
-    if (!groups.has(key)) groups.set(key, {format, action, candidates, issues:[]});
+    if (!groups.has(key)) {
+      const group = {format, action, candidates, issues:[]};
+      if (!verified && research.length)
+        group.relatedPapers = rank(goal, research).slice(0,3).map(({doc}) => doc.arxiv);
+      groups.set(key, group);
+    }
     groups.get(key).issues.push(issue.number);
   }
   return [...groups.values()].sort((a,b) => b.issues.length - a.issues.length);
