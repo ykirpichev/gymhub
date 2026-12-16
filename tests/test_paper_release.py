@@ -41,7 +41,7 @@ def assess(draft, *, disagree=False, audit=None):
             result = {"answers": answers}
         else:
             assert system == release.AUDIT
-            result = {k: True for k in release.CRITERIA} if audit is None else audit
+            result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""} if audit is None else audit
         return SimpleNamespace(text=json.dumps(result), usd=0.01, stop="end")
 
     return release.assess(paper(), None, complete)
@@ -155,3 +155,43 @@ def test_partial_job_receipt_still_checks_successes_and_reports_drafts(tmp_path,
     assert seen == ["2612.00003"]
     summary = (tmp_path / "summary").read_text()
     assert "1 published" in summary and "1 awaiting review" in summary and "2612.00001" in summary
+
+
+@pytest.mark.parametrize("outcome", ["corrected", "unchanged", "still_uncertain", "unsafe", "missing_vote", "invalid_quote"])
+def test_one_edit_requires_new_blind_and_editorial_checks(outcome):
+    calls = []
+    draft = sample()
+
+    def complete(provider, system, prompt, **kwargs):
+        calls.append(system)
+        if system == release.WRITE:
+            result = draft
+        elif system == release.REVISE:
+            assert "narrow the claim" in prompt
+            result = sample()
+            if outcome != "unchanged":
+                result["steps"][0]["claims"][0]["text"] = "A token waits for the previous one."
+            if outcome == "invalid_quote":
+                result["steps"][0]["claims"][0]["quote"] = "Invented quote that does not appear anywhere"
+        elif system == release.SOLVE:
+            assert "narrow the claim" not in prompt and '"answer"' not in prompt
+            result = {"answers": [v for v, _ in release.blind(release.pp.verify(paper(), draft)[0])[1]]}
+        else:
+            assert system == release.AUDIT and "narrow the claim" not in prompt
+            result = dict.fromkeys(release.CRITERIA, True)
+            result["reason"] = ""
+            if calls.count(system) == 1 or outcome == "still_uncertain":
+                result.update(evidence=False, reason="narrow the claim")
+                if outcome == "unsafe":
+                    result["safe"] = False
+                if outcome == "missing_vote":
+                    del result["teaching"]
+        return SimpleNamespace(text=json.dumps(result), usd=0.01, stop="end")
+
+    path, report = release.assess(paper(), None, complete)
+    assert bool(report["review"]) == (outcome != "corrected")
+    assert calls.count(release.REVISE) == int(outcome not in {"unsafe", "missing_vote"})
+    assert calls.count(release.SOLVE) == calls.count(release.AUDIT) == (2 if outcome in {"corrected", "still_uncertain"} else 1)
+    assert report["usd"] == pytest.approx(len(calls) * .01)
+    if outcome == "corrected":
+        assert path["steps"][0]["claims"][0][0] == "A token waits for the previous one."
