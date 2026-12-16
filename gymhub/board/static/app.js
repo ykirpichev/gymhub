@@ -474,7 +474,7 @@ async function renderGym(gymId) {
     history.replaceState(null, "", `#/gym/${gymId}`);
   }
   const gym = data.gym;
-  rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
+  const {story} = rememberOutline(gymId, data);
   setCrumbs([["Learn", "#/gyms"], [gym.title, null]]);
   const problems = data.problems.map(problem => {
     const status = exerciseState(data.progress, data.tests_changed, problem);
@@ -485,12 +485,13 @@ async function renderGym(gymId) {
     return {...problem, status};
   });
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
-  if (data.packages) return flashCourse.render(data, problems);
+  if (data.packages) return flashCourse.render(data, problems, story);
   const path = problems.filter((problem) => !problem.warmup);
   const practice = path.filter((problem) => problem.kind !== "lesson");
   const solved = practice.filter((problem) => problem.status.solved).length;
   const next = path.find((problem) => !problem.status.solved);
-  const summaries = Object.fromEntries((gym.tracks || []).map((track) => [track.name, track.summary]));
+  const summaries = Object.fromEntries((gym.tracks || []).map(track =>
+    [track.name, story?.chapters.get(track.name) || track.summary]));
   // Track finales (gymhub/medals.py): beating a track's boss earns its badge and counts the whole track as done.
   const bosses = Object.fromEntries((gym.tracks || []).filter((track) => track.boss).map((track) => [track.name, problems.find((problem) => problem.slug === track.boss)]).filter(([, boss]) => boss));
   const badges = Object.entries(bosses).filter(([, boss]) => boss.status.solved).map(([track]) => track);
@@ -514,8 +515,7 @@ async function renderGym(gymId) {
   const leaveButton = gym.role !== "owner" && gym.visibility !== "public" ? `<button class="small-button ghost" id="leave-gym">Leave</button>` : "";
   const reportButton = !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
   const description = (gym.description || "").trim();
-  const intro = gymId === "pytorch-numpy" ? "Build tensor fluency with short predictions, guided lessons and coding exercises."
-    : description.length <= 180 ? description : description.match(/^.{1,180}?[.!?](?=\s|$)/s)?.[0];
+  const intro = story?.hook || (description.length <= 180 ? description : description.split(/(?<=[.!?])\s+|\n/)[0]);
   const details = [
     description && description !== intro ? `<p>${esc(description)}</p>` : "",
     gymPathLine(data.path), sourcesList(gym.sources),
@@ -544,6 +544,7 @@ async function renderGym(gymId) {
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
         <h2>${esc(gym.title)}</h2>
         ${intro ? `<p>${esc(intro)}</p>` : ""}
+        ${story ? `<p>${esc(story.journey)}</p>` : ""}
         <div class="studio-actions">
           <span id="gym-next"></span>
           ${practice.length ? `<span class="studio-progress">
@@ -2056,6 +2057,7 @@ async function route() {
     renderSignIn();
     return;
   }
+  const previousSlug = state.selectionScope?.reading?.slug;
   clearTimers();
   const scope = state.selectionScope = {};
   // Plan links can contain agent-written text. Let the importer validate their encoding.
@@ -2129,7 +2131,7 @@ async function route() {
       }
       await renderProblem(flashCourse.runtime(parts[1], parts[2]), parts[2]); // hands code exercises to the IDE view when that is chosen
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
-      await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
+      await mountCourseNav(parts[1], parts[2], previousSlug);
     }
     else await renderHome();
     const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && parts[2] === "pilot");
