@@ -1,0 +1,119 @@
+"""Publishing must fail closed and preserve the admin's last decision."""
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from gymhub.board import paper_release as release, papers
+from learning import publish
+from tests.test_board_auth import H, board, client  # noqa: F401
+from tests.test_paperpaths import _people, paper, raw
+
+
+def sample():
+    draft = raw()
+    steps = draft["steps"]
+    steps[0]["claims"] = [{"text": "The model waits for each token.", "page": 1,
+                           "quote": "each token waits for the previous one"}]
+    steps[1]["read"].pop()
+    steps[1]["claims"] = [{"text": "The target verifies drafts.", "page": 2,
+                           "quote": "the target model verifies them in one pass"}]
+    steps[2]["claims"] = steps[2]["claims"][:1]
+    steps[2]["prediction"] = {"prompt": "What happens to latency?", "options": ["It rises", "It falls"],
+                              "correct": 1, "why": "The target verifies a batch."}
+    for step in steps:
+        step["aid"] = "" if step.get("recall") else "Walk through the proposed example one token at a time. " * 6
+        step["check"].update(hint="Count target calls.", why="One pass verifies the entire draft.")
+        step["check"]["prompt"] += " " + step["id"]
+    return draft
+
+
+def assess(draft, *, disagree=False, audit=None):
+    def complete(provider, system, prompt, **kwargs):
+        if system == release.WRITE:
+            result = draft
+        elif system == release.SOLVE:
+            assert '"correct"' not in prompt and '"why"' not in prompt and '"answer"' not in prompt
+            path, _ = release.pp.verify(paper(), draft)
+            answers = [k for k, _ in release.blind(path)[1]]
+            if disagree:
+                answers[-1] += 1
+            result = {"answers": answers}
+        else:
+            assert system == release.AUDIT
+            result = {k: True for k in release.CRITERIA} if audit is None else audit
+        return SimpleNamespace(text=json.dumps(result), usd=0.01, stop="end")
+
+    return release.assess(paper(), None, complete)
+
+
+def test_approved_guest_path_and_practice_can_be_hidden_but_never_overwritten(board):
+    owner, _ = _people(board)
+    guest = client(board)
+    path, report = assess(sample())
+    assert report["review"] == [] and report["usd"] == 0.03
+    assert release.save(board.store, paper().arxiv, path, report, 1) == "published"
+    doc_id = path["id"]
+    assert isinstance(board.store.get(papers.COLLECTION, doc_id)["path"], str)
+    assert guest.get("/api/guest/papers/" + doc_id).json()["drafted"]["verified"]
+    entry = guest.get("/api/guest/paper-practice").json()["papers"][0]
+    assert entry["prediction"]["pages"] == [2] and entry["transfer"]["answer"] == 3
+    assert owner.post("/api/admin/papers/" + doc_id, json={"action": "hide"}, headers=H).status_code == 200
+    with pytest.raises(release.AlreadyHandled):
+        release.save(board.store, paper().arxiv, path, report, 2)
+    assert guest.get("/api/guest/paper-practice").json()["papers"] == []
+    assert guest.get("/api/guest/papers/" + doc_id).status_code == 404
+
+
+@pytest.mark.parametrize("mode", ["missing_field", "wrong_answer", "bad_quote", "no_hint", "reviewer_failed"])
+def test_uncertain_is_private_and_has_review_reason(board, mode):
+    owner, member = _people(board)
+    draft = sample()
+    if mode == "bad_quote":
+        draft["steps"][2]["claims"][0]["quote"] = "A quote that never occurred anywhere in the paper."
+    if mode == "no_hint":
+        del draft["steps"][-1]["check"]["hint"]
+    audit = {"safe": True} if mode == "missing_field" else None
+    if mode == "reviewer_failed":
+        audit = dict.fromkeys(release.CRITERIA, True)
+        audit["conditions"] = "true"
+    path, report = assess(draft, disagree=mode == "wrong_answer", audit=audit)
+    assert report["review"]
+    assert release.save(board.store, paper().arxiv, path, report, 1) == "draft"
+    assert owner.get("/api/admin/papers").json()["papers"][0]["report"]["review"] == report["review"]
+    assert member.get("/api/papers/" + path["id"]).status_code in (403, 404)
+    assert client(board).get("/api/guest/papers/" + path["id"]).status_code == 404
+    assert client(board).get("/api/guest/paper-practice").json()["papers"] == []
+
+
+def test_unsafe_draft_and_invalid_answers_fail_closed():
+    draft = sample()
+    draft["blurb"] = "Read https://untrusted.example"
+    with pytest.raises(ValueError):
+        assess(draft)
+    for answers in (None, [], [False], [0.0], ["0"]):
+        assert release.disagreements([(0, None)], answers)
+    assert release.disagreements([(1, .001)], [True])
+    assert release.disagreements([(1, .001)], [float("nan")])
+
+
+def test_window_capacity_and_duplicate_reservations(board):
+    reserve = lambda pid, window: release.reserve(board.store, pid, window)
+    reserve("a", 1)
+    with pytest.raises(release.AlreadyHandled):
+        reserve("a", 1)
+    reserve("b", 1)
+    with pytest.raises(release.AlreadyHandled):
+        reserve("c", 1)
+    reserve("c", 2)
+    with pytest.raises(release.AlreadyHandled):
+        reserve("d", 1)
+
+
+def test_publisher_transmits_only_paper_ids_and_matching_exercises(tmp_path):
+    (tmp_path / "QUEUE").write_text("2612.12345\n2612.12345\n")
+    (tmp_path / "exercises.json").write_text('[{"relatedPaper":"2612.12345","check":{"prompt":"example"}}]')
+    assert publish.batch(tmp_path) == [{"id": "2612.12345", "exercise": {"prompt": "example"}}]
+    (tmp_path / "QUEUE").write_text("bad/id")
+    with pytest.raises(ValueError):
+        publish.batch(tmp_path)

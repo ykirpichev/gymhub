@@ -37,8 +37,14 @@ async function check(browser, width) {
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   await page.evaluate(() => localStorage.setItem("gymhub:skills:v1:member", "keep"));
+  const publicReads = [];
   page.on("request", req => {
     const url = new URL(req.url());
+    if (url.origin === base && url.pathname === "/api/guest/paper-practice" &&
+        req.method() === "GET" && !url.search && !req.postData()) {
+      publicReads.push(req.allHeaders());
+      return;
+    }
     if (url.origin === base && (req.method() !== "GET" || (url.pathname.startsWith("/api/") &&
         !url.pathname.startsWith("/api/guest/courses")))) errors.push(req.method()+" "+url.pathname);
   });
@@ -193,6 +199,10 @@ async function check(browser, width) {
   await page.locator("#guest-clear").click();
   await page.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith("gymhub:guest:")));
   assert.equal(await page.evaluate(()=>localStorage.getItem("gymhub:skills:v1:member")),"keep");
+  assert(publicReads.length > 0, "The guest reader loads the public practice deck");
+  for (const headers of await Promise.all(publicReads)) {
+    assert(!headers.cookie && !headers.authorization, "The public practice deck must omit credentials");
+  }
   assert.deepEqual(errors,[]);
   await page.close();
 }

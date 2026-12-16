@@ -27,6 +27,9 @@ async function check(browser, width) {
       "/api/home":{gyms:[{id:"quantum-computing",title:"Quantum computing",problem_list:[
         {slug:"bell_pair",title:"Make a Bell pair",kind:"lesson"}]}],runners:[]},
       "/api/guest/papers":{papers:cards},
+      "/api/guest/paper-practice":{papers:[{id:"arxiv-2612-00001", arxiv:"2612.00001",
+        title:"Speculative Widgets", topic:"llm", tags:[], steps:5, minutes:25,
+        prediction:{...drift.prediction, prompt:"Will verification latency fall?"}, transfer:drift.transfer}]},
       "/api/guest/papers/rsi-drift":JSON.parse(fs.readFileSync(path.join(staticDir,"../paper_paths/rsi-drift.json"))),
     };
     return route.fulfill({json:fixtures[key]||{}});
@@ -41,6 +44,9 @@ async function check(browser, width) {
     await page.waitForSelector(".goal-list");
   };
   await page.goto(origin);
+  await find("2612.00001");
+  assert.equal(await page.locator(".research-round:visible h3").innerText(),"Will verification latency fall?");
+  assert.equal(await page.locator(".research-round:visible .research-top a").getAttribute("href"),"#/papers/arxiv-2612-00001");
   await find("How do I entangle two qubits?");
   assert.equal(await page.locator(".goal-list a").first().getAttribute("href"),"#/gym/quantum-computing/bell_pair");
   await find("CPU forwarding");

@@ -461,6 +461,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const fresh = paper.status === "fresh";
         const status = fresh ? `<b class="paper-status">Not reviewed yet</b> · drafted on request. `
           : paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
+        if (paper.drafted?.automatic) return `<p class="small paper-drafted">${status}AI-generated reading path. ${paper.drafted.verified ? "An automated review checked the page quotes and independently solved the exercises." : "Check the explanations against the original paper."} GymHub has not reproduced the research results.</p>`;
         return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF${fresh ? "" : " and reviewed before publishing"}. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. See a mistake? Select it and press Comment.</p>`;
       },
     };
@@ -490,7 +491,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       const r = p.report || {};
       const dropped = (r.claims_dropped || []).length + (r.links_dropped || []).length + (r.steps_dropped || []).length;
       return `<tr data-id="${esc(p.id)}"><td><a href="#/papers/${esc(p.id)}">${esc(p.title)}</a><br><small class="muted">arXiv ${esc(p.arxiv || "")}</small></td>
-        <td>${esc(p.status)}</td>
+        <td>${esc(p.status)}${p.status === "draft" && r.review?.length ? `<br><strong>Needs review</strong><br>${r.review.map(esc).join("<br>")}` : ""}</td>
         <td><small>${r.claims_kept ?? "?"} claims kept, ${dropped} dropped${r.usd != null ? ` · $${Number(r.usd).toFixed(2)}` : ""}</small>${dropped ? `<details><summary class="small">What was dropped</summary><ul class="small">${
           [...(r.claims_dropped || []).map(d => `${d.step}: “${d.text}” (p. ${d.page}): ${d.why}`), ...(r.links_dropped || []).map(d => `${d.step}: link “${d.label}” p. ${d.page}`),
            ...(r.steps_dropped || []).map(d => `step ${d.step}: ${d.why}`)].map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}</td>

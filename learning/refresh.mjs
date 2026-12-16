@@ -152,13 +152,21 @@ async function get(url) {
 
 export async function refresh(docs, repairs, issues, out, prior) {
   const now = Date.now();
+  docs = [...docs];
   const previous = prior && existsSync(prior) ? JSON.parse(readFileSync(prior)) : [];
   const excluded = new Set(["2205.14135", ...docs.map(d => d.arxiv),
     ...readdirSync("papers/import/drafts").map(f => f.split(".json")[0]),
     ...(readFileSync("papers/import/QUEUE","utf8").match(/\b\d{4}\.\d{4,5}\b/g) || [])]);
   const live = await get("https://gymhub.dev/api/guest/papers");
   const catalogOK = Array.isArray(live?.papers) && live.papers.length > 0;
-  if (catalogOK) for (const p of live.papers) excluded.add(p.arxiv);
+  if (catalogOK) for (const p of live.papers) {
+    if (!excluded.has(p.arxiv) && arxiv.test(p.arxiv) && /^[a-z0-9-]+$/.test(p.id)) {
+      docs.push({id:"papers/" + p.id, arxiv:p.arxiv, format:"Paper", title:p.title,
+        primary:terms([p.title,p.full,p.topic,...(p.tags || [])].join(" ")),
+        extra:terms(p.blurb || ""), transfer:p.prediction === true});
+    }
+    excluded.add(p.arxiv);
+  }
   const rows = [], failed = [];
   for (let i = 0; i < 4; i++) {
     const date = iso(now - i*day);
