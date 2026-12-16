@@ -595,7 +595,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ${studioIcon("arrow")}</a>`;
   }
 
-  async function render(parts) {
+  async function render(parts, openingPick) {
     const id = parts[1];
     if (!id) return list();
     const paper = id === "flash-attention" && parts[2] === "quick" ? quickPath(papers[id]) : papers[id] || await library.path(id);
@@ -611,6 +611,32 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const result = paper.steps.find(s => s.prediction);
     if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
       data.predictions = {...data.predictions, [result.id]:picked};
+    // A page anchor still opens the entire PDF. Mount no lesson content until the first choice.
+    if (paper.prediction_first && result) {
+      if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
+      if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
+        view.innerHTML = `<div class="studio paper-path">
+          <header class="paper-head">
+            <small>Before you read · ${paper.steps.length} steps</small>
+            <h1>${esc(paper.title)}</h1>
+            <p class="muted">${esc(paper.blurb)}</p>
+          </header>
+          ${predictionHtml(result.prediction)}
+          <p class="small muted">Choose an outcome or reveal the evidence to open the lesson and PDF.</p>
+        </div>`;
+        for (const button of view.querySelectorAll("[data-pick]")) {
+          button.onclick = () => {
+            const pick = Number(button.dataset.pick);
+            const latest = load(id);
+            latest.predictions = {...latest.predictions, [result.id]: pick};
+            save(id, latest);
+            if (pick >= 0) research.fromReader(paper, result, pick);
+            render(parts, pick);
+          };
+        }
+        return;
+      }
+    }
     const remaining = paper.steps.filter(s => !data.done.includes(s.id));
     const current = remaining.find(s => !data.skipped?.includes(s.id)) || remaining[0];
     const next = paper.steps.indexOf(current);
@@ -628,10 +654,12 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
         ${id === "flash-attention" ? flashPilot.link() : ""}
       </header>
+      ${openingPick !== undefined && result ? predictionHtml(result.prediction, openingPick) : ""}
       ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}
       ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
     </div>`;
+    if (openingPick !== undefined && requested < 0) view.querySelector(".paper-predict [role=status]")?.focus();
     if (requested >= 0) {
       view.querySelector(".paper-step[open]")?.scrollIntoView({block:"start"});
       // Only the initial navigation should select this step. Continue normally on skip or next.
