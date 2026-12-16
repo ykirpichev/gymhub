@@ -68,3 +68,18 @@ def test_public_community_gym_still_requires_membership(board):
     guest_course(board.store)
     board.store.set("gym_versions", version_id("basics", 1), {"source": "editor"}, merge=True)
     assert client(board).get("/api/guest/courses/basics/intro").status_code == 404
+
+
+def test_empty_legacy_guest_index_never_scans_or_serves_other_versions(board, monkeypatch):
+    from gymhub.board import gyms
+    from tests.test_poll_cost import _counting
+
+    guest_course(board.store)
+    monkeypatch.setattr(gyms, "_GUEST_INDEX", {"basics": {"sha": "a" * 64, "steps": []}})
+    counter = _counting(board, monkeypatch)
+    guest = client(board)
+    assert guest.get("/api/guest/courses").json() == {"courses": []}
+    assert guest.get("/api/guest/courses/basics/intro").status_code == 404
+    assert counter.reads == 3
+    guest_course(board.store, version=2, bundle={"sha": "b" * 64})
+    assert guest.get("/api/guest/courses").json() == {"courses": []}

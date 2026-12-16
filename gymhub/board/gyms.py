@@ -120,41 +120,32 @@ def guest_page():
 _GUEST_INDEX = json.loads(Path(__file__).with_name("guest-index.json").read_text())
 
 
-def _guest_course(store, gym: str, doc: dict | None) -> bool:
-    # "Public" community uploads are public to members. Only the board's own
-    # repository bundles may opt in through the course seeder (source=repo).
+def _guest_course(store, gym: str, doc: dict | None) -> list[dict] | None:
+    """Return the public steps, including an empty list, or None if access is denied."""
+    # Public community uploads still require membership. Check visibility on each call.
     if not doc or doc.get("visibility") != "public" or doc.get("hidden") or not gymversions.is_bundle_gym(doc):
-        return False
+        return None
     version = doc.get("version")
     sha = (doc.get("bundle") or {}).get("sha")
     if not isinstance(version, int) or not sha:
-        return False
-    # Cache immutable provenance, never an access decision. A replacement
-    # bundle at the same course URL needs its own provenance check.
+        return None
     cache = getattr(store, "catalog_cache", {}).setdefault("guest_versions", {})
-    if cache.get(gym, ())[:2] == (version, sha):
-        return cache[gym][2]
+    entry = cache.get(gym)
+    if entry and entry[:2] == (version, sha):
+        return entry[2]
     record = store.get("gym_versions", gymversions.version_id(gym, version)) or {}
-    if record.get("status") != "published" or record.get("sha") != sha:
-        return False
-    trusted = record.get("source") == "repo"
-    cache[gym] = (version, sha, trusted)
-    return trusted
-
-
-def _guest_activity(problem: dict, version: int) -> bool:
-    if problem.get("version") != version or not problem.get("slug"):
-        return False
-    kind = problem.get("kind")
-    if kind in ("lesson", "checklist"):
-        return True
-    if kind != "code" or not (problem.get("starters") or {}).get("python"):
-        return False
-    try:
-        cases = json.loads(problem.get("examples") or "{}").get("cases")
-    except (ValueError, TypeError, AttributeError):
-        return False
-    return isinstance(cases, list) and bool(cases)
+    if record.get("status") != "published" or record.get("sha") != sha or record.get("source") != "repo":
+        return None
+    # The image also contains summaries for versions published before this field existed.
+    packed = _GUEST_INDEX.get(gym, {})
+    if "guest_steps" in record:
+        steps = json.loads(record["guest_steps"])
+    elif packed.get("sha") == sha:
+        steps = packed["steps"]
+    else:
+        return gymversions.guest_steps((p for _, p in catalog.problems(store, gym)), version)
+    cache[gym] = (version, sha, steps)
+    return steps
 
 
 @router.get("/api/guest/courses")
@@ -162,14 +153,7 @@ def guest_courses():
     store = _board().store
     courses = []
     for gym, doc in catalog.gyms(store):
-        if not _guest_course(store, gym, doc):
-            continue
-        packed = _GUEST_INDEX.get(gym)
-        if packed and packed["sha"] == doc["bundle"]["sha"]:
-            steps = packed["steps"]
-        else:
-            steps = [{k: p[k] for k in ("slug", "title", "kind", "minutes", "difficulty", "track", "order") if k in p}
-                 for _, p in catalog.problems(store, gym) if _guest_activity(p, doc["version"])]
+        steps = _guest_course(store, gym, doc)
         if steps:
             steps = sorted(steps, key=lambda p: p.get("order", 0))
             courses.append({"id": gym, "title": doc.get("title", gym), "steps": steps})
@@ -182,22 +166,18 @@ def guest_step(gym: str, slug: str):
     missing = HTTPException(404, "This activity is unavailable for guest practice.")
     # Look up candidates in the bounded public index, not arbitrary document IDs.
     doc = next((d for key, d in catalog.gyms(store) if key == gym), None)
-    if not _guest_course(store, gym, doc):
+    steps = _guest_course(store, gym, doc)
+    if not steps or not any(s["slug"] == slug for s in steps):
         raise missing
-    packed = _GUEST_INDEX.get(gym)
-    if packed and packed["sha"] == doc["bundle"]["sha"]:
-        if not any(s["slug"] == slug for s in packed["steps"]):
-            raise missing
-        problem = store.get("problems", problem_id(gym, slug))
-        if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
-            raise missing
-    else:
-        problem = next((p for _, p in catalog.problems(store, gym) if p.get("slug") == slug), None)
-    if not problem or not _guest_activity(problem, doc["version"]):
+    problem = store.get("problems", problem_id(gym, slug))
+    if not problem or problem.get("gym") != gym or problem.get("slug") != slug:
+        raise missing
+    if not gymversions.guest_activity(problem, doc["version"]):
         raise missing
     # Another board instance may have changed visibility since the index was built.
     live = store.get("gyms", gym)
-    if not _guest_course(store, gym, live) or live["bundle"]["sha"] != doc["bundle"]["sha"]:
+    if (not _guest_course(store, gym, live) or live["version"] != doc["version"]
+            or live["bundle"]["sha"] != doc["bundle"]["sha"]):
         raise missing
     result = {k: problem[k] for k in ("slug", "title", "kind", "statement", "hints") if k in problem}
     if problem["kind"] == "code":

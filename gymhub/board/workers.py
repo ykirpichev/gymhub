@@ -50,20 +50,21 @@ IDLE_POLL_MS = 30_000
 _EMPTY_DELAYS = (ACTIVE_POLL_MS, ACTIVE_POLL_MS, 4000, 6000, 8000)
 _empty_polls: dict[str, tuple[float, int]] = {}
 ACTIVE_WINDOW = 10 * 60
-IDLE_LEASE_CHECK_SECONDS = 600  # an idle worker's lease still looks at the queue this often, in case
+IDLE_LEASE_CHECK_SECONDS = 900  # recovery scan for jobs with no activity signal
 # Firestore cost per idle poll is what makes extra machines cost money, so these are read rarely:
-ACTIVITY_CACHE_SECONDS = 120  # "is the board being used for jobs admin machines take?"
+ACTIVITY_CACHE_SECONDS = 300  # "is the board being used for jobs admin machines take?"
 SWEEP_EVERY_SECONDS = 300  # requeue expired leases, drop old run-mode jobs (per board instance)
 LAST_SEEN_EVERY_SECONDS = 300  # how often a heartbeat also updates workers/{id}.last_seen
 OWN_WORKERS_SECONDS = 600  # how long an instance remembers which workers a user owns
-HEARTBEAT_MS = 120_000  # how often machines send a heartbeat (told in each reply; older runners send every 30 s)
+HEARTBEAT_MS = 120_000
+IDLE_HEARTBEAT_MS = 300_000  # leases still poll every 30 seconds to pick up activity
 WORKER_DOC_SECONDS = 300  # how long an instance trusts its copy of workers/{id} (token, owner activity)
 _sweep = {"at": 0.0}
 _capabilities: dict[str, tuple[float, dict | None]] = {}  # worker id -> (time, capabilities from its heartbeat)
 _last_seen: dict[str, float] = {}
 _own_workers: dict[tuple[int, str], tuple[float, list[str]]] = {}  # (store, uid) -> (time, ids of the workers they own)
 _user_activity_written: dict[tuple[int, str], float] = {}  # (store, uid) -> when this instance last marked their workers
-_idle_checked: dict[str, float] = {}  # worker id -> when an idle lease last looked at the queue
+_idle_checked: dict[str, tuple[float, bool]] = {}  # last idle queue check and whether board jobs can wake it
 _heartbeats: dict[str, tuple[float, dict, dict]] = {}  # worker id -> (when written, its fields, the doc written)
 
 
@@ -158,7 +159,7 @@ class PollPaused(Exception):
     """An authenticated poll needs an idle reply so existing runners back off."""
 
 
-def current_worker(request: Request) -> Worker:
+def _verified_token(request: Request) -> tuple[str, dict]:
     header = request.headers.get("authorization", "")
     token = header.removeprefix("Bearer ").strip()
     if not token.startswith("gw_") or token.count("_") < 2:
@@ -167,6 +168,14 @@ def current_worker(request: Request) -> Worker:
     doc = worker_doc(worker_id)
     if not doc or doc.get("revoked") or not hmac.compare_digest(doc.get("token_hash", ""), _hash(secret)):
         raise HTTPException(401, "This worker token is not valid (revoked or wrong)")
+    return worker_id, doc
+
+
+def current_worker(request: Request) -> Worker:
+    return _authorized_worker(request, *_verified_token(request))
+
+
+def _authorized_worker(request: Request, worker_id: str, doc: dict) -> Worker:
     worker = worker_from_doc(worker_id, doc)
     if worker is None:
         raise HTTPException(403, "The owner of this worker is disabled")
@@ -379,8 +388,14 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     # Written when something changed (busy, capabilities, gyms, ...), when the machine stops, and
     # otherwise every HEARTBEAT_WRITE_SECONDS: a write per heartbeat for every machine was most of the
     # board's Firestore writes. A machine counts as online for RUNNER_ONLINE_SECONDS after the last write.
+    poll_ms = poll_interval_ms(worker)
+    idle = (poll_ms == IDLE_POLL_MS and not pools_enabled() and not body.busy
+            and not (body.capabilities or {}).get("wake_url"))
+    heartbeat_ms = IDLE_HEARTBEAT_MS if idle else HEARTBEAT_MS
+    # When switching to slower beats, refresh early enough to stay online until the next beat.
+    refresh = min(health.HEARTBEAT_WRITE_SECONDS, health.RUNNER_ONLINE_SECONDS - heartbeat_ms / 1000 - 60)
     last = _heartbeats.get(worker.id)
-    if body.stopping or last is None or last[1] != fields or at - last[0] >= health.HEARTBEAT_WRITE_SECONDS:
+    if body.stopping or last is None or last[1] != fields or at - last[0] >= refresh:
         previous = store.get("runners", worker.id) if last is None else last[2]
         online = health.add_online(previous, at)  # online time behind utilization on the Admin page
         written = {**fields, "heartbeat_at": 0 if body.stopping else at, "online_slots": online}
@@ -390,7 +405,7 @@ def heartbeat(body: Heartbeat, worker: Worker = Depends(current_worker)):
     if time.time() - _last_seen.get(worker.id, 0) > LAST_SEEN_EVERY_SECONDS:
         store.set("workers", worker.id, {"last_seen": now()}, merge=True)
         _last_seen[worker.id] = time.time()
-    return {"worker": worker.id, "poll_ms": poll_interval_ms(worker), "heartbeat_ms": HEARTBEAT_MS,
+    return {"worker": worker.id, "poll_ms": poll_ms, "heartbeat_ms": heartbeat_ms,
             "can_publish": worker.owner_is_admin}
 
 
@@ -471,8 +486,27 @@ def _next_poll(worker_id: str, poll_ms: int, leased: bool) -> int:
         return _EMPTY_DELAYS[index]
 
 
+def _lease_worker(request: Request) -> Worker | None:
+    """Skip the owner lookup only to return no work. No cached hint can grant a lease."""
+    from gymhub.board.app import fuse
+
+    worker_id, doc = _verified_token(request)
+    stamp = time.time()
+    caps = _capabilities.get(worker_id)
+    last, board_jobs = _idle_checked.get(worker_id, (0, False))
+    if (not fuse.resting and not pools_enabled()
+            and stamp - last < IDLE_LEASE_CHECK_SECONDS
+            and stamp - (doc.get("owner_active_at") or 0) >= ACTIVE_WINDOW
+            and caps and stamp - caps[0] < WORKER_DOC_SECONDS + IDLE_POLL_MS / 1000
+            and not (caps[1] or {}).get("wake_url") and (not board_jobs or not _board_active())):
+        return None
+    return _authorized_worker(request, worker_id, doc)
+
+
 @router.post("/v1/worker/lease")
-def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
+def lease(body: LeaseRequest, worker: Worker | None = Depends(_lease_worker)):
+    if worker is None:
+        return {"job": None, "poll_ms": IDLE_POLL_MS}
     store = _store()
     poll_ms = poll_interval_ms(worker)
     # An on-demand host (one with a wake link) runs only when the board woke it for a job: always look.
@@ -481,9 +515,9 @@ def lease(body: LeaseRequest, worker: Worker = Depends(current_worker)):
         # Workers only and nobody this machine works for is using the board: its owner's jobs come
         # from the owner's own page views and submissions, which mark it active first. So the queue
         # is not read, except every IDLE_LEASE_CHECK_SECONDS in case a job slipped past that.
-        if time.time() - _idle_checked.get(worker.id, 0) < IDLE_LEASE_CHECK_SECONDS:
+        if time.time() - _idle_checked.get(worker.id, (0, False))[0] < IDLE_LEASE_CHECK_SECONDS:
             return {"job": None, "poll_ms": poll_ms}
-        _idle_checked[worker.id] = time.time()
+        _idle_checked[worker.id] = (time.time(), worker.owner_is_admin)
     if time.time() - _sweep["at"] > SWEEP_EVERY_SECONDS:
         _sweep["at"] = time.time()
         jobqueue.sweep(store)

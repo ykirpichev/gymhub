@@ -1,4 +1,4 @@
-"""An idle machine polling for work should cost about one Firestore read per poll, not four."""
+"""An idle machine polling for work should cost less than the daily idle read budget."""
 
 from gymhub.store import SqliteStore
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
@@ -118,7 +118,7 @@ def test_an_idle_workers_polls_read_nothing_until_its_owner_works(board, monkeyp
 
     _owner, ann, bob, machine, worker_id = _setup(board)
     reply = machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).json()
-    assert reply["poll_ms"] == workers.IDLE_POLL_MS and reply["heartbeat_ms"] == workers.HEARTBEAT_MS
+    assert reply["poll_ms"] == workers.IDLE_POLL_MS and reply["heartbeat_ms"] == workers.IDLE_HEARTBEAT_MS
     _lease(machine)  # the first idle lease still looks at the queue (and then every IDLE_LEASE_CHECK_SECONDS)
     bob.post("/api/jobs", json=JOB, headers=H)  # someone else working does not wake Ann's machine
     counter = _counting(board, monkeypatch)
@@ -281,3 +281,68 @@ def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
     before = counter.reads
     assert len(owner.get("/api/overview").json()["jobs"]) == 15
     assert counter.reads - before <= 35  # the Compute page's 15 newest jobs, not the board's newest 100
+
+
+@pytest.mark.workers_only
+@pytest.mark.parametrize("with_worker", [False, True])
+def test_whole_idle_day_read_budget(board, monkeypatch, with_worker):
+    """One warm production instance, minute watchdog, optional always-connected admin machine."""
+    from fastapi import Request
+
+    from gymhub import guard
+    from gymhub.board import workers
+    from gymhub.envtasks import hosted_execution
+
+    owner = client(board)
+    sign_in(owner, "owner")
+    token = owner.post("/api/workers", json={"name": "idle"}, headers=H).json()["token"]
+    headers = [(b"authorization", f"Bearer {token}".encode())]
+    def request(path):
+        return Request({"type": "http", "path": "/v1/worker/" + path, "headers": headers})
+
+    # Drive the real handlers and meter synchronously. Offset heartbeats from lease requests.
+    monkeypatch.setattr(workers, "_activity", dict.fromkeys(("written", "read", "at"), 0))
+    monkeypatch.setattr(workers, "_sweep", {"at": 0})
+    monkeypatch.setattr(guard, "today", lambda: "20300101")
+    elapsed = 0
+    monkeypatch.setattr(time, "time", lambda: 1893456000 + elapsed)
+    monkeypatch.setattr(time, "monotonic", lambda: elapsed)
+    meter = guard.Fuse(lambda: board.store)
+    monkeypatch.setattr(board, "fuse", meter)
+    monkeypatch.setattr(board.store.inner, "fuse", meter)
+    beat = 0
+    for elapsed in range(86400):
+        if elapsed % 60 == 0:
+            meter.add("requests", 1)
+            assert hosted_execution.poll() == {"runs": []}
+        if with_worker and elapsed == beat:
+            meter.add("requests", 1)
+            worker = workers.current_worker(request("heartbeat"))
+            reply = workers.heartbeat(workers.Heartbeat(gyms=["algo"]), worker)
+            beat += reply["heartbeat_ms"] // 1000 + 2
+        if with_worker and elapsed % 30 == 0:
+            meter.add("requests", 1)
+            worker = workers._lease_worker(request("lease"))
+            reply = workers.lease(workers.LeaseRequest(gyms=["algo"]), worker)
+            assert reply == {"job": None, "poll_ms": 30_000}
+        if elapsed % 30 == 0 and meter.due():
+            meter.flush()
+    meter.flush()  # include the final partial batch and its metering transaction
+    reads = meter.totals["reads"] + meter.pending["reads"]
+    print("Idle daily reads", reads)
+    assert 400 <= reads < (2000 if with_worker else 500)
+    assert not meter.resting
+
+
+@pytest.mark.workers_only
+def test_idle_lease_still_checks_tokens_and_rechecks_owner_before_work(board):
+    from gymhub.board import auth
+
+    _owner, ann, _bob, machine, worker_id = _setup(board)
+    assert _lease(machine) is None
+    bad = {"Authorization": f"Bearer gw_{worker_id}_wrong"}
+    assert machine.post("/v1/worker/lease", json={"gyms": []}, headers=bad).status_code == 401
+    assert ann.post("/api/jobs", json=JOB, headers=H).status_code == 200
+    board.store.set("users", "g_2", {"status": "disabled"}, merge=True)
+    auth.forget_user("g_2")
+    assert machine.post("/v1/worker/lease", json={"gyms": ["algo"]}).status_code == 403

@@ -1045,3 +1045,38 @@ def test_prefix_check_only_uses_current_members_practice_sandbox(live):
     t.store.set("sessions", t.sid, session)
     assert t.ann.post(check, headers=H).status_code == 404
     assert len(t.calls) == 1
+
+
+def test_empty_dispatcher_backs_off_and_launch_wakes_next_tick(live, monkeypatch):
+    from gymhub.envtasks import hosted_execution
+
+    t = live
+    queries = []
+    where = t.store.where
+    def counted(*args):
+        if args == (runs.COLLECTION, "open", True):
+            queries.append(tick)
+        return where(*args)
+    monkeypatch.setattr(t.store, "where", counted)
+    monkeypatch.setattr(runs.time, "monotonic", lambda: tick)
+    for tick in range(0, 360, 60):
+        assert hosted_execution.poll() == {"runs": []}
+    assert queries == [0, 300]
+    launched(t)
+    for tick in (360, 420):
+        assert len(hosted_execution.poll()["runs"]) == 2
+    assert queries == [0, 300, 360, 420]
+
+
+def test_launch_during_empty_query_cannot_be_lost(live, monkeypatch):
+    t = live
+    where = t.store.where
+    def racing(*args):
+        rows = where(*args)
+        if args == (runs.COLLECTION, "open", True):
+            monkeypatch.setattr(t.store, "where", where)
+            launched(t)
+        return rows
+    monkeypatch.setattr(t.store, "where", racing)
+    assert runs.sweep(t.store, idle_backoff=True) == []
+    assert len(runs.sweep(t.store, idle_backoff=True)) == 2
