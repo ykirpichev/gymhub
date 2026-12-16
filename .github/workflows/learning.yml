@@ -12,6 +12,7 @@ on:
     paths:
       - 'learning/**'
       - 'gymhub/board/guest-index.json'
+      - 'gymhub/board/practice.json'
       - 'gymhub/board/paper_paths/**'
       - 'gymhub/board/static/discovery.*'
       - 'gymhub/board/static/research.js'

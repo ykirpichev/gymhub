@@ -29,8 +29,8 @@ def public(pid):
             and path["steps"][-1]["recall"])
 
 
-def publish(items):
-    payload = base64.b64encode(json.dumps(items).encode()).decode()
+def publish(items, keys):
+    payload = base64.b64encode(json.dumps({"papers": items, "exercises": keys}).encode()).decode()
     if len(payload) > 16000:
         raise ValueError("Oversize selection")
     receipt = uuid.uuid4().hex
@@ -44,6 +44,7 @@ def publish(items):
         logs = json.loads(subprocess.check_output(["gcloud", "logging", "read", query, "--limit=1",
                                                   "--format=json(jsonPayload)"]))
         if logs:
+            live = logs[0]["jsonPayload"].get("exercises", [])
             outcomes = {e["id"]: e["status"] for e in logs[0]["jsonPayload"].get("results", [])}
             break
         time.sleep(5)
@@ -54,6 +55,7 @@ def publish(items):
     failures = {pid for pid in ids if outcomes.get(pid) == "failed"}
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print("## Publication\n", file=summary)
+        print(f"[{len(live)} practice exercises](https://gymhub.dev/guest#/papers)\n", file=summary)
         print(f"{len(released)} published · {len(pending)} awaiting review", file=summary)
         if failures:
             print("Processing failed for " + ", ".join(sorted(failures)), file=summary)
@@ -63,14 +65,23 @@ def publish(items):
             print(f"- [{pid}](https://gymhub.dev/guest#/papers/arxiv-{pid.replace('.', '-')})", file=summary)
     # Different board instances may cache the old catalog for five minutes.
     deadline = time.monotonic() + 390
-    while released:
+    if len(live) != 3:
+        raise RuntimeError("Missing practice receipt")
+    check_practice = True
+    while released or check_practice:
+        if check_practice:
+            try:
+                with urlopen("https://gymhub.dev/api/guest/paper-practice", timeout=15) as response:
+                    check_practice = [e["key"] for e in json.load(response)["exercises"]] != live
+            except OSError:
+                pass
         for pid in list(released):
             try:
                 if public(pid):
                     released.remove(pid)
             except OSError:
                 pass
-        if released:
+        if released or check_practice:
             if time.monotonic() > deadline:
                 raise RuntimeError("Published paths missing from the guest reader")
             time.sleep(15)
@@ -79,6 +90,6 @@ def publish(items):
 
 
 if __name__ == "__main__":
-    items = batch(Path(sys.argv[1]))
-    if items:
-        publish(items)
+    folder = Path(sys.argv[1])
+    keys = [e["key"] for e in json.loads((folder / "exercises.json").read_text())]
+    publish(batch(folder), keys)
