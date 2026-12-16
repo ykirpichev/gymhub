@@ -45,6 +45,7 @@ async function check(browser, width, admin) {
       "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
       "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", tags: ["harnesses"], blurb: PATH.blurb, steps: 3, minutes: 17}]},
       "/api/guest/papers/lento": PATH,
+      "/api/guest/papers/first": {...PATH, id: "first", prediction_first: true},
       "/api/admin/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", status: "published", report: {claims_kept: 1, claims_dropped: [{step: "problem", text: "x", page: 2, why: "quote not found on page 2"}], usd: 0.2}}],
         model: {id: "claude", label: "Claude Sonnet 5.5"}, daily_limit: 40, drafted_today: 1},
     };
@@ -102,6 +103,20 @@ async function check(browser, width, admin) {
   assert.match(await page.locator("#step-method .paper-feedback").innerText(), /Not yet\. One action per control tick\./);
   // No graded build for this paper: the last panel points at more papers instead.
   assert.equal(await page.locator("#prove a").getAttribute("href"), "#/papers");
+  await fits();
+  await page.goto(origin + "/#/papers/first/method");
+  await page.locator(".paper-predict [data-pick]").first().waitFor();
+  assert.equal(await page.locator(".paper-step, .paper-path a[href*=arxiv]").count(), 0);
+  assert.doesNotMatch(await page.locator(".paper-path").innerText(), /B has fewer tokens|Lento runs|Figure 2/);
+  await fits();
+  await page.locator(admin ? "[data-pick='1']" : "[data-pick='-1']").click();
+  await page.locator("#step-method[open] .paper-evidence").waitFor();
+  assert.equal(await page.locator(".paper-head a[href*=arxiv]").count(), 1);
+  assert.equal(await page.locator("#step-problem a[href*='#page=']").count(), 2);
+  assert.match(await page.locator("#step-method .paper-predict").innerText(), /B has fewer tokens/);
+  await page.reload();
+  await page.locator("#step-method[open] .paper-evidence").waitFor();
+  assert.equal(await page.locator("[data-pick]").count(), 0);
   await fits();
   assert.deepEqual(errors, []);
   await page.close();

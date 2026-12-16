@@ -167,21 +167,28 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
         snapshot["report"]["review"] = ["Check safe. Unsafe"]
     board.store.set(papers.COLLECTION, doc_id, snapshot)
     calls = []
-    check = dict(raw["steps"][-1]["check"], prompt="How many batches for six jobs if a batch holds two?")
+    check = {"kind": "choice", "prompt": "How many batches for six jobs if a batch holds two?",
+             "choices": [["Two", False], ["Three", True], ["Four", False]],
+             "hint": "Count jobs per batch.", "why": "Six divided by two gives three batches."}
 
     def complete(provider, system, prompt, **kwargs):
         calls.append(system)
         if system == release.WRITE:
             result = raw
-        elif system == release.FOCUS:
-            assert '"edit_only": ["recall"]' in prompt and "Same calculation" in prompt
-            result = {"steps": {"recall": {"check": check}}}
+        elif system == release.CHALLENGE:
+            assert '"tasks": ["recall"]' in prompt and "Same calculation" in prompt
+            result = {"recall": {"check": check}, "contrast": {"original": "six jobs", "replacement": "eight jobs",
+                                                               "answer": 2, "why": "Eight divided by two is four."}}
         elif system == release.SOLVE:
             assert "Same calculation" not in prompt and '"correct"' not in prompt
-            if release.FOCUS in calls:
+            if release.CHALLENGE in calls:
                 assert check["prompt"] in prompt
             shown = json.loads(prompt.rsplit("\n\n", 1)[1])["questions"]
             questions, keys = release.blind(path)
+            if release.CHALLENGE in calls:
+                assert "eight jobs" in shown[-1]["prompt"] and "six jobs" in shown[-2]["prompt"]
+                questions[-1:] = [{"options": ["Three", "Four"]}] * 2
+                keys[-1:] = [(0, None), (1, None)]
             result = {"answers": [q["options"].index(orig["options"][k]) if tol is None else k
                                   for q, orig, (k, tol) in zip(shown, questions, keys, strict=True)]}
             if mode == "disagree":
@@ -189,7 +196,7 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
         else:
             assert system == release.AUDIT and "Same calculation" not in prompt
             result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
-            if mode == "scheduled" and release.FOCUS not in calls:
+            if mode == "scheduled" and release.CHALLENGE not in calls:
                 result.update(transfer=False, reason="Same calculation")
             if mode == "concern":
                 result.update(reason="Still unclear")
@@ -198,7 +205,7 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
     if mode == "scheduled":
         revised, checked = release.assess(source, None, complete)
         assert not checked["review"] and revised["steps"][:-1] == path["steps"][:-1]
-        assert calls == [release.WRITE, release.SOLVE, release.AUDIT, release.FOCUS, release.SOLVE, release.AUDIT]
+        assert calls == [release.WRITE, release.SOLVE, release.AUDIT, release.CHALLENGE, release.SOLVE, release.AUDIT]
         return
     assess = release.assess
     monkeypatch.setattr(release, "fetch_source", lambda pid: source)
@@ -209,7 +216,7 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
         assert not calls
         return
     receipt = repair.repair(board.store, source.arxiv, focus="")
-    assert calls == [release.FOCUS, release.SOLVE] + ([] if mode == "disagree" else [release.AUDIT])
+    assert calls == [release.CHALLENGE, release.SOLVE] + ([] if mode == "disagree" else [release.AUDIT])
     saved = board.store.get(papers.COLLECTION, doc_id)
     assert saved["before_repair"] == snapshot["before_repair"]
     assert saved["before_focus"]["path"] == snapshot["path"]
@@ -218,6 +225,7 @@ def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypat
         assert receipt["outcome"] == "published"
         assert guest.json()["steps"][-1]["check"]["prompt"] == check["prompt"]
         assert "before_focus" not in guest.json()
+        assert "eight jobs" not in guest.text and saved["report"]["contrast_verified"]
     else:
         assert receipt["outcome"] == "draft" and guest.status_code == 404
     with pytest.raises(release.AlreadyHandled):
@@ -292,3 +300,80 @@ def test_bound_results_correction_never_writes_a_verdict(board, monkeypatch, cas
         assert "before_correction" not in public.json() and public.json()["drafted"]["verified"]
     with pytest.raises(release.AlreadyHandled):
         repair.repair(board.store, source.arxiv, correction=edit)
+
+
+@pytest.mark.parametrize("case", ["ok", "same_key", "bad_edit", "leak", "manual", "incomplete", "stale", "changed"])
+def test_repair_spoiler_and_weak_exercise_without_operator_answers(board, monkeypatch, case):
+    source = paper()
+    raw = sample()
+    path, report = release.pp.verify(source, raw)
+    report.update(model="author", usd=0.01, source_hash=release.source_hash(source),
+                  review=["Check prediction, exercises. Figure leaks outcome"], repair_criteria=["prediction", "exercises"])
+    release.save(board.store, source.arxiv, path, report, 2)
+    doc_id = path["id"]
+    snapshot = board.store.get(papers.COLLECTION, doc_id)
+    snapshot["before_correction"] = {"path": "earlier", "report": {}}
+    if case == "manual":
+        snapshot["edited"] = True
+    if case == "incomplete":
+        snapshot["report"]["review"].append("Independent solution incomplete")
+    if case == "changed":
+        source.pages[0] += "extra"
+    if case == "stale":
+        snapshot["updated_at"] += 1
+    board.store.set(papers.COLLECTION, doc_id, snapshot)
+    calls = []
+    prediction = {**raw["steps"][2]["prediction"], "prompt": "Compared with greedy decoding, how does latency change?"}
+    recall = {"kind": "choice", "prompt": "How many trips for six bags at two per trip?",
+              "choices": [["Two", False], ["Three", True], ["Four", False]],
+              "why": "Six bags take three trips.", "hint": "Count loads."}
+
+    def complete(provider, system, prompt, **kwargs):
+        calls.append(system)
+        data = json.loads(prompt.rsplit("\n\n", 1)[1])
+        if system == release.CHALLENGE:
+            assert data["tasks"] == ["prediction", "recall"] and "Figure leaks outcome" in prompt
+            result = {"prediction": prediction, "recall": {"check": recall},
+                      "contrast": {"original": "absent" if case == "bad_edit" else "six bags",
+                                   "replacement": "eight bags", "answer": 1 if case == "same_key" else 2,
+                                   "why": "Eight divided by two gives four trips."}}
+        elif system == release.SOLVE:
+            assert "Figure leaks outcome" not in prompt and '"correct"' not in prompt and '"why"' not in prompt
+            assert len(data["questions"]) == 7 and data["questions"][2]["prompt"] == prediction["prompt"]
+            base, keys = release.blind(path)
+            answers = [q["options"].index(original["options"][k]) if tol is None else k
+                       for q, original, (k, tol) in zip(data["questions"][:5], base[:5], keys[:5], strict=True)]
+            result = {"answers": answers + [q["options"].index(label) for q, label in
+                                            zip(data["questions"][-2:], ("Three", "Four"), strict=True)]}
+        else:
+            assert system == release.AUDIT and "Figure leaks outcome" not in prompt
+            assert data["draft"]["prediction_first"] and "correct" not in data["preview"]["prediction"]
+            assert "steps" not in data["preview"] and "pdf" not in data["preview"]
+            assert "eight bags" in data["contrast"]["prompt"]
+            result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
+            if case == "leak":
+                result["reason"] = "Still a cue"
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+
+    assess = release.assess
+    monkeypatch.setattr(release, "fetch_source", lambda pid: source)
+    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    if case not in {"ok", "leak"}:
+        with pytest.raises(release.AlreadyHandled if case in {"manual", "incomplete", "stale"} else ValueError):
+            repair.repair(board.store, source.arxiv, teaching=True)
+        assert calls == ([release.CHALLENGE] if case in {"bad_edit", "same_key"} else [])
+        assert board.store.get(papers.COLLECTION, doc_id) == snapshot
+        return
+    receipt = repair.repair(board.store, source.arxiv, teaching=True)
+    assert receipt["outcome"] == ("published" if case == "ok" else "draft")
+    assert calls == [release.CHALLENGE, release.SOLVE, release.AUDIT]
+    saved = board.store.get(papers.COLLECTION, doc_id)
+    assert saved["before_teaching"]["path"] == snapshot["path"]
+    assert saved["before_correction"] == snapshot["before_correction"]
+    public = client(board).get("/api/guest/papers/" + doc_id)
+    if case == "ok":
+        assert public.json()["prediction_first"] and "eight bags" not in public.text and "before_teaching" not in public.text
+    else:
+        assert public.status_code == 404
+    with pytest.raises(release.AlreadyHandled):
+        repair.repair(board.store, source.arxiv, teaching=True)
