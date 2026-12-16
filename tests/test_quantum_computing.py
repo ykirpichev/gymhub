@@ -17,13 +17,26 @@ def course(tmp_path_factory):
     return packages.unpack(courses._pack(source), tmp_path_factory.mktemp("quantum"))
 
 
-def test_opening_experiment_and_course_links(course):
+def test_guided_foundations(course):
     intro, first_unit, *_ = course.manifest["tracks"]
-    assert intro["exercises"] == ["quantum_start"]
-    assert course.meta("quantum_start")["kind"] == "lesson"
-    opening = course.statement("quantum_start")
-    assert "quantum mode=gates step=2" in opening
-    assert "#/gym/quantum-computing/quantum_intro" in opening
+    lessons = intro["exercises"]
+    assert lessons == [
+        "quantum_start", "physical_qubit", "reading_amplitudes", "wave_signs",
+        "circuit_trace", "joint_states", "fair_comparison", "energy_lab",
+    ]
+    assert 45 <= sum(course.meta(slug)["minutes"] for slug in lessons) <= 60
+    for slug, following in zip(lessons, lessons[1:] + first_unit["exercises"][:1], strict=True):
+        assert course.meta(slug)["kind"] == "lesson"
+        text = course.statement(slug)
+        assert "<details" in text
+        assert f"#/gym/quantum-computing/{following}" in text
+    assert "quantum mode=gates step=2" in course.statement("wave_signs")
+    assert "quantum mode=sites" in course.statement("energy_lab")
+    assert "#/gym/quantum-computing/energy_lab" in course.statement("two_level_model")
+
+
+def test_opening_experiment_and_course_links(course):
+    first_unit = course.manifest["tracks"][1]
     first = first_unit["exercises"]
     assert first[:3] == ["quantum_intro", "bell_counts", "certify_bell"]
     assert course.meta(first[0])["kind"] == "lesson"

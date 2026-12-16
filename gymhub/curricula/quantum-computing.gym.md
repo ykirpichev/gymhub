@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-Begin with a single qubit and follow the evidence all the way to a proposed speedup in quantum chemistry. Each of five units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
+Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. Each of five advanced units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -25,73 +25,375 @@ Begin with a single qubit and follow the evidence all the way to a proposed spee
 - [Initial state preparation for quantum chemistry](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.040339): Compare state preparation cost with the number of repetitions it saves.
 - [Evaluating the evidence for exponential quantum advantage in ground-state quantum chemistry](https://www.nature.com/articles/s41467-023-37587-6): Examine which assumptions a speedup depends on.
 
-# Course introduction
-See how a quantum circuit turns a change you cannot observe directly into an answer you can read.
+# 00 · Why quantum computing?
+Compare two molecular shapes in a simple model. Learn to read a circuit, predict measurements and test what the evidence supports.
 
-## How does a quantum computer get an answer?
+## Why can a small molecule be hard to model?
 id: quantum_start
 difficulty: easy
 minutes: 6
-summary: Run your first circuit and see how two equally random readings can hide different information.
-concepts: qubits, gates, measurement, interference
+summary: Find out where the work goes in a chemistry calculation and when a shortcut changes everything.
+concepts: computational cost, quantum simulation, classical algorithms
 
-Imagine a chemist who has found two ways a molecule can fold. She wants to know which shape has the lower energy. A small difference can change which shape she expects to find in the lab.
+<span class="qc-tag">Unit 0 · Why quantum computing? · 1 of 8</span>
 
-To compare the two shapes, she needs to work out how the electrons behave in each one. Electrons interact, so tracking them one at a time can miss part of the energy. For a sense of scale, imagine just 30 choices with two options each. Listing every combination would take 2³⁰ entries, over a billion. Good classical methods can often avoid that list. How much work they save depends on the molecule.
+Imagine a chemist who can hold the same molecule in two shapes, A and B. She asks you to calculate **which shape has the lower electronic energy**. You have a computer, a description of the two shapes and a weekend. Where would you start?
+
+First, fix the positions of the nuclei in each shape. The electrons feel the pull of the nuclei and repel one another. Moving one electron changes what the others experience. To estimate the energy well, we may need to describe how they behave together.
 
 <figure class="quantum-photo">
 <img class="quantum-art" src="/static/quantum-light.webp" alt="A wave splitting into two paths.">
-<figcaption>Like waves, contributions to a quantum calculation can reinforce each other or cancel out. We’ll see both effects in one experiment.</figcaption>
+<figcaption>Our first model will have just two places for an electron to go. The way its two wave contributions combine will let us read an energy from a single bit.</figcaption>
 </figure>
 
-A **quantum computer** processes information by controlling the quantum behavior of physical objects, such as trapped ions. The appeal for chemistry is that the ions and the electrons obey the same laws of quantum mechanics. We can program the ions to mimic the behavior of the electrons. But when we read the machine, all we see is a string of zeros and ones. **How could those bits tell us anything about energy?**
+#### A calculation that grows faster than it looks
 
-Let’s set the molecule aside for a moment. We’ll build up to measuring energy in Unit 4. First, we need to see how a calculation can make a hidden difference show up in a single bit.
+Start with an easier counting problem. Give each of three switches two positions. With one switch you have two settings. A second switch doubles the list. A third doubles it again.
 
-#### What happens in one run?
+```text
+0     →    00    →    000   001
+           01    →    010   011
+1     →    10    →    100   101
+           11    →    110   111
+```
 
-An ordinary bit holds a 0 or a 1. A **qubit** is a quantum system with two possible outcomes when we measure it. Even if we prepare it the same way every time, the outcome can vary from run to run.
+Suppose a program stores one 16-byte number for every setting. At 30 switches the list has 2³⁰ entries and fills 16 GiB. Ten more switches multiply that by 1,024, bringing the total to 16 TiB.
 
-A program for this qubit is called a **circuit**. Here’s how to read the one below.
+In chemistry, one such switch might record whether a particular electron state is occupied. A fixed electron count already rules out many settings. For exactly two occupied states among four, the possible strings are 1100, 1010, 1001, 0110, 0101 and 0011.
 
-1. **Prepare.** Start the qubit in a state that would give 0 with certainty.
-2. **Apply gates.** Each gate is an operation that changes the state. The first gate, called the Hadamard gate and labeled H, makes 0 and 1 equally likely. We can now either wait or apply a gate called Z.
-3. **Measure.** Pick a step to stop at and read the bit. Each run, or **shot**, starts from the beginning and measures only at the selected step.
+**Try a shortcut.** If each occupied state contributes its own fixed energy and the electrons do not interact, do you need to check all six strings to find the lowest energy?
 
-#### Your first experiment
+<details class="qc-prep"><summary>Compare your reasoning</summary><p>Choose the two cheapest states. For energies 1, 2, 4 and 8, the minimum is 3. Now charge an extra 5 whenever the first two are occupied together. Their cost rises to 8 and the first and third win at 5. Interactions can spoil a simple shortcut. Other classical shortcuts may still work.</p></details>
 
-At **step 2**, switch **Middle gate** between **Z** and **No gate**. Look at the Chance column. Leave X for later. Both Z and No gate give you even odds. Try **Run 100 shots** for each. The counts will usually differ a little, just as they would for two batches of coin flips.
+That distinction will matter throughout the course. An enormous list tells us how expensive one method would be. To argue for a speedup we have to compare with the best method we can actually use.
 
-**Make a prediction.** If we give both preparations one more H gate, will they still look the same? Select **step 3** and try both choices again.
+#### Our plan for the course
+
+A **quantum computer** uses controlled quantum systems to process information. We’ll use a tiny one to model another quantum system. We can check its answers by hand before trusting it with a harder problem.
+
+In these eight lessons you’ll build and test a model of shapes A and B. In the next five units you’ll learn how to verify a preparation, protect it from errors, read out an energy and estimate the cost. Your final assignment is to review a published quantum chemistry proposal.
+
+**Bring a notebook.** Before each experiment, predict a result. Then write down what you saw and one assumption that matters. Arithmetic is enough to begin. Later units use complex numbers, matrices, tensor products, probability and Python. Six optional review tracks follow the main course.
+
+**Next.** [How can one physical system stand in for another?](#/gym/quantum-computing/physical_qubit)
+
+## How can a particle carry information?
+id: physical_qubit
+difficulty: easy
+minutes: 5
+summary: Choose two physical states, label the outcomes and interpret a record of repeated runs.
+concepts: qubits, preparation, measurement, sampling
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 2 of 8</span>
+
+In the chemist’s model, keep just one electron and two sites, left and right. If we put detectors at the sites, which one will click? Call the left result 0 and the right result 1. Assume a perfect detector and exactly one click per run.
+
+A **bit** is the answer we record. A **qubit** is the two-level quantum system we control before we read that answer. For instance, a processor can use two internal energy levels of a trapped ion. The ion stays in the trap. We choose one level to represent the electron on the left and the other to represent it on the right.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 168" role="img" aria-label="Left site maps to the lower ion level and bit zero. Right site maps to the upper level and bit one.">
+<g class="q-label"><text x="64" y="22">Model site</text><text x="215" y="22">Ion level</text><text x="349" y="22">Record</text></g>
+<path class="q-guide" d="M101 64H330 M101 127H330"/>
+<g class="q-gate"><rect x="26" y="109" width="76" height="36" rx="12"/><circle cx="349" cy="127" r="18"/></g>
+<g class="q-invert"><rect x="26" y="46" width="76" height="36" rx="12"/><circle cx="349" cy="64" r="18"/></g>
+<path class="q-link" d="M168 127H262"/><path stroke="#ffb57b" stroke-width="2" d="M168 64H262"/>
+<g class="q-symbol"><text x="64" y="70">Right</text><text x="64" y="133">Left</text><text x="349" y="133">0</text><text x="349" y="70">1</text></g>
+<g class="q-label"><text x="215" y="56">Upper</text><text x="215" y="119">Lower</text></g>
+</svg>
+<figcaption>The labels are our choice. The actual energy gap in the ion need not equal the energy gap in the molecule. We must program the dynamics of our model.</figcaption>
+</figure>
+
+#### One shot at a time
+
+We **prepare** the ion by putting it in a chosen starting state. A controlled pulse can change that state. Finally we **measure** it and record a bit. This complete run is a **shot**. To repeat the experiment, start again with a fresh preparation.
+
+Suppose you repeat the same procedure twelve times and get this record.
+
+```text
+0   1   1   0   0   0   1   0   0   1   0   0
+```
+
+**In your notebook**, estimate the chance of a left click. Would you expect the next twelve runs to produce the same sequence?
+
+<details class="qc-prep"><summary>Count the clicks</summary><p>Eight zeros in twelve runs give an estimate of 8/12, about 67%. The next batch can differ even when the preparation is identical. This short record cannot establish that the underlying chance is exactly ⅔.</p></details>
+
+A classical device could produce the same record by tossing a biased coin. We need a way to tell whether our quantum system stores information beyond the odds of a left click.
+
+**Next.** [What can the probabilities leave out?](#/gym/quantum-computing/reading_amplitudes)
+
+## From probabilities to amplitudes
+id: reading_amplitudes
+difficulty: easy
+minutes: 6
+summary: Turn a pair of signed numbers into a prediction, then test it with repeated measurements.
+concepts: state vector, amplitudes, Born rule, normalization
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 3 of 8</span>
+
+A classical coin with a 36% chance of heads has a 64% chance of tails. Those two numbers tell us everything we need to predict the next toss. Let’s make a quantum preparation with the same odds.
+
+For the pure states in this lesson we can use a pair of real numbers, written `[a, b]`. The first number belongs to the left site and the second to the right. They are **amplitudes**. In this measurement, square each one to get the corresponding probability.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Reading a state</span>
+<h4>What does [0.6, −0.8] predict?</h4>
+<ol>
+<li><b>Left.</b> Square 0.6 to get 0.36. Expect about 36 zeros in 100 shots.</li>
+<li><b>Right.</b> Square −0.8 to get 0.64. A negative amplitude can give a positive probability.</li>
+<li><b>Check the total.</b> The two probabilities add to 1. This is called normalization.</li>
+</ol>
+<details><summary>Would [0.5, 0.5] give even odds?</summary><p>Its squares add to only 0.5, so it is not a normalized state. For two equal positive amplitudes we need 2s² = 1. That gives s = 1/√2, about 0.707.</p></details>
+</section>
+
+#### Try the measurement
+
+Press **Run 100 shots** twice. Record the number of zeros each time. The Chance column is the theoretical prediction. Count shows what happened in your sample. The simulator lets us inspect the amplitudes because it calculated them. A detector on the device returns just the bit.
+
+```widget
+quantum mode=shots
+```
+
+The dot sits on a circle because its coordinates satisfy a² + b² = 1. Choose the last two preparations. Watch the dot move while the chances stay fixed. We’ll use the shorthand **s = 1/√2** from here on.
+
+**Predict.** If a colleague secretly picks either `[s, s]` or `[s, −s]` and gives you a million left/right readings, how would you identify the sign?
+
+<details class="qc-prep"><summary>Check the limit of this measurement</summary><p>You cannot. Each preparation gives equal probabilities for both results. More trials make the estimate more precise but leave the two predictions identical.</p></details>
+
+The rule extends to complex amplitudes by taking the squared magnitude. For example, the imaginary number i has magnitude 1, so i × s and s have the same squared magnitude. This probability rule is called the **Born rule**.
+
+**Next.** [Can we turn a hidden sign into a visible difference?](#/gym/quantum-computing/wave_signs)
+
+## How can two possibilities cancel?
+id: wave_signs
+difficulty: easy
+minutes: 7
+summary: Predict how interference changes the result of a one-qubit experiment.
+concepts: superposition, interference, relative phase, Hadamard gate
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 4 of 8</span>
+
+Imagine two ripples on a pond meeting at a point. Two crests raise the water higher. A crest meeting an equal trough leaves the surface level. In a quantum calculation we add amplitudes for indistinguishable alternatives leading to the same outcome. We square the magnitude **after** adding them.
+
+A state like `[s, s]` is a **superposition** of left and right. Both sites contribute to a single quantum state. The relative sign between the contributions is information we can use. A gate is a controlled operation on that state.
+
+#### Build a measurement that can see the sign
+
+The **Hadamard gate**, H, combines the two amplitudes. It sends their sum to output 0 and their difference to output 1. Divide both by √2 to keep the state normalized.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 182" role="img" aria-label="Equal signs give a sum of one and a difference of zero after scaling. Opposite signs give a sum of zero and a difference of one.">
+<g class="q-label"><text x="72" y="23">Input</text><text x="201" y="23">Sum / √2</text><text x="328" y="23">Difference / √2</text></g>
+<path class="q-guide" d="M16 98H384"/>
+<g class="q-symbol"><text x="72" y="66">[s, s]</text><text x="72" y="139">[s, −s]</text></g>
+<g class="q-gate"><rect x="155" y="47" width="92" height="24" rx="6"/><rect x="282" y="120" width="92" height="24" rx="6"/></g>
+<g class="q-vector"><text x="201" y="65">1</text><text x="328" y="138">1</text></g>
+<g class="q-label"><text x="328" y="65">0</text><text x="201" y="138">0</text><text x="201" y="88">reinforce</text><text x="328" y="88">cancel</text><text x="201" y="161">cancel</text><text x="328" y="161">reinforce</text></g>
+</svg>
+<figcaption>Each row is a separate experiment. Since s = 1/√2, the two equal contributions give 2s/√2 = 1.</figcaption>
+</figure>
+
+Set **Middle gate** to **No gate**. At step 2 the state is `[s, s]`. Run 100 shots. Now choose **Z**, which flips the sign of the second amplitude, and run again. Both batches should look like fair coin tosses.
+
+**Before you change steps**, predict which output will disappear for each preparation. Select step 3 to apply H and run both choices again. Each shot starts fresh. We never measure midway through a shot that continues to step 3.
 
 ```widget
 quantum mode=gates step=2
 ```
 
+<details class="qc-prep"><summary>Explain the two results</summary><p>With no middle gate, subtraction cancels the two terms for output 1. Every shot gives 0. With Z, addition cancels the two terms for output 0. Every shot gives 1. This is interference. We made a difference in sign affect the odds of an observable result.</p></details>
+
+That change of sign on one component is an example of a **relative phase**. Flipping both signs together would just flip both final amplitudes too. Their squared magnitudes would stay the same.
+
+**Next.** [Read the experiment as a program and predict a new one.](#/gym/quantum-computing/circuit_trace)
+
+## How to read a quantum circuit
+id: circuit_trace
+difficulty: medium
+minutes: 6
+summary: Follow a state through a sequence of gates and decide when a measurement would change the answer.
+concepts: circuit diagrams, state vectors, gates, measurement
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 5 of 8</span>
+
+A **circuit** is a program for a quantum system. Read the wire from left to right. Each box applies a gate. The meter on the right turns the final state into an ordinary bit.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 129" role="img" aria-label="A qubit starting at zero passes through H, then Z, then H and is measured.">
+<path class="q-wire" d="M38 58H363"/>
+<g class="q-gate"><rect x="63" y="37" width="42" height="42" rx="8"/><rect x="225" y="37" width="42" height="42" rx="8"/></g>
+<rect class="q-invert" x="144" y="37" width="42" height="42" rx="8"/>
+<rect class="q-node" x="312" y="37" width="48" height="42" rx="8"/>
+<path class="q-link" d="M322 66A14 14 0 0 1 350 66M336 66L346 47"/>
+<g class="q-symbol"><text x="21" y="64">|0⟩</text><text x="84" y="64">H</text><text x="165" y="64">Z</text><text x="246" y="64">H</text><text x="380" y="64">?</text></g>
+<g class="q-label"><text x="84" y="104">Split</text><text x="165" y="104">Flip sign</text><text x="246" y="104">Combine</text><text x="336" y="104">Read</text></g>
+</svg>
+<figcaption>One wire carries one qubit through time. The three boxes act on that same qubit.</figcaption>
+</figure>
+
+#### Translate a diagram into numbers
+
+The symbol |0⟩, read “ket zero,” is shorthand for the column vector `[1, 0]`. Likewise |1⟩ means `[0, 1]`. We write the columns sideways to save space. The expression a|0⟩ + b|1⟩ means `[a, b]`.
+
+| After | Rule | State |
+|---|---|---|
+| Preparation | Start on the left | [1, 0] |
+| First H | Sum and difference, each divided by √2 | [s, s] |
+| Z | Change the second sign | [s, −s] |
+| Last H | Combine again | [0, 1] |
+
+Try replacing Z by **X**. This gate exchanges the two components. Predict the final bit before selecting X in the simulator. Click each numbered step to check your intermediate states.
+
+```widget
+quantum mode=gates step=0
+```
+
+<details class="qc-prep"><summary>Why does exchanging the components do nothing here?</summary><p>Just before X, the two numbers are equal. Exchanging them leaves [s, s] unchanged. The last H gives [1, 0], so the result is 0. If we applied X to [1, 0] instead, we would get [0, 1]. A gate’s effect depends on its input.</p></details>
+
+#### A measurement in the middle
+
+Return to the Z circuit. Suppose we actually measure after Z, keep the resulting qubit and then apply the last H. Half the time the intermediate measurement leaves |0⟩. The other half it leaves |1⟩. H sends these to `[s, s]` and `[s, −s]`. Either way the final bit is now random.
+
+That is why the simulator’s numbered steps are separate experiments. Reading every intermediate value on real hardware can destroy the interference you wanted to use.
+
+**Next.** [Add a second wire and make the results agree.](#/gym/quantum-computing/joint_states)
+
+## When do two qubits need a joint description?
+id: joint_states
+difficulty: medium
+minutes: 8
+summary: Build a pair one gate at a time and show why independent state vectors cannot describe it.
+concepts: tensor product, controlled gates, entanglement, Bell state
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 6 of 8</span>
+
+Imagine a second detector, B. We now write two bits, A first. The four possible readings are 00, 01, 10 and 11. A pure state needs four amplitudes in that order. Start with both qubits at zero. The vector is `[1, 0, 0, 0]`.
+
+#### First try separate preparations
+
+If A has amplitudes `[a, b]` and B has `[c, d]`, a separate preparation gives the joint vector `[ac, ad, bc, bd]`. Choose the component for each bit and multiply. This construction is the **tensor product**, written ⊗.
+
+For example, put H on A and leave B at zero. The two vectors are `[s, s]` and `[1, 0]`. Their product gives `[s, 0, s, 0]`. Only 00 and 10 can appear. Which bit is certain?
+
+<details class="qc-prep"><summary>Read the two possible strings</summary><p>The right bit, B, is always 0. The left bit is equally likely to be 0 or 1. If we also prepared B with H independently, all four amplitudes would be s² = ½ and all four probabilities would be ¼.</p></details>
+
+#### Let A control what happens to B
+
+A controlled X gate, or **CNOT**, flips B on the components where A is 1. Applied to our vector, it moves the amplitude for 10 to 11. Nothing reads A along the way.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 157" role="img" aria-label="H on qubit A followed by a controlled X targeting B moves amplitude from 10 to 11, leaving 00 unchanged.">
+<path class="q-wire" d="M55 46H346 M55 112H346"/>
+<rect class="q-gate" x="102" y="27" width="38" height="38" rx="8"/>
+<path class="q-link" d="M222 46V112"/>
+<circle cx="222" cy="46" r="6" fill="#5df3d4"/>
+<circle class="q-gate" cx="222" cy="112" r="17"/>
+<path class="q-link" d="M209 112H235M222 99V125"/>
+<g class="q-symbol"><text x="121" y="52">H</text><text x="29" y="52">A |0⟩</text><text x="29" y="118">B |0⟩</text></g>
+<g class="q-label"><text x="222" y="23">Control</text><text x="222" y="149">Target</text><text x="310" y="32">00 → 00</text><text x="310" y="99">10 → 11</text></g>
+</svg>
+<figcaption>The dot and the circled plus form one gate. The output has equal positive amplitudes for 00 and 11.</figcaption>
+</figure>
+
+Leave **Error** at **None**. Move from step 1 to step 2. Find the bar that moved. Predict how many times the bits will disagree, then run 100 shots.
+
+```widget
+quantum mode=bell step=1
+```
+
+#### Why can’t we split the result back into two vectors?
+
+Our answer is `[s, 0, 0, s]`, a **Bell state**. Suppose it came from two separate vectors. Then ac and bd would both equal s. That forces all four numbers a, b, c and d to be nonzero. But now ad and bc cannot be zero. The proposed factorization is impossible. We call this pure state **entangled**.
+
+**A limit on what we’ve proved.** We knew the full vector because we followed the ideal circuit. If you saw only the recorded bits, a friend could fake the pattern by flipping a fair coin and writing the answer twice. Unit 1 will test that alternative with a second measurement.
+
+**Next.** [Does a hard-to-describe state make a calculation faster?](#/gym/quantum-computing/fair_comparison)
+
+## When would a quantum computer be worth using?
+id: fair_comparison
+difficulty: medium
+minutes: 6
+summary: Compare the cost of reliable answers and identify what a genuine speedup would require.
+concepts: quantum advantage, repetition, classical baselines, precision
+
+<span class="qc-tag">Unit 0 · Why quantum computing? · 7 of 8</span>
+
+A general pure state of 40 qubits takes 2⁴⁰ amplitudes to write out in full. Yet 20 independent Bell pairs have a short recipe. Prepare each pair with H and CNOT. To reproduce their ordinary bit measurements on a laptop, toss 20 coins and copy each result once.
+
+This is a useful warning. Even an experiment with many entangled pairs can ask a question that a classical computer answers easily.
+
+#### What makes chemistry promising?
+
+The chemist needs one small quantity, the energy difference between two shapes. A quantum algorithm can encode information about energy in a relative phase and then use interference to turn that phase into measurable bits. It can leave the vast majority of the state unobserved. In Unit 3 you’ll build the phase measurement. In Unit 4 you’ll see how energy sets the rate of phase change.
+
+Whether this helps depends on how well a classical method can approximate the answer and how often the quantum machine produces a useful result. Let’s price a hypothetical experiment.
+
 <section class="qc-example">
-<span class="qc-tag">Worked example · One qubit</span>
-<h4>Where did the randomness go?</h4>
-<p>With no middle gate, all 100 shots now give 0. With Z, all 100 give 1. To understand why, go back to step 2 and look at the two numbers in the Amplitude column.</p>
-<p>These numbers are called <b>amplitudes</b>. Squaring their magnitudes gives the chances of reading 0 and 1. Z changes the sign of the second number. Squaring hides that sign.</p>
-<p>The final H combines the two numbers. It uses their sum for outcome 0 and their difference for outcome 1, scaling both by the same factor. Equal numbers cancel when we subtract them. Opposite numbers cancel when we add them. This is <b>interference</b>.</p>
-<details><summary>See the arithmetic</summary><p>Write s = 1/√2. H sends [a, b] to [(a + b)/√2, (a − b)/√2]. Without Z we get [s, s] → [1, 0]. With Z we get [s, −s] → [0, 1]. In each case one outcome has probability 1.</p></details>
+<span class="qc-tag">Worked example · Time to a reliable answer</span>
+<h4>Does a two-minute run beat eight minutes?</h4>
+<p>A classical calculation meets the requested accuracy in eight minutes. A quantum run takes two minutes and independently succeeds half the time. Assume we can recognize success for free. Reserve enough time for at least a 95% chance of success.</p>
+<ol>
+<li><b>Try four runs.</b> All four fail with probability ½ × ½ × ½ × ½ = 1/16. An eight-minute budget gives only 93.75% success.</li>
+<li><b>Try five.</b> The chance of five failures is 1/32. Success reaches 96.875%.</li>
+<li><b>Price the schedule.</b> Five runs need a ten-minute budget. The classical option meets the reliability goal sooner.</li>
+</ol>
+<details><summary>What if a better preparation raises success to 80% at the same cost?</summary><p>Two failures now have probability 0.2² = 0.04. Two runs take four minutes and give 96% success. The comparison reverses. This is why state preparation matters.</p></details>
 </section>
 
-**Check your reasoning.** Suppose a colleague can afford a million shots, but every run must end at step 2. Could she tell which gate you chose from the bits alone?
+**For your notebook.** Write one assumption that could change the verdict. What if checking a candidate energy costs more than preparing it? What if a classical shortcut works for shape A but fails for B?
 
-<details class="qc-prep"><summary>Compare your answer</summary><p>No. Both preparations give exactly the same odds at step 2. More shots would pin down those odds more precisely. The last H changes which property the measurement reveals, so even one ideal shot at step 3 settles the question.</p></details>
+For the research perspective, [Lee and colleagues](https://www.nature.com/articles/s41467-023-37587-6) examine what would justify an exponential speedup for ground-state chemistry. In the final assignment you’ll audit a proposal using published gate counts and explicit assumptions about preparation.
 
-#### From one bit to a molecule
+**Next.** [Run the chemist’s two-site experiment.](#/gym/quantum-computing/energy_lab)
 
-The sign you just detected is a simple example of a **relative phase**. In the chemistry calculation, a phase can change at a rate set by energy. That gives us a way to measure energy by timing how a quantum state evolves.
+## Guided lab · Which shape has lower energy?
+id: energy_lab
+difficulty: medium
+minutes: 9
+summary: Compare position and energy measurements, choose a shape and defend the limits of the result.
+concepts: measurement basis, energy, interference, experimental design
 
-In **Unit 1**, you’ll decide what two measured bits can tell you about a pair of qubits. **Unit 2** asks how to protect the information from errors. In **Units 3 and 4**, you’ll turn phase into an energy estimate. **Unit 5** puts a price on the whole calculation. For your final assignment, you’ll review a published estimate and decide what evidence it offers for a speedup over a classical computer.
+<span class="qc-tag">Unit 0 · Why quantum computing? · 8 of 8</span>
 
-**How to study.** Keep a lab notebook. For each experiment, write down your prediction, what you saw and one assumption behind your conclusion. Each unit includes a worked example, practice problems and a Python lab.
+Return to the chemist’s two shapes. We’ll model one electron on two sites. Both sites have energy 2 in our chosen units. The electron can move between them. A number t, called the **coupling**, describes the strength of that connection. Shape A has t = 1. Shape B has t = 0.6. Assume everything else contributes equally to both totals.
 
-<details class="qc-prep"><summary>What background do I need?</summary><p>The later derivations use complex numbers, matrix multiplication, tensor products and probability. The labs use basic Python and run on a CPU. Six optional review tracks follow the main course. If you’d like more practice first, try <a href="#/gym/quantum-computing/first_shot">amplitudes and measurement</a> or <a href="#/gym/quantum-computing/interference">gates and interference</a>.</p></details>
+Recall that s = 1/√2. For this model, take the following rule as given. You’ll derive it in [Unit 4](#/gym/quantum-computing/two_level_model).
 
-**Next experiment.** Two detectors always agree. [Could a coin flip explain the result?](#/gym/quantum-computing/quantum_intro)
+| Preparation | Energy | Bit after H |
+|---|---|---|
+| Equal signs [s, s] | 2 − t | 0 |
+| Opposite signs [s, −s] | 2 + t | 1 |
+
+The lower energy is called the **ground energy**. Your job is to compare the ground energies, using the same procedure on both shapes.
+
+#### 1 · Decide what to measure
+
+Choose **Shape A** and **Site**. Compare **Equal signs** with **Opposite signs**. For each, run 100 shots and note the fraction of zeros. Would a detector that only reports the site tell you which preparation had lower energy?
+
+#### 2 · Choose a different readout
+
+Predict what happens if you apply H before reading the bit. Select **Energy** and test both preparations. The apparatus reports a bit. The table above tells you how to convert it to energy for the chosen shape.
+
+```widget
+quantum mode=sites
+```
+
+<details class="qc-prep"><summary>Check your observations for A</summary><p>Both states predict a 50% chance of a left click. In the energy setting, equal signs always give 0, which means 2 − 1 = 1. Opposite signs always give 1, which means 2 + 1 = 3. The final H is the same operation that exposed the hidden sign earlier.</p></details>
+
+#### 3 · Return a result to the chemist
+
+Switch to **Shape B**. Write down both possible energies before looking at the labels. Prepare the lower-energy state and verify your prediction. In your notebook, give the winning shape, the energy difference and one reason the conclusion might fail for a real molecule.
+
+<details class="qc-prep"><summary>Compare with the lab report</summary><p>For B the energies are 2 − 0.6 = 1.4 and 2 + 0.6 = 2.6. Shape A has the lower ground energy by 0.4 model units. We assumed equal contributions from everything outside the model. If those raise A relative to B by 0.5, B wins by 0.1. This tiny calculation is also easy to solve classically.</p></details>
+
+#### 4 · Test a preparation you cannot trust
+
+Keep **Shape B** and **Energy**. Prepare **Left only**. The final H sends `[1, 0]` to `[s, s]`. Predict the two peaks, then run 100 shots. Estimate the average energy by multiplying each energy by its observed count, adding and dividing by 100.
+
+<details class="qc-prep"><summary>Could the average be an energy you never saw?</summary><p>Yes. With 47 zeros and 53 ones, the average would be (47 × 1.4 + 53 × 2.6)/100 = 2.036. The theoretical mean is 2. Neither is an individual reading. A low average and a reliable ground-state preparation are different claims.</p></details>
+
+We knew exactly how our simulator prepared the electron. In the lab, the source might be faulty. How could you test the preparation using only the bits you receive?
+
+**Continue to Unit 1.** [Can two detectors tell an entangled pair from a shared coin?](#/gym/quantum-computing/quantum_intro)
 
 # 01 · Entanglement and measurement
 Derive a state-independent Bell fidelity bound, simulate a partial trace and quantify how decoherence and sampling affect the claim.
@@ -103,7 +405,7 @@ minutes: 9
 summary: Run a two-qubit experiment and discover why the choice of measurement matters.
 concepts: qubits, measurement basis, interference, entanglement
 
-In the [opening experiment](#/gym/quantum-computing/quantum_start), we saw that two preparations could give equally random bits. One extra gate made them easy to tell apart. Now imagine a device with two outputs, A and B. Each looks random on its own, yet every time A reads 1, B reads 1 too. The same goes for 0.
+In the [two-site lab](#/gym/quantum-computing/energy_lab), the two energy states looked identical when we measured position. A final H made them easy to tell apart. We’ll try that strategy on the [pair we built with CNOT](#/gym/quantum-computing/joint_states). Now imagine a device with two outputs, A and B. Each looks random on its own, yet every time A reads 1, B reads 1 too. The same goes for 0.
 
 One possibility is **entanglement**. An entangled pair has a joint quantum state that we cannot reproduce by preparing the two qubits separately, even if we coordinate those preparations with a shared coin. Before we accept that explanation, let’s see how far the coin alone can get us.
 
@@ -197,9 +499,33 @@ Our target Bell pair is $\lvert\Phi^+\rangle=(\lvert00\rangle+\lvert11\rangle)/\
 
 Out of 800 pairs measured in Z, 36 disagree. On a fresh batch of 800 measured in X, 56 disagree. **Can you rule out every mixture of product states?** Assume repeated independent preparations of the same two-qubit state and trusted, ideal measurements. You have no model of the preparation errors.
 
+#### First, reason with counts
+
+For a moment, imagine the source chooses among four types of pairs. Each type has a definite answer to two yes/no questions. Would the bits agree in X? Would they agree in Z? We want the fraction that pass both.
+
+If the true failure rates were 36/800 and 56/800, at most 92 out of every 800 in the population would fail at least one test, on average. A pair that fails twice would be counted twice in that sum. Even in the worst case, at least 708/800 = 0.885 would pass both.
+
+**What still needs proof?** We measured different pairs in each setting. We need to show that the two agreement tests admit a common set of outcomes for an arbitrary quantum state. Then we need to allow for sampling uncertainty.
+
+#### From a table to a matrix
+
+A **projector** keeps the components that pass a test and sets the others to zero. In the order 00, 01, 10, 11, the Z agreement test keeps the first and last components. Its matrix is diagonal with entries [1, 0, 0, 1].
+
+Take our shared coin source. Half the time it prepares 00, half the time 11. We describe that random preparation by a matrix called a **density matrix**. Its diagonal entries are the four outcome probabilities. Compare the two preparations side by side.
+
+$$\rho_{\rm coin}=\tfrac12\begin{pmatrix}1&0&0&0\\0&0&0&0\\0&0&0&0\\0&0&0&1\end{pmatrix}$$
+
+$$\rho_{\rm Bell}=\tfrac12\begin{pmatrix}1&0&0&1\\0&0&0&0\\0&0&0&0\\1&0&0&1\end{pmatrix}$$
+
+For the Bell state we multiplied the column [s, 0, 0, s] by its conjugate row. That outer product supplies the two extra corner entries, each s² = ½. For the coin we averaged the two individual outer products. Only the Bell preparation retains the cross terms that give interference.
+
+The **trace** of a matrix is the sum of its diagonal entries. Multiplying by the Z agreement projector selects the relevant rows. Taking the trace then gives ½ + ½ = 1 for either state. This is one concrete instance of the general probability rule below.
+
 #### Replace the noise model with an operator inequality
 
 Represent any preparation by a positive semidefinite matrix ρ with trace one. A mixture of pure states has $\rho=\sum_j p_j\lvert\psi_j\rangle\langle\psi_j\rvert$. A projector P clicks with probability $\operatorname{Tr}(\rho P)$. Use the squared-fidelity convention $F=\langle\Phi^+\rvert\rho\lvert\Phi^+\rangle$.
+
+X exchanges |0⟩ and |1⟩. Z leaves |0⟩ unchanged and negates |1⟩. Consequently $Z\otimes Z$ has diagonal [1, −1, −1, 1]. Adding the identity and dividing by two turns its signs into the pass/fail entries [1, 0, 0, 1].
 
 Write XX for $X\otimes X$ and similarly for ZZ. A check passes when the two local measurement signs multiply to +1. The pass projectors are $P_X=(I+XX)/2$ and $P_Z=(I+ZZ)/2$. Measure X locally by applying H before a Z readout.
 
@@ -216,7 +542,7 @@ Only the target passes both. Thus $P_XP_Z=\lvert\Phi^+\rangle\langle\Phi^+\rvert
 
 $$(I-P_X)(I-P_Z)\succeq0$$
 
-Rearrange and take the expectation in ρ. With $q_X,q_Z$ denoting the true disagreement probabilities, you get
+Expanding gives $I-P_X-P_Z+P_XP_Z\succeq0$. Move the first three terms to the right. The product on the left tests for both passes, while the right side counts each pass once and subtracts one. Write $q_X,q_Z$ for the true disagreement probabilities. Taking expectations yields $F\ge (1-q_X)+(1-q_Z)-1$, or
 
 $$F\geq 1-q_X-q_Z.$$
 
@@ -466,6 +792,16 @@ In the last unit you saw two noise processes produce identical observations. Can
 
 The Bell certificate used two commuting observables whose joint +1 eigenspace has dimension one. Quantum error correction deliberately leaves a larger eigenspace so an unknown state can live inside it. Our task is to discover which physical errors act identically on that space.
 
+#### A check you can compute by hand
+
+Encode a qubit as $a|000\rangle+b|111\rangle$. Both branches have matching neighbors. Check whether bits 1 and 2 agree, then whether bits 2 and 3 agree. Record 0 for a match and 1 for a mismatch. The two flags together are a **syndrome**.
+
+If the middle bit flips, the state becomes $a|010\rangle+b|101\rangle$. Both branches give 11 for the flags. Neither flag tells us which branch we had. Applying X to the middle bit again restores the original state.
+
+<details class="qc-prep"><summary>What could the two flags miss?</summary><p>Z on the first qubit changes the sign of the 111 component. Both flags remain 0. A code that protects an arbitrary qubit needs sensitivity to phase errors too. The five-qubit code below combines X and Z checks.</p></details>
+
+#### Encode the checks as bits
+
 Use binary arithmetic throughout. Represent an n-qubit Pauli string by a row $(x\mid z)$ of length 2n, suppressing the overall phase. A local pair of bits represents I = 00, X = 10, Z = 01 or Y = 11. The last choice works because Y equals iXZ. Products reduce to XOR of the rows when phases are irrelevant.
 
 #### Derive the commutator
@@ -474,7 +810,7 @@ To commute $X^xZ^z$ past $X^{x'}Z^{z'}$, count the swaps of an X with a Z on the
 
 $$\omega=x\cdot z'+z\cdot x'\pmod2.$$
 
-For example, XZI and ZXI anticommute locally on two wires and commute globally. If the check matrix G contains the generator rows and e is an error row, the syndrome is
+For example, XZI is (100 | 010) and ZXI is (010 | 100). The first dot product pairs 100 with 100 and gives 1. The other pairs 010 with 010 and also gives 1. Their sum is 0 modulo two. The operators anticommute locally on two wires and commute globally. The matrix J below simply swaps the two halves of a row before the dot product. If the check matrix G contains the generator rows and e is an error row, the syndrome is
 
 $$s=GJe^\mathsf{T}\pmod2,\qquad J=\begin{pmatrix}0&I\\I&0\end{pmatrix}.$$
 
@@ -811,10 +1147,23 @@ A state $\lvert u\rangle$ is an **eigenstate** of U if $U\lvert u\rangle=z\lvert
 
 After the first H, the two control branches have equal amplitude. The 0 branch leaves the target alone. The 1 branch applies U. Since the target is an eigenstate, both branches contain the same target state and we can factor it out.
 
-$$\frac{\lvert0\rangle\lvert u\rangle+\lvert1\rangle U\lvert u\rangle}{\sqrt2}
-=\frac{\lvert0\rangle+z\lvert1\rangle}{\sqrt2}\lvert u\rangle.$$
+$$\frac{\lvert0\rangle\lvert u\rangle+\lvert1\rangle U\lvert u\rangle}{\sqrt2}$$
 
-This is **phase kickback**. The final H gives the control amplitudes `[(1+z)/2, (1−z)/2]`. Squaring the magnitude of the first gives
+Substitute $U|u\rangle=z|u\rangle$ in the second term. Pulling the common target outside the sum leaves
+
+$$\frac{\lvert0\rangle+z\lvert1\rangle}{\sqrt2}\lvert u\rangle.$$
+
+This is **phase kickback**. The control has amplitudes $[1,z]/\sqrt2$. Compare the [interference experiment](#/gym/quantum-computing/wave_signs), where the second component could only change sign. Now it can rotate by any angle.
+
+Apply the sum and difference rule for H. Each amplitude acquires another factor of $1/\sqrt2$, giving `[(1+z)/2, (1−z)/2]`. Multiply the first by its complex conjugate to find the probability of zero.
+
+$$P(0)=\frac{(1+z)(1+\bar z)}4.$$
+
+Expand the numerator. The cross terms are z and its conjugate.
+
+$$P(0)=\frac{1+z+\bar z+|z|^2}4.$$
+
+Since $|z|^2=1$ and the imaginary parts in $z+\bar z$ cancel, we get
 
 $$P(0)=\frac{1+\cos(2\pi\phi)}{2}.$$
 
@@ -1044,7 +1393,7 @@ concepts: Hamiltonian, eigenvalues, ground state, matrix multiplication
 
 <aside class="qc-objective"><span class="qc-tag">Unit 04 of 05 · Learning goal</span><p>Find an energy gap and predict which energies a measurement can return.</p></aside>
 
-Imagine a particle that can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
+Return to shape A in the [two-site experiment](#/gym/quantum-computing/energy_lab). We used a lookup table to turn one bit into an energy. Now we can derive that table. The particle can live on a left site or a right site. We represent the two locations by `[1, 0]` and `[0, 1]`. You prepare the particle on the left. Does it have a definite energy?
 
 The energy operator is called the **Hamiltonian**. We will write it as K to keep H free for the Hadamard gate. Here is a two-site model, with energies in arbitrary units.
 
@@ -1071,6 +1420,14 @@ Set `s = 1/√2`. For `[s, s]` the output is `[s, s]`, so E = 1. For `[s, −s]`
 </svg>
 <figcaption>Both states put half the probability on each site. Their relative signs give different energies. The plus and minus symbols show amplitude signs.</figcaption>
 </figure>
+
+#### Derive the two rows of the lab table
+
+Let the coupling be t. Replace the two off-diagonal entries −1 by −t. On the equal-sign input, both output components become $2s-ts=(2-t)s$. On the opposite-sign input the first becomes $2s+ts$ and the second $-ts-2s$. Factoring out $2+t$ leaves the original vector [s, −s].
+
+So for positive t the ground energy is 2 − t, and the gap to the other level is 2t. For shape B we used t = 0.6. This gives the two peaks 1.4 and 2.6. Including shape A, the ground-energy difference is 1.4 − 1 = 0.4. Our bit labels worked because H separates these same two eigenvectors for both shapes.
+
+<details class="qc-prep"><summary>Would this readout still work if the right site cost 3 instead of 2?</summary><p>Try [s, s] for shape A. The output becomes [s, 2s]. There is no common scale factor, so this is no longer an energy eigenstate. The old H readout no longer measures energy exactly.</p></details>
 
 #### Return to the left site
 
@@ -1343,7 +1700,24 @@ concepts: linear combination of unitaries, block encoding, Hamiltonian simulatio
 
 <aside class="qc-objective"><span class="qc-tag">Unit 05 of 05 · Learning goal</span><p>Build a block encoding and predict how a change in normalization affects the measured signal.</p></aside>
 
-So far we have priced repeated attempts assuming access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy. Start with a Hermitian Hamiltonian $K=\sum_j a_j P_j$ where the $P_j$ are Pauli strings and the coefficients are real and nonzero. Define $\lambda=\sum_j |a_j|$. The triangle inequality guarantees $\|K\|\le\lambda$ in operator norm.
+So far we have priced repeated attempts assuming access to controlled time evolution. In a resource estimate, that assumption can hide most of the work. Here we construct a different unitary whose phases also reveal energy.
+
+#### Start with the chemist’s two sites
+
+The matrix for shape A is $K=2I-X$. Acting on [1, 0] gives [2, −1], whose squared length is 5. A gate must preserve length. Instead we will arrange for **one part** of a larger circuit output to equal $K|\psi\rangle/3$. The other part will account for the remaining probability.
+
+Add a helper qubit, called the index. Give its 0 branch probability ⅔ and its 1 branch probability ⅓. On the first branch leave the system alone. On the second apply −X. Undo the helper preparation. The amplitude for returning the helper to 0 now contains two contributions.
+
+The first path picks up $\sqrt{2/3}$ on the way in and again on the way out. The second picks up $\sqrt{1/3}$ twice and carries the minus sign from −X. Add the two contributions before squaring.
+
+$$\frac23 I|\psi\rangle-\frac13 X|\psi\rangle
+=\frac{K}{3}|\psi\rangle.$$
+
+For the left input the selected component is [2/3, −1/3], giving probability 5/9. The other helper result has probability 4/9. The full operation preserves length. This selected portion of a larger unitary is a **block encoding**.
+
+#### Generalize to many terms
+
+Start with a Hermitian Hamiltonian $K=\sum_j a_j P_j$ where the $P_j$ are Pauli strings and the coefficients are real and nonzero. Define $\lambda=\sum_j |a_j|$. The triangle inequality guarantees $\|K\|\le\lambda$ in operator norm.
 
 Use an index register alongside the system. PREPARE is any unitary A that maps the all-zero index to
 

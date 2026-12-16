@@ -129,6 +129,7 @@ occupancy arch=h100 threads=256 regs=64 smem=48
 | `counter-trace` | Editable enable and reset sequences for a two-bit event counter | `mode=saturate\|wrap` |
 | `quantum` | Step through real-amplitude circuits and sample 100 independent measurements | `mode=shots\|gates\|bell\|search`, `step` (initial step, starting at 0) |
 | `quantum` | Explore phase estimation with adjustable precision or a two-level energy spectrum | `mode=phase\|spectrum` |
+| `quantum` | Compare site and energy measurements on two molecular models | `mode=sites` |
 | `quantum` | Test a Bell fidelity certificate against sample size and readout bias | `mode=certificate` |
 | `thread-index` | blocks, threads and the element each thread takes; grid-stride loops | `blocks`, `threads`, `n`, `mode=single\|stride` |
 | `divergence` | lanes of a warp taking both sides of a branch, SIMT efficiency | `cond=even\|half\|warp\|data\|tail`, `then`, `else` |

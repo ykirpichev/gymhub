@@ -85,6 +85,29 @@ const path = require("path");
       check("search", "01", 1, [25, 25, 25, 25]);
       check("search", "01", 2, [0, 100, 0, 0]);
       check("search", "01", 4, [25, 25, 25, 25]);
+      const sites = document.createElement("div");
+      sites.innerHTML = '<pre><code class="language-widget">quantum mode=sites</code></pre>';
+      document.body.append(sites);
+      gymWidgets.draw();
+      const [shape, state, basis] = sites.querySelectorAll("select");
+      for (const [t, levels] of [["1", "E = 1,E = 3"], ["0.6", "E = 1.4,E = 2.6"]]) {
+        shape.value = t;
+        for (const [input, site, energy] of [["+", "50,50", "100,0"], ["-", "50,50", "0,100"], ["L", "100,0", "50,50"]]) {
+          state.value = input;
+          for (const [mode, probabilities, labels] of [["site", site, "Left,Right"], ["energy", energy, levels]]) {
+            basis.value = mode;
+            basis.dispatchEvent(new Event("input"));
+            const bits = [...sites.querySelectorAll(".w-stat b")].slice(1).map(b => b.textContent);
+            const chances = [...sites.querySelectorAll("tbody tr")].map(row => parseFloat(row.cells[2].textContent));
+            if (String(bits) !== labels || String(chances) !== probabilities || sites.querySelector(".q-results span")) {
+              failures.push(`sites ${t} ${input} ${mode}: ${bits} ${chances}`);
+            }
+            sites.querySelector(".w-readout button").click();
+            if (sites.querySelectorAll(".q-results span").length !== 100) failures.push("Missing site samples");
+          }
+        }
+      }
+      sites.remove();
       function checkSpectrum(mode, cases) {
         const host = document.createElement("div");
         host.innerHTML = `<pre><code class="language-widget">quantum mode=${mode}</code></pre>`;

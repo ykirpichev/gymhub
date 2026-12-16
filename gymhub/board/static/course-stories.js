@@ -88,10 +88,10 @@ const courseStories = {
   },
   "quantum-computing": {
     hook: "Ordinary computers already help chemists predict how molecules behave. When could a quantum computer do better?",
-    journey: "Run a one-qubit experiment, learn how to measure the energy of a molecule and decide whether a proposed quantum calculation could beat a classical one.",
+    journey: "Compare two molecular shapes in an eight-lesson introduction. Then learn to measure energy, correct errors and evaluate a published speedup claim.",
     reflect: "What is the strongest claim the measurements support, and which assumption about errors or the classical comparison could overturn it?",
     chapters: {
-      quantum_start: "Before we compare the two machines, let’s see how a quantum computer works. You can run the first experiment right here.",
+      quantum_start: "Start with a problem small enough to solve by hand. By the end of Unit 0, you’ll have tested your solution in a quantum circuit simulator.",
       quantum_intro: "With one qubit we studied the odds of a single outcome. With two, we can also ask how often the outcomes agree.",
       symplectic_checks: "The device reports an error syndrome. How much can a decoder infer about what went wrong without reading the encoded state?",
       phase_kickback: "With errors in mind, turn a hidden phase into a pattern of outcomes. Work out how often the estimate lands far from the truth.",
