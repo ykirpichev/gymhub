@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-Learn to evaluate a proposed quantum speedup, from the first two-qubit experiment to the final cost estimate. Each of five units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
+Begin with a single qubit and follow the evidence all the way to a proposed speedup in quantum chemistry. Each of five units pairs a worked example with a problem set and a Python lab. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -25,6 +25,74 @@ Learn to evaluate a proposed quantum speedup, from the first two-qubit experimen
 - [Initial state preparation for quantum chemistry](https://journals.aps.org/prxquantum/abstract/10.1103/PRXQuantum.5.040339): Compare state preparation cost with the number of repetitions it saves.
 - [Evaluating the evidence for exponential quantum advantage in ground-state quantum chemistry](https://www.nature.com/articles/s41467-023-37587-6): Examine which assumptions a speedup depends on.
 
+# Course introduction
+See how a quantum circuit turns a change you cannot observe directly into an answer you can read.
+
+## How does a quantum computer get an answer?
+id: quantum_start
+difficulty: easy
+minutes: 6
+summary: Run your first circuit and see how two equally random readings can hide different information.
+concepts: qubits, gates, measurement, interference
+
+Imagine a chemist who has found two ways a molecule can fold. She wants to know which shape has the lower energy. A small difference can change which shape she expects to find in the lab.
+
+To compare the two shapes, she needs to work out how the electrons behave in each one. Electrons interact, so tracking them one at a time can miss part of the energy. For a sense of scale, imagine just 30 choices with two options each. Listing every combination would take 2³⁰ entries, over a billion. Good classical methods can often avoid that list. How much work they save depends on the molecule.
+
+<figure class="quantum-photo">
+<img class="quantum-art" src="/static/quantum-light.webp" alt="A wave splitting into two paths.">
+<figcaption>Like waves, contributions to a quantum calculation can reinforce each other or cancel out. We’ll see both effects in one experiment.</figcaption>
+</figure>
+
+A **quantum computer** processes information by controlling the quantum behavior of physical objects, such as trapped ions. The appeal for chemistry is that the ions and the electrons obey the same laws of quantum mechanics. We can program the ions to mimic the behavior of the electrons. But when we read the machine, all we see is a string of zeros and ones. **How could those bits tell us anything about energy?**
+
+Let’s set the molecule aside for a moment. We’ll build up to measuring energy in Unit 4. First, we need to see how a calculation can make a hidden difference show up in a single bit.
+
+#### What happens in one run?
+
+An ordinary bit holds a 0 or a 1. A **qubit** is a quantum system with two possible outcomes when we measure it. Even if we prepare it the same way every time, the outcome can vary from run to run.
+
+A program for this qubit is called a **circuit**. Here’s how to read the one below.
+
+1. **Prepare.** Start the qubit in a state that would give 0 with certainty.
+2. **Apply gates.** Each gate is an operation that changes the state. The first gate, called the Hadamard gate and labeled H, makes 0 and 1 equally likely. We can now either wait or apply a gate called Z.
+3. **Measure.** Pick a step to stop at and read the bit. Each run, or **shot**, starts from the beginning and measures only at the selected step.
+
+#### Your first experiment
+
+At **step 2**, switch **Middle gate** between **Z** and **No gate**. Look at the Chance column. Leave X for later. Both Z and No gate give you even odds. Try **Run 100 shots** for each. The counts will usually differ a little, just as they would for two batches of coin flips.
+
+**Make a prediction.** If we give both preparations one more H gate, will they still look the same? Select **step 3** and try both choices again.
+
+```widget
+quantum mode=gates step=2
+```
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · One qubit</span>
+<h4>Where did the randomness go?</h4>
+<p>With no middle gate, all 100 shots now give 0. With Z, all 100 give 1. To understand why, go back to step 2 and look at the two numbers in the Amplitude column.</p>
+<p>These numbers are called <b>amplitudes</b>. Squaring their magnitudes gives the chances of reading 0 and 1. Z changes the sign of the second number. Squaring hides that sign.</p>
+<p>The final H combines the two numbers. It uses their sum for outcome 0 and their difference for outcome 1, scaling both by the same factor. Equal numbers cancel when we subtract them. Opposite numbers cancel when we add them. This is <b>interference</b>.</p>
+<details><summary>See the arithmetic</summary><p>Write s = 1/√2. H sends [a, b] to [(a + b)/√2, (a − b)/√2]. Without Z we get [s, s] → [1, 0]. With Z we get [s, −s] → [0, 1]. In each case one outcome has probability 1.</p></details>
+</section>
+
+**Check your reasoning.** Suppose a colleague can afford a million shots, but every run must end at step 2. Could she tell which gate you chose from the bits alone?
+
+<details class="qc-prep"><summary>Compare your answer</summary><p>No. Both preparations give exactly the same odds at step 2. More shots would pin down those odds more precisely. The last H changes which property the measurement reveals, so even one ideal shot at step 3 settles the question.</p></details>
+
+#### From one bit to a molecule
+
+The sign you just detected is a simple example of a **relative phase**. In the chemistry calculation, a phase can change at a rate set by energy. That gives us a way to measure energy by timing how a quantum state evolves.
+
+In **Unit 1**, you’ll decide what two measured bits can tell you about a pair of qubits. **Unit 2** asks how to protect the information from errors. In **Units 3 and 4**, you’ll turn phase into an energy estimate. **Unit 5** puts a price on the whole calculation. For your final assignment, you’ll review a published estimate and decide what evidence it offers for a speedup over a classical computer.
+
+**How to study.** Keep a lab notebook. For each experiment, write down your prediction, what you saw and one assumption behind your conclusion. Each unit includes a worked example, practice problems and a Python lab.
+
+<details class="qc-prep"><summary>What background do I need?</summary><p>The later derivations use complex numbers, matrix multiplication, tensor products and probability. The labs use basic Python and run on a CPU. Six optional review tracks follow the main course. If you’d like more practice first, try <a href="#/gym/quantum-computing/first_shot">amplitudes and measurement</a> or <a href="#/gym/quantum-computing/interference">gates and interference</a>.</p></details>
+
+**Next experiment.** Two detectors always agree. [Could a coin flip explain the result?](#/gym/quantum-computing/quantum_intro)
+
 # 01 · Entanglement and measurement
 Derive a state-independent Bell fidelity bound, simulate a partial trace and quantify how decoherence and sampling affect the claim.
 
@@ -35,17 +103,11 @@ minutes: 9
 summary: Run a two-qubit experiment and discover why the choice of measurement matters.
 concepts: qubits, measurement basis, interference, entanglement
 
-<aside class="qc-objective"><span class="qc-tag">Unit 01 of 05 · Learning goal</span><p>Distinguish a Bell pair from a shared random bit and explain what two noisy measurements can establish.</p></aside>
+In the [opening experiment](#/gym/quantum-computing/quantum_start), we saw that two preparations could give equally random bits. One extra gate made them easy to tell apart. Now imagine a device with two outputs, A and B. Each looks random on its own, yet every time A reads 1, B reads 1 too. The same goes for 0.
 
-Why might a quantum computer help with chemistry? Consider the task of finding the lowest energy of a molecule. Classical computers can solve small instances directly. As the number of interacting electrons grows, keeping track of all their possible arrangements can become expensive. A quantum computer offers a way to represent those possibilities using another quantum system. There’s a catch. **When you measure the qubits, you get just one string of bits.**
+One possibility is **entanglement**. An entangled pair has a joint quantum state that we cannot reproduce by preparing the two qubits separately, even if we coordinate those preparations with a shared coin. Before we accept that explanation, let’s see how far the coin alone can get us.
 
-<img class="quantum-art" src="/static/quantum-light.webp" alt="A wave of light splitting into two paths.">
-
-How do you get a useful answer from one string at a time? We’ll start with two **qubits**. Each gives one bit when you measure it. Choose a measurement that makes two competing explanations predict different results.
-
-**How to study.** Keep a lab notebook. Before each simulation, write down your prediction. Afterward, record the observation and one assumption that could change your conclusion. You’ll use the same three questions in your [final referee report](#/gym/quantum-computing/referee_report).
-
-<details class="qc-prep"><summary>What background do I need?</summary><p>The derivations use complex numbers, matrix multiplication, tensor products and probability. The labs use standard Python and run on a CPU. If a step feels unfamiliar, review <a href="#/gym/quantum-computing/first_shot">amplitudes and measurement</a>, <a href="#/gym/quantum-computing/interference">the Hadamard gate</a> or <a href="#/gym/quantum-computing/bell_pair">two-qubit states</a>. Return here for the experiment.</p></details>
+<aside class="qc-objective"><span class="qc-tag">Unit 01 of 05 · Learning goal</span><p>Design a measurement that distinguishes two sources, then use noisy data to estimate how often each source was used.</p></aside>
 
 #### Two sources, identical results
 
@@ -1569,7 +1631,7 @@ minutes: 6
 summary: Run the same preparation 100 times and explain why the counts vary.
 concepts: qubits, measurement, amplitudes, Born rule, shots
 
-For the advanced sequence, [start with the two-qubit experiment](#/gym/quantum-computing/quantum_intro).
+Return to the [course introduction](#/gym/quantum-computing/quantum_start) or continue to the [two-qubit experiment](#/gym/quantum-computing/quantum_intro).
 
 <img class="quantum-art" src="/static/quantum-light.webp" alt="A glass sphere splitting a wave of light into two strands, illustrating the two possible outcomes of a qubit measurement.">
 

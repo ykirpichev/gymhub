@@ -478,16 +478,18 @@ function quantumSyllabus(problems, guest = false) {
   ];
   const entries = new Map(problems.map(p => [p.slug, p]));
   const link = (slug, label) => `<a href="#/gym/quantum-computing/${slug}" title="${esc(entries.get(slug).title)}">${label}</a>`;
+  const introduction = entries.has("quantum_start") ? link("quantum_start", "Course introduction") : "";
   if (guest) {
     if (!units.every(([slug]) => entries.has(slug))) return "";
     return `<details class="qc-guest-map"><summary>Course syllabus · Five units</summary>
+      ${introduction}
       <ol>${units.map(([slug, , lab, title]) => `<li>${link(slug, title)}${entries.has(lab) ? " · " + link(lab, "Python lab") : ""}</li>`).join("")}</ol>
       <p>Use the worked examples and self-checks here. Sign in for graded problem sets and the final report.</p>
     </details>`;
   }
   if (!["first_shot", "referee_report", ...units.flatMap(row => row.slice(0, 3))].every(id => entries.has(id))) return "";
   return `<nav class="qc-syllabus" aria-label="Quantum computing syllabus">
-    <div class="qc-heading"><h3>Course syllabus</h3>${link("first_shot", "Review the fundamentals →")}</div>
+    <div class="qc-heading"><h3>Course syllabus</h3>${introduction}${link("first_shot", "Review the fundamentals →")}</div>
     <div class="qc-units">${units.map(([lecture, practice, lab, title], i) => {
       const group = problems.filter(p => p.track === entries.get(lecture).track);
       const duration = group.reduce((total, p) => total + (Number(p.minutes) || 0), 0);

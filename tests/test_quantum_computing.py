@@ -18,7 +18,13 @@ def course(tmp_path_factory):
 
 
 def test_opening_experiment_and_course_links(course):
-    first = course.manifest["tracks"][0]["exercises"]
+    intro, first_unit, *_ = course.manifest["tracks"]
+    assert intro["exercises"] == ["quantum_start"]
+    assert course.meta("quantum_start")["kind"] == "lesson"
+    opening = course.statement("quantum_start")
+    assert "quantum mode=gates step=2" in opening
+    assert "#/gym/quantum-computing/quantum_intro" in opening
+    first = first_unit["exercises"]
     assert first[:3] == ["quantum_intro", "bell_counts", "certify_bell"]
     assert course.meta(first[0])["kind"] == "lesson"
     assert "quantum mode=bell step=3" in course.statement(first[0])
@@ -29,7 +35,7 @@ def test_opening_experiment_and_course_links(course):
 
 
 def test_core_units_pair_examples_with_practice(course):
-    for number, track in enumerate(course.manifest["tracks"][:5], start=1):
+    for number, track in enumerate(course.manifest["tracks"][1:6], start=1):
         lecture, practice, *rest = track["exercises"]
         text = course.statement(lecture)
         assert f"Worked example {number:02}" in text and "<details>" in text

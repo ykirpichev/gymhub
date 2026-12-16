@@ -87,11 +87,12 @@ const courseStories = {
     },
   },
   "quantum-computing": {
-    hook: "A lab claims a quantum computer can solve a chemistry problem faster. You’re the reviewer. Which measurements would convince you?",
-    journey: "Start by testing a pair of qubits, then trace how errors and uncertain energy estimates affect the claim. New to state vectors? Begin with the review tracks below.",
+    hook: "Ordinary computers already help chemists predict how molecules behave. When could a quantum computer do better?",
+    journey: "Run a one-qubit experiment, learn how to measure the energy of a molecule and decide whether a proposed quantum calculation could beat a classical one.",
     reflect: "What is the strongest claim the measurements support, and which assumption about errors or the classical comparison could overturn it?",
     chapters: {
-      quantum_intro: "Two detectors keep agreeing. Use a second measurement basis to ask whether entanglement explains the pattern.",
+      quantum_start: "Before we compare the two machines, let’s see how a quantum computer works. You can run the first experiment right here.",
+      quantum_intro: "With one qubit we studied the odds of a single outcome. With two, we can also ask how often the outcomes agree.",
       symplectic_checks: "The device reports an error syndrome. How much can a decoder infer about what went wrong without reading the encoded state?",
       phase_kickback: "With errors in mind, turn a hidden phase into a pattern of outcomes. Work out how often the estimate lands far from the truth.",
       two_level_model: "Turn phase into energy for a two-level system. Could two different energies have left the same measurement record?",
