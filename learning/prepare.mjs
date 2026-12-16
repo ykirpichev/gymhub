@@ -8,6 +8,7 @@ const board = "gymhub/board";
 const routes = read("learning/routes.json");
 const evidence = read("learning/evidence.json");
 const papers = [];
+const repairs = [];
 const courses = [];
 const words = text => terms(text).filter(word => word.length > 2 && !/^\d+$/.test(word));
 const topics = {rsi:"recursive self improvement", harnesses:"agent harnesses", reports:"model training reports",
@@ -22,6 +23,9 @@ for (const file of readdirSync(board + "/paper_paths").filter(name => name.endsW
   const transfer = p.steps.find(s => s.recall);
   if (prediction && (!transfer || !prediction.read?.length || !/^\d{4}\.\d{4,5}$/.test(p.arxiv) ||
       !prediction.read.every(([,n]) => Number.isSafeInteger(n) && n > 0))) throw Error("Incomplete challenge " + file);
+  const missingHints = p.steps.flatMap((s,i) => s.check.hint?.trim() ? [] : [i+1]);
+  if (!prediction || !transfer || missingHints.length)
+    repairs.push({id, missingPrediction:!prediction, missingRecall:!transfer, missingHints});
   const metrics = evidence[p.id];
   if (metrics) {
     for (const [,value] of metrics.slice(1)) {
@@ -64,7 +68,7 @@ const output = board + "/static/discovery.json";
 // One record per line keeps future imports easy to review.
 const rows = list => list.map(d => JSON.stringify(d)).join(",\n");
 const bytes = '{"papers":[\n' + rows(index.papers) + '\n],"courses":[\n' + rows(index.courses) + '\n]}\n';
-if (process.argv.includes("--check") || process.argv.includes("--issues")) {
+if (process.argv.includes("--refresh") || process.argv.includes("--check") || process.argv.includes("--issues")) {
   if (readFileSync(output, "utf8") !== bytes) throw Error("Run node learning/prepare.mjs and review the diff");
 } else writeFileSync(output, bytes);
 console.log(papers.length, "papers,", papers.filter(p=>p.prediction).length, "prediction pairs,",
@@ -74,4 +78,9 @@ if (process.argv[2] === "--issues") {
   const queue = triage(read(process.argv[3]), docs);
   writeFileSync("review.json", JSON.stringify(queue, null, 2) + "\n");
   console.log(queue.length, "review groups");
+}
+
+if (process.argv[2] === "--refresh") {
+  const {refresh} = await import("./refresh.mjs");
+  await refresh(docs, repairs, read(process.argv[3]), process.argv[4], process.argv[5]);
 }

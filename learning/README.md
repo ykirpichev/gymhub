@@ -13,17 +13,39 @@ From the repository root with Node 22 or newer, run
 ```sh
 node learning/prepare.mjs
 node learning/prepare.mjs --check
-node --test learning/test.mjs
+node --test learning/test.mjs learning/refresh.test.mjs
 python -m pytest -q tests/test_ui.py -k research_recommendations
 ```
 
 After [reviewing a batch](../papers/import/README.md), regenerate and commit `gymhub/board/static/discovery.json`. The build reads shipped paper paths and the repository guest activity index. Only reviewed aliases for courses go to the browser, where they must match an accessible step. Unpublished drafts and private work stay outside the build. The index includes the public, ungraded questions and explanations. New prediction pairs work without a measurement panel. To add one, review the numbers, units, comparison and PDF pages, then add a row to `evidence.json`. The text check catches stale values but cannot establish that the comparison is fair.
 
-Home warms the index on idle unless data saving is enabled. Existing course search still works on a failed or slow fetch. No model key, polling job or database migration is needed.
+Home warms the index on idle unless data saving is enabled. Existing course search still works on a failed or slow fetch. The browser needs no model key or database migration.
 
-## Improve coverage
+## Six-hour review
 
-Run **Prepare learning catalog** in Actions on demand. It reads open GitHub issues with the learning form title prefix and explicit checkbox, groups requests by approved destination or normalized wording and format, and uploads a seven-day `review.json` artifact. Each run takes a fresh snapshot. No comments, publication, model calls or scheduled runs. To replay locally, use `node learning/prepare.mjs --issues /path/to/issues.json` with an array of issue objects containing number, state, user.type and body. Keep the resulting review file out of Git.
+[Prepare learning catalog](https://github.com/ykirpichev/gymhub/actions/workflows/learning.yml) runs on GitHub Actions at 00:17, 06:17, 12:17 and 18:17 UTC on main, independently of site traffic. Actions may delay a run. Use **Run workflow** for an extra pass. Pull requests only run offline checks.
+
+The run summary shows the shortlist, estimated PDF section links and practice questions with collapsible solutions. Download **learning-review** within 14 days.
+
+- `papers.json` and `QUEUE` contain up to four selections from the last four UTC days of Hugging Face Daily Papers. The scan considers submissions from the past 30 days and skips bundled, live, queued and drafted IDs. Unresolved requests and topics without practice take priority. Recurring keywords can surface topics outside the eight practice families. The PDF scan uses the first 32 pages and skips files over 32 MiB. Verify headings and claims in the original. Only page numbers are saved.
+- `gaps.json` counts title, primary term and alias matches by topic. Practice includes paper transfer checks and guest exercises. It lists recurring unmatched phrases and flags missing predictions, recall and hints by one-based step number. Counts are heuristics. Check other names and catalogs before deciding a topic is absent.
+- `exercises.json` contains three hypothetical transfer problems from a bank of 96 tested variants. Review each prompt, hint, numeric answer and explanation in context. A related paper supplies the topic only. The synthetic numbers do not describe its findings.
+- `state.json` carries seven days of selected IDs and exercise keys forward from the last successful main run. The same inputs in a six-hour window reproduce the selection. An expired or unavailable snapshot starts a fresh rotation.
+- `review.json` groups open learning requests with explicit permission. Unresolved groups may include related paper IDs. No issue text, learner activity, identities or PDF text go into the artifact. Requests are matched locally and reread on each run.
+
+A missing feed day or unavailable PDF produces a warning. If all feeds or the live catalog fail, the job reports failure and still uploads the exercise and coverage review. No automatic publication, paid inference, issue replies or repository writes. Use [paper import](../papers/import/README.md) with the reviewed QUEUE to prepare a batch. Add approved exercise changes to the corresponding paper paths, then rebuild and test the index.
+
+For a local pass, install Node 22+, curl and pdftotext (Poppler), then run
+
+```sh
+mkdir -p .cache/learning
+echo '[]' > .cache/learning/issues.json
+node learning/prepare.mjs --refresh .cache/learning/issues.json .cache/learning/review
+```
+
+Optionally pass the previous state.json as the last argument. For offline request triage alone, use `node learning/prepare.mjs --issues /path/to/issues.json` with issue objects containing number, state, user.type and body. Keep the resulting review file out of Git.
+
+## Review request groups
 
 - **verify-link** means the title, arXiv ID or an approved phrase matched. Verify live guest access and coverage before replying.
 - **review-match** gives the closest candidates. If a reviewer finds a good destination, add a short, generic phrase to `routes.json` and a distinct paraphrase and near miss to `test.mjs`. Never copy personal request text. Rebuild and review the diff. A stale destination or conflicting phrase fails the build.
