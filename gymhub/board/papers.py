@@ -81,12 +81,22 @@ def model():
     return None
 
 
+def encode_path(path):
+    # Firestore cannot store the nested arrays in choices, claims and page links.
+    return json.dumps(path, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def _path(doc):
+    value = doc.get("path")
+    return json.loads(value) if isinstance(value, str) else value
+
+
 def _published(store) -> dict[str, dict]:
     key = id(store)
     hit = _cache.get(key)
     if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
         return hit[1]
-    stored = {doc_id: doc["path"] for doc_id, doc in store.where(COLLECTION, "status", "published") if isinstance(doc.get("path"), dict)}
+    stored = {doc_id: _path(doc) for doc_id, doc in store.where(COLLECTION, "status", "published") if isinstance(doc.get("path"), (dict, str))}
     seen = {p.get("arxiv") for p in stored.values()}
     found = {k: v for k, v in bundled().items() if k not in stored and v.get("arxiv") not in seen}
     found.update(stored)
@@ -123,6 +133,26 @@ def published_papers():
     papers = sorted(_published(_store()).values(),
                     key=lambda path: (str(path.get("submitted") or ""), _published_at(path)), reverse=True)
     return {"papers": [card(p) for p in papers]}
+
+
+@router.get("/api/guest/paper-practice")
+def published_practice():
+    """Extend the static deck with public challenges added between board deployments."""
+    deck = []
+    for path in _published(_store()).values():
+        if not isinstance(path.get("drafted"), dict) or not path["drafted"].get("automatic"):
+            continue
+        if not re.fullmatch(r"\d{4}\.\d{4,5}", path.get("arxiv", "")):
+            continue
+        pred = next((s for s in path["steps"] if s.get("prediction") and s.get("read")), None)
+        recall = next((s for s in path["steps"] if s.get("recall")), None)
+        if not pred or not recall:
+            continue
+        pages = [n for _, n in pred["read"] if type(n) is int and n > 0]
+        if pages:
+            deck.append({**card(path), "prediction": {**pred["prediction"], "pages": pages},
+                         "transfer": recall["check"]})
+    return {"papers": deck}
 
 
 @router.get("/api/guest/papers/{paper_id}")
@@ -172,16 +202,16 @@ def _available(store, arxiv: str) -> tuple[str, dict] | None:
 
 def _row(doc_id: str, doc: dict) -> dict:
     report = doc.get("report") or {}
-    return {**card(doc["path"]), "id": doc_id, "status": doc.get("status"), "updated_at": doc.get("updated_at"),
+    return {**card(_path(doc)), "id": doc_id, "status": doc.get("status"), "updated_at": doc.get("updated_at"),
             "report": {k: report.get(k) for k in ("claims_kept", "claims_dropped", "links_dropped", "steps_dropped",
-                                                  "model", "usd", "pages")}}
+                                                  "model", "usd", "pages", "review")}}
 
 
 @router.get("/api/admin/papers")
 def admin_papers(_admin: User = Depends(require_admin)):
     store = _store()
-    rows = [_row(doc_id, doc) for doc_id, doc in store.where(COLLECTION, "kind", "paper") if isinstance(doc.get("path"), dict)]
-    rows.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
+    rows = [_row(doc_id, doc) for doc_id, doc in store.where(COLLECTION, "kind", "paper") if isinstance(doc.get("path"), (dict, str))]
+    rows.sort(key=lambda r: (bool(r["status"] == "draft" and r["report"].get("review")), r.get("updated_at") or 0), reverse=True)
     provider = model()
     return {"papers": rows, "model": provider.public() if provider else None, "daily_limit": DAILY_DRAFTS,
             "drafted_today": _today_count(store)}
@@ -284,7 +314,7 @@ def store_path(store, arxiv: str, path: dict, report: dict, status: str = "draft
     doc = {"kind": "paper", "arxiv": arxiv, "status": existing[1].get("status", status) if existing else status, "path": path,
            "report": report, "updated_at": now(), **({"requested_by": uid} if uid else {}),
            "created_at": (existing[1].get("created_at") if existing else None) or now()}
-    store.set(COLLECTION, doc_id, doc)
+    store.set(COLLECTION, doc_id, {**doc, "path": encode_path(path)})
     _forget()
     return doc_id, doc
 
@@ -318,7 +348,7 @@ def admin_paper(paper_id: str, _admin: User = Depends(require_admin)):
     doc = _store().get(COLLECTION, paper_id)
     if not doc:
         raise HTTPException(404, "No such paper")
-    return {**doc["path"], "status": doc.get("status"), "report": doc.get("report")}
+    return {**_path(doc), "status": doc.get("status"), "report": doc.get("report")}
 
 
 @router.post("/api/admin/papers/{paper_id}")
@@ -328,10 +358,10 @@ def admin_decide(paper_id: str, body: Decision, _admin: User = Depends(require_a
     if not doc:
         raise HTTPException(404, "No such paper")
     status = {"publish": "published", "hide": "hidden", "draft": "draft"}[body.action]
-    path = dict(doc["path"])
+    path = dict(_path(doc))
     if status == "published" and not path.get("published_at"):
         path["published_at"] = now()
-    store.set(COLLECTION, paper_id, {"status": status, "path": path, "updated_at": now()}, merge=True)
+    store.set(COLLECTION, paper_id, {"status": status, "path": encode_path(path), "updated_at": now()}, merge=True)
     _forget()
     return {"id": paper_id, "status": status}
 
@@ -362,7 +392,9 @@ def admin_edit(paper_id: str, body: Edit, _admin: User = Depends(require_admin))
     if problem:
         raise HTTPException(400, problem)
     path = {**body.path, "id": paper_id, "arxiv": doc["arxiv"], "pdf": f"https://arxiv.org/pdf/{doc['arxiv']}"}
-    store.set(COLLECTION, paper_id, {"path": path, "updated_at": now(), "edited": True}, merge=True)
+    if isinstance(path.get("drafted"), dict):
+        path["drafted"]["verified"] = False
+    store.set(COLLECTION, paper_id, {"path": encode_path(path), "updated_at": now(), "edited": True}, merge=True)
     _forget()
     return {"id": paper_id}
 
@@ -393,4 +425,4 @@ def member_paper(paper_id: str, user: User = Depends(current_user)):
     allowed = {"published", "fresh"} | ({"draft", "hidden"} if user.is_admin else set())
     if not doc or doc.get("status") not in allowed:
         raise HTTPException(404, "No such paper")
-    return {**doc["path"], "status": doc.get("status")}
+    return {**_path(doc), "status": doc.get("status")}

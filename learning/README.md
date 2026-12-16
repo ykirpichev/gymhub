@@ -21,9 +21,9 @@ After [reviewing a batch](../papers/import/README.md), regenerate and commit `gy
 
 Home warms the index on idle unless data saving is enabled. Existing course search still works on a failed or slow fetch. The browser needs no model key or database migration.
 
-## Six-hour review
+## Six-hour publishing
 
-[Prepare learning catalog](https://github.com/ykirpichev/gymhub/actions/workflows/learning.yml) runs on GitHub Actions at 00:17, 06:17, 12:17 and 18:17 UTC on main, independently of site traffic. Actions may delay a run. Use **Run workflow** for an extra pass. Pull requests only run offline checks.
+[Prepare learning catalog](https://github.com/ykirpichev/gymhub/actions/workflows/learning.yml) runs on GitHub Actions at 00:17, 06:17, 12:17 and 18:17 UTC on main, independently of site traffic. Actions may delay a run. Use **Run workflow** for an extra pass. Manual runs prepare a preview unless you select the publish option. Pull requests only run offline checks.
 
 The run summary shows the shortlist, estimated PDF section links and practice questions with collapsible solutions. Download **learning-review** within 14 days.
 
@@ -33,7 +33,28 @@ The run summary shows the shortlist, estimated PDF section links and practice qu
 - `state.json` carries seven days of selected IDs and exercise keys forward from the last successful main run. The same inputs in a six-hour window reproduce the selection. An expired or unavailable snapshot starts a fresh rotation.
 - `review.json` groups open learning requests with explicit permission. Unresolved groups may include related paper IDs. No issue text, learner activity, identities or PDF text go into the artifact. Requests are matched locally and reread on each run.
 
-A missing feed day or unavailable PDF produces a warning. If all feeds or the live catalog fail, the job reports failure and still uploads the exercise and coverage review. No automatic publication, paid inference, issue replies or repository writes. Use [paper import](../papers/import/README.md) with the reviewed QUEUE to prepare a batch. Add approved exercise changes to the corresponding paper paths, then rebuild and test the index.
+A missing feed day or unavailable PDF produces a warning. If all feeds or the live catalog fail, the job reports failure and still uploads the exercise and coverage review. The preparation job uses no inference and makes no repository writes. A separate main-only job publishes when the repository variable `PAPER_PUBLISH_ENABLED` is `1`. Set it to `0` to pause future releases while discovery continues.
+
+### Publication and review
+
+The private Cloud Run job receives only public arXiv IDs and related exercise examples. It rechecks stored and bundled papers and reserves at most two new candidates per UTC six-hour window, including reruns. The board's daily draft cap also applies. The job uses the existing OpenAI integration for up to three calls per paper, with bounded input and output. These calls incur provider charges. No learner data, issue text or credentials are sent in prompts.
+
+Each public path must have five steps including prediction and transfer. Every reading step must retain its source link and quote. A different model solves the five exercises and the prediction without seeing their keys, then evaluates the full lesson against the source in a separate call. A missing vote, unsupported claim, ambiguous question or disagreement blocks automatic publication. These checks can miss errors. They do not reproduce experiments.
+
+Open **Papers** as an admin. Drafts marked **Needs review** appear first with the reasons. Edit, publish or hide them there. To retract a release use **Hide**. An existing entry in any state prevents automatic replacement. Input, infrastructure and malformed-output failures fail the run without publishing the affected item. Check the Cloud Run execution logs for the affected IDs. Successful runs check guest access after allowing for the board cache. Published paths feed the live practice deck and the next coverage pass.
+
+The job uses a pinned board image. After changing the publisher, provision it from the newly tested production image with the following command in the production project. Use the board service account and versioned image digest, with no end-user HTTP endpoint.
+
+```sh
+gcloud run jobs deploy gymhub-paper-publish --region us-central1 \
+  --image "$IMAGE_DIGEST" --service-account "$BOARD_ACCOUNT" \
+  --command python --args=-m,gymhub.board.paper_release \
+  --set-env-vars "GYMHUB_STORE=firestore:$PROJECT_ID,GYMHUB_OPENAI_DISCOVER=0" \
+  --set-secrets OPENAI_API_KEY=gymhub-openai-key:latest \
+  --tasks 1 --max-retries 0 --task-timeout 900s --memory 2Gi --cpu 1
+```
+
+Run `python -m pytest -q tests/test_paper_release.py tests/test_paperpaths.py` to check publication, privacy, moderation and rerun behavior.
 
 For a local pass, install Node 22+, curl and pdftotext (Poppler), then run
 

@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Run the production checks and publish passing paths
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'learning/**'
@@ -66,3 +71,31 @@ jobs:
           path: ${{ runner.temp }}/review/
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    needs: prepare
+    if: >-
+      github.repository == 'ykirpichev/gymhub' && github.ref == 'refs/heads/main' &&
+      vars.PAPER_PUBLISH_ENABLED == '1' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: learning-review
+          path: ${{ runner.temp }}/review/
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Publish verified paths and check guest access
+        run: python3 learning/publish.py "$RUNNER_TEMP/review"

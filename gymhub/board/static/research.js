@@ -10,9 +10,18 @@ const research = (() => {
       fetch("/static/discovery.json", {credentials:"omit"}).then(r => {
         if (!r.ok) throw Error("Index unavailable");
         return r.json();
-      })
-    ]).then(([engine, index]) => {
+      }),
+      fetch("/api/guest/paper-practice", {credentials:"omit", signal:AbortSignal.timeout(4000)})
+        .then(r => r.ok ? r.json() : null).catch(() => null)
+    ]).then(([engine, index, live]) => {
       if (!Array.isArray(index.papers) || !Array.isArray(index.courses)) throw Error("Missing index");
+      for (const p of live?.papers || []) {
+        const id = "papers/" + p.id;
+        if (index.papers.some(d => d.id === id || d.arxiv === p.arxiv)) continue;
+        index.papers.push({...p, id, format:"Paper", topics:[p.topic,...p.tags],
+          primary:engine.terms([p.title,p.full,p.topic,...p.tags].join(" ")),
+          extra:engine.terms(p.blurb || "")});
+      }
       return {...engine, ...index};
     }).catch(() => { pending = null; return null; });
     return pending;
