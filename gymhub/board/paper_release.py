@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import base64
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import math
 import os
+import random
 import re
 import time
 
@@ -306,6 +308,71 @@ def run(store, batch, window, keys=None):
     return "failed" in outcomes.values()
 
 
+def fallback_batch(store, window):
+    """A late GitHub run and the timer use the same per-window reservations and lesson gates."""
+    today = datetime.fromtimestamp(window * 21600, timezone.utc).date()
+    published = {p.get("arxiv") for p in papers._published(store).values()} | {"2205.14135"}
+    # Rotate over the entire tested bank even when no new studies appear, e.g. weekends.
+    topics = sorted({p["topic"] for p in papers.PRACTICE.values()})
+    keys = []
+    for n in range(3 * window, 3 * window + 3):
+        topic = topics[n % len(topics)]
+        variants = [k for k, p in papers.PRACTICE.items() if p["topic"] == topic]
+        keys.append(variants[(n // len(topics)) % len(variants)])
+    recent = {}
+    available = False
+    with httpx.Client(timeout=15, headers={"User-Agent": pp.USER_AGENT}) as client:
+        for i in range(4):
+            try:
+                res = client.get("https://huggingface.co/api/daily_papers",
+                                 params={"date": (today - timedelta(days=i)).isoformat()})
+                res.raise_for_status()
+                rows = res.json()
+            except (httpx.HTTPError, ValueError):
+                continue
+            if not isinstance(rows, list):
+                continue
+            available = True
+            for row in rows[:200]:
+                p = row.get("paper") if isinstance(row, dict) else None
+                if not isinstance(p, dict):
+                    continue
+                pid = p.get("id")
+                if not isinstance(pid, str) or not re.fullmatch(r"\d{4}\.\d{4,5}", pid) or pid in published:
+                    continue
+                try:
+                    posted = date.fromisoformat(str(p.get("publishedAt"))[:10])
+                except ValueError:
+                    continue
+                if not today - timedelta(days=30) <= posted <= today:
+                    continue
+                title = str(p.get("title", ""))[:500]
+                if not re.search(r"\b(?:agents?|inference|world models?|attention|llms?|reasoning|"
+                                 r"robot\w*|transformers?|training|multimodal|quantization|self[- ]evol\w*)\b", title, re.I):
+                    continue
+                recent[pid] = posted
+    # The full GitHub scan also ranks gaps and triages opted-in issues. Here we only need
+    # a small fresh queue and must avoid getting stuck on the same held drafts.
+    ids = sorted(recent, key=lambda k: (recent[k], k), reverse=True)[:32]
+    random.Random(window).shuffle(ids)
+    return [{"id": pid} for pid in ids[:4]], keys, available
+
+
+def main(store, window):
+    if "GYMHUB_PAPER_BATCH" in os.environ:
+        data = json.loads(base64.b64decode(os.environ["GYMHUB_PAPER_BATCH"], validate=True))
+        return run(store, data["papers"], window, data["exercises"])
+    if os.getenv("GYMHUB_PAPER_TIMER") != "1":
+        raise RuntimeError("No publisher batch or timer configuration")
+    if (store.get(papers.META, "practice") or {}).get("window", -1) >= window:
+        print(json.dumps({"outcome": "already_published", "window": window}), flush=True)
+        return False
+    batch, keys, available = fallback_batch(store, window)
+    failed = run(store, batch, window, keys)
+    if not available:
+        print("No paper feed available", flush=True)
+    return failed or not available
+
+
 if __name__ == "__main__":
-    data = json.loads(base64.b64decode(os.environ["GYMHUB_PAPER_BATCH"], validate=True))
-    raise SystemExit(int(run(open_store(), data["papers"], int(now() // 21600), data["exercises"])))
+    raise SystemExit(int(main(open_store(), int(now() // 21600))))
