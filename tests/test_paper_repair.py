@@ -123,3 +123,102 @@ def test_reordering_answers_does_not_count_as_fixing_a_held_lesson():
     revised["steps"][0]["check"]["choices"].reverse()
     with pytest.raises(ValueError, match="Unchanged lesson"):
         release.validate(paper(), revised, None, None, [release.lesson_content(old)])
+
+
+@pytest.mark.parametrize("broken", [True, False])
+def test_relink_only_to_an_actual_source_passage(broken):
+    raw = sample()
+    step = raw["steps"][0]
+    step["read"][0].update(find="missing heading", page=3)
+    if broken:
+        step["claims"][0]["quote"] = "Invented citation that never appeared."
+    corrected, anchored = release.anchor_links(paper(), raw)
+    path, report = release.pp.verify(paper(), corrected)
+    assert bool(report["links_dropped"]) == broken
+    assert bool(report["claims_dropped"]) == broken
+    assert anchored == ([] if broken else ["problem"])
+    if not broken:
+        assert path["steps"][0]["read"] == [["Source passage", 1]]
+        assert not release.issues(path, report)
+
+
+def test_scoped_edits_cannot_change_other_steps_or_insert_a_grade():
+    for edits in ({"problem": {}}, {"recall": {"verified": True}}, {"recall": {"id": "new"}}, {}):
+        with pytest.raises(ValueError):
+            release.patch_steps(sample(), edits, ["recall"])
+
+
+@pytest.mark.parametrize("mode", ["scheduled", "held", "disagree", "concern", "unsafe", "updated", "changed_source"])
+def test_targeted_transfer_fix_still_requires_full_revalidation(board, monkeypatch, mode):
+    source = paper()
+    raw = sample()
+    path, report = release.pp.verify(source, raw)
+    report.update(model="author", usd=0.01, review=["Check transfer. Same calculation"], repair_criteria=["transfer"],
+                  source_hash=release.source_hash(source))
+    release.save(board.store, source.arxiv, path, report, 1)
+    doc_id = path["id"]
+    snapshot = board.store.get(papers.COLLECTION, doc_id)
+    snapshot["before_repair"] = {"path": "original", "report": {}}
+    if mode == "updated":
+        snapshot["updated_at"] += 1
+    if mode == "changed_source":
+        source.pages[0] += "New revision"
+    if mode == "unsafe":
+        snapshot["report"]["review"] = ["Check safe. Unsafe"]
+    board.store.set(papers.COLLECTION, doc_id, snapshot)
+    calls = []
+    check = dict(raw["steps"][-1]["check"], prompt="How many batches for six jobs if a batch holds two?")
+
+    def complete(provider, system, prompt, **kwargs):
+        calls.append(system)
+        if system == release.WRITE:
+            result = raw
+        elif system == release.FOCUS:
+            assert '"edit_only": ["recall"]' in prompt and "Same calculation" in prompt
+            result = {"steps": {"recall": {"check": check}}}
+        elif system == release.SOLVE:
+            assert "Same calculation" not in prompt and '"correct"' not in prompt
+            if release.FOCUS in calls:
+                assert check["prompt"] in prompt
+            shown = json.loads(prompt.rsplit("\n\n", 1)[1])["questions"]
+            questions, keys = release.blind(path)
+            result = {"answers": [q["options"].index(orig["options"][k]) if tol is None else k
+                                  for q, orig, (k, tol) in zip(shown, questions, keys, strict=True)]}
+            if mode == "disagree":
+                result["answers"][-1] += 1
+        else:
+            assert system == release.AUDIT and "Same calculation" not in prompt
+            result = {**dict.fromkeys(release.CRITERIA, True), "reason": ""}
+            if mode == "scheduled" and release.FOCUS not in calls:
+                result.update(transfer=False, reason="Same calculation")
+            if mode == "concern":
+                result.update(reason="Still unclear")
+        return SimpleNamespace(text=json.dumps(result), usd=.01, stop="end")
+
+    if mode == "scheduled":
+        revised, checked = release.assess(source, None, complete)
+        assert not checked["review"] and revised["steps"][:-1] == path["steps"][:-1]
+        assert calls == [release.WRITE, release.SOLVE, release.AUDIT, release.FOCUS, release.SOLVE, release.AUDIT]
+        return
+    assess = release.assess
+    monkeypatch.setattr(release, "fetch_source", lambda pid: source)
+    monkeypatch.setattr(release, "assess", lambda *a, **kw: assess(*a, complete=complete, **kw))
+    if mode in {"unsafe", "updated", "changed_source"}:
+        with pytest.raises(ValueError if mode == "changed_source" else release.AlreadyHandled):
+            repair.repair(board.store, source.arxiv, focus="")
+        assert not calls
+        return
+    receipt = repair.repair(board.store, source.arxiv, focus="")
+    assert calls == [release.FOCUS, release.SOLVE] + ([] if mode == "disagree" else [release.AUDIT])
+    saved = board.store.get(papers.COLLECTION, doc_id)
+    assert saved["before_repair"] == snapshot["before_repair"]
+    assert saved["before_focus"]["path"] == snapshot["path"]
+    guest = client(board).get("/api/guest/papers/" + doc_id)
+    if mode == "held":
+        assert receipt["outcome"] == "published"
+        assert guest.json()["steps"][-1]["check"]["prompt"] == check["prompt"]
+        assert "before_focus" not in guest.json()
+    else:
+        assert receipt["outcome"] == "draft" and guest.status_code == 404
+    with pytest.raises(release.AlreadyHandled):
+        repair.repair(board.store, source.arxiv, focus="")
