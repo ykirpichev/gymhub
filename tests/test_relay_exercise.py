@@ -64,12 +64,12 @@ def test_relay_after_teaching_requires_all_checks(board, monkeypatch, outcome):
         if system == release.SOLVE:
             assert '"correct"' not in prompt and '"why"' not in prompt
             shown = json.loads(prompt.rsplit("\n\n", 1)[1])["questions"]
-            assert len(shown) == 7
+            assert len(shown) == 8
             candidate = release.challenge(release.restore(path), {"criteria": ["transfer"]}, None, None)
             checked = release.pp.verify(source, candidate)[0]
             keys = [key for key, _ in release.blind(checked)[1]]
-            keys.append(shown[-1]["options"].index(candidate["_contrast"]["target"]))
-            assert keys[-1] != keys[-2]
+            keys.extend(shown[-1]["options"].index(candidate[field]["target"]) for field in ("_contrast", "_history"))
+            assert len(set(keys[-3:])) == 3
             if outcome == "disagree":
                 keys[-1] = keys[-2]
             result = {"answers": keys}
@@ -94,12 +94,12 @@ def test_relay_after_teaching_requires_all_checks(board, monkeypatch, outcome):
     assert calls == [release.SOLVE] + ([] if outcome == "disagree" else [release.AUDIT])
     assert receipt["outcome"] == ("published" if outcome == "pass" else "draft")
     saved = board.store.get(papers.COLLECTION, doc_id)
-    assert saved["before_simulation"]["path"] == snapshot["path"]
+    assert saved["before_multicast"]["path"] == snapshot["path"]
     assert saved["before_teaching"] == snapshot["before_teaching"]
-    assert saved["report"]["simulation"] == "relay"
+    assert saved["report"]["simulation"] == "multicast"
     public = client(board).get("/api/guest/papers/" + doc_id)
     if outcome == "pass":
-        assert "before_simulation" not in public.json() and "contrast" not in public.json()
+        assert "before_multicast" not in public.json() and "contrast" not in public.json()
     else:
         assert public.status_code == 404
     with pytest.raises(release.AlreadyHandled):
