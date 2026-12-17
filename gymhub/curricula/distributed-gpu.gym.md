@@ -862,10 +862,14 @@ def launch(path, solution, size, extra_env=None):
                 if time.monotonic() > deadline:
                     raise AssertionError("Rank timeout. Check collective order, peer indices and waits.")
                 time.sleep(0.05)
-            # A peer can report a disconnect before the root cause reaches its log.
+            # The failing worker may still be tearing down Gloo when a peer exits.
             failures = []
             for rank, rc in enumerate(results):
-                if rc is None:  # A different rank failed first. Report its error.
+                report = Path(tmp) / f"{rank}.failure"
+                if report.is_file():
+                    failures.append((rank, report.read_text()))
+                    continue
+                if rc is None:
                     continue
                 with (Path(tmp) / f"{rank}.log").open("rb") as stream:
                     stream.seek(max(0, stream.seek(0, 2) - 4096))
@@ -939,6 +943,14 @@ def worker(path, solution, tmp, rank, size):
         grader["check"](solve, rank, size, trace)
         if "check_stream" in grader:
             grader["check_stream"](solution)
+    except Exception:
+        # Publish the original exception before destroying the group disconnects peers.
+        import traceback
+        report = Path(tmp) / f"{rank}.failure"
+        scratch = report.with_suffix(".tmp")
+        scratch.write_text(traceback.format_exc()[-4096:])
+        scratch.replace(report)
+        raise
     finally:
         dist.destroy_process_group()
     print("RANK_OK")
@@ -5173,7 +5185,9 @@ Return the same tuple on every worker. Use ordinary Python numbers and do not ro
 4. Largest memory value across ranks, in bytes.
 5. Efficiency in percent relative to ideal linear scaling.
 
-The grader checks fixed examples and prints a real three-update Gloo measurement. Speed has no pass threshold.
+Choose **Benchmark project** to measure your own training loop. The runner warms up once, then times three four-update windows per group on one, two and three CPU workers. Each window predicts 180 tokens. Compare the median rate, the spread between trials, the critical worker's reduction time and the largest persistent parameter and moment allocation. The grader also saves and restores your trained model and checks it against a dense model. Speed has no pass threshold.
+
+In **Benchmark comparison**, switch metrics and select a previous successful run after you change the attention implementation. Look for a speedup larger than the trial spread. A single fast trial is weak evidence. Record which group fits a 10 KiB persistent memory budget and maximizes throughput. Explain how your choice changes at 6 KiB.
 
 #### Optimize your own run
 
@@ -5184,7 +5198,7 @@ torchrun --master-addr=127.0.0.1 --nproc-per-node=1 transformer.py --steps 20 --
 torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 20 --profile --baseline 3000
 ```
 
-The launcher warms up a scratch copy and benchmarks a separate window before your requested training run. Repeat with three workers. Try batching the local attention heads into one matrix multiplication. Preserve the head dimension through softmax. Run the correctness checks before comparing medians across three runs. Report the fastest configuration, the memory cost and a reason the smaller group may win.
+The launcher warms up a scratch copy and benchmarks three consecutive windows before your requested training run. Repeat with three workers. Try batching the local attention heads into one matrix multiplication. Preserve the head dimension through softmax. Run the correctness checks before comparing median rates. Report the fastest configuration, the memory cost and a reason the smaller group may win.
 
 ### Starter
 ```python
@@ -5414,61 +5428,438 @@ def solve(tokens, elapsed_ms, collective_ms, peak_bytes, baseline):
 ```python file=problem.py
 from pathlib import Path
 import runpy
-import time
+import tempfile
 
 
 def build():
     worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
-    return runpy.run_path(str(worker))["problem"](__file__)
+    helpers = runpy.run_path(str(worker))
+    problem = helpers["problem"](__file__)
+
+    def run(module, args):
+        size, = args
+        message = problem.reference(size)
+        with tempfile.TemporaryDirectory() as tmp:
+            for count in ([1, 2] if size == 2 else [3]):
+                helpers["launch"](__file__, module.__file__, count, {"PROFILE_ROOT": tmp})
+        return message
+
+    problem.call = run
+    return problem
 
 
 def check(solve, rank, p, trace):
+    import os
+    shared = runpy.run_path(str(Path(__file__).with_name("verification.py")))
+    shared["measure"](solve, rank, p, trace, Path(os.environ["PROFILE_ROOT"]), 6)
+```
+
+```python file=verification.py
+"""Exercise the submitted module with the same launcher appended by Download."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import runpy
+
+
+def assemble(solve, milestone):
+    ns = solve.__globals__
+    ns["_MILESTONE"] = milestone
+    path = Path(__file__).with_name("transformer_run.py")
+    exec(compile(path.read_text(), str(path), "exec"), ns)
+    return ns["_run_project"]
+
+
+def measure(solve, rank, p, trace, root, milestone):
     import torch
     import torch.distributed as dist
     ns = solve.__globals__
-    assert callable(ns.get("profile")), "Define profile for the exported project."
-    assert callable(ns.get("checkpoint")) and callable(ns.get("restore")), "Bring the checkpoint helpers from step 5."
+    for name in ("checkpoint", "restore", "profile", "fit"):
+        assert callable(ns.get(name)), f"Define {name} for the exported project."
     base = Path(__file__).resolve().parents[1]
     lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
-    lib["check_text"](solve, rank, p, trace, smoke=True)
-    for fn, n, base_rate, rows in [
-        (solve, 90, 3000., [(21., 8., 400), (45., 3., 300), (36., 14., 502)]),
-        (ns["profile"], 50, 1000., [(20., 2., 97), (20., 8., 116), (18., 9., 5)]),
-        (solve, 120, 2400., [(31., 6., 200), (18., 9., 300), (54., 0., 100)]),
-    ]:
-        trace.clear()
-        result = fn(n, *rows[rank], base_rate)
-        assert trace == [("all_gather", 3)], "Gather exactly three numbers per rank."
-        slow = max(range(p), key=lambda r: rows[r][0])
-        ms, comm, _ = rows[slow]
-        rate = 1000*n/ms
-        ref = (slow, rate, comm/ms*100, max(x[2] for x in rows[:p]), rate/base_rate*100/p)
-        torch.testing.assert_close(result, ref, atol=1e-5, rtol=1e-5,
-                                   msg=lambda s: "Check slowest rank, token count, memory and efficiency. " + s)
-    # Measurements are displayed, never compared to a hardware-specific threshold.
-    tokens = lib["ids"]("the cat sat on the mat ")
-    state = lib["shard"](lib["initial"](49), rank, p)
-    state, _, _ = ns["fit"](tokens, state, 1, tokens[:3], 0)
-    resident = sum(t.numel()*t.element_size() for k in ("w", "m", "v") for t in state[k].values())
-    original = dist.all_reduce
-    comm = 0.
-    def timed(*args, **kwargs):
-        nonlocal comm
-        start = time.perf_counter()
-        value = original(*args, **kwargs)
-        comm += time.perf_counter()-start
-        return value
-    dist.barrier()
-    dist.all_reduce = timed
-    try:
-        start = time.perf_counter()
-        ns["fit"](tokens, state, 3, tokens[:3], 0)
-        ms = (time.perf_counter()-start)*1000
-    finally:
-        dist.all_reduce = original
-    slow, rate, share, size, _ = ns["profile"](3*(len(tokens)-1), ms, comm*1000, resident, 1.)
+    run = assemble(solve, milestone)
+    if p > 1:
+        lib["check_text"](solve, rank, p, trace, smoke=True)
+    # Observe the actual wire format, even when all_gather was imported directly.
+    def capture(original):
+        def gather(*args, **kwargs):
+            buf = args[1] if len(args) > 1 else kwargs["tensor"]
+            assert buf.dtype == torch.float64, "Gather float64 measurements."
+            assert buf.flatten().tolist() == list(rows[rank]), "Gather exact elapsed ms, collective ms and bytes without rounding."
+            return original(*args, **kwargs)
+        return gather
+
+    for fn in ([solve, ns["profile"]] if milestone == 6 else [ns["profile"]]):
+        for n, base_rate, rows in [
+            (90, 3000., [(21., 8., 400), (45., 3., 300), (36., 14., 502)]),
+            (50, 1000., [(20., 2., 97), (20., 8., 116), (18., 9., 5)]),
+            (120, 2400., [(0.375, 0.125, 16777217), (0.25, 0.125, 300), (0.5625, 0., 100)]),
+        ]:
+            trace.clear()
+            with ns["_instrument_collective"]("all_gather", capture):
+                result = fn(n, *rows[rank], base_rate)
+            assert trace == [("all_gather", 3)], "Gather exactly three numbers per rank."
+            slow = max(range(p), key=lambda r: rows[r][0])
+            ms, comm, _ = rows[slow]
+            rate = 1000*n/ms
+            ref = (slow, rate, comm/ms*100, max(x[2] for x in rows[:p]), rate/base_rate*100/p)
+            assert isinstance(result, tuple) and len(result) == 5 and all(type(x) in (float, int) for x in result)
+            assert result[3] == ref[3], "Return the exact maximum byte count."
+            torch.testing.assert_close(result, ref, atol=1e-8, rtol=1e-9,
+                                       msg=lambda s: "Check slowest rank, token count, memory and efficiency. " + s)
+    folder = root / f"benchmark-{p}"
+    # Keep the course monitor's signature binding and trace allocation outside
+    # the timed path. The exported timer still wraps the real Gloo operation.
+    raw_reduce = dist.distributed_c10d.all_reduce
+    with ns["_instrument_collective"]("all_reduce", lambda _: raw_reduce), contextlib.redirect_stdout(io.StringIO()):
+        result = run(["--steps", "4", "--length", "0", "--profile", "--save", str(folder)])
+    tokens = lib["ids"]("the cat sat on the mat " * 2)
+    assert (folder / f"rank-{rank}.pt").is_file(), "Missing checkpoint shard after training."
+    restored = ns["restore"](folder, tokens)
+    history, _, _ = lib["teacher"](tokens, 73, 4, tokens[:3], 0)
+    lib["compare_state"](restored, lib["shard"](history[-1], rank, p), "Benchmark checkpoint")
+    report = result["measurement"]
+    assert report["share"] > 0, "No time recorded for synchronous reductions."
     if not rank:
-        print(f"Profile {p} ranks: {rate:.0f} tokens/s, slowest rank {slow}, {share:.1f}% in reductions, {size} persistent bytes/rank.")
+        print("BENCHMARK", json.dumps(report, allow_nan=False, separators=(",", ":")))
+```
+
+```python file=transformer_run.py
+# GymHub · launcher appended to your transformer project
+# torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
+def _instrument_collective(name, wrap):
+    """Time module calls and direct imports in this single-threaded rank."""
+    import contextlib
+    import torch.distributed as dist
+
+    @contextlib.contextmanager
+    def instrument():
+        original = getattr(dist, name)
+        aliases = [key for key, value in globals().items() if value is original]
+        measured = wrap(original)
+        try:
+            setattr(dist, name, measured)
+            for key in aliases:
+                globals()[key] = measured
+            yield
+        finally:
+            for key in aliases:
+                globals()[key] = original
+            setattr(dist, name, original)
+    return instrument()
+
+
+def _run_project(argv=None):
+    import argparse
+    import hashlib
+    import json
+    import math
+    import os
+    import sys
+    import time
+    from pathlib import Path
+    import torch
+    import torch.distributed as dist
+
+    alphabet = " acehimnorst"
+    parser = argparse.ArgumentParser(description="Train the GymHub character decoder.")
+    parser.add_argument("--steps", type=int, default=16, help="Additional optimizer updates")
+    parser.add_argument("--prompt", default="the ")
+    parser.add_argument("--length", type=int, default=12)
+    parser.add_argument("--temperature", type=float, default=0., help="Zero selects greedy decoding")
+    parser.add_argument("--corpus", type=Path, help="Plain text in the course alphabet")
+    parser.add_argument("--validation", default="the rain is on the sea ")
+    parser.add_argument("--window", type=int, help="Targets per sampled window")
+    parser.add_argument("--batch", type=int, default=1)
+    parser.add_argument("--accumulate", type=int, default=1, help="Micro-batches per update")
+    parser.add_argument("--warmup", type=int, default=0, help="Linear learning-rate warmup updates")
+    parser.add_argument("--patience", type=int, default=0, help="Stop after this many unimproved validations")
+    parser.add_argument("--cuda", action="store_true", help="Use NCCL and one GPU per rank")
+    if _MILESTONE >= 5:
+        parser.add_argument("--resume", type=Path, help="A single set of shards")
+        parser.add_argument("--save", type=Path, help="A fresh output directory")
+    if _MILESTONE >= 6:
+        parser.add_argument("--profile", action="store_true")
+        parser.add_argument("--baseline", type=float, help="Measured one-worker tokens/s")
+    if _MILESTONE >= 7:
+        parser.add_argument("--checkpoints", type=Path, help="New root for committed generations")
+        parser.add_argument("--every", type=int, default=4)
+        parser.add_argument("--fail-at", type=int, help="Simulate losing the last rank during a save")
+        parser.add_argument("--recover", type=Path, help="Root containing committed generations")
+        parser.add_argument("--best", action="store_true")
+    args = parser.parse_args(argv)
+    args.profile = getattr(args, "profile", False)
+    args.recover = getattr(args, "recover", None)
+    args.checkpoints = getattr(args, "checkpoints", None)
+    args.resume = getattr(args, "resume", None)
+    corpus = args.corpus.read_text().strip("\r\n").replace("\n", " ") if args.corpus else "the cat sat on the mat " * 2
+    if len(corpus) < 2 or len(args.validation) < 2 or not args.prompt or set(corpus + args.validation + args.prompt) - set(alphabet):
+        parser.error(f"Use a nonempty prompt and sequences of at least two characters from {alphabet!r}")
+    if min(args.steps, args.batch, args.accumulate) < 1 or min(args.length, args.warmup, args.patience, args.temperature) < 0:
+        parser.error("Check steps, batch size, accumulation, length, warmup, patience and temperature.")
+    if args.window is not None and not 1 <= args.window < len(corpus):
+        parser.error("Choose a positive window shorter than the corpus.")
+    if args.profile and args.baseline is not None and (not math.isfinite(args.baseline) or args.baseline <= 0):
+        parser.error("Use a positive baseline.")
+    if args.resume and args.recover or getattr(args, "best", False) and not args.recover:
+        parser.error("Choose a single restart source. --best requires --recover.")
+    if args.checkpoints and args.every < 1:
+        parser.error("Choose a positive save interval.")
+    if getattr(args, "fail_at", None) is not None and (not args.checkpoints or args.fail_at % args.every):
+        parser.error("Choose a scheduled checkpoint step for --fail-at.")
+    if sys.platform == "darwin":
+        os.environ.setdefault("GLOO_SOCKET_IFNAME", "lo0")
+    device = torch.device("cuda", int(os.environ["LOCAL_RANK"])) if args.cuda else torch.device("cpu")
+    if args.cuda:
+        torch.cuda.set_device(device)
+    owns_group = not dist.is_initialized()
+    if owns_group:
+        dist.init_process_group("nccl" if args.cuda else "gloo")
+    try:
+        world, rank = dist.get_world_size(), dist.get_rank()
+        if world not in (1, 2, 3, 6):
+            parser.error("Choose 1, 2, 3 or 6 processes for six heads.")
+        def encode(text):
+            return torch.tensor([alphabet.index(c) for c in text], device=device)
+        ids, prompt, held = map(encode, (corpus, args.prompt, args.validation))
+        config = dict(corpus=hashlib.sha256(corpus.encode()).hexdigest(), window=args.window,
+                      validation_text=args.validation, batch=args.batch, accumulate=args.accumulate,
+                      warmup=args.warmup, patience=args.patience)
+        seed, cursor, best, stale = 73, 0, float("inf"), 0
+        stride = args.batch * args.accumulate
+
+        def fingerprint(meta):
+            fields = {k: v for k, v in meta.items() if k != "training_sha256"}
+            return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+        def accept(folder, meta):
+            # Called only after the selector verifies all shard hashes.
+            try:
+                step = meta["step"]
+                score, low, count = meta["validation"], meta["best_loss"], meta["stale"]
+                if json.dumps(meta["config"], sort_keys=True) != json.dumps(config, sort_keys=True):
+                    raise ValueError("different corpus or training settings")
+                if (type(meta["seed"]) is not int or meta["seed"] != seed or
+                        type(meta["cursor"]) is not int or meta["cursor"] != step * stride):
+                    raise ValueError("inconsistent sampler seed or cursor")
+                if (type(low) not in (int, float) or not math.isfinite(low) or not 0 <= low <= score or
+                        type(count) is not int or not 0 <= count < step or (count == 0 and low != score)):
+                    raise ValueError("invalid validation history")
+                # Pre-v10 exports have no training digest. Still check every invariant.
+                if "training_sha256" in meta and meta["training_sha256"] != fingerprint(meta):
+                    raise ValueError("training metadata digest mismatch")
+                if restore(folder, ids)["step"] != step:
+                    raise ValueError("optimizer step differs from manifest")
+                return True
+            except (KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
+                if not rank:
+                    print(f"Skipping {folder.name}: {exc}")
+                return False
+
+        if args.recover:
+            args.resume, meta = select_checkpoint(args.recover, args.best, accept=accept)
+            seed, cursor, best, stale = (meta[k] for k in ("seed", "cursor", "best_loss", "stale"))
+        if args.resume:
+            state = restore(args.resume, ids)
+            if not args.recover:
+                cursor = state["step"] * stride
+            if not rank:
+                print(f"Restored step {state['step']} on {world} ranks, next window {cursor}")
+        else:
+            generator = torch.Generator().manual_seed(seed)
+            weights = {}
+            for name in "qkvoabc":
+                shape = {"a": (12, 24), "b": (24, 12)}.get(name, (12, 12))
+                full = torch.randn(*shape, generator=generator) * 0.12
+                axis = 0 if name in ("o", "b") else 1
+                weights[name] = full.chunk(world, dim=axis)[rank].clone().contiguous().to(device)
+            state = {"step": 0, "w": weights}
+            for group in ("m", "v"):
+                state[group] = {k: torch.zeros_like(w) for k, w in weights.items()}
+
+        fail_at = getattr(args, "fail_at", None)
+        if fail_at is not None and not state["step"] < fail_at <= state["step"] + args.steps:
+            parser.error("--fail-at must be within this run's scheduled updates.")
+
+        def save_files(directory, interrupt=False):
+            if rank == 0:
+                directory.mkdir(parents=True, exist_ok=False)
+            dist.barrier()
+            if interrupt and rank == world - 1:
+                raise RuntimeError("Simulated worker loss before checkpoint publication")
+            writer = solve if _MILESTONE == 5 else checkpoint
+            writer(directory, state, ids)
+            dist.barrier()
+
+        def update(current, offset, sampled=None):
+            if not (args.window or args.batch > 1 or args.accumulate > 1 or args.warmup):
+                new, losses, _ = fit(ids, current, 1, prompt, 0)
+                return new, losses[0]
+            # Equal-size windows have equal statistical weight. Apply AdamW once
+            # after all micro-batches, using raw moments at the saved boundary.
+            window = args.window or len(ids)-1
+            step = current["step"] + 1
+            lr = 0.015 * min(1., step / max(1, args.warmup))
+            params = {k: torch.nn.Parameter(t.clone()) for k,t in current["w"].items()}
+            opt = torch.optim.AdamW(params.values(), lr=lr, foreach=False)
+            for k,t in params.items():
+                t.grad = torch.zeros_like(t)
+                opt.state[t] = dict(step=torch.tensor(float(step-1)), exp_avg=current["m"][k].clone(),
+                                    exp_avg_sq=current["v"][k].clone())
+            loss = ids.new_zeros((), dtype=torch.float32)
+            for micro in range(args.accumulate):
+                windows = []
+                for j in range(args.batch):
+                    g = torch.Generator().manual_seed(seed + offset + micro * args.batch + j)
+                    start = torch.randint(len(ids)-window, (), generator=g).item()
+                    if sampled is not None:
+                        sampled.append(start)
+                    windows.append(ids[start:start+window+1])
+                x = torch.cat([features(piece[:-1]) for piece in windows])
+                value, grads = differentiate(x, current["w"], torch.stack(windows)[:, 1:])
+                loss += value.detach() / args.accumulate
+                for k,t in params.items():
+                    t.grad.add_(grads[k].detach(), alpha=1/args.accumulate)
+            norm2 = sum(t.grad.square().sum() for t in params.values())
+            dist.all_reduce(norm2)
+            scale = (norm2.sqrt() + 1e-6).reciprocal().clamp(max=1.)
+            for t in params.values():
+                t.grad.mul_(scale)
+            opt.step()
+            return dict(step=step, w={k:t.detach() for k,t in params.items()},
+                        m={k:opt.state[t]["exp_avg"] for k,t in params.items()},
+                        v={k:opt.state[t]["exp_avg_sq"] for k,t in params.items()}), loss
+
+        def sync():
+            if args.cuda:
+                torch.cuda.synchronize()
+
+        def benchmark():
+            # Keep the original on CPU while measuring CUDA peak allocation.
+            import copy
+            scratch = copy.deepcopy(state)
+            if args.cuda:
+                for group in ("w", "m", "v"):
+                    state[group] = {k: v.cpu() for k, v in state[group].items()}
+            scratch, _ = update(scratch, cursor)
+            def stamp():
+                if not args.cuda:
+                    return time.perf_counter()
+                event = torch.cuda.Event(enable_timing=True)
+                event.record()
+                return event
+            def wrap(original):
+                def timed(*a, **kw):
+                    start = stamp()
+                    value = original(*a, **kw)
+                    spans.append((start, stamp()))
+                    return value
+                return timed
+            trials = []
+            n = args.steps * stride * (args.window or len(ids)-1)
+            for trial in range(3):
+                spans = []
+                sync()
+                dist.barrier()
+                sync()
+                if args.cuda:
+                    torch.cuda.reset_peak_memory_stats()
+                with _instrument_collective("all_reduce", wrap):
+                    start = time.perf_counter()
+                    for i in range(args.steps):
+                        offset = cursor + (1 + trial * args.steps + i) * stride
+                        scratch, _ = update(scratch, offset)
+                    sync()
+                    elapsed = 1000 * (time.perf_counter() - start)
+                if not spans:
+                    raise ValueError("No reductions observed. Use synchronous torch.distributed.all_reduce.")
+                comm = sum(a.elapsed_time(b) if args.cuda else 1000*(b-a) for a,b in spans)
+                memory = torch.cuda.max_memory_allocated() if args.cuda else sum(
+                    t.numel()*t.element_size() for k in ("w","m","v") for t in scratch[k].values())
+                trials.append(profile(n, elapsed, comm, memory, args.baseline or 1.))
+            del scratch
+            if args.cuda:
+                for group in ("w", "m", "v"):
+                    state[group] = {k: v.to(device) for k, v in state[group].items()}
+            slow, rate, share, _, efficiency = sorted(trials, key=lambda row: row[1])[1]
+            size = max(t[3] for t in trials)
+            rates = [round(t[1], 2) for t in trials]
+            if not rank:
+                metric = "peak CUDA allocation" if args.cuda else "persistent tensor bytes"
+                print(f"Profile {world} ranks: {rate:.2f} tokens/s, slowest rank {slow}, {share:.1f}% in reductions, {metric} {size}")
+                print(f"Trial range {min(rates)}–{max(rates)} tokens/s")
+                if args.baseline:
+                    print(f"Efficiency {efficiency:.2f}%")
+            return dict(ranks=world, rates=rates, slow=slow, share=round(share, 3), memory=size, tokens=n)
+
+        measurement = benchmark() if args.profile else None
+        if args.checkpoints and not rank:
+            args.checkpoints.mkdir(parents=True, exist_ok=False)
+        losses, validation, sampled = [], [], []
+        for _ in range(args.steps):
+            state, value = update(state, cursor, sampled if argv is not None else None)
+            cursor += args.batch*args.accumulate
+            losses.append(value.item())
+            score = validation_loss(held, state).item()
+            if not math.isfinite(score):
+                raise ValueError("Nonfinite validation loss")
+            validation.append(score)
+            best, stale = (score, 0) if score < best else (best, stale+1)
+            step = state["step"]
+            if args.checkpoints and step % args.every == 0:
+                folder = args.checkpoints / f"step-{step}"
+                save_files(folder, args.fail_at == step)
+                if rank == 0:
+                    meta = dict(world=world, step=step, cursor=cursor, validation=score,
+                                seed=seed, stale=stale, best_loss=best, config=config)
+                    commit(folder, dict(meta, training_sha256=fingerprint(meta)))
+                dist.barrier()
+            if args.patience and stale >= args.patience:
+                if fail_at is not None:
+                    raise ValueError("Early stopping prevented the requested worker interruption")
+                if not rank:
+                    print("Early stopping at", step)
+                break
+
+        # Sample only after the measured training window. Rank zero draws
+        # from normalized class probabilities and shares each decision.
+        seq = prompt.clone()
+        rng = torch.Generator().manual_seed(seed + state["step"])
+        with torch.no_grad():
+            for _ in range(args.length):
+                row = block(features(seq[-12:]), state["w"])[2][0,-1].contiguous()
+                scores = row.new_empty(row.numel()*world)
+                dist.all_gather_into_tensor(scores, row)
+                token = seq.new_empty(1)
+                if not rank:
+                    if args.temperature:
+                        probs = torch.softmax(scores.cpu() / args.temperature, 0)
+                        token.copy_(torch.multinomial(probs, 1, generator=rng))
+                    else:
+                        token[0] = scores.argmax()
+                dist.broadcast(token, 0)
+                seq = torch.cat([seq, token])
+        if rank == 0:
+            print("Training loss:", " ".join(f"{v:.4f}" for v in losses))
+            print("Validation loss (after update):", " ".join(f"{v:.4f}" for v in validation))
+            print(f"Validation perplexity: {math.exp(min(700.,score)):.3f}")
+            print("Sample:", "".join(alphabet[i] for i in seq.tolist()))
+            print(f"Step {state['step']} on {world} ranks")
+        if getattr(args, "save", None):
+            save_files(args.save)
+            if rank == 0:
+                print("Saved", args.save)
+        return dict(state=state, sampled=sampled, validation=validation, losses=losses,
+                    sequence=seq, measurement=measurement)
+    finally:
+        if owns_group:
+            dist.destroy_process_group()
+
+
+if __name__ == "__main__":
+    _run_project()
 ```
 
 ### Hints
@@ -5497,7 +5888,7 @@ A file rename protects one worker's output. A **manifest** makes the whole group
 
 #### Resume the data stream too
 
-For deterministic replay store the seed, the index of the next training window, the optimizer step and the run configuration. The launcher derives each sampled window from the seed and cursor, so a different worker count reads the same data. A job using dropout would also need the relevant generator states. Use the latest valid step to minimize lost work. Choose the lowest validation loss for evaluation.
+For deterministic replay store the seed, the index of the next training window, the optimizer step and the run configuration. The launcher derives each sampled window from the seed and cursor, so a different worker count reads the same data. The next window index is completed updates × micro-batches per update × windows per micro-batch. At step 4 with two of each the next index must be 16. Even if every tensor digest matches, resuming at index 0 silently repeats examples. A job using dropout would also need the relevant generator states. Use the latest valid step to minimize lost work. Choose the lowest validation loss for evaluation.
 
 A real rank failure can leave its peers blocked in a collective. Stop the failed group, start a fresh group and read the same selected generation on every rank. Here the launcher handles process lifetime and you implement the checkpoint protocol.
 
@@ -5534,9 +5925,11 @@ Keep the earlier helpers, including `profile`, `checkpoint`, `restore` and `fit`
 
 **Publish.** The coordinator calls `commit(folder, meta)` after a barrier. A fresh `step-N` directory must contain exactly `rank-0.pt` through `rank-{world-1}.pt`. Raise `ValueError` if the set differs. The metadata dictionary contains integers `world`, `step`, `seed`, `cursor`, a finite numeric `validation` loss and possibly additional run settings. Preserve all fields. Atomically publish `manifest.json` with keys `meta` and `sha256`. The latter maps each filename to the lowercase SHA-256 hex digest of its bytes.
 
-**Select.** Implement `select_checkpoint(root, best=False)` and call it from `solve`. Examine `step-N` directories. Ignore missing or malformed manifests, mismatched step numbers, absent or extra shards, and any digest mismatch. World sizes are 1, 2, 3 or 6. Return `(folder, meta)` as a Path and dictionary. Choose the greatest valid numeric step by default. With `best=True` minimize validation loss and prefer the later step in a tie. Raise `ValueError` if nothing qualifies.
+**Select.** Implement `select_checkpoint(root, best=False, accept=None)` and call it from `solve`. Examine `step-N` directories. Ignore missing or malformed manifests, mismatched step numbers, absent or extra shards, and any digest mismatch. World sizes are 1, 2, 3 or 6. Return `(folder, meta)` as a Path and dictionary. Choose the greatest valid numeric step by default. With `best=True` minimize validation loss and prefer the later step in a tie. Raise `ValueError` if nothing qualifies.
 
-The grader stops a writer before publication, truncates a newer committed shard and starts a fresh group. It checks both selection rules, all restored weights and moments, three replayed updates and generation. Both 2 → 3 and 3 → 2 are tested.
+Validate integer types strictly, including seed and cursor. Booleans do not count as integers. Step and cursor must be nonnegative. When `accept` is supplied, call `accept(folder, meta)` after validating the hashes and skip the generation if it returns false. This allows the launcher to check run settings, validation history, the optimizer step and the next window before ranking. If you have an older draft, add this optional parameter and check to your selector.
+
+Choose **Verify project** to run your assembled project with the download launcher. The runner measures scaling, stops a writer at step 8, damages step 6 and restarts from step 4. It uses two windows per micro-batch and accumulates twice, so four further updates must replay precisely 16 windows. Compare the final weights, both AdamW moments, training and validation curves and generated text with an uninterrupted run. Both 2 → 3 and 3 → 2 are tested.
 
 #### Run a failure drill
 
@@ -5562,7 +5955,8 @@ def commit(folder, meta):
     raise NotImplementedError
 
 
-def select_checkpoint(root, best=False):
+def select_checkpoint(root, best=False, accept=None):
+    # Check accept(folder, meta) after shard validation and before ranking.
     raise NotImplementedError
 
 
@@ -5797,7 +6191,7 @@ def commit(folder, meta):
     tmp.replace(folder / "manifest.json")
 
 
-def select_checkpoint(root, best=False):
+def select_checkpoint(root, best=False, accept=None):
     candidates = []
     for folder in Path(root).glob("step-*"):
         try:
@@ -5815,11 +6209,13 @@ def select_checkpoint(root, best=False):
                 continue
             if any(hashlib.sha256((folder / n).read_bytes()).hexdigest() != hashes[n] for n in names):
                 continue
-            if type(meta["cursor"]) is not int or type(meta["seed"]) is not int:
+            if type(meta["cursor"]) is not int or type(meta["seed"]) is not int or meta["cursor"] < 0:
+                continue
+            if accept is not None and not accept(folder, meta):
                 continue
             key = (meta["validation"] if best else 0, -step)
             candidates.append((key, folder, meta))
-        except (OSError, KeyError, TypeError, ValueError):
+        except (OSError, KeyError, TypeError, ValueError, OverflowError):
             continue
     if not candidates:
         raise ValueError("No complete checkpoint")
@@ -5834,33 +6230,37 @@ def solve(root, best=False):
 ### Files
 ```python file=problem.py
 from pathlib import Path
-import os
+import contextlib
+import hashlib
+import io
 import json
+import os
 import runpy
 import tempfile
-import hashlib
 
 
 def build():
     worker = Path(__file__).resolve().parents[1] / "dist_gradient" / "workers.py"
     helpers = runpy.run_path(str(worker))
     problem = helpers["problem"](__file__)
-    expected = problem.reference
 
     def run(module, args):
         size, = args
-        message = expected(size)
+        message = problem.reference(size)
         with tempfile.TemporaryDirectory(prefix="failure-") as tmp:
             env = {"RECOVERY_ROOT": tmp}
+            if size == 2:
+                helpers["launch"](__file__, module.__file__, 1, env | {"PHASE": "baseline"})
             try:
                 helpers["launch"](__file__, module.__file__, size, env | {"PHASE": "save"})
-            except AssertionError as exc:
-                if "SIMULATED_RANK_LOSS" not in str(exc):
+            except AssertionError:
+                if not (Path(tmp) / "interrupted").is_file():
                     raise
             else:
                 raise AssertionError("Missing worker interruption")
-            # Simulate disk damage in the newest committed generation.
-            path = Path(tmp) / "step-6" / "rank-0.pt"
+            root = Path(tmp) / "runs"
+            assert not (root / "step-8" / "manifest.json").exists(), "Never publish a partial generation."
+            path = root / "step-6" / "rank-0.pt"
             path.write_bytes(path.read_bytes()[:-13])
             helpers["launch"](__file__, module.__file__, 5-size, env | {"PHASE": "load"})
         return message
@@ -5869,90 +6269,116 @@ def build():
     return problem
 
 
+def protocols(ns, solve, old):
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        folder = root / "step-10"
+        folder.mkdir()
+        meta = dict(step=10, world=old, seed=21, cursor=40, validation=1.1, run="trial")
+        for i in range(old-1):
+            (folder / f"rank-{i}.pt").write_bytes(b"complete")
+        def reject():
+            try:
+                ns["commit"](folder, dict(meta))
+            except ValueError:
+                assert not (folder / "manifest.json").exists(), "Never publish an invalid set."
+                return
+            raise AssertionError("Reject a missing or extra rank before publishing.")
+        reject()
+        (folder / f"rank-{old-1}.pt").write_bytes(b"complete")
+        extra = folder / "rank-99.pt"
+        extra.write_bytes(b"extra")
+        reject()
+        extra.unlink()
+        manifest = folder / "manifest.json"
+        manifest.write_text("{")
+        try:
+            solve(root, False)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("No valid generations must raise ValueError.")
+        manifest.unlink()
+        with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
+            ns["commit"](folder, dict(meta))
+        assert any(len(c.args) >= 2 and Path(c.args[1]) == manifest and
+                   Path(c.args[0]) != manifest for c in moved.call_args_list + renamed.call_args_list), "Publish the manifest by atomic rename."
+        data = json.loads(manifest.read_text())
+        assert data["meta"] == meta, "Preserve validation, sampler and run metadata."
+        assert data["sha256"] == {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+                                  for f in folder.glob("rank-*.pt")}, "Hash every saved shard."
+        other = root / "step-9"
+        other.mkdir()
+        for f in folder.glob("rank-*.pt"):
+            (other / f.name).write_bytes(f.read_bytes())
+        older = dict(meta, step=9, cursor=36)
+        ns["commit"](other, older.copy())
+        for fn in (solve, ns["select_checkpoint"]):
+            for best in (True, False):
+                assert fn(root, best) == (folder, meta), "Choose the later numeric step on a tie."
+            for field, bad in [("step", 11), ("cursor", "40"), ("seed", True), ("cursor", -1),
+                               ("world", False), ("validation", float("nan"))]:
+                manifest.write_text(json.dumps(dict(data, meta=dict(meta, **{field: bad}))))
+                assert fn(root) == (other, older), f"Reject invalid {field} metadata."
+            manifest.write_text(json.dumps(data))
+            extra.write_bytes(b"unexpected")
+            assert fn(root) == (other, older), "Reject extra shards when reading."
+            extra.unlink()
+            manifest.write_text(json.dumps(dict(data, meta=dict(meta, validation=1.5))))
+            assert fn(root, True) == (other, older), "Choose the lowest intact validation loss."
+            manifest.write_text(json.dumps(data))
+        assert ns["select_checkpoint"](root, accept=lambda f, m: f != folder) == (other, older), "Apply accept before ranking."
+
+
 def check(solve, rank, p, trace):
     import torch
-    import torch.distributed as dist
     base = Path(__file__).resolve().parents[1]
-    lib = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))
+    shared = runpy.run_path(str(base / "dist_transformer_profile" / "verification.py"))
     ns = solve.__globals__
-    for fn in ("commit", "select_checkpoint", "profile", "checkpoint", "restore", "fit"):
+    for fn in ("commit", "select_checkpoint", "profile", "checkpoint", "restore", "fit", "differentiate"):
         assert callable(ns.get(fn)), f"Missing project function {fn}."
-    root = Path(os.environ["RECOVERY_ROOT"])
-    saving = os.environ["PHASE"] == "save"
-    old = p if saving else 5-p
-    tokens = lib["ids"]("the cat sat on the mat ")
-    history, _, _ = lib["teacher"](tokens, 21, 7, tokens[:3], 0)
-    def metadata(step):
-        return dict(step=step, world=old, validation={2: 1.1, 4: 1.4, 6: 0.9}[step],
-                    seed=21, cursor=step*22, run="trial")
-    if saving:
-        for step in (2, 4, 6, 7):
-            folder = root / f"step-{step}"
-            folder.mkdir(exist_ok=True)
-            if step == 7 and rank == p-1:
-                print("SIMULATED_RANK_LOSS", flush=True)
+    tmp = Path(os.environ["RECOVERY_ROOT"])
+    root = tmp / "runs"
+    phase = os.environ["PHASE"]
+    if phase == "baseline":
+        shared["measure"](solve, rank, p, trace, tmp, 7)
+        return
+    run = shared["assemble"](solve, 7)
+    options = ["--window", "9", "--batch", "2", "--accumulate", "2", "--warmup", "3", "--length", "5"]
+    if phase == "save":
+        protocols(ns, solve, p)
+        try:
+            run(options + ["--steps", "8", "--checkpoints", str(root), "--every", "2", "--fail-at", "8"])
+        except RuntimeError as exc:
+            if rank == p-1 and "Simulated worker loss" in str(exc):
+                (tmp / "interrupted").touch()
                 os._exit(86)
-            state = lib["shard"](history[step-1], rank, p)
-            ns["checkpoint"](folder, state, tokens)
-            if step == 7:
-                return
-            dist.barrier()
-            if rank == 0:
-                meta = metadata(step)
-                from unittest.mock import patch
-                with patch("os.replace", wraps=os.replace) as moved, patch("os.rename", wraps=os.rename) as renamed:
-                    ns["commit"](folder, dict(meta))
-                assert any(len(c.args) >= 2 and Path(c.args[1]) == folder / "manifest.json" and
-                           Path(c.args[0]) != Path(c.args[1]) for c in moved.call_args_list + renamed.call_args_list), "Publish the manifest by atomic rename."
-                data = json.loads((folder / "manifest.json").read_text())
-                assert data["meta"] == meta, "Preserve validation, sampler and run metadata."
-                assert data["sha256"] == {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-                                          for f in folder.glob("rank-*.pt")}, "Hash every saved shard."
-            dist.barrier()
-    else:
-        with tempfile.TemporaryDirectory() as scratch:
-            folder = Path(scratch) / "step-4"
-            folder.mkdir()
-            (folder / "rank-0.pt").write_bytes(b"partial")
-            try:
-                ns["commit"](folder, metadata(4))
-            except ValueError:
-                pass
-            else:
-                raise AssertionError("Reject a missing rank before publishing.")
-            (folder / "manifest.json").write_text("{")
-            try:
-                solve(Path(scratch), False)
-            except ValueError:
-                pass
-            else:
-                raise AssertionError("No valid generations must raise ValueError.")
-            for step in (9, 10):
-                folder = Path(scratch) / f"step-{step}"
-                folder.mkdir()
-                for i in range(old):
-                    (folder / f"rank-{i}.pt").write_bytes(b"complete")
-                ns["commit"](folder, dict(metadata(2), step=step))
-            for best in (True, False):
-                assert Path(solve(Path(scratch), best)[0]).name == "step-10", "Choose the later numeric step on a tie."
-        for fn, best, step in [(solve, False, 4), (solve, True, 2), (ns["select_checkpoint"], False, 4)]:
-            folder, meta = fn(root, best)
-            assert Path(folder) == root / f"step-{step}" and meta == metadata(step), "Skip damaged or incomplete generations and apply the requested selection rule."
+            raise
+        raise AssertionError("Expected a worker loss at step 8.")
+    old = 5-p
+    for fn in (solve, ns["select_checkpoint"]):
+        folder, meta = fn(root)
+        assert folder == root / "step-4", "Skip damaged or incomplete generations."
+        assert meta["world"] == old and meta["cursor"] == 16 and meta["seed"] == 73, "Preserve sampler state."
+    shared["measure"](solve, rank, p, trace, tmp, 7)
+    with contextlib.redirect_stdout(io.StringIO()):
+        control = run(options + ["--steps", "8"])
         trace.clear()
-        restored = ns["restore"](folder, tokens)
-        lib["compare_state"](restored, lib["shard"](history[3], rank, p), "Recovered")
-        result, _, _ = ns["fit"](tokens, restored, 3, tokens[:3], 0)
-        assert trace == lib["schedule"](tokens)*3, "Replay only steps 5 through 7."
-        lib["compare_state"](result, lib["shard"](history[6], rank, p), "Replay")
-        lib["check_text"](solve, rank, p, trace, smoke=True)
-        trace.clear()
-        profile = ns["profile"](100, 10*(rank+1), 2, 1024-rank, 5000.)
-        rate = 10000. / p
-        assert trace == [("all_gather", 3)], "Check the profiler gather."
-        torch.testing.assert_close(profile, (p-1, rate, 20./p, 1024, rate*100/(5000*p)),
-                                   atol=1e-5, rtol=1e-5)
-        if rank == 0:
-            print(f"Recovered {old} → {p} ranks. Ignored partial step 7 and damaged step 6. Replayed 5–7 from step 4. All weights and moments match.")
+        resumed = run(options + ["--steps", "4", "--recover", str(root), "--save", str(tmp / "final")])
+    assert resumed["sampled"] == control["sampled"][16:], "Resume at the next window of the shuffled stream."
+    assert resumed["state"]["step"] == 8
+    compare = runpy.run_path(str(base / "dist_transformer_text" / "language.py"))["compare_state"]
+    compare(resumed["state"], control["state"], "Replay")
+    final = torch.load(tmp / "final" / f"rank-{rank}.pt", weights_only=True, map_location="cpu")
+    assert final.pop("rank") == rank and final.pop("world") == p
+    compare(final, control["state"], "Final checkpoint")
+    for name in ("losses", "validation"):
+        torch.testing.assert_close(resumed[name], control[name][4:], atol=0.00015, rtol=0.0002)
+    torch.testing.assert_close(resumed["sequence"], control["sequence"])
+    if not rank:
+        print(f"Recovered {old} → {p} ranks. Ignored partial step 8 and damaged step 6. Replayed 16 windows from step 4.")
+        print(f"VERIFIED {old}->{p} windows=16 weights=ok moments=ok losses=ok sample=ok")
 ```
 
 ### Hints

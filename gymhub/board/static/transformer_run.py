@@ -1,8 +1,31 @@
 # GymHub · launcher appended to your transformer project
 # torchrun --master-addr=127.0.0.1 --nproc-per-node=2 transformer.py --steps 16
-def _run_project():
+def _instrument_collective(name, wrap):
+    """Time module calls and direct imports in this single-threaded rank."""
+    import contextlib
+    import torch.distributed as dist
+
+    @contextlib.contextmanager
+    def instrument():
+        original = getattr(dist, name)
+        aliases = [key for key, value in globals().items() if value is original]
+        measured = wrap(original)
+        try:
+            setattr(dist, name, measured)
+            for key in aliases:
+                globals()[key] = measured
+            yield
+        finally:
+            for key in aliases:
+                globals()[key] = original
+            setattr(dist, name, original)
+    return instrument()
+
+
+def _run_project(argv=None):
     import argparse
     import hashlib
+    import json
     import math
     import os
     import sys
@@ -37,7 +60,7 @@ def _run_project():
         parser.add_argument("--fail-at", type=int, help="Simulate losing the last rank during a save")
         parser.add_argument("--recover", type=Path, help="Root containing committed generations")
         parser.add_argument("--best", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.profile = getattr(args, "profile", False)
     args.recover = getattr(args, "recover", None)
     args.checkpoints = getattr(args, "checkpoints", None)
@@ -49,7 +72,7 @@ def _run_project():
         parser.error("Check steps, batch size, accumulation, length, warmup, patience and temperature.")
     if args.window is not None and not 1 <= args.window < len(corpus):
         parser.error("Choose a positive window shorter than the corpus.")
-    if args.profile and args.baseline is not None and args.baseline <= 0:
+    if args.profile and args.baseline is not None and (not math.isfinite(args.baseline) or args.baseline <= 0):
         parser.error("Use a positive baseline.")
     if args.resume and args.recover or getattr(args, "best", False) and not args.recover:
         parser.error("Choose a single restart source. --best requires --recover.")
@@ -62,7 +85,9 @@ def _run_project():
     device = torch.device("cuda", int(os.environ["LOCAL_RANK"])) if args.cuda else torch.device("cpu")
     if args.cuda:
         torch.cuda.set_device(device)
-    dist.init_process_group("nccl" if args.cuda else "gloo")
+    owns_group = not dist.is_initialized()
+    if owns_group:
+        dist.init_process_group("nccl" if args.cuda else "gloo")
     try:
         world, rank = dist.get_world_size(), dist.get_rank()
         if world not in (1, 2, 3, 6):
@@ -74,18 +99,43 @@ def _run_project():
                       validation_text=args.validation, batch=args.batch, accumulate=args.accumulate,
                       warmup=args.warmup, patience=args.patience)
         seed, cursor, best, stale = 73, 0, float("inf"), 0
+        stride = args.batch * args.accumulate
+
+        def fingerprint(meta):
+            fields = {k: v for k, v in meta.items() if k != "training_sha256"}
+            return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+        def accept(folder, meta):
+            # Called only after the selector verifies all shard hashes.
+            try:
+                step = meta["step"]
+                score, low, count = meta["validation"], meta["best_loss"], meta["stale"]
+                if json.dumps(meta["config"], sort_keys=True) != json.dumps(config, sort_keys=True):
+                    raise ValueError("different corpus or training settings")
+                if (type(meta["seed"]) is not int or meta["seed"] != seed or
+                        type(meta["cursor"]) is not int or meta["cursor"] != step * stride):
+                    raise ValueError("inconsistent sampler seed or cursor")
+                if (type(low) not in (int, float) or not math.isfinite(low) or not 0 <= low <= score or
+                        type(count) is not int or not 0 <= count < step or (count == 0 and low != score)):
+                    raise ValueError("invalid validation history")
+                # Pre-v10 exports have no training digest. Still check every invariant.
+                if "training_sha256" in meta and meta["training_sha256"] != fingerprint(meta):
+                    raise ValueError("training metadata digest mismatch")
+                if restore(folder, ids)["step"] != step:
+                    raise ValueError("optimizer step differs from manifest")
+                return True
+            except (KeyError, TypeError, ValueError, OverflowError, OSError) as exc:
+                if not rank:
+                    print(f"Skipping {folder.name}: {exc}")
+                return False
+
         if args.recover:
-            args.resume, meta = select_checkpoint(args.recover, args.best)
-            if meta.get("config") != config:
-                parser.error("Recover with the original corpus and training settings.")
+            args.resume, meta = select_checkpoint(args.recover, args.best, accept=accept)
             seed, cursor, best, stale = (meta[k] for k in ("seed", "cursor", "best_loss", "stale"))
         if args.resume:
             state = restore(args.resume, ids)
-            if args.recover:
-                if state["step"] != meta["step"]:
-                    raise ValueError("Manifest step differs from optimizer state")
-            else:
-                cursor = state["step"] * args.batch * args.accumulate
+            if not args.recover:
+                cursor = state["step"] * stride
             if not rank:
                 print(f"Restored step {state['step']} on {world} ranks, next window {cursor}")
         else:
@@ -100,6 +150,10 @@ def _run_project():
             for group in ("m", "v"):
                 state[group] = {k: torch.zeros_like(w) for k, w in weights.items()}
 
+        fail_at = getattr(args, "fail_at", None)
+        if fail_at is not None and not state["step"] < fail_at <= state["step"] + args.steps:
+            parser.error("--fail-at must be within this run's scheduled updates.")
+
         def save_files(directory, interrupt=False):
             if rank == 0:
                 directory.mkdir(parents=True, exist_ok=False)
@@ -110,7 +164,7 @@ def _run_project():
             writer(directory, state, ids)
             dist.barrier()
 
-        def update(current, offset):
+        def update(current, offset, sampled=None):
             if not (args.window or args.batch > 1 or args.accumulate > 1 or args.warmup):
                 new, losses, _ = fit(ids, current, 1, prompt, 0)
                 return new, losses[0]
@@ -131,6 +185,8 @@ def _run_project():
                 for j in range(args.batch):
                     g = torch.Generator().manual_seed(seed + offset + micro * args.batch + j)
                     start = torch.randint(len(ids)-window, (), generator=g).item()
+                    if sampled is not None:
+                        sampled.append(start)
                     windows.append(ids[start:start+window+1])
                 x = torch.cat([features(piece[:-1]) for piece in windows])
                 value, grads = differentiate(x, current["w"], torch.stack(windows)[:, 1:])
@@ -152,53 +208,69 @@ def _run_project():
                 torch.cuda.synchronize()
 
         def benchmark():
-            # Warm up on a scratch state. Measure a separate window, without
-            # validation, I/O or sampling. CUDA events time work on the stream.
+            # Keep the original on CPU while measuring CUDA peak allocation.
             import copy
-            warm, _ = update(copy.deepcopy(state), cursor)
-            sync()
+            scratch = copy.deepcopy(state)
             if args.cuda:
-                torch.cuda.reset_peak_memory_stats()
-            original, spans = dist.all_reduce, []
+                for group in ("w", "m", "v"):
+                    state[group] = {k: v.cpu() for k, v in state[group].items()}
+            scratch, _ = update(scratch, cursor)
             def stamp():
                 if not args.cuda:
                     return time.perf_counter()
                 event = torch.cuda.Event(enable_timing=True)
                 event.record()
                 return event
-            def timed(*a, **kw):
-                start = stamp()
-                value = original(*a, **kw)
-                spans.append((start, stamp()))
-                return value
-            dist.barrier()
-            sync()
-            start = time.perf_counter()
-            dist.all_reduce = timed
-            try:
-                for i in range(args.steps):
-                    warm, _ = update(warm, cursor + i * args.batch * args.accumulate)
+            def wrap(original):
+                def timed(*a, **kw):
+                    start = stamp()
+                    value = original(*a, **kw)
+                    spans.append((start, stamp()))
+                    return value
+                return timed
+            trials = []
+            n = args.steps * stride * (args.window or len(ids)-1)
+            for trial in range(3):
+                spans = []
                 sync()
-                elapsed = 1000 * (time.perf_counter() - start)
-            finally:
-                dist.all_reduce = original
-            comm = sum(a.elapsed_time(b) if args.cuda else 1000*(b-a) for a,b in spans)
-            memory = torch.cuda.max_memory_allocated() if args.cuda else sum(
-                t.numel()*t.element_size() for k in ("w","m","v") for t in warm[k].values())
-            n = args.steps * args.batch * args.accumulate * (args.window or len(ids)-1)
-            slow, rate, share, size, efficiency = profile(n, elapsed, comm, memory, args.baseline or 1.)
+                dist.barrier()
+                sync()
+                if args.cuda:
+                    torch.cuda.reset_peak_memory_stats()
+                with _instrument_collective("all_reduce", wrap):
+                    start = time.perf_counter()
+                    for i in range(args.steps):
+                        offset = cursor + (1 + trial * args.steps + i) * stride
+                        scratch, _ = update(scratch, offset)
+                    sync()
+                    elapsed = 1000 * (time.perf_counter() - start)
+                if not spans:
+                    raise ValueError("No reductions observed. Use synchronous torch.distributed.all_reduce.")
+                comm = sum(a.elapsed_time(b) if args.cuda else 1000*(b-a) for a,b in spans)
+                memory = torch.cuda.max_memory_allocated() if args.cuda else sum(
+                    t.numel()*t.element_size() for k in ("w","m","v") for t in scratch[k].values())
+                trials.append(profile(n, elapsed, comm, memory, args.baseline or 1.))
+            del scratch
+            if args.cuda:
+                for group in ("w", "m", "v"):
+                    state[group] = {k: v.to(device) for k, v in state[group].items()}
+            slow, rate, share, _, efficiency = sorted(trials, key=lambda row: row[1])[1]
+            size = max(t[3] for t in trials)
+            rates = [round(t[1], 2) for t in trials]
             if not rank:
                 metric = "peak CUDA allocation" if args.cuda else "persistent tensor bytes"
                 print(f"Profile {world} ranks: {rate:.2f} tokens/s, slowest rank {slow}, {share:.1f}% in reductions, {metric} {size}")
+                print(f"Trial range {min(rates)}–{max(rates)} tokens/s")
                 if args.baseline:
                     print(f"Efficiency {efficiency:.2f}%")
-        if args.profile:
-            benchmark()
+            return dict(ranks=world, rates=rates, slow=slow, share=round(share, 3), memory=size, tokens=n)
+
+        measurement = benchmark() if args.profile else None
         if args.checkpoints and not rank:
             args.checkpoints.mkdir(parents=True, exist_ok=False)
-        losses, validation = [], []
+        losses, validation, sampled = [], [], []
         for _ in range(args.steps):
-            state, value = update(state, cursor)
+            state, value = update(state, cursor, sampled if argv is not None else None)
             cursor += args.batch*args.accumulate
             losses.append(value.item())
             score = validation_loss(held, state).item()
@@ -211,10 +283,13 @@ def _run_project():
                 folder = args.checkpoints / f"step-{step}"
                 save_files(folder, args.fail_at == step)
                 if rank == 0:
-                    commit(folder, dict(world=world, step=step, cursor=cursor, validation=score,
-                                        seed=seed, stale=stale, best_loss=best, config=config))
+                    meta = dict(world=world, step=step, cursor=cursor, validation=score,
+                                seed=seed, stale=stale, best_loss=best, config=config)
+                    commit(folder, dict(meta, training_sha256=fingerprint(meta)))
                 dist.barrier()
             if args.patience and stale >= args.patience:
+                if fail_at is not None:
+                    raise ValueError("Early stopping prevented the requested worker interruption")
                 if not rank:
                     print("Early stopping at", step)
                 break
@@ -247,8 +322,11 @@ def _run_project():
             save_files(args.save)
             if rank == 0:
                 print("Saved", args.save)
+        return dict(state=state, sampled=sampled, validation=validation, losses=losses,
+                    sequence=seq, measurement=measurement)
     finally:
-        dist.destroy_process_group()
+        if owns_group:
+            dist.destroy_process_group()
 
 
 if __name__ == "__main__":

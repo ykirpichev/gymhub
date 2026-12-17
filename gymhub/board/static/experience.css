@@ -988,3 +988,16 @@
 .transformer-project pre[hidden] { display: none; }
 .transformer-project .project-curve svg { height: 76px; width: 100%; }
 .transformer-project .project-curve strong { color: var(--good); }
+
+/* Transformer project measurements */
+.project-experiment:not(:empty) { margin-top: 10px; border-top: 1px solid var(--line); }
+.project-bench, .project-verification { padding-top: 10px; font-variant-numeric: tabular-nums; }
+.project-verification { line-height: 1.6; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.project-verification strong, .project-choice { color: var(--good); }
+.project-bench select { padding: 5px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+.project-bench select[hidden] { display: none; }
+.project-reading { margin: 12px 0; }
+.project-reading > div:first-child, .project-bench label { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; }
+.project-reading > div + div { height: 7px; background: var(--accent); margin-top: 4px; border-radius: 4px; }
+.project-reading > div:nth-child(3) { background: var(--muted); height: 4px; }
+.project-choice { font-weight: 600; padding: 8px 0 2px; }

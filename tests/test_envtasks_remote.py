@@ -152,10 +152,20 @@ exports.commands = {registerCommand:(name,fn)=>exports.commands[name]=fn};
 """)
     with subprocess.Popen(["node", "proxy.js", str(port), "1", "secret"], cwd=tmp_path) as server:
         try:
-            for _ in range(100):
+            # The Unix socket can appear before the HTTP listener is ready.
+            import socket
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                assert server.poll() is None, "editor proxy exited during startup"
                 if (tmp_path / "help.sock").exists():
-                    break
+                    try:
+                        with socket.create_connection(("127.0.0.1", port), timeout=.5):
+                            break
+                    except OSError:
+                        pass
                 time.sleep(.02)
+            else:
+                pytest.fail("editor proxy did not start both listeners")
             with pytest.raises(urllib.error.HTTPError) as denied:
                 urllib.request.urlopen(root + "/wrong/gymhub/help", timeout=3)
             assert denied.value.code == 404

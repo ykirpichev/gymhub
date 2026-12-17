@@ -268,6 +268,27 @@ def test_exported_project_restarts_with_the_same_training_state(lab, tmp_path):
         torch.testing.assert_close(*states, atol=0.00015, rtol=0.0002)
 
 
+def test_grader_uses_download_launcher(lab):
+    bundled = lab.problem_dir("dist_transformer_profile") / "transformer_run.py"
+    assert bundled.read_bytes() == STARTER.with_name("transformer_run.py").read_bytes()
+
+
+def test_direct_import_collective_profile(lab, tmp_path, capsys):
+    pytest.importorskip("torch")
+    slug = "dist_transformer_profile"
+    src = lab.references(slug)["python"].read_text()
+    file = tmp_path / "direct.py"
+    file.write_text("from torch.distributed import all_reduce\n" + src.replace("dist.all_reduce(", "all_reduce("))
+    problem = load_gym(lab.root).load(slug)
+    for size in (2, 3):
+        problem.call(load_module(file), [size])
+    rows = [json.loads(line.split("BENCHMARK ")[1]) for line in capsys.readouterr().out.splitlines()
+            if "BENCHMARK " in line]
+    assert [r["ranks"] for r in rows] == [1, 2, 3]
+    assert all(0 < r["share"] <= 100 and len(r["rates"]) == 3 and min(r["rates"]) > 0 for r in rows)
+    assert [r["memory"] for r in rows] == [15552, 7776, 5184]
+
+
 def test_recovery_export_replays_minibatches(lab, tmp_path):
     torch = pytest.importorskip("torch")
     if not torch.distributed.is_gloo_available():
@@ -276,7 +297,7 @@ def test_recovery_export_replays_minibatches(lab, tmp_path):
     script.write_text(lab.references("dist_transformer_recover")["python"].read_text()
                       + "\n_MILESTONE = 7\n" + STARTER.with_name("transformer_run.py").read_text())
 
-    def launch(size, steps, *options):
+    def launch(size, steps, *options, expected_error=None):
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
@@ -285,7 +306,9 @@ def test_recovery_export_replays_minibatches(lab, tmp_path):
              f"--master-port={port}", f"--nproc-per-node={size}", str(script), "--steps", str(steps),
              "--window", "12", "--batch", "2", "--accumulate", "2", "--warmup", "3", *options],
             cwd=tmp_path, capture_output=True, text=True, timeout=90)
-        if "--fail-at" in options:
+        if expected_error:
+            assert run.returncode and expected_error in run.stderr
+        elif "--fail-at" in options:
             assert run.returncode and "Simulated worker loss" in run.stderr
         else:
             assert run.returncode == 0, run.stderr
@@ -293,6 +316,22 @@ def test_recovery_export_replays_minibatches(lab, tmp_path):
 
     launch(2, 6, "--checkpoints", "runs", "--every", "2", "--fail-at", "6")
     assert not (tmp_path/"runs/step-6/manifest.json").exists()
+    launch(1, 3, "--checkpoints", "short", "--every", "2", "--fail-at", "4",
+           expected_error="within this run")
+    manifest = tmp_path / "runs/step-4/manifest.json"
+    original = json.loads(manifest.read_text())
+    for field, bad in [("cursor", 0), ("best_loss", None), ("seed", 90), ("stale", -2),
+                       ("config", {}), ("training_sha256", "damaged")]:
+        damaged = json.loads(json.dumps(original))
+        if bad is None:
+            del damaged["meta"][field]
+        else:
+            damaged["meta"][field] = bad
+        manifest.write_text(json.dumps(damaged))
+        out = launch(1, 1, "--recover", "runs")
+        assert "Skipping step-4" in out and "Restored step 2 on 1 ranks, next window 8" in out
+    manifest.write_text(json.dumps(original))
+    assert "Restored step 4" in launch(1, 1, "--recover", "runs")
     (tmp_path/"runs/step-4/rank-0.pt").write_bytes(b"broken")
     output = launch(3, 4, "--recover", "runs", "--save", "replay")
     assert "Restored step 2 on 3 ranks, next window 8" in output
@@ -349,6 +388,25 @@ def solve(logits):
         problem.call(load_module(file), [2])
 
 
+def test_rank_failure_survives_slower_teardown(lab, tmp_path):
+    # Keep the failing process alive after its peers observe the disconnect.
+    file = tmp_path / "solution.py"
+    file.write_text("""
+import atexit
+import time
+import torch.distributed as dist
+
+def solve(mean, count):
+    if dist.get_rank() == 1:
+        atexit.register(time.sleep, 2)
+        raise AssertionError("rank one diagnostic")
+    dist.barrier()
+""")
+    problem = load_gym(lab.root).load("dist_gradient")
+    with pytest.raises(AssertionError, match="rank one diagnostic"):
+        problem.call(load_module(file), [2])
+
+
 def test_overlap_rejects_wait_before_compute(lab, tmp_path):
     file = tmp_path / "solution.py"
     source = lab.references("dist_overlap")["python"].read_text()
@@ -379,6 +437,16 @@ def test_overlap_rejects_wait_before_compute(lab, tmp_path):
     ("dist_transformer_resume", 'a["rank"] != i', "False", "inconsistent rank"),
     ("dist_transformer_resume", 'torch.save(payload, tmp)\n        tmp.replace(path)', "torch.save(payload, path)", "atomic rename"),
     ("dist_transformer_resume", "for _ in range(length):", "for _ in range(0):", "greedy generation"),
+    ("dist_transformer_profile", "dtype=torch.float64", "dtype=torch.float32", "float64"),
+    ("dist_transformer_profile", "elapsed_ms, collective_ms, peak_bytes], dtype",
+     "round(elapsed_ms), round(collective_ms), peak_bytes], dtype", "without rounding"),
+    ("dist_transformer_profile", "def checkpoint(folder, state, ids):",
+     "def checkpoint(folder, state, ids):\n    return None", "Missing checkpoint shard"),
+    ("dist_transformer_recover", 'folder.name != f"step-{step}" or ', "", "invalid step"),
+    ("dist_transformer_recover", ' or names != {f.name for f in folder.glob("rank-*.pt")}', "", "extra shards"),
+    ("dist_transformer_recover", 'type(meta["seed"]) is not int', "False", "invalid seed"),
+    ("dist_transformer_recover", 'type(meta["cursor"]) is not int or type(meta["seed"]) is not int or meta["cursor"] < 0', "False", "invalid cursor"),
+    ("dist_transformer_recover", "if accept is not None and not accept(folder, meta):", "if False:", "Apply accept"),
     ("dist_transformer_profile", "1000 * tokens / duration", "1000 * tokens * len(rows) / duration", "slowest rank"),
     ("dist_transformer_recover", "if best else 0, -step", "if best else 0, step", "later numeric step"),
     ("dist_transformer_recover", "if any(hashlib.sha256", "if False and any(hashlib.sha256", "Skip damaged"),
