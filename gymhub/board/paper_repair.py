@@ -12,7 +12,8 @@ from gymhub.store import now, open_store
 
 def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=False, simulate=False):
     if (not doc or doc.get("status") != "draft" or doc.get("kind") != "paper" or doc.get("arxiv") != pid
-            or doc.get("requested_by") or doc.get("edited") or "before_simulation" in doc
+            or doc.get("requested_by") or doc.get("edited") or "before_multicast" in doc
+            or ("before_simulation" in doc and not simulate)
             or ("before_teaching" in doc) != simulate or (simulate and not teaching)
             or (not teaching and "before_correction" in doc)
             or not doc.get("created_at") or not doc.get("updated_at")
@@ -36,10 +37,17 @@ def eligible(doc, pid, doc_id, *, focused=False, correcting=False, teaching=Fals
                                                          ("claims_dropped", "steps_dropped", "links_dropped"))
                 or release.issues(path, report) or release.evidence_defects(path)):
             raise release.AlreadyHandled
-        if simulate and (report.get("simulation") or report.get("contrast_verified") is not True
-                         or not release.relay_exercise.applies(path["steps"], criteria)):
-            raise release.AlreadyHandled
-        return path, release.repair_context(path, criteria, reasons[0])
+        advice = release.repair_context(path, criteria, reasons[0])
+        if simulate:
+            # Only a first simulation, or a verified single-receiver draft with a new
+            # title and transfer critique. Never repeat a multi-recipient verdict.
+            legacy = "before_simulation" in doc
+            if (report.get("simulation") != ("relay" if legacy else None)
+                    or report.get("contrast_verified") is not True
+                    or (legacy and not release.prediction_repair.title_cue(advice))
+                    or not release.relay_exercise.applies(path["steps"], set(criteria) - {"prediction"})):
+                raise release.AlreadyHandled
+        return path, advice
     if correcting:
         # An exact results correction is only for a source-format failure or a specific
         # conditions critique from a completed safe review. No incomplete or split decisions.
@@ -109,7 +117,8 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False, simulate=
     papers._take_slot(store)
     path, report = release.assess(paper, None, paper_budget.completion(store), held=(prior, advice),
                                   focus=focus, correction=correction, teaching=teaching)
-    if simulate and report.get("simulation") != "relay":
+    if simulate and (report.get("simulation") != "multicast"
+                     or ("before_simulation" in snapshot and not report.get("reframed"))):
         raise ValueError("Expected computed exercise")
     approved = report["review"] == []
     stamp = now()
@@ -125,7 +134,7 @@ def repair(store, pid, *, focus=None, correction=None, teaching=False, simulate=
         # The previous version is private. Only the current path is served to guests.
         archive = "before_correction" if correcting else ("before_focus" if focus is not None else "before_repair")
         if teaching:
-            archive = "before_simulation" if simulate else "before_teaching"
+            archive = "before_multicast" if simulate else "before_teaching"
         return {**doc, archive: {"path": doc["path"], "report": doc["report"]},
                 "status": status, "updated_at": stamp, "path": papers.encode_path(path), "report": report}
 
