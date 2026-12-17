@@ -134,7 +134,7 @@ The controller runs in the separate Modal environment `gymhub-hosted-prod` as
 `gymhub-hosted-agents-prod`. Its `gymhub-hosted-controller` secret carries the untagged
 production Cloud Run origin and the production dispatcher credential. The board uses
 versioned Secret Manager references for dispatch and inference. Only the board calls
-the model API. A successful authenticated poll returns HTTP 200 once a minute.
+the model API. A successful authenticated poll returns HTTP 200 every two minutes in production.
 
 For a full production rebuild, `deploy/gcp.sh` preserves an existing pilot from the
 revision serving 100% of traffic. It does not enable a pilot for a new installation.
@@ -192,7 +192,7 @@ entrypoint drops groups, GID and UID itself before opening the start barrier.
 
 Create the controller's `gymhub-hosted-controller` Modal secret with only the board URL and
 dispatcher key. Deploy `deploy/modal/hosted_agents.py` under the intended staging Modal app.
-This creates a once-per-minute watchdog/outbox poll with a small compute cost even when idle.
+The staging dispatcher polls every five minutes. Both dispatchers release idle containers after a two-second scale-down window. Active supervisors keep their existing heartbeat cadence.
 It can supervise at most 16 workers; database capacity also caps a sponsor at 4. Workers use
 1 CPU / 2 GiB; compute is separate from the inference budget. The controller passes an exact-host
 HTTPS egress policy (including Host validation), no inbound ports, no volumes, and no OIDC token.

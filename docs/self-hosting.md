@@ -151,7 +151,7 @@ size. What the board does to stay inside it:
   Other instances refresh activity within five minutes. The board checks nonempty queues at
   least every 15 minutes. Active workers send heartbeats every two minutes and idle workers every five.
   A machine counts as online for eight minutes after the last written heartbeat.
-- **Idle board.** The hosted dispatcher still calls every minute. One shared change marker
+- **Idle board.** The hosted dispatcher checks every two minutes in production and every five minutes on staging. One shared change marker
   per board covers empty queues and unchanged idle heartbeats. Each instance reads it every
   five minutes. Store writes that affect pending work or worker access update the marker atomically.
   Launching a run clears the local result. A full check every six hours covers changes made
