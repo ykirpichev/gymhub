@@ -68,7 +68,7 @@ async function check(browser, width) {
   await page.locator(".guest-back").click();
   await page.locator(".guest-course").first().waitFor();
   const nav = page.locator(".main-nav");
-  assert.deepEqual(await nav.locator("a:visible").allTextContents(), ["Home","Papers","Learn","Plans"]);
+  assert.deepEqual(await nav.locator("a:visible").allTextContents(), ["Home","Plans","Learn","Papers"]);
   assert.equal(await nav.locator("[aria-current=page]").innerText(), "Learn");
   await shot("library");
   await nav.locator('[href="#/"]').click();
