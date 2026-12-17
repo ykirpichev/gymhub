@@ -50,6 +50,113 @@ function showMetrics(host, output) {
   }
 }
 
+// Only compare complete jobs with the same fixed Gloo workload. The numerical
+// checks run on the worker. These lines describe the measurements for display.
+function readBenchmarks(output) {
+  const rows = new Map();
+  for (const [, text] of output.matchAll(/BENCHMARK (\{[^\n]{1,400}\})/g)) {
+    try {
+      const r = JSON.parse(text);
+      if (![1,2,3].includes(r.ranks) || r.tokens !== 180 ||
+          !Number.isInteger(r.slow) || r.slow < 0 || r.slow >= r.ranks ||
+          !Number.isSafeInteger(r.memory) || r.memory <= 0 ||
+          !Number.isFinite(r.share) || r.share < 0 || r.share > 100 ||
+          !Array.isArray(r.rates) || r.rates.length !== 3 ||
+          !r.rates.every(x => Number.isFinite(x) && x > 0)) continue;
+      const [min, rate, max] = r.rates.slice().sort((a,b) => a-b);
+      rows.set(r.ranks, {...r, min, rate, max});
+    } catch { /* Incomplete line while the worker is streaming. */ }
+  }
+  if (rows.size !== 3) return [];
+  return [1,2,3].map(n => ({...rows.get(n), efficiency:100*rows.get(n).rate/(n*rows.get(1).rate)}));
+}
+
+function showExperiment(host, output, versions, recovery) {
+  host.replaceChildren();
+  const rows = readBenchmarks(output);
+  if (!rows.length) return;
+  const previous = versions.filter(v => v.label === "Passed" && v.output && v.output !== output)
+    .map(v => ({at:v.at, rows:readBenchmarks(v.output)})).filter(v => v.rows.length);
+  host.innerHTML = `<div class="project-bench">
+    <strong>Benchmark comparison</strong>
+    <small>CPU · Gloo · 3 trials × 180 tokens · median rate</small>
+    <div class="project-actions">
+      <select aria-label="Benchmark metric">
+        <option value="rate">Throughput · tokens/s</option>
+        <option value="efficiency">Scaling efficiency · %</option>
+        <option value="share">Time in reductions · %</option>
+        <option value="memory">Persistent memory · bytes/rank</option>
+      </select>
+      <select aria-label="Compare benchmark with"><option value="">Current run only</option></select>
+    </div>
+    <div class="project-bars"></div>
+    <label>Memory budget per rank
+      <select aria-label="Memory budget per rank"><option value="0">Any</option><option>16 KiB</option><option>10 KiB</option><option>6 KiB</option><option>4 KiB</option></select>
+    </label>
+    <div class="project-choice"></div>
+    <small>Memory includes weights and both AdamW moments. Timing includes waiting for peers. Compare runs on similar hardware.</small>
+  </div>`;
+  const [metric, compare, limit] = host.querySelectorAll("select");
+  previous.forEach((v,i) => compare.add(new Option("Compare with " + v.at, i)));
+  compare.hidden = !previous.length;
+  const bars = host.querySelector(".project-bars");
+  const fmt = n => n.toLocaleString(undefined, {maximumFractionDigits:1});
+  function draw() {
+    bars.replaceChildren();
+    const field = metric.value;
+    const older = previous[compare.value]?.rows || [];
+    const budget = parseInt(limit.value, 10) * 1024;
+    const fits = row => !budget || row.memory <= budget;
+    const scale = Math.max(...[...rows, ...older].map(r => r[field]), 0.001);
+    for (const [i, row] of rows.entries()) {
+      const old = older[i]?.[field];
+      const value = row[field];
+      const item = document.createElement("div");
+      item.className = "project-reading";
+      const title = document.createElement("div");
+      const number = document.createElement("b");
+      number.textContent = fmt(value) + (["share","efficiency"].includes(field) ? "%" : "");
+      title.append(row.ranks + (i ? " ranks" : " rank"), number);
+      item.append(title);
+      for (const n of [value, old]) {
+        if (n == null) continue;
+        const bar = document.createElement("div");
+        bar.style.width = (100*n/scale) + "%";
+        item.append(bar);
+      }
+      const detail = document.createElement("small");
+      const label = {rate:`Range ${fmt(row.min)}–${fmt(row.max)} tokens/s`,
+        efficiency:"Relative to one worker", share:`Slowest worker · rank ${row.slow}`,
+        memory:`${fmt(row.memory / 1024)} KiB per worker`}[field];
+      detail.textContent = label + (fits(row) ? "" : " · over budget");
+      if (old != null) {
+        const unit = ["share", "efficiency"].includes(field) ? " pp" : "";
+        const delta = value === old ? "unchanged" : (value > old ? "+" : "−") + fmt(Math.abs(value-old)) + unit;
+        detail.textContent += ` · Previous ${fmt(old)} (${delta})`;
+      }
+      item.append(detail);
+      bars.append(item);
+    }
+    const best = rows.filter(fits).sort((a,b) => b.rate-a.rate)[0];
+    host.querySelector(".project-choice").textContent = best
+      ? `Fastest within budget · ${best.ranks} ${best.ranks === 1 ? "worker" : "workers"} at ${fmt(best.rate)} tokens/s`
+      : "No measured configuration fits this budget.";
+  }
+  metric.onchange = compare.onchange = limit.onchange = draw;
+  draw();
+  if (recovery && ["2->3","3->2"].every(pair =>
+      output.includes(`VERIFIED ${pair} windows=16 weights=ok moments=ok losses=ok sample=ok`))) {
+    const report = document.createElement("div");
+    report.className = "project-verification";
+    report.innerHTML = `<strong>Project verified · 2 → 3 and 3 → 2 ranks</strong>
+      <div>✓ Trained and saved checkpoints</div>
+      <div>✓ Interrupted step 8 and rejected damaged step 6</div>
+      <div>✓ Restarted from step 4 and replayed 16 windows</div>
+      <div>✓ Matched weights, AdamW moments, losses and text</div>`;
+    host.prepend(report);
+  }
+}
+
 async function download(code, milestone) {
   const response = await fetch("/static/transformer_run.py");
   if (!response.ok) throw new Error("Launcher unavailable");
@@ -89,7 +196,8 @@ export async function mount(host, problem, model, output) {
       <div class="project-actions"></div><pre hidden></pre>
       <small>Last 12 versions on this browser. Use Save to sync your working file.</small>
     </details>
-    <pre class="project-diff" hidden></pre><div class="project-curve" aria-live="polite"></div>`;
+    <pre class="project-diff" hidden></pre><div class="project-curve" aria-live="polite"></div>
+    <div class="project-experiment" aria-live="polite"></div>`;
   host.replaceChildren(panel);
   const note = panel.querySelector(".project-note");
   const curve = panel.querySelector(".project-curve");
@@ -129,6 +237,11 @@ export async function mount(host, problem, model, output) {
     try { return JSON.parse(localStorage.getItem(key) || "[]"); }
     catch { return []; }
   }
+  const experiment = panel.querySelector(".project-experiment");
+  function results(output) {
+    showMetrics(curve, output);
+    if (index >= 5) showExperiment(experiment, output, versions(), index === 6);
+  }
   function remember(label, code, job) {
     const rows = versions();
     if (job?.id && rows.some(r => r.id === job.id)) return true;
@@ -154,7 +267,7 @@ export async function mount(host, problem, model, output) {
       const row = rows[select.value];
       if (row.code !== model.getValue() && !remember("Before restore", model.getValue())) return;
       model.setValue(row.code);
-      showMetrics(curve, row.output || "");
+      results(row.label === "Passed" ? row.output || "" : "");
       note.textContent = "Restored " + row.at + ". Save to sync this version.";
     });
     button(list, "Run details", () => {
@@ -172,28 +285,50 @@ export async function mount(host, problem, model, output) {
     try { await download(code, index+1); }
     catch { note.textContent = "Download failed. Try again when connected."; }
   });
-  if (index === 6) button(actions, "Run project", () => {
-    const run = document.getElementById(output.id === "output" ? "btn-run" : "ide-run");
-    if (output.id === "ide-output" && model !== state.editor?.getModel?.()) {
-      note.textContent = "Select the recovery file in the editor first.";
+  if (index >= 5) button(actions, index === 6 ? "Verify project" : "Benchmark project", () => {
+    if (marker.test(model.getValue())) {
+      note.textContent = "Import the previous step before running your assembled project.";
       return;
     }
-    run?.click();
+    const run = document.getElementById(output.id === "output" ? "btn-run" : "ide-run");
+    if (output.id === "ide-output" && model !== state.editor?.getModel?.()) {
+      note.textContent = "Select the current milestone file in the editor first.";
+      return;
+    }
+    if (!run || run.disabled) {
+      note.textContent = "Run is unavailable. Check the runner status.";
+      return;
+    }
+    run.click();
   });
   note.textContent = "Drafts stay in this browser. Save to continue on another device.";
   panel.onJob = (job, source) => {
     if (job.slug !== problem.slug || !["run", "test"].includes(job.action)) return;
     curve.replaceChildren();
-    if (!["done","error","cancelled","failed"].includes(job.status)) return;
+    experiment.replaceChildren();
+    if (!["done","error","cancelled","failed"].includes(job.status)) {
+      if (index >= 5) note.textContent = job.status === "queued" ? "Waiting for a worker…" :
+        (index === 6 ? "Running benchmarks and both restart drills…" : "Measuring one, two and three workers…");
+      return;
+    }
     if (job.action === "test" && job.ok) passed(index);
-    if (source != null) remember(job.ok ? "Passed" : "Failed", source, job);
-    if (job.ok && source === model.getValue()) showMetrics(curve, job.output || "");
+    const stored = source != null && remember(job.ok ? "Passed" : "Failed", source, job);
+    if (source !== model.getValue()) {
+      if (index >= 5) note.textContent = "This result belongs to another version. Run the current draft to compare.";
+      return;
+    }
+    if (job.ok) results(job.output || "");
+    if (index >= 5 && stored) note.textContent = !job.ok ? "Check the run output for the first failing check." :
+      (!experiment.childElementCount || (index === 6 && !experiment.querySelector(".project-verification")))
+        ? "Run all built-in cases to get a complete project report." : "Results for this version · saved in Versions & runs.";
   };
   const last = versions().find(v => v.id && v.code === model.getValue());
-  if (last?.label === "Passed") showMetrics(curve, last.output || "");
+  if (last?.label === "Passed") results(last.output || "");
   const changed = () => {
     if (!live()) { subscription?.dispose(); return; }
     curve.replaceChildren();
+    if (experiment.childElementCount) note.textContent = "Draft changed. Run again to refresh the comparison.";
+    experiment.replaceChildren();
     panel.querySelector(".project-diff").hidden = true;
   };
   const subscription = model.onDidChangeContent?.(changed) || model.onDidChangeModelContent?.(changed);

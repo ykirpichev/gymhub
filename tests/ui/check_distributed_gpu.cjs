@@ -190,6 +190,38 @@ async function check(browser, width) {
       await page.locator(`.transformer-project [aria-current="step"][href$="/${exercise}"]`).waitFor();
       await page.waitForFunction(() => state.editor?.getValue?.().includes("def solve("));
       assert.equal(await page.locator(".transformer-project a").count(), 7);
+      if (exercise === "dist_transformer_recover") {
+        const panel = page.locator(".transformer-project");
+        await panel.getByRole("button", {name:"Verify project"}).waitFor();
+        await panel.evaluate(node => {
+          const reports = [1, 2, 3].map(n => ({
+            ranks:n, rates:[100*n, 120*n, 110*n], share:n*18, memory:15552/n, slow:n-1, tokens:180
+          }));
+          for (const id of ["trial-a", "trial-b"]) {
+            if (id === "trial-b") reports[1].rates = [390, 450, 400];
+            const output = reports.map(row => "  | Rank 0: BENCHMARK " + JSON.stringify(row))
+              .concat(["2->3","3->2"].map(pair =>
+                "  | VERIFIED " + pair + " windows=16 weights=ok moments=ok losses=ok sample=ok")).join("\n");
+            node.onJob({slug:"dist_transformer_recover", id, action:"run", status:"done", ok:true, output},
+              state.editor.getValue());
+          }
+        });
+        await panel.getByText(/Project verified/).waitFor();
+        await panel.getByText(/2 workers at 400/).waitFor();
+        await panel.getByLabel("Compare benchmark with").selectOption("0");
+        await panel.getByText(/Previous 220/).waitFor();
+        await panel.getByLabel("Benchmark metric").selectOption("share");
+        await panel.getByText(/Slowest worker · rank 2/).waitFor();
+        await panel.getByLabel("Memory budget per rank").selectOption({label:"6 KiB"});
+        await panel.getByText(/3 workers at 330/).waitFor();
+        await panel.getByLabel("Benchmark metric").selectOption("memory");
+        await fits();
+        await shot(panel, "verification");
+        await page.reload();
+        await panel.getByText(/Project verified/).waitFor();
+        await page.evaluate(() => state.editor.setValue(state.editor.getValue() + "\n# changed"));
+        assert.equal(await panel.locator(".project-bench").count(), 0);
+      }
       await fits();
     }
   }
