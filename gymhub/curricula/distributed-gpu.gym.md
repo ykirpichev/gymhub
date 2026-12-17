@@ -862,10 +862,14 @@ def launch(path, solution, size, extra_env=None):
                 if time.monotonic() > deadline:
                     raise AssertionError("Rank timeout. Check collective order, peer indices and waits.")
                 time.sleep(0.05)
-            # A peer can report a disconnect before the root cause reaches its log.
+            # The failing worker may still be tearing down Gloo when a peer exits.
             failures = []
             for rank, rc in enumerate(results):
-                if rc is None:  # A different rank failed first. Report its error.
+                report = Path(tmp) / f"{rank}.failure"
+                if report.is_file():
+                    failures.append((rank, report.read_text()))
+                    continue
+                if rc is None:
                     continue
                 with (Path(tmp) / f"{rank}.log").open("rb") as stream:
                     stream.seek(max(0, stream.seek(0, 2) - 4096))
@@ -939,6 +943,14 @@ def worker(path, solution, tmp, rank, size):
         grader["check"](solve, rank, size, trace)
         if "check_stream" in grader:
             grader["check_stream"](solution)
+    except Exception:
+        # Publish the original exception before destroying the group disconnects peers.
+        import traceback
+        report = Path(tmp) / f"{rank}.failure"
+        scratch = report.with_suffix(".tmp")
+        scratch.write_text(traceback.format_exc()[-4096:])
+        scratch.replace(report)
+        raise
     finally:
         dist.destroy_process_group()
     print("RANK_OK")

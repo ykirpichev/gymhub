@@ -388,6 +388,25 @@ def solve(logits):
         problem.call(load_module(file), [2])
 
 
+def test_rank_failure_survives_slower_teardown(lab, tmp_path):
+    # Keep the failing process alive after its peers observe the disconnect.
+    file = tmp_path / "solution.py"
+    file.write_text("""
+import atexit
+import time
+import torch.distributed as dist
+
+def solve(mean, count):
+    if dist.get_rank() == 1:
+        atexit.register(time.sleep, 2)
+        raise AssertionError("rank one diagnostic")
+    dist.barrier()
+""")
+    problem = load_gym(lab.root).load("dist_gradient")
+    with pytest.raises(AssertionError, match="rank one diagnostic"):
+        problem.call(load_module(file), [2])
+
+
 def test_overlap_rejects_wait_before_compute(lab, tmp_path):
     file = tmp_path / "solution.py"
     source = lab.references("dist_overlap")["python"].read_text()
