@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. In each of five advanced units, work through examples, solve problems and test your reasoning in Python. Each unit ends with a question that leads into the next, until you reach the final report. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
+Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. In each of five advanced units, work through examples, solve problems and test your reasoning in Python. Five research seminars connect these tools to experiments and proposals in quantum simulation, hardware, algorithms and chemistry. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -31,7 +31,7 @@ Compare two molecular shapes in a simple model. Learn to read a circuit, predict
 ## Why can a small molecule be hard to model?
 id: quantum_start
 difficulty: easy
-minutes: 6
+minutes: 7
 summary: Find out where the work goes in a chemistry calculation and when a shortcut changes everything.
 concepts: computational cost, quantum simulation, classical algorithms
 
@@ -73,7 +73,23 @@ A **quantum computer** uses controlled quantum systems to process information. W
 
 In these eight lessons you’ll build and test a model of shapes A and B. In the next five units you’ll learn how to verify a preparation, protect it from errors, read out an energy and estimate the cost. Your final assignment is to review a published quantum chemistry proposal.
 
-**Bring a notebook.** Before each experiment, predict a result. Then write down what you saw and one assumption that matters. Arithmetic is enough to begin. Later units use complex numbers, matrices, tensor products, probability and Python. Six optional review tracks follow the main course.
+#### What are researchers trying to make possible?
+
+Imagine three teams working on the chemist’s problem. One tries to make a physical system reveal something hard to calculate. Another tries to keep that system accurate long enough to use it. A third writes a faster program for the computer already on the chemist’s desk. Progress by any team changes what experiment is worth doing next.
+
+**Five research seminars · December 2026.** Each advanced unit returns to a real study. In your notebook, separate what the team measured from what it predicted. Then name a test that could change your verdict.
+
+<details class="qc-prep"><summary>Preview the five research questions</summary>
+<ol>
+<li><a href="#/gym/quantum-computing/atom_correlations">Simulation</a> · Can photographs of atoms reveal how a disturbance spreads?</li>
+<li><a href="#/gym/quantum-computing/logical_hardware">Hardware</a> · When does adding more imperfect parts make a computer more reliable?</li>
+<li><a href="#/gym/quantum-computing/noisy_phase">Algorithms</a> · Could extra measurements let us work with a smaller machine?</li>
+<li><a href="#/gym/quantum-computing/hybrid_subspace">Chemistry</a> · Which part of the calculation should a quantum device do?</li>
+<li><a href="#/gym/quantum-computing/moving_benchmark">Evidence</a> · What if an ordinary computer catches up?</li>
+</ol>
+</details>
+
+**Before each experiment**, predict a result. Then write down what you saw and one assumption that matters. Arithmetic is enough to begin. Later units use complex numbers, matrices, tensor products, probability and Python. Six optional review tracks follow the main course.
 
 **Next.** [How can one physical system stand in for another?](#/gym/quantum-computing/physical_qubit)
 
@@ -901,6 +917,57 @@ solve([[[0.5, 0], [0, 0], [0, 0.5], [0, 0]], [[0, 0], [0.5, 0], [0, 0], [-0.5, 0
 ### Editorial
 Accumulate one diagonal entry and the upper-right coherence as you stream through the columns. The other diagonal follows from normalization. The characteristic polynomial is `λ² − λ + p(1−p) − |c|²`. Its two roots give the entropy and purity. Conjugating the wrong factor flips the imaginary part while leaving the eigenvalues unchanged. A test that checks entropy alone would miss that bug.
 
+## Can a quantum simulator answer a question about matter?
+id: atom_correlations
+difficulty: hard
+minutes: 7
+summary: Extract a correlation from atom counts and design a fair test of a sampling advantage.
+concepts: analog simulation, many-body dynamics, correlations, classical simulation
+
+<span class="qc-tag">Research seminar 1 of 5 · Quantum simulation</span>
+
+The [reduced-state lab](#/gym/quantum-computing/reduced_qubit) showed how two states can look identical at one detector. Now imagine a row of atoms. If you disturb the left end, how far does the disturbance spread? A picture of the average density can hide the answer.
+
+An **analog quantum simulator** uses one controllable physical system to imitate another. Light forms a grid of wells. An experimentalist adjusts how readily atoms hop between wells and how strongly they interact, lets the atoms evolve, then photographs the occupation of each site. Each fresh run gives one sample.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 173" role="img" aria-label="Four example snapshots across six sites. At sites A and B the occupancy bits are 11, 00, 11 and 00. Both sites are occupied half the time and they always agree.">
+<g class="q-label"><text x="51" y="18">Shot</text><text x="158" y="18">A</text><text x="296" y="18">B</text><text x="51" y="49">1</text><text x="51" y="83">2</text><text x="51" y="117">3</text><text x="51" y="151">4</text></g>
+<g class="q-gate"><rect x="140" y="26" width="36" height="138" rx="12"/><rect x="278" y="26" width="36" height="138" rx="12"/></g>
+<path class="q-guide" d="M88 44H365M88 78H365M88 112H365M88 146H365"/>
+<circle cx="112" cy="44" r="9" fill="#5df3d4"/><circle cx="158" cy="44" r="9" fill="#5df3d4"/><circle cx="204" cy="44" r="9" fill="#122439" stroke="#829ab3"/><circle cx="250" cy="44" r="9" fill="#122439" stroke="#829ab3"/><circle cx="296" cy="44" r="9" fill="#5df3d4"/><circle cx="342" cy="44" r="9" fill="#122439" stroke="#829ab3"/>
+<circle cx="112" cy="78" r="9" fill="#122439" stroke="#829ab3"/><circle cx="158" cy="78" r="9" fill="#122439" stroke="#829ab3"/><circle cx="204" cy="78" r="9" fill="#5df3d4"/><circle cx="250" cy="78" r="9" fill="#5df3d4"/><circle cx="296" cy="78" r="9" fill="#122439" stroke="#829ab3"/><circle cx="342" cy="78" r="9" fill="#5df3d4"/>
+<circle cx="112" cy="112" r="9" fill="#122439" stroke="#829ab3"/><circle cx="158" cy="112" r="9" fill="#5df3d4"/><circle cx="204" cy="112" r="9" fill="#5df3d4"/><circle cx="250" cy="112" r="9" fill="#122439" stroke="#829ab3"/><circle cx="296" cy="112" r="9" fill="#5df3d4"/><circle cx="342" cy="112" r="9" fill="#122439" stroke="#829ab3"/>
+<circle cx="112" cy="146" r="9" fill="#5df3d4"/><circle cx="158" cy="146" r="9" fill="#122439" stroke="#829ab3"/><circle cx="204" cy="146" r="9" fill="#122439" stroke="#829ab3"/><circle cx="250" cy="146" r="9" fill="#5df3d4"/><circle cx="296" cy="146" r="9" fill="#122439" stroke="#829ab3"/><circle cx="342" cy="146" r="9" fill="#5df3d4"/>
+</svg>
+<figcaption>Four invented snapshots. A filled circle means a site is occupied. Cover all but column A, then reveal B. What information did the second column add?</figcaption>
+</figure>
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · A connected correlation</span>
+<h4>Do the sites fill together more often than chance predicts?</h4>
+<ol>
+<li><b>Count separately.</b> Set A and B to 1 for any occupied site and 0 otherwise. Each column averages ½.</li>
+<li><b>Count together.</b> The product AB is 1 in shots 1 and 3. Its mean is ½. Independent sites with those same averages would give ½ × ½ = ¼.</li>
+<li><b>Subtract.</b> The connected correlation is the mean of AB minus the product of the means. Here it is ½ − ¼ = ¼.</li>
+</ol>
+<details><summary>Reorder B to 1, 1, 0, 0. Which measurement changes?</summary><p>Each individual mean stays at ½. Now only the first shot has AB = 1, so the correlation is ¼ − ¼ = 0. Four shots illustrate the statistic. They give little confidence about its value in the population. Even a strong correlation could come from shared classical randomness.</p></details>
+</section>
+
+#### Why go beyond two sites?
+
+In a [2026 experiment with ultracold atoms](https://journals.aps.org/prx/abstract/10.1103/5mqb-3by1), researchers drove systems of up to 20 atoms on 64 sites and extracted correlations involving as many as 14 sites. These helped distinguish a regime that loses local memory from one that retains it. Each image can contribute to many such estimates. Strong entanglement can make the [small-rank approximations](#/gym/quantum-computing/schmidt_spectrum) used by classical simulators expensive.
+
+**Read the abstract.** Underline the claim about the sampling rate and circle the claim about the observed correlations. Which one would help you identify the physical regime? Which one compares machines?
+
+<details class="qc-prep"><summary>Separate the two results</summary><p>The pattern of correlations distinguishes the regimes. The team reported roughly 1,000 times the sampling rate of their supercomputer comparison. A rate alone tells you neither which regime you observed nor how accurately a particular correlation is known.</p></details>
+
+**Suppose you only need one correlation.** What would you time before choosing the machine?
+
+<details class="qc-prep"><summary>Design the comparison</summary><p>Fix the sites, evolution time, allowed error and confidence. Let a classical method estimate that one number directly. On the atom device count preparation, rejected images, readout and analysis. Check both against small systems you can solve exactly, then track cost as the system grows. A fast source of full snapshots could still lose this race.</p></details>
+
+**Next.** A weak correlation could be a feature of the atoms or a fault in the apparatus. [Use a known input to measure the noise](#/gym/quantum-computing/channel_identification).
+
 ## Which noise channel produced the data?
 id: channel_identification
 difficulty: hard
@@ -908,7 +975,7 @@ minutes: 13
 summary: Distinguish channels that agree on computational-basis measurements.
 concepts: Kraus operators, dephasing, amplitude damping, channel identification
 
-The [reduced-state lab](#/gym/quantum-computing/reduced_qubit) gave us a way to describe one qubit. Now ask how its matrix changes as the qubit interacts with its surroundings. A rule that takes an input density matrix to an output density matrix in a physically allowed way is a **quantum channel**.
+In the [atom experiment](#/gym/quantum-computing/atom_correlations), noise could hide a correlation. Let’s isolate one source of noise using the single-qubit description from the [reduced-state lab](#/gym/quantum-computing/reduced_qubit). Now ask how its matrix changes as the qubit interacts with its surroundings. A rule that takes an input density matrix to an output density matrix in a physically allowed way is a **quantum channel**.
 
 For example, let the qubit pass unchanged half the time and apply Z the other half. The two versions have identical diagonal entries and opposite off-diagonal entries. Their average has zero coherence, just like the shared coin. We can write the average as (ρ + ZρZ)/2. Absorbing the factor of ½ into the two sides of each product gives the operators I/√2 and Z/√2.
 
@@ -1366,6 +1433,50 @@ For this fixed code the difference between logical and physical error changes si
 For an experimental comparison, inspect [the surface-code memory experiment](https://pubmed.ncbi.nlm.nih.gov/39653125/). Identify what changed between code sizes, what the authors measured per cycle and which extra evidence would be needed to forecast a long computation.
 
 
+## When does adding more imperfect qubits help?
+id: logical_hardware
+difficulty: hard
+minutes: 8
+summary: Interpret a measured error suppression factor, then test which hardware advances could sustain a computation.
+concepts: fault tolerance, surface code, logical operations, calibration, modular computing
+
+<span class="qc-tag">Research seminar 2 of 5 · Fault-tolerant hardware</span>
+
+The [five-qubit decoder](#/gym/quantum-computing/optimal_recovery) got perfect check results. On a chip the extra gates used to check for faults can introduce faults of their own. If you had twice as many physical qubits, would you spend them on more calculations or on protecting the first one?
+
+A **surface code** spreads a logical qubit over a grid and repeats local checks. The decoder uses their history to distinguish a faulty check from damaged data. Increasing the code distance makes an undetected logical error require a longer chain of physical errors. It also adds more places for faults to occur. The decisive measurement is whether the logical error per cycle falls as the distance grows.
+
+#### Read the experimental result
+
+In the [Willow memory experiment](https://www.nature.com/articles/s41586-024-08449-y), the team reported a suppression factor of 2.14 ± 0.02 for each increase of two in distance over the sizes studied. Its distance-7 memory used 101 physical qubits and had a logical error rate of 0.143% per cycle. A factor above one makes a powerful strategy plausible. With sufficiently low physical noise, each extra layer of protection can buy another multiplicative improvement.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Where the data end</span>
+<h4>Would two more increases get us below 0.04% per cycle?</h4>
+<ol>
+<li><b>Start at the measurement.</b> The distance-7 rate is 0.143%, or 0.00143 as a probability.</li>
+<li><b>Project one step.</b> If the factor holds, distance 9 gives 0.143% / 2.14 ≈ 0.0668%.</li>
+<li><b>Project a second step.</b> Distance 11 would give about 0.0312%. Under this assumption the answer is yes.</li>
+</ol>
+<details><summary>What if a new error mechanism limits the second improvement to a factor of 1.2?</summary><p>The projected rate rises to 0.0668% / 1.2 ≈ 0.0557%. The target slips away. The uncertainty on the measured factor says little about a new source of correlated faults on larger chips. Both larger distances here are forecasts from this model.</p></details>
+</section>
+
+**Read Figure 1d of the memory paper.** In the inset, separate the simulated points from the measurements. The team used a noise model and a particular decoder to extend the curve. What would you want to know about rare faults before extrapolating it again?
+
+#### From storage to computation
+
+**Keep it calibrated.** A decoder interprets the current pattern of flags. A controller can also use flag statistics to tune future gates. In a [2026 control experiment](https://www.nature.com/articles/s41586-026-10759-2), a reinforcement learning system used this feedback to compensate for deliberately introduced drift. The team reported a 3.5-fold improvement in stability under that test. This measures resilience to changing conditions. It does not mean every gate became 3.5 times more accurate. A useful next test is how long it maintains performance during changing workloads with natural drift.
+
+**Do work on the protected state.** In [reconfigurable arrays of neutral atoms](https://www.nature.com/articles/s41586-025-09848-5), researchers demonstrated repeated correction, entangling operations on encoded qubits and teleportation of logical states between encoded blocks. Here teleportation uses shared entanglement and measurement results to transfer quantum information. Different codes can make different gates easier. Measure the error of the entire sequence, including transfers and recovery from lost atoms.
+
+**Connect smaller processors.** Another team [linked two trapped-ion modules with light](https://www.nature.com/articles/s41586-024-08404-x). A shared entangled pair, local operations and classical messages let them apply a gate across modules. They reported about 86% gate fidelity and 71% success on a small [Grover search](#/gym/quantum-computing/grover_search). Modular construction could let engineers add capacity without fitting every qubit on one chip.
+
+**Lab meeting.** A colleague ranks these devices by comparing 0.143%, 86% and 71%. How would you redesign the test?
+
+<details class="qc-prep"><summary>Pick a common workload</summary><p>Those numbers describe memory errors per cycle, agreement with an ideal gate and success on a whole algorithm. Run the same sequence of logical gates at increasing depths, count correct answers per hour and report physical resources. Include waits for entanglement, restarts and decoder delays. Compare with the same qubits held idle for the same time to isolate the cost of operating on them.</p></details>
+
+**Next.** Even one missed fault can change an answer. [Follow a logical phase error through a measurement](#/gym/quantum-computing/logical_phase).
+
 ## Which error would spoil a phase measurement?
 id: logical_phase
 difficulty: medium
@@ -1375,7 +1486,7 @@ concepts: logical error, relative phase, interference, measurement basis
 
 <span class="qc-tag">Unit 2 → 3 · From correction to phase estimation</span>
 
-The [decoder lab](#/gym/quantum-computing/optimal_recovery) counted a residual logical Z as a failure even when every check passed. Let’s see what that failure would do to the chemist’s calculation.
+In the [hardware seminar](#/gym/quantum-computing/logical_hardware) we counted logical faults. Which of them would change a result? The [decoder lab](#/gym/quantum-computing/optimal_recovery) counted a residual logical Z as a failure even when every check passed. Let’s see what that failure would do to the chemist’s calculation.
 
 Think of the protected block as one logical qubit. For this experiment the simulator shows its ideal logical action. It omits the physical wires and the decoder. A logical Z reverses the sign of the second amplitude, just like Z on one physical qubit.
 
@@ -1705,7 +1816,59 @@ solve(4, 0.3125) == [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 ### Editorial
 For each frequency y, use `angle = 2j * math.pi * (phase - y/m)`. Sum `cmath.exp(k * angle)` over k, divide by m, then square the magnitude. Moving abs inside the sum would erase the cancellation. This direct classical simulation uses O(M²) time and O(M) output space. A classical FFT can produce the distribution in O(M log M) time. The quantum circuit samples a bin, so comparing these runtimes alone cannot establish a speedup.
 
-**Next.** [Calibrate the phase bins](#/gym/quantum-computing/phase_to_energy) to estimate an energy difference.
+**Next.** [What if noise weakens the interference signal?](#/gym/quantum-computing/noisy_phase)
+
+## Can more measurements compensate for a smaller processor?
+id: noisy_phase
+difficulty: hard
+minutes: 7
+summary: Derive the sampling cost of recovering a faint interference signal and compare two proposed machines.
+concepts: early fault tolerance, phase estimation, error mitigation, bias, sampling cost
+
+<span class="qc-tag">Research seminar 3 of 5 · Algorithms under noise</span>
+
+Your [phase estimator](#/gym/quantum-computing/qpe_distribution) used ideal gates. Suppose the first machine you can book has too few qubits to protect the whole calculation as well as you hoped. Could you use a smaller code, tolerate some logical faults and recover the phase by repeating the experiment?
+
+**Error correction** tries to protect the state while a circuit runs. **Error mitigation** uses extra information about noise and the measured data to reduce bias in an estimate. Researchers are asking how much of each to use together.
+
+#### A small model you can solve
+
+Return to the [single-control experiment](#/gym/quantum-computing/phase_kickback). Score bit 0 as +1 and bit 1 as −1. The ideal mean is x = 2P(0) − 1 = cos(2πφ). Suppose noise replaces a fraction of the outcomes with fair coin tosses. If the surviving fraction is c, the observed mean is cx. We call c the contrast.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · The cost of restoring contrast</span>
+<h4>Can we recover a signal that has shrunk by half?</h4>
+<ol>
+<li><b>Measure.</b> In 400 independent shots, 240 outcomes are positive and 160 negative. The observed mean is 80/400 = 0.20.</li>
+<li><b>Correct the mean.</b> With known contrast c = 0.50, estimate x as 0.20 / 0.50 = 0.40. You still need the sine experiment to resolve the direction of the phase.</li>
+<li><b>Propagate uncertainty.</b> Each outcome has variance at most 1. The mean has standard error at most 1/√400 = 0.05. Dividing by c doubles that bound to 0.10.</li>
+</ol>
+<details><summary>How many shots restore the original 0.05 bound?</summary><p>Require 1/(c√N) ≤ 0.05. With c = ½ this takes 1,600 shots. With c = ¼ it takes 6,400. The cost grows as 1/c² for a fixed bound.</p></details>
+</section>
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 166" role="img" aria-label="To bound the standard error at 0.05, contrast 1 needs 400 shots, contrast one half needs 1600, and contrast one quarter needs 6400.">
+<g class="q-label"><text x="49" y="21">Contrast</text><text x="202" y="21">Shots for the same bound</text><text x="49" y="57">1</text><text x="49" y="99">½</text><text x="49" y="141">¼</text></g>
+<path class="q-guide" d="M102 31V155"/>
+<g fill="#5df3d4"><rect x="102" y="38" width="13" height="26" rx="4"/><rect x="102" y="80" width="52" height="26" rx="4"/><rect x="102" y="122" width="208" height="26" rx="4"/></g>
+<g class="q-label"><text x="144" y="57">400</text><text x="193" y="99">1,600</text><text x="348" y="141">6,400</text></g>
+</svg>
+<figcaption>A model prediction for independent shots with known contrast. Cutting contrast in half quadruples the shot budget.</figcaption>
+</figure>
+
+**Stress test.** Suppose the true contrast has drifted to 0.40 while you keep dividing by 0.50. Will a million shots fix the estimate?
+
+<details class="qc-prep"><summary>Take the limit as the sample grows</summary><p>The estimate converges to 0.40x / 0.50 = 0.80x. More shots make the wrong answer more precise for nonzero x. Interleave reference circuits with a known signal to check the calibration.</p></details>
+
+#### Would you book the machine?
+
+A [2025 study of early fault-tolerant phase estimation](https://journals.aps.org/prxquantum/abstract/10.1103/mlmy-yskj) modeled more sophisticated estimators for molecular and lattice problems. In their resource estimates, roughly halving the physical qubit count could cost about ten times as much elapsed time. The authors found a steep penalty for further reductions. Those figures come from their circuit and noise models. Our one-control calculation explains one reason a trade-off arises.
+
+**Read the last part of the abstract.** Use the authors’ approximate factors to reprice a hypothetical calculation requiring 40,000 physical qubits for one hour. You can reserve 25,000 qubits for twelve hours. Which design fits? Which uses fewer qubit-hours?
+
+<details class="qc-prep"><summary>Check both constraints</summary><p>The original design needs more qubits than you can book. The alternative needs about 20,000 for ten hours, which fits. It consumes 200,000 qubit-hours against 40,000 originally. A fivefold increase in total use can be worth accepting if it makes the experiment possible. The device sizes and booking limits here are illustrative.</p></details>
+
+**Next.** Suppose your estimate is reliable. [What does a phase bin mean to a chemist?](#/gym/quantum-computing/phase_to_energy)
 
 ## What physical quantity does a phase bin measure?
 id: phase_to_energy
@@ -2086,6 +2249,59 @@ Squaring the amplitude gives `p = 2^(-n)`. At fixed confidence the proposed batc
 A better preparation could change the argument. It would need its own cost and overlap analysis. For a real example, revisit [the iron–molybdenum benchmark](#/gym/quantum-computing/evidence) and compare the assumptions with [the analysis of ground-state quantum advantage](https://www.nature.com/articles/s41467-023-37587-6). Ask which quantities were measured, which were extrapolated and which might change with a better algorithm.
 
 
+## Could a quantum sampler help a classical chemist?
+id: hybrid_subspace
+difficulty: hard
+minutes: 8
+summary: Solve a projected Hamiltonian by hand and isolate the contribution of quantum sampling.
+concepts: hybrid algorithms, sample-based quantum diagonalization, active spaces, variational principle
+
+<span class="qc-tag">Research seminar 4 of 5 · Hybrid chemistry</span>
+
+The [experiment planner](#/gym/quantum-computing/price_experiment) priced the repeated controlled operations needed to read a phase. What if the machine could prepare an interesting state, but lost coherence long before the last controlled power?
+
+Consider a smaller job for it. A chemist picks a set of orbitals whose occupations can change during a reaction. This is the **active space**. Each allowed occupation string labels one possible arrangement of the electrons. There may be far too many to include in a classical eigenvalue calculation.
+
+In **sample-based quantum diagonalization** (SQD), a quantum circuit prepares and measures a trial state. The most useful samples suggest which arrangements to keep. A classical computer builds the Hamiltonian restricted to the selected configurations and solves for its lowest eigenvalue. That last step recovers superpositions of the selected arrangements even though each measurement returned just one string.
+
+<figure class="diagram quantum-figure">
+<svg viewBox="0 0 400 157" role="img" aria-label="A quantum device samples L, L, R, L. A classical solver keeps the distinct states L and R, builds the two by two matrix, and finds its lowest energy, one.">
+<g class="q-label"><text x="60" y="23">Sample</text><text x="202" y="23">Keep L and R</text><text x="342" y="23">Solve</text></g>
+<g class="q-gate"><rect x="14" y="42" width="92" height="76" rx="10"/><rect x="151" y="42" width="102" height="76" rx="10"/></g>
+<g class="q-symbol"><text x="42" y="72">L</text><text x="78" y="72">L</text><text x="42" y="101">R</text><text x="78" y="101">L</text><text x="182" y="72">2</text><text x="221" y="72">−1</text><text x="182" y="101">−1</text><text x="221" y="101">2</text></g>
+<path class="q-link" d="M112 80H142L134 72M142 80L134 88M260 80H290L282 72M290 80L282 88"/>
+<rect class="q-invert" x="297" y="56" width="90" height="48" rx="12"/>
+<text class="q-symbol" x="342" y="86">E = 1</text>
+<g class="q-label"><text x="60" y="144">Quantum</text><text x="269" y="144">Classical calculation</text></g>
+</svg>
+<figcaption>A toy version of the workflow. Repeated samples of L add no new basis vector. The coupling of −1 comes from the physical model.</figcaption>
+</figure>
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Recover the missing coupling</span>
+<h4>What is the first R sample worth?</h4>
+<ol>
+<li><b>Keep only L.</b> For shape A the left diagonal entry is 2. Restricting the matrix to L gives a one-dimensional problem with energy 2.</li>
+<li><b>Add R.</b> The two diagonal entries are both 2, so averaging the measured site energies still gives 2. But the full matrix also couples the sites. Acting on [1, 1] gives [1, 1], while [1, −1] gives [3, −3]. The lower eigenvalue is 1.</li>
+<li><b>Estimate the waiting time.</b> Suppose a biased sampler gives R with probability 0.10 independently on each shot. Starting with L already in hand, the chance of still missing R after 20 shots is 0.9²⁰ ≈ 12.2%.</li>
+</ol>
+<details><summary>Can adding a configuration ever raise the lowest energy?</summary><p>For the same exact Hamiltonian, with every previous configuration retained and an exact solve, no. The old minimizing vector is still allowed with a zero in the new position. The minimum can stay put or fall. This gives an upper bound on the true ground energy, but the size of the remaining error is unknown.</p></details>
+</section>
+
+#### Which part deserves credit?
+
+A [2026 study of oxygen reduction on battery electrodes](https://www.nature.com/articles/s41598-026-58228-0) used circuits mapped to as many as 80 qubits. The team could compare small active spaces of up to 12 orbitals against full diagonalization within that space. For larger spaces they used approximate classical comparisons. Their extended method also added configurations generated by classical rules.
+
+**Read Figure 6 alongside Table 2.** Follow the energy estimates as the number of orbitals increases, then check how many configurations the classical solver must handle. Why might faster quantum sampling have little effect on the total time?
+
+<details class="qc-prep"><summary>Locate the bottleneck</summary><p>The projected space grows as the calculation includes more orbitals. A better energy can come at the price of a much larger classical solve. Record the time for each stage separately. The sampler earns its place if it finds useful configurations efficiently enough to reduce the total work at the requested error.</p></details>
+
+**Design a control.** The quantum sampler beats uniformly random strings at finding arrangements with the right electron count. Does that justify putting the quantum step in the workflow?
+
+<details class="qc-prep"><summary>Change only the proposal method</summary><p>A classical sampler can enforce electron count from the start. Try a classical method that selects promising configurations using the Hamiltonian. Give both routes the same solver, expansion rules and subspace size. Compare the energy errors first. Then include sampling, filtering and solving time at matched accuracy. A reproducible gain on the harder instances would make a strong reason to keep the quantum step.</p></details>
+
+**Next.** SQD shifts work into a classical solver. The phase method puts much of its cost inside a quantum gate. [Open up the cost of one controlled call](#/gym/quantum-computing/price_a_call).
+
 ## How much work is hidden in one controlled operation?
 id: price_a_call
 difficulty: medium
@@ -2425,7 +2641,7 @@ Finally, consider the initial state. If the desired energy is obtained independe
 <details><summary>What can you tell the authors about their speedup claim?</summary><p>The 60-second floor allows runtimes on either side of 90 seconds. Ask for a sustained rate, a schedule including overhead, and a classical comparison at matching accuracy and confidence. The combined failure bound is 0.046656 + 0.006 = 0.052656, so it also falls short of certifying 95% overall success.</p></details>
 </section>
 
-**Finish the review.** [Set a fault budget for the Li calculation](#/gym/quantum-computing/fault_budget), then [write your referee report](#/gym/quantum-computing/referee_report). If you’re following the lectures, write two sentences in your notebook. Identify one quantity the published table lets you compare directly and one measurement you would still need before recommending a machine.
+**Before you write the report.** [Set a fault budget for the Li calculation](#/gym/quantum-computing/fault_budget), then [see how far classical methods have come on that model](#/gym/quantum-computing/moving_benchmark).
 
 ## Charge every repetition to the error budget
 id: fault_budget
@@ -2446,6 +2662,85 @@ Runs [[11]], hours [[977.7778 ± 0.01]], coefficient of 10⁻¹⁴ [[2.84091 ± 
 
 ### Explanation
 Ten misses have probability 0.05631 and eleven have probability 0.04224. The minimum schedule uses 352 billion gates, taking at least 3,520,000 seconds. The union bound requires $p\cdot352\times10^9\le0.01$, giving $p\le2.84091\times10^{-14}$ to the displayed precision. Sampling failure and any gate fault together have probability at most about 5.224% under this model. The two separate budgets do not guarantee a combined 5% bound.
+
+## What happens when the classical benchmark improves?
+id: moving_benchmark
+difficulty: hard
+minutes: 9
+summary: Compare uncertainty estimates for a real chemistry benchmark and choose a follow-up experiment.
+concepts: classical algorithms, benchmarking, extrapolation, chemical accuracy, research design
+
+<span class="qc-tag">Research seminar 5 of 5 · Evidence for advantage</span>
+
+The [resource estimate](#/gym/quantum-computing/chemistry_resources) told us how expensive a quantum calculation might be. Now imagine you are deciding whether to build that experiment. A classical team has just published a new estimate for the same model. How does that change your proposal?
+
+#### A result that changes the question
+
+The iron–molybdenum cofactor helps an enzyme convert nitrogen into ammonia. One computational target is the lowest energy of the Li model of this cluster, often called LLDUC after its authors. The model fixes the geometry and restricts the orbitals. Knowing its ground energy would help benchmark a solver. Explaining the entire reaction would take more evidence.
+
+In [a 2026 classical study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13685976/), Zhai and colleagues exploited a feature of this problem. Several competing arrangements of electron spins could each be approximated starting from one dominant configuration. The team could rank candidates, refine them with two different methods and extrapolate beyond the calculations they could afford. One method, the density matrix renormalization group, uses the kind of [entanglement compression](#/gym/quantum-computing/schmidt_spectrum) you studied in Unit 1.
+
+<section class="qc-example">
+<span class="qc-tag">Worked example · Read the uncertainty</span>
+<h4>Would you call this benchmark solved?</h4>
+<p>For one candidate, BS8-237, the paper discusses two ways to summarize the uncertainty. The target is about 1.6 millihartrees (mH). One hartree is 1,000 mH.</p>
+<ol>
+<li><b>Combine the extrapolations.</b> The authors give −22140.4106 ± 0.0005 hartrees. The half-width is 0.5 mH, inside the target.</li>
+<li><b>Allow more uncertainty.</b> Their conservative estimate is −22140.4091 ± 0.0020 hartrees. Its half-width is 2.0 mH, slightly wider than the target.</li>
+<li><b>Read the qualification.</b> The central values differ by 1.5 mH, nearly the tolerance itself. The estimates rely on choices about extrapolation. Neither interval is a statistical guarantee of 95% coverage.</li>
+</ol>
+<details><summary>Does this overturn the quantum resource estimate?</summary><p>The gate count for the proposed quantum circuit still describes that design. What changes is the evidence needed to justify using it. A classical method now gives an estimate near the target precision. Ask how much it costs, how its uncertainty was checked and whether it still works on a harder family of related problems.</p></details>
+</section>
+
+**Read Figure 3A and its caption.** Which calculated point did the authors leave out of the fit, and why does the choice matter?
+
+<details class="qc-prep"><summary>Check the extrapolation</summary><p>The calculation with bond dimension 18,000 had yet to converge fully. Including it as if it were converged could distort the trend used to predict an energy beyond the computed points. Ask whether other reasonable fits change which spin arrangement appears lowest.</p></details>
+
+#### Propose the next experiment
+
+Go back to the two molecular shapes from [the first lesson](#/gym/quantum-computing/quantum_start). Suppose we need their energy **difference** to within 1.6 mH. Each separate energy has a guaranteed absolute error of at most 1.0 mH. Is that enough?
+
+<details class="qc-prep"><summary>Check the worst case</summary><p>One estimate might be high by 1.0 mH and the other low by 1.0 mH. The difference could be wrong by 2.0 mH. A bound of 0.8 mH on each energy would suffice. A direct calculation of the difference might do better if you can show that errors cancel. These are hypothetical bounds, distinct from the paper’s estimated uncertainties.</p></details>
+
+**Your research proposal.** Choose a sequence of geometries where the dominant electronic arrangement changes. A classical shortcut that works well near one geometry may struggle near a crossing. A quantum method also faces a risk there. Its prepared state may lose overlap with the state of interest. Predict which effect will matter first, then name an observation that would change your mind.
+
+<details class="qc-prep"><summary>Compare with one possible proposal</summary><p>I would test whether the hybrid sampler continues to find both competing configurations as the energy gap shrinks. On small instances I would compute the exact gap and measure how often each sampler misses an important configuration. I would drop the quantum step if a classical selector with the same solver matched its accuracy in less total time. I would expand the trial if the quantum samples consistently reduced the required subspace enough to pay for their preparation.</p></details>
+
+#### Take a position at the lab meeting
+
+Which result would you fund next? Follow one question back to the evidence.
+
+- [Quantum simulation](#/gym/quantum-computing/atom_correlations) can expose hard-to-model dynamics. Can a classical solver compute the one observable you need?
+- [Fault-tolerant hardware](#/gym/quantum-computing/logical_hardware) can suppress errors as protection grows. Will the gain survive gates and communication?
+- [Noise-aware phase estimation](#/gym/quantum-computing/noisy_phase) can reduce hardware needs. Can you afford the measurements and keep the calibration stable?
+- [Hybrid chemistry](#/gym/quantum-computing/hybrid_subspace) can shrink an eigenvalue problem. Does quantum sampling improve on a strong classical selector?
+
+**Next.** [Test a proposed follow-up study](#/gym/quantum-computing/research_decision), then [write your referee report](#/gym/quantum-computing/referee_report). If you’re following the lectures, close your notebook with one measured result, one projection and the experiment you would run to tell whether the projection holds.
+
+## Which follow-up would settle the claim?
+id: research_decision
+difficulty: hard
+minutes: 5
+summary: Select controls that distinguish a useful quantum contribution from an improvement elsewhere.
+concepts: research design, classical baselines, uncertainty, hybrid algorithms
+
+A team reports that on its largest molecule a hybrid workflow is twice as fast as last year’s classical calculation. The team changed both the configuration sampler and the classical solver. It quotes the time after sampling and estimates error from the spread across five runs. On a smaller molecule an exact reference is available.
+
+Which **two** follow-ups would most directly test whether quantum sampling makes the calculation faster at a fixed target accuracy?
+
+### Choices
+- [x] Compare quantum and competitive classical configuration selection with the same new solver and selection budget. Include sampling and all subsequent work on the clock.
+- [ ] Keep the old solver for the classical route and the new one for the hybrid route, then repeat each run until the timing estimates are precise.
+- [x] Test each workflow against exact energies on small instances, then use independent accuracy checks as the system grows and compare time to the target error.
+- [ ] Replace the energy target with the number of distinct strings per second, because a larger set always reduces the energy error by a known amount.
+- [ ] Accept the five-run spread as the total error if the runs are statistically independent.
+
+### Hints
+- Which component must be held fixed to attribute the gain to the sampler?
+- Imagine that every run misses the same low-energy configuration.
+
+### Explanation
+Changing two components together leaves the cause of the improvement ambiguous. Holding the solver fixed isolates the sampler. Including preparation and post-processing tests whether the gain survives the entire workflow. A repeatable estimate can be systematically wrong. Use the exact reference where available and test the error model as the instances grow. A separate comparison with the strongest complete classical workflow is still needed to establish practical advantage.
 
 ## Final assignment · Does the speedup survive?
 id: referee_report

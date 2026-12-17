@@ -161,6 +161,29 @@ def test_break_even_matches_the_search_simulator(course):
     assert [choose(weights, cost, 21) for cost in (fixed - 1, fixed, fixed + 1)] == [1, 1, 2]
 
 
+def test_research_seminars_are_in_the_main_path(course):
+    guide = course.statement("quantum_start")
+    units = course.manifest["tracks"][1:6]
+    seminars = ["atom_correlations", "logical_hardware", "noisy_phase", "hybrid_subspace", "moving_benchmark"]
+    for unit, slug in zip(units, seminars, strict=True):
+        assert slug in unit["exercises"]
+        assert course.meta(slug)["kind"] == "lesson"
+        assert f"#/gym/quantum-computing/{slug}" in guide
+        text = course.statement(slug)
+        assert re.search(r"\]\(https://[^)]+\)", text), slug
+        assert 'class="qc-example"' in text and 'class="qc-prep"' in text, slug
+    assert units[-1]["exercises"][-3:] == ["moving_benchmark", "research_decision", "referee_report"]
+
+
+def test_research_decision_requires_both_controls(course):
+    slug = "research_decision"
+    meta, key = course.meta(slug), course.answer_key(slug)
+    assert meta["multiple"]
+    assert kinds.grade("choice", meta, key, ["a", "c"])["ok"]
+    for picks in [["a"], ["c"], ["a", "b", "c"], ["b", "e"]]:
+        assert not kinds.grade("choice", meta, key, picks)["ok"]
+
+
 def test_research_challenge_grading(course):
     key = course.answer_key("thousand_cycles")
     assert float(key["answers"][0]) == pytest.approx(1 - (1 - 0.000772) ** 1000, abs=key["tolerance"])
