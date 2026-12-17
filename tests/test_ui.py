@@ -124,6 +124,10 @@ def live_board(tmp_path, request):
     if getattr(request, "param", None) == "guest":
         from tests.test_guest import guest_course
         guest_course(store)
+        quiz = {"gym": "basics", "slug": "pick", "kind": "choice", "version": 1}
+        store.set("problems", "basics__pick", {**quiz, "title": "Check your work", "order": 10,
+                  "statement": "What is twice two?", "choices": [{"id": "a", "text": "Five"}, {"id": "b", "text": "Four"}]})
+        store.set("answer_keys", "basics__pick", {**quiz, "key": {"correct": ["b"]}})
         env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
     if getattr(request, "param", None) == "flash":
         for gym in ("triton", "gpu"):

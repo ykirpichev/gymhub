@@ -5,7 +5,6 @@
 const guestPractice = (() => {
   const prefix = "gymhub:guest:v1:";
   const keyFor = (course, step) => encodeURIComponent(course.id) + "/" + encodeURIComponent(step.slug);
-  const kind = {code: "Python", lesson: "Lesson", checklist: "Checklist"};
   const read = key => {
     try { return localStorage.getItem(prefix + key); } catch { return null; }
   };
@@ -59,10 +58,15 @@ const guestPractice = (() => {
 
   async function home(here) {
     const last = read("last");
-    const {courses} = last || read("plans") ? await catalog().catch(() => ({courses: []})) : {courses: []};
+    let resume;
+    try { resume = JSON.parse(read("resume")); } catch {}
+    const saved = resume?.key === last && /^[\w-]+\/[\w-]+$/.test(last);
+    const {courses} = (last && !saved) || read("plans") ? await catalog().catch(() => ({courses: []})) : {courses: []};
     if (location.hash !== here) return;
     const focus = studyPlans.homePlan(planGyms(courses));
-    const course = last && !focus?.step && courses.find(c => encodeURIComponent(c.id) === last.split("/")[0]);
+    const course = last && !focus?.step && (saved
+      ? {id:last.split("/")[0], title:resume.course, steps:[{slug:last.split("/")[1], title:resume.title}]}
+      : courses.find(c => encodeURIComponent(c.id) === last.split("/")[0]));
     const step = course && course.steps.find(s => keyFor(course,s) === last && !done(course,s));
     const drills = practiceItems();
     const completed = drills.filter(item => item.best != null || item.solved).length + Number(read("retry") === "1");
@@ -97,74 +101,6 @@ const guestPractice = (() => {
     view.querySelector("#guest-clear").onclick = wipe;
   }
 
-  function library() {
-    view.innerHTML = `<div class="studio guest-library">
-      <section class="guest-catalog"><div class="studio-head"><h1>Learn</h1>
-        <div class="task-tools"><label>${studioIcon("search")}<input type="search" aria-label="Search courses and activities" placeholder="Find a course or activity"></label></div></div>
-        <nav class="practice-links" aria-label="Learning activities">
-          <a href="/gyms">All courses and exercises</a><a href="#/tasks">Simulations and labs</a><a href="#/tasks/engineering">AI Engineering Gym</a>
-          <a href="#/tasks/benchmarks">Agent benchmarks</a>
-        </nav>
-        <div id="guest-list"><p class="muted" role="status">Loading courses…</p></div></section>
-      ${footer()}
-    </div>`;
-    view.querySelector("#guest-clear").onclick = wipe;
-    const list = view.querySelector("#guest-list");
-    const search = view.querySelector(".task-tools input");
-    async function load() {
-      try {
-        const {courses} = await catalog();
-        if (!list.isConnected) return;
-        if (!courses.length) {
-          list.innerHTML = '<p>No browser courses yet. <a href="#/plans/map">Try adaptive drills</a> or explore simulations above.</p>';
-          return;
-        }
-        const show = () => {
-          const words = search.value.trim().toLowerCase();
-          const last = read("last");
-          const rows = courses.flatMap(course => {
-            const steps = course.steps;
-            const story = courseStory(course);
-            const match = !words || course.title.toLowerCase().includes(words);
-            const matches = match ? steps : steps.filter(s => [s.title, s.track, kind[s.kind]].join(" ").toLowerCase().includes(words));
-            if (!matches.length) return [];
-            const completed = steps.filter(s => done(course,s)).length;
-            const resume = matches.find(s => last === keyFor(course,s) && !done(course,s));
-            const next = resume || matches.find(s => !done(course,s)) || matches[0];
-            const counts = Object.entries(kind).map(([k,label]) => {
-              const n = steps.filter(s => s.kind === k).length;
-              return n && n + " " + (k === "code" ? "Python exercise" : label.toLowerCase()) + (n > 1 ? "s" : "");
-            }).filter(Boolean).join(" · ");
-            return [`<details class="guest-course panel" ${!match ? "open" : ""}>
-              <summary>${courseMark(course)}<span><b>${esc(course.title)}</b><small>${esc(counts)}</small></span>
-                <span class="guest-count">${completed}/${steps.length}</span></summary>
-              ${story ? `<p class="guest-intro">${esc(story.hook)}</p>` : ""}
-              <a class="guest-continue" href="#/gym/${keyFor(course,next)}">${resume ? "Resume" : completed === steps.length ? "Review" : "Start"} · ${esc(next.title)} →</a>
-              ${matches.map(step => `<a class="guest-step" href="#/gym/${keyFor(course,step)}">
-                <span>${done(course,step) ? "✓ " : ""}${esc(step.title)}</span><small>${kind[step.kind]}</small></a>`).join("")}
-            </details>`];
-          });
-          list.innerHTML = rows.join("") || '<p class="muted">No matches. <button>Clear search</button></p>';
-          list.querySelector("button")?.addEventListener("click", () => {search.value = ""; show(); search.focus();});
-          if (!words && last) {
-            const resume = [...list.querySelectorAll(".guest-continue")].find(link => link.hash === "#/gym/" + last);
-            if (resume && resume.textContent.startsWith("Resume")) {
-              const card = resume.closest("details");
-              list.prepend(card);
-              card.querySelector("summary small").textContent = resume.textContent;
-            }
-          }
-        };
-        search.oninput = show;
-        show();
-      } catch {
-        list.innerHTML = '<p>Courses couldn’t load. The simulations, drills and scratchpad are still available. <button>Retry</button></p>';
-        list.querySelector("button").onclick = load;
-      }
-    }
-    load();
-  }
-
   function simulations() {
     const items = practiceItems();
     view.innerHTML = `<div class="studio guest-library">
@@ -189,92 +125,9 @@ const guestPractice = (() => {
     draft(pad.editor, "scratch", view.querySelector("#scratch-status"));
   }
 
-  async function activity(gym, slug, here, previousSlug) {
-    const key = encodeURIComponent(gym) + "/" + encodeURIComponent(slug);
-    const [step, {courses}] = await Promise.all([problem(key), catalog()]);
-    if (location.hash !== here) return;
-    const course = courses.find(c => c.id === gym);
-    const pos = course?.steps.findIndex(s => s.slug === slug) ?? -1;
-    if (pos < 0) throw new Error("Unavailable");
-    const next = course.steps[pos + 1];
-    const moment = storyMoment(courseStory(course), course.steps, pos, previousSlug);
-    const code = step.kind === "code";
-    save("last", key);
-    view.innerHTML = `<article class="studio guest-activity" data-slug="${esc(slug)}">
-      <header class="studio-head"><a class="guest-back" href="#/gyms">← All courses</a><span class="muted">${esc(course.title)} · ${pos + 1} of ${course.steps.length}</span></header>
-      <div class="guest-work ${code ? "coding" : ""}">
-        <section class="panel"><span class="eyebrow">${kind[step.kind]}</span><h1>${esc(step.title)}</h1>
-          ${code ? '<button class="guest-jump">Jump to Python editor ↓</button>' : ""}
-          ${moment.before}
-          <div class="markdown">${md(step.statement)}</div>
-          ${(step.hints || []).map((h,i) => `<details><summary>Hint ${i+1}</summary><div class="markdown">${md(h)}</div></details>`).join("")}
-          <div id="guest-check"></div>
-          ${moment.after}
-        </section>
-        ${code ? `<section class="panel guest-code"><div class="studio-head"><h2>Python</h2><button id="guest-reset">Restore starter</button></div>
-          <div id="guest-editor"></div><div class="studio-head"><button class="primary" id="guest-run">Run examples</button><small id="guest-save">Drafts stay in this browser</small></div>
-          <pre role="status" id="guest-output">Only the published examples run here. Sign in to submit for full grading.</pre></section>` : ""}
-      </div>
-      <footer class="studio-head"><span id="guest-status" role="status"></span>
-        <a href="/gyms/${encodeURIComponent(gym)}">Full course</a>
-        <a href="/?signin=1#/gym/${key}">Sign in for grading</a>
-        <a class="button" href="${next ? "#/gym/"+keyFor(course,next) : "#/"}">${next ? "Next · "+esc(next.title)+" →" : "Back to guest practice"}</a></footer>
-    </article>`;
-    const heading = view.querySelector(".guest-work .markdown > h1:first-child");
-    if (heading?.textContent.trim() === step.title.trim()) heading.remove();
-    if (gym === "quantum-computing") {
-      const article = view.querySelector(".guest-work .markdown");
-      if (slug === "quantum_intro" || course.steps[pos].track === course.steps.find(p => p.slug === "quantum_start")?.track) {
-        const syllabus = quantumSyllabus(course.steps, true);
-        if (syllabus) article.insertAdjacentHTML("afterbegin", syllabus);
-      }
-    }
-    // The guest workspace runs a subset of the exercises. Other links can
-    // still open the complete question in the public reader.
-    for (const link of view.querySelectorAll('.markdown a[href^="#/gym/"]')) {
-      const [, , target, exercise] = link.hash.split("/");
-      if (target === gym && course.steps.some(s => s.slug === exercise)) continue;
-      link.href = "/gyms/" + flashCourse.runtime(target, exercise) + (exercise ? "/" + exercise : "");
-    }
-    const status = view.querySelector("#guest-status");
-    function mark(value) {
-      const saved = save("done:" + key, value ? "1" : null);
-      status.textContent = (value ? (code ? "✓ Examples passed" : "✓ Completed") : "") + (saved ? "" : " · Progress couldn’t be saved.");
-    }
-    if (done(course,step)) mark(true);
-    const box = view.querySelector("#guest-check");
-    if (code) return coding(step,key,mark);
-    if (step.kind === "checklist") {
-      let checked;
-      try {checked = JSON.parse(read("checks:" + key));} catch {}
-      box.innerHTML = questionWidget(step,null,{langs:{checklist:{checked:Array.isArray(checked) ? checked : []}}});
-      box.onchange = () => {
-        const list = readResponse("checklist");
-        save("checks:" + key,JSON.stringify(list));
-        mark(list.length === step.items.length);
-      };
-    } else {
-      box.innerHTML = '<button class="primary">Mark as read</button>';
-      const button = box.querySelector("button");
-      button.disabled = done(course,step);
-      button.onclick = () => {mark(true); button.disabled = true; button.textContent = "Read ✓";};
-      if (button.disabled) button.textContent = "Read ✓";
-    }
-  }
-
-  async function coding(step,key,mark) {
-    const box = view.querySelector(".guest-code");
-    const button = box.querySelector("#guest-run");
-    const output = box.querySelector("#guest-output");
-    const saved = read("draft:" + key);
-    const editor = createPlainEditor(box.querySelector("#guest-editor"), {
-      value: saved ?? step.starter, label: "Python solution", language:() => "python", commands: {run, test:run},
-    });
-    draft(editor, "draft:" + key, box.querySelector("#guest-save"));
-    view.querySelector(".guest-jump").onclick = () => {
-      editor.textarea.focus({preventScroll:true});
-      box.scrollIntoView({block:"start"});
-    };
+  // Guest code always runs in the isolated scratchpad worker, even in the full editor.
+  function examples(step, editor, button, output, mark) {
+    const box = button.parentElement;
     let worker, busy = false, timer, attempt = 0;
     function finish(message, reset = false) {
       clearTimeout(timer);
@@ -294,7 +147,7 @@ const guestPractice = (() => {
       if (!data.report) return finish("Python could not run these examples.",true);
       const {passed,total,text} = data.report;
       finish(passed + "/" + total + " examples passed in your browser.\n" + String(text).split("\n").slice(1).join("\n"));
-      if (total && passed === total) mark(true);
+      mark(Boolean(total && passed === total));
     }
     async function run() {
       if (busy) return finish("Stopped.",true);
@@ -312,19 +165,13 @@ const guestPractice = (() => {
         await worker.start(request);
       } catch (err) {if (id === attempt && busy) finish(err.message,true);}
     }
-    button.onclick = run;
-    box.querySelector("#guest-reset").onclick = () => {
-      if (confirm("Replace your guest draft with the starter code?")) {
-        finish("Starter restored.",true);
-        editor.setValue(step.starter);
-      }
-    };
-    state.disposers.push(() => {clearTimeout(timer); worker?.close(); editor.dispose();});
+    const stop = () => finish("", true);
+    window.addEventListener("pagehide", stop);
+    return {run, stop};
   }
 
   async function render() {
     const here = location.hash;
-    const previousSlug = view.querySelector(".guest-activity")?.dataset.slug;
     clearTimers();
     window.scrollTo(0,0);
     view.innerHTML = '<p class="muted" role="status">Loading practice…</p>';
@@ -333,7 +180,7 @@ const guestPractice = (() => {
       const parts = raw[0] === "plans" ? raw : raw.map(decodeURIComponent);
       const [area,section,id] = parts;
       highlightNav(["gym","gyms","tasks"].includes(area) ? "gyms" : ["plans","papers"].includes(area) ? area : "home");
-      if (area === "gyms") return library();
+      if (area === "gyms" || area === "gym") return location.replace(publicLibrary.href(here));
       if (["tasks","arena"].includes(area) && section === "review") return await collaborationGym.render(parts);
       if (["tasks","arena"].includes(area) && section === "boxoffice") return await boxOffice.render(parts);
       if (area === "arena" || area === "challenge") return await agentBench.arena(section,id);
@@ -342,7 +189,6 @@ const guestPractice = (() => {
       if (area === "tasks" && section === "benchmarks") return await agentBench.render(id);
       if (area === "tasks" && section === "lab") return visualLabs.render(id);
       if (area === "tasks") return section === "drill" ? renderDrill(id) : simulations();
-      if (area === "gym" && section && id) return await activity(section,id,here,previousSlug);
       if (area === "plans") {
         if (section === "scratch") return await scratch(here);
         if (section === "debug" || section === "numpy" || section === "retention") return await studyPlans.render(parts);
@@ -372,5 +218,5 @@ const guestPractice = (() => {
     window.addEventListener("hashchange",render);
     render();
   }
-  return {start, problem, catalog};
+  return {start, problem, catalog, read, save, wipe, examples};
 })();

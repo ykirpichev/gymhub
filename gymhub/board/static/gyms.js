@@ -91,15 +91,15 @@ async function renderGyms() {
   const here = location.hash;
   const me = state.me;
   setCrumbs([]);
-  const [data, repos] = await Promise.all([
+  const [data, repos] = state.guest ? [publicLibrary.data, {tasks:[]}] : await Promise.all([
     api("/api/home?view=learn").catch(() => null),
     practiceTasks().then(tasks => ({tasks})).catch(() => null),
   ]);
   if (here !== location.hash || me !== state.me) return;
-  if (data) setRunnerPill(data.runners);
+  if (data && !state.guest) setRunnerPill(data.runners);
   const gyms = distributedCatalog(flashCourse.catalog(data?.gyms || []));
   const rows = repos?.tasks || [];
-  if (me.env_tasks) me.practiceRepos = rows;
+  if (me?.env_tasks) me.practiceRepos = rows;
   state.practicePaths = [];
   const paths = practicePaths(gyms, rows);
   const resume = practiceResume(paths, practicePosition());
@@ -142,9 +142,9 @@ async function renderGyms() {
       <a href="#/tasks/engineering">${studioIcon("code")} AI Engineering Gym</a>
       <a href="#/tasks/benchmarks">${studioIcon("bot")} Agent benchmarks</a>
       <a href="#/skills">Engineering skills</a>
-      ${me.env_tasks ? '<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a>' : ""}
+      ${me?.env_tasks ? '<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a>' : ""}
       ${paths.length ? '<button id="learn-paths">Guided practice ↓</button>' : ""}
-      ${me.env_tasks ? '<a href="#/teams">Teams and agents</a><a href="#/challenge">Weekly leaderboard</a>' : ""}
+      ${me?.env_tasks ? '<a href="#/teams">Teams and agents</a><a href="#/challenge">Weekly leaderboard</a>' : ""}
     </nav>
     ${!data || !repos ? `<p class="notice" role="status">${!data && !repos ? "Courses and workspaces" : !data ? "Courses" : "Workspaces"} couldn’t load. <button id="learn-retry">Retry</button></p>` : ""}
     ${resume ? `<section class="panel practice-intro"><h2>Continue where you left off</h2><p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p><a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a></section>` : ""}
@@ -158,11 +158,11 @@ async function renderGyms() {
       <div id="task-results"></div><button id="show-tasks" hidden></button>
     </section>
     ${paths.length ? `<div id="guided-practice"><h2 class="section-title" tabindex="-1">Guided practice</h2>${practicePanel(paths, resume)}</div>` : ""}
-    ${data ? runnerBanner(data.runners) : ""}
+    ${data && !state.guest ? runnerBanner(data.runners) : ""}
     <div id="my-drafts"></div>
-    ${me.can_run ? uploadPanel() : ""}
+    ${me?.can_run ? uploadPanel() : ""}
   </div>`;
-  renderDrafts(document.getElementById("my-drafts")).catch(() => {});
+  if (!state.guest) renderDrafts(document.getElementById("my-drafts")).catch(() => {});
   view.querySelector("#learn-retry")?.addEventListener("click", route);
   view.querySelector(".learning-path")?.addEventListener("toggle", event => (state.pathOpen = event.target.open));
   const search = view.querySelector("#gym-search");

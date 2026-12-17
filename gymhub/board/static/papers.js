@@ -186,7 +186,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
 
   // Markdown and KaTeX come from a CDN. If they did not load, show the plain text.
   const text = source => typeof md === "function" && window.marked && window.DOMPurify ? md(source) : `<p>${esc(source)}</p>`;
-  const storeKey = id => "gymhub:papers:v1:" + id;
+  const storeKey = id => (guestMode() ? "gymhub:guest:v1:papers:" : "gymhub:papers:v1:") + id;
   function load(id) {
     try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
   }
@@ -320,7 +320,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
-        const href = guest ? "/" : `#/gym/${paper.course}/${item.slug}`;
+        const href = guest ? `/gyms/${flashCourse.runtime(paper.course,item.slug)}/${item.slug}` : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
       ${guest ? `<p class="muted small"><a href="/">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
@@ -444,9 +444,11 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     }
     return {
       async cards() {
+        if (guestMode() && publicLibrary.data.papers) return publicLibrary.data.papers;
         try { return (await get("/api/guest/papers")).papers || []; } catch { return null; }
       },
       async path(id) {
+        if (guestMode() && publicLibrary.data.paper?.id === id) return publicLibrary.data.paper;
         if (cache.has(id)) return cache.get(id);
         let found = null;
         try { found = await get(`/api/guest/papers/${encodeURIComponent(id)}`); } catch {}
@@ -463,7 +465,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const status = fresh ? `<b class="paper-status">Not reviewed yet</b> · drafted on request. `
           : paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
         if (paper.drafted?.automatic) return `<p class="small paper-drafted">${status}AI-generated reading path. ${paper.drafted.verified ? "An automated review checked the page quotes and independently solved the exercises." : "Check the explanations against the original paper."} GymHub has not reproduced the research results.</p>`;
-        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF${fresh ? "" : " and reviewed before publishing"}. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. See a mistake? Select it and press Comment.</p>`;
+        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF${fresh ? "" : " and reviewed before publishing"}. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. ${guestMode() ? "" : "See a mistake? Select it and press Comment."}</p>`;
       },
     };
   })();
@@ -651,7 +653,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${paper.course !== "flash-attention" ? "" : `<p><a class="button" href="${pathHref(id)}${paper.quick ? "" : "/quick"}">${paper.quick ? "Switch to the full paper path" : "Try the 20-minute reading path"} →</a></p>`}
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
         ${library.banner(paper)}
-        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
         ${id === "flash-attention" ? flashPilot.link() : ""}
       </header>
       ${openingPick !== undefined && result ? predictionHtml(result.prediction, openingPick) : ""}

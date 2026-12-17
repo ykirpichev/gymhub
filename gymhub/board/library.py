@@ -86,61 +86,103 @@ def _markdown(text):
     # Use ordinary links even when following a cross-reference in a lesson.
     text = re.sub(r"\]\(/?#/gym/([\w-]+)(/[\w-]+)?\)", r"](/gyms/\1\2)", text or "")
     # The member router merges the FlashAttention course and its kernel lab.
-    text = re.sub(r"\]\(/gyms/flash-attention/(fp16_tiles|hopper|blackwell)\)", r"](/gyms/flash-kernels/\1)", text)
-    text = text.replace("](#/gyms/gpu-design)", "](/gyms#chip-design)")
-    text = text.replace("](#/gym/", "](/?signin=1#/gym/")
+    text = re.sub(r"\]\(/gyms/flash-attention/(fa[1-4]|fp16_tiles|hopper|blackwell|forward|backward|shard_merge_triton)\)", r"](/gyms/flash-kernels/\1)", text)
+    text = text.replace("](#/gyms/gpu-design)", "](/gyms?view=gpu-design)")
+    text = text.replace("](#/gym/flash-attention/study/", "](/study/flash-attention#")
     # Never send raw HTML as markup. The app's sanitized renderer enhances diagrams,
     # callouts and math when JS is available. The HTML alone contains the full reading.
-    rich = any(token in text for token in ("<", "$", "[!"))
-    source = f' data-markdown="{escape(text)}"' if rich else ""
-    return f'<div class="markdown"{source}>{_md.render(text)}</div>'
+    return f'<div class="markdown">{_md.render(text)}</div>'
 
 
-def _page(path, title, description, content, *, status=200):
+def _page(path, title, description, content, *, status=200, **data):
+    # Start with the same styles, asset hashes and scripts as the signed-in board.
+    # Keep the article and crawlable links in place until the interactive view is ready.
     name = title + " · GymHub"
     head = seo.head_tags(path, name, _snippet(description)) if status == 200 else '<meta name="robots" content="noindex">'
-    scripts = ""
-    if "data-markdown=" in content or "language-mermaid" in content:
-        scripts = """
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
-  <script defer src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
-  <script defer src="/static/app.js"></script>"""
-    if "language-widget" in content:
-        scripts += '<script defer src="/static/widgets.js"></script>'
     member = "#" + path.replace("/gyms/", "/gym/", 1)
-    return HTMLResponse(f"""<!doctype html>
-<html lang="en"><head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{escape(name)}</title>
-  {head}
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/library.css">
-  {scripts}
-  <script defer src="/static/library.js"></script>
-</head><body class="public-library">
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <marker id="d-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="d-arrowhead" d="M0 0L10 5L0 10z"/></marker>
-  </defs></svg>
-  <header class="app-header">
-    <a class="brand" href="/"><span class="logo"></span>GymHub</a>
-    <a href="/gyms">Learn</a><a href="/papers">Papers</a>
-    <div class="spacer"></div><a class="button" href="/?signin=1{escape(member)}">Sign in</a>
-  </header>
-  <main id="view">{content}</main>
-  <footer><a href="/guest">Guest practice</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
-</body></html>""", status_code=status, headers={"Cache-Control": "no-cache"})
+    html = gyms._board().INDEX_HTML
+    html = (html[:html.index("<title>")] + f"<title>{escape(name)}</title>\n  {head}\n  "
+            + html[html.index('<link rel="icon"'):])
+    html = (html.replace("<body>", '<body class="guest-mode signed-out public-library">')
+            .replace('<script src=', '<script defer src=')
+            .replace('href="#/"', 'href="/guest"').replace('href="#/plans"', 'href="/guest#/plans"')
+            .replace('href="#/gyms"', 'href="/gyms"').replace('href="#/papers"', 'href="/papers"')
+            .replace('id="runner-pill"', 'id="runner-pill" hidden')
+            .replace('class="user"></span>', f'class="user"><a class="button" href="/?signin=1{escape(member)}">Sign in</a></span>'))
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    article = f'<main id="view">{content}</main><script type="application/json" id="library-data">{payload}</script>'
+    html = html.replace('<main id="view"></main>', article)
+    return HTMLResponse(html, status_code=status, headers={"Cache-Control": "no-cache"})
 
 
-def _search(label):
-    return f"""<input hidden type="search" placeholder="{label}" aria-label="{label}">
-        <p hidden role="status">No matches. Try a different search.</p>"""
+def _select(doc, fields):
+    return {key: doc[key] for key in fields if key in doc}
+
+
+def _catalog(courses, current=None):
+    """Only include the outlines needed for this page. Never serialize store rows directly."""
+    ids = {current}
+    if current in ("flash-attention", "flash-kernels"):
+        ids.update(("flash-attention", "flash-kernels"))
+    if current in ("gpu-interview", "pytorch-numpy", "llm-fundamentals", "cuda"):
+        ids.add("distributed-gpu")
+    result = []
+    listed = {gym: doc for gym, (doc, _) in courses.items()}
+    for gym, (doc, steps) in courses.items():
+        if current and gym not in ids:
+            continue
+        fields = ("description", "langs", "tracks", "levels", "sources", "requires", "order")
+        rows = [_select(step, ("slug", "kind", "warmup", "track", "minutes", "summary", "langs", "difficulty", "order"))
+                | {"title": _title(step)} for step in steps]
+        result.append(dict(_select(doc, fields), id=gym, title=doc.get("title") or gym, visibility="public",
+                           problems=len(rows), problem_list=rows, path=gyms._board().course_links(gym, doc, listed)))
+    return result
+
+
+@router.get("/api/guest/courses/search")
+def search_catalog():
+    """Home search spans the full library, including courses without Python examples."""
+    fields = ("slug", "kind", "minutes", "track", "difficulty")
+    return {"courses": [
+        {"id": gym, "title": doc.get("title") or gym, "langs": doc.get("langs") or [],
+         "steps": [_select(step, fields) | {"title": _title(step)} for step in steps]}
+        for gym, (doc, steps) in _courses().items()
+    ]}
+
+
+def _problem(gym, step, version):
+    slug = step["slug"]
+    p = gyms._board().store.get("problems", problem_id(gym, slug))
+    if (not p or p.get("gym") != gym or p.get("slug") != slug or p.get("version") != version
+            or p.get("kind") != step["kind"]):
+        raise HTTPException(404, "Not found")
+    return p
+
+
+@router.post("/api/guest/courses/{gym}/{slug}/check")
+def check(gym: str, slug: str, body: gyms.Answer):
+    """Stateless practice only. No submissions, jobs, essay grading or model calls."""
+    doc, steps = _courses().get(gym, ({}, []))
+    step = next((s for s in steps if s["slug"] == slug and s["kind"] in kinds.REVEALABLE), None)
+    if not step:
+        raise HTTPException(404, "Not found")
+    p = _problem(gym, step, doc["version"])
+    key = gyms._board().store.get("answer_keys", problem_id(gym, slug)) or {}
+    if (not key.get("key") or key.get("version") != doc["version"] or key.get("kind") != p["kind"]
+            or key.get("gym") != gym or key.get("slug") != slug):
+        raise HTTPException(404, "Practice check unavailable")
+    if len(json.dumps(body.response, ensure_ascii=False)) > kinds.MAX_RESPONSE:
+        raise HTTPException(400, "Response too long")
+    if isinstance(body.response, dict) and not all(isinstance(v, str) for v in body.response.values()):
+        raise HTTPException(400, "Invalid answer")
+    try:
+        return kinds.grade(p["kind"], p, key["key"], body.response, ai=False)
+    except kinds.BadResponse as error:
+        raise HTTPException(400, str(error)) from error
 
 
 def _card(path, label, title, summary):
-    return f"""<a class="panel library-card" id="{path.rsplit("/", 1)[-1]}" href="{path}" data-search>
+    return f"""<a class="panel library-card" id="{path.rsplit("/", 1)[-1]}" href="{path}">
         <small>{escape(label)}</small><h2>{escape(title)}</h2><p>{escape(_snippet(summary))}</p></a>"""
 
 
@@ -158,8 +200,7 @@ def library():
           <a href="/guest#/tasks/engineering">AI Engineering Gym</a>
           <a href="/guest#/tasks/benchmarks">Agent benchmarks</a>
           <a href="/guest#/plans/numpy">NumPy lab</a><a href="/papers">Paper guides</a></nav>
-        {_search("Search courses")}
-        <div class="library-grid">{''.join(cards) or '<p>No courses are published yet.</p>'}</div>""")
+        <div class="library-grid">{''.join(cards) or '<p>No courses are published yet.</p>'}</div>""", gyms=_catalog(courses))
 
 
 def _title(step):
@@ -177,7 +218,8 @@ def course(gym: str, slug: str):
         raise HTTPException(404, "Not found")
     path = f"/gyms/{gym}"
     missing = '<h1>Page unavailable</h1><p>Sign in if you have access, or <a href="/gyms">browse public courses</a>.</p>'
-    entry = _courses().get(gym)
+    courses = _courses()
+    entry = courses.get(gym)
     if not entry:
         return _page(path + ("/" + slug if slug else ""), "Page unavailable", "", missing, status=404)
     doc, steps = entry
@@ -186,15 +228,12 @@ def course(gym: str, slug: str):
         index = next((i for i, step in enumerate(steps) if step["slug"] == slug), None)
         if index is None:
             return _page(path + "/" + slug, "Page unavailable", "", missing, status=404)
-        p = gyms._board().store.get("problems", problem_id(gym, slug))
-        if (not p or p.get("gym") != gym or p.get("slug") != slug or p.get("version") != doc["version"]
-                or p.get("kind") != steps[index]["kind"]):
-            raise HTTPException(404, "Not found")
-        return _exercise(path, title, steps, index, p)
-    return _outline(path, title, doc, steps)
+        p = _problem(gym, steps[index], doc["version"])
+        return _exercise(path, title, steps, index, p, _catalog(courses, gym))
+    return _outline(path, title, doc, steps, _catalog(courses, gym))
 
 
-def _outline(path, title, doc, steps):
+def _outline(path, title, doc, steps, gyms_data):
     rows = []
     summaries = {t["name"]: t.get("summary") for t in doc.get("tracks") or []}
     track = None
@@ -213,7 +252,7 @@ def _outline(path, title, doc, steps):
     description = doc.get("description") or f"Explore {len(steps)} activities in {title}."
     return _page(path, title, description, f"""<article class="panel">
         <a href="/gyms">← All courses</a><h1>{escape(title)}</h1>{_markdown(description)}
-        {''.join(rows)}</article>""")
+        {''.join(rows)}</article>""", gyms=gyms_data)
 
 
 def _prompt(p):
@@ -243,18 +282,20 @@ def _prompt(p):
     return "".join(parts)
 
 
-def _exercise(path, course_title, steps, index, p):
+def _exercise(path, course_title, steps, index, p, gyms_data):
     title = _title(p)
     statement = p.get("statement") or ""
     if statement.partition("\n")[0].strip() == "# " + title:
         statement = statement.partition("\n")[2].lstrip()
     hints = "".join(f'<details><summary>Hint {i}</summary>{_markdown(h)}</details>'
                     for i, h in enumerate(p.get("hints") or [], 1))
-    actions = ""
-    if gymversions.guest_activity(p, p["version"]):
-        actions = f'<a class="button" href="/guest#/gym/{p["gym"]}/{p["slug"]}">Practice as a guest →</a>'
-    if p["kind"] != "lesson":
-        actions += f'<a href="/?signin=1#/gym/{p["gym"]}/{p["slug"]}">Sign in for grading and progress</a>'
+    problem = _select(p, kinds.PUBLIC_FIELDS | {"slug", "kind", "statement", "hints", "starters", "difficulty",
+                                               "track", "benchable", "langs", "summary"})
+    problem["title"] = title
+    if p["kind"] == "code":
+        problem["langs"] = p.get("langs") or list(p.get("starters") or {})
+        if gymversions.guest_activity(p, p["version"]):
+            problem["examples"] = p["examples"]
     links = []
     for offset, label in ((-1, "← Previous"), (1, "Next →")):
         if 0 <= index + offset < len(steps):
@@ -265,18 +306,19 @@ def _exercise(path, course_title, steps, index, p):
         <p class="library-meta">{LABEL[p['kind']]} · {index + 1} of {len(steps)}</p>
         <h1>{escape(title)}</h1>{_markdown(statement)}
         <section class="markdown">{_prompt(p)}</section>{hints}
-        <nav class="library-links">{actions}</nav>
         <nav class="library-next">{''.join(links)}</nav></article>"""
-    return _page(path + "/" + p["slug"], title + " · " + course_title, p.get("summary") or statement or title, content)
+    return _page(path + "/" + p["slug"], title + " · " + course_title, p.get("summary") or statement or title, content,
+                 gyms=gyms_data, problem=problem)
 
 
 @router.get("/papers", response_class=HTMLResponse)
 def paper_list():
-    cards = "".join(_card("/papers/" + p["id"], p["topic"] or "Paper", p["title"], p["blurb"]) for p in _papers())
+    guides = _papers()
+    cards = "".join(_card("/papers/" + p["id"], p["topic"] or "Paper", p["title"], p["blurb"]) for p in guides)
     return _page("/papers", "Research paper guides", "Read guided explanations and test your understanding.", f"""
         <h1>Research paper guides</h1>
         <p><a href="/guest#/papers/flash-attention">Explore the interactive FlashAttention guide →</a></p>
-        {_search("Search papers")}<div class="library-grid">{cards}</div>""")
+        <div class="library-grid">{cards}</div>""", papers=guides)
 
 
 @router.get("/papers/{paper_id}", response_class=HTMLResponse)
@@ -302,5 +344,4 @@ def paper_page(paper_id: str):
             choices = "".join(f"<li>{escape(label)}</li>" for label, _ in check.get("choices") or [])
             options = f"<ol>{choices}</ol>" if choices else ""
             parts.append(f'<blockquote>{escape(check["prompt"])}{options}</blockquote>')
-    parts.append(f'<a class="button" href="/guest#/papers/{paper_id}">Try the interactive guide →</a>')
-    return _page("/papers/" + paper_id, title, paper.get("blurb") or title, '<article class="panel">' + "".join(parts) + '</article>')
+    return _page("/papers/" + paper_id, title, paper.get("blurb") or title, '<article class="panel">' + "".join(parts) + '</article>', paper=paper)

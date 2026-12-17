@@ -122,7 +122,7 @@ function resultHtml(result) {
 }
 
 function revealButton(kind, show) {
-  return show && REVEALABLE.has(kind) ? `<p class="q-reveal-ask"><button type="button" class="small-button" data-reveal="1">Show the answer</button></p>` : "";
+  return !state.guest && show && REVEALABLE.has(kind) ? `<p class="q-reveal-ask"><button type="button" class="small-button" data-reveal="1">Show the answer</button></p>` : "";
 }
 
 function revealHtml(shown) {
@@ -139,6 +139,8 @@ async function renderQuestion(gymId, slug, data) {
   let hintsShown = Math.max(0, progress.hints_seen || 0);
   const hints = problem.hints || [];
   const changed = Object.keys(data.tests_changed || {}).length;
+  const action = {checklist:"Save progress", lesson:solved ? "Read ✓" : "Mark as read"}[problem.kind]
+    || (!state.guest ? "Submit" : problem.kind === "essay" ? "Sign in for grading" : "Check answer");
   // One column: the question reads top to bottom, then the answer; hints and past runs fold below.
   view.innerHTML = `
     <div class="question-page course-reading">
@@ -150,14 +152,14 @@ async function renderQuestion(gymId, slug, data) {
         <div class="markdown q-statement">${md(problem.statement)}</div>
         <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug },
           location.hash.startsWith("#/ml100/weekly/") ? null : problem.last_answer, progress)}
-          <div class="q-actions"><button class="primary" id="q-submit" ${state.me ? "" : "disabled"}>${
-            { checklist: "Save progress", lesson: solved ? "Read ✓" : "Mark as read" }[problem.kind] || "Submit"
-          }</button></div>
+          <div class="q-actions"><button class="primary" id="q-submit" ${state.me || state.guest ? "" : "disabled"}>${action}</button>
+            ${state.guest ? '<span class="muted small" id="q-storage" role="status">Progress stays in this browser</span>' : ""}
+          </div>
         </form>
         <div id="q-result">${revealButton(problem.kind, tried && !solved)}</div>
       </section>
       ${!hints.length ? "" : `<details class="panel fold"><summary><h3>Hints</h3> <span class="muted">${hints.length}</span>${studioIcon("chevron")}</summary><div id="q-tab-hints"></div></details>`}
-      ${problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3>${studioIcon("chevron")}</summary><div id="q-tab-history"></div></details>`}
+      ${state.guest || problem.kind === "lesson" ? "" : `<details class="panel fold"><summary><h3>Runs</h3>${studioIcon("chevron")}</summary><div id="q-tab-history"></div></details>`}
     </div>`;
   const $ = (id) => document.getElementById(id);
   if (problem.kind === "lesson") {
@@ -174,6 +176,21 @@ async function renderQuestion(gymId, slug, data) {
   }
   if (gym.levels) studyPlans.problemChat(view.querySelector(".q-panel"), problem, gymId, state.selectionScope?.pad);
   setupOrdering($("q-order"));
+  if (state.guest) {
+    const draft = () => {
+      const response = readResponse(problem.kind);
+      publicLibrary.draftAnswer(problem, progress, response);
+      if (problem.kind === "checklist") {
+        const complete = response.length === problem.items.length;
+        const head = view.querySelector(".q-head");
+        if (complete && !head.querySelector(".mark"))
+          head.insertAdjacentHTML("beforeend", '<span class="mark good">✓</span> <span class="muted small">solved</span>');
+        if (!complete) head.querySelectorAll(".mark + span, .mark").forEach(node => node.remove());
+      }
+    };
+    $("q-form").addEventListener("input", draft);
+    if ($("q-order")) new MutationObserver(draft).observe($("q-order"), {childList:true});
+  }
   view.querySelectorAll(".q-blank").forEach((input) => {
     input.addEventListener("input", () => input.classList.remove("invalid"));
     input.addEventListener("keydown", (event) => event.key === "Enter" && send(readResponse(problem.kind)));
@@ -188,6 +205,7 @@ async function renderQuestion(gymId, slug, data) {
       studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
       hintsShown += 1;
       renderHints();
+      if (state.guest) return publicLibrary.hint(progress, hintsShown);
       api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug, lang: "", action: "hint", options: { count: hintsShown } }) }).catch(() => {});
     });
   };
@@ -220,18 +238,22 @@ async function renderQuestion(gymId, slug, data) {
   );
   wireReveal();
   const send = async (response) => {
+    if (state.guest && problem.kind === "essay") {
+      $("q-result").innerHTML = publicLibrary.gate("grade written answers");
+      return;
+    }
     const button = $("q-submit");
     button.disabled = true;
     $("q-result").innerHTML = `<p class="muted small">${problem.kind === "essay" && typeof response === "string" ? "Grading…" : "Checking…"}</p>`;
     try {
-      const result = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/answer`, {
+      const result = state.guest ? await publicLibrary.check(problem, progress, response) : await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}/answer`, {
         method: "POST", body: JSON.stringify({ response }),
       });
       if (!button.isConnected) return;
       $("q-result").innerHTML = problem.kind === "lesson" ? "" : resultHtml({ ...result, kind: problem.kind });
-      if (roundReview.supports(gymId) && ["choice", "answer"].includes(problem.kind)) {
+      if (!state.guest && roundReview.supports(gymId) && ["choice", "answer"].includes(problem.kind)) {
         roundReview.record(gymId, {...problem, slug}, result.ok, result.job, "question", $("q-result"));
-      } else mistakeBook.answer(problem, response, result, $("q-result"));
+      } else if (!state.guest) mistakeBook.answer(problem, response, result, $("q-result"));
       if (gymId === "pytorch-numpy" && result.ok === false && hints.length) {
         const retry = document.createElement("button");
         retry.textContent = hintsShown ? "Review hints" : "Get a hint";
@@ -246,13 +268,13 @@ async function renderQuestion(gymId, slug, data) {
       }
       wireReveal();
       if (problem.kind === "lesson" && result.ok) $("q-submit").textContent = "Read ✓";
-      if (result.ok) interviewPrep.passed(gymId, slug);
+      if (!state.guest && result.ok) interviewPrep.passed(gymId, slug);
       const wrong = new Set(result.wrong || []);
       view.querySelectorAll(".q-blank").forEach((input) => input.classList.toggle("invalid", wrong.has(input.dataset.blank)));
       $("q-result").querySelectorAll("[data-self]").forEach((b) =>
         b.addEventListener("click", () => send({ self_assessed: b.dataset.self === "1" }))
       );
-      const fresh = await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`);
+      const fresh = state.guest ? data : await api(`/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`);
       renderHistory(fresh.jobs || []);
       if (result.ok && !solved) {
         const head = document.querySelector(".q-head");

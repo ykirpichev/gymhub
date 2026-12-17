@@ -17,7 +17,6 @@
 .public-library summary { cursor: pointer; margin-top: 16px; }
 .public-library :is(footer, .library-links) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 0; font-size: 14px; }
 .public-library footer { justify-content: center; padding-bottom: 40px; }
-.public-library input[type=search] { width: 100%; margin: 10px 0 20px; padding: 14px 18px; font: inherit; border: 1px solid var(--line); border-radius: 12px; color: inherit; background: var(--panel); }
 .library-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(316px, 100%), 1fr)); gap: 16px; }
 .library-grid .library-card { padding: 24px; margin: 0; text-decoration: none; color: inherit; scroll-margin-top: 76px; }
 .library-grid .library-card:hover { border-color: var(--good); }

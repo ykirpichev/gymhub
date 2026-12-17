@@ -556,9 +556,10 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     for (const step of steps) {
       const code = (step.kind || "code") === "code";
       const offline = !visitor && code && (gym.gradable === false || state.me?.can_run === false);
-      const kind = code ? visitor ? "Python" : "Coding exercise" : step.kind === "lesson" ? "Lesson" : "Exercise";
+      const kind = code ? "Coding exercise" : step.kind === "lesson" ? "Lesson" : "Exercise";
       const detail = [gym.title, inCourse && step.track, kind].filter(Boolean).join(" · ");
-      add(step.title, detail, base + "#/gym/" + encodeURIComponent(gym.id) + "/" + encodeURIComponent(step.slug),
+      const href = (visitor ? "/gyms/" : "#/gym/") + encodeURIComponent(gym.id) + "/" + encodeURIComponent(step.slug);
+      add(step.title, detail, href,
         step.slug, [step.track, context, kind, code ? languages : ""].join(" "), step.minutes, {offline, inCourse});
     }
   }
@@ -592,7 +593,7 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
 }
 
 function goalCourse({gym, steps}, visitor) {
-  const root = (visitor ? "/guest" : "") + "#/gym/" + encodeURIComponent(gym.id);
+  const root = (visitor ? "/gyms/" : "#/gym/") + encodeURIComponent(gym.id);
   const stepHref = step => root + "/" + encodeURIComponent(step.slug);
   const tracks = new Map();
   for (const step of steps) {
@@ -607,9 +608,9 @@ function goalCourse({gym, steps}, visitor) {
   const topics = [...tracks].map(([name, items], index) => `<a href="${esc(stepHref(items[0]))}">
     <span class="topic-number">${index + 1}</span><span><b>${esc(name)}</b><small>${count(items.length, "step")}</small></span></a>`);
   return `<article class="goal-course panel">
-    <a class="goal-overview" href="${esc(visitor ? stepHref(steps[0]) : root)}">
+    <a class="goal-overview" href="${esc(root)}">
       ${courseMark(gym)}<span><b>${esc(gym.title)}</b><small>${meta.join(" · ")}</small></span>
-      <span class="goal-open">${visitor ? "Start guest course" : "View full course"} ${studioIcon("arrow")}</span>
+      <span class="goal-open">View full course ${studioIcon("arrow")}</span>
     </a>
     ${topics.length ? `<div class="goal-topics">${topics.slice(0, 3).join("")}</div>` : ""}
     ${topics.length > 3 ? `<details><summary>${count(topics.length - 3, "more topic")}</summary>
@@ -626,11 +627,10 @@ function bindGoal(gyms) {
     story.querySelector("h2").focus({preventScroll:true});
     story.scrollIntoView({block:"start"});
   };
-  // Production loads guest.js only on /guest. Use the anonymous catalog on /.
+  // Search all published activities, including those outside the scratchpad planner.
   let guestCatalog;
   async function guestCourses() {
-    if (state.guest) return (await guestPractice.catalog()).courses;
-    const response = await fetch("/api/guest/courses", {credentials: "omit"});
+    const response = await fetch("/api/guest/courses/search", {credentials: "omit"});
     if (response.ok) guestCatalog = (await response.json()).courses;
     return guestCatalog;
   }

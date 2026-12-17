@@ -63,11 +63,13 @@ Choose **Practice as a guest** on the welcome page or open [guest practice](http
 
 [Browse all courses](http://localhost:8080/gyms) to read every lesson, question, hint and starter in a public, published repository course. Each exercise has a shareable address such as `/gyms/flash-attention/attention_basics`. [Paper guides](http://localhost:8080/papers) have their own pages too. Both libraries work without JavaScript.
 
-The guest practice list includes lessons, checklists and Python exercises with browser examples. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
+Guests use the same **Learn** search, course outlines, contents drawer, quizzes and code editor as members. Mark a lesson as read, tick off checklist items or edit a draft in any starter language. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
 
-**Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading or team competitions. AI tutoring, generated plans and hosted workspaces are unavailable in guest mode.
+**Check answer** sends the current answer to GymHub for a one-time check against the published answer key. This works for short answers, multiple choice, ordering, matching and fill-in questions. The board returns feedback without creating a job, saving a submission or calling an AI model. Written answers stay in the browser until you choose to submit work from an account.
 
-Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Anyone using the same profile can see them. **Clear guest data** removes just the guest records on this device.
+**Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading, GPU or hosted compute, agents, AI tutoring, generated plans and team competitions.
+
+Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Signing in does not transfer guest work to an account. Anyone using the same profile can see it. **Clear guest data** removes just the guest records on this device.
 
 ## Where to start
 

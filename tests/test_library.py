@@ -1,5 +1,6 @@
 """The signed-out library serves real HTML and never creates a learner."""
 import json
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -43,10 +44,12 @@ def test_follow_links_without_js(board, public):
     assert response.status_code == 200 and "x-robots-tag" not in response.headers
     assert "<title>Double a number · Python basics · GymHub</title>" in response.text
     assert '<link rel="canonical" href="https://gymhub.dev/gyms/basics/double">' in response.text
-    assert 'href="/guest#/gym/basics/double"' in response.text
+    assert 'href="/?signin=1#/gym/basics/double"' in response.text
     assert "Use a <strong>function</strong>" in response.text and "def solve(x)" in response.text
     assert "Try multiplication." in response.text and "private " not in response.text
     assert "[2] → 4" in response.text
+    assert "private@example.com" not in public.get("/api/guest/courses/search").text
+    assert "private solution" not in public.get("/api/guest/courses/search").text
     assert not public.cookies and public.get("/api/me").status_code == 401
     assert public.get("/api/gyms/basics/problems/double").status_code == 401
     assert public.get("/gyms/basics/intro/unknown").status_code == 404
@@ -87,6 +90,7 @@ def test_visibility_changes_across_instances(board, public, update):
     other = catalog.Watched(board.store.inner)
     other.set("gyms", "basics", update, merge=True)
     assert "Python basics" not in public.get("/gyms").text
+    assert not public.get("/api/guest/courses/search").json()["courses"]
     assert public.get("/gyms/basics").status_code == 404
     assert public.get("/gyms/basics/intro").status_code == 404
     assert all("/gyms/basics" not in url for url in urls(public))
@@ -124,6 +128,7 @@ def test_no_index_on_other_hosts_or_staging(board, public, monkeypatch):
     page = public.get("/gyms")
     assert page.headers["x-robots-tag"] == "noindex, nofollow" and 'rel="canonical"' not in page.text
 
+
 def test_packed_outline_and_concurrent_unpublish(board, public, monkeypatch, tmp_path):
     steps = [{"slug": f"s{i}", "kind": "lesson", "title": f"Lesson {i}", "order": i} for i in range(300)]
     packed = {"basics": {"sha": "a" * 64, "problems": steps}}
@@ -144,3 +149,36 @@ def test_packed_outline_and_concurrent_unpublish(board, public, monkeypatch, tmp
     monkeypatch.setattr(catalog, "browse", hide)
     assert public.get("/gyms/basics").status_code == 404
     assert "Changing" not in public.get("/gyms").text
+
+
+def test_anonymous_check_never_submits_or_grades_code_or_essays(board, public, monkeypatch):
+    info = {"gym": "basics", "slug": "pick", "version": 1, "kind": "choice"}
+    store = board.store
+    store.set("problems", "basics__pick", {**info, "choices": [
+        {"id": "a", "text": "Yes"}, {"id": "b", "text": "No"}]})
+    store.set("answer_keys", "basics__pick", {**info, "key": {"correct": ["a"], "explanation": "Good job."}})
+    assert "Good job." not in public.get("/gyms/basics/pick").text
+    counter = _counting(board, monkeypatch)
+
+    def check(response, slug="pick"):
+        return public.post(f"/api/guest/courses/basics/{slug}/check", headers={"X-Gymhub": "1"},
+                           json={"response": response})
+
+    assert check("b").json() == {"ok": False, "feedback": "Not that one. Try again."}
+    assert check("a").json() == {"ok": True, "feedback": "Correct. Good job."}
+    assert check("").status_code == check("a" * 25000).status_code == 400
+    assert check("pass", "double").status_code == check("grade me", "essay").status_code == 404
+    assert not public.cookies and counter.writes == 0
+    store.set("answer_keys", "basics__pick", {"version": 2}, merge=True)
+    assert check("a").status_code == 404
+    store.set("answer_keys", "basics__pick", {"version": 1}, merge=True)
+    store.set("gyms", "basics", {"hidden": True}, merge=True)
+    assert check("a").status_code == 404
+
+
+def test_fingerprinted_assets_reused_across_documents(public):
+    html = public.get("/gyms/basics").text
+    url = re.search(r'"/static/library[.]js[?]v=[a-f0-9]+"', html)[0].strip('"')
+    assert url in public.get("/gyms/basics/intro").text
+    assert "immutable" in public.get(url).headers["Cache-Control"]
+    assert public.get(url + "0").headers["Cache-Control"] == "no-cache"

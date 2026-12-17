@@ -299,7 +299,7 @@ const ml100 = (() => {
     ask(0);
   }
 
-  const prefKey = () => "gymhub:ml100:v1:" + state.me.user.uid;
+  const prefKey = () => state.guest ? "gymhub:guest:v1:ml100" : "gymhub:ml100:v1:" + state.me.user.uid;
   function preferences() {
     try {
       const saved = JSON.parse(localStorage.getItem(prefKey()));
@@ -332,7 +332,7 @@ const ml100 = (() => {
           firstDay:Math.min(...Object.values(gym.progress?.exercises?.[p.slug]?.langs || {})
             .filter(lang => lang.first_solved).map(lang => calendarDay(new Date(lang.first_solved))).filter(Number.isFinite)),
           done:isSolved(gym, p.slug), href:root + "/" + key,
-          offline:(!p.kind || p.kind === "code") && (gym.gradable === false || state.me.can_run === false)};
+          offline:(!p.kind || p.kind === "code") && (gym.gradable === false || state.me?.can_run === false)};
       });
       return {...mod, index, href:root + "/module/" + (index+1), steps,
         lesson:catalog.has(mod.lesson) ? mod.lesson : null,
@@ -359,7 +359,7 @@ const ml100 = (() => {
   }
 
   function entry(gyms, {featured = false} = {}) {
-    if (state.guest || !gyms.some(g => g.id === "ml-coding")) return "";
+    if (!gyms.some(g => g.id === "ml-coding")) return "";
     const data = plan(gyms);
     if (data.missing === data.steps.length) return "";
     if (featured) {
@@ -504,7 +504,7 @@ const ml100 = (() => {
             <div class="ml-actions">${target ? `<a class="button primary" href="${target.href}">${target === data.previous ? "Resume" : mod.done ? "Continue" : "Start module"} →</a>`
               : next ? `<a class="button primary" href="${recommended.href}">Next · ${recommended.title} →</a>` : ""}
               ${mod.lesson ? `<a href="${root}/lesson/${mod.lesson}">Read lesson</a>` : ""}
-              ${target ? '<button id="ml-private" aria-expanded="false">Study privately</button>' : ""}
+              ${target && !state.guest ? '<button id="ml-private" aria-expanded="false">Study privately</button>' : ""}
             </div>
             <div class="ml-copy" hidden>
               <p>Make a private plan for the ${remaining.length} available unsolved exercises in this module. Longer tasks get their own day. Private checkmarks stay separate from graded solves.</p>
@@ -521,7 +521,7 @@ const ml100 = (() => {
     </div>`;
     const picker = view.querySelector("aside select");
     picker.onchange = () => { location.hash = picker.value; };
-    view.querySelector("#ml-reload")?.addEventListener("click", route);
+    view.querySelector("#ml-reload")?.addEventListener("click", state.guest ? () => location.reload() : route);
     view.querySelector("#ml-private")?.addEventListener("click", event => {
       const copy = view.querySelector(".ml-copy");
       copy.hidden = !copy.hidden;
@@ -835,7 +835,7 @@ const ml100 = (() => {
         "This challenge has closed. Practice still counts toward ML 100. Your weekly score stays the same."}</p>
       ${card.previous ? `<a href="${weeklyRoot}/${card.previous}">← Previous challenge</a>` : ""}
     </section>`;
-    view.querySelector("#ml-refresh")?.addEventListener("click", route);
+    view.querySelector("#ml-refresh")?.addEventListener("click", state.guest ? () => location.reload() : route);
     view.querySelector("#ml-share").onclick = async () => {
       const url = new URL(href, location.origin + location.pathname).href;
       const result = view.querySelector("#ml-share-result");
@@ -855,7 +855,7 @@ const ml100 = (() => {
   async function render(parts) {
     const scope = state.selectionScope;
     const overviewRoute = !parts[1] || ["module","review"].includes(parts[1]);
-    const {gyms, reviews:board} = await api(overviewRoute ? "/api/home?view=home" : "/api/home?view=learn");
+    const {gyms, reviews:board} = state.guest ? publicLibrary.data : await api(overviewRoute ? "/api/home?view=home" : "/api/home?view=learn");
     if (scope !== state.selectionScope) return;
     const data = plan(gyms);
     if (parts[1] === "weekly") return weekly(data, parts, scope);
@@ -869,7 +869,7 @@ const ml100 = (() => {
     const key = parts.slice(lesson ? 2 : 1).join("/");
     const step = data.steps.find(s => s.key === key && !s.missing);
     const mod = lesson ? data.sessions.find(m => m.lesson === key) : step && data.sessions[step.module-1];
-    if (!mod) return overview(data, parts[1] === "module" ? Number(parts[2]) : null, board);
+    if (!mod || state.guest) return overview(data, parts[1] === "module" ? Number(parts[2]) : null, board);
 
     const [gym,slug] = key.split("/");
     await renderProblem(gym, slug, false, true);

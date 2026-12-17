@@ -515,7 +515,7 @@ async function renderGym(gymId) {
   const data = await loadCoursePath(gymId);
   if (data.packages && gymId !== data.gym.id) {
     gymId = data.gym.id;
-    history.replaceState(null, "", `#/gym/${gymId}`);
+    if (!state.guest) history.replaceState(null, "", `#/gym/${gymId}`);
   }
   const gym = data.gym;
   const {story} = rememberOutline(gymId, data);
@@ -557,7 +557,7 @@ async function renderGym(gymId) {
   const forkButton = gym.can_fork && state.me?.can_run && !manages ? `<button class="small-button" id="fork-gym">Fork</button>` : "";
   // Shared and unlisted gyms stay on your Gyms page until you leave; public ones are listed for everyone.
   const leaveButton = gym.role !== "owner" && gym.visibility !== "public" ? `<button class="small-button ghost" id="leave-gym">Leave</button>` : "";
-  const reportButton = !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
+  const reportButton = !state.guest && !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
   const description = (gym.description || "").trim();
   const intro = story?.hook || (description.length <= 180 ? description : description.split(/(?<=[.!?])\s+|\n/)[0]);
   const details = [
@@ -968,6 +968,7 @@ function flashComparison(root, gym, slug, lang, data) {
   // Seven timed iterations of each bundled reference on Modal T4, 2026-12-13.
   const example = {triton: [14.6847, 4.5222, 5.5632, 5.5150], cuda: [82.7703, 7.7669, 7.7763, 7.8247]};
   const native = Object.hasOwn(flashHardware, slug);
+  if (state.guest && native) return;
   const stages = native ? Object.keys(flashHardware) : ["fa1", "fa2", "fa3", "fa4"];
   const label = key => native ? flashHardware[key] : key.toUpperCase();
   if (gym !== "flash-kernels" || !stages.includes(slug) || !root || !data) return;
@@ -998,10 +999,10 @@ function flashComparison(root, gym, slug, lang, data) {
 
   async function load() {
     try {
-      const records = await Promise.all(stages.map(s => s === slug ? data :
+      const records = await Promise.all(stages.map(s => state.guest || s === slug ? data :
         api(`/api/gyms/flash-kernels/problems/${s}`)));
       if (!panel.isConnected) return;
-      if (records.some(r => !r.problem.tests_hash || r.problem.tests_hash !== data.problem.tests_hash)) {
+      if (!state.guest && records.some(r => !r.problem.tests_hash || r.problem.tests_hash !== data.problem.tests_hash)) {
         results.textContent = "The workloads differ. Refresh to check for a course update.";
         return;
       }
@@ -1010,7 +1011,7 @@ function flashComparison(root, gym, slug, lang, data) {
       const latest = gpu => Math.max(...rows.map(row => row[gpu]?.at || 0));
       devices.sort((a, b) => latest(b) - latest(a));
       device.replaceChildren(...devices.map(gpu => new Option(gpu, gpu)));
-      if (!devices.length) device.add(new Option("Your runs", ""));
+      if (!devices.length && !state.guest) device.add(new Option("Your runs", ""));
       const sample = new Option("Example · T4", "");
       sample.dataset.example = "true";
       if (!native) device.add(sample);
@@ -1061,12 +1062,12 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   const scope = state.selectionScope;
   const origin = slug;
   const url = `/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`;
-  const scratchKey = "gymhub:check:" + JSON.stringify([state.me.user.uid, gymId, origin]);
+  const scratchKey = "gymhub:check:" + JSON.stringify([state.me?.user.uid, gymId, origin]);
   let saved;
   if (review) {
     try { saved = JSON.parse(sessionStorage.getItem(scratchKey)); } catch {}
   }
-  const data = review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
+  const data = state.guest ? publicLibrary.detail() : review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
     {method:"POST", body:"{}"}) : await api(url);
   if (state.selectionScope !== scope) return;
   const { problem, gym } = data;
@@ -1074,12 +1075,12 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   else Object.assign(scope, {gym:gymId, reading:problem, coding:!problem.kind || problem.kind === "code"});
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
-  if (viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
+  if (!state.guest && viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
   setCrumbs([["Learn", "#/gyms"], [flashCourse.canonical(gymId) === flashCourse.id ? flashCourse.title : gym.title || gymId, `#/gym/${flashCourse.canonical(gymId)}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
-  const plain = editorKind() === "plain";
+  let plain = editorKind() === "plain";
   // Gyms with medals race the baseline: Bench sits beside Submit, with an optional bet.
   const raced = Boolean(data.medals?.thresholds && problem.benchable);
   // Review: solve again from the starter. Drafts are kept apart and the saved solution is never touched.
@@ -1180,7 +1181,14 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
   $("lang").value = lang;
   if (!data.owner) $("btn-machine").textContent = "Reload my saved code";
-  if (!state.me?.can_run) {
+  if (state.guest) {
+    for (const id of ["btn-cases", "btn-machine", "btn-ide", "bench-profile"])
+      $(id)?.closest("button, label")?.classList.add("hidden");
+    $("btn-save").title = "Save this draft in this browser";
+    $("tabs").querySelector('[data-tab="history"]').hidden = true;
+    $("btn-test").title = "Sign in to submit for full testing";
+    $("tab-tutor").innerHTML = publicLibrary.gate("use Coach");
+  } else if (!state.me?.can_run) {
     for (const id of ["btn-run", "btn-test", "btn-bench"]) {
       $(id).disabled = true;
       $(id).title = "Running code is not enabled for members yet.";
@@ -1223,6 +1231,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
         studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
         hintsShown++;
         renderHints();
+        if (state.guest) return publicLibrary.hint(data.progress, hintsShown);
         api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug, action: "hint", options: { count: hintsShown } }) }).catch(() => {});
       });
   }
@@ -1331,7 +1340,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   });
 
   // Editor: Monaco, or on phones a plain textarea (Monaco is not loaded at all then).
-  const monaco = plain ? null : await loadMonaco();
+  const monaco = plain ? null : await loadMonaco().catch(error => {
+    if (!state.guest) throw error;
+    plain = true;
+    $("editor").closest(".workspace").classList.add("plain");
+    $("btn-editor-kind").textContent = "Use the full editor";
+    return null;
+  });
   if (state.selectionScope !== scope) return;
   if (monaco) registerCompletions(monaco);
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -1371,25 +1386,38 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   if (monaco) document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
   let suppress = false;
 
-  const tryButton = browserRun.attach($("btn-try"), $("output"), () => ({ problem, lang, code: editor.getValue() }),
+  const examples = state.guest && problem.examples
+    ? guestPractice.examples(problem, editor, $("btn-run"), $("output"), ok => {
+        publicLibrary.record(data.progress, "python", ok);
+        updateLangStatus();
+      }) : null;
+  const canTry = () => examples && lang === "python";
+  const tryButton = state.guest ? {refresh() {
+    examples?.stop();
+    $("btn-run").textContent = canTry() ? "Run examples" : "Run";
+    $("btn-run").title = canTry() ? "Run examples in this browser" : "Sign in for compute";
+    $("output").textContent = canTry() ? "Run Python examples here. Drafts stay in this browser."
+      : "Drafts stay in this browser. Sign in for compute and full tests.";
+  }} : browserRun.attach($("btn-try"), $("output"), () => ({ problem, lang, code: editor.getValue() }),
     (text) => ($("job-status").textContent = text));
-  if (!state.me?.can_run && browserRun.available(problem, lang)) {
+  if (state.guest) tryButton.refresh();
+  else if (!state.me?.can_run && browserRun.available(problem, lang)) {
     $("output").textContent += "\nTry in browser runs the exercise's examples on your code right here.";
   }
 
-  const cases = mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
+  const cases = state.guest ? null : mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
     $("cases-count").textContent = count ? `(${count})` : "";
   });
-  state.disposers.push(() => cases.dispose());
+  state.disposers.push(() => cases?.dispose());
   try {
-    if (localStorage.getItem("gymhub:cases-open") === "1") $("cases-host").classList.remove("hidden");
+    if (cases && localStorage.getItem("gymhub:cases-open") === "1") $("cases-host").classList.remove("hidden");
   } catch {}
   $("btn-cases").addEventListener("click", () => {
     const hidden = $("cases-host").classList.toggle("hidden");
     try {
       localStorage.setItem("gymhub:cases-open", hidden ? "0" : "1");
     } catch {}
-    cases.layout();
+    cases?.layout();
   });
 
   function showBanner(html, actions = []) {
@@ -1412,14 +1440,16 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   function loadLang() {
     if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
-    const draft = review ? null : readDraft(gymId, slug, lang);
+    const draft = review || state.guest ? null : readDraft(gymId, slug, lang);
     // Nothing from a machine yet: begin from the starter (usually one solve(...) function).
     const start = machine || problem.starters?.[lang] || "";
     if (monaco) {
       completionModes.set(editor.getModel(), lang);
       monaco.editor.setModelLanguage(editor.getModel(), langMeta[lang]?.editor || "python");
     }
-    if (draft && draft.code !== machine) {
+    if (state.guest) {
+      setCode(publicLibrary.code(lang) ?? start);
+    } else if (draft && draft.code !== machine) {
       setCode(draft.code);
       if (draft.base !== machine) {
         showBanner("The file on your machine changed since you started this draft.", [
@@ -1439,16 +1469,21 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     updateLangStatus();
   }
   loadLang();
-  if (!review) {
+  if (!state.guest && !review) {
     refreshCoach = exerciseCoach.mount($("tab-tutor"), gym, () => ({data, lang, code:editor.getValue(), shown:hintsShown}),
       () => { showTab("hints"); if (!hintsShown) $("btn-hint")?.click(); });
   }
 
+  function saveGuestDraft() {
+    $("job-status").textContent = publicLibrary.saveCode(lang, editor.getValue())
+      ? "Draft saved in this browser" : "Draft couldn’t be saved";
+  }
   editor.onDidChangeModelContent(() => {
     if (suppress) return;
     if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
     const code = editor.getValue();
+    if (state.guest) return saveGuestDraft();
     if (review) {
       scratch.set(lang, code);
       if (!checkPassed) {
@@ -1621,6 +1656,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   async function submit(action, advance = false) {
+    if (state.guest) {
+      if (action === "save") return saveGuestDraft();
+      setOutputVisible(true);
+      if (action === "run" && canTry()) return examples.run();
+      $("banner").innerHTML = publicLibrary.gate(action === "test" ? "submit for full testing" : "use compute");
+      return;
+    }
     if (activeJob || (review && ((action === "test" && checkPassed) || !["run","test"].includes(action)))) return;
     if (action !== "save") setOutputVisible(true);
     const body = { gym: gymId, slug, lang, action };
@@ -1673,6 +1715,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   });
   $("btn-editor-kind").addEventListener("click", () => {
     setEditorKind(plain ? "full" : "plain");
+    if (state.guest) return location.reload();
     route(); // the draft is kept in this browser, so nothing typed is lost
   });
   $("btn-ide")?.addEventListener("click", () => {
@@ -1684,12 +1727,16 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   $("btn-bench").addEventListener("click", () => submit("bench"));
   $("btn-save").addEventListener("click", () => submit("save"));
   $("btn-cancel").addEventListener("click", () => activeJob && api(`/api/jobs/${activeJob}/cancel`, { method: "POST" }));
-  $("btn-machine").addEventListener("click", async () => {
+  if (!state.guest) $("btn-machine").addEventListener("click", async () => {
     await refreshProblem();
     writeDraft(gymId, slug, lang, null);
     loadLang();
   });
   $("btn-starter").addEventListener("click", () => {
+    if (state.guest) {
+      if (confirm("Replace your guest draft with the starter code?")) editor.setValue(problem.starters?.[lang] || "");
+      return;
+    }
     if (confirm("Replace your file with the blank starter? The old file is backed up on your machine.")) {
       writeDraft(gymId, slug, lang, null);
       submit("reset");
@@ -1709,14 +1756,14 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       output: {node: $("output"), set: setOutputVisible},
       extras: [{node: $("cases-host"), set(show) {
         $("cases-host").classList.toggle("hidden", !show);
-        if (show) cases.layout();
+        if (show) cases?.layout();
       }}],
     });
   }
 
   // Pick up edits made in a local editor (the board owner's own machine). A member's code lives only on
   // the board, so there is nothing to pick up; the runner pill has its own, cheaper refresh.
-  if (!review) state.refreshTimer = setInterval(async () => {
+  if (!state.guest && !review) state.refreshTimer = setInterval(async () => {
     if (activeJob || document.hidden || !data.owner) return;
     try {
       const before = current[lang];
@@ -2299,12 +2346,16 @@ function publicBookmark() {
   const course = hash.match(/^#\/gym\/([\w-]+)(?:\/([\w-]+))?\/?$/);
   let path;
   if (/^#\/(gyms|explore)\/?$/.test(hash)) path = "/gyms";
-  else if (hash === "#/gyms/gpu-design") path = "/gyms#chip-design";
+  else if (/^#\/(gyms\/gpu-design|skills|prep|ml100)(\/|$)/.test(hash)) {
+    path = publicLibrary.href(hash);
+    if (path.includes("?signin=")) return false;
+  }
   else if (hash.startsWith("#/gym/flash-attention/study")) path = "/study/flash-attention#" + (hash.split("/")[4] || "");
   else if (course) {
     const [, gym, slug] = course;
     path = "/gyms/" + flashCourse.runtime(gym, slug) + (slug ? "/" + slug : "");
-  } else if (/^#\/(papers|tasks|arena)(\/|$)/.test(hash)) path = "/guest" + hash;
+  } else if (hash === "#/papers") path = "/papers";
+  else if (/^#\/(papers|tasks|arena)(\/|$)/.test(hash)) path = "/guest" + hash;
   if (!path) return false;
   location.replace(path);
   return true;
@@ -3299,4 +3350,7 @@ function setupGymUploads() {
 if (location.pathname.replace(/\/$/, "") === "/guest") {
   state.guest = true;
   guestPractice.start();
-} else if (!document.body.classList.contains("public-library")) boot();
+} else if (document.body.classList.contains("public-library")) {
+  state.guest = true;
+  publicLibrary.start();
+} else boot();
