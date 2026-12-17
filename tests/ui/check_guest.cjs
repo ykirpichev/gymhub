@@ -11,6 +11,18 @@ async function check(browser, width) {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name+" overflows at "+width);
     if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS+"/guest-"+name+width+".png"});
   };
+  await page.goto(base + "/#/gyms");
+  await page.waitForURL(base + "/gyms");
+  await page.getByRole("searchbox").fill("Python");
+  await page.locator('a[href="/gyms/basics"]').click();
+  await page.locator('a[href="/gyms/basics/essay"]').click();
+  await page.locator("article strong").filter({hasText: "function"}).waitFor();
+  await shot("public-exercise");
+  await page.getByText("Sign in for grading and progress").click();
+  await page.locator("#local-form").waitFor();
+  await page.goto(base + "/#/gym/basics/double");
+  await page.waitForURL(base + "/gyms/basics/double");
+  await page.locator('a[href="/guest#/gym/basics/double"]').waitFor();
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();

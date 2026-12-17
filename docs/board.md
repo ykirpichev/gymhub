@@ -61,7 +61,9 @@ Each module has four recall questions. A correct answer schedules the next one a
 
 Choose **Practice as a guest** on the welcome page or open [guest practice](http://localhost:8080/guest). Try a scripted incident, practice a skill on the knowledge map, or open the Python scratchpad. You can also create a manual study plan, import study cards and review missed predictions.
 
-The guest course list includes lessons, checklists and Python exercises with browser examples from public, published repository courses. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
+[Browse all courses](http://localhost:8080/gyms) to read every lesson, question, hint and starter in a public, published repository course. Each exercise has a shareable address such as `/gyms/flash-attention/attention_basics`. [Paper guides](http://localhost:8080/papers) have their own pages too. Both libraries work without JavaScript.
+
+The guest practice list includes lessons, checklists and Python exercises with browser examples. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
 
 **Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading or team competitions. AI tutoring, generated plans and hosted workspaces are unavailable in guest mode.
 

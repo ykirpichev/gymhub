@@ -27,7 +27,7 @@ from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, ru
 from gymhub.board import boxoffice, bench_runner, diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
-from gymhub.board import study
+from gymhub.board import library, study
 from gymhub.board import feedback, learner_reports, papers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
@@ -48,6 +48,7 @@ app.include_router(authoring.router)
 app.include_router(poolmachines.router)
 app.include_router(legal.router)
 app.include_router(seo.router)
+app.include_router(library.router)
 app.include_router(ml_solutions.router)
 app.include_router(feedback.router)
 app.include_router(learner_reports.router)
@@ -1899,7 +1900,7 @@ def gym_markdown_guide():
 
 @app.get("/{path:path}")
 def spa(path: str):
-    if path.startswith("api/"):
+    if path.startswith(("api/", "gyms/", "papers/")):
         raise HTTPException(404, "Not found")
     return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 

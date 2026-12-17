@@ -1,0 +1,146 @@
+"""The signed-out library serves real HTML and never creates a learner."""
+import json
+import xml.etree.ElementTree as ET
+
+import pytest
+from fastapi.testclient import TestClient
+
+from gymhub import catalog
+from gymhub.board import papers
+from gymhub.gymversions import version_id
+from gymhub.store import problem_id
+from tests.test_board_auth import board  # noqa: F401
+from tests.test_guest import guest_course
+from tests.test_poll_cost import _counting
+
+
+@pytest.fixture
+def public(board, monkeypatch):
+    monkeypatch.setenv("GYMHUB_PUBLIC_URL", "https://gymhub.dev")
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    guest_course(board.store, description="Practice **Python**.")
+    return TestClient(board.app, base_url="https://gymhub.dev")
+
+
+def urls(client):
+    response = client.get("/sitemap.xml")
+    assert response.status_code == 200
+    return {node.text for node in ET.fromstring(response.content).iterfind(".//{*}loc")}
+
+
+def test_follow_links_without_js(board, public):
+    store = board.store
+    store.set("problems", "basics__intro", {"statement": 'Try [doubling](#/gym/basics/double).'}, merge=True)
+    store.set("problems", "basics__double", {"editorial": "private solution", "current": {"python": "private draft"},
+                                            "tests_hash": "private tests"}, merge=True)
+    assert 'href="/gyms"' in public.get("/").text
+    assert 'href="/gyms/basics"' in public.get("/gyms").text
+    outline = public.get("/gyms/basics").text
+    assert 'href="/gyms/basics/essay"' in outline and 'href="/gyms/basics/intro"' in outline
+    assert 'href="/gyms/basics/task"' not in outline and "private@example.com" not in outline
+    assert '<a href="/gyms/basics/double">doubling</a>' in public.get("/gyms/basics/intro").text
+    response = public.get("/gyms/basics/double")
+    assert response.status_code == 200 and "x-robots-tag" not in response.headers
+    assert "<title>Double a number · Python basics · GymHub</title>" in response.text
+    assert '<link rel="canonical" href="https://gymhub.dev/gyms/basics/double">' in response.text
+    assert 'href="/guest#/gym/basics/double"' in response.text
+    assert "Use a <strong>function</strong>" in response.text and "def solve(x)" in response.text
+    assert "Try multiplication." in response.text and "private " not in response.text
+    assert "[2] → 4" in response.text
+    assert not public.cookies and public.get("/api/me").status_code == 401
+    assert public.get("/api/gyms/basics/problems/double").status_code == 401
+    assert public.get("/gyms/basics/intro/unknown").status_code == 404
+    assert public.get("/gyms/basics/unknown").status_code == 404
+    assert "Check the result" in public.get("/gyms/basics/review").text
+
+
+def test_all_question_kinds_and_escaping(board, public):
+    questions = [
+        ("choice", {"choices": [{"text": "Red"}, {"text": "Blue"}]}, "Blue"),
+        ("order", {"items": [{"text": "Mix ingredients"}]}, "Mix ingredients"),
+        ("match", {"prompts": [{"text": "France"}], "options": [{"text": "Paris"}]}, "Paris"),
+        ("fill", {"text": "x = [[value]]", "code": True}, "x = ______"),
+        ("answer", {}, "Read this"),
+        ("essay", {}, "Read this"),
+        ("code", {"starters": {"cuda": "a < b"}}, "a &lt; b"),
+    ]
+    for kind, extra, _ in questions:
+        board.store.set("problems", problem_id("basics", kind), {
+            "gym": "basics", "version": 1, "slug": kind, "kind": kind, "title": 'Try "this" & <more>',
+            "statement": "Read this <script>alert(1)</script> [bad](javascript:alert(2))",
+            "answer": "secret key", "editorial": "secret solution", **extra})
+    paths = urls(public)
+    for kind, _, expected in questions:
+        path = "/gyms/basics/" + kind
+        assert "https://gymhub.dev" + path in paths
+        page = public.get(path)
+        assert page.status_code == 200 and expected in page.text
+        assert "<script>alert" not in page.text and 'href="javascript:' not in page.text
+        assert "secret" not in page.text and "&lt;more&gt;" in page.text
+    assert all("#" not in url and "/api/" not in url and "wrong-version" not in url for url in paths)
+
+
+@pytest.mark.parametrize("update", [{"visibility": v} for v in ("private", "unlisted", "shared")] +
+                         [{"hidden": True}, {"source": "machine"}, {"version": 2}, {"bundle": {"sha": "different"}}])
+def test_visibility_changes_across_instances(board, public, update):
+    assert public.get("/gyms/basics/intro").status_code == 200
+    other = catalog.Watched(board.store.inner)
+    other.set("gyms", "basics", update, merge=True)
+    assert "Python basics" not in public.get("/gyms").text
+    assert public.get("/gyms/basics").status_code == 404
+    assert public.get("/gyms/basics/intro").status_code == 404
+    assert all("/gyms/basics" not in url for url in urls(public))
+
+
+def test_cached_lookup_never_publishes_community_or_stale_content(board, public, monkeypatch):
+    public.get("/gyms")
+    counter = _counting(board, monkeypatch)
+    assert public.get("/gyms/basics/double").status_code == 200
+    assert counter.reads <= 2 and counter.writes == 0
+    board.store.set("problems", "basics__double", {"version": 2, "statement": "staged"}, merge=True)
+    assert public.get("/gyms/basics/double").status_code == 404
+    board.store.set("gym_versions", version_id("basics", 1), {"source": "editor"}, merge=True)
+    assert public.get("/gyms/basics/intro").status_code == 404
+    assert all("/gyms/basics" not in url for url in urls(public))
+
+
+def test_published_paper_paths_only(board, public, monkeypatch):
+    monkeypatch.setattr(papers, "_cache", {})
+    for status in ("draft", "published"):
+        path = {"id": status, "title": "Guide " + status, "steps": [{"title": "Memory", "aid": "Count bytes."}]}
+        board.store.set(papers.COLLECTION, status, {"status": status, "path": path})
+    assert 'href="/papers/published"' in public.get("/papers").text
+    assert "Count bytes." in public.get("/papers/published").text
+    assert public.get("/papers/draft").status_code == 404
+    paths = urls(public)
+    assert "https://gymhub.dev/papers/published" in paths and "https://gymhub.dev/papers/draft" not in paths
+
+
+def test_no_index_on_other_hosts_or_staging(board, public, monkeypatch):
+    alt = TestClient(board.app, base_url="https://example.run.app")
+    assert alt.get("/gyms/basics/intro").headers["x-robots-tag"] == "noindex, nofollow"
+    monkeypatch.setenv("GYMHUB_STORE_PREFIX", "staging-")
+    assert public.get("/sitemap.xml").status_code == 404
+    page = public.get("/gyms")
+    assert page.headers["x-robots-tag"] == "noindex, nofollow" and 'rel="canonical"' not in page.text
+
+def test_packed_outline_and_concurrent_unpublish(board, public, monkeypatch, tmp_path):
+    steps = [{"slug": f"s{i}", "kind": "lesson", "title": f"Lesson {i}", "order": i} for i in range(300)]
+    packed = {"basics": {"sha": "a" * 64, "problems": steps}}
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps(packed))
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    board.store.set("gyms", "basics", {"problems": len(steps)}, merge=True)
+    counter = _counting(board, monkeypatch)
+    assert "Lesson 299" in public.get("/gyms/basics").text
+    assert counter.reads < 10
+    board.store.set("gyms", "basics", {"title": "Changing"}, merge=True)
+    before = catalog.browse
+
+    def hide(*args, **kwargs):
+        rows = before(*args, **kwargs)
+        board.store.set("gyms", "basics", {"hidden": True}, merge=True)
+        return rows
+
+    monkeypatch.setattr(catalog, "browse", hide)
+    assert public.get("/gyms/basics").status_code == 404
+    assert "Changing" not in public.get("/gyms").text

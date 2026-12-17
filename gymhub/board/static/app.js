@@ -2273,6 +2273,7 @@ async function boot() {
   watchMachines();
   if (!booted) {
     booted = true;
+    window.removeEventListener("hashchange", publicBookmark);
     await api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {});
     setInterval(() => !document.hidden && state.me && api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {}), 30000);
     window.addEventListener("hashchange", route);
@@ -2290,7 +2291,28 @@ function pendingInvite() {
   }
 }
 
+// Old bookmarks keep the personalized workspace for members. A deliberate
+// sign-in link preserves the original destination through authentication.
+function publicBookmark() {
+  if (state.me || pendingInvite() || new URLSearchParams(location.search).has("signin")) return false;
+  const hash = location.hash;
+  const course = hash.match(/^#\/gym\/([\w-]+)(?:\/([\w-]+))?\/?$/);
+  let path;
+  if (/^#\/(gyms|explore)\/?$/.test(hash)) path = "/gyms";
+  else if (hash === "#/gyms/gpu-design") path = "/gyms#chip-design";
+  else if (hash.startsWith("#/gym/flash-attention/study")) path = "/study/flash-attention#" + (hash.split("/")[4] || "");
+  else if (course) {
+    const [, gym, slug] = course;
+    path = "/gyms/" + flashCourse.runtime(gym, slug) + (slug ? "/" + slug : "");
+  } else if (/^#\/(papers|tasks|arena)(\/|$)/.test(hash)) path = "/guest" + hash;
+  if (!path) return false;
+  location.replace(path);
+  return true;
+}
+
 async function renderSignIn(message = "") {
+  if (publicBookmark()) return;
+  if (!booted) window.addEventListener("hashchange", publicBookmark);
   clearTimers();
   document.body.classList.remove("ide-mode");
   document.body.classList.add("signed-out");
@@ -3277,4 +3299,4 @@ function setupGymUploads() {
 if (location.pathname.replace(/\/$/, "") === "/guest") {
   state.guest = true;
   guestPractice.start();
-} else boot();
+} else if (!document.body.classList.contains("public-library")) boot();

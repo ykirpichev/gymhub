@@ -102,7 +102,7 @@ const guestPractice = (() => {
       <section class="guest-catalog"><div class="studio-head"><h1>Learn</h1>
         <div class="task-tools"><label>${studioIcon("search")}<input type="search" aria-label="Search courses and activities" placeholder="Find a course or activity"></label></div></div>
         <nav class="practice-links" aria-label="Learning activities">
-          <a href="#/tasks">Simulations and labs</a><a href="#/tasks/engineering">AI Engineering Gym</a>
+          <a href="/gyms">All courses and exercises</a><a href="#/tasks">Simulations and labs</a><a href="#/tasks/engineering">AI Engineering Gym</a>
           <a href="#/tasks/benchmarks">Agent benchmarks</a>
         </nav>
         <div id="guest-list"><p class="muted" role="status">Loading courses…</p></div></section>
@@ -216,24 +216,25 @@ const guestPractice = (() => {
           <pre role="status" id="guest-output">Only the published examples run here. Sign in to submit for full grading.</pre></section>` : ""}
       </div>
       <footer class="studio-head"><span id="guest-status" role="status"></span>
-        <a href="/#/gym/${key}">Sign in for the full course</a>
+        <a href="/gyms/${encodeURIComponent(gym)}">Full course</a>
+        <a href="/?signin=1#/gym/${key}">Sign in for grading</a>
         <a class="button" href="${next ? "#/gym/"+keyFor(course,next) : "#/"}">${next ? "Next · "+esc(next.title)+" →" : "Back to guest practice"}</a></footer>
     </article>`;
     const heading = view.querySelector(".guest-work .markdown > h1:first-child");
     if (heading?.textContent.trim() === step.title.trim()) heading.remove();
     if (gym === "quantum-computing") {
-      const available = new Set(course.steps.map(item => item.slug));
       const article = view.querySelector(".guest-work .markdown");
       if (slug === "quantum_intro" || course.steps[pos].track === course.steps.find(p => p.slug === "quantum_start")?.track) {
         const syllabus = quantumSyllabus(course.steps, true);
         if (syllabus) article.insertAdjacentHTML("afterbegin", syllabus);
       }
-      for (const link of article.querySelectorAll('a[href^="#/gym/quantum-computing/"]')) {
-        if (!available.has(link.hash.split("/").pop())) {
-          link.href = "/" + link.hash;
-          link.textContent += " (sign in)";
-        }
-      }
+    }
+    // The guest workspace runs a subset of the exercises. Other links can
+    // still open the complete question in the public reader.
+    for (const link of view.querySelectorAll('.markdown a[href^="#/gym/"]')) {
+      const [, , target, exercise] = link.hash.split("/");
+      if (target === gym && course.steps.some(s => s.slug === exercise)) continue;
+      link.href = "/gyms/" + flashCourse.runtime(target, exercise) + (exercise ? "/" + exercise : "");
     }
     const status = view.querySelector("#guest-status");
     function mark(value) {
