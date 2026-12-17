@@ -14,7 +14,7 @@ import time
 import httpx
 
 from gymhub import llm, paperpaths as pp
-from gymhub.board import paper_budget, papers, relay_exercise
+from gymhub.board import paper_budget, papers, prediction_repair, relay_exercise
 from gymhub.store import open_store, now
 
 STEPS = ["problem", "method", "results", "new", "recall"]
@@ -62,6 +62,10 @@ or reverse a decision under a counterfactual. Require at least two interacting p
 Give the actual experimental constant alongside any toy value. Preserve percent units and distinguish
 percentage points from relative changes. Never infer unmeasured gate behavior from an aggregate score.
 If the full paper title favors one method, predict between two settings WITHIN that method instead.
+Even an indirect directional cue is a spoiler. Treat the full title as visible. Hold fixed the
+quantity it varies, including proxies such as extra rounds for extra agents. Compare peers in the
+same condition on a metric the title cannot rank. For transfer, reject an exercise if a simpler
+rule ignoring the mechanism predicts the same answer. Keep totals fixed and change relationships.
 Choose a comparison that can plausibly go either way. Test what can be inferred from the pattern.
 """
 WRITE += REPAIR_RULES
@@ -122,6 +126,11 @@ a unique exact contiguous substring of the new prompt, 'replacement' the new inp
 question, assumptions and options. The answer MUST change to a DIFFERENT valid option. Give its
 zero-based index in 'answer' and work through it in 'why'. Verify both solutions before responding.
 """
+REFRAME = RULES + prediction_repair.REPLACE
+REFRAME_WITH_RECALL = REFRAME + """
+Also rebuild recall. Nest the results object above under "results", with "recall" and "contrast"
+at the top level next to it, using the following format.
+""" + CHALLENGE[CHALLENGE.index("For recall return"):]
 SOLVE = RULES + """
 Solve each problem independently from the paper, in order. For choices give the zero-based index
 of the only correct option. For numbers calculate the requested value. Answer null if ambiguous,
@@ -135,6 +144,9 @@ balanced alternatives. The reader hides exercise solutions until an attempt or e
 Reject a transfer exercise solvable without applying the mechanism, a reversed operation order, or
 an answer implied by the prompt. If a private contrast is present, check both versions. Require the
 changed input to matter through the mechanism, a genuinely different correct answer and sound reasoning.
+Check every additional private variation as strictly. Attempt to solve all versions from counts alone
+or by ignoring the crucial state. Reject shortcuts. The full title must not favor either prediction
+option even indirectly, including through a proxy for the factor named in the title.
  Check that quotes entail claims and that aids preserve units, baselines,
 experimental conditions and limitations. Check the prediction has two plausible outcomes without spoilers,
 every check has a unique accurate key and useful explanation, and the final question transfers the paper's
@@ -330,23 +342,40 @@ def anchor_links(paper, raw):
 TEACHING = {"prediction", "exercises", "transfer"}
 
 
-def challenge(prior, advice, ask, writer):
+def challenge(prior, advice, ask, writer, paper=None):
     tasks = []
     criteria = set(advice["criteria"])
     if "prediction" in criteria:
         tasks.append("prediction")
     if criteria & {"exercises", "transfer"}:
         tasks.append("recall")
-    simulate = relay_exercise.applies(prior["steps"], criteria)
+    simulate = relay_exercise.applies(prior["steps"], criteria - {"prediction"})
+    reframe = paper is not None and prediction_repair.title_cue(advice)
+    patch = {}
+    edit = {}
+    if reframe:
+        conflict = prediction_repair.metric_conflict(paper, prior["short"])
+        combined = not simulate and "recall" in tasks
+        response = ask(writer, REFRAME_WITH_RECALL if combined else REFRAME,
+                       {"prior": prior, "critique": advice, "metric_conflict": conflict},
+                       6400 if combined else 4100)
+        if combined:
+            edit = response
+            tasks.remove("recall")
+        result = response["results"] if combined else response
+        prediction_repair.verify_change(paper, prior["steps"][2]["prediction"], result, conflict)
+        patch["results"] = {k: v for k, v in result.items() if k != "columns"}
+        tasks.remove("prediction")
     if simulate:
         seed = int(hashlib.sha256(prior["steps"][1]["aid"].encode()).hexdigest(), 16)
-        edit = relay_exercise.generate(seed)
-    else:
-        edit = ask(writer, CHALLENGE, {"tasks": tasks, "prior": prior, "critique": advice}, 4200)
-    patch = {}
+        edit = relay_exercise.recipient_task(seed)
+        tasks.remove("recall")
+    if tasks:
+        response = ask(writer, CHALLENGE, {"tasks": tasks, "prior": prior, "critique": advice}, 4200)
+        edit = {**response, **edit}
     if "prediction" in tasks:
         patch["results"] = {"prediction": edit["prediction"]}
-    if "recall" in tasks:
+    if criteria & {"transfer", "exercises"}:
         patch["recall"] = edit["recall"]
     if "exercises" in criteria:
         for sid, check in edit.get("checks", {}).items():
@@ -354,14 +383,16 @@ def challenge(prior, advice, ask, writer):
                 raise ValueError("Unknown exercise")
             patch.setdefault(sid, {})["check"] = check
     raw = patch_steps(prior, patch, set(patch))
+    if reframe:
+        raw["_reframed"] = True
     if simulate:
-        raw["_simulation"] = "relay"
+        raw["_simulation"] = "multicast"
     for sid, field in (("results", "prediction"), ("recall", "check")):
         if field in patch.get(sid, {}):
             old = prior["steps"][STEPS.index(sid)][field]["prompt"]
             if pp._plain(patch[sid][field]["prompt"]) == pp._plain(old):
                 raise ValueError("Unchanged question")
-    if "recall" in tasks:
+    if criteria & {"transfer", "exercises"}:
         # Kept outside the publishable path. Bind the key to text before verify shuffles the options.
         check, test = patch["recall"]["check"], edit["contrast"]
         index = test["answer"]
@@ -370,6 +401,9 @@ def challenge(prior, advice, ask, writer):
             raise ValueError("Expected a different correct option")
         raw["_contrast"] = {k: test[k] for k in ("original", "replacement", "why")}
         raw["_contrast"]["target"] = check["choices"][index][0].strip()
+        if simulate:
+            history = edit["history"]
+            raw["_history"] = {**history, "target": check["choices"][history["answer"]][0]}
     return raw
 
 
@@ -398,7 +432,7 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
     def ask(provider, instructions, data, tokens):
         nonlocal cost
         reply = complete(provider, instructions, source + "\n\n" + json.dumps(data, ensure_ascii=False),
-                         max_tokens=tokens, effort="balanced" if instructions in (REVISE, FOCUS, CHALLENGE) else "fast")
+                         max_tokens=tokens, effort="balanced" if instructions in (REVISE, FOCUS, CHALLENGE, REFRAME, REFRAME_WITH_RECALL) else "fast")
         cost += reply.usd
         if reply.stop != "end":
             raise ValueError("Incomplete response")
@@ -407,7 +441,7 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
     def rewrite(prior, advice, *, held_original=False):
         criteria = set(advice["criteria"])
         if criteria and criteria <= TEACHING and not held_original:
-            return challenge(prior, advice, ask, writer)
+            return challenge(prior, advice, ask, writer, paper)
         if criteria and criteria <= {"transfer", "prediction", "conditions", "clarify"} and not held_original:
             scope = []
             if criteria - {"transfer"}:
@@ -425,7 +459,7 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
         raw = patch_steps(restore(held[0]), {"results": correction}, ["results"])
     elif teaching:
         prior, advice = held
-        raw = challenge(restore(prior), advice, ask, writer)
+        raw = challenge(restore(prior), advice, ask, writer, paper)
     elif focus is not None:
         prior, advice = held
         raw = rewrite(restore(prior), {**advice, "suggestion": focus})
@@ -437,6 +471,8 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
         raw = ask(writer, WRITE, {"optional_practice": suggestion}, 7200)
         raw.pop("_contrast", None)
         raw.pop("_simulation", None)
+        raw.pop("_history", None)
+        raw.pop("_reframed", None)
     previous = [lesson_content(held[0])] if held else []
     raw, anchored = anchor_links(paper, raw)
     path, report, editorial = validate(paper, raw, ask, reviewer, previous)
@@ -472,8 +508,12 @@ def assess(paper, suggestion, complete, *, held=None, focus=None, correction=Non
 def validate(paper, raw, ask, reviewer, previous=()):
     path, report = pp.verify(paper, raw)
     path["prediction_first"] = True
-    if raw.get("_simulation") == "relay":
-        report["simulation"] = "relay"
+    if raw.get("_reframed"):
+        report["reframed"] = True
+    if raw.get("_simulation") == "multicast":
+        report["simulation"] = "multicast"
+        if not raw.get("_history") or not raw.get("_contrast"):
+            raise ValueError("Both recipient and history tests are required")
     if lesson_content(path) in previous:
         raise ValueError("Unchanged lesson after verification")
     text = json.dumps({k: v for k, v in path.items() if k != "pdf"}, ensure_ascii=False, allow_nan=False)
@@ -500,7 +540,14 @@ def validate(paper, raw, ask, reviewer, previous=()):
             questions.append(extra)
             keys.append((index, None))
             audit_input["contrast"] = {**extra, "correct": index, "why": why}
-        answers = ask(reviewer, SOLVE, {"questions": questions}, 2000)
+            if "_history" in raw:
+                variant, key, reason = contrast_question(path["steps"][-1]["check"], raw["_history"])
+                if key == index or variant["prompt"] == extra["prompt"]:
+                    raise ValueError("Independent changes must distinguish both mechanisms")
+                questions.append(variant)
+                keys.append((key, None))
+                audit_input["history_variation"] = {**variant, "correct": key, "why": reason}
+        answers = ask(reviewer, SOLVE, {"questions": questions}, 2600)
         reasons.extend(disagreements(keys, answers.get("answers")))
         if "_contrast" in raw:
             report["contrast_verified"] = not reasons
