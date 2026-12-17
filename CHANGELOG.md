@@ -24,6 +24,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- The main navigation now shows Home, Plans, Learn and Papers in that order.
 - Home uses more space on wide screens, with Study tools beside the current lesson and review cards filling the row below.
 
 - **Learn** now groups courses, exercises, labs and guided practice in one searchable catalog. Existing Practice bookmarks open Learn, and individual activity links still work.

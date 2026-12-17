@@ -71,7 +71,7 @@ async function check(browser, width) {
   await page.goto(origin + "/#/tasks");
   await page.locator(".practice-paths").waitFor();
   assert.equal(page.url(), origin + "/#/gyms");
-  assert.deepEqual(await page.locator(".main-nav [data-nav]").allTextContents(), ["Home", "Papers", "Learn", "Plans"]);
+  assert.deepEqual(await page.locator(".main-nav [data-nav]").allTextContents(), ["Home", "Plans", "Learn", "Papers"]);
   assert.equal(await page.locator('.main-nav [aria-current="page"]').innerText(), "Learn");
   assert.equal(await page.locator(".practice-paths article").count(), 3);
   await page.locator("#gym-search").fill("retry");
