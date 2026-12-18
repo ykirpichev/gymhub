@@ -9,15 +9,23 @@ def limited(gym: str) -> bool:
     return setting is not None and gym not in setting.split()
 
 
+def section(gym, step):
+    # Algo gym publishes both syllabi in one package. All ten deep dives share one preview.
+    if gym == "algo":
+        return "Advanced Algorithms" if (step.get("track") or "").startswith("Deep dive:") else "Algorithms"
+    return ""
+
+
 def samples(gym, steps):
     """Choose from the full syllabus, never a filtered search or practice index."""
     if not limited(gym):
         return {step["slug"] for step in steps}
-    remaining = {True: 1, False: 2}
+    remaining = {}
     result = set()
     for step in steps:
-        lesson = step["kind"] == "lesson"
-        if remaining[lesson]:
+        budget = remaining.setdefault(section(gym, step), {"lesson": 1, "exercise": 2})
+        kind = "lesson" if step["kind"] == "lesson" else "exercise"
+        if budget[kind]:
             result.add(step["slug"])
-            remaining[lesson] -= 1
+            budget[kind] -= 1
     return result

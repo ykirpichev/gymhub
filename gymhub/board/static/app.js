@@ -663,7 +663,11 @@ async function renderGym(gymId) {
     const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
     const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
     const started = gym.levels ? shown.some(p => p.status.solved) : gymId === distributedLab ? path.some(p => p.status.solved) : solved;
-    $("gym-next").innerHTML = target
+    const samples = Object.entries(gym.sample_sections || {});
+    $("gym-next").innerHTML = samples.length
+      ? `<span class="sample-sections">${samples.map(([name, slug]) =>
+        `<a class="button" href="${courseHref(gymId, slug)}">Preview ${esc(name)} ${studioIcon("arrow")}</a>`).join("")}</span>`
+      : target
       ? `<a class="button" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} ${studioIcon("arrow")}</a>`
       : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
     if (gym.levels) {

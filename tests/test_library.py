@@ -68,6 +68,28 @@ def test_course_previews_control_html_practice_and_grading(board, public, monkey
     assert "Member lesson content." in public.get("/api/gyms/basics/problems/later").text
 
 
+def test_algorithms_and_deep_dives_each_have_one_preview(board, public, monkeypatch):
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "flash-attention flash-kernels pytorch-numpy")
+    for gym in ("algo", "cuda", "pytorch-numpy"):
+        guest_course(board.store, gym)
+        for i, slug in enumerate(("dc_lesson", "kth_smallest", "big_multiply", "closest_pair", "paths_lesson")):
+            board.store.set("problems", problem_id(gym, slug), {
+                "gym": gym, "version": 1, "slug": slug, "title": slug, "order": 10 + i,
+                "kind": "lesson" if slug.endswith("_lesson") else "answer",
+                "track": "Deep dive: divide and conquer" if i < 4 else "Deep dive: shortest paths",
+                "statement": "Practice content."})
+    courses = {c["id"]: c for c in public.get("/api/guest/courses/search").json()["courses"]}
+    samples = {gym: [s["slug"] for s in c["steps"] if not s["locked"]] for gym, c in courses.items()}
+    assert samples["cuda"] == ["intro", "double", "review"]
+    assert samples["algo"] == samples["cuda"] + ["dc_lesson", "kth_smallest", "big_multiply"]
+    assert len(samples["pytorch-numpy"]) == len(courses["pytorch-numpy"]["steps"])
+    assert "Preview Advanced Algorithms" in public.get("/gyms/algo").text
+    assert "Practice content." in public.get("/gyms/algo/dc_lesson").text
+    assert "Practice content." not in public.get("/gyms/algo/paths_lesson").text
+    assert public.get("/api/guest/courses/algo/dc_lesson").status_code == 200
+    assert public.get("/api/guest/courses/algo/paths_lesson").status_code == 404
+
+
 def test_standalone_reader_requires_membership_for_preview_courses(board, public, monkeypatch):
     monkeypatch.setenv("GYMHUB_OPEN_COURSES", "flash-attention")
     for path in ("/study/memory-systems", "/study/computer-architecture"):

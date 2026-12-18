@@ -138,6 +138,7 @@ def _catalog(courses, current=None):
                 | {"title": _title(step), "locked": step["slug"] not in allowed} for step in steps]
         result.append(dict(_select(doc, fields), id=gym, title=doc.get("title") or gym, visibility="public",
                            preview=len(allowed) < len(steps),
+                           sample_sections=_sample_sections(gym, steps, allowed),
                            problems=len(rows), problem_list=rows, path=gyms._board().course_links(gym, doc, listed)))
     return result
 
@@ -245,6 +246,15 @@ def course(gym: str, slug: str):
     return _outline(gym, title, doc, steps, _catalog(courses, gym))
 
 
+def _sample_sections(gym, steps, allowed):
+    entries = {}
+    if len(allowed) < len(steps):
+        for step in steps:
+            if step["slug"] in allowed and (label := previews.section(gym, step)):
+                entries.setdefault(label, step["slug"])
+    return entries
+
+
 def _preview(gym, title, doc, steps, index, allowed):
     """A public summary with stable links. Never send the locked exercise to the client."""
     path = f"/gyms/{gym}"
@@ -254,8 +264,14 @@ def _preview(gym, title, doc, steps, index, allowed):
     summary = step.get("summary") or next((t.get("summary") for t in doc.get("tracks") or []
                                           if t["name"] == track), None) or doc.get("description") or title
     meta = [LABEL[step["kind"]], track, f'{step["minutes"]} min' if step.get("minutes") else None]
-    samples = "".join(f'<a class="library-row" href="{path}/{s["slug"]}">{escape(_title(s))}</a>'
-                      for s in steps if s["slug"] in allowed)
+    sections = {slug: label for label, slug in _sample_sections(gym, steps, allowed).items()}
+    samples = []
+    for sample in steps:
+        slug = sample["slug"]
+        if slug in allowed:
+            if slug in sections:
+                samples.append(f"<h3>{escape(sections[slug])}</h3>")
+            samples.append(f'<a class="library-row" href="{path}/{slug}">{escape(_title(sample))}</a>')
     href = f'/?signin=1#/gym/{gym}/{step["slug"]}'
     content = f"""<article class="panel">
         <a href="{path}">← {escape(title)}</a>
@@ -267,7 +283,7 @@ def _preview(gym, title, doc, steps, index, allowed):
           Guest work stays in this browser.</p>
           <a class="button" href="{href}">Sign up or sign in</a>
         </section>
-        <h2>Try this course without an account</h2>{samples}
+        <h2>Try this course without an account</h2>{''.join(samples)}
         <a class="library-row" href="{path}">View the full outline →</a></article>"""
     return _page(path + "/" + step["slug"], name + " · " + title, name + " — " + summary, content)
 
@@ -276,6 +292,8 @@ def _outline(gym, title, doc, steps, gyms_data):
     path = f"/gyms/{gym}"
     rows = []
     allowed = previews.samples(gym, steps)
+    for label, slug in _sample_sections(gym, steps, allowed).items():
+        rows.append(f'<a class="library-row" href="{path}/{slug}">Preview {escape(label)} →</a>')
     summaries = {t["name"]: t.get("summary") for t in doc.get("tracks") or []}
     track = None
     for step in steps:

@@ -352,7 +352,7 @@ print(next((e.get("value", "") for e in env if e.get("name") == "GYMHUB_AUTH"), 
     claude_secret="${claude_secret:+$claude_secret,}GYMHUB_MODAL_DIRECT_TOKEN=gymhub-hosted-staging-inference:1"
   fi
   local env="GYMHUB_STORE=firestore:$PROJECT_ID|GOOGLE_CLOUD_PROJECT=$PROJECT_ID|GYMHUB_BLOBS=gs://$PROJECT_ID-gym-bundles${prefix:+/staging}"
-  env="$env|GYMHUB_OPEN_COURSES=cuda flash-attention flash-kernels pytorch-numpy"
+  env="$env|GYMHUB_OPEN_COURSES=flash-attention flash-kernels pytorch-numpy"
   [[ -z "$prefix" ]] || env="$env|GYMHUB_STORE_PREFIX=$prefix"
   # Where the board asks the kill switch to close it (gymhub/guard.py); harmless before `gcp.sh guard`.
   env="$env|GYMHUB_GUARD_TOPIC=projects/$PROJECT_ID/topics/$GUARD_NAME|GYMHUB_COMMIT=$(deploy_commit)"
