@@ -10,7 +10,7 @@ from gymhub import catalog
 from gymhub.board import papers
 from gymhub.gymversions import version_id
 from gymhub.store import problem_id
-from tests.test_board_auth import board  # noqa: F401
+from tests.test_board_auth import board, sign_in  # noqa: F401
 from tests.test_guest import guest_course
 from tests.test_poll_cost import _counting
 
@@ -27,6 +27,56 @@ def urls(client):
     response = client.get("/sitemap.xml")
     assert response.status_code == 200
     return {node.text for node in ET.fromstring(response.content).iterfind(".//{*}loc")}
+
+
+def test_course_previews_control_html_practice_and_grading(board, public, monkeypatch):
+    guest_course(board.store, "open")
+    for gym in ("open", "basics"):
+        board.store.set("problems", problem_id(gym, "later"), {
+            "gym": gym, "slug": "later", "title": "Later lesson", "summary": "Practice recursion.",
+            "version": 1, "kind": "lesson", "order": 10, "statement": "Member lesson content."})
+        board.store.set("problems", problem_id(gym, "quiz"), {
+            "gym": gym, "slug": "quiz", "title": "Recap", "version": 1, "kind": "choice", "order": 11,
+            "choices": [{"id": "a", "text": "Private option"}], "hints": ["Private hint"]})
+    # Warm the shared catalog before enabling previews.
+    assert public.get("/api/guest/courses/basics/later").status_code == 200
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "open")
+    assert "Member lesson content." in public.get("/gyms/open/later").text
+    assert public.get("/api/guest/courses/open/later").status_code == 200
+    assert "Member lesson content." not in public.get("/gyms/basics").text
+    path = "/gyms/basics/later"
+    assert "https://gymhub.dev" + path in urls(public)
+    preview = public.get(path)
+    assert preview.status_code == 200 and "Practice recursion." in preview.text
+    assert "Member lesson content." not in preview.text and "noindex" not in preview.text
+    assert 'href="/?signin=1#/gym/basics/later"' in preview.text
+    search = public.get("/api/guest/courses/search").json()["courses"]
+    basics = next(course for course in search if course["id"] == "basics")
+    assert basics["preview"] and [s["slug"] for s in basics["steps"] if not s["locked"]] == ["intro", "double", "review"]
+    assert not next(course for course in search if course["id"] == "open")["preview"]
+    assert "Private option" not in public.get("/gyms/basics/quiz").text
+    assert "Private hint" not in public.get("/gyms/basics/quiz").text
+    assert public.get("/api/guest/courses/basics/later").status_code == 404
+    assert public.post("/api/guest/courses/basics/quiz/check", headers={"X-Gymhub": "1"},
+                       json={"response": "a"}).status_code == 401
+    for slug in ("intro", "double", "review"):
+        assert f'href="/gyms/basics/{slug}"' in preview.text
+        assert public.get("/api/guest/courses/basics/" + slug).status_code == 200
+    assert not public.cookies
+    board.store.set("settings", "auth", {"open_signup": True})
+    assert sign_in(public, "ann").status_code == 200
+    assert "Member lesson content." in public.get("/api/gyms/basics/problems/later").text
+
+
+def test_standalone_reader_requires_membership_for_preview_courses(board, public, monkeypatch):
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "flash-attention")
+    for path in ("/study/memory-systems", "/study/computer-architecture"):
+        result = public.get(path, follow_redirects=False)
+        assert result.status_code == 307 and result.headers["location"].startswith("/?signin=1#/gym/")
+    assert public.get("/study/flash-attention").status_code == 200
+    assert sign_in(public, "owner").status_code == 200
+    result = public.get("/study/memory-systems")
+    assert result.status_code == 200 and "no-store" in result.headers["cache-control"]
 
 
 def test_follow_links_without_js(board, public):

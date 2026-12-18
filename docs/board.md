@@ -61,7 +61,9 @@ Each module has four recall questions. A correct answer schedules the next one a
 
 Choose **Practice as a guest** on the welcome page or open [guest practice](http://localhost:8080/guest). Try a scripted incident, practice a skill on the knowledge map, or open the Python scratchpad. You can also create a manual study plan, import study cards and review missed predictions.
 
-[Browse all courses](http://localhost:8080/gyms) to read every lesson, question, hint and starter in a public, published repository course. Each exercise has a shareable address such as `/gyms/flash-attention/attention_basics`. [Paper guides](http://localhost:8080/papers) have their own pages too. Both libraries work without JavaScript.
+[Browse all courses](http://localhost:8080/gyms) to find open courses and previews. On GymHub, CUDA, FlashAttention (including its kernel lab), and PyTorch and NumPy are open to guests. Other courses offer their first lesson and first two exercises where available. Each activity has a shareable address such as `/gyms/flash-attention/attention_basics`. For members-only activities, guests see a summary and can sign in to continue. [Paper guides](http://localhost:8080/papers) stay public. Both libraries work without JavaScript.
+
+Self-hosted boards can set `GYMHUB_OPEN_COURSES` to a space-separated list of course IDs. An empty list enables previews for all eligible courses. Leaving the variable unset keeps all published public repository courses open. This setting never publishes private courses or community uploads.
 
 Guests use the same **Learn** search, course outlines, contents drawer, quizzes and code editor as members. Mark a lesson as read, tick off checklist items or edit a draft in any starter language. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
 

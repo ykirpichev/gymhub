@@ -557,7 +557,7 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
       const code = (step.kind || "code") === "code";
       const offline = !visitor && code && (gym.gradable === false || state.me?.can_run === false);
       const kind = code ? "Coding exercise" : step.kind === "lesson" ? "Lesson" : "Exercise";
-      const detail = [gym.title, inCourse && step.track, kind].filter(Boolean).join(" · ");
+      const detail = [gym.title, inCourse && step.track, kind, step.locked && "Sign in"].filter(Boolean).join(" · ");
       const href = (visitor ? "/gyms/" : "#/gym/") + encodeURIComponent(gym.id) + "/" + encodeURIComponent(step.slug);
       add(step.title, detail, href,
         step.slug, [step.track, context, kind, code ? languages : ""].join(" "), step.minutes, {offline, inCourse});
@@ -610,7 +610,7 @@ function goalCourse({gym, steps}, visitor) {
   return `<article class="goal-course panel">
     <a class="goal-overview" href="${esc(root)}">
       ${courseMark(gym)}<span><b>${esc(gym.title)}</b><small>${meta.join(" · ")}</small></span>
-      <span class="goal-open">View full course ${studioIcon("arrow")}</span>
+      <span class="goal-open">${gym.preview ? "Preview course" : "View full course"} ${studioIcon("arrow")}</span>
     </a>
     ${topics.length ? `<div class="goal-topics">${topics.slice(0, 3).join("")}</div>` : ""}
     ${topics.length > 3 ? `<details><summary>${count(topics.length - 3, "more topic")}</summary>

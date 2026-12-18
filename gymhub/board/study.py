@@ -1,12 +1,14 @@
-"""Serve the bundled public Study edition without a session or database lookup."""
+"""Serve bundled Study editions, respecting course preview settings."""
 
 import gzip
 import hashlib
 from pathlib import Path
 
 from fastapi import HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 
 from gymhub import guard
+from gymhub.board import previews
 
 PATH = "/study/flash-attention"
 FILE = Path(__file__).with_name("flash-study.html")
@@ -50,6 +52,17 @@ def available(fuse) -> bool:
 
 
 def reader(request: Request) -> Response:
+    gym = request.url.path.removeprefix("/study/")
+    restricted = request.url.path != PAPERS_PATH and previews.limited(gym)
+    if restricted:
+        from gymhub.board.auth import current_user
+
+        try:
+            current_user(request)
+        except HTTPException as error:
+            if error.status_code != 401:
+                raise
+            return RedirectResponse(f"/?signin=1#/gym/{gym}", headers={"Cache-Control": "private, no-store"})
     page, compressed, etag = {
         PATH: (PAGE, COMPRESSED, ETAG),
         MEMORY_PATH: (MEMORY, MEMORY_GZIP, MEMORY_ETAG),
@@ -59,6 +72,8 @@ def reader(request: Request) -> Response:
     if not page:
         raise HTTPException(404)
     headers = {"Cache-Control": "public, max-age=3600", "Vary": "Accept-Encoding", "ETag": etag}
+    if restricted:
+        headers.update({"Cache-Control": "private, no-store", "X-Robots-Tag": "noindex"})
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     body = page

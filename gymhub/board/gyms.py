@@ -38,7 +38,7 @@ from typing import Any
 
 from gymhub import catalog, gymaccess, gymdraft, gymversions, jobqueue, kinds, leaderboard, llm, packages, quotas, reviews, tutor
 from gymhub.blobs import BlobMissing, open_blobs
-from gymhub.board import auth
+from gymhub.board import auth, previews
 from gymhub.board.auth import User, can_run, current_user, require_admin
 from gymhub.store import new_id, now, problem_id
 
@@ -174,17 +174,38 @@ def _guest_index(store):
     raise HTTPException(503, "Courses are being updated. Please retry.")
 
 
+def _practice_index(store):
+    # Cached indexes can outlive a deployment. Apply the current preview policy on read.
+    from gymhub.board import library
+
+    courses = None
+    for course in _guest_index(store):
+        gym = course["id"]
+        if not previews.limited(gym):
+            yield course
+            continue
+        if courses is None:
+            courses = library._courses()
+        doc, steps = courses.get(gym, ({}, []))
+        if doc.get("version") != course["version"] or doc["bundle"]["sha"] != course["sha"]:
+            continue
+        allowed = previews.samples(gym, steps)
+        visible = [s for s in course["steps"] if s["slug"] in allowed]
+        if visible:
+            yield {**course, "steps": visible}
+
+
 @router.get("/api/guest/courses")
 def guest_courses():
     return {"courses": [{k: course[k] for k in ("id", "title", "steps")}
-                        for course in _guest_index(_board().store)]}
+                        for course in _practice_index(_board().store)]}
 
 
 @router.get("/api/guest/courses/{gym}/{slug}")
 def guest_step(gym: str, slug: str):
     store = _board().store
     missing = HTTPException(404, "This activity is unavailable for guest practice.")
-    doc = next((course for course in _guest_index(store) if course["id"] == gym), None)
+    doc = next((course for course in _practice_index(store) if course["id"] == gym), None)
     if not doc or not any(s["slug"] == slug for s in doc["steps"]):
         raise missing
     problem = store.get("problems", problem_id(gym, slug))
