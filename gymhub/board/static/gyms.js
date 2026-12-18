@@ -11,6 +11,7 @@ const VISIBILITY_LABEL = {
 };
 
 function visibilityBadge(gym) {
+  if (gym.preview) return '<span class="badge">Preview</span>';
   if (!gym.visibility || gym.visibility === "public") return "";
   return `<span class="badge vis-${esc(gym.visibility)}">${esc(gym.visibility)}</span>`;
 }
@@ -227,7 +228,7 @@ async function renderGyms() {
     const own = remaining.filter(mine);
     const rest = remaining.filter(gym => !mine(gym));
     const links = entries => entries.map(({gym, problem}) => `<a href="#/gym/${encodeURIComponent(gym.id)}/${encodeURIComponent(problem.slug)}">
-      <span><b>${esc(problem.title)}</b><small>${esc(gym.title)}${problem.minutes ? " · " + esc(problem.minutes) + " min" : ""}</small></span>
+      <span><b>${esc(problem.title)}</b><small>${esc(gym.title)}${problem.minutes ? " · " + esc(problem.minutes) + " min" : ""}${problem.locked ? " · Sign in" : ""}</small></span>
       <span>${isSolved(gym, problem.slug) ? "✓ " : ""}→</span></a>`).join("");
     const includePlan = courses && (!tag || tag === "ml & data") && !progress.value;
     const showML = ml && includePlan && matches("GymHub ML 100");

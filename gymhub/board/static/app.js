@@ -590,6 +590,7 @@ async function renderGym(gymId) {
         <h2>${esc(gym.title)}</h2>
         ${intro ? `<p>${esc(intro)}</p>` : ""}
         ${story ? `<p>${esc(story.journey)}</p>` : ""}
+        ${gym.preview ? `<p>Try the sample activities below. <a href="/?signin=1#/gym/${esc(gymId)}">Create a free account</a> to unlock the full course.</p>` : ""}
         <div class="studio-actions">
           <span id="gym-next"></span>
           ${gymId === "memory-systems" ? '<a class="button" href="/study/memory-systems#simulator">Open simulator</a>' : ""}
@@ -662,7 +663,11 @@ async function renderGym(gymId) {
     const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
     const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
     const started = gym.levels ? shown.some(p => p.status.solved) : gymId === distributedLab ? path.some(p => p.status.solved) : solved;
-    $("gym-next").innerHTML = target
+    const samples = Object.entries(gym.sample_sections || {});
+    $("gym-next").innerHTML = samples.length
+      ? `<span class="sample-sections">${samples.map(([name, slug]) =>
+        `<a class="button" href="${courseHref(gymId, slug)}">Preview ${esc(name)} ${studioIcon("arrow")}</a>`).join("")}</span>`
+      : target
       ? `<a class="button" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} ${studioIcon("arrow")}</a>`
       : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
     if (gym.levels) {
@@ -679,7 +684,7 @@ async function renderGym(gymId) {
     const row = (problem) => `<a class="ex-row${problem === target ? " next" : ""}" href="${href(problem)}">
         <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}" aria-label="${esc(problem.status.title)}">${problem.status.cls === "none" ? activityIcon(problem.kind) : problem.status.mark}${problem.status.changed ? "*" : ""}</span>
         <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${exerciseCoach.level(data.mastery?.[problem.slug]) ? ` <span class="badge good">${exerciseCoach.level(data.mastery[problem.slug])}</span>` : ""}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === target ? ` <span class="badge run">Up next</span>` : ""}</span>
-        <span class="ex-kind">${esc(courseKind(problem) || "Code")}</span>
+        <span class="ex-kind">${problem.locked ? "Sign in" : esc(courseKind(problem) || "Code")}</span>
         <span class="ex-duration">${problem.minutes ? studioIcon("clock") + Number(problem.minutes) + " min" : ""}</span>
         <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(gym, problem.difficulty))}</span>
         ${studioIcon("arrow")}</a>`;
@@ -2370,11 +2375,12 @@ async function renderSignIn(message = "") {
   const config = await api("/api/auth/config").catch(() => ({}));
   const invite = pendingInvite();
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
+  const courseEntry = !invite && new URLSearchParams(location.search).has("signin") && location.hash.startsWith("#/gym/");
   view.innerHTML = `
-    <section class="signin landing-hero ${invite ? "joining" : ""}">
-      ${goalIntro(true, invite)}
+    <section class="signin landing-hero ${invite || courseEntry ? "joining" : ""}">
+      ${goalIntro(true, invite || courseEntry)}
       <div class="signin-card">
-        <h2>Sign in to GymHub</h2>
+        <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
         <div id="google-button"></div>
         <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
@@ -2382,7 +2388,7 @@ async function renderSignIn(message = "") {
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
-    ${invite ? "" : paperPaths.feature(true)}
+    ${invite || courseEntry ? "" : paperPaths.feature(true)}
     ${landingSections(config)}`;
   bindGoal();
   renderShowcase();

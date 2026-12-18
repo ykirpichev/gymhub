@@ -28,6 +28,8 @@ async function loadCoursePath(gymId) {
   // The primary course still works if the optional lab has just been removed.
   const lab = state.guest ? await publicLibrary.course(distributedLab) : await api("/api/gyms/" + distributedLab).catch(() => null);
   if (!lab) return data;
+  // Keep the preview's activity count and access rules consistent with the standalone course.
+  if (lab.gym.preview) return {...data, labLinks:{track:after, links:[["Preview distributed GPU programming", ""]]}};
   if (gymId === "llm-fundamentals") {
     const links = [["Sharded SGD","sharded_sgd"], ["Tensor parallelism","row_parallel"],
       ["Sharded softmax","vocab_softmax"], ["Expert routing","expert_exchange"]]
@@ -40,7 +42,7 @@ async function loadCoursePath(gymId) {
 // Count the shared work in the Learn cards, but only once in global activity and search.
 function distributedCatalog(gyms) {
   const lab = gyms.find(g => g.id === distributedLab);
-  if (!lab?.problem_list) return gyms;
+  if (!lab?.problem_list || lab.preview) return gyms;
   const detail = gym => ({gym, problems:gym.problem_list, progress:gym.progress});
   return gyms.map(gym => {
     if (!distributedParents.includes(gym.id) || !lab.prerequisites?.includes(gym.id)) return gym;

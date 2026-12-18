@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse
 from markdown_it import MarkdownIt
 
 from gymhub import catalog, gymversions, kinds, packages
-from gymhub.board import gyms, papers, seo, study
+from gymhub.board import gyms, papers, previews, seo, study
 from gymhub.store import problem_id
 
 router = APIRouter()
@@ -66,7 +66,8 @@ def public_paths():
             yield f'/gyms/{gym}/{step["slug"]}'
     for path, page in ((study.PATH, study.PAGE), (study.CPU_PATH, study.CPU),
                        (study.MEMORY_PATH, study.MEMORY), (study.PAPERS_PATH, study.PAPERS)):
-        if page and (path == study.PAPERS_PATH or path.removeprefix("/study/") in courses):
+        gym = path.removeprefix("/study/")
+        if page and (path == study.PAPERS_PATH or (gym in courses and not previews.limited(gym))):
             yield path
     yield "/papers"
     for paper in _papers():
@@ -132,9 +133,12 @@ def _catalog(courses, current=None):
         if current and gym not in ids:
             continue
         fields = ("description", "langs", "tracks", "levels", "sources", "requires", "order")
+        allowed = previews.samples(gym, steps)
         rows = [_select(step, ("slug", "kind", "warmup", "track", "minutes", "summary", "langs", "difficulty", "order"))
-                | {"title": _title(step)} for step in steps]
+                | {"title": _title(step), "locked": step["slug"] not in allowed} for step in steps]
         result.append(dict(_select(doc, fields), id=gym, title=doc.get("title") or gym, visibility="public",
+                           preview=len(allowed) < len(steps),
+                           sample_sections=_sample_sections(gym, steps, allowed),
                            problems=len(rows), problem_list=rows, path=gyms._board().course_links(gym, doc, listed)))
     return result
 
@@ -143,11 +147,14 @@ def _catalog(courses, current=None):
 def search_catalog():
     """Home search spans the full library, including courses without Python examples."""
     fields = ("slug", "kind", "minutes", "track", "difficulty")
-    return {"courses": [
-        {"id": gym, "title": doc.get("title") or gym, "langs": doc.get("langs") or [],
-         "steps": [_select(step, fields) | {"title": _title(step)} for step in steps]}
-        for gym, (doc, steps) in _courses().items()
-    ]}
+    result = []
+    for gym, (doc, steps) in _courses().items():
+        allowed = previews.samples(gym, steps)
+        result.append({"id": gym, "title": doc.get("title") or gym, "langs": doc.get("langs") or [],
+                       "preview": len(allowed) < len(steps),
+                       "steps": [_select(s, fields) | {"title": _title(s), "locked": s["slug"] not in allowed}
+                                 for s in steps]})
+    return {"courses": result}
 
 
 def _problem(gym, step, version):
@@ -166,6 +173,8 @@ def check(gym: str, slug: str, body: gyms.Answer):
     step = next((s for s in steps if s["slug"] == slug and s["kind"] in kinds.REVEALABLE), None)
     if not step:
         raise HTTPException(404, "Not found")
+    if slug not in previews.samples(gym, steps):
+        raise HTTPException(401, "Sign in to practice this activity.")
     p = _problem(gym, step, doc["version"])
     key = gyms._board().store.get("answer_keys", problem_id(gym, slug)) or {}
     if (not key.get("key") or key.get("version") != doc["version"] or key.get("kind") != p["kind"]
@@ -192,8 +201,9 @@ def library():
     cards = []
     for gym, (doc, steps) in sorted(courses.items(), key=lambda item: item[1][0].get("title") or item[0]):
         label = f'{len(steps)} {"activity" if len(steps) == 1 else "activities"}'
+        label += " · Preview" if previews.limited(gym) else " · Open course"
         cards.append(_card(f"/gyms/{gym}", label, doc.get("title") or gym, doc.get("description")))
-    intro = "Browse engineering courses, read lessons and try exercises without an account."
+    intro = "Try lessons and exercises as a guest. Create a free account to open every course."
     return _page("/gyms", "Engineering courses and exercises", intro, f"""
         <h1>Learn</h1><p>{intro}</p>
         <nav class="library-links"><a href="/guest#/tasks">Simulations and labs</a>
@@ -228,13 +238,62 @@ def course(gym: str, slug: str):
         index = next((i for i, step in enumerate(steps) if step["slug"] == slug), None)
         if index is None:
             return _page(path + "/" + slug, "Page unavailable", "", missing, status=404)
+        allowed = previews.samples(gym, steps)
+        if slug not in allowed:
+            return _preview(gym, title, doc, steps, index, allowed)
         p = _problem(gym, steps[index], doc["version"])
         return _exercise(path, title, steps, index, p, _catalog(courses, gym))
-    return _outline(path, title, doc, steps, _catalog(courses, gym))
+    return _outline(gym, title, doc, steps, _catalog(courses, gym))
 
 
-def _outline(path, title, doc, steps, gyms_data):
+def _sample_sections(gym, steps, allowed):
+    entries = {}
+    if len(allowed) < len(steps):
+        for step in steps:
+            if step["slug"] in allowed and (label := previews.section(gym, step)):
+                entries.setdefault(label, step["slug"])
+    return entries
+
+
+def _preview(gym, title, doc, steps, index, allowed):
+    """A public summary with stable links. Never send the locked exercise to the client."""
+    path = f"/gyms/{gym}"
+    step = steps[index]
+    name = _title(step)
+    track = step.get("track")
+    summary = step.get("summary") or next((t.get("summary") for t in doc.get("tracks") or []
+                                          if t["name"] == track), None) or doc.get("description") or title
+    meta = [LABEL[step["kind"]], track, f'{step["minutes"]} min' if step.get("minutes") else None]
+    sections = {slug: label for label, slug in _sample_sections(gym, steps, allowed).items()}
+    samples = []
+    for sample in steps:
+        slug = sample["slug"]
+        if slug in allowed:
+            if slug in sections:
+                samples.append(f"<h3>{escape(sections[slug])}</h3>")
+            samples.append(f'<a class="library-row" href="{path}/{slug}">{escape(_title(sample))}</a>')
+    href = f'/?signin=1#/gym/{gym}/{step["slug"]}'
+    content = f"""<article class="panel">
+        <a href="{path}">← {escape(title)}</a>
+        <p class="library-meta">{escape(" · ".join(filter(None, meta)))}</p>
+        <h1>{escape(name)}</h1>{_markdown(summary)}
+        <section class="preview-offer">
+          <h2>Continue with a free account</h2>
+          <p>Unlock all {len(steps)} activities in {escape(title)}. New progress saves to your account.
+          Guest work stays in this browser.</p>
+          <a class="button" href="{href}">Sign up or sign in</a>
+        </section>
+        <h2>Try this course without an account</h2>{''.join(samples)}
+        <a class="library-row" href="{path}">View the full outline →</a></article>"""
+    return _page(path + "/" + step["slug"], name + " · " + title, name + " — " + summary, content)
+
+
+def _outline(gym, title, doc, steps, gyms_data):
+    path = f"/gyms/{gym}"
     rows = []
+    allowed = previews.samples(gym, steps)
+    for label, slug in _sample_sections(gym, steps, allowed).items():
+        rows.append(f'<a class="library-row" href="{path}/{slug}">Preview {escape(label)} →</a>')
     summaries = {t["name"]: t.get("summary") for t in doc.get("tracks") or []}
     track = None
     for step in steps:
@@ -243,8 +302,9 @@ def _outline(path, title, doc, steps, gyms_data):
             rows.append(f'<h2>{escape(track)}</h2>')
             if summaries.get(track):
                 rows.append(_markdown(summaries[track]))
+        access = " · Sign in" if step["slug"] not in allowed else ""
         rows.append(f"""<a class="library-row" href="{path}/{step['slug']}">
-            <span>{escape(_title(step))}</span><small>{LABEL[step['kind']]}</small></a>""")
+            <span>{escape(_title(step))}</span><small>{LABEL[step['kind']]}{access}</small></a>""")
     sources = "".join(f'<li><a href="{escape(s["url"])}">{escape(s["title"])}</a></li>'
                       for s in doc.get("sources") or [] if s.get("url", "").startswith(("http://", "https://")))
     if sources:

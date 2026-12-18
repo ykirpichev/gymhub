@@ -24,6 +24,9 @@
 .library-card p { margin: 0; font-size: 15px; color: var(--muted); }
 .library-card small, .library-meta { color: var(--good); font-size: 14px; font-weight: 600; }
 .library-meta { margin: 28px 0 0; }
+.preview-offer { border: 1px solid var(--line); margin: 24px 0; padding: 20px; border-radius: 14px; }
+.public-library .preview-offer h2 { margin-top: 0; }
+.sample-sections { display: flex; flex-wrap: wrap; gap: 10px; }
 .library-row, .library-next { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 14px 0; border-top: 1px solid var(--line); }
 .library-row { text-decoration: none; }
 .library-row:hover { text-decoration: underline; }
