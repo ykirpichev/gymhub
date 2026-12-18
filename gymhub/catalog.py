@@ -89,7 +89,7 @@ def _uploaded_rows(store, gym_id, doc, sha):
     return rows
 
 
-def browse(store, gym_id, doc):
+def browse(store, gym_id, doc, *, published_only=False):
     """Call after checking visibility on the current board. Never infer availability from the image."""
     if doc.get("source") == "bundle":
         folder = os.environ.get("GYMHUB_COURSES_DIR")
@@ -102,6 +102,11 @@ def browse(store, gym_id, doc):
             rows = _uploaded_rows(store, gym_id, doc, sha)
             if rows is not None:
                 return [dict(row) for row in rows]
+    if published_only:
+        # The live collection can contain rows from a publish still in progress.
+        # Unlike the immutable catalogs above it must be filtered by version.
+        return browse_rows(p for _, p in store.where("problems", "gym", gym_id)
+                           if p.get("version") == doc["version"])
     return browse_rows(p for _, p in problems(store, gym_id))
 
 

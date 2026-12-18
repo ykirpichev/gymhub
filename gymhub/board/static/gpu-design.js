@@ -35,7 +35,7 @@ function die() {
 }
 
 export async function render() {
-  if (location.hash !== "#/gyms/gpu-design") return;
+  if (!state.guest && location.hash !== "#/gyms/gpu-design") return;
   const available = [
     ["chip-design","Foundations","wafer-probe","A probe above a patterned silicon wafer",
       "Build a counter in Verilog. Trace a faulty switch, size a driver and repair a timing violation across operating conditions."],
@@ -49,14 +49,14 @@ export async function render() {
   const ids = available.map(row => row[0]);
   const gyms = await Promise.all(ids.map(async id => {
     try {
-      const {gym, problems, progress} = await api("/api/gyms/" + id + "?view=progress");
+      const {gym, problems, progress} = state.guest ? await publicLibrary.course(id) : await api("/api/gyms/" + id + "?view=progress");
       return {...gym, problem_list:problems, progress};
     } catch (error) {
       if ([403,404].includes(error.status)) return null;
       throw error;
     }
   }));
-  if (location.hash !== "#/gyms/gpu-design") return;
+  if (!state.guest && location.hash !== "#/gyms/gpu-design") return;
   setCrumbs([["Learn", "#/gyms"], ["GPU design", null]]);
   const cards = ids.map((id,i) => {
     const g = gyms[i];

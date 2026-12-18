@@ -65,7 +65,7 @@ const interviewPrep = (() => {
   ];
 
   function preference() {
-    return "gymhub:prep:" + state.me.user?.uid;
+    return state.guest ? "gymhub:guest:v1:prep" : "gymhub:prep:" + state.me.user?.uid;
   }
 
   function pace() {
@@ -84,7 +84,7 @@ const interviewPrep = (() => {
         catalog.set(key, {
           key, href: "#/prep/" + mode + "/" + key, title: problem.title.replace(/^Lesson: /i, ""),
           kind: problem.kind || "code", minutes: Number(problem.minutes) || 0, done: isSolved(gym, problem.slug),
-          offline: gym.gradable === false || state.me.can_run === false,
+          offline: gym.gradable === false || state.me?.can_run === false,
         });
       }
     }
@@ -192,7 +192,7 @@ const interviewPrep = (() => {
   async function render(parts) {
     const hash = location.hash;
     const mode = ["week", "short"].includes(parts[1]) ? parts[1] : pace();
-    const {gyms} = await api("/api/home?view=learn");
+    const {gyms} = state.guest ? publicLibrary.data : await api("/api/home?view=learn");
     if (location.hash !== hash) return;
     const data = plan(gyms, mode);
     try { localStorage.setItem(preference(), mode); } catch {}
@@ -200,12 +200,12 @@ const interviewPrep = (() => {
       setCrumbs([["Learn", "#/gyms"], ["ML interview prep", null]]);
       view.innerHTML = `<section class="panel"><h2>ML interview prep</h2><p>The interview courses aren’t available yet. On a new local board the runner takes a few minutes to publish them.</p>
         <button type="button">Check again</button> <a class="button" href="#/gyms">Browse courses</a></section>`;
-      view.querySelector("button").onclick = route;
+      view.querySelector("button").onclick = state.guest ? () => location.reload() : route;
       return;
     }
     const step = data.steps.find(s => s.href === hash);
     studyPlans.rememberPlan(data.root, step ? data.steps.indexOf(step) : undefined);
-    if (!step) {
+    if (!step || state.guest) {
       overview(data, mode, parts[2] === "day" ? Number(parts[3]) - 1 : -1);
       return;
     }

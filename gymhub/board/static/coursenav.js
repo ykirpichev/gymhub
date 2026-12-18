@@ -26,7 +26,7 @@ async function loadCoursePath(gymId) {
   if (gymId === "cuda") return {...data, labLinks:{track:after, links:[["Practice distributed GPU programming", ""]]}};
 
   // The primary course still works if the optional lab has just been removed.
-  const lab = await api("/api/gyms/" + distributedLab).catch(() => null);
+  const lab = state.guest ? await publicLibrary.course(distributedLab) : await api("/api/gyms/" + distributedLab).catch(() => null);
   if (!lab) return data;
   if (gymId === "llm-fundamentals") {
     const links = [["Sharded SGD","sharded_sgd"], ["Tensor parallelism","row_parallel"],
@@ -341,7 +341,7 @@ const flashCourse = (() => {
   }
 
   async function load(gym) {
-    const get = key => api(`/api/gyms/${encodeURIComponent(key)}?view=course`);
+    const get = key => state.guest ? publicLibrary.course(key) : api(`/api/gyms/${encodeURIComponent(key)}?view=course`);
     if (canonical(gym) !== id) return get(gym);
     // A local CPU-only board can have just the Python package. Respect each
     // package's access checks and never include an unavailable part.
@@ -556,7 +556,7 @@ const flashCourse = (() => {
 
     // Management and reporting still apply to the specific grading package.
     const actions = host.querySelector(".ft-actions");
-    data.packages.forEach((gym,i) => {
+    if (!state.guest) data.packages.forEach((gym,i) => {
       const manages = ["owner","editor"].includes(gym.role);
       const button = document.createElement("button");
       button.className = "small-button ghost";

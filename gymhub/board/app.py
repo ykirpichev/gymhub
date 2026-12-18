@@ -27,7 +27,7 @@ from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, ru
 from gymhub.board import boxoffice, bench_runner, diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
-from gymhub.board import study
+from gymhub.board import library, study
 from gymhub.board import feedback, learner_reports, papers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
@@ -48,6 +48,7 @@ app.include_router(authoring.router)
 app.include_router(poolmachines.router)
 app.include_router(legal.router)
 app.include_router(seo.router)
+app.include_router(library.router)
 app.include_router(ml_solutions.router)
 app.include_router(feedback.router)
 app.include_router(learner_reports.router)
@@ -202,8 +203,10 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):
-        # Always revalidate; the versioned URLs from index.html change on every deploy anyway.
-        response.headers["Cache-Control"] = "no-cache"
+        # Navigating between public documents reuses the same fingerprinted app shell.
+        asset = request.url.path + "?" + request.url.query
+        response.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
+                                             if asset in _assets and response.status_code == 200 else "no-cache")
     return response
 
 
@@ -1364,6 +1367,11 @@ def _path_links(user: User, gym: str, doc: dict) -> dict:
     "prerequisites") and after it (its "next", and every gym that lists it as a prerequisite).
     Only gyms on the gym list this user may open; the catalog is cached, so this reads nothing."""
     listed = {gym_id: other for gym_id, other in catalog.gyms(store) if gymaccess.listed(user.uid, user.is_admin, other)}
+    return course_links(gym, doc, listed)
+
+
+def course_links(gym: str, doc: dict, listed: dict) -> dict:
+    """Resolve prerequisite and next-course links within the caller's visible catalog."""
     link = lambda gym_id: {"id": gym_id, "title": listed[gym_id].get("title", gym_id)}  # noqa: E731
     before = [gym_id for gym_id in doc.get("prerequisites") or [] if gym_id in listed and gym_id != gym]
     after = [gym_id for gym_id in doc.get("next") or [] if gym_id in listed and gym_id != gym]
@@ -1877,6 +1885,9 @@ app.add_api_route(study.PAPERS_PATH, study.reader, methods=["GET"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+_assets = set()
+
+
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
@@ -1884,6 +1895,7 @@ def _versioned_index() -> str:
     import re
     for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+        _assets.add(f"/static/{name}?v={version}")
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
 
@@ -1899,7 +1911,7 @@ def gym_markdown_guide():
 
 @app.get("/{path:path}")
 def spa(path: str):
-    if path.startswith("api/"):
+    if path.startswith(("api/", "gyms/", "papers/")):
         raise HTTPException(404, "Not found")
     return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 

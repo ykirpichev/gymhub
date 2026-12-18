@@ -4,6 +4,7 @@
 // issue for the agents that improve the content (gymhub/board/feedback.py). Admins' comments are filed at
 // once; learners' comments are checked first. Uses app.js's api(), esc() and state.
 (function contentFeedback() {
+  if (state.guest) return;
   let lastQuote = "";
   const button = document.createElement("button");
   button.className = "content-comment-launch";

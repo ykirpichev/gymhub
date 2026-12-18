@@ -204,7 +204,7 @@ export async function mount(host, problem, model, output) {
   const actions = panel.querySelector(".project-actions");
   const history = panel.querySelector(".project-history");
   const live = () => panel.isConnected && !model.isDisposed?.();
-  const key = `gymhub:transformer:${state.me.user.uid}:${problem.slug}`;
+  const key = state.guest ? `gymhub:guest:v1:transformer:${problem.slug}` : `gymhub:transformer:${state.me.user.uid}:${problem.slug}`;
   const links = steps.map((slug, i) => {
     const a = document.createElement("a");
     a.href = courseHref(gym, slug) + (location.hash.match(/\/in\/[\w-]+$/)?.[0] || "");
@@ -353,10 +353,10 @@ export async function mount(host, problem, model, output) {
     return true;
   }
   try {
-    const data = await api(`/api/gyms/${gym}/problems/${prior}`);
+    const data = state.guest ? {jobs:[], problem:{starters:{}}} : await api(`/api/gyms/${gym}/problems/${prior}`);
     if (!live()) return;
     const job = data.jobs.find(j => j.action === "test" && j.ok && j.lang === "python" && j.has_code);
-    const draft = readDraft(gym, prior, "python")?.code ?? data.problem.current?.python;
+    const draft = state.guest ? guestPractice.read("draft:" + gym + "/" + prior) : readDraft(gym, prior, "python")?.code ?? data.problem.current?.python;
     let code;
     if (job) {
       try { code = (await api(`/api/jobs/${encodeURIComponent(job.id)}/code`)).code; }
