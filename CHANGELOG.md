@@ -25,6 +25,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **Paper library** now shows eight compact rows per page. Search by title or arXiv ID, filter by topic and reading progress, sort by title or reading time, and turn on summaries when needed. Going back from a paper restores the list.
 - The main navigation now shows Home, Plans, Learn and Papers in that order.
 - Home uses more space on wide screens, with Study tools beside the current lesson and review cards filling the row below.
 

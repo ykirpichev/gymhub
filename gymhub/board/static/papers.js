@@ -11,7 +11,7 @@ const paperPaths = (() => {
 
   const papers = {
     "flash-attention": {
-      id: "flash-attention",
+      id: "flash-attention", topic: "ai-infra",
       title: "FlashAttention",
       full: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
       authors: "Dao, Fu, Ermon, Rudra and Ré · NeurIPS 2022",
@@ -349,45 +349,138 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
-      <header class="studio-head"><h1>Read a paper fast</h1></header>
-      <p class="papers-lead">Skim the idea and results in 3 minutes, work through the method in 15, or spend about 45 minutes on the full paper path. Select a citation to read the original alongside the guide.</p>
+      <header class="studio-head">
+        <div><h1>Paper library</h1>
+          <p class="papers-lead">Skim in 3 minutes, understand the method in 15 or spend about 45 minutes on the full guide.</p></div>
+        <button class="studio-link" aria-expanded="false" aria-controls="paper-import">${studioIcon("plus")} Open by link</button>
+      </header>
+      <div id="paper-import" hidden>${anyPaperHtml()}</div>
       ${paperStudy.library()}
+      <div data-library><p role="status">Loading papers…</p></div>
       <div data-round></div>
       <div data-practice-set></div>
-      ${anyPaperHtml()}
-      ${Object.values(papers).map(paperCard).join("")}
-      <div data-library></div>
       <div data-admin></div>
     </div>`;
+    const toggle = view.querySelector('[aria-controls="paper-import"]');
+    const panel = view.querySelector("#paper-import");
+    toggle.onclick = () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) panel.querySelector("input, a").focus();
+    };
     bindAnyPaper(view);
     const slot = view.querySelector("[data-library]");
     const cards = await library.cards();
-    if (slot?.isConnected && !cards) {
-      slot.innerHTML = '<p role="alert">The paper library could not load. <button class="small-button">Retry</button></p>';
+    if (!slot.isConnected) return;
+    const builtIn = Object.values(papers).map(p => ({
+      ...p, steps: p.steps.length, minutes: p.steps.reduce((sum, step) => sum + step.minutes, 0)
+    }));
+    browse(slot, [...builtIn, ...(cards || [])]);
+    if (!cards) {
+      slot.insertAdjacentHTML("afterbegin", '<p role="alert">More papers could not load. <button class="small-button">Retry</button></p>');
       slot.querySelector("button").onclick = list;
-    } else if (slot?.isConnected && cards.length) {
+    } else if (cards.length) {
       research.library(view.querySelector("[data-round]"), cards, guestMode());
-      const topics = [...new Set(cards.flatMap(paperTopics))].sort();
-      slot.innerHTML = `<h2 class="papers-section">New papers</h2>
-        <div class="paper-filters">
-          <input type="search" placeholder="Find a paper or arXiv ID" aria-label="Search papers">
-          <select aria-label="Filter by topic"><option value="">All topics</option>
-            ${topics.map(t => `<option value="${esc(t)}">${esc(topicLabel(t))}</option>`).join("")}
-          </select><span class="small muted" role="status"></span>
-        </div><div data-cards></div>`;
-      const search = slot.querySelector("input"), topic = slot.querySelector("select");
-      const update = () => {
-        const query = search.value.trim().toLowerCase();
-        const matches = cards.filter(c => (!topic.value || paperTopics(c).includes(topic.value)) &&
-          [c.full, c.title, c.arxiv, c.blurb, ...paperTopics(c).map(topicLabel)].join(" ").toLowerCase().includes(query));
-        slot.querySelector("[role=status]").textContent = matches.length ? `${matches.length} of ${cards.length}` : "No papers match";
-        slot.querySelector("[data-cards]").innerHTML = matches.map(libraryCard).join("");
-      };
-      search.oninput = topic.onchange = update;
-      update();
     }
     const admin = view.querySelector("[data-admin]");
     if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
+  }
+
+  function browse(slot, cards) {
+    const pageSize = 8;
+    const counts = new Map();
+    const entries = cards.map(card => {
+      const topics = [...new Set(paperTopics(card))];
+      if (!topics.length) topics.push("other");
+      for (const topic of topics) counts.set(topic, (counts.get(topic) || 0) + 1);
+      const {done = []} = load(card.id);
+      const completed = Object.hasOwn(papers, card.id) ? papers[card.id].steps.filter(s => done.includes(s.id)).length
+        : Math.min(done.length, card.steps);
+      const progress = !completed ? "new" : completed === card.steps ? "done" : "started";
+      const text = [card.full, card.title, "arXiv " + card.arxiv, card.blurb, ...topics.map(topicLabel)].join(" ").toLowerCase();
+      // The Master path includes extra work on the method and results (paper-reader.js).
+      const minutes = card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
+      return {card, topics, completed, progress, text, minutes};
+    });
+    const topics = [...counts.keys()].sort((a,b) => topicLabel(a).localeCompare(topicLabel(b)));
+    slot.innerHTML = `<div class="paper-filters" role="search" aria-label="Paper library">
+        <label>${studioIcon("search")}<input type="search" placeholder="Search papers or arXiv ID" aria-label="Search papers"></label>
+        <select aria-label="Filter by topic"><option value="">All topics</option>
+          ${topics.map(t => `<option value="${esc(t)}">${esc(topicLabel(t))} (${counts.get(t)})</option>`).join("")}
+        </select>
+        <select aria-label="Filter by progress"><option value="">All progress</option>
+          <option value="new">Not started</option><option value="started">In progress</option><option value="done">Completed</option>
+        </select>
+        <select aria-label="Sort papers"><option value="">Library order</option>
+          <option value="time">Shortest first</option><option value="title">Title A–Z</option>
+        </select>
+      </div>
+      <div class="paper-results">
+        <span role="status"></span><button data-clear hidden>Clear filters</button>
+        <label><input type="checkbox"> Show summaries</label>
+      </div>
+      <div class="panel paper-list">
+        <div data-cards tabindex="-1"></div>
+        <nav aria-label="Paper pages" hidden><button>Previous</button><span></span><button>Next</button></nav>
+      </div>`;
+    const search = slot.querySelector("input");
+    const [topic, progress, sort] = slot.querySelectorAll("select");
+    const summaries = slot.querySelector('[type="checkbox"]');
+    const results = slot.querySelector("[data-cards]");
+    const clear = slot.querySelector("[data-clear]");
+    const pager = slot.querySelector("nav");
+    const [prev, next] = pager.querySelectorAll("button");
+
+    // Keep the selection on this history entry when returning from a paper.
+    const saved = history.state?.paperList || {};
+    search.value = saved.query || "";
+    if (counts.has(saved.topic)) topic.value = saved.topic;
+    progress.value = saved.progress || "";
+    sort.value = saved.sort || "";
+    summaries.checked = !!saved.summaries;
+    let page = saved.page || 1;
+    function update() {
+      const query = search.value.trim().toLowerCase();
+      const matches = entries.filter(e => (!topic.value || e.topics.includes(topic.value)) &&
+        (!progress.value || e.progress === progress.value) && e.text.includes(query));
+      if (sort.value === "time") matches.sort((a,b) => a.minutes - b.minutes);
+      if (sort.value === "title") matches.sort((a,b) => a.card.title.localeCompare(b.card.title));
+      const total = matches.length, pages = Math.ceil(total / pageSize);
+      page = Math.max(1, Math.min(page, pages));
+      const start = (page - 1) * pageSize;
+      clear.hidden = !(query || topic.value || progress.value);
+      slot.querySelector("[role=status]").textContent = !total ? "No papers match" :
+        (pages > 1 ? `${start + 1}–${Math.min(start + pageSize, total)} of ` : "") + `${total} paper${total === 1 ? "" : "s"}`;
+      results.innerHTML = matches.slice(start, start + pageSize).map(libraryCard).join("") ||
+        '<p class="muted">Try a different search or clear the filters.</p>';
+      results.classList.toggle("with-summaries", summaries.checked);
+      pager.hidden = pages <= 1;
+      pager.querySelector("span").textContent = `Page ${page} of ${pages}`;
+      prev.disabled = page === 1;
+      next.disabled = page >= pages;
+      history.replaceState({...history.state, paperList: {page, query:search.value, topic:topic.value,
+        progress:progress.value, sort:sort.value, summaries:summaries.checked}}, "");
+    }
+    function turn(target) {
+      page = target;
+      update();
+      results.focus({preventScroll:true});
+      slot.scrollIntoView({block:"start"});
+    }
+    prev.onclick = () => turn(page - 1);
+    next.onclick = () => turn(page + 1);
+    search.oninput = topic.onchange = progress.onchange = sort.onchange = () => {
+      page = 1;
+      update();
+    };
+    summaries.onchange = update;
+    clear.onclick = () => {
+      search.value = topic.value = progress.value = "";
+      page = 1;
+      update();
+      search.focus();
+    };
+    update();
   }
 
   // "Read any paper": paste an arXiv or Hugging Face link; the board opens its path or drafts one on the spot.
@@ -422,14 +515,19 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     };
   }
 
-  function libraryCard(card) {
-    const data = load(card.id);
-    const done = data.done.length;
-    return `<a class="panel paper-card" href="${base()}${pathHref(card.id)}">
-      <span class="studio-mark">${studioIcon("book")}</span>
-      <span class="paper-card-body"><small>${card.submitted ? esc(card.submitted) : "Paper"} · arXiv ${esc(card.arxiv || "")}${card.prediction ? " · Predict the result" : ""}${card.topic ? " · " + esc(paperTopics(card).map(topicLabel).join(" · ")) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
-        <span class="muted">${esc(card.blurb || "")}</span>
-        <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : card.steps >= 4 ? "Skim · Understand · Master" : `${card.steps} steps · about ${card.minutes} min`}</span></span>
+  function libraryCard({card, topics, completed, progress, minutes}) {
+    const [primary, ...tags] = topics;
+    const meta = [`arXiv ${card.arxiv}`, card.submitted, ...tags.map(topicLabel),
+      card.course && "GPU build"].filter(Boolean);
+    const steps = progress === "done" ? "Completed ✓" : completed ? `${completed} of ${card.steps} steps done` : `${card.steps} steps`;
+    return `<a class="paper-card" href="${base()}${pathHref(esc(card.id))}">
+      <span class="paper-card-body"><b>${esc(card.title)}</b>
+        <small>${esc(meta.join(" · "))}${card.prediction ? '<span class="paper-prediction"> · Predict the result</span>' : ""}
+          ${card.status && card.status !== "published" ? ` · <strong class="paper-status">${esc(card.status)}</strong>` : ""}</small>
+        ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
+      <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>
+      <span class="paper-time"><span>${studioIcon("clock")}${card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
+        <small class="${completed ? "paper-started" : ""}">${esc(steps)}</small></span>
       ${studioIcon("arrow")}</a>`;
   }
 
@@ -589,18 +687,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <p><a href="${base()}#/papers">More papers →</a></p>
       <div data-related></div>
     </section>`;
-  }
-
-  function paperCard(paper) {
-    const data = load(paper.id);
-    const total = paper.steps.length, done = paper.steps.filter(s => data.done.includes(s.id)).length;
-    const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
-    return `<a class="panel paper-card" href="${base()}${pathHref(paper.id)}">
-      <span class="studio-mark blue">${studioIcon("book")}</span>
-      <span class="paper-card-body"><small>Paper · arXiv ${esc(paper.arxiv)}</small><b>${esc(paper.title)}</b>
-        <span class="muted">${esc(paper.blurb)}</span>
-        <span class="small">${done ? `${done} of ${total} steps done` : `${total} steps · about ${minutes} min reading`} · then a GPU-graded build</span></span>
-      ${studioIcon("arrow")}</a>`;
   }
 
   async function render(parts, openingPick) {

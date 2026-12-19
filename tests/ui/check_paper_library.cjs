@@ -27,6 +27,14 @@ async function check(browser, width, admin) {
   const errors = [], posts = [];
   page.on("pageerror", error => errors.push(error.message));
   const origin = "http://gymhub.test";
+  const more = Array.from({length:9}, (_,i) => ({
+    id: "vision-" + i, title: "Vision " + (i+1), arxiv: "2612.1000" + i, topic: "vision",
+    blurb: "A visual benchmark.", steps: 3, minutes: 15 - i
+  }));
+  await page.addInitScript(() => {
+    localStorage.setItem("gymhub:papers:v1:vision-0", JSON.stringify({done:["problem"]}));
+    localStorage.setItem("gymhub:papers:v1:vision-1", JSON.stringify({done:["problem","method","recall"]}));
+  });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
@@ -43,7 +51,7 @@ async function check(browser, width, admin) {
     const fixtures = {
       "/api/me": {user: {name: "Maya", uid: "maya", is_admin: admin}, can_run: true, env_tasks: false, auth: "local"},
       "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
-      "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", tags: ["harnesses"], blurb: PATH.blurb, steps: 3, minutes: 17}]},
+      "/api/guest/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", topic: "robotics", tags: ["harnesses"], blurb: PATH.blurb, steps: 3, minutes: 17}, ...more]},
       "/api/guest/papers/lento": PATH,
       "/api/guest/papers/first": {...PATH, id: "first", prediction_first: true},
       "/api/admin/papers": {papers: [{id: "lento", title: "Lento 1.0", arxiv: "2612.18627", status: "published", report: {claims_kept: 1, claims_dropped: [{step: "problem", text: "x", page: 2, why: "quote not found on page 2"}], usd: 0.2}}],
@@ -57,6 +65,53 @@ async function check(browser, width, admin) {
   await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).waitFor();
   assert.match(await page.locator(".paper-card").filter({hasText: "Lento 1.0"}).innerText(), /Robotics/);
   const search = page.getByRole("searchbox", {name: "Search papers"});
+  const rows = page.locator("[data-cards] a");
+  const pager = page.getByRole("navigation", {name:"Paper pages"});
+  const topic = page.getByLabel("Filter by topic");
+  const progress = page.getByLabel("Filter by progress");
+  const sort = page.getByLabel("Sort papers");
+  const summaries = page.getByLabel("Show summaries");
+  assert.equal(await rows.count(), 8);
+  assert.equal(await rows.first().locator(".paper-blurb").isVisible(), false);
+  await fits();
+  await pager.getByText("Next").click();
+  assert.equal(await rows.count(), 3);
+  assert(await pager.getByText("Next").isDisabled());
+  await summaries.check();
+  assert(await rows.first().locator(".paper-blurb").isVisible());
+  await fits();
+  await topic.selectOption("vision");
+  assert.equal(await rows.count(), 8);
+  await sort.selectOption("time");
+  assert.match(await rows.first().innerText(), /Vision 9/);
+  await progress.selectOption("started");
+  assert.equal(await rows.count(), 1);
+  assert.match(await rows.innerText(), /1 of 3 steps done/);
+  await progress.selectOption("done");
+  assert.match(await rows.innerText(), /Completed/);
+  await search.fill("unknown");
+  assert.equal(await rows.count(), 0);
+  assert(!await pager.isVisible());
+  await page.getByText("Clear filters", {exact:true}).click();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await topic.inputValue(), "");
+  assert.equal(await progress.inputValue(), "");
+  await sort.selectOption("title");
+  assert.match(await rows.first().innerText(), /FlashAttention/);
+  await search.fill("2205.14135");
+  assert.equal(await rows.count(), 1);
+  await search.fill("");
+  // The shortest-first list places Lento on the last page. Back should restore it.
+  await sort.selectOption("time");
+  await pager.getByText("Next").click();
+  await rows.filter({hasText:"Lento 1.0"}).click();
+  await page.locator(".paper-path").waitFor();
+  await page.goBack();
+  await pager.getByText("Page 2 of 2").waitFor();
+  assert.equal(await sort.inputValue(), "time");
+  assert(await summaries.isChecked());
+  await pager.getByText("Previous").click();
+  await fits();
   await search.fill("harnesses");
   await page.getByLabel("Filter by topic").selectOption("harnesses");
   assert.equal(await page.locator("[data-cards] a").count(), 1);
@@ -77,6 +132,7 @@ async function check(browser, width, admin) {
   } else {
     assert.equal(await page.locator(".paper-admin").count(), 0);
     // A member opens any paper by link: the board finds or drafts its path, then the reader opens it.
+    await page.getByRole("button", {name: "Open by link"}).click();
     await page.locator("[data-any] input").fill("https://huggingface.co/papers/2612.18627");
     await page.locator("[data-any] button").click();
     await page.locator(".paper-path h1").filter({hasText: "Lento 1.0"}).waitFor();
