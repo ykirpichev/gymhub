@@ -296,6 +296,11 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
         ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
+        ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
+        ${paperReader.derivation(paper,step)}
+        ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
+        ${step.exercise ? `<aside class="pr-exercise"><b>${esc(step.exercise[1])} · ${step.exercise[0]} min</b><p>${esc(step.exercise[2])}</p></aside>` : ""}
+        ${paperStudy.enabled(paper) ? paperLabs.html(paper,step.id) : ""}
         ${step.lab ? mergeLab() : ""}
         ${claims}
         ${checkHtml(step, data)}
@@ -345,7 +350,8 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
       <header class="studio-head"><h1>Read a paper fast</h1></header>
-      <p class="papers-lead">Understand a paper in under an hour: the core idea in plain words, the key figure or equation, what the authors measured, what is actually new, then a recall question. Every claim links to its page in the PDF. FlashAttention has a 20-minute first read too, and ends with a CPU exercise and a GPU kernel.</p>
+      <p class="papers-lead">Skim the idea and results in 3 minutes, work through the method in 15, or spend about 45 minutes on the full paper path. Select a citation to read the original alongside the guide.</p>
+      ${paperStudy.library()}
       <div data-round></div>
       <div data-practice-set></div>
       ${anyPaperHtml()}
@@ -423,7 +429,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <span class="studio-mark">${studioIcon("book")}</span>
       <span class="paper-card-body"><small>${card.submitted ? esc(card.submitted) : "Paper"} · arXiv ${esc(card.arxiv || "")}${card.prediction ? " · Predict the result" : ""}${card.topic ? " · " + esc(paperTopics(card).map(topicLabel).join(" · ")) : ""}${card.status && card.status !== "published" ? ` · <b class="paper-status">${esc(card.status)}</b>` : ""}</small><b>${esc(card.title)}</b>
         <span class="muted">${esc(card.blurb || "")}</span>
-        <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : `${card.steps} steps · about ${card.minutes} min`}</span></span>
+        <span class="small">${done ? `${Math.min(done, card.steps)} of ${card.steps} steps done` : card.steps >= 4 ? "Skim · Understand · Master" : `${card.steps} steps · about ${card.minutes} min`}</span></span>
       ${studioIcon("arrow")}</a>`;
   }
 
@@ -600,7 +606,10 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   async function render(parts, openingPick) {
     const id = parts[1];
     if (!id) return list();
-    const paper = id === "flash-attention" && parts[2] === "quick" ? quickPath(papers[id]) : papers[id] || await library.path(id);
+    const here = location.hash;
+    const original = papers[id] || await library.path(id);
+    const paper = original && await paperReader.prepare(original, parts[2], quickPath);
+    if (here !== location.hash) return;
     if (!paper) {
       view.innerHTML = `<section class="studio panel"><h2>Paper not found</h2><p><a href="#/papers">All papers →</a></p></section>`;
       return;
@@ -642,31 +651,47 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const remaining = paper.steps.filter(s => !data.done.includes(s.id));
     const current = remaining.find(s => !data.skipped?.includes(s.id)) || remaining[0];
     const next = paper.steps.indexOf(current);
-    const requested = ["method", "results"].includes(parts[2]) ? paper.steps.findIndex(s => s.id === parts[2]) : -1;
+    const study = paperStudy.enabled(paper);
+    const focus = study && parts[3] ? parts[3] : ["method","results"].includes(parts[2]) ? parts[2] : null;
+    const requested = paper.steps.findIndex(s => s.id === focus);
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
-    view.innerHTML = `<div class="studio paper-path">
+    const skim = paper.mode === "skim";
+    const guide = paper.guide;
+    view.innerHTML = `<div class="studio paper-path${guide ? " pr-reader" : ""}">
+      ${guide ? paperReader.viewer() + '<div class="pr-guide">' : ""}
       <header class="paper-head">
-        <small>Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}</small>
+        <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         <h1>${esc(paper.title)}</h1>
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
-        ${paper.course !== "flash-attention" ? "" : `<p><a class="button" href="${pathHref(id)}${paper.quick ? "" : "/quick"}">${paper.quick ? "Switch to the full paper path" : "Try the 20-minute reading path"} →</a></p>`}
+        ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}<button class="small-button" data-open-paper>${studioIcon("book")} View paper</button></div>` : ""}
+        ${skim ? "" : `
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
         ${library.banner(paper)}
-        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
-        ${id === "flash-attention" ? flashPilot.link() : ""}
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? "Choose a citation to see the passage. Progress is shared across modes in this browser." : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
+        ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
       </header>
-      ${openingPick !== undefined && result ? predictionHtml(result.prediction, openingPick) : ""}
-      ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
+      ${study ? paperStudy.controls() : ""}
+      ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
+      ${guide ? paperReader.summary(paper) : ""}
+      ${study && skim ? paperLabs.html(paper,"skim") : ""}
+      ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}
-      ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
+      ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
+      ${guide ? "</div>" : ""}
     </div>`;
+    if (guide) {
+      const root = view.querySelector(".pr-reader");
+      const viewer = paperReader.bind(root,paper);
+      if (study) paperStudy.bind(root,paper,viewer,parts);
+    }
+    if (skim) return;
     if (openingPick !== undefined && requested < 0) view.querySelector(".paper-predict [role=status]")?.focus();
     if (requested >= 0) {
       view.querySelector(".paper-step[open]")?.scrollIntoView({block:"start"});
-      // Only the initial navigation should select this step. Continue normally on skip or next.
-      parts = parts.slice(0,2);
     }
+    // Consume passage links once so advancing the guide won't reopen a note.
+    if (requested >= 0 || parts[3]) parts = parts.slice(0,parts[3] ? 3 : 2);
     const related = view.querySelector("[data-related]");
     if (related && done === paper.steps.length) research.related(related, paper, guestMode());
     bindLab(view);

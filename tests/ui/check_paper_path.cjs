@@ -34,18 +34,18 @@ async function check(browser, width) {
   assert.equal(await page.locator(".paper-step[open]").count(), 1);
   // Every reading link points at a page of the cited PDF, and claims are labelled as the authors'.
   const pages = await page.locator(".paper-read a").evaluateAll(as => as.map(a => a.href));
-  assert(pages.length && pages.every(href => /^https:\/\/arxiv\.org\/pdf\/2205\.14135#page=\d+$/.test(href)));
+  assert(pages.length && pages.every(href => /^https:\/\/arxiv\.org\/pdf\/2205\.14135v2#page=\d+$/.test(href)));
   assert.match(await page.locator(".paper-step[open] .paper-claims").innerText(), /The authors claim/);
-  await page.getByText("Try the 20-minute reading path").click();
-  await page.locator(".paper-head small").filter({hasText:"20 min"}).waitFor();
+  await page.locator('.pr-modes a[href$="/understand"]').click();
+  await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
   const pageLink = page.locator("#step-problem .paper-read a").first();
-  assert.equal(await pageLink.getAttribute("href"), "https://arxiv.org/pdf/2205.14135#page=6");
+  assert.equal(await pageLink.getAttribute("href"), "https://arxiv.org/pdf/2205.14135v2#page=6");
   assert.match(await page.locator("#step-problem .paper-claims").innerText(), /forward \+ backward, batch 64/);
   await page.locator("#step-problem [data-skip]").click();
   await page.reload();
   await page.locator("#step-equation[open]").waitFor();
-  assert.match(await page.locator("#step-problem summary").innerText(), /skipped/);
-  await page.locator("#step-problem summary").click();
+  assert.match(await page.locator("#step-problem > summary").innerText(), /skipped/);
+  await page.locator("#step-problem > summary").click();
   // Step 1: a wrong answer does not count, the right one marks the step and offers the next.
   const step1 = page.locator("#step-problem");
   await step1.locator("input[value='1']").check();
@@ -109,7 +109,7 @@ async function check(browser, width) {
     const runtime = flashCourse.runtime;
     flashCourse.runtime = (id, slug) => slug === "shard_merge_triton" ? "flash-kernels" : runtime(id, slug);
   });
-  await page.getByText("Switch to the full paper path").click();
+  await page.locator('.pr-modes a[href$="/master"]').click();
   await page.locator('#prove a[href="#/gym/flash-attention/shard_merge_triton"]').waitFor();
   assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);
   await page.locator("#step-recall summary").click();
