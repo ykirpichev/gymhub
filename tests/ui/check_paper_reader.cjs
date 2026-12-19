@@ -1,0 +1,148 @@
+// Static fixtures by default. Set GYMHUB_READER_FIXTURES to a directory with
+// pdf.min.mjs, pdf.worker.min.mjs and pdfs/{fa,loop}.pdf for a real rendering run.
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const dir = path.resolve(process.argv[2]);
+const fixtures = process.env.GYMHUB_READER_FIXTURES;
+const origin = "http://gymhub.test";
+const loop = require(path.join(dir, "../paper_paths/loopserve.json"));
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport:{width,height:900}, colorScheme:width < 600 ? "dark" : "light"});
+  page.setDefaultTimeout(8500);
+  const errors = [], requests = [];
+  page.on("pageerror", e => errors.push(e.message));
+  let fail = false;
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url()), key = url.pathname;
+    if (url.origin === origin) {
+      if (key === "/" || key.startsWith("/static/"))
+        return route.fulfill({path:path.join(dir,key === "/" ? "index.html" : path.basename(key))});
+      return route.fulfill({json:({
+        "/api/me":{user:{uid:"ana",name:"Ana"}, auth:"local", can_run:true},
+        "/api/home":{gyms:[], runners:[]}, "/api/runners":{runners:[]},
+        "/api/guest/papers/loopserve":loop
+      })[key] || {}});
+    }
+    const headers = {"Access-Control-Allow-Origin":"*"};
+    if (url.hostname === "arxiv.org") {
+      requests.push(key);
+      if (fail) return route.abort();
+      if (!fixtures) return route.fulfill({headers,body:'mock PDF'});
+      const file = key === "/pdf/2205.14135v2" ? "fa" : "loop";
+      return route.fulfill({headers,path:path.join(fixtures,"pdfs",file+".pdf"),contentType:"application/pdf"});
+    }
+    if (key.endsWith(".mjs")) {
+      if (fixtures) return route.fulfill({headers,contentType:"text/javascript",path:path.join(fixtures,path.basename(key))});
+      return route.fulfill({headers,contentType:"text/javascript",body:`
+        export const GlobalWorkerOptions = {};
+        export function getDocument({url}) {
+          return {destroy: async () => {}, promise: fetch(url).then(() => ({
+            numPages: 34, getPage: async () => ({
+              getViewport: () => ({width:612,height:792,scale:1,convertToViewportPoint:(x,y)=>[x,792-y]}),
+              getTextContent: async () => ({items:[{str:"Attention",width:58,height:12,transform:[1,0,0,1,73,685]}]}),
+              render: () => ({promise:Promise.resolve()})
+            })
+          }))};
+        }`});
+    }
+    return route.fulfill({body:""});
+  });
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1));
+  const shot = async label => {
+    await fits();
+    if (fixtures) await page.screenshot({path:path.join(fixtures,label+width+".png")});
+  };
+  const source = async n => {
+    await page.locator(".pr-sheet canvas[aria-label$='page "+n+"']").waitFor();
+    assert.equal(await page.locator(".pr-sheet mark").count(),1);
+    assert.equal(await page.locator(".pr-pdf").evaluate(el => el.matches(":modal")),width<1000);
+    if (fixtures) assert(await page.locator(".pr-sheet canvas").evaluate(c =>
+      c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<100)));
+  };
+  const mode = name => page.locator('.pr-modes a[href$="/'+name+'"]').click();
+  await page.goto(origin + "/#/papers/loopserve/skim");
+  await page.locator("[data-pick='0']").waitFor();
+  assert.equal(await page.locator(".pr-chart, .pr-pdf, .paper-step").count(),0);
+  await page.click("[data-pick='0']");
+  await page.locator(".pr-chart").waitFor();
+  assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);
+  assert.equal(await page.locator(".paper-check").count(),0);
+  await shot("skim");
+  assert.deepEqual(requests,[]);
+  await page.click("[data-figure]");
+  await source(11);
+  await shot("loop");
+  await page.click("[data-zoom]");
+  await source(11);
+  await page.click("[data-next-page]");
+  await page.locator(".pr-sheet canvas[aria-label$='page 12']").waitFor();
+  await page.click("[data-close]");
+  await mode("understand");
+  await page.locator("#step-problem[open]").waitFor();
+  assert.match(await page.locator(".paper-head").innerText(),/15 min/);
+  await page.check("#step-problem input[value='1']");
+  await page.click("#step-problem .primary");
+  await mode("master");
+  await page.locator("#step-method[open] .pr-exercise").waitFor();
+  assert.match(await page.locator(".paper-head").innerText(),/45 min[\s\S]*1 of 5 done/);
+  await page.click(".pr-summary summary");
+  assert.match(await page.locator(".pr-summary").innerText(), /Limitations/);
+  await page.click("#step-method .paper-claims a");
+  await source(4);
+  if (width >= 1000) {
+    await page.click("#step-results summary");
+    await source(11);
+    await shot("split");
+    await page.click("#step-recall summary");
+    await page.locator(".pr-pdf").waitFor({state:"hidden"});
+  } else await page.click("[data-close]");
+  await page.goto(origin + "/#/papers/flash-attention/skim");
+  await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
+  await page.click("[data-open-paper]");
+  await source(6);
+  await shot("fa");
+  const passage = page.locator(".ps-text span").filter({hasText:/[a-z]{3}/i}).first();
+  await passage.scrollIntoViewIfNeeded();
+  await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
+  await page.click(".ps-select button:first-child");
+  await page.click("[data-close]");
+  for (const reload of [false,true]) {
+    if (reload) await page.reload();
+    await page.click("[data-notebook]");
+    await page.getByText("Go to passage",{exact:true}).click();
+    await page.waitForSelector(".pr-pdf[open] .ps-text[data-page='6']");
+    await page.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
+    await page.click("[data-close]");
+  }
+  await mode("understand");
+  await page.click("#step-equation summary");
+  await page.click(".pr-derive summary");
+  await page.click("[data-decomposition]");
+  await source(5);
+  assert(requests.includes("/pdf/2205.14135v2"));
+  assert(requests.includes("/pdf/2612.20507v1"));
+  await page.click("[data-close]");
+  fail = true;
+  await mode("master");
+  await page.click("[data-open-paper]");
+  await page.locator(".pr-pages button").waitFor();
+  assert.match(await page.locator("[data-external]").getAttribute("href"),/2205.14135v2#page=1/);
+  fail = false;
+  await page.click(".pr-pages button");
+  await source(1);
+  await page.click("[data-close]");
+  await page.goto(origin + "/#/papers/flash-attention/quick");
+  await page.locator(".paper-head > small").filter({hasText:"20 min"}).waitFor();
+  assert.equal(await page.locator(".pr-modes [aria-current]").count(),1);
+  assert.deepEqual(errors,[]);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const width of [1280,390]) await check(browser,width);
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1});

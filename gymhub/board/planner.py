@@ -171,6 +171,8 @@ class Question(BaseModel):
     context: str = Field(min_length=1, max_length=16000)
     question: str = Field(min_length=1, max_length=2000)
     selection: bool = False
+    # An optional path slug selects the paper prompt. It never grants tutor access.
+    paper: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
     exercise: str | None = Field(default=None, pattern=r"^[\w-]{1,80}$")
     coach_action: str | None = None
     practice_task: str | None = Field(default=None, pattern=r"^[\w-]+$", max_length=300)
@@ -770,7 +772,13 @@ the result follows. Show expected output separately in a fenced text block when 
 """ + MATH_STYLE
     else:
         prompt += "Use plain text. Use a tiny fenced python example if useful.\n"
-    material = json.dumps(body.model_dump(exclude={"gym", "selection", "practice_task", "exercise", "coach_action", "provider", "effort"}),
+    if body.paper and body.selection and not body.exercise and not body.practice_task:
+        prompt += """You are a reading companion. The selection includes paper evidence and a GymHub guide.
+Distinguish the authors' findings from GymHub's explanations and your own examples or inferences.
+Cite the supplied supporting page as [p. N] for each reported claim. Never invent page numbers or measurements.
+If the excerpt lacks evidence, say what is missing. Label numerical illustrations and code as examples.
+"""
+    material = json.dumps(body.model_dump(exclude={"gym", "selection", "paper", "practice_task", "exercise", "coach_action", "provider", "effort"}),
                           ensure_ascii=False)
     return prompt, material, action
 

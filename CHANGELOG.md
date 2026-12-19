@@ -6,6 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **Paper reading** now offers Skim, Understand and Master modes across the library. Follow citations into the original PDF, explore interactive examples, and compare findings with their limitations. The reading companion includes guided explanations and optional AI questions for eligible accounts. Highlights, notes, saved papers and reading history stay in the current browser.
 - **FlashAttention:** the first lesson now streams “The cat slept” one key at a time in a worked table (m, z, a and the rescale when a larger score arrives), and the *Stream one query row* widget explains m, z and a, says after each *Next tile* what the tile did (including the rescale factor) and gives clearer prompts and feedback.
 - **[FlashAttention](https://gymhub.dev/#/gym/flash-attention)** now combines Python practice and the Triton and CUDA labs in a single course. Step through the attention map, compare FA1–FA4 benchmarks and implement forward and backward passes. Existing links, progress, drafts and timings carry over.
 
@@ -24,6 +25,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Changed
 
+- **Paper library** now shows eight compact rows per page. Search by title or arXiv ID, filter by topic and reading progress, sort by title or reading time, and turn on summaries when needed. Going back from a paper restores the list.
 - The main navigation now shows Home, Plans, Learn and Papers in that order.
 - Home uses more space on wide screens, with Study tools beside the current lesson and review cards filling the row below.
 
