@@ -357,8 +357,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <div id="paper-import" hidden>${anyPaperHtml()}</div>
       ${paperStudy.library()}
       <div data-library><p role="status">Loading papers…</p></div>
-      <div data-round></div>
-      <div data-practice-set></div>
       <div data-admin></div>
     </div>`;
     const toggle = view.querySelector('[aria-controls="paper-import"]');
@@ -379,8 +377,6 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     if (!cards) {
       slot.insertAdjacentHTML("afterbegin", '<p role="alert">More papers could not load. <button class="small-button">Retry</button></p>');
       slot.querySelector("button").onclick = list;
-    } else if (cards.length) {
-      research.library(view.querySelector("[data-round]"), cards, guestMode());
     }
     const admin = view.querySelector("[data-admin]");
     if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
@@ -522,7 +518,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     const steps = progress === "done" ? "Completed ✓" : completed ? `${completed} of ${card.steps} steps done` : `${card.steps} steps`;
     return `<a class="paper-card" href="${base()}${pathHref(esc(card.id))}">
       <span class="paper-card-body"><b>${esc(card.title)}</b>
-        <small>${esc(meta.join(" · "))}${card.prediction ? '<span class="paper-prediction"> · Predict the result</span>' : ""}
+        <small>${esc(meta.join(" · "))}
           ${card.status && card.status !== "published" ? ` · <strong class="paper-status">${esc(card.status)}</strong>` : ""}</small>
         ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
       <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>

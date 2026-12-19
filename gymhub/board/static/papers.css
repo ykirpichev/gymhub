@@ -47,9 +47,7 @@
 .paper-card-body b { font-size: 16px; line-height: 1.35; letter-spacing: -.015em; }
 .paper-card small, .paper-card > svg, .paper-blurb { color: var(--muted); }
 .paper-card small { font-size: 12px; }
-.paper-blurb { margin-top: 4px; }
-.paper-blurb, .paper-prediction { display: none; }
-.with-summaries .paper-prediction { display: inline; }
+.paper-blurb { display: none; margin-top: 4px; }
 .with-summaries .paper-blurb { display: block; }
 .paper-card:hover, .paper-card:focus-visible { background: var(--wash); }
 .paper-card:hover b, .paper-card:hover > svg, .paper-time .paper-started { color: var(--good); }
@@ -247,7 +245,7 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .paper-evidence[hidden] { display: none; }
 .paper-evidence, .paper-predict, .paper-card-body { min-width: 0; overflow-wrap: anywhere; }
 
-/* Same question surface in goal results and the paper library. */
+/* Research questions on Home and in individual guides. */
 .research-round {
   margin: 16px 0 24px; padding: clamp(16px, 3vw, 28px); border-radius: 18px;
   background: linear-gradient(125deg, #112838, #114540); color: #f9fffd;
@@ -283,9 +281,3 @@ details.pr-summary { padding: 12px 20px; margin-bottom: 12px; }
 .research-metrics dl div { flex: 1 1 110px; max-width: 260px; }
 .research-metrics dt { font-size: 13px; color: #cee7e2; }
 .research-metrics dd { margin: 2px 0 0; font-size: clamp(24px, 3vw, 34px); color: #99f5ce; font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-
-.paper-practice { margin: 16px 0; padding: clamp(16px, 3vw, 26px); }
-.paper-practice form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
-.paper-practice input { min-width: 0; max-width: 100%; font-size: 16px; }
-.paper-practice [data-next] { margin-inline-start: auto; }
-.paper-practice #practice-prompt { font-size: 18px; line-height: 1.5; max-width: 68ch; }
