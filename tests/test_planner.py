@@ -175,6 +175,11 @@ def test_study_chat(monkeypatch, tmp_path):
     assert "Markdown" in prompts[-1] and "Use plain text" not in prompts[-1]
     assert "language tag" in prompts[-1] and "expected output" in prompts[-1]
     assert json.loads(prompts[-1].splitlines()[-1]) == data
+    for paper in ("loopserve", "rsi-drift", "lento-1-0", "arxiv-2701-10000"):
+        rules, material, _ = planner.chat_prompt(planner.Question(**data, selection=True, paper=paper))
+        assert "reading companion" in rules and "[p. N]" in rules and json.loads(material) == data
+    with pytest.raises(ValidationError):
+        planner.Question(**data, selection=True, paper="../invalid")
     req = request()
     req.scope["headers"].append((b"accept", b"application/x-ndjson"))
     finished.clear()

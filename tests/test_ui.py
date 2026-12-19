@@ -392,6 +392,18 @@ def test_paper_path():
     _check_static_ui("check_paper_path.cjs")
 
 
+def test_paper_reader():
+    _check_static_ui("check_paper_reader.cjs")
+
+
+def test_paper_study():
+    _check_static_ui("check_paper_study.cjs")
+
+
+def test_paper_catalog():
+    _check_static_ui("check_paper_catalog.cjs")
+
+
 def test_imported_paper_paths():
     _check_static_ui("check_paper_library.cjs")
 

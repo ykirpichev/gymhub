@@ -1,0 +1,158 @@
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const dir = path.resolve(process.argv[2]);
+const origin = "http://gymhub.test";
+const loop = require(path.join(dir,"../paper_paths/loopserve.json"));
+const stream = require(path.join(dir,"../paper_paths/streamjit.json"));
+
+async function check(browser,width) {
+  const p = await browser.newPage({viewport:{width,height:900},colorScheme:width===390?"dark":"light"});
+  const errors = [], chats = [];
+  let user = "member";
+  p.setDefaultTimeout(5500);
+  p.on("pageerror",e=>errors.push(e.message));
+  p.on("dialog",dialog=>dialog.accept());
+  await p.route("**/*",route=>{
+    const req = route.request(), url = new URL(req.url()), key = url.pathname;
+    if (url.origin !== origin) return route.fulfill({body:""});
+    if (key === "/" || key.startsWith("/static/"))
+      return route.fulfill({path:path.join(dir,key==="/"?"index.html":path.basename(key))});
+    if (key === "/api/plans/chat") {
+      chats.push(req.postDataJSON());
+      return route.fulfill({json:{text:"An illustrative example. [p. 6]"}});
+    }
+    if (req.method()!=="GET") errors.push(key);
+    return route.fulfill({json:({
+      "/api/me":{user:{uid:user,name:user},auth:"local",can_run:true,plan_agent:user==="another",study_chat_gyms:["flash-attention"]},
+      "/api/home":{gyms:[],runners:[]}, "/api/runners":{runners:[]},
+      "/api/guest/papers/loopserve":loop,
+      "/api/guest/papers/streamjit":stream,
+      "/api/guest/papers":{papers:[{...loop,steps:5}]}
+    })[key] || {}});
+  });
+  const fit = async () => assert(await p.evaluate(()=>document.documentElement.scrollWidth <= innerWidth+1));
+  const select = async () => {
+    const el = p.locator("article.pr-summary > p").first();
+    await el.scrollIntoViewIfNeeded();
+    await el.evaluate(node=>{
+      const range = new Range();
+      range.setStart(node.firstChild,0);
+      range.setEnd(node.firstChild,23);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+    });
+    await p.waitForSelector(".ps-select:visible");
+  };
+  const modal = p.locator(".ps-dialog");
+  const close = () => modal.locator("[data-close-study]").click();
+  const notebook = () => p.click("[data-notebook]");
+  const flash = origin + "/#/papers/flash-attention/";
+  await p.goto(flash+"skim");
+  await p.click("[data-bookmark]");
+  await p.click(".ps-lab > summary");
+  await p.selectOption("[data-param=tile]","16");
+  assert.match(await p.innerText(".ps-caption"),/more traffic/);
+  await p.selectOption("[data-param=tile]","128");
+  assert.match(await p.innerText(".ps-caption"),/less traffic/);
+  assert.equal(await p.locator(".ps-tiles i").count(),8);
+  await p.selectOption("[data-param=n]","2048");
+  assert.equal(await p.locator(".ps-tiles i").count(),16);
+  await fit();
+  await select();
+  await p.getByRole("button",{name:"Add note",exact:true}).click();
+  await modal.locator("textarea").fill("Private <img src=x> reminder");
+  await modal.getByText("Save note").click();
+  await p.reload();
+  await p.locator("[data-notebook]").filter({hasText:"(1)"}).waitFor();
+  assert.equal(await p.evaluate(()=>CSS.highlights.get("paper-notes").size),1);
+  await notebook();
+  assert.equal(await modal.locator("img").count(),0);
+  await modal.getByText("Edit",{exact:true}).click();
+  await modal.locator("textarea").fill("Private revision");
+  await modal.getByText("Save note").click();
+  await select();
+  await p.locator(".ps-select").getByText("Ask",{exact:true}).click();
+  await modal.getByText("Show code").click();
+  assert.match(await modal.locator(".ps-example").innerText(),/def merge/);
+  assert.equal(chats.length,0);
+  await modal.getByText("Send question").click();
+  await modal.locator(".ps-log article").filter({hasText:"illustrative example"}).waitFor();
+  assert.equal(chats[0].paper,"flash-attention");
+  assert.equal(chats[0].gym,"flash-attention");
+  assert.match(chats[0].context,/Selected text.*Compute exact attention/);
+  assert(!JSON.stringify(chats).includes("Private"));
+  await modal.locator("textarea").fill("Why?");
+  await modal.getByText("Send question").click();
+  await modal.locator(".ps-log article").nth(1).filter({hasText:"illustrative example"}).waitFor();
+  assert.equal(chats[1].history.length,1);
+  await close();
+  await p.goto(flash+"master");
+  await p.waitForSelector("#step-problem[open]");
+  await notebook();
+  await modal.getByText("Go to passage").click();
+  await p.waitForSelector("article.pr-summary");
+  await p.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size === 1);
+  await notebook();
+  await modal.getByText("Delete").click();
+  await close();
+  assert.equal(await p.evaluate(()=>CSS.highlights.get("paper-notes").size),0);
+  await p.goto(origin+"/#/papers/loopserve/master");
+  await p.click("[data-pick='-1']");
+  await p.click("#step-method > summary");
+  assert.match(await p.innerText(".ps-caption"),/2 fewer waves/);
+  await p.locator("[data-param=A]").selectOption("5");
+  await p.locator("[data-param=C]").selectOption("1");
+  assert.match(await p.innerText(".ps-caption"),/finish together/);
+  await p.click("[data-reset]");
+  await p.locator(".ps-wave input").fill("3");
+  assert.match(await p.innerText(".ps-caption"),/idle.*C1/);
+  await fit();
+  await p.click("[data-companion]");
+  assert.equal(await modal.locator("textarea").count(),0);
+  await modal.getByText("Challenge the claim").click();
+  assert.match(await modal.locator(".ps-example").innerText(),/exit policy/);
+  await close();
+  await notebook();
+  await modal.getByText("New note").click();
+  await modal.locator("textarea").fill("Try different exit lengths");
+  await modal.getByText("Save note").click();
+  await p.goto(origin+"/#/papers");
+  await p.locator(".ps-history a").filter({hasText:"Saved for later"}).waitFor();
+  await p.locator(".ps-history a").filter({hasText:"LoopServe"}).click();
+  await p.waitForSelector("#step-method[open]");
+  user = "another";
+  await p.reload();
+  await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
+  await p.goto(origin+"/#/papers/streamjit/skim");
+  await p.click("[data-bookmark]");
+  await select();
+  await p.locator(".ps-select").getByText("Highlight").click();
+  await p.click(".ps-lab > summary");
+  await p.selectOption("[data-param=a]","1");
+  await p.selectOption("[data-param=b]","1");
+  await p.click("[data-explain-lab]");
+  assert.match(await modal.locator(".ps-example").innerText(),/Exactly one = 0/);
+  await modal.getByText("Send question").click();
+  await modal.locator(".ps-log article").filter({hasText:"illustrative example"}).waitFor();
+  assert.equal(chats.at(-1).paper,"streamjit");
+  assert.match(chats.at(-1).context,/GymHub illustration only[\s\S]*Exactly one = 0/);
+  assert(!chats.at(-1).gym);
+  await close();
+  await p.goto(origin+"/#/papers");
+  const history = p.locator(".ps-history");
+  await history.getByText("StreamJIT",{exact:true}).waitFor();
+  assert(!((await history.innerText()).includes("FlashAttention")));
+  await history.locator("a").filter({hasText:"1 notebook item"}).click();
+  await p.waitForSelector("article.pr-summary");
+  await p.waitForFunction(()=>CSS.highlights.get("paper-notes")?.size===1);
+  await notebook();
+  assert.equal(await modal.locator("blockquote").count(),1);
+  assert.deepEqual(errors,[]);
+  await p.close();
+}
+(async()=>{
+  const browser = await chromium.launch();
+  try { for (const width of [1280,390]) await check(browser,width); }
+  finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
