@@ -214,7 +214,8 @@ async function checkRecovery(browser) {
   const page = await browser.newPage();
   page.setDefaultTimeout(9000);
   await page.addInitScript(() => localStorage.setItem("gymhub:editor", "plain"));
-  await page.route("**/refresher-algo.js", route => route.abort(), {times:1});
+  // Keep the failed URL unavailable, as in browsers that cache a failed module load.
+  await page.route("**/refresher-algo.js", route => route.abort());
   await page.goto(base + "/#/gym/algo/prefix_suggestions");
   await page.getByRole("button", {name:"Quick refresher", exact:true}).click();
   await page.getByText("Course basics").waitFor();

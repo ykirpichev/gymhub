@@ -255,12 +255,8 @@ function mountEditorLayout(editor, monaco, anchor, {problem, output, extras = []
 // Only register practice activities here. The content is loaded on first use.
 // A second topic is a method to reveal explicitly, never a search prefill.
 const quickRefresher = (() => {
-  const libraries = {
-    algo: () => import("./refresher-algo.js"),
-    "ml-coding": () => import("./refresher-ml-coding.js"),
-    "ml-fundamentals": () => import("./refresher-ml-fundamentals.js"),
-  };
   const courses = new Set([
+    "algo", "ml-coding", "ml-fundamentals",
     "slo", "consensus", "memory-systems", "terminal", "terminal-bench", "teams",
     "chip-design", "computer-architecture", "digital-design", "quantum-computing",
     "llm", "llm-fundamentals", "ml-system-design", "usaaio-round-1", "usaaio-round-2",
@@ -271,7 +267,7 @@ const quickRefresher = (() => {
     const [gym, slug] = key.split("/");
     let enabled = true;
     try { enabled = localStorage.getItem("gymhub:refresher-pilot") !== "off"; } catch {}
-    if (enabled && slug && (Object.hasOwn(libraries, gym) || courses.has(gym))) return {gym, slug};
+    if (enabled && slug && courses.has(gym)) return {gym, slug};
     if (gym === "pytorch-numpy" || gym === "ml-coding") {
       return {gym, tensor:true, slug: enabled ? slug : null};
     }
@@ -284,14 +280,27 @@ const quickRefresher = (() => {
       title="Quick refresher (Alt+Shift+R)" aria-keyshortcuts="Alt+Shift+R">${studioIcon("book")}<span>Quick refresher</span></button>`;
   }
 
+  // Some browsers cache rejected imports. Retry only failed URLs so successful
+  // modules (including the tensor custom element) are never initialized twice.
+  const retries = new Map();
+  async function loadModule(path) {
+    const attempt = retries.get(path) || 0;
+    try {
+      return await import(attempt ? path + "?retry=" + attempt : path);
+    } catch (error) {
+      retries.set(path, attempt + 1);
+      throw error;
+    }
+  }
+
   async function load(panel, trigger, context) {
     panel.innerHTML = '<p role="status">Loading quick refresher…</p><button type="button" aria-label="Close quick refresher">Close ×</button>';
     panel.querySelector("button").onclick = () => panel.close();
     try {
       if (context.tensor) {
         const [, course] = await Promise.all([
-          import("./tensor-refresher.js"),
-          context.slug && import("./refresher-pytorch-numpy.js"),
+          loadModule("./tensor-refresher.js"),
+          context.slug && loadModule("./refresher-pytorch-numpy.js"),
         ]);
         if (!panel.isConnected) return;
         const sheet = document.createElement("tensor-refresher");
@@ -303,8 +312,8 @@ const quickRefresher = (() => {
         panel.replaceChildren(sheet);
       } else {
         const [{mount}, module] = await Promise.all([
-          import("./refresher-cards.js"),
-          courses.has(context.gym) ? import(`./refresher-${context.gym}.js`) : libraries[context.gym](),
+          loadModule("./refresher-cards.js"),
+          loadModule(`./refresher-${context.gym}.js`),
         ]);
         if (!panel.isConnected) return;
         const library = module.default || module;
