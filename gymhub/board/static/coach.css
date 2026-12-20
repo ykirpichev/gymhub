@@ -1,5 +1,6 @@
 /* Shared exercise coach. The IDE reserves a column so the code remains editable. */
-.ide-coach { flex: 0 0 clamp(286px, 23vw, 380px); min-width: 0; border-left: 1px solid var(--ide-border);
+body.ide-mode { --coach-width: var(--coach-split, clamp(286px, 23vw, 380px)); }
+.ide-coach { flex: 0 0 var(--coach-width); min-width: 0; border-left: 1px solid var(--ide-border);
   display: flex; flex-direction: column; background: var(--ide-editor); color: var(--ide-text); }
 .ide-coach header { height: 35px; flex: none; display: flex; align-items: center; justify-content: space-between;
   background: var(--ide-tabs); padding: 0 8px 0 16px; }
@@ -44,11 +45,14 @@
 .ide:has(.ide-coach:not(.hidden)) .ide-tab .muted { display: none; }
 .ide:has(.ide-coach:not(.hidden)) .ide-actions .run-on { max-width: 8rem; }
 body.ide-mode:has(.ide-coach:not(.hidden)) .excerpt-tools > .excerpt-launch {
-  right: calc(clamp(286px, 23vw, 380px) + 18px);
+  right: calc(var(--coach-width) + 18px);
 }
 
 @media (max-width: 900px) {
-  .ide-coach { position: absolute; right: 0; top: 30px; bottom: 22px; width: 300px; z-index: 21; }
+  body.ide-mode { --coach-width: var(--coach-split, 300px); }
+  .ide-coach, .ide-resizer[data-resize="coach"] { position: absolute; top: 30px; bottom: 22px; z-index: 21; }
+  .ide-coach { right: 0; width: var(--coach-width); }
+  .ide-resizer[data-resize="coach"] { display: grid; right: var(--coach-width); background: var(--ide-editor); }
   .ide-group.preview:not(.hidden):has([data-preview="hints"].active, [data-preview="editorial"].active) {
     position: absolute; display: flex; inset: 30px 0 22px 48px; z-index: 19;
   }

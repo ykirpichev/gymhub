@@ -33,6 +33,7 @@ async function renderIde(gymId, slug) {
   state.cleanup = () => {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
+    document.body.style.removeProperty("--coach-split");
     window.removeEventListener("keydown", onKey, true);
     state.editor?.setModel(null);
     for (const model of ide.models.values()) model.dispose();
@@ -124,6 +125,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
             <div class="ide-cases cases hidden" id="ide-cases"></div>
           </div>
         </section>
+        <div class="ide-resizer v hidden" data-resize="coach"></div>
         <aside id="ide-coach" class="ide-coach hidden" aria-label="Exercise coach">
           <header><strong>Coach</strong><button aria-label="Close coach" id="ide-coach-close">×</button></header>
           <div class="ide-coach-body" id="ide-coach-body"></div>
@@ -374,6 +376,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   let refreshCoach;
   function toggleCoach(open) {
     $("ide-coach").classList.toggle("hidden", !open);
+    grip("coach").classList.toggle("hidden", !open);
     $("ide-coach-toggle").setAttribute("aria-expanded", String(open));
     if (!open) return;
     if (refreshCoach) return refreshCoach();
@@ -775,6 +778,18 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   bindPaneGrip(grip("sidebar"), $("ide-sidebar"), "Explorer", 160, 660);
   bindPaneGrip(grip("preview"), $("ide-preview-group"), "Problem", 180, 480);
   bindPaneGrip(grip("panel"), $("ide-panel"), "Output", 60, 220, $("ide-groups"));
+  const coachGrip = grip("coach");
+  bindResizeGrip(coachGrip, $("ide-coach"), "Coach", {
+    reverse: true, min: 260, other: $("ide-editor"),
+    total: () => innerWidth,
+    limit(width) {
+      // The narrow layout overlays the editor. Otherwise leave room for code and any open problem.
+      const groups = $("ide-groups");
+      const reserve = width <= 900 ? 0 : $("ide-preview-group").offsetWidth ? 660 : 480;
+      return width - groups.getBoundingClientRect().left - coachGrip.offsetWidth - reserve;
+    },
+    apply: value => document.body.style.setProperty("--coach-split", value),
+  });
 
   // ---------- status bar, toasts, quick open ----------------------------------------------------
 
