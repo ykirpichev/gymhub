@@ -74,8 +74,11 @@ def _store():
     return _board().store
 
 
-def model():
+def model(*, is_admin: bool = True):
     wanted = os.environ.get("GYMHUB_PAPER_MODEL")
+    if not is_admin:
+        models = llm.member_models()
+        return next((p for p in models if p.id == wanted), models[0] if models else None)
     for pid in ((wanted,) if wanted else MODELS):
         provider = llm.get(pid)
         if provider and provider.configured():
@@ -280,7 +283,7 @@ def make_draft(store, arxiv: str, replace: bool = False, *, status: str = "draft
         raise HTTPException(409, "FlashAttention already has a hand-written path.")
     if existing and not replace:
         return existing
-    provider = model()
+    provider = model(is_admin=uid is None)
     if provider is None:
         raise HTTPException(503, "No model is configured to draft paper paths (set ANTHROPIC_API_KEY or OPENAI_API_KEY).")
     if uid:

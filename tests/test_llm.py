@@ -156,7 +156,7 @@ def _ask(c, **body):
     return c.post("/api/gyms/g1/problems/p/tutor", json={"action": "review", "lang": "python", "code": "def solve(a): return a", **body}, headers=H)
 
 
-def test_admin_picks_the_tutor_model_and_anyone_can_pick_per_request(board, people, openai, monkeypatch):
+def test_admin_defaults_and_members_only_use_low_cost_models(board, people, openai, monkeypatch):
     claude = FakeClaude()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
     monkeypatch.setattr(tutor, "_client", lambda: claude)
@@ -166,23 +166,29 @@ def test_admin_picks_the_tutor_model_and_anyone_can_pick_per_request(board, peop
     assert ai["tutor_provider"] == "claude"
     assert [p["id"] for p in ai["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai", "openai-astra", "openai-luna"]
     assert ai["chat_provider"] == "planner"
-    # Members get Claude at Fast by default, with what the answer cost and how fast it came.
+    # A premium default must not leak into member calls, even before the picker loads.
     reply = _ask(eve)
-    assert reply.status_code == 200 and reply.json()["model"]["provider"] == "claude" and len(claude.calls) == 1
-    assert claude.calls[-1]["output_config"] == {"effort": "low"} and claude.calls[-1]["model"] == "claude-sonnet-5-5"
-    assert eve.get("/api/my/tutor").json()["provider_label"] == "Claude Sonnet 5.5"
-    assert [p["id"] for p in eve.get("/api/my/tutor").json()["providers"]] == ["claude", "claude-opus", "claude-haiku", "openai", "openai-astra", "openai-luna"]
+    assert reply.status_code == 200 and reply.json()["model"]["provider"] == "claude-haiku" and len(claude.calls) == 1
+    assert claude.calls[-1]["output_config"] == {"effort": "low"} and claude.calls[-1]["model"] == "claude-haiku-5-5"
+    assert eve.get("/api/my/tutor").json()["provider_label"] == "Claude Haiku 5.5"
+    assert [p["id"] for p in eve.get("/api/my/tutor").json()["providers"]] == ["claude-haiku", "openai-luna"]
     # They pick another model and a deeper effort per request, paid from their own budget.
     spent = eve.get("/api/my/tutor").json()["usage"]["usd"]
-    assert _ask(eve, provider="claude-opus", effort="deep").status_code == 200
-    assert claude.calls[-1]["model"] == "claude-opus-5-5" and claude.calls[-1]["output_config"] == {"effort": "high"}
+    for pid in ("claude", "claude-opus", "openai", "openai-astra", "kimi"):
+        assert _ask(eve, provider=pid, effort="deep").status_code == 403
+    assert len(claude.calls) == 1 and not openai
+    assert _ask(owner, provider="claude-opus", effort="deep").status_code == 200
+    assert claude.calls[-1]["model"] == "claude-opus-5-5"
+    assert _ask(eve, provider="claude-haiku", effort="deep").status_code == 200
+    assert claude.calls[-1]["model"] == "claude-haiku-5-5" and claude.calls[-1]["output_config"] == {"effort": "high"}
     assert claude.calls[-1]["max_tokens"] == llm.THINKING_TOKENS
     assert eve.get("/api/my/tutor").json()["usage"]["usd"] > spent
     assert _ask(eve, effort="extreme").status_code == 422
-    mine = _ask(eve, provider="openai", effort="balanced").json()
+    mine = _ask(eve, provider="openai-luna", effort="balanced").json()
     assert mine["text"] == "Check the bound." and openai[-1]["body"]["reasoning_effort"] == "medium"
     # A member over their monthly budget is stopped before the call.
-    assert _ask(eve, provider="openai").status_code == 429
+    board.store.set("tutor_usage", f"{UIDS['eve']}__{tutor.month()}", {"usd": 10.0})
+    assert _ask(eve, provider="openai-luna").status_code == 429
     board.store.set("tutor_usage", f"{UIDS['eve']}__{tutor.month()}", {"usd": 0.0})
     # An admin compares: the same exercise on OpenAI, with speed and cost.
     mine = _ask(owner, provider="openai").json()
@@ -195,15 +201,17 @@ def test_admin_picks_the_tutor_model_and_anyone_can_pick_per_request(board, peop
     assert owner.put("/api/admin/ai", json={"monthly_usd": 20, "tutor_provider": "missing"}, headers=H).status_code == 400
     assert owner.put("/api/admin/ai", json={"monthly_usd": 20, "tutor_provider": "openai"}, headers=H).status_code == 200
     calls, asked = len(openai), len(claude.calls)
-    assert _ask(eve).json()["text"] == "Check the bound." and len(openai) == calls + 1 and len(claude.calls) == asked
-    assert eve.get("/api/my/tutor").json()["usage"]["usd"] == pytest.approx(2.05)
+    assert _ask(eve).json()["model"]["provider"] == "claude-haiku"
+    assert len(openai) == calls and len(claude.calls) == asked + 1
+    assert _ask(owner).json()["model"]["provider"] == "openai"
     # Saving only the cap keeps the model.
     assert owner.put("/api/admin/ai", json={"monthly_usd": 30}, headers=H).status_code == 200
     assert tutor.provider_id(board.store) == "openai" and tutor.board_budget(board.store) == 30
     # Without OpenAI's key the tutor is off rather than silently on another model.
     monkeypatch.delenv("OPENAI_API_KEY")
-    assert eve.get("/api/gyms/g1").json()["gym"]["tutor"] is False
-    assert _ask(eve).status_code == 503
+    assert owner.get("/api/gyms/g1").json()["gym"]["tutor"] is False
+    assert _ask(owner).status_code == 503
+    assert _ask(eve).json()["model"]["provider"] == "claude-haiku"
 
 
 def test_study_chat_can_use_another_provider(monkeypatch, tmp_path, board, openai):
@@ -270,7 +278,7 @@ def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypa
     monkeypatch.setattr(planner, "BINARY", tmp_path)
     eve = people["eve"]
     found = eve.get("/api/ai/models").json()
-    assert [m["id"] for m in found["models"]] == ["openai", "openai-astra", "openai-luna"] and found["defaults"] == {"chat": "openai", "tutor": "claude"}
+    assert [m["id"] for m in found["models"]] == ["openai-luna"] and found["defaults"] == {"chat": "openai-luna", "tutor": "openai-luna"}
     assert found["budget"] == tutor.monthly_budget() and [e["id"] for e in found["efforts"]] == ["fast", "balanced", "deep"]
     assert people["owner"].get("/api/ai/models").json()["budget"] is None
     # With the planner's endpoint, DeepSeek answers the chat (free to members) and the per-token DeepSeek is tutor-only.
@@ -278,7 +286,7 @@ def test_picker_lists_models_per_surface_and_members_pay_for_their_pick(monkeypa
     planner.CONFIG.write_text('{"endpoint":"test.us-west.modal.direct"}')
     monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "id.agents")
     monkeypatch.setenv("GYMHUB_DEEPSEEK_ENDPOINT", "ds-1.us-west.modal.direct")
-    found = planner.picker(request(), board.store)
+    found = planner.picker(request(), board.store, is_admin=True)
     surfaces = {m["id"]: m["surfaces"] for m in found["models"]}
     assert surfaces["planner"] == ["chat"] and surfaces["deepseek"] == ["tutor"] and surfaces["openai"] == ["chat", "tutor"]
     assert found["defaults"]["chat"] == "planner"
@@ -331,8 +339,14 @@ def test_study_chat_uses_the_learners_pick_and_effort(monkeypatch, tmp_path, boa
     # A member pays for a paid pick from their own budget; over it, they are told to switch.
     member = type("U", (), {"uid": "m1", "is_admin": False, "role": "member"})()
     monkeypatch.setattr(planner, "connection", lambda *a, **k: __import__("contextlib").nullcontext({"endpoint": "e"}))
+    with pytest.raises(HTTPException) as err:
+        planner.chat(request(), picked, store, member)
+    assert err.value.status_code == 403 and tutor.usage(store, "m1")["requests"] == 0
+    picked = picked.model_copy(update={"provider": "openai-luna"})
     planner.chat(request(), picked, store, member)
-    assert tutor.usage(store, "m1")["usd"] == pytest.approx(2.05)
+    assert openai[-1]["body"]["model"] == "gpt-6-luna"
+    assert tutor.usage(store, "m1")["usd"] > 0
+    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.01")
     with pytest.raises(HTTPException) as err:
         planner.chat(request(), picked, store, member)
     assert err.value.status_code == 429 and "DeepSeek" in err.value.detail
@@ -391,3 +405,57 @@ def test_gpt_models_the_key_can_use_appear_by_themselves(monkeypatch):
     monkeypatch.setattr(llm, "_openai_models", lambda key: (_ for _ in ()).throw(httpx.ConnectError("down")))
     monkeypatch.setattr(llm, "_DISCOVERED", {})
     assert [p.id for p in llm.available() if p.base_url == llm.OPENAI_URL] == ["openai", "openai-astra", "openai-luna"]
+
+
+def test_model_access_requires_a_live_session(board, people, openai):
+    _setup(board)
+    anon = client(board)
+    paths = ("/api/ai/models", "/api/my/tutor")
+    for path in paths:
+        assert anon.get(path).status_code == 401
+    assert _ask(anon, provider="openai-luna").status_code == 401
+    for path, data in (("/api/plans/chat", {"context": "sort", "question": "why?"}),
+                       ("/api/plans/generate", {"goal": "practice"}),
+                       ("/api/papers/read", {"arxiv": "2205.14135"})):
+        assert anon.post(path, json=data, headers=H).status_code == 401
+    owner = people["owner"]
+    assert owner.post("/api/auth/logout", headers=H).status_code == 200
+    assert owner.get(paths[0]).status_code == 401
+    assert _ask(owner, provider="openai").status_code == 401
+    assert not openai
+
+
+def test_model_allowlist_applies_to_defaults_and_custom_providers(board, people, openai, monkeypatch):
+    from gymhub.board import papers
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setenv("GYMHUB_MODAL_PROXY_TOKEN", "test")
+    monkeypatch.setenv("GYMHUB_DEEPSEEK_ENDPOINT", "ds")
+    monkeypatch.setenv("GYMHUB_KIMI_ENDPOINT", "kimi")
+    monkeypatch.setenv("GYMHUB_PLAN_MODELS", "openai,claude-opus,claude-haiku,deepseek")
+    board.store.set("settings", "ai", {"chat_provider": "kimi", "tutor_provider": "claude-opus"})
+    member, admin = people["ann"], people["owner"]
+    expected = {"openai-luna", "claude-haiku", "deepseek", "qwen4"}
+    choices = member.get("/api/ai/models").json()
+    assert {m["id"] for m in choices["models"]} == expected
+    assert set(choices["defaults"].values()) <= expected
+    assert {p["id"] for p in member.get("/api/my/tutor").json()["providers"]} == expected
+    assert {"kimi", "claude-opus", "openai-astra"} <= {m["id"] for m in admin.get("/api/ai/models").json()["models"]}
+    assert planner.chat_provider(board.store, is_admin=False) is None
+    assert {p.id for p in planner.plan_models(board.store, is_admin=False)} == {"claude-haiku", "deepseek"}
+    assert papers.model(is_admin=False).id in expected
+    for pick in (planner.plan_models, planner.chat_provider):
+        with pytest.raises(HTTPException) as error:
+            pick(board.store, "claude-opus", is_admin=False)
+        assert error.value.status_code == 403
+    # Custom endpoints cannot take over a low-cost id or claim to be cheap.
+    monkeypatch.setenv("GYMHUB_LLM_PROVIDERS", json.dumps([
+        {"id": pid, "model": "costly", "base_url": "https://example.com/v1", "key_env": "OPENAI_API_KEY"}
+        for pid in expected | {"custom"}]))
+    _setup(board)
+    assert member.get("/api/ai/models").json()["models"] == []
+    assert member.get("/api/my/tutor").json()["provider"] is None
+    assert not member.get("/api/gyms/g1").json()["gym"]["tutor"]
+    assert _ask(member).status_code == 503
+    assert _ask(member, provider="openai-luna").status_code == 403
+    assert not openai

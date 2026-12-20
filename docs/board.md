@@ -350,13 +350,22 @@ With AI enabled, describe your approach or ask about a concept. **Review my appr
 
 The coach can suggest code changes, explain tradeoffs and give a test case, even after a solution passes. Select code and choose **Simplify** in the selection tutor to ask for a focused rewrite. Review and copy any example you want to use. The coach cannot edit, run or submit your work. Hints and interview feedback stay focused on reasoning.
 
-AI actions send the problem, draft, question and previous reply to paid inference. Failure explanations include your submission output. Claude also receives authored hints and uses the failed submission’s code for explanations. Grader files stay private. The coach uses Claude (`claude-sonnet-5-5`, or `GYMHUB_TUTOR_MODEL`) with a board key (`deploy/gcp.sh anthropic-key`, then `deploy/gcp.sh deploy`). Without that key it can use [DeepSeek study chat](agents.md#creating-a-private-study-plan) for accounts and gyms with access. DeepSeek has separate access and billing.
+AI actions send the problem, draft, question and previous reply to the selected provider. Failure explanations include submission output. The exercise tutor also uses authored hints and the failed submission’s code for explanations. Grader files stay private.
 
-Each member has a monthly Claude budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. The board charges each request from the API's reported token usage, at the price of the model that answered, and admins have no limit. Owners can turn the tutor off for a gym in its Manage panel.
+### Model access
+
+Sign in to use AI. Guests can still read lessons and use the browser exercises.
+
+- **Members** can use Claude Haiku, GPT Luna, Qwen4 and DeepSeek Flash when configured. Existing course and study chat permissions still apply. Hosted agents offer DeepSeek Flash to eligible members.
+- **Admins** can use every configured model. New, custom and automatically discovered models start as admin-only.
+
+The server checks the account on each request. When a board default is restricted, members get an available low-cost tutor or the included DeepSeek study chat. If no eligible tutor is configured, authored hints remain available.
+
+Each member has a monthly AI budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. Paid tutor and study chat requests count toward it. The included DeepSeek study chat uses a separate allowance. Admins have no individual limit. Owners can turn off the tutor for a gym in its Manage panel.
 
 ### Monthly AI cap
 
-The board as a whole has a monthly cap on what it spends on Claude, for the tutor and essay grading together, admins included. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor says it is paused until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
+The monthly board cap includes paid tutoring, study chat, plan generation and essay grading, including admin requests. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor says it is paused until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
 
 ### Profiling a kernel (bench --profile)
 

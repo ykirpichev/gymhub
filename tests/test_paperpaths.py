@@ -173,7 +173,7 @@ def drafting(monkeypatch, tmp_path):
     def fake_draft(p, provider):
         return paperpaths.verify(p, raw())[0], {"claims_kept": 2, "model": "claude-sonnet-5-5", "usd": 0.2}
 
-    monkeypatch.setattr(board_papers, "model", lambda: SimpleNamespace(id="claude", public=lambda: {"id": "claude"}))
+    monkeypatch.setattr(board_papers, "model", lambda **kwargs: SimpleNamespace(id="claude", public=lambda: {"id": "claude"}))
     monkeypatch.setattr(paperpaths, "fetch", fake_fetch)
     monkeypatch.setattr(paperpaths, "draft", fake_draft)
     board_papers._forget()
@@ -230,7 +230,7 @@ def test_daily_draft_limit(board, drafting, monkeypatch):
 
 def test_no_model_means_no_drafts(board, monkeypatch):
     owner, _ann = _people(board)
-    monkeypatch.setattr(board_papers, "model", lambda: None)
+    monkeypatch.setattr(board_papers, "model", lambda **kwargs: None)
     assert owner.post("/api/admin/papers/draft", json={"arxiv": "2612.00001"}, headers=H).status_code == 503
 
 

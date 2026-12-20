@@ -645,7 +645,7 @@ def generate_plan(request: Request, body: planner.Goal, user: User = Depends(cur
 def ai_models(request: Request, user: User = Depends(current_user)):
     """The assistant's model and effort picker. Members pay for models other than the planner's from their own
     monthly AI budget (gymhub/tutor.py), so they see it here too."""
-    found = planner.picker(request, store)
+    found = planner.picker(request, store, is_admin=user.is_admin)
     found["budget"] = None if user.is_admin else tutor.monthly_budget()
     found["usage"] = tutor.usage(store, user.uid)
     return found
@@ -687,7 +687,7 @@ def me(request: Request, user: User = Depends(current_user)):
     if me["env_tasks"] and me["can_run"] and os.environ.get("GYMHUB_HOSTED_AGENTS") in ("preview", "pilot"):
         from gymhub.envtasks.hosted_routes import catalog_for
 
-        me["hosted_agents"] = catalog_for(user.uid)
+        me["hosted_agents"] = catalog_for(user.uid, is_admin=user.is_admin)
     return me
 
 
@@ -763,7 +763,7 @@ def admin_users(_admin: User = Depends(require_admin)):
     for user in users:
         user["usage"] = quotas.usage(store, user["uid"])
     return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
-            "ai": {"enabled": tutor.enabled(store), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
+            "ai": {"enabled": tutor.enabled(store, is_admin=True), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
                    "claude": tutor.claude_enabled(), "providers": [p.public() for p in llm.available()],
                    "tutor_provider": tutor.provider_id(store), "chat_provider": planner.chat_provider_id(store),
                    "plans": planner.plan_summary(store)},
@@ -1151,7 +1151,7 @@ def overview(user: User = Depends(current_user), view: str = ""):
     owner's job list is read from the whole board, a Firestore read per job."""
     gyms = []
     mine = _user_progresses(user)
-    tutor_enabled = tutor.enabled(store)
+    tutor_enabled = tutor.enabled(store, is_admin=user.is_admin)
     for doc_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if gymaccess.listed(user.uid, user.is_admin, doc):
             gyms.append({**_public_gym(doc, user, tutor_enabled), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
@@ -1206,7 +1206,7 @@ def home(user: User = Depends(current_user), view: str = ""):
     progress_only = view in ("practice", "skills")
     gyms = []
     runner_docs = [] if progress_only else _runner_docs(user)
-    tutor_enabled = not progress_only and tutor.enabled(store)
+    tutor_enabled = not progress_only and tutor.enabled(store, is_admin=user.is_admin)
     if view == "practice":
         # Guided paths use a single course. Apply the same listing rules as Home.
         slo = catalog.gym(store, "slo")
@@ -1248,7 +1248,7 @@ def _public_gym(doc: dict, user: User, tutor_enabled: bool | None = None) -> dic
     shown.update({
         "role": current, "visibility": gymaccess.visibility(doc), "can_fork": gymaccess.can_fork(current, doc),
         "tags": doc.get("tags") or [],
-        "tutor": bool(doc.get("tutor", True)) and (tutor.enabled(store) if tutor_enabled is None else tutor_enabled),
+        "tutor": bool(doc.get("tutor", True)) and (tutor.enabled(store, is_admin=user.is_admin) if tutor_enabled is None else tutor_enabled),
     })
     return shown
 

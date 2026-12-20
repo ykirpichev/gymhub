@@ -2294,6 +2294,7 @@ window.addEventListener("pageshow", event => {
 });
 
 async function boot(signedIn = false) {
+  aiPicker.reset();
   // Invite links (#/invite/<code>) are remembered until sign-in uses them.
   const invite = location.hash.match(/^#\/invite\/([\w-]+)/);
   if (invite) {
@@ -2391,6 +2392,7 @@ function publicBookmark() {
 }
 
 async function renderSignIn(message = "") {
+  aiPicker.reset();
   if (publicBookmark()) return;
   if (!booted) window.addEventListener("hashchange", publicBookmark);
   clearTimers();
@@ -2942,7 +2944,8 @@ async function renderAdmin() {
       </form>
     </section>
     <section class="panel"><h3>AI spend</h3>
-      <p class="muted small">${users.ai.enabled ? "" : "The tutor's model has no key on this board, so the tutor is off. "}${users.ai.claude ? "" : "Essay grading needs an Anthropic API key. "}Everything the board spends on AI this month (tutor, study chat and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
+      <p class="muted small">${users.ai.enabled ? "" : "The default tutor model has no key on this board. "}${users.ai.claude ? "" : "Essay grading needs an Anthropic API key. "}Everything the board spends on AI this month (tutor, study chat and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
+      <p class="muted small">Admins can choose any configured model. Signed-in members can use Haiku, Luna, Qwen4 and DeepSeek Flash where available. A restricted default automatically switches to an allowed model for members. Guests have no AI access.</p>
       <form id="ai-form" class="admin-form">
         <label>Monthly cap (USD) <input name="monthly_usd" type="number" min="0" max="100000" step="0.01" value="${users.ai.monthly_usd}"></label>
         <label>Tutor model <select name="tutor_provider">${aiChoices(users.ai.providers, users.ai.tutor_provider)}</select></label>

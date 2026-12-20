@@ -334,6 +334,20 @@ def available() -> list[Provider]:
     return [p for p in providers() if p.configured()]
 
 
+# Only vetted, low-cost built-ins are available to members. Custom replacements
+# and newly discovered models need explicit review before they can join this list.
+MEMBER_MODELS = ("claude-haiku", "openai-luna", "qwen4", "deepseek")
+
+
+def member_models() -> list[Provider]:
+    overrides = {p.id for p in from_config(json.loads(os.environ.get("GYMHUB_LLM_PROVIDERS") or "[]"))}
+    return [p for p in builtin() if p.id in MEMBER_MODELS and p.id not in overrides and p.configured()]
+
+
+def choices(*, is_admin: bool) -> list[Provider]:
+    return available() if is_admin else member_models()
+
+
 def price_of(p: Provider, model: str) -> dict | None:
     if p.price:
         return p.price
@@ -390,8 +404,8 @@ def _anthropic(p, system, prompt, max_tokens, effort, client):
     with client.beta.messages.stream(
         model=p.model,
         max_tokens=max_tokens,
-        betas=["server-side-fallback-2026-07-01"],
-        fallbacks="default",  # a declined request is retried on a fallback model in the same call
+        # A low-cost request must never upgrade to a premium fallback.
+        **({} if p.id == "claude-haiku" else {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"}),
         output_config={"effort": effort},
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": prompt}],
