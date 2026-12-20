@@ -1,0 +1,56 @@
+import {course} from "./refresher-course.js";
+
+export default course("FlashAttention", [
+  ["Foundations · What is FlashAttention?", [
+    {exercises: "attention_basics", lesson: "attention_basics",
+      title: "Attention in one row",
+      rule: "Dot one query with every key, normalize scores over keys and form a weighted sum of value vectors.",
+      trace: "(1,d) @ (d,T) → (1,T)\n(1,T) @ (T,dᵥ) → (1,dᵥ)",
+      pitfall: "The key axis disappears from the final output."},
+    {exercises: "memory_traffic memory_check", lesson: "memory_traffic",
+      title: "Score matrix traffic",
+      rule: "Count score entries separately from input and output features. A materialized intermediate may be written and read again.",
+      trace: "64 × 64 FP32 scores = 16 KiB per head for one copy",
+      pitfall: "Tiling reduces memory traffic while retaining dense arithmetic."},
+  ]],
+  ["FA1 · Keep a running answer", [
+    {exercises: "version_map normalized_row", lesson: "version_map",
+      title: "Online normalization",
+      rule: "Keep a row maximum, shifted mass and weighted value sum. Move both sums to the new maximum before merging tiles.",
+      trace: "Old maximum 2, new maximum 3\nold mass and numerator × exp(−1)",
+      pitfall: "Divide by the total mass only when using a matching numerator scale."},
+    {exercises: "shard_merge", lesson: "version_map",
+      title: "Merge attention shards",
+      rule: "Convert every local weighted sum and denominator to the same maximum before combining. Keep one scale per query row.",
+      trace: "Global maximum m, local maximum a → rescale by exp(a−m).",
+      pitfall: "A plain average of normalized outputs gives unequal shard masses equal influence. Handle empty shards separately."},
+  ]],
+  ["FA2 · Own a query tile", [
+    {exercises: "tile_bounds query_tile triton_update cuda_warp_rows",
+      title: "Query tile ownership",
+      rule: "Assign disjoint query rows to workers. Stream key tiles through each worker and keep one set of running statistics per row.",
+      trace: "10 queries with tile height 4\n[0,4), [4,8), [8,10)",
+      pitfall: "Mask the partial tile and preserve global positions for causal attention."},
+  ]],
+  ["FA3 · Overlap independent work", [
+    {exercises: "overlap_dependency overlap_tiles",
+      title: "Overlapping tile work",
+      rule: "Draw dependencies between score computation, normalization and value products. Schedule only independent operations together.",
+      trace: "Scores for tile B can be prepared while consuming probabilities from A.",
+      pitfall: "Reusing a buffer too soon creates a write-after-read hazard."},
+  ]],
+  ["FA4 · Choose when to rescale", [
+    {exercises: "scale_boundary conditional_rescale",
+      title: "Conditional rescaling",
+      rule: "An accumulator’s scale is a reference value. Track the gap between that reference and a new maximum before deciding to shift.",
+      trace: "Changing reference a → b multiplies stored sums by exp(a−b).",
+      pitfall: "A deferred shift must keep exponentials representable and numerator and mass aligned."},
+  ]],
+  ["Kernel lab · Put the versions side by side", [
+    {exercises: "kernel_lab", lesson: "kernel_lab",
+      title: "Compare attention kernels",
+      rule: "Hold shape, mask and precision fixed. Check against a dense reference before timing the tiled implementation.",
+      trace: "Test lengths just below and above a tile boundary.",
+      pitfall: "Wait for device work and exclude warm-up from measurements."},
+  ]],
+]);

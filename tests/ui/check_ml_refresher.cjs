@@ -1,0 +1,130 @@
+// Verify the course inventory from the board. A search-only fallback is insufficient for a catalog item.
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+const [base, gym] = process.argv.slice(2);
+const coding = gym === "ml-coding";
+
+async function check(browser, width, ide = false) {
+  const page = await browser.newPage({viewport:{width, height:850}, colorScheme:width < 600 ? "dark" : "light"});
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(ide => {
+    localStorage.setItem("gymhub:editor", ide ? "full" : "plain");
+    localStorage.setItem("gymhub:view", ide ? "ide" : "simple");
+  }, ide);
+  const errors = [], requests = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", r => {
+    requests.push(r.url());
+    if (r.url().includes("/api/jobs") && r.method() === "POST") errors.push(r.url());
+  });
+  const button = page.getByRole("button",{name:"Quick refresher", exact:true});
+  const drawer = page.getByRole("dialog", {name:"Quick refresher"});
+  const heading = drawer.locator("article h2");
+  const input = drawer.getByRole("searchbox");
+  const go = async slug => {
+    await page.goto(base + "/#/gym/" + gym + "/" + slug);
+    await page.locator('[data-quick-refresher="' + gym + '/' + slug + '"]').waitFor();
+    assert.equal(await button.count(), 1, slug);
+  };
+  const shot = async label => {
+    assert(await drawer.evaluate(d => d.scrollWidth <= d.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+    if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({
+      path:process.env.GYMHUB_UI_SCREENSHOTS + "/ref-" + gym + "-" + label + width + ".png"
+    });
+  };
+  const {problems} = await (await page.request.get(base + "/api/gyms/" + gym)).json();
+  const lessons = new Map(problems.filter(p => p.kind === "lesson").map(p=>[p.track,p.slug]));
+  assert.equal(lessons.size, coding ? 9 : 14);
+  assert.equal(problems.length - lessons.size, coding ? 84 : 92);
+
+  if (coding) {
+    await go("softmax_cross_entropy");
+    await page.waitForFunction(() => state.editor?.getModel());
+    await page.evaluate(() => state.editor.setValue("# preserve this draft"));
+    assert(!requests.some(u=>u.includes("refresher-ml-coding.js")));
+    await page.keyboard.press("Alt+Shift+r");
+    await heading.filter({hasText:"Stable softmax"}).waitFor();
+    assert(!requests.some(u=>u.includes("tensor-refresher.js")));
+    await shot("softmax");
+    await drawer.getByRole("button",{name:"NumPy & PyTorch"}).click();
+    await drawer.locator("tensor-refresher").waitFor();
+    await input.fill("unsqueeze");
+    await drawer.getByText("Add an axis",{exact:true}).waitFor();
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({state:"hidden"});
+    await button.click();
+    assert.equal(await input.inputValue(), "unsqueeze");
+    await drawer.getByRole("button",{name:/← ML Coding/}).click();
+    await heading.filter({hasText:"Stable softmax"}).waitFor();
+    assert.equal(await page.evaluate(() => state.editor.getValue()), "# preserve this draft");
+    await input.fill("LoRA");
+    await input.press("Enter");
+    await heading.filter({hasText:"Low-rank"}).waitFor();
+    await drawer.getByRole("button",{name:"This exercise"}).click();
+    if (ide) {
+      await page.keyboard.press("Escape");
+      await page.locator('.ide-node.exercise[data-slug="pca"]').click();
+      await page.locator('[data-quick-refresher="ml-coding/pca"]').waitFor();
+      await button.click();
+      await heading.filter({hasText:"Principal component"}).waitFor();
+      await page.locator('.ide-tab[data-tab="softmax_cross_entropy/python"]').click();
+      await heading.filter({hasText:"Stable softmax"}).waitFor();
+      assert.equal(await page.evaluate(() => state.editor.getValue()), "# preserve this draft");
+    }
+  } else {
+    await go("gd_step_fill");
+    const field = page.locator(".q-blank").first();
+    await field.fill("my answer");
+    await field.press("Alt+Shift+r");
+    await heading.filter({hasText:"Sign and size"}).waitFor();
+    assert(!requests.some(u=>u.includes("refresher-ml-coding.js")));
+    assert(!await drawer.locator("details pre").isVisible());
+    await drawer.getByText("Review the method", {exact:true}).click();
+    assert(await drawer.locator("details pre").isVisible());
+    await shot("review");
+    await input.fill("calibration error");
+    await input.press("Enter");
+    await heading.filter({hasText:"Expected calibration error"}).waitFor();
+    await page.keyboard.press("Escape");
+    await drawer.waitFor({state:"hidden"});
+    assert.equal(await field.inputValue(), "my answer");
+    await go("debug_overfitting");
+    await button.click();
+    await heading.waitFor();
+    await shot("diagnosis");
+  }
+  await drawer.getByRole("button",{name:"All topics"}).click();
+  assert.equal(await drawer.locator(".chapter").count(), lessons.size);
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({state:"hidden"});
+
+  if (width > 900 && !ide) {
+    for (const {slug, track, kind} of problems) {
+      await go(slug);
+      await button.click();
+      await heading.waitFor();
+      assert.equal(await input.inputValue(), "", slug);
+      const link = drawer.locator('article a[target="_blank"]');
+      assert.equal(await link.getAttribute("href"), "#/gym/" + gym + "/" + lessons.get(track), slug);
+      assert((await drawer.locator("article > pre").innerText()).trim(), slug);
+      if (kind === "code") assert((await drawer.locator(".syntax code").innerText()).trim(), slug);
+      await drawer.getByRole("button", {name:"Close quick refresher"}).click();
+    }
+    await page.goto(base + "/#/review/" + gym + "/" + (coding ? "pca" : "ece_score"));
+    await page.locator(".review-note").waitFor();
+    await page.keyboard.press("Alt+Shift+r");
+    assert.equal(await button.count(), 0);
+    assert.equal(await drawer.count(), 0);
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    await check(browser, 1280);
+    await check(browser, 390);
+    if (coding) await check(browser, 1440, true);
+  } finally {await browser.close();}
+})();

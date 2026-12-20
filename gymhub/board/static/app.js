@@ -1126,6 +1126,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       <section class="right">
         <div class="toolbar">
           <select id="lang" aria-label="Programming language">${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
+          ${review ? "" : quickRefresher.button(gymId + "/" + slug, lang)}
           <span id="lang-status" class="muted small"></span>
           <div class="spacer"></div>
           <select id="run-on" class="run-on hidden" aria-label="Run on"></select>
@@ -1443,6 +1444,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   function loadLang() {
+    quickRefresher.language(lang);
     if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
     const draft = review || state.guest ? null : readDraft(gymId, slug, lang);

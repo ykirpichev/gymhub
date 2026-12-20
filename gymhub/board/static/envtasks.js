@@ -2485,10 +2485,19 @@ async function renderEnvTask(gym, slug) {
     again.open = true;
     again.scrollIntoView({ behavior: "smooth", block: "start" });
   });
+  // Pair mode can fold the brief or move it into a modal. Keep the book on the visible toolbar.
+  const referenceSlot = document.createElement("span");
+  (view.querySelector(".pair-bar .pair-task") || view.querySelector(".repo-heading h1")).after(referenceSlot);
+  const refreshReference = () => {
+    const practice = current ? current.mode === "practice" && !current.competition_id
+      : task.modes?.includes("practice") && envAttemptMode(task, data.week) === "practice";
+    quickRefresher.activate(referenceSlot, practice ? page : null);
+  };
   const choice = document.getElementById("env-attempt-mode");
   const selectedMode = () => envAttemptMode(task, data.week);
   const playAs = document.getElementById("env-play-as");
   const updatePolicy = () => {
+    refreshReference();
     const note = document.getElementById("env-attempt-policy");
     if (!note) return;
     const team = teams.find(t => t.entrant_id === playAs?.value);

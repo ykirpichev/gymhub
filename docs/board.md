@@ -10,6 +10,24 @@ To explore recent developments, open [Plans](http://localhost:8080/guest#/plans)
 
 The board includes an editor and progress tracking. For graded code submissions, machines you add pick up jobs and run the tests (see [Self-hosting](self-hosting.md)).
 
+## Quick refresher
+
+All 26 built-in gyms have a topic reference for every practice exercise and lesson. Click the book beside an exercise or press **Alt+Shift+R** (Option+Shift+R on Mac). On desktop you can keep editing with the reference open. **Escape** returns you to your work. Looking up a concept leaves your draft and hint count unchanged.
+
+Every Algo gym practice problem and lesson opens a relevant card. Choose **All topics** to browse by lesson, or search for “fewest steps”, “prefix sum” or “Fenwick tree” and press Enter. Many cards let you expand pseudocode or switch a short example between Python, C++ and Rust. **This exercise** brings back the opening card. When choosing an algorithm is part of the problem, **Show suggested method** lets you decide when to see it.
+
+**ML Coding** opens a topic card for every exercise and lesson. Coding problems include a short Python example. Search for an operation like `np.logaddexp` or a topic like “LoRA”. Select **NumPy & PyTorch** for the full function sheet, then **← ML Coding** to return to the same card or search.
+
+**ML Fundamentals** covers every track, from learning paradigms through experiments and the breadth round. Cards use a separate example so you can check the idea against your own work. On questions that test recall, open **Review the method** when you want more detail.
+
+**NumPy & PyTorch** opens on the current concept across all 11 tracks. Use the paired function table for syntax and shapes. For example, **Sliding windows** links to an interactive NumPy lab. You can also reach this sheet from ML Coding, LLM Coding, LLM Fundamentals, ML System Design, Distributed GPU and both USAAIO rounds.
+
+**Other courses** use the same book and search. In CUDA, try “bank conflicts”. In Consensus, try “quorum”. In a chip design exercise, look up “slack”. A card shows the idea, a small example, a common mistake and a lesson link when the track has one.
+
+**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. If the task is in a weekly challenge, choose **Practice** to use the reference. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
+
+Independent checks, timed mocks and active weekly challenges keep the reference closed.
+
 ## GymHub ML 100
 
 Open [ML 100](http://localhost:8080/#/ml100) from **Learn** or **Plans**. The path combines 46 coding problems and 54 short checks from four CPU courses. Allow about 18 hours for a first pass, based on the exercises’ time estimates. Each module has an optional lesson and ten graded exercises.

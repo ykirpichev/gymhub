@@ -9,7 +9,7 @@ async function check(browser,width) {
   let remote = false, tutor = true, fail = false, hosted = false;
   const url = base + "/#/task/terminal/fix_rate_limiter";
   const messages = [];
-  const session = {session_id:"test-pair", state:"running", where:"remote", entrant:{humans:1}, entrant_id:"ann",
+  const session = {session_id:"test-pair", mode:"practice", state:"running", where:"remote", entrant:{humans:1}, entrant_id:"ann",
     agents:[{id:"copilot", name:"Test <agent>", heard_at:1234}], terminal_url:base+"/demo-terminal", pair_messages:messages};
   page.on("pageerror",e=>errors.push(e.message));
   await page.route("**/api/me",async route=>{
@@ -105,6 +105,9 @@ async function check(browser,width) {
     window.frame0=document.querySelector("#env-work iframe");
     window.editorEvents.onopen();
   });
+  await page.locator(".pair-bar [data-quick-refresher]").click();
+  await page.getByRole("heading", {name:"Rate limits and clocks"}).waitFor();
+  await page.keyboard.press("Escape");
   await page.locator(".pair-task").click();
   await page.locator("dialog .repo-brief").waitFor();
   await page.keyboard.press("Escape");

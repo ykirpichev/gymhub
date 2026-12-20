@@ -1477,6 +1477,7 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
           <a href="${back}" aria-label="Day ${dayIndex+1} plan">← Day ${dayIndex+1}<span> plan</span></a>
           <span class="muted">Step ${step.index+1} of ${data.steps.length}<span> · ${step.minutes} min</span></span>
           <a href="${next?.href || data.root}" aria-label="${next ? "Next step" : "View plan"}">${next ? "Next<span> step</span>" : "View plan"} →</a>
+          ${step.missing || step.card ? "" : quickRefresher.button(step.key, "python")}
           <button type="button" class="study-select" hidden aria-label="Select for tutor" title="Pick a formula or drag over text to ask the tutor">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
               <rect x="3" y="3" width="16" height="16" rx="3" stroke-dasharray="4 3"/>
