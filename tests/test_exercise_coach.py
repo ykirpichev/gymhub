@@ -19,6 +19,15 @@ def test_exercise_coach_ui(live_board, tmp_path):
     def worker():
         while not stop.wait(0.1):
             for key, job in store.where("jobs", "status", "queued"):
+                if jobqueue.comparison(job):
+                    assert job["isolated"] and job["options"] == {"comparison": True, "runs": 7}
+                    store.set("jobs", key, {"status": "running", "runner": "box", "host": "box", "hardware": "CPU"}, merge=True)
+                    ms = "2.0000" if "my draft" in job["code"] else "1.0000"
+                    ok = "broken" not in job["code"]
+                    output = f"  time    {ms} ms median   min {ms}  max {ms}  7 runs" if ok else "Wrong result"
+                    output += f"\n  peak    rss 33554432 bytes\n  peak    python {4096 if ms == '2.0000' else 8192} bytes"
+                    assert jobqueue.complete(store, key, "box", {"status": "done", "ok": ok, "output": output})
+                    continue
                 if job["action"] not in ("test", "run"):
                     continue
                 if job["action"] == "test":
@@ -151,6 +160,10 @@ def test_coach_can_show_a_simplification(board, people, claude):
         reply = _ask(people["eve"], action, code="return sum(list(values))", question="Can I simplify this?")
         assert reply.json()["text"] == answer
         assert "simplification" in claude.calls[-1]["system"][0]["text"]
+        if action == "review":
+            prompt = claude.calls[-1]["messages"][0]["content"]
+            assert "one concrete alternative" in prompt and "time and extra space" in prompt
+            assert "Never invent speedups" in prompt
 
 
 def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people, monkeypatch):

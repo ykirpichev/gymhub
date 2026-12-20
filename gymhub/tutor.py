@@ -84,9 +84,16 @@ TASKS = {
                 "Identify one strength and one point to test. Do not write the fix.",
     "explain": "The learner's submission failed. Explain what the failing output means, and what in their code most likely "
                "causes it. Show a targeted fix and a test that would catch the bug.",
-    "review": "Review the learner's solution: correctness risks and edge cases, time and memory complexity, and for GPU "
-              "code its efficiency (memory coalescing, occupancy, synchronization, wasted work). Say what is good too. "
-              "Prioritize simplification. Show a shorter equivalent snippet when possible.",
+    "review": "Review the learner's solution. Identify its main cost, what works well and one edge case to test. "
+              "Compare it with one concrete alternative that saves time or memory or simplifies the code. "
+              "If proposing a change, give exactly one fenced code block containing the complete runnable "
+              "replacement file in the same language, including imports and the original entry point. "
+              "No partial snippets, placeholders, external calls, file access or test driver. "
+              "Compare time and extra space for both approaches, "
+              "including when the tradeoff is worthwhile. For GPU code consider memory traffic, coalescing, "
+              "occupancy and synchronization. Prioritize simplification when costs are similar. "
+              "If the current approach is already a good fit, explain why and keep it. "
+              "Never invent speedups. Suggest a benchmark to check any performance prediction.",
     "hint": "Give a single small hint that moves them one step "
             "forward from where their code is. Do not repeat the authored hints and do not reveal the full approach.",
 }

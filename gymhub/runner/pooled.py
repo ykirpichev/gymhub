@@ -220,9 +220,8 @@ def stage(adapter: GymAdapter, slug: str, lang: str, code: str, options: dict, p
         args += ["--cases", "job/custom_cases.json"]
         if options.get("only_custom"):
             args.append("--only-custom")
-    runs = int(options.get("runs") or 0)
-    if options.get("action") == "bench" and 1 <= runs <= 100:
-        args += ["--runs", str(runs)]
+    if options.get("action") == "bench":
+        args += adapter.bench_args(options)
     # Paths go through $POOL_WORK and $POOL_OUTPUTS (/work and /outputs in a container). The graders
     # write progress where GYMKIT_PROGRESS_FILE or GPU_GYM_PROGRESS_FILE point: into the outputs.
     variable = "GPU_GYM_PROGRESS_FILE" if module == "gpu_gym" else "GYMKIT_PROGRESS_FILE"
@@ -331,7 +330,7 @@ def run(client, adapter: GymAdapter, job: dict, slug: str, lang: str, action: st
         folder = Path(tmp) / "work"
         folder.mkdir()
         command = stage(adapter, slug, lang, job["code"], options, job.get("user_progress") if action != "run" else None, folder,
-                        graders=ships_graders(needs_gpu))
+                        graders=bool(options.get("comparison")) or ships_graders(needs_gpu))
         spec = spec_for(adapter, action, command, needs_gpu, own_machines_only(job), target_machine(job))
         output, final, outputs = _submit(client, folder, spec, Path(tmp) / "outputs" if action != "run" else None, on_output, timeout,
                                          on_machine, note=gpu_reason(adapter, lang, needs_gpu))

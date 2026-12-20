@@ -1584,6 +1584,16 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     } else {
       if (!unchanged()) return;
       banner.innerHTML = "<span><b>Problem solved.</b></span>";
+      const offer = exerciseCoach.reviewOffer(gym, problem, attempt, () => {
+        showTab("tutor");
+        return $("tab-tutor");
+      });
+      if (offer) {
+        const button = document.createElement("button");
+        button.textContent = offer.label;
+        button.onclick = offer.run;
+        banner.append(button);
+      }
       if (!problem.warmup && !data.mastery?.independent_at) {
         banner.insertAdjacentHTML("beforeend", `<a href="${exerciseCoach.path(gymId, slug)}">Start independent check</a>`);
       }

@@ -617,7 +617,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         const go = () => next.slug ? openExercise(next.slug) : location.hash = next.href;
         if (attempt.advance && next.slug) return go();
         const actions = [];
-        if (!ide.cache.get(tab.slug)?.problem.warmup && !ide.mastery[tab.slug]?.independent_at) {
+        const problem = ide.cache.get(tab.slug).problem;
+        const offer = exerciseCoach.reviewOffer(ide.gym, problem, attempt, () => {
+          toggleCoach(true);
+          return $("ide-coach-body");
+        });
+        if (offer) actions.push(offer);
+        if (!problem.warmup && !ide.mastery[tab.slug]?.independent_at) {
           actions.push({label:"Start independent check", run:() => location.hash = exerciseCoach.path(gymId, tab.slug)});
         }
         actions.push({label: next.label + " →", run: go});
@@ -907,6 +913,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyJ, togglePanel);
 
   function onKey(event) {
+    if (event.target.closest?.(".solution-compare")) return;
     if (event.target.closest?.("#ide-coach")) {
       if (event.key === "Escape") $("ide-coach-close").click();
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();

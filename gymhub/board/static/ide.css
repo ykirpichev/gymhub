@@ -209,7 +209,7 @@ body:has(.excerpt-launch) .ide-toasts { bottom: 80px; }
   width: 380px; padding: 10px 12px; background: var(--ide-side); color: var(--ide-text);
   border: 1px solid var(--ide-border); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
-.ide-toast > div { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.ide-toast > div { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 .ide-toast button { background: var(--ide-button); color: var(--ide-button-fg); border: none; }
 
 @media (max-width: 900px) {

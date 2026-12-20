@@ -425,6 +425,7 @@ def run_bench(
     debug: bool = False,
     compare: bool = True,
     path: Path | None = None,
+    measure_memory: bool = False,
 ) -> bool:
     require_cuda()
     if problem.performance_case is None:
@@ -450,6 +451,21 @@ def run_bench(
         return False
 
     samples = _measure(solve, problem, runs, warmup)
+    if measure_memory:
+        try:
+            from gymkit.memory import cuda_peak
+
+            # Replay the first timed input without the benchmark's L2 flush or
+            # reference buffers contributing to the solution's allocation peak.
+            replay = problem.performance_case(20_000)
+            _check_case(problem, replay)
+            for param in problem.params:
+                if param.output:
+                    _poison(replay[param.name])
+            peak = cuda_peak(torch.cuda, lambda: _call(solve, problem, replay))
+            print(f"  peak    cuda {peak} bytes")
+        except Exception as exc:
+            print(f"  Memory measurement unavailable ({type(exc).__name__}).")
     median = statistics.median(samples)
     print(
         f"  time    {bold(f'{median:.4f} ms')} median   "
