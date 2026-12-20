@@ -1,7 +1,7 @@
 "use strict";
 
 // The assistant's model and effort picker, shared by the selection tutor, the study chat, the exercise coach
-// and the practice-task tutor. It lists only the models this board has keys for (GET /api/ai/models), each
+// and the practice-task tutor. It lists only models available to the signed-in account (GET /api/ai/models), each
 // with its effort levels (Fast / Balanced / Deep, mapped onto each provider's own reasoning control on the
 // server) and a rough cost of one answer. The choice is kept in this browser and sent with every request.
 // A surface is "chat" (/api/plans/chat) or "tutor" (the exercise tutor endpoint): some models serve only one.
@@ -10,17 +10,25 @@ const aiPicker = (() => {
   const pickers = new Set();
   let info = null, loading = null;
 
+  // Sign-out and the next sign-in can happen without reloading the page.
+  function reset() {
+    info = loading = null;
+    for (const picker of pickers) picker.forget();
+  }
   function load(fresh = false) {
-    if (fresh) loading = null;
-    loading ||= api("/api/ai/models").then(found => {
+    if (!state.me || state.guest) return Promise.resolve(null);
+    if (loading && !fresh) return loading;
+    const pending = api("/api/ai/models").then(found => {
+      if (pending !== loading) return null;
       info = found;
       redraw();
       return found;
     }).catch(() => {
-      loading = null;
+      if (pending === loading) loading = null;
       return null;
     });
-    return loading;
+    loading = pending;
+    return pending;
   }
   function saved() {
     try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
@@ -161,7 +169,7 @@ const aiPicker = (() => {
         items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
       }
     };
-    picker.forget = () => { pickers.delete(picker); menu.remove(); };
+    picker.forget = () => { pickers.delete(picker); menu.remove(); root.remove(); };
     picker.close = target => { if (!menu.hidden && !root.contains(target) && !menu.contains(target)) open(false); };
     picker.place = () => {
       if (menu.hidden) return;
@@ -178,5 +186,5 @@ const aiPicker = (() => {
   document.addEventListener("pointerdown", event => pickers.forEach(p => p.close(event.target)), true);
   addEventListener("resize", () => pickers.forEach(p => p.place()));
   addEventListener("scroll", () => pickers.forEach(p => p.place()), true);
-  return {mount, choice, label, load, answered};
+  return {mount, choice, label, load, answered, reset};
 })();

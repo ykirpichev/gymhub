@@ -255,7 +255,7 @@ def test_tutor_stream_charges_once_and_checks_guided_replies(board, people, clau
     claude.reply.content[0].text = "def solve(a): return 42"
     guided = eve.post(url, headers=headers, json={"action": "hint"})
     assert "implementation yours" in guided.json()["text"] and "42" not in guided.text
-    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.001")
+    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.0008")
     assert eve.post(url, headers=headers, json=body).status_code == 429
     assert len(claude.calls) == 2
 

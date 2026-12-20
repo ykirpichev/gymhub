@@ -99,6 +99,10 @@ TASKS = {
 }
 
 
+class ModelNotAllowed(RuntimeError):
+    pass
+
+
 class TutorUnavailable(RuntimeError):
     pass
 
@@ -120,13 +124,18 @@ def provider_id(store=None) -> str:
     return saved or os.environ.get("GYMHUB_TUTOR_PROVIDER") or "claude"
 
 
-def provider(store=None, requested: str | None = None) -> llm.Provider | None:
-    chosen = llm.get(requested or provider_id(store))
+def provider(store=None, requested: str | None = None, *, is_admin: bool) -> llm.Provider | None:
+    wanted = requested or provider_id(store)
+    if not is_admin:
+        models = llm.member_models()
+        default = models[0] if models and not requested else None
+        return next((p for p in models if p.id == wanted), default)
+    chosen = llm.get(wanted)
     return chosen if chosen is not None and chosen.configured() else None
 
 
-def enabled(store=None) -> bool:
-    return provider(store) is not None
+def enabled(store=None, *, is_admin: bool) -> bool:
+    return provider(store, is_admin=is_admin) is not None
 
 
 def claude_enabled() -> bool:
@@ -232,7 +241,7 @@ def charge(store, uid: str, reply: llm.Reply) -> dict:
     return _charge(store, uid, reply)
 
 
-def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None, provider_name: str | None = None,
+def ask(store, uid: str, is_admin: bool, action: str, prompt: str, client=None, provider_name: str | None = None,
         effort: str | None = None, *, stream: bool = False):
     """Run one tutor request within the user's budget. Returns {"text", "usage", "model"}.
     With stream=True, yield visible text and return that same result at completion.
@@ -240,10 +249,12 @@ def ask(store, uid: str, unlimited: bool, action: str, prompt: str, client=None,
     provider_name and effort come from the assistant's model picker; without them the board's tutor answers at Fast."""
     if action not in ACTIONS:
         raise ValueError(f"unknown tutor action {action!r}")
-    chosen = provider(store, provider_name)
+    chosen = provider(store, provider_name, is_admin=is_admin)
+    if chosen is None and provider_name and not is_admin:
+        raise ModelNotAllowed("This model is unavailable for your account.")
     if chosen is None:
         raise TutorUnavailable("The tutor is not set up on this board." if not provider_name else f"{provider_name} is not set up on this board.")
-    check_budget(store, uid, unlimited)
+    check_budget(store, uid, is_admin)
     if client is None and chosen.kind == "anthropic":
         client = _client()
 

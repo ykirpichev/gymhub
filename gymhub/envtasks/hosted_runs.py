@@ -114,7 +114,8 @@ def eligible(store, session_id: str, run: dict) -> tuple[dict, dict]:
     if session.get("deadline") and session["deadline"] <= now():
         raise Error(409, "The attempt deadline has passed")
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
-    hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]})
+    hosted.preview(session, entrant, uid, {"agents": [{"seat": run["seat"], "model": run["model"]}]},
+                   is_admin=user.is_admin)
     if run.get("review_by"):
         hosted.require_team_lead(session, uid, [run["seat"]])
     return session, user
@@ -142,7 +143,7 @@ def launch(store, session_id: str, uid: str, body: dict, key: str) -> dict:
         raise Error(400, "Supply an Idempotency-Key of 1–128 characters")
     session = store.get("sessions", session_id) or {}
     entrant = store.get("entrants", session.get("entrant_id", "")) or {}
-    plan = hosted.preview(session, entrant, uid, body)
+    plan = hosted.preview(session, entrant, uid, body)  # eligible() checks the current sponsor role below.
     for agent in plan["agents"]:
         eligible(store, session_id, {"sponsor": uid, "seat": agent["seat"], "model": agent["model"]["id"],
                                      "review_by": agent.get("review_by")})
