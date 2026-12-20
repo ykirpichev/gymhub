@@ -123,6 +123,8 @@ async function check(browser,width) {
   await p.waitForSelector("#step-method[open]");
   user = "another";
   await p.reload();
+  // This member has not seen the first member's prediction or revealed evidence.
+  await p.click("[data-pick='-1']");
   await p.locator("[data-notebook]").filter({hasText:"(0)"}).waitFor();
   await p.goto(origin+"/#/papers/streamjit/skim");
   await p.click("[data-bookmark]");

@@ -183,10 +183,15 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ...step, ...quickSteps[step.id], claims:step.id === "problem" ? step.claims.slice(-1) : []
     }))};
   }
+  const quickMinutes = quickPath(papers["flash-attention"]).steps.reduce((sum, step) => sum + step.minutes, 0);
 
   // Markdown and KaTeX come from a CDN. If they did not load, show the plain text.
   const text = source => typeof md === "function" && window.marked && window.DOMPurify ? md(source) : `<p>${esc(source)}</p>`;
-  const storeKey = id => (guestMode() ? "gymhub:guest:v1:papers:" : "gymhub:papers:v1:") + id;
+  function storeKey(id) {
+    // The old shared v1 records have no owner. Never assign them to the next account to sign in.
+    const uid = !guestMode() && state.me?.user?.uid;
+    return uid ? `gymhub:papers:v2:${encodeURIComponent(uid)}:${id}` : "gymhub:guest:v1:papers:" + id;
+  }
   function load(id) {
     try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
   }
@@ -899,7 +904,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     return `<section class="studio paper-feature" aria-labelledby="paper-feature-title">
       <div class="paper-feature-copy">
         <div class="story-label">${studioIcon("book")} Read a paper fast</div>
-        <h2 id="paper-feature-title">FlashAttention · 20-minute reading path</h2>
+        <h2 id="paper-feature-title">FlashAttention · ${quickMinutes}-minute reading path</h2>
         <p>Follow one row through the paper. Predict when averaging fails, repair the merge on CPU, then test a kernel on a GPU. The reading time is an estimate.</p>
       </div>
       <div class="paper-feature-steps">
@@ -910,5 +915,5 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </section>`;
   }
 
-  return {papers, render, feature, list};
+  return {papers, render, feature, list, quickMinutes};
 })();

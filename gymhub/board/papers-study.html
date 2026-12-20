@@ -5382,7 +5382,7 @@ const studioIcon=name=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="no
 // graded exercises: CPU Python first, then a kernel benchmarked on a real GPU.
 const paperPaths = (() => {
   const papers={}; const text = s => "<p>"+esc(s)+"</p>";
-  const storeKey = id => "gymhub:papers:v1:" + id;
+  const storeKey = id => "gymhub:guest:v1:offline-papers:" + id;
   function load(id) {
     try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
   }

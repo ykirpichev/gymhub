@@ -32,8 +32,8 @@ async function check(browser, width, admin) {
     blurb: "A visual benchmark.", steps: 3, minutes: 15 - i
   }));
   await page.addInitScript(() => {
-    localStorage.setItem("gymhub:papers:v1:vision-0", JSON.stringify({done:["problem"]}));
-    localStorage.setItem("gymhub:papers:v1:vision-1", JSON.stringify({done:["problem","method","recall"]}));
+    localStorage.setItem("gymhub:papers:v2:maya:vision-0", JSON.stringify({done:["problem"]}));
+    localStorage.setItem("gymhub:papers:v2:maya:vision-1", JSON.stringify({done:["problem","method","recall"]}));
   });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
