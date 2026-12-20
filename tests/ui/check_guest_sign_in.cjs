@@ -35,6 +35,8 @@ async function check(browser, width) {
   for (const user of [name,other]) {
     await page.goto(base + "/#/invite/guest-transfer");
     await login(user);
+    // Home replaces the initial account menu after refreshing the member's usage.
+    await page.waitForSelector(".goal-home");
     await logout();
   }
   await page.goto(base + member);
@@ -155,7 +157,7 @@ async function check(browser, width) {
   // A member can also return from guest practice with an existing session.
   await page.goto(base + "/?signin=1");
   await login(name);
-  await page.waitForSelector(".user-menu");
+  await page.waitForSelector(".goal-home");
   await page.goto(base + "/guest#/plans/scratch");
   await page.fill("#scratch textarea","print(456)");
   await page.evaluate(prefix => {
