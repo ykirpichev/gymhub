@@ -1174,8 +1174,8 @@ def _recent_jobs(user: User, limit: int = 100) -> list[tuple[str, dict]]:
     Firestore composite index on jobs (uid, created_at desc), made by deploy/gcp.sh); the board's owner
     also sees the owner's own unisolated jobs, as before."""
     if is_owner(user):
-        return [(doc_id, doc) for doc_id, doc in store.recent("jobs", "created_at", limit) if _visible(user, doc)]
-    return [(doc_id, doc) for doc_id, doc in store.recent_where("jobs", "uid", user.uid, "created_at", limit) if _visible(user, doc)]
+        return [(doc_id, doc) for doc_id, doc in store.recent("jobs", "created_at", limit) if _visible(user, doc) and not jobqueue.comparison(doc)]
+    return [(doc_id, doc) for doc_id, doc in store.recent_where("jobs", "uid", user.uid, "created_at", limit) if _visible(user, doc) and not jobqueue.comparison(doc)]
 
 
 def _problem_jobs(user: User, pid: str) -> list[tuple[str, dict]]:
@@ -1435,7 +1435,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
     jobs = [
         _job_summary(doc_id, job)
         for doc_id, job in _problem_jobs(user, problem_id(gym, slug))
-        if job.get("action") in {"test", "bench", "answer"} and _visible(user, job)
+        if job.get("action") in {"test", "bench", "answer"} and _visible(user, job) and not jobqueue.comparison(job)
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
     if not gym_doc.get("tutor", True):
@@ -1557,6 +1557,13 @@ def _finished_job(user: User, request: "JobRequest", output: str, revision: str 
 @app.post("/api/jobs")
 def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     workers.record_activity(user)
+    # A distinct API action fails closed on older boards. Runners still receive
+    # a regular bench job, always with its own scratch file and progress.
+    comparison = request.action == "compare"
+    if comparison:
+        if not (request.code or "").strip():
+            raise HTTPException(400, "Choose a complete solution to compare.")
+        request = request.model_copy(update={"action": "bench", "options": {}})
     if request.action not in ACTIONS:
         raise HTTPException(400, f"Unknown action {request.action!r}")
     if request.action in RUN_ACTIONS and not auth.can_run(user):
@@ -1576,6 +1583,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     owner = not uses_workspace(user, gym_doc)
     # Re-solving from scratch (spaced review): a scratch run that never replaces the saved solution.
     review = request.action == "test" and request.options.get("review") is True and request.code is not None
+    isolated = not owner or review or comparison
     check = None
     if "check_id" in request.options:
         check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
@@ -1588,7 +1596,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     # An uploaded gym's jobs grade with the version the learner is looking at.
     bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
     routed = {"gym": request.gym, "slug": request.slug, "lang": request.lang, "action": request.action, "uid": user.uid,
-              "isolated": not owner or review, "requires": requires, "bundle": bundle}
+              "isolated": isolated, "requires": requires, "bundle": bundle}
     target = request.target if request.action in RUN_ACTIONS and request.target else None
     from gymhub import flashgpu
 
@@ -1609,7 +1617,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     if not owner:
         workspace = _workspace_id(user.uid, request.gym, request.slug, request.lang)
         revision = None
-        if request.action in {"save", "test", "bench"} and request.code is not None and not review:
+        if request.action in {"save", "test", "bench"} and request.code is not None and not (review or comparison):
             revision = _store_workspace(user, request, workspace, problem)
         if request.action == "save":
             return _finished_job(user, request, "Saved to your workspace.\n", revision)
@@ -1632,6 +1640,8 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         options["bet"] = medals.bet_value(request.options["bet"])  # the learner's guess at the speedup
     if review:
         options["review"] = True
+    if comparison:
+        options = {"comparison": True, "runs": 7}
     if request.action == "run" and request.options.get("cases"):
         cases = request.options["cases"]
         if not isinstance(cases, list) or len(cases) > 20 or len(json.dumps(cases)) > 64_000:
@@ -1654,18 +1664,17 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
             "created_at": now(),
             "created_by": user.email,
             "uid": user.uid,
-            # Not the owner, or a review: the runner uses a scratch copy and this user's own progress.
-            "isolated": not owner or review,
+            "isolated": isolated,
             "requires": requires,
             "bundle": bundle,
             "tests_hash": problem.get("tests_hash"),
             "output": "",
             **({"target": target} if target else {}),
-            **jobqueue.expiry(request.action),
+            **jobqueue.expiry("run" if comparison else request.action),
         },
     )
     health.log_created(job_id, {"uid": user.uid, "gym": request.gym, "slug": request.slug, "lang": request.lang,
-                                "action": request.action, "isolated": not owner or review})
+                                "action": request.action, "isolated": isolated})
     reply = {"id": job_id, **({"revision": revision} if not owner and revision else {})}
     if target:
         warning = runtargets.waiting(store, routed)
@@ -1673,7 +1682,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
         warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
-                                      job={"isolated": not owner or review, "bundle": bundle, "action": request.action})
+                                      job={"isolated": isolated, "bundle": bundle, "action": request.action})
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
@@ -1843,6 +1852,8 @@ def cancel_job(job_id: str, user: User = Depends(auth.publisher)):  # also perso
     doc = _own_job(job_id, user)
     if doc.get("status") == "queued":
         end = {"status": "cancelled", "finished_at": now()}
+        if jobqueue.comparison(doc):
+            end["code"] = None
         if store.claim("jobs", job_id, {"status": "queued"}, end):
             health.log_finished(job_id, doc, end)
     else:

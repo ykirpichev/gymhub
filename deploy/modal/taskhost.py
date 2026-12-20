@@ -60,6 +60,8 @@ image = (modal.Image.debian_slim(python_version="3.12").apt_install("curl").pip_
          .run_commands(f"mkdir -p /opt/gymhub && curl -fsSL -o /opt/gymhub/ttyd {TTYD_URL} "
                        f"&& echo '{TTYD_SHA256}  /opt/gymhub/ttyd' | sha256sum -c - && chmod 755 /opt/gymhub/ttyd"))
 image = image.env(BAKED).add_local_dir(REPO / "gymhub", "/repo/gymhub", ignore=SKIP)
+for package in ("gymkit", "gpu_gym"):
+    image = image.add_local_dir(REPO / package, f"/repo/{package}", ignore=SKIP)
 for gym in env_gyms():
     image = image.add_local_dir(gym, f"/repo/gyms/{gym.name}", ignore=SKIP)
 

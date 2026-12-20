@@ -516,3 +516,16 @@ def test_native_worker_capability_and_shared_board_limit(gpu_board, monkeypatch)
     assert list(store.get("modal_spend", spend.day())["holds"]) == ["one"]
     gpufallback.release_native(store, job)
     assert not gpufallback.reserve_native(store, other)
+
+
+def test_comparison_ships_measurement_code_into_cloud_grader(fake_modal):
+    import io
+    import tarfile
+
+    final = modalgpu.grade(dict(JOB, action="bench", options={"comparison": True, "runs": 7}), Backend(), log=lambda *_: None)
+    assert final["ok"]
+    with tarfile.open(fileobj=io.BytesIO(Box.made[0].files["/in/work.tar"])) as payload:
+        names = payload.getnames()
+        assert any(name.endswith("gymkit/memory.py") for name in names)
+        assert any(name.endswith("gpu_gym/runner.py") for name in names)
+        assert not any("/solution/" in name for name in names)

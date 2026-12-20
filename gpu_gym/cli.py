@@ -335,6 +335,7 @@ def _cmd_bench(args: argparse.Namespace) -> int:
                     warmup=args.warmup,
                     debug=args.debug,
                     compare=not args.no_compare,
+                    measure_memory=args.measure_memory,
                     path=path,
                 )
                 and ok
@@ -422,6 +423,7 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--warmup", type=int, default=2)
     bench.add_argument("--debug", action="store_true")
     bench.add_argument("--no-compare", action="store_true", help="Skip timing the PyTorch reference")
+    bench.add_argument("--measure-memory", action="store_true", help="Measure additional peak CUDA allocations after timing")
     bench.add_argument("--file", help="Benchmark this file instead of solutions/<exercise>/...")
     bench.add_argument("--profile", action="store_true", help="Then profile one call with Nsight Compute (slow)")
     bench.set_defaults(func=_cmd_bench)

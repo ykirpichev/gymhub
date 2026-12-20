@@ -123,7 +123,7 @@ def grade(job: dict, backend, log=print) -> dict:
         folder = Path(tmp) / "work"
         folder.mkdir()
         command = pooled.stage(adapter, slug, lang, job["code"], options,
-                               job.get("user_progress") if action != "run" else None, folder, graders=False)
+                               job.get("user_progress") if action != "run" else None, folder, graders=bool(options.get("comparison")))
         work = _tar(folder)
     env = {"POOL_WORK": "/work", "POOL_OUTPUTS": "/outputs", "PYTHONDONTWRITEBYTECODE": "1", "GYM_SANDBOX": "1",
            "NO_COLOR": "1", "TERM": "dumb", "GPU_GYM_CACHE": "/tmp/cache/gpu", "TRITON_CACHE_DIR": "/tmp/cache/triton",

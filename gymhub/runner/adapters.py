@@ -51,6 +51,16 @@ class GymAdapter:
         except json.JSONDecodeError:
             return {"version": 1, "exercises": {}}
 
+    def bench_args(self, options: dict) -> list[str]:
+        runs = int(options.get("runs") or 0)
+        args = ["--runs", str(runs)] if 1 <= runs <= 100 else []
+        if options.get("comparison"):
+            args.append("--no-compare")  # comparing two solutions, no need to time the reference
+            args.append("--measure-memory")
+            if self.runtime == "gymkit":
+                args.append("--time-tests")
+        return args
+
     def command(self, action: str, slug: str, lang: str, options: dict, file: Path | None = None) -> list[str]:
         args = [action, slug, "--lang", lang]
         if file is not None:
@@ -60,9 +70,7 @@ class GymAdapter:
             if options.get("only_custom"):
                 args.append("--only-custom")
         if action == "bench":
-            runs = int(options.get("runs") or 0)
-            if 1 <= runs <= 100:
-                args += ["--runs", str(runs)]
+            args += self.bench_args(options)
             if options.get("profile") and self.runtime == "gpu_gym":  # Nsight Compute summary (gpu_gym/profile.py)
                 args.append("--profile")
         return self.command_prefix + args
