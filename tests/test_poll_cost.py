@@ -257,8 +257,8 @@ def test_listing_checks_the_tutor_setting_once_per_request(board, monkeypatch):
         board.store.set("gyms", f"course{n}", {"title": "Course", "updated_at": n, "langs": []})
     checks = []
 
-    def enabled(store):
-        checks.append(store)
+    def enabled(store, *, is_admin):
+        checks.append((store, is_admin))
         return True
 
     monkeypatch.setattr(board.tutor, "enabled", enabled)
@@ -266,7 +266,7 @@ def test_listing_checks_the_tutor_setting_once_per_request(board, monkeypatch):
         checks.clear()
         gyms = owner.get(path).json()["gyms"]
         assert len(gyms) == 21 and all(gym["tutor"] for gym in gyms)
-        assert checks == [board.store]
+        assert checks == [(board.store, True)]
 
 
 def test_the_exercise_pages_gym_menu_reads_no_jobs(board, monkeypatch):
