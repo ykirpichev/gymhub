@@ -147,7 +147,7 @@ const paperReader = (() => {
   }
 
   function modes(paper) {
-    const options = [["skim","Skim",3], [paper.legacy ? "quick" : "understand","Understand",paper.legacy ? 20 : 15],
+    const options = [["skim","Skim",3], [paper.legacy ? "quick" : "understand","Understand",paper.legacy ? paperPaths.quickMinutes : 15],
       ["master","Master",paper.masterMinutes]];
     return `<nav class="pr-modes" aria-label="Reading mode">${options.map(([mode,label,time]) =>
       `<a href="#/papers/${paper.id}/${mode}" ${paper.mode === mode || mode === "quick" ? 'aria-current="page"' : ""}>${label} <small>${time} min</small></a>`).join("")}</nav>`;

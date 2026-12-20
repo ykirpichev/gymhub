@@ -65,7 +65,7 @@ async function check(browser, width) {
   await page.locator("#step-method[open]").waitFor();
   assert.equal(await page.locator("#step-results .paper-evidence[hidden]").count(),0);
   // Related questions still appear at the end of a completed guide.
-  await page.evaluate(p => localStorage.setItem("gymhub:papers:v1:" + p.id,
+  await page.evaluate(p => localStorage.setItem("gymhub:papers:v2:alice:" + p.id,
     JSON.stringify({done:p.steps.map(step => step.id)})), paper);
   await page.reload();
   const related = await round.locator(".research-top a").getAttribute("href");

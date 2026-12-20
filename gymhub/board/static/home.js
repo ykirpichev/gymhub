@@ -522,8 +522,8 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     if (hits && (!requireDirect || direct)) matches.push({title, detail, href, minutes, offline, hits, direct, inCourse});
   }
   const base = visitor ? "/guest" : "";
-  add("FlashAttention paper", "20-minute reading path · CPU and GPU exercises", base + "#/papers/flash-attention/quick",
-      "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", 45);
+  add("FlashAttention paper", "Reading path · CPU and GPU exercises", base + "#/papers/flash-attention/quick",
+      "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", paperPaths.quickMinutes);
   if (!visitor && gyms.some(g => g.id === "ml-coding")) {
     add("GymHub ML 100", "Guided curriculum · 10 modules", "#/ml100", "ml100 engineering engineer curriculum");
   }
