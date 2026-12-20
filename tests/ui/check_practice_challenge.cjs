@@ -40,6 +40,8 @@ const path = require('node:path');
         };
         window.reset = () => { view.dataset.envSign = ''; calls.length = 0; return renderEnvTask('systems', 'pair'); };
       });
+      await page.addScriptTag({ path: path.join(dir, 'home.js') });
+      await page.addScriptTag({ path: path.join(dir, 'workspace.js') });
       await page.addScriptTag({ path: path.join(dir, 'hosted.js') });
       await page.addScriptTag({ path: path.join(dir, 'envtasks.js') });
       await page.evaluate(() => reset());

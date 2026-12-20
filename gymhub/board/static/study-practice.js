@@ -241,7 +241,7 @@ export function mountCoursePractice(host, gym, skills, book) {
     host.innerHTML = `<div class="tensor-choice"><span class="eyebrow">Interactive practice</span>${focusPicker(focus)}</div>
       <div class="tensor-pick" aria-live="polite"><h3>${row.library} · ${row.title} <span>Level ${row.level}</span></h3>
         <p>${reasonFor(row)}</p></div>
-      <div class="tensor-links"><a href="#/plans/numpy">NumPy lab</a><a href="#/plans/map">Knowledge map</a><a href="#/plans/debug">Debug code</a>
+      <div class="tensor-links">${quickRefresher.button("pytorch-numpy")}<a href="#/plans/numpy">NumPy lab</a><a href="#/plans/map">Knowledge map</a><a href="#/plans/debug">Debug code</a>
         <a class="button primary" href="${practice(row.topic)}">Try a drill →</a></div>`;
     wireFocus(host,skills,draw);
   }
@@ -386,7 +386,7 @@ export function renderPractice(parts, gyms, skills, book, plan = null) {
         <div class="plan-feedback" role="status"></div>
       </form>
       <div class="tensor-translate" hidden></div>
-      <footer><button type="button" data-hint aria-expanded="false">Get a hint</button>
+      <footer>${quickRefresher.button("pytorch-numpy")}<button type="button" data-hint aria-expanded="false">Get a hint</button>
         ${row.href ? `<a href="${row.href}">Review lesson</a>` : ""}
         <button type="button" data-experiment>Experiment in Python ↓</button>
         <p hidden role="status">${esc(hintFor(chosen,drill))}</p>

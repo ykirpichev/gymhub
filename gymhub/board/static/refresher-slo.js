@@ -1,0 +1,40 @@
+import {course} from "./refresher-course.js";
+
+export default course("Service levels", [
+  ["Tail latency", [
+    {exercises: "tail_lesson fanout_tail latency_report", lesson: "tail_lesson",
+      title: "Tail latency and fan-out",
+      rule: "A request waiting for every branch finishes with the slowest one. For independent branches multiply their chances of finishing by the deadline.",
+      trace: "Each of 3 branches succeeds by t with probability .98.\nAll three ≈ .941",
+      pitfall: "Compute fleet percentiles from counts or samples. Averaging host percentiles loses the tail."},
+    {exercises: "littles_law utilization_wait", lesson: "tail_lesson",
+      title: "Arrival rate and queueing",
+      rule: "Little’s law relates mean work in flight to throughput and mean time in a stable system. A single server gets busy as arrival rate approaches service rate.",
+      trace: "80 jobs/s × 0.025 s = 2 jobs on average\nM/M/1 mean time = 1/(μ − λ)",
+      pitfall: "Use consistent time units and check the queue model before estimating delay."},
+  ]],
+  ["Overload, retries and load shedding", [
+    {exercises: "overload_lesson retry_amplification stop_retry_storm", lesson: "overload_lesson",
+      title: "Retry amplification",
+      rule: "Count attempts separately from user requests. Independent retries at nested layers multiply their worst-case load.",
+      trace: "2 client attempts × 3 gateway attempts\n≤ 6 backend calls per request",
+      pitfall: "A retry may outlive the original deadline. Bound attempts and add jitter."},
+    {exercises: "overload_match shed_load", lesson: "overload_lesson",
+      title: "Admission and shedding",
+      rule: "Budget work before adding it to a queue. Compare the time left with the likely queue and service times.",
+      trace: "40 ms left − 33 ms queue − 12 ms work\n≈ 5 ms late",
+      pitfall: "A rejected request can come straight back as a retry."},
+  ]],
+  ["Serving LLMs under an SLO", [
+    {exercises: "serving_lesson kv_cache_size", lesson: "serving_lesson",
+      title: "KV cache capacity",
+      rule: "Count keys and values for each stored token across layers. Use KV heads, head width and bytes per element.",
+      trace: "2 × 8 layers × 2 heads × 64 × 2 B\n= 4 KiB per token",
+      pitfall: "Reserve space for weights, temporary buffers and partially filled blocks."},
+    {exercises: "prefill_stall batch_scheduler", lesson: "serving_lesson",
+      title: "Prefill and decode scheduling",
+      rule: "Prefill processes the prompt. Decode needs repeated short turns. Budget both against time to first token and gaps between tokens.",
+      trace: "A 45 ms prefill between two 8 ms decode turns can put the next token 53 ms away.",
+      pitfall: "Count tokens as well as requests. A long prompt can dominate a batch."},
+  ]],
+]);

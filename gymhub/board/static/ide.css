@@ -73,6 +73,7 @@ body.ide-mode > main { padding: 0; max-width: none; }
 .ide-home { text-decoration: none; font-weight: 600; }
 .ide-title-center { flex: 1; text-align: center; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-title-right { white-space: nowrap; }
+#ide-refresher:empty { display: none; }
 .ide .ide-switch { background: transparent; color: var(--ide-title-fg); border: 1px solid var(--ide-border); font-size: 12px; padding: 1px 10px; }
 .ide .ide-switch:hover { border-color: var(--ide-muted); }
 .ide .good { color: #3fb950; }

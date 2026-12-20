@@ -102,6 +102,7 @@ export const guide = [
   ["mastery","Mastery check","Catch a weighting error"]
 ];
 const drills = {
+  "sliding-windows":{keywords:"unfold sliding_window_view stride patches", mode:"Playground", title:"Sliding windows", topic:"strides", minutes:2},
   explore:{mode:"Playground", title:guide[0][2], topic:"broadcast", minutes:2},
   predict:{mode:"Predict", title:guide[1][2], topic:"broadcast", minutes:1},
   mastery:{keywords:"weighted loss weights arange", mode:"Mastery check", title:guide[5][2], topic:"broadcast", minutes:3},

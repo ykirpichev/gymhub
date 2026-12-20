@@ -148,7 +148,7 @@ async function renderQuestion(gymId, slug, data) {
         <div class="q-head">${activityLabel(gym, problem)}
           ${solved ? `<span class="mark good">✓</span> <span class="muted small">solved</span>` : ""}
           ${changed && solved ? `<span class="tests-changed small">· the answer key changed since you solved it</span>` : ""}
-          ${exerciseMeta(problem)}</div>
+          ${exerciseMeta(problem)}${quickRefresher.button(gymId + "/" + slug)}</div>
         <div class="markdown q-statement">${md(problem.statement)}</div>
         <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug },
           location.hash.startsWith("#/ml100/weekly/") ? null : problem.last_answer, progress)}
