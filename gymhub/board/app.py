@@ -1410,7 +1410,10 @@ def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(curr
     attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume)
     # Whitelist the starter materials. Never hydrate a review with a saved solution or history.
     public = {key: target[key] for key in (*LIST_FIELDS, "statement", "starters", "examples", "case_template") if key in target}
-    return {"problem": public, "gym": {**_public_gym(gym_doc, user), "id": gym, "tutor": False},
+    if not gym_doc.get("tutor", True) or target.get("study_chat_disabled"):
+        public["study_chat_disabled"] = True
+    shown = _public_gym(gym_doc, user)
+    return {"problem": public, "gym": {**shown, "id": gym, "tutor": False}, "tutor_after_pass": shown["tutor"],
             "jobs": [], "progress": {}, "check_id": attempt, "mastery_check": mastery,
             "origin_title": origin.get("title", slug)}
 

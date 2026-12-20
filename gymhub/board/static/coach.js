@@ -5,7 +5,7 @@
 const exerciseCoach = (() => {
   const path = (gym, slug) => `#/review/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const level = m => m?.mastered_at ? "Mastered" : m?.independent_at ? "Independent" : "";
-  const providerFor = gym => gym.tutor || studyPlans.canAsk(gym.id);
+  const canChat = (gym, problem) => !problem.study_chat_disabled && !!(gym.tutor || studyPlans.canAsk(gym.id));
   function attempted(p, lang, code) {
     const draft = code.trim();
     return draft.length > 0 && draft !== p.starters?.[lang]?.trim();
@@ -13,7 +13,7 @@ const exerciseCoach = (() => {
 
   // Opening the offer leaves the paid request and any unsent question to the learner.
   function reviewOffer(gym, problem, attempt, openCoach) {
-    if (problem.warmup || problem.study_chat_disabled || !providerFor(gym)
+    if (problem.warmup || !canChat(gym, problem)
         || !attempted(problem, attempt.lang, attempt.code)) return null;
     return {label:"Review with Coach", run() {
       const controls = openCoach().querySelector(".coach-controls");
@@ -35,7 +35,6 @@ const exerciseCoach = (() => {
 
   function mount(host, gym, current, hints) {
     const sessions = new Map();
-    const provider = providerFor(gym);
     const surface = gym.tutor ? "tutor" : "chat";  // which endpoint answers, for the model picker (ai-picker.js)
     const actions = {
       review: "Review my approach", explain: "Explain my last failure", interview: "Interview me",
@@ -62,6 +61,8 @@ const exerciseCoach = (() => {
         || data.jobs?.some(j => j.action === "test" && j.ok);
       q("h3").textContent = p.title || p.slug;
       q(".coach-file").textContent = p.slug + " · " + lang;
+      // A finished check already shows its result and next step in the banner.
+      q(".coach-progress").hidden = !!data.check_id;
       q(".coach-level").textContent = level(m) || (passed ? "Completed" : "Practicing");
       const check = q(".coach-check");
       check.hidden = !state.me?.can_run || !!p.warmup;
@@ -73,14 +74,14 @@ const exerciseCoach = (() => {
       const hint = q("[data-hints]");
       hint.hidden = !p.hints?.length;
       hint.textContent = item.shown ? `Review hints · ${item.shown}/${p.hints.length}` : "Get a first hint";
-      const enabled = provider && !p.study_chat_disabled;
+      const enabled = canChat(gym, p);
       q("form").hidden = q(".coach-cost").hidden = q(".coach-intro").hidden = !enabled;
       q(".coach-prompt").hidden = !!enabled;
       session.failure = data.jobs?.find(j => j.lang === lang && j.finished_at && j.status === "done" && !j.ok && ["test","bench"].includes(j.action));
       for (const b of panel.querySelectorAll("[data-ai]")) {
         const action = b.dataset.ai;
         b.hidden = !enabled || (action === "explain" && !session.failure)
-          || (action === "hint" && item.shown < (p.hints?.length || 0));
+          || (action === "hint" && (data.check_id || item.shown < (p.hints?.length || 0)));
         b.disabled = session.busy;
       }
       const budget = usage?.paused ? " The monthly board budget is exhausted."
@@ -226,5 +227,5 @@ const exerciseCoach = (() => {
     refresh();
     return refresh;
   }
-  return {mount, level, overview, path, reviewOffer};
+  return {mount, level, overview, path, reviewOffer, canChat};
 })();
