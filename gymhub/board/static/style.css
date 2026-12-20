@@ -574,6 +574,8 @@ table.leaderboard tr.me td { font-weight: 600; background: color-mix(in srgb, va
   .workspace:has(.pass-banner:not(:empty)) { padding-bottom: 220px; }
   .pass-banner { order: -2; gap: 6px; font-size: 12px; }
   .pass-banner > span { flex-basis: 120px; }
+  .pass-banner:has(.review-chat) > span { flex-basis: 100%; }
+  .pass-banner .review-chat { margin-right: auto; }
   /* The ⋯ menu opens upwards from the bar, as wide as the screen allows. */
   .toolbar .menu > div { top: auto; bottom: 48px; min-width: min(280px, calc(100vw - 32px)); }
   .menu > div button, .menu-check { min-height: 44px; align-items: center; }

@@ -37,6 +37,7 @@ async function check(browser, base, ide) {
       if (url !== "/api/plans/chat" && url !== "/api/gyms/algo/problems/merge_intervals/tutor") return fetch(url, opts);
       const body = JSON.parse(opts.body);
       await window.recordCoach({...body, url});
+      if (location.hash.startsWith("#/review/")) return Response.json({text:"Check the boundary case."});
       const action = body.action || body.coach_action;
       const replies = {interview:"What is your invariant?", feedback:"Try a tiny input."};
       if (action in replies) return Response.json({text:replies[action]});
@@ -222,6 +223,7 @@ async function check(browser, base, ide) {
     await advance.click();
     await page.locator("#job-status .bad").waitFor();
     assert.equal(await banner.innerText(), "");
+    assert.equal(await page.locator('[data-tab="tutor"], .excerpt-tools, .study-chat').count(), 0);
     assert(await page.locator("#btn-test").isEnabled());
     await page.evaluate(() => state.editor.setValue("a scratch attempt"));
     await page.locator("#btn-test").click();
@@ -232,6 +234,42 @@ async function check(browser, base, ide) {
     assert.equal(await next.getAttribute("href"), "#/gym/algo/gpu_busy_time");
     if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-next.png" : "-next-phone.png")});
     assert(await next.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth + 1));
+    const chat = banner.getByRole("button", {name:"Chat with Coach"});
+    if (!ide) assert.equal((await chat.boundingBox()).y, (await next.boundingBox()).y);
+    assert(await page.locator('[data-tab="tutor"]').isVisible());
+    if (ide) await page.getByRole("button", {name:"Toggle problem pane"}).click();
+    await chat.click();
+    assert(await question.evaluate(el => el === document.activeElement));
+    assert.equal(await coach.locator(".coach-check").isVisible(), false);
+    assert.equal(requests.length, 4, "Opening chat should not send anything");
+    await question.fill("How can I simplify my code?");
+    await coach.getByRole("button", {name:"Ask coach"}).click();
+    await coach.getByText("Check the boundary case.").waitFor();
+    if (process.env.COACH_SHOTS) await page.screenshot({path:process.env.COACH_SHOTS + (ide ? "-chat.png" : "-chat-phone.png")});
+    assert.equal(requests[4].exercise, "merge_intervals");
+    assert(requests[4].context.includes("a scratch attempt") && !requests[4].context.includes("my draft"));
+    await page.locator('[data-tab="statement"]').click();
+    const general = page.locator(".study-chat");
+    await general.getByText("Ask about this problem").click();
+    await general.locator("textarea").fill("What are overlapping intervals?");
+    await general.getByRole("button", {name:"Send"}).click();
+    await general.getByText("Check the boundary case.").waitFor();
+    assert.equal(requests[5].exercise, "merge_intervals");
+    assert(!requests[5].context.includes("a scratch attempt"));
+    await page.evaluate(() => {
+      const editor = state.editor;
+      if (editor.textarea) {
+        editor.textarea.focus();
+        editor.textarea.setSelectionRange(2, 9);
+      } else {
+        editor.focus();
+        editor.setSelection({startLineNumber:1, startColumn:3, endLineNumber:1, endColumn:10});
+      }
+    });
+    await page.getByRole("button", {name:"Ask about selection"}).click();
+    assert.equal(await page.locator(".excerpt-panel blockquote").innerText(), "scratch");
+    await page.getByRole("button", {name:"Close tutor"}).click();
+    assert.equal(await page.evaluate(() => state.editor.getValue()), "a scratch attempt");
     await page.locator(".review-note a").click();
     await page.waitForFunction(() => state.editor?.getValue()?.includes("my draft"));
     if (ide) {
@@ -255,6 +293,7 @@ async function check(browser, base, ide) {
       await advance.click();
       await page.waitForURL("**/#/review/algo/meeting_rooms");
       await page.locator(".review-note").waitFor();
+      assert.equal(await page.locator('[data-tab="tutor"], .excerpt-tools, .study-chat').count(), 0);
       assert(!await page.evaluate(() => state.editor.getValue().includes("a scratch attempt")));
       // A late recommendation must not navigate away from a new edit.
       await page.route("**/api/home?view=home", async route => {
@@ -270,7 +309,7 @@ async function check(browser, base, ide) {
       await review.click();
       await page.waitForURL("**/#/review/algo/peak_memory");
     }
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 6);
     assert.deepEqual(errors, []);
   } catch (e) {
     console.error(errors, (await page.locator("body").innerText()).slice(0,950));

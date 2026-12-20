@@ -392,6 +392,8 @@ sudo update-initramfs -u && sudo reboot
 
 **Mastered** means you passed a second check at least 24 hours after your independent pass. Open it from Home, the gym overview or Coach. GymHub chooses another coding problem from the same track with a shared language, preferring similar difficulty. If there is no match, solve the original from scratch again. The next reviews are due after 7 and then 30 days. Practicing early keeps the scheduled date. Performance medals remain separate.
 
+After you pass either check, choose **Chat with Coach** in the result banner to discuss the code in your scratch editor. Opening Coach sends no message. If you have study chat access, **Ask about this problem** lets you discuss the statement without sharing your code. You can also highlight code and choose **Ask about selection**. Your review credit and saved solution stay intact.
+
 These levels track practice in GymHub. They cannot verify authorship or exclude outside help.
 
 ### Leaderboards

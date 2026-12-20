@@ -1171,7 +1171,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     $("btn-test").title = "Check in a scratch copy without changing your saved solution";
     $("editor").insertAdjacentHTML("beforebegin", `<div class="review-note"><span id="check-instructions"><b>${title} · ${esc(data.origin_title)}</b>
       ${origin !== slug ? `Apply what you learned to ${esc(problem.title)}. ` : ""}
-      Work from the starter without hints or AI. Submit keeps your saved solution intact.</span>
+      Work from the starter without hints or AI. Coach is available after you pass. Submit keeps your saved solution intact.</span>
       <a href="#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(slug)}">Return to practice</a>
       <button class="ghost small-button" id="copy-check">Copy attempt</button></div>`);
     $("copy-check").onclick = async event => {
@@ -1274,6 +1274,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     }
   }
   function showTab(tab) {
+    if ($("problem-pane").classList.contains("hidden")) {
+      document.querySelector('.workspace.editor-focus [data-layout="focus"]')?.click();
+      if ($("problem-pane").classList.contains("hidden")) document.querySelector('[data-layout="problem"]')?.click();
+    }
     $("tabs").querySelector(`[data-tab="${tab}"]`)?.click();
   }
 
@@ -1474,9 +1478,33 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     updateLangStatus();
   }
   loadLang();
-  if (!state.guest && !review) {
+  function mountCoach() {
     refreshCoach = exerciseCoach.mount($("tab-tutor"), gym, () => ({data, lang, code:editor.getValue(), shown:hintsShown}),
       () => { showTab("hints"); if (!hintsShown) $("btn-hint")?.click(); });
+  }
+
+  if (!state.guest && !review) mountCoach();
+
+  function unlockReviewChat(banner) {
+    // Stay on the scratch problem, which can differ from the scheduled exercise.
+    gym.tutor = data.tutor_after_pass;
+    $("tabs").insertAdjacentHTML("beforeend", '<button data-tab="tutor">Coach</button>');
+    mountCoach();
+    Object.assign(scope, {gym:gymId, reading:problem, coding:true});
+    studyPlans.problemChat($("tab-statement"), problem, gymId);
+    studyPlans.selectionTools(scope);
+    if (exerciseCoach.canChat(gym, problem)) {
+      const chat = document.createElement("button");
+      chat.className = "review-chat";
+      chat.textContent = "Chat with Coach";
+      chat.onclick = () => {
+        showTab("tutor");
+        const input = $("tab-tutor").querySelector("textarea");
+        input.focus({preventScroll:true});
+        input.scrollIntoView({block:"center"});
+      };
+      banner.append(chat);
+    }
   }
 
   function saveGuestDraft() {
@@ -1581,6 +1609,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       }
       const due = job.mastery.due_at;
       banner.innerHTML = `<span><b>${level} · ${esc(data.origin_title)}</b> Check passed.${due ? ` Review again on ${new Date(due * 1000).toLocaleDateString()}.` : ""}</span>`;
+      unlockReviewChat(banner);
     } else {
       if (!unchanged()) return;
       banner.innerHTML = "<span><b>Problem solved.</b></span>";
