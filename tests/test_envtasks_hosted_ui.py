@@ -18,6 +18,8 @@ pytestmark = pytest.mark.workers_only
 
 @pytest.fixture
 def board_url(live):
+    # These scenarios exercise switching from DeepSeek to the admin-only Kimi model.
+    live.store.set("users", live.uid, {"role": "admin"}, merge=True)
     reason = _playwright_ready()
     if reason:
         if os.environ.get("GYMHUB_UI_CHECKS") == "required":

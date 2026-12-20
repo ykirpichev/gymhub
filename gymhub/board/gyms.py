@@ -254,14 +254,14 @@ def explore(q: str = "", tag: str = "", user: User = Depends(current_user)):
     return {"gyms": gyms, "tags": [name for name, _count in tags.most_common(20)]}
 
 
-def _settings(gym: str, doc: dict, current: str) -> dict:
+def _settings(gym: str, doc: dict, current: str, *, is_admin: bool) -> dict:
     reply = {
         "role": current, "visibility": gymaccess.visibility(doc), "allow_fork": bool(doc.get("allow_fork")),
         "tags": doc.get("tags") or [], "editors": _emails(doc.get("editors") or []),
         "learners": _emails(doc.get("learners") or []), "uploaded": doc.get("source") == "bundle",
         **{f"pending_{role}s": emails for role, emails in gymaccess.pending(_board().store, gym).items()},
         "has_draft": _board().store.get("gym_drafts", gym) is not None,
-        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(_board().store), "leaderboard": bool(doc.get("leaderboard")),
+        "tutor": doc.get("tutor", True), "tutor_available": tutor.enabled(_board().store, is_admin=is_admin), "leaderboard": bool(doc.get("leaderboard")),
         "visibility_requested": doc.get("visibility_requested"),
         "public_needs_review": bool(auth.auth_settings().get("public_gyms_need_review")),
         "hidden": doc.get("hidden"),
@@ -275,7 +275,7 @@ def _settings(gym: str, doc: dict, current: str) -> dict:
 def gym_settings(gym: str, user: User = Depends(current_user)):
     board = _board()
     doc = board.require_gym(user, gym, "editor")
-    return _settings(gym, doc, board.gym_role(user, doc))
+    return _settings(gym, doc, board.gym_role(user, doc), is_admin=user.is_admin)
 
 
 class GymSettings(BaseModel):
@@ -337,7 +337,7 @@ def update_gym_settings(gym: str, body: GymSettings, user: User = Depends(curren
         fields["share_code"] = gymaccess.new_share_code()
     board.store.set("gyms", gym, fields, merge=True)
     doc = board.store.get("gyms", gym)
-    return {**_settings(gym, doc, "owner"), "kept_learners": kept}
+    return {**_settings(gym, doc, "owner", is_admin=user.is_admin), "kept_learners": kept}
 
 
 @router.post("/api/gyms/{gym}/share-code")
@@ -707,6 +707,8 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
     if len(json.dumps(body.response)) > kinds.MAX_RESPONSE + 1000:
         raise HTTPException(413, "That answer is too long")
     ai_grading = not practice and not tutor.board_cap_reached(store)
+    if kind == "essay" and isinstance(body.response, dict) and not isinstance(body.response.get("self_assessed"), bool):
+        raise HTTPException(400, "Submit essay text or a self-assessment.")
     essay_by_llm = kind == "essay" and not isinstance(body.response, dict) and ai_grading and tutor.claude_enabled()
     if essay_by_llm and not user.is_admin:
         try:
@@ -723,7 +725,8 @@ def _grade_answer(gym: str, slug: str, body: Answer, user: User, *, practice: bo
     if practice and not key:
         raise HTTPException(503, "The answer key is unavailable. Try again later.")
     try:
-        result = kinds.grade(kind, problem, key, body.response, problem.get("statement", ""), ai=ai_grading)
+        result = kinds.grade(kind, problem, key, body.response, problem.get("statement", ""),
+                             ai=ai_grading, is_admin=user.is_admin)
     except kinds.BadResponse as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # the essay grader's API failed: nothing recorded, try again
@@ -809,14 +812,13 @@ class TutorRequest(BaseModel):
 @router.get("/api/my/tutor")
 def my_tutor(user: User = Depends(current_user)):
     store = _board().store
-    reply = {"enabled": tutor.enabled(store), "budget": None if user.is_admin else tutor.monthly_budget(),
+    chosen = tutor.provider(store, is_admin=user.is_admin)
+    reply = {"enabled": chosen is not None, "budget": None if user.is_admin else tutor.monthly_budget(),
              "usage": tutor.usage(store, user.uid), "paused": tutor.board_cap_reached(store)}
-    chosen = tutor.provider(store)
     if chosen is not None:  # learners see whose model reads their code
         reply["provider_label"] = chosen.label
-    # Everyone can pick any configured model and effort; members pay from their monthly budget.
-    reply["providers"] = [p.public() for p in llm.available()]
-    reply["provider"] = tutor.provider_id(store)
+    reply["providers"] = [p.public() for p in llm.choices(is_admin=user.is_admin)]
+    reply["provider"] = chosen.id if chosen else None
     return reply
 
 
@@ -861,6 +863,8 @@ def ask_tutor(request: Request, gym: str, slug: str, body: TutorRequest, user: U
             return _tutor_stream(reply, lambda: reviews.assisted(store, user.uid, gym, slug))
         reviews.assisted(store, user.uid, gym, slug)
         return reply
+    except tutor.ModelNotAllowed as exc:
+        raise HTTPException(403, str(exc)) from exc
     except tutor.TutorUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
     except tutor.BudgetExceeded as exc:

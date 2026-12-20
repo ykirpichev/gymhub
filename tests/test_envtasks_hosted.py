@@ -104,7 +104,9 @@ def test_http_preview_is_opt_in_human_only_and_has_no_launch_side_effects(board,
     assert t.ann.get(catalog, headers=H).status_code == 404
     assert t.ann.post(path, json=body, headers=H).status_code == 404
     monkeypatch.setenv("GYMHUB_HOSTED_AGENTS", "preview")
-    assert len(t.ann.get(catalog, headers=H).json()["models"]) == 2
+    assert [m["id"] for m in t.ann.get(catalog, headers=H).json()["models"]] == [hosted.DEFAULT_MODEL]
+    assert t.ann.post(path, json=body, headers=H).status_code == 403
+    body["agents"][1]["model"] = hosted.DEFAULT_MODEL
     session_before = board.store.get("sessions", t.sid)
     tokens_before = list(board.store.where("agent_tokens", "session_id", t.sid))
     reply = t.ann.post(path, json=body, headers=H)

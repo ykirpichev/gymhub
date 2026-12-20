@@ -94,7 +94,10 @@ def test_ui_catalog_and_separate_launches_share_the_same_limits(live, monkeypatc
     catalog = t.ann.get("/api/me").json()["hosted_agents"]
     assert catalog["launch_available"]
     assert [m["id"] for m in catalog["models"] if m["default"]] == [hosted.DEFAULT_MODEL]
-    assert [m["reservation_nano"] for m in catalog["models"]] == [270336000, 2179072000]
+    assert [m["reservation_nano"] for m in catalog["models"]] == [270336000]
+    premium = {"agents": [{"seat": "claude", "model": "kimi-k3-1-pro"}]}
+    assert t.ann.post(t.path, json=premium, headers={**H, "Idempotency-Key": "blocked"}).status_code == 403
+    assert not t.store.get(runs.COLLECTION, t.sid)
     for seat in ("claude", "codex"):
         body = {**t.body, "agents": [{"seat": seat}]}
         reply = t.ann.post(t.path, json=body, headers={**H, "Idempotency-Key": seat})
@@ -900,6 +903,7 @@ def test_editor_messages_follow_the_selected_worker_only(live):
     runs.stop(t.store, t.sid, rid)
     assert send("too late").status_code == 409
     t.body["agents"] = [{"seat": "claude", "model": "kimi-k3-1-pro"}]
+    t.store.set("users", t.uid, {"role": "admin"}, merge=True)
     new = runs.launch(t.store, t.sid, t.uid, t.body, "another")["runs"][0]
     replacement = running(t, new["id"])
     assert not any(item["kind"] == "message" for item in inbox(replacement))
@@ -914,7 +918,6 @@ def test_team_lead_plan_is_bounded_and_revalidates_authority(live):
     t = live
     preview = t.path.removesuffix("/runs") + "/preview"
     body = {**t.body, "mode": "team_lead"}
-    body["agents"][1]["model"] = "kimi-k3-1-pro"
     headers = {**H, "Idempotency-Key": "lead"}
     assert t.ann.post(preview, headers=H, json=body).status_code == 409
     assert t.ann.post(t.url + "/directed", headers=H, json={"on": True}).is_success
@@ -923,7 +926,7 @@ def test_team_lead_plan_is_bounded_and_revalidates_authority(live):
     assert t.ann.post(t.path, headers=headers, json=body).status_code == 403
     assert t.ann.post(t.url + "/roles", headers=H, json={"roles": {t.uid: ["lead", "reviewer"]}}).is_success
     for patch, status in [({"agents": body["agents"][:1]}, 400), ({"limits": {"max_parallel": 1}}, 400),
-                          ({"limits": {"inference_budget_usd": 2.44}}, 402)]:
+                          ({"limits": {"inference_budget_usd": 0.54}}, 402)]:
         for endpoint in [preview, t.path]:
             assert t.ann.post(endpoint, headers=headers, json={**body, **patch}).status_code == status
     assert t.ann.post(preview, headers=H, json=body).is_success
