@@ -333,7 +333,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         const href = guest ? `/gyms/${flashCourse.runtime(paper.course,item.slug)}/${item.slug}` : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small"><a href="/">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
+      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
     </section>`;
   }
 
@@ -486,7 +486,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
 
   // "Read any paper": paste an arXiv or Hugging Face link; the board opens its path or drafts one on the spot.
   function anyPaperHtml() {
-    if (guestMode()) return `<p class="small muted paper-any"><a href="/">Sign in</a> to open any arXiv paper as a paper path.</p>`;
+    if (guestMode()) return `<p class="small muted paper-any"><a href="/?signin=1#/papers">Sign in</a> to open any arXiv paper as a paper path.</p>`;
     return `<form class="panel paper-any" data-any>
       <label for="paper-any-link"><b>Read any paper</b> <span class="muted small">Paste an arXiv or Hugging Face paper link. If GymHub has no path for it yet, one is drafted from the PDF now (about a minute).</span></label>
       <div class="paper-any-row"><input id="paper-any-link" type="url" inputmode="url" placeholder="https://arxiv.org/abs/2205.14135" autocomplete="off" required>

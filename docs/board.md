@@ -71,7 +71,9 @@ Guests use the same **Learn** search, course outlines, contents drawer, quizzes 
 
 **Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading, GPU or hosted compute, agents, AI tutoring, generated plans and team competitions.
 
-Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Signing in does not transfer guest work to an account. Anyone using the same profile can see it. **Clear guest data** removes just the guest records on this device.
+When you sign in, check the account shown before choosing **Keep my work**. GymHub moves guest plans, notes, code drafts, written answers, checklists, paper bookmarks and practice history into that account in this browser. You can choose **Leave separate** and return later through **Keep guest work…** in the account menu. Anyone using the same browser profile can see guest data. Only move work that belongs to you.
+
+The transfer does not sync across devices, submit answers or award grades. Find ungraded exercise history on Home. Existing member drafts take priority. Conflicting drafts and guest simulations remain in guest mode. Older shared drafts without an owner stay untouched and do not load into member editors. **Clear guest data** removes only the remaining guest records on this device.
 
 ## Where to start
 

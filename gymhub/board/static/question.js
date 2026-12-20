@@ -134,6 +134,14 @@ async function renderQuestion(gymId, slug, data) {
   const { problem, gym } = data;
   setCrumbs([["Learn", "#/gyms"], [gymId === flashCourse.id ? flashCourse.title : gym.title || gymId, `#/gym/${gymId}`], [problem.title, null]]);
   const progress = data.progress || {};
+  // Guest answers can prefill an untouched form, but never create member grades.
+  const practice = state.me && !state.guest && location.hash.startsWith("#/gym/")
+    ? guestTransfer.question(gymId, slug) : {};
+  const answer = problem.last_answer ?? practice.answer;
+  const restoreChecks = problem.kind === "checklist" && Array.isArray(practice.checks) && !progress.langs?.checklist;
+  const separateAnswer = problem.last_answer != null && practice.answer != null &&
+    JSON.stringify(problem.last_answer) !== JSON.stringify(practice.answer);
+  const widgetProgress = restoreChecks ? {langs:{checklist:{checked:practice.checks}}} : progress;
   const solved = Object.values(progress.langs || {}).some((entry) => entry.first_solved);
   const tried = Object.values(progress.langs || {}).some((entry) => entry.attempts);
   let hintsShown = Math.max(0, progress.hints_seen || 0);
@@ -151,7 +159,11 @@ async function renderQuestion(gymId, slug, data) {
           ${exerciseMeta(problem)}</div>
         <div class="markdown q-statement">${md(problem.statement)}</div>
         <form id="q-form" onsubmit="return false">${questionWidget({ ...problem, slug },
-          location.hash.startsWith("#/ml100/weekly/") ? null : problem.last_answer, progress)}
+          location.hash.startsWith("#/ml100/weekly/") ? null : answer, widgetProgress)}
+          ${restoreChecks || (problem.last_answer == null && practice.answer != null) ?
+            '<p class="small muted">Guest draft restored. Submit to record it in your account.</p>' : ""}
+          ${separateAnswer ? `<details><summary>View your guest answer</summary>
+            <pre>${esc(typeof practice.answer === "string" ? practice.answer : JSON.stringify(practice.answer))}</pre></details>` : ""}
           <div class="q-actions"><button class="primary" id="q-submit" ${state.me || state.guest ? "" : "disabled"}>${action}</button>
             ${state.guest ? '<span class="muted small" id="q-storage" role="status">Progress stays in this browser</span>' : ""}
           </div>

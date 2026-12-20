@@ -941,11 +941,13 @@ function mountTransformerProject(host, gym, problem, model, output) {
     .catch(() => { slot.textContent = "Project tools unavailable. Your editor is still usable."; });
 }
 
-function draftKey(gym, slug, lang) {
-  if (gym === "distributed-gpu" && slug.startsWith("dist_transformer_")) {
-    return `gymhub:draft:${state.me.user.uid}:${gym}:${slug}:${lang}`;
-  }
-  return `gymhub:draft:${gym}:${slug}:${lang}`;
+// Older unscoped drafts have no reliable owner. Keep them out of every member editor.
+function draftKey(gym, slug, lang, uid = state.me.user.uid) {
+  return `gymhub:draft:${uid}:${gym}:${slug}:${lang}`;
+}
+
+function languageKey(gym) {
+  return state.guest ? "gymhub:guest:v1:lang:" + gym : "gymhub:lang:" + state.me.user.uid + ":" + gym;
 }
 
 function readDraft(gym, slug, lang) {
@@ -1057,7 +1059,7 @@ function flashComparison(root, gym, slug, lang, data) {
 
 function preferredLang(gym, problem) {
   try {
-    const saved = localStorage.getItem(`gymhub:lang:${gym}`);
+    const saved = localStorage.getItem(languageKey(gym));
     if (saved && problem.langs.includes(saved)) return saved;
   } catch {}
   return problem.langs[0];
@@ -1457,12 +1459,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     } else if (draft && draft.code !== machine) {
       setCode(draft.code);
       if (draft.base !== machine) {
-        showBanner("The file on your machine changed since you started this draft.", [
+        showBanner(draft.guest ? "Your guest draft differs from the file on your machine." :
+          "The file on your machine changed since you started this draft.", [
           { label: "Use the machine's version", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
           { label: "Keep my draft", run: () => { writeDraft(gymId, slug, lang, { code: editor.getValue(), base: machine }); showBanner(null); } },
         ]);
       } else {
-        showBanner("Unsaved draft from this browser.", [
+        showBanner(draft.guest ? "Guest draft restored in this browser. Still unsubmitted." : "Unsaved draft from this browser.", [
           { label: "Discard draft", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
         ]);
       }
@@ -1480,6 +1483,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   function saveGuestDraft() {
+    try { localStorage.setItem(languageKey(gymId), lang); } catch {}
     $("job-status").textContent = publicLibrary.saveCode(lang, editor.getValue())
       ? "Draft saved in this browser" : "Draft couldn’t be saved";
   }
@@ -1504,7 +1508,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   $("lang").addEventListener("change", () => {
     lang = $("lang").value;
-    try { localStorage.setItem(`gymhub:lang:${gymId}`, lang); } catch {}
+    try { localStorage.setItem(languageKey(gymId), lang); } catch {}
     loadLang();
     refreshCoach?.();
     tryButton.refresh();
@@ -1949,7 +1953,7 @@ function formatCases(cases) {
 // Mount the custom-cases editor in `host` for one exercise. Returns {read, count, dispose}.
 // With no Monaco (the plain editor on phones), the cases are a plain textarea too.
 function mountCases(host, monaco, gymId, slug, template, onChange = () => {}) {
-  const key = `gymhub:cases:${gymId}:${slug}`;
+  const key = `gymhub:cases:${state.me.user.uid}:${gymId}:${slug}`;
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem(key) || "{}");
@@ -2221,6 +2225,7 @@ async function route() {
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "ml100") await ml100.render(parts);
     else if (parts[0] === "prep") await interviewPrep.render(parts);
+    else if (parts[0] === "plans" && parts[1] === "scratch") await guestPractice.scratch(location.hash);
     else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "papers") await paperPaths.render(parts);
     else if (parts[0] === "compute") await renderCompute();
@@ -2283,7 +2288,12 @@ document.addEventListener("keydown", (event) => {
 
 let booted = false;
 
-async function boot() {
+// A history entry may predate sign-out or a transfer in this browser.
+window.addEventListener("pageshow", event => {
+  if (event.persisted) location.reload();
+});
+
+async function boot(signedIn = false) {
   // Invite links (#/invite/<code>) are remembered until sign-in uses them.
   const invite = location.hash.match(/^#\/invite\/([\w-]+)/);
   if (invite) {
@@ -2301,7 +2311,7 @@ async function boot() {
         try {
           await api("/api/auth/accept-invite", { method: "POST", body: JSON.stringify({ invite }) });
           try { sessionStorage.removeItem("gymhub:invite"); } catch {}
-          return boot();
+          return boot(true);
         } catch (inviteError) {
           try { sessionStorage.removeItem("gymhub:invite"); } catch {}
           renderNoAccess(error.email, inviteError.message);
@@ -2323,9 +2333,13 @@ async function boot() {
     // Already signed in: a pilot invite still opens environment tasks for this account.
     try { sessionStorage.removeItem("gymhub:invite"); } catch {}
     const joined = await api("/api/me/invite", { method: "POST", body: JSON.stringify({ invite: leftover }) }).catch((error) => ({ error: error.message }));
-    if (joined.pilot && !me.env_tasks) return boot();
+    if (joined.pilot && !me.env_tasks) return boot(signedIn);
     if (joined.error) alert(joined.error);
   }
+  const fromGuest = new URLSearchParams(location.search).has("signin");
+  if (fromGuest) history.replaceState(null, "", "/" + location.hash);
+  if (signedIn || fromGuest) await guestTransfer.offer(me.user);
+  document.body.classList.remove("signed-out");
   state.me = me;
   state.practicePaths = [];
   state.learnFilters = null;
@@ -2413,8 +2427,7 @@ async function renderSignIn(message = "") {
       try {
         await api("/api/auth/google", { method: "POST", body: JSON.stringify({ credential, invite: pendingInvite() }) });
         try { sessionStorage.removeItem("gymhub:invite"); } catch {}
-        document.body.classList.remove("signed-out");
-        boot();
+        boot(true);
       } catch (error) {
         document.getElementById("signin-error").textContent = error.message;
       }
@@ -2480,8 +2493,7 @@ async function renderLocalSignIn(config, invite, message = "") {
       } else {
         await api("/api/auth/password", { method: "POST", body: JSON.stringify(data) });
       }
-      document.body.classList.remove("signed-out");
-      boot();
+      boot(true);
     } catch (error) {
       document.getElementById("signin-error").textContent = error.message;
       button.disabled = false;
@@ -2565,12 +2577,18 @@ function renderUserMenu(me) {
   slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}" aria-label="Account menu">${userAvatar(user)}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
       <a href="#/profile">${studioIcon("user")} Profile</a>
+      ${guestTransfer.available(user.uid) ? '<button id="keep-guest">Keep guest work…</button>' : ""}
       <a href="#/settings">${studioIcon("settings")} Settings</a>
       <a href="#/compute">${studioIcon("chip")} Compute</a>
       ${user.is_admin ? `<a href="#/admin">${studioIcon("shield")} Admin</a>` : ""}
       ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">${studioIcon("logout")} Sign out</button>` : ""}
       ${me.auth === "iap" ? `<a href="/_gcp_iap/clear_login_cookie">${studioIcon("logout")} Switch Google account</a>` : ""}
     </div></details>`;
+  const keep = slot.querySelector("#keep-guest");
+  if (keep) keep.onclick = async () => {
+    keep.closest("details").open = false;
+    if (await guestTransfer.offer(user)) location.reload();
+  };
   const out = document.getElementById("sign-out");
   if (out)
     out.addEventListener("click", async () => {
@@ -2580,7 +2598,8 @@ function renderUserMenu(me) {
       state.learnFilters = null;
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
-      renderSignIn("You are signed out.");
+      // Drop account-specific route and in-memory editors before a different member signs in.
+      location.replace("/?signin=1");
     });
   slot.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => slot.querySelector("details").removeAttribute("open")));
 }
