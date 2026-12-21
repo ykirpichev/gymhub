@@ -253,8 +253,19 @@ function gpuLabel(machine) {
 function setRunnerPill(runners) {
   state.runners = runners || [];
   noteRunners(runners);
+  renderRunnerPill();
+}
+
+function renderRunnerPill() {
   const pill = document.getElementById("runner-pill");
-  const online = (runners || []).filter((runner) => runner.online);
+  if (!pill) return;
+  if (state.scratchRuntime) {
+    pill.className = "pill on";
+    pill.textContent = state.scratchRuntime;
+    pill.title = "Python scratchpad · No personal worker needed. Open Compute to see your machines.";
+    return;
+  }
+  const online = (state.runners || []).filter((runner) => runner.online);
   if (online.length) {
     const runner = online[0];
     // A dispatcher has no GPU of its own: it connects the board to the pool (#162).
@@ -369,7 +380,7 @@ function levelLabel(gym, difficulty) {
 
 function matchesActivity(problem, activity) {
   if (activity === "questions") return ["answer", "choice"].includes(problem.kind);
-  if (activity === "coding") return !problem.kind || problem.kind === "code";
+  if (activity === "coding") return !problem.kind || problem.kind === "code" || isGoLab(problem);
   return true;
 }
 
@@ -467,14 +478,58 @@ function runChart(runs, targets, next) {
 }
 
 // A gym is a path: a header with progress and Continue, filters, then one row per exercise.
+// The quantum course starts with a guided introduction before five core units and optional review.
+function quantumSyllabus(problems, guest = false) {
+  const units = [
+    ["quantum_intro", "bell_counts", "reduced_qubit", "Entanglement"],
+    ["symplectic_checks", "syndrome_collision", "optimal_recovery", "Error correction"],
+    ["phase_kickback", "sine_probe", "qpe_distribution", "Phase estimation"],
+    ["two_level_model", "coupling_gap", "price_experiment", "Spectroscopy"],
+    ["block_encoding", "identity_shift", "spectral_filter", "Qubitization"],
+  ];
+  const entries = new Map(problems.map(p => [p.slug, p]));
+  const link = (slug, label) => `<a href="#/gym/quantum-computing/${encodeURIComponent(slug)}" title="${esc(entries.get(slug).title)}">${label}</a>`;
+  const start = entries.get("quantum_start");
+  const foundations = start ? problems.filter(p => p.track === start.track) : [];
+  const minutes = group => group.reduce((total, p) => total + (Number(p.minutes) || 0), 0);
+  const introduction = foundations.length > 1 ? `<details class="qc-foundations">
+    <summary>Unit 0 · Why quantum computing? <small>${foundations.length} lessons · ${minutes(foundations)} min</small></summary>
+    <ol>${foundations.map(p => `<li>${link(p.slug, esc(p.title))}</li>`).join("")}</ol>
+  </details>` : start ? link(start.slug, "Course introduction") : "";
+  if (guest) {
+    if (!units.every(([slug]) => entries.has(slug))) return "";
+    return `<details class="qc-guest-map"><summary>Course syllabus</summary>
+      ${introduction}
+      <ol>${units.map(([slug, , lab, title]) => `<li>${link(slug, title)}${entries.has(lab) ? " · " + link(lab, "Python lab") : ""}</li>`).join("")}</ol>
+      <p>Use the worked examples and self-checks here. Sign in for graded problem sets and the final report.</p>
+    </details>`;
+  }
+  if (!["first_shot", "referee_report", ...units.flatMap(row => row.slice(0, 3))].every(id => entries.has(id))) return "";
+  return `<nav class="qc-syllabus" aria-label="Quantum computing syllabus">
+    <div class="qc-heading"><h3>Course syllabus</h3>${link("first_shot", "Review the fundamentals →")}</div>
+    ${introduction}
+    <div class="qc-units">${units.map(([lecture, practice, lab, title], i) => {
+      const group = problems.filter(p => p.track === entries.get(lecture).track);
+      const duration = minutes(group);
+      return `<div class="qc-unit">
+        <span class="qc-tag">Unit 0${i + 1}</span>
+        <strong>${link(lecture, title)}</strong><small>${duration} min</small>
+        <div>${link(practice, "Practice")} · ${link(lab, "Lab")}</div>
+      </div>`;
+    }).join("")}</div>
+    <div class="qc-final"><b>Final assignment</b> ${link("referee_report", "Review a quantum speedup claim →")}</div>
+  </nav>`;
+}
+
+
 async function renderGym(gymId) {
-  const data = await flashCourse.load(gymId);
+  const data = await loadCoursePath(gymId);
   if (data.packages && gymId !== data.gym.id) {
     gymId = data.gym.id;
-    history.replaceState(null, "", `#/gym/${gymId}`);
+    if (!state.guest) history.replaceState(null, "", `#/gym/${gymId}`);
   }
   const gym = data.gym;
-  rememberOutline(gymId, data); // coursenav.js: the exercise opened next shows Prev / Next at once
+  const {story} = rememberOutline(gymId, data);
   setCrumbs([["Learn", "#/gyms"], [gym.title, null]]);
   const problems = data.problems.map(problem => {
     const status = exerciseState(data.progress, data.tests_changed, problem);
@@ -485,12 +540,13 @@ async function renderGym(gymId) {
     return {...problem, status};
   });
   // Lessons are on the path (Continue may open one) but are reading, not exercises to count.
-  if (data.packages) return flashCourse.render(data, problems);
+  if (data.packages) return flashCourse.render(data, problems, story);
   const path = problems.filter((problem) => !problem.warmup);
   const practice = path.filter((problem) => problem.kind !== "lesson");
   const solved = practice.filter((problem) => problem.status.solved).length;
   const next = path.find((problem) => !problem.status.solved);
-  const summaries = Object.fromEntries((gym.tracks || []).map((track) => [track.name, track.summary]));
+  const summaries = Object.fromEntries((gym.tracks || []).map(track =>
+    [track.name, story?.chapters.get(track.name) || track.summary]));
   // Track finales (gymhub/medals.py): beating a track's boss earns its badge and counts the whole track as done.
   const bosses = Object.fromEntries((gym.tracks || []).filter((track) => track.boss).map((track) => [track.name, problems.find((problem) => problem.slug === track.boss)]).filter(([, boss]) => boss));
   const badges = Object.entries(bosses).filter(([, boss]) => boss.status.solved).map(([track]) => track);
@@ -505,56 +561,74 @@ async function renderGym(gymId) {
   const phoneCount = problems.filter(goodOnPhone).length;
   const offerPhone = smallScreen() && phoneCount > 0 && phoneCount < problems.length;
   filters.phone = offerPhone && readPhoneFilter();
-  const href = (problem) => `#/gym/${encodeURIComponent(gym.id)}/${encodeURIComponent(problem.slug)}`;
+  const href = problem => outlineHref(gym.id, problem);
 
   // Owners and editors fork from the Manage panel; the header offers it to learners only.
   const manages = gym.role === "owner" || gym.role === "editor";
   const forkButton = gym.can_fork && state.me?.can_run && !manages ? `<button class="small-button" id="fork-gym">Fork</button>` : "";
   // Shared and unlisted gyms stay on your Gyms page until you leave; public ones are listed for everyone.
   const leaveButton = gym.role !== "owner" && gym.visibility !== "public" ? `<button class="small-button ghost" id="leave-gym">Leave</button>` : "";
-  const reportButton = !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
+  const reportButton = !state.guest && !manages ? `<button class="small-button ghost" id="report-gym" title="Tell this board's admins something is wrong with this gym">Report</button>` : "";
   const description = (gym.description || "").trim();
-  const intro = gymId === "pytorch-numpy" ? "Build tensor fluency with short predictions, guided lessons and coding exercises."
-    : description.length <= 180 ? description : description.match(/^.{1,180}?[.!?](?=\s|$)/s)?.[0];
+  const intro = story?.hook || (description.length <= 180 ? description : description.split(/(?<=[.!?])\s+|\n/)[0]);
   const details = [
     description && description !== intro ? `<p>${esc(description)}</p>` : "",
     gymPathLine(data.path), sourcesList(gym.sources),
     gym.forked_from ? `<p class="muted small">Forked from ${esc(gym.forked_from.gym)} v${esc(gym.forked_from.version)}</p>` : "",
   ].join("");
   const time = gymTime(path);
+  const hardwareCourse = {
+    "chip-design": {number: 1, cover: "gd-wafer"},
+    "digital-design": {number: 2, cover: "gd-die"},
+    "computer-architecture": {number: 3, cover: "gd-cpu"},
+    "memory-systems": {number: 4, cover: "gd-memory"},
+  }[gymId];
   const stats = [
     tracks.length > 1 ? tracks.length + " tracks" : "",
     path.length > practice.length ? (path.length - practice.length) + (path.length - practice.length === 1 ? " lesson" : " lessons") : "",
+    gymId === "pytorch-numpy" ? practice.length + " graded exercises" : "",
     time, gym.requires?.gpu ? "GPU required" : "",
   ].filter(Boolean);
   view.innerHTML = `
-    <div class="studio course-page">
+    <div class="studio course-page${gymId === "quantum-computing" ? " qc-course" : ""}">
+    ${hardwareCourse?.number ? `<a class="gpu-path-link" href="#/gyms/gpu-design">From Transistors to Your Own GPU · Course ${hardwareCourse.number} of 8 ${studioIcon("arrow")}</a>` : ""}
     <section class="gym-intro">
       <div class="studio-head">
         <a href="#/gyms" class="course-back">${studioIcon("arrow")} All courses</a>
         <div class="gym-intro-actions">${visibilityBadge(gym)}${reportButton}${leaveButton}${forkButton}</div>
       </div>
-      <div class="studio-feature studio-banner">
+      <div class="studio-feature studio-banner${gymId === distributedLab ? " gpu-cover" : hardwareCourse?.cover ? " " + hardwareCourse.cover : ""}">
         <div class="course-stats">${studioIcon("book")} <span>${stats.map(part => part.replaceAll(" ", "&nbsp;")).join(" · ") || "Course"}</span></div>
         <h2>${esc(gym.title)}</h2>
         ${intro ? `<p>${esc(intro)}</p>` : ""}
+        ${story ? `<p>${esc(story.journey)}</p>` : ""}
+        ${gym.preview ? `<p>Try the sample activities below. <a href="/?signin=1#/gym/${esc(gymId)}">Create a free account</a> to unlock the full course.</p>` : ""}
         <div class="studio-actions">
           <span id="gym-next"></span>
+          ${gymId === "memory-systems" ? '<a class="button" href="/study/memory-systems#simulator">Open simulator</a>' : ""}
           ${practice.length ? `<span class="studio-progress">
             <progress aria-label="Course progress" value="${solved}" max="${practice.length}"></progress>
             ${solved} of ${practice.length} solved</span>` : ""}
         </div>
       </div>
+      ${gymId === "pytorch-numpy" && path.some(p => p.slug === "idioms_lesson" && !p.locked) ? `
+        <nav class="tensor-links" aria-label="Course shortcuts">
+          <a href="#/gym/pytorch-numpy/idioms_lesson">Idioms index</a>
+          <a href="/static/numpy-pytorch-idioms.ipynb" download>Download the idioms notebook</a>
+          ${path.some(p => p.slug === "token_project" && !p.locked) ? '<a href="#/gym/pytorch-numpy/token_project">Token classifier project</a>' : ""}
+        </nav>` : ""}
       <div class="course-info">
         ${details ? `<details class="course-details"><summary>Course details and requirements ${studioIcon("chevron")}</summary>${details}</details>` : ""}
         ${Object.keys(bosses).length ? `<div class="gym-badges" title="Beat a track's boss to earn its badge">${studioIcon("trophy")} ${badges.length} of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}
-        ${exerciseCoach.overview(gymId, practice, data.mastery)}
+        ${exerciseCoach.overview(gymId, practice.filter(p => !p.sharedLab), data.mastery)}
         ${data.calibration ? `<div class="gym-badges" title="The median miss of your bets before a bench, over ${data.calibration.bets} bets">${studioIcon("target")} Your bets land within ${data.calibration.within}% (${data.calibration.bets} bets)</div>` : ""}
       </div>
       ${gym.machine_note ? `<div class="notice" id="machine-note">${esc(gym.machine_note)}</div>` : ""}
       ${data.diagnostic ? courseDiagnostic.entry(gymId, data.diagnostic) : ""}
     </section>
     ${gymId === "pytorch-numpy" ? '<section class="panel tensor-entry" aria-label="Adaptive practice"><a href="#/plans/map">Explore interactive drills →</a></section>' : ""}
+    ${gymId === "quantum-computing" ? quantumSyllabus(path) : ""}
+    ${relatedActivities(gymId)}
     <div class="studio-head catalog-count"><h2>Course outline</h2><span id="f-count" role="status"></span>
       <button id="clear-course" hidden>Clear filters</button></div>
     <div class="gym-filters" role="group" aria-label="Filter exercises">
@@ -606,8 +680,12 @@ async function renderGym(gymId) {
     const levelPractice = gym.levels && filters.level ? practice.filter(p => p.difficulty === filters.level) : practice;
     const target = gym.levels ? shown.find(p => !p.warmup && !p.status.solved) : next;
     const label = gym.levels && filters.level ? levelLabel(gym, filters.level) : "";
-    const started = gym.levels ? shown.some(p => p.status.solved) : solved;
-    $("gym-next").innerHTML = target
+    const started = gym.levels ? shown.some(p => p.status.solved) : gymId === distributedLab ? path.some(p => p.status.solved) : solved;
+    const samples = Object.entries(gym.sample_sections || {});
+    $("gym-next").innerHTML = samples.length
+      ? `<span class="sample-sections">${samples.map(([name, slug]) =>
+        `<a class="button" href="${courseHref(gymId, slug)}">Preview ${esc(name)} ${studioIcon("arrow")}</a>`).join("")}</span>`
+      : target
       ? `<a class="button" href="${href(target)}" title="${esc(target.title)}">${started ? "Continue" : "Start"}${label ? " " + esc(label) : ""} ${studioIcon("arrow")}</a>`
       : !next || shown.length ? `<span class="badge good">${next ? "Selection complete" : "all solved"}</span>` : "";
     if (gym.levels) {
@@ -624,7 +702,7 @@ async function renderGym(gymId) {
     const row = (problem) => `<a class="ex-row${problem === target ? " next" : ""}" href="${href(problem)}">
         <span class="mark ${problem.status.cls}${problem.status.changed ? " tests-changed" : ""}" title="${esc(problem.status.title)}" aria-label="${esc(problem.status.title)}">${problem.status.cls === "none" ? activityIcon(problem.kind) : problem.status.mark}${problem.status.changed ? "*" : ""}</span>
         <span class="ex-title">${esc(problem.title)}${medalTag(medalOf(problem))}${exerciseCoach.level(data.mastery?.[problem.slug]) ? ` <span class="badge good">${exerciseCoach.level(data.mastery[problem.slug])}</span>` : ""}${problem.warmup ? ` <span class="badge">example</span>` : ""}${bosses[problem.track || ""] === problem ? ` <span class="badge boss" title="The track's finale: solve it to earn the track's badge">boss</span>` : ""}${problem === target ? ` <span class="badge run">Up next</span>` : ""}</span>
-        <span class="ex-kind">${esc(courseKind(problem) || "Code")}</span>
+        <span class="ex-kind">${problem.locked ? "Sign in" : esc(courseKind(problem) || "Code")}</span>
         <span class="ex-duration">${problem.minutes ? studioIcon("clock") + Number(problem.minutes) + " min" : ""}</span>
         <span class="level ${esc(problem.difficulty)}">${esc(levelLabel(gym, problem.difficulty))}</span>
         ${studioIcon("arrow")}</a>`;
@@ -639,14 +717,15 @@ async function renderGym(gymId) {
         : `<a class="muted small" href="${href(boss)}" title="Already know this? Solve the boss and the whole track counts as done">Know it already? Try the boss →</a>`) : "";
       return `<header class="track-head">
         <span class="path-step"><span class="visually-hidden">Track </span>${tracks.indexOf(track) + 1}</span>
-        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}</div>
+        <div><h3>${esc(track)}</h3>${summaries[track] ? `<p class="track-summary">${esc(summaries[track])}</p>` : ""}${bossLine}
+          ${labLinksHtml(data.labLinks, track)}</div>
         ${counted.length ? `<span class="studio-progress"><progress aria-label="Track progress" value="${done}" max="${counted.length}"></progress>
           ${done} / ${counted.length}</span>` : ""}</header>`;
     };
     $("ex-list").innerHTML =
       groups
         .filter(([, items]) => items.length)
-        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${items.map(row).join("")}</section>`)
+        .map(([track, items]) => `<section class="panel course-track">${track ? trackHead(track) : ""}${courseRows(items, row, story)}</section>`)
         .join("") || `<p class="panel muted">${problems.length ? "No activities match these filters." : "No exercises."}</p>`;
     const minutes = shown.reduce((sum, p) => sum + (Number(p.minutes) || 0), 0);
     const count = shown.length === problems.length ? shown.length : `${shown.length} of ${problems.length}`;
@@ -872,8 +951,21 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
   return api;
 }
 
-function draftKey(gym, slug, lang) {
-  return `gymhub:draft:${gym}:${slug}:${lang}`;
+function mountTransformerProject(host, gym, problem, model, output) {
+  if (gym !== "distributed-gpu" || !problem.slug.startsWith("dist_transformer_") || !model) return;
+  const slot = document.createElement("div");
+  host.prepend(slot);
+  import("/static/transformer-project.js").then(project => project.mount(slot, problem, model, output))
+    .catch(() => { slot.textContent = "Project tools unavailable. Your editor is still usable."; });
+}
+
+// Older unscoped drafts have no reliable owner. Keep them out of every member editor.
+function draftKey(gym, slug, lang, uid = state.me.user.uid) {
+  return `gymhub:draft:${uid}:${gym}:${slug}:${lang}`;
+}
+
+function languageKey(gym) {
+  return state.guest ? "gymhub:guest:v1:lang:" + gym : "gymhub:lang:" + state.me.user.uid + ":" + gym;
 }
 
 function readDraft(gym, slug, lang) {
@@ -901,6 +993,7 @@ function flashComparison(root, gym, slug, lang, data) {
   // Seven timed iterations of each bundled reference on Modal T4, 2026-12-13.
   const example = {triton: [14.6847, 4.5222, 5.5632, 5.5150], cuda: [82.7703, 7.7669, 7.7763, 7.8247]};
   const native = Object.hasOwn(flashHardware, slug);
+  if (state.guest && native) return;
   const stages = native ? Object.keys(flashHardware) : ["fa1", "fa2", "fa3", "fa4"];
   const label = key => native ? flashHardware[key] : key.toUpperCase();
   if (gym !== "flash-kernels" || !stages.includes(slug) || !root || !data) return;
@@ -931,10 +1024,10 @@ function flashComparison(root, gym, slug, lang, data) {
 
   async function load() {
     try {
-      const records = await Promise.all(stages.map(s => s === slug ? data :
+      const records = await Promise.all(stages.map(s => state.guest || s === slug ? data :
         api(`/api/gyms/flash-kernels/problems/${s}`)));
       if (!panel.isConnected) return;
-      if (records.some(r => !r.problem.tests_hash || r.problem.tests_hash !== data.problem.tests_hash)) {
+      if (!state.guest && records.some(r => !r.problem.tests_hash || r.problem.tests_hash !== data.problem.tests_hash)) {
         results.textContent = "The workloads differ. Refresh to check for a course update.";
         return;
       }
@@ -943,7 +1036,7 @@ function flashComparison(root, gym, slug, lang, data) {
       const latest = gpu => Math.max(...rows.map(row => row[gpu]?.at || 0));
       devices.sort((a, b) => latest(b) - latest(a));
       device.replaceChildren(...devices.map(gpu => new Option(gpu, gpu)));
-      if (!devices.length) device.add(new Option("Your runs", ""));
+      if (!devices.length && !state.guest) device.add(new Option("Your runs", ""));
       const sample = new Option("Example · T4", "");
       sample.dataset.example = "true";
       if (!native) device.add(sample);
@@ -984,7 +1077,7 @@ function flashComparison(root, gym, slug, lang, data) {
 
 function preferredLang(gym, problem) {
   try {
-    const saved = localStorage.getItem(`gymhub:lang:${gym}`);
+    const saved = localStorage.getItem(languageKey(gym));
     if (saved && problem.langs.includes(saved)) return saved;
   } catch {}
   return problem.langs[0];
@@ -994,12 +1087,12 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   const scope = state.selectionScope;
   const origin = slug;
   const url = `/api/gyms/${encodeURIComponent(gymId)}/problems/${encodeURIComponent(slug)}`;
-  const scratchKey = "gymhub:check:" + JSON.stringify([state.me.user.uid, gymId, origin]);
+  const scratchKey = "gymhub:check:" + JSON.stringify([state.me?.user.uid, gymId, origin]);
   let saved;
   if (review) {
     try { saved = JSON.parse(sessionStorage.getItem(scratchKey)); } catch {}
   }
-  const data = review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
+  const data = state.guest ? publicLibrary.detail() : review ? await api(url + "/independent-check?resume=" + encodeURIComponent(saved?.id || ""),
     {method:"POST", body:"{}"}) : await api(url);
   if (state.selectionScope !== scope) return;
   const { problem, gym } = data;
@@ -1007,12 +1100,12 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   else Object.assign(scope, {gym:gymId, reading:problem, coding:!problem.kind || problem.kind === "code"});
   if (problem.kind && problem.kind !== "code") return renderQuestion(gymId, slug, data);
   // The IDE view needs a wide screen; phones get the simple page whatever was chosen on a desktop.
-  if (viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
+  if (!state.guest && viewMode() === "ide" && !review && !prep && !smallScreen()) return renderIde(gymId, slug);
   setCrumbs([["Learn", "#/gyms"], [flashCourse.canonical(gymId) === flashCourse.id ? flashCourse.title : gym.title || gymId, `#/gym/${flashCourse.canonical(gymId)}`], [problem.title, null]]);
   const langMeta = Object.fromEntries((gym.langs || []).map((lang) => [lang.id, lang]));
   let lang = preferredLang(gymId, problem);
   let current = problem.current || {};
-  const plain = editorKind() === "plain";
+  let plain = editorKind() === "plain";
   // Gyms with medals race the baseline: Bench sits beside Submit, with an optional bet.
   const raced = Boolean(data.medals?.thresholds && problem.benchable);
   // Review: solve again from the starter. Drafts are kept apart and the saved solution is never touched.
@@ -1053,6 +1146,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       <section class="right">
         <div class="toolbar">
           <select id="lang" aria-label="Programming language">${problem.langs.map((id) => `<option value="${esc(id)}">${esc(langMeta[id]?.label || id)}</option>`).join("")}</select>
+          ${review ? "" : quickRefresher.button(gymId + "/" + slug, lang)}
           <span id="lang-status" class="muted small"></span>
           <div class="spacer"></div>
           <select id="run-on" class="run-on hidden" aria-label="Run on"></select>
@@ -1098,7 +1192,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     $("btn-test").title = "Check in a scratch copy without changing your saved solution";
     $("editor").insertAdjacentHTML("beforebegin", `<div class="review-note"><span id="check-instructions"><b>${title} · ${esc(data.origin_title)}</b>
       ${origin !== slug ? `Apply what you learned to ${esc(problem.title)}. ` : ""}
-      Work from the starter without hints or AI. Submit keeps your saved solution intact.</span>
+      Work from the starter without hints or AI. Coach is available after you pass. Submit keeps your saved solution intact.</span>
       <a href="#/gym/${encodeURIComponent(gymId)}/${encodeURIComponent(slug)}">Return to practice</a>
       <button class="ghost small-button" id="copy-check">Copy attempt</button></div>`);
     $("copy-check").onclick = async event => {
@@ -1113,7 +1207,14 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
   $("lang").value = lang;
   if (!data.owner) $("btn-machine").textContent = "Reload my saved code";
-  if (!state.me?.can_run) {
+  if (state.guest) {
+    for (const id of ["btn-cases", "btn-machine", "btn-ide", "bench-profile"])
+      $(id)?.closest("button, label")?.classList.add("hidden");
+    $("btn-save").title = "Save this draft in this browser";
+    $("tabs").querySelector('[data-tab="history"]').hidden = true;
+    $("btn-test").title = "Sign in to submit for full testing";
+    $("tab-tutor").innerHTML = publicLibrary.gate("use Coach");
+  } else if (!state.me?.can_run) {
     for (const id of ["btn-run", "btn-test", "btn-bench"]) {
       $(id).disabled = true;
       $(id).title = "Running code is not enabled for members yet.";
@@ -1156,6 +1257,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
         studySkills.noteHelp("answer/#/gym/"+gymId+"/"+slug,location.hash,"hint");
         hintsShown++;
         renderHints();
+        if (state.guest) return publicLibrary.hint(data.progress, hintsShown);
         api("/api/jobs", { method: "POST", body: JSON.stringify({ gym: gymId, slug, action: "hint", options: { count: hintsShown } }) }).catch(() => {});
       });
   }
@@ -1193,6 +1295,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     }
   }
   function showTab(tab) {
+    if ($("problem-pane").classList.contains("hidden")) {
+      document.querySelector('.workspace.editor-focus [data-layout="focus"]')?.click();
+      if ($("problem-pane").classList.contains("hidden")) document.querySelector('[data-layout="problem"]')?.click();
+    }
     $("tabs").querySelector(`[data-tab="${tab}"]`)?.click();
   }
 
@@ -1264,7 +1370,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   });
 
   // Editor: Monaco, or on phones a plain textarea (Monaco is not loaded at all then).
-  const monaco = plain ? null : await loadMonaco();
+  const monaco = plain ? null : await loadMonaco().catch(error => {
+    if (!state.guest) throw error;
+    plain = true;
+    $("editor").closest(".workspace").classList.add("plain");
+    $("btn-editor-kind").textContent = "Use the full editor";
+    return null;
+  });
   if (state.selectionScope !== scope) return;
   if (monaco) registerCompletions(monaco);
   const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -1304,25 +1416,38 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   if (monaco) document.fonts?.ready.then(() => monaco.editor.remeasureFonts());
   let suppress = false;
 
-  const tryButton = browserRun.attach($("btn-try"), $("output"), () => ({ problem, lang, code: editor.getValue() }),
+  const examples = state.guest && problem.examples
+    ? guestPractice.examples(problem, editor, $("btn-run"), $("output"), ok => {
+        publicLibrary.record(data.progress, "python", ok);
+        updateLangStatus();
+      }) : null;
+  const canTry = () => examples && lang === "python";
+  const tryButton = state.guest ? {refresh() {
+    examples?.stop();
+    $("btn-run").textContent = canTry() ? "Run examples" : "Run";
+    $("btn-run").title = canTry() ? "Run examples in this browser" : "Sign in for compute";
+    $("output").textContent = canTry() ? "Run Python examples here. Drafts stay in this browser."
+      : "Drafts stay in this browser. Sign in for compute and full tests.";
+  }} : browserRun.attach($("btn-try"), $("output"), () => ({ problem, lang, code: editor.getValue() }),
     (text) => ($("job-status").textContent = text));
-  if (!state.me?.can_run && browserRun.available(problem, lang)) {
+  if (state.guest) tryButton.refresh();
+  else if (!state.me?.can_run && browserRun.available(problem, lang)) {
     $("output").textContent += "\nTry in browser runs the exercise's examples on your code right here.";
   }
 
-  const cases = mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
+  const cases = state.guest ? null : mountCases($("cases-host"), monaco, gymId, slug, problem.case_template, (count) => {
     $("cases-count").textContent = count ? `(${count})` : "";
   });
-  state.disposers.push(() => cases.dispose());
+  state.disposers.push(() => cases?.dispose());
   try {
-    if (localStorage.getItem("gymhub:cases-open") === "1") $("cases-host").classList.remove("hidden");
+    if (cases && localStorage.getItem("gymhub:cases-open") === "1") $("cases-host").classList.remove("hidden");
   } catch {}
   $("btn-cases").addEventListener("click", () => {
     const hidden = $("cases-host").classList.toggle("hidden");
     try {
       localStorage.setItem("gymhub:cases-open", hidden ? "0" : "1");
     } catch {}
-    cases.layout();
+    cases?.layout();
   });
 
   function showBanner(html, actions = []) {
@@ -1343,24 +1468,28 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   function loadLang() {
+    quickRefresher.language(lang);
     if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
-    const draft = review ? null : readDraft(gymId, slug, lang);
+    const draft = review || state.guest ? null : readDraft(gymId, slug, lang);
     // Nothing from a machine yet: begin from the starter (usually one solve(...) function).
     const start = machine || problem.starters?.[lang] || "";
     if (monaco) {
       completionModes.set(editor.getModel(), lang);
       monaco.editor.setModelLanguage(editor.getModel(), langMeta[lang]?.editor || "python");
     }
-    if (draft && draft.code !== machine) {
+    if (state.guest) {
+      setCode(publicLibrary.code(lang) ?? start);
+    } else if (draft && draft.code !== machine) {
       setCode(draft.code);
       if (draft.base !== machine) {
-        showBanner("The file on your machine changed since you started this draft.", [
+        showBanner(draft.guest ? "Your guest draft differs from the file on your machine." :
+          "The file on your machine changed since you started this draft.", [
           { label: "Use the machine's version", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
           { label: "Keep my draft", run: () => { writeDraft(gymId, slug, lang, { code: editor.getValue(), base: machine }); showBanner(null); } },
         ]);
       } else {
-        showBanner("Unsaved draft from this browser.", [
+        showBanner(draft.guest ? "Guest draft restored in this browser. Still unsubmitted." : "Unsaved draft from this browser.", [
           { label: "Discard draft", run: () => { writeDraft(gymId, slug, lang, null); loadLang(); } },
         ]);
       }
@@ -1372,16 +1501,46 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     updateLangStatus();
   }
   loadLang();
-  if (!review) {
+  function mountCoach() {
     refreshCoach = exerciseCoach.mount($("tab-tutor"), gym, () => ({data, lang, code:editor.getValue(), shown:hintsShown}),
       () => { showTab("hints"); if (!hintsShown) $("btn-hint")?.click(); });
   }
 
+  if (!state.guest && !review) mountCoach();
+
+  function unlockReviewChat(banner) {
+    // Stay on the scratch problem, which can differ from the scheduled exercise.
+    gym.tutor = data.tutor_after_pass;
+    $("tabs").insertAdjacentHTML("beforeend", '<button data-tab="tutor">Coach</button>');
+    mountCoach();
+    Object.assign(scope, {gym:gymId, reading:problem, coding:true});
+    studyPlans.problemChat($("tab-statement"), problem, gymId);
+    studyPlans.selectionTools(scope);
+    if (exerciseCoach.canChat(gym, problem)) {
+      const chat = document.createElement("button");
+      chat.className = "review-chat";
+      chat.textContent = "Chat with Coach";
+      chat.onclick = () => {
+        showTab("tutor");
+        const input = $("tab-tutor").querySelector("textarea");
+        input.focus({preventScroll:true});
+        input.scrollIntoView({block:"center"});
+      };
+      banner.append(chat);
+    }
+  }
+
+  function saveGuestDraft() {
+    try { localStorage.setItem(languageKey(gymId), lang); } catch {}
+    $("job-status").textContent = publicLibrary.saveCode(lang, editor.getValue())
+      ? "Draft saved in this browser" : "Draft couldn’t be saved";
+  }
   editor.onDidChangeModelContent(() => {
     if (suppress) return;
     if (!checkPassed) $("banner").replaceChildren();
     const machine = current[lang] ?? "";
     const code = editor.getValue();
+    if (state.guest) return saveGuestDraft();
     if (review) {
       scratch.set(lang, code);
       if (!checkPassed) {
@@ -1393,9 +1552,11 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
     writeDraft(gymId, slug, lang, code === machine ? null : { code, base: existing?.base ?? machine });
   });
 
+  if (!review && !prep) mountTransformerProject($("tab-statement"), gymId, problem, editor, $("output"));
+
   $("lang").addEventListener("change", () => {
     lang = $("lang").value;
-    try { localStorage.setItem(`gymhub:lang:${gymId}`, lang); } catch {}
+    try { localStorage.setItem(languageKey(gymId), lang); } catch {}
     loadLang();
     refreshCoach?.();
     tryButton.refresh();
@@ -1472,9 +1633,20 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       }
       const due = job.mastery.due_at;
       banner.innerHTML = `<span><b>${level} · ${esc(data.origin_title)}</b> Check passed.${due ? ` Review again on ${new Date(due * 1000).toLocaleDateString()}.` : ""}</span>`;
+      unlockReviewChat(banner);
     } else {
       if (!unchanged()) return;
       banner.innerHTML = "<span><b>Problem solved.</b></span>";
+      const offer = exerciseCoach.reviewOffer(gym, problem, attempt, () => {
+        showTab("tutor");
+        return $("tab-tutor");
+      });
+      if (offer) {
+        const button = document.createElement("button");
+        button.textContent = offer.label;
+        button.onclick = offer.run;
+        banner.append(button);
+      }
       if (!problem.warmup && !data.mastery?.independent_at) {
         banner.insertAdjacentHTML("beforeend", `<a href="${exerciseCoach.path(gymId, slug)}">Start independent check</a>`);
       }
@@ -1506,9 +1678,10 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   let queueWarning = "";
-  function renderJob(job) {
+  function renderJob(job, source) {
     $("output").textContent = outputWithHost(job, job.status === "queued" ? queueWarning || "Waiting for a machine…" : "");
     $("output").scrollTop = $("output").scrollHeight;
+    $("tab-statement")?.querySelector(".transformer-project")?.onJob(job, source);
     const elapsed = job.started_at ? ` · ${(((job.finished_at || Date.now() / 1000) - job.started_at)).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("job-status").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.lang)}${elapsed}${mode}`;
@@ -1521,7 +1694,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
 
   async function poll(jobId, attempt) {
     try {
-      const job = await followJob(jobId, update => { if (state.selectionScope === scope) renderJob(update); });
+      const job = await followJob(jobId, update => { if (state.selectionScope === scope) renderJob(update, attempt.code); });
       activeJob = null;
       if (state.selectionScope !== scope) return;
       if (!review) studySkills.graded(gymId,slug,job);
@@ -1551,6 +1724,13 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   }
 
   async function submit(action, advance = false) {
+    if (state.guest) {
+      if (action === "save") return saveGuestDraft();
+      setOutputVisible(true);
+      if (action === "run" && canTry()) return examples.run();
+      $("banner").innerHTML = publicLibrary.gate(action === "test" ? "submit for full testing" : "use compute");
+      return;
+    }
     if (activeJob || (review && ((action === "test" && checkPassed) || !["run","test"].includes(action)))) return;
     if (action !== "save") setOutputVisible(true);
     const body = { gym: gymId, slug, lang, action };
@@ -1582,7 +1762,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       if (state.selectionScope !== scope) return;
       activeJob = id;
       queueWarning = warning || "";
-      renderJob({ status: "queued", action, lang, output: "" });
+      renderJob({ status: "queued", action, lang, slug, output: "" });
       poll(id, latestAttempt);
     } catch (error) {
       activeJob = null;
@@ -1603,6 +1783,7 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   });
   $("btn-editor-kind").addEventListener("click", () => {
     setEditorKind(plain ? "full" : "plain");
+    if (state.guest) return location.reload();
     route(); // the draft is kept in this browser, so nothing typed is lost
   });
   $("btn-ide")?.addEventListener("click", () => {
@@ -1614,12 +1795,16 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
   $("btn-bench").addEventListener("click", () => submit("bench"));
   $("btn-save").addEventListener("click", () => submit("save"));
   $("btn-cancel").addEventListener("click", () => activeJob && api(`/api/jobs/${activeJob}/cancel`, { method: "POST" }));
-  $("btn-machine").addEventListener("click", async () => {
+  if (!state.guest) $("btn-machine").addEventListener("click", async () => {
     await refreshProblem();
     writeDraft(gymId, slug, lang, null);
     loadLang();
   });
   $("btn-starter").addEventListener("click", () => {
+    if (state.guest) {
+      if (confirm("Replace your guest draft with the starter code?")) editor.setValue(problem.starters?.[lang] || "");
+      return;
+    }
     if (confirm("Replace your file with the blank starter? The old file is backed up on your machine.")) {
       writeDraft(gymId, slug, lang, null);
       submit("reset");
@@ -1639,14 +1824,14 @@ async function renderProblem(gymId, slug, review = false, prep = false) {
       output: {node: $("output"), set: setOutputVisible},
       extras: [{node: $("cases-host"), set(show) {
         $("cases-host").classList.toggle("hidden", !show);
-        if (show) cases.layout();
+        if (show) cases?.layout();
       }}],
     });
   }
 
   // Pick up edits made in a local editor (the board owner's own machine). A member's code lives only on
   // the board, so there is nothing to pick up; the runner pill has its own, cheaper refresh.
-  if (!review) state.refreshTimer = setInterval(async () => {
+  if (!state.guest && !review) state.refreshTimer = setInterval(async () => {
     if (activeJob || document.hidden || !data.owner) return;
     try {
       const before = current[lang];
@@ -1817,7 +2002,7 @@ function formatCases(cases) {
 // Mount the custom-cases editor in `host` for one exercise. Returns {read, count, dispose}.
 // With no Monaco (the plain editor on phones), the cases are a plain textarea too.
 function mountCases(host, monaco, gymId, slug, template, onChange = () => {}) {
-  const key = `gymhub:cases:${gymId}:${slug}`;
+  const key = `gymhub:cases:${state.me.user.uid}:${gymId}:${slug}`;
   let saved = {};
   try {
     saved = JSON.parse(localStorage.getItem(key) || "{}");
@@ -2032,11 +2217,24 @@ function setViewMode(mode) {
 
 // ---------- router ----------------------------------------------------------------------------
 
+function highlightNav(section) {
+  document.querySelectorAll("[data-nav]").forEach(link => {
+    const active = link.dataset.nav === section;
+    link.classList.toggle("active", active);
+    if (active) {
+      link.setAttribute("aria-current", "page");
+      const nav = link.parentElement;
+      if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
+    } else link.removeAttribute("aria-current");
+  });
+}
+
 async function route() {
   if (!state.me) {
     renderSignIn();
     return;
   }
+  const previousSlug = state.selectionScope?.reading?.slug;
   clearTimers();
   const scope = state.selectionScope = {};
   // Plan links can contain agent-written text. Let the importer validate their encoding.
@@ -2044,8 +2242,8 @@ async function route() {
   const parts = routeParts[0] === "plans" ? routeParts : routeParts.map(decodeURIComponent);
   view.innerHTML = `<p class="muted loading">Loading…</p>`;
   try {
-    if (parts[0] === "explore") {
-      // Explore is part of the Learn page now; old links land there.
+    if (parts[0] === "explore" || (parts[0] === "tasks" && !parts[1])) {
+      // Keep old catalog bookmarks without adding a second history entry.
       location.replace("#/gyms");
       return;
     }
@@ -2058,17 +2256,9 @@ async function route() {
     }
     const guided = pathFor(state.practicePaths, location.hash);
     // Hash navigation from the bottom of a long lesson can otherwise hide the resume action.
-    if (guided || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
-    const section = guided ? "tasks" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay"].includes(parts[0]) ? "tasks" : "home";
-    document.querySelectorAll("[data-nav]").forEach(link => {
-      const active = link.dataset.nav === section;
-      link.classList.toggle("active", active);
-      if (active) {
-        link.setAttribute("aria-current", "page");
-        const nav = link.parentElement;
-        if (nav.scrollWidth > nav.clientWidth) nav.scrollLeft = link.offsetLeft - nav.offsetLeft - 12;
-      } else link.removeAttribute("aria-current");
-    });
+    if (guided || parts[0] === "gyms" || parts[0] === "tasks" || !parts.length) window.scrollTo(0, 0);
+    const section = guided ? "gyms" : ["profile", "settings", "account"].includes(parts[0]) ? null : ["gym", "gyms", "ml100", "new-gym", "edit-gym"].includes(parts[0]) ? "gyms" : ["compute", "admin", "plans", "papers"].includes(parts[0]) ? parts[0] : ["arena", "challenge", "teams", "team-join"].includes(parts[0]) ? "challenge" : ["prep", "task", "tasks", "scenarios", "scenario", "skills", "replay", "workspace"].includes(parts[0]) ? "gyms" : "home";
+    highlightNav(section);
     if (parts[0] === "admin" && parts[1] === "arena") await renderArenaPreview();
     else if (parts[0] === "admin") await renderAdmin();
     else if (parts[0] === "account" || parts[0] === "settings") await renderAccount();
@@ -2077,9 +2267,14 @@ async function route() {
     else if (parts[0] === "new-gym") await renderEditor(null);
     else if (parts[0] === "edit-gym" && parts.length === 2) await renderEditor(parts[1]);
     else if (parts[0] === "join" && parts.length === 3) await renderJoin(parts[1], parts[2]);
+    else if (parts[0] === "gyms" && parts[1] === "gpu-design") {
+      const program = await import("./gpu-design.js");
+      await program.render();
+    }
     else if (parts[0] === "gyms") await renderGyms();
     else if (parts[0] === "ml100") await ml100.render(parts);
     else if (parts[0] === "prep") await interviewPrep.render(parts);
+    else if (parts[0] === "plans" && parts[1] === "scratch") await guestPractice.scratch(location.hash);
     else if (parts[0] === "plans") await studyPlans.render(parts);
     else if (parts[0] === "papers") await paperPaths.render(parts);
     else if (parts[0] === "compute") await renderCompute();
@@ -2089,7 +2284,7 @@ async function route() {
     else if (parts[0] === "tasks" && parts[1] === "benchmarks") await agentBench.render(parts[2]);
     else if (parts[0] === "tasks" && parts[1] === "lab") visualLabs.render(parts[2]);
     else if (parts[0] === "tasks" && parts[1] === "drill") renderDrill(parts[2]);
-    else if (parts[0] === "tasks") await renderEnvTasks();
+    else if (parts[0] === "tasks") location.replace("#/gyms");
     else if (parts[0] === "workspace" && (parts.length === 2 || parts[2] === "attempt") && state.me.env_tasks && state.me.hosted_agents)
       await renderHostedWorkspace(parts[1], parts[2] === "attempt");
     else if (parts[0] === "task" && parts.length === 3 && state.me.env_tasks) await renderEnvTask(parts[1], parts[2]);
@@ -2112,9 +2307,15 @@ async function route() {
         parts[1] = flashCourse.id;
         history.replaceState(null, "", courseHref(parts[1], parts[2]));
       }
+      if (parts[1] === distributedLab && parts[3] === "in" && distributedParents.includes(parts[4])) {
+        const parent = await courseOutline(parts[4]);
+        if (parent.problems.some(item => item.sharedLab && item.slug === parts[2])) scope.labParent = parts[4];
+      }
       await renderProblem(flashCourse.runtime(parts[1], parts[2]), parts[2]); // hands code exercises to the IDE view when that is chosen
+      // A superseded lesson may finish loading after the next exercise has rendered.
+      if (state.selectionScope !== scope) return;
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
-      await mountCourseNav(parts[1], parts[2]); // Prev / Next and Contents (not in the IDE view, which has its tree)
+      await mountCourseNav(scope.labParent || parts[1], parts[2], previousSlug);
     }
     else await renderHome();
     const independentCheck = parts[1] === "retention" || (parts[0] === "papers" && parts[2] === "pilot");
@@ -2138,7 +2339,13 @@ document.addEventListener("keydown", (event) => {
 
 let booted = false;
 
-async function boot() {
+// A history entry may predate sign-out or a transfer in this browser.
+window.addEventListener("pageshow", event => {
+  if (event.persisted) location.reload();
+});
+
+async function boot(signedIn = false) {
+  aiPicker.reset();
   // Invite links (#/invite/<code>) are remembered until sign-in uses them.
   const invite = location.hash.match(/^#\/invite\/([\w-]+)/);
   if (invite) {
@@ -2156,7 +2363,7 @@ async function boot() {
         try {
           await api("/api/auth/accept-invite", { method: "POST", body: JSON.stringify({ invite }) });
           try { sessionStorage.removeItem("gymhub:invite"); } catch {}
-          return boot();
+          return boot(true);
         } catch (inviteError) {
           try { sessionStorage.removeItem("gymhub:invite"); } catch {}
           renderNoAccess(error.email, inviteError.message);
@@ -2178,18 +2385,23 @@ async function boot() {
     // Already signed in: a pilot invite still opens environment tasks for this account.
     try { sessionStorage.removeItem("gymhub:invite"); } catch {}
     const joined = await api("/api/me/invite", { method: "POST", body: JSON.stringify({ invite: leftover }) }).catch((error) => ({ error: error.message }));
-    if (joined.pilot && !me.env_tasks) return boot();
+    if (joined.pilot && !me.env_tasks) return boot(signedIn);
     if (joined.error) alert(joined.error);
   }
+  const fromGuest = new URLSearchParams(location.search).has("signin");
+  if (fromGuest) history.replaceState(null, "", "/" + location.hash);
+  if (signedIn || fromGuest) await guestTransfer.offer(me.user);
+  document.body.classList.remove("signed-out");
   state.me = me;
   state.practicePaths = [];
-  state.taskFilters = null;
+  state.learnFilters = null;
   document.getElementById("nav-needs")?.remove();
   if (me.env_tasks && typeof envNavNeeds === "function") envNavNeeds(true);
   renderUserMenu(me);
   watchMachines();
   if (!booted) {
     booted = true;
+    window.removeEventListener("hashchange", publicBookmark);
     await api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {});
     setInterval(() => !document.hidden && state.me && api("/api/runners").then((data) => setRunnerPill(data.runners)).catch(() => {}), 30000);
     window.addEventListener("hashchange", route);
@@ -2207,27 +2419,55 @@ function pendingInvite() {
   }
 }
 
+// Old bookmarks keep the personalized workspace for members. A deliberate
+// sign-in link preserves the original destination through authentication.
+function publicBookmark() {
+  if (state.me || pendingInvite() || new URLSearchParams(location.search).has("signin")) return false;
+  const hash = location.hash;
+  const course = hash.match(/^#\/gym\/([\w-]+)(?:\/([\w-]+))?\/?$/);
+  let path;
+  if (/^#\/(gyms|explore)\/?$/.test(hash)) path = "/gyms";
+  else if (/^#\/(gyms\/gpu-design|skills|prep|ml100)(\/|$)/.test(hash)) {
+    path = publicLibrary.href(hash);
+    if (path.includes("?signin=")) return false;
+  }
+  else if (hash.startsWith("#/gym/flash-attention/study")) path = "/study/flash-attention#" + (hash.split("/")[4] || "");
+  else if (course) {
+    const [, gym, slug] = course;
+    path = "/gyms/" + flashCourse.runtime(gym, slug) + (slug ? "/" + slug : "");
+  } else if (hash === "#/papers") path = "/papers";
+  else if (/^#\/(papers|tasks|arena)(\/|$)/.test(hash)) path = "/guest" + hash;
+  if (!path) return false;
+  location.replace(path);
+  return true;
+}
+
 async function renderSignIn(message = "") {
+  aiPicker.reset();
+  if (publicBookmark()) return;
+  if (!booted) window.addEventListener("hashchange", publicBookmark);
   clearTimers();
   document.body.classList.remove("ide-mode");
   document.body.classList.add("signed-out");
   const config = await api("/api/auth/config").catch(() => ({}));
   const invite = pendingInvite();
   if (config.mode === "local") return renderLocalSignIn(config, invite, message);
+  const courseEntry = !invite && new URLSearchParams(location.search).has("signin") && location.hash.startsWith("#/gym/");
   view.innerHTML = `
-    <section class="signin landing-hero ${invite ? "joining" : ""}">
-      ${goalIntro(true, invite)}
+    <section class="signin landing-hero ${invite || courseEntry ? "joining" : ""}">
+      ${goalIntro(true, invite || courseEntry)}
       <div class="signin-card">
-        <h2>Sign in to GymHub</h2>
-        ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
+        ${invite || courseEntry ? "" : '<span class="logo big" aria-hidden="true"></span>'}
+        <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
+        ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` :
+          courseEntry ? "" : '<p class="muted">Save your progress, build a study plan and connect your own CPU or GPU.</p>'}
         <div id="google-button"></div>
         <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
-    ${invite ? "" : paperPaths.feature(true)}
-    ${landingSections(config)}`;
+    ${landingSections(config, invite || courseEntry)}`;
   bindGoal();
   renderShowcase();
   if (!config.google_client_id) {
@@ -2241,8 +2481,7 @@ async function renderSignIn(message = "") {
       try {
         await api("/api/auth/google", { method: "POST", body: JSON.stringify({ credential, invite: pendingInvite() }) });
         try { sessionStorage.removeItem("gymhub:invite"); } catch {}
-        document.body.classList.remove("signed-out");
-        boot();
+        boot(true);
       } catch (error) {
         document.getElementById("signin-error").textContent = error.message;
       }
@@ -2292,8 +2531,7 @@ async function renderLocalSignIn(config, invite, message = "") {
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
-    ${joining ? "" : paperPaths.feature(true)}
-    ${landingSections(config)}`;
+    ${landingSections(config, joining)}`;
   bindGoal();
   renderShowcase();
   document.getElementById("local-form").addEventListener("submit", async (event) => {
@@ -2308,8 +2546,7 @@ async function renderLocalSignIn(config, invite, message = "") {
       } else {
         await api("/api/auth/password", { method: "POST", body: JSON.stringify(data) });
       }
-      document.body.classList.remove("signed-out");
-      boot();
+      boot(true);
     } catch (error) {
       document.getElementById("signin-error").textContent = error.message;
       button.disabled = false;
@@ -2322,13 +2559,14 @@ function tryChallengeLink() {
   return `<a class="button primary guest-start" href="/guest">Practice as a guest →</a>`;
 }
 
-function landingSections(config) {
+function landingSections(config, joining) {
   const source = config.source_url || "";
-  return `<section class="landing">
+  return `${joining ? "" : learningPreview(true) + computePreview(true) + paperPaths.feature(true)}
+  <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
     </details>
-    <a class="try-link" href="/static/try.html?guest=1">Try a 2-minute simulation</a>
+    <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">Research on active recall and spaced repetition</a>
     ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
   </section>`;
 }
@@ -2339,14 +2577,14 @@ async function renderShowcase() {
   const data = await api("/api/showcase").catch(() => null);
   if (!document.body.contains(slot)) return;
   if (!data || !data.gyms.length) {
-    slot.innerHTML = `<p class="muted">GPU kernels in CUDA, Triton and PyTorch; LLM internals in PyTorch; algorithms in Python and C++; ML and LLM fundamentals.</p>`;
+    slot.innerHTML = `<p class="muted">Write CUDA and Triton kernels, build attention layers in PyTorch or practice algorithms in Python and C++.</p>`;
     return;
   }
   const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
       <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
-      ${gym.description ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
+      ${gym.description && !/\bsimulat/i.test(gym.description) ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
       <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
 }
@@ -2359,7 +2597,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Understand AI-infra papers fast. Prove it on a real GPU.</p>
+        <p class="landing-tagline">Solve hard problems with AI agents.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>
@@ -2393,22 +2631,29 @@ function renderUserMenu(me) {
   slot.innerHTML = `<details class="menu user-menu"><summary title="${esc(user.email)}" aria-label="Account menu">${userAvatar(user)}</summary><div>
       <div class="user-who"><b>${esc(user.name || user.email)}</b><span class="muted small">${esc(user.email)} · ${esc(user.role)}</span>${usageLine()}</div>
       <a href="#/profile">${studioIcon("user")} Profile</a>
+      ${guestTransfer.available(user.uid) ? '<button id="keep-guest">Keep guest work…</button>' : ""}
       <a href="#/settings">${studioIcon("settings")} Settings</a>
       <a href="#/compute">${studioIcon("chip")} Compute</a>
       ${user.is_admin ? `<a href="#/admin">${studioIcon("shield")} Admin</a>` : ""}
       ${me.auth === "app" || me.auth === "local" ? `<button id="sign-out">${studioIcon("logout")} Sign out</button>` : ""}
       ${me.auth === "iap" ? `<a href="/_gcp_iap/clear_login_cookie">${studioIcon("logout")} Switch Google account</a>` : ""}
     </div></details>`;
+  const keep = slot.querySelector("#keep-guest");
+  if (keep) keep.onclick = async () => {
+    keep.closest("details").open = false;
+    if (await guestTransfer.offer(user)) location.reload();
+  };
   const out = document.getElementById("sign-out");
   if (out)
     out.addEventListener("click", async () => {
       await api("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.me = null;
       state.practicePaths = [];
-      state.taskFilters = null;
+      state.learnFilters = null;
       slot.innerHTML = "";
       try { google.accounts.id.disableAutoSelect(); } catch {}
-      renderSignIn("You are signed out.");
+      // Drop account-specific route and in-memory editors before a different member signs in.
+      location.replace("/?signin=1");
     });
   slot.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => slot.querySelector("details").removeAttribute("open")));
 }
@@ -2525,7 +2770,7 @@ async function renderProfile() {
   setCrumbs([]);
   const {user, env_tasks} = state.me;
   const [home, practice] = await Promise.all([
-    api("/api/home").catch(() => null),
+    api("/api/home?view=learn").catch(() => null),
     env_tasks ? api("/api/env/profile").catch(() => null) : null,
   ]);
   if (location.hash !== here || !state.me) return;
@@ -2534,7 +2779,7 @@ async function renderProfile() {
     <header class="studio-head"><h1>Profile</h1>
       <a class="button studio-link" href="#/settings">${studioIcon("settings")} Settings</a></header>
     ${memberBanner(user, access + " · Personal learning overview",
-      `<a href="#/tasks" class="button">Go to practice ${studioIcon("arrow")}</a>`)}
+      `<a href="#/gyms" class="button">Browse activities ${studioIcon("arrow")}</a>`)}
     ${home ? profileActivity(flashCourse.catalog(home.gyms)) : '<p class="panel">Course activity is unavailable. Reload to retry.</p>'}
     ${practice ? envPracticeProfiles(practice) : env_tasks ? '<p class="panel">Practice results are unavailable. Reload to retry.</p>' : ""}
   </div>`;
@@ -2715,6 +2960,8 @@ async function renderAdmin() {
     <p><a href="#/ml100/reports">Review reported ML 100 solutions</a></p>
     ${state.me.arena_preview ? `<p><a href="#/admin/arena">Arena standings preview</a></p>` : ""}
     <section class="panel" id="metrics-panel"><h3>Product metrics</h3><p class="muted small">Loading…</p></section>
+    ${state.me.env_tasks && state.me.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Workspace pilot</h3>
+      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}
     <section class="panel" id="health-panel"><h3>Health</h3><p class="muted small">Loading…</p></section>
     <p class="muted small">Gym uploads and every member's versions are on the <a href="#/gyms">Learn</a> page.</p>
     <section class="panel"><h3>Invite someone</h3>
@@ -2749,7 +2996,8 @@ async function renderAdmin() {
       </form>
     </section>
     <section class="panel"><h3>AI spend</h3>
-      <p class="muted small">${users.ai.enabled ? "" : "The tutor's model has no key on this board, so the tutor is off. "}${users.ai.claude ? "" : "Essay grading needs an Anthropic API key. "}Everything the board spends on AI this month (tutor, study chat and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
+      <p class="muted small">${users.ai.enabled ? "" : "The default tutor model has no key on this board. "}${users.ai.claude ? "" : "Essay grading needs an Anthropic API key. "}Everything the board spends on AI this month (tutor, study chat and essay grading, admins included): <b>$${users.ai.spent.usd.toFixed(2)}</b> over ${users.ai.spent.requests} requests. At the cap, the tutor pauses and essays are self-marked until the 1st (UTC). 0 means no cap.</p>
+      <p class="muted small">Admins can choose any configured model. Signed-in members can use Haiku, Luna, Qwen4 and DeepSeek Flash where available. A restricted default automatically switches to an allowed model for members. Guests have no AI access.</p>
       <form id="ai-form" class="admin-form">
         <label>Monthly cap (USD) <input name="monthly_usd" type="number" min="0" max="100000" step="0.01" value="${users.ai.monthly_usd}"></label>
         <label>Tutor model <select name="tutor_provider">${aiChoices(users.ai.providers, users.ai.tutor_provider)}</select></label>
@@ -2794,6 +3042,7 @@ async function renderAdmin() {
       </tbody></table></section>` : ""}
     ${reportsPanel(gymReports)}
     ${contentCommentsPanel(contentComments)}`;
+  bindPilotReport();
   view.querySelectorAll("[data-feedback]").forEach((button) =>
     button.addEventListener("click", async () => {
       const id = button.closest("tr")?.dataset.comment;
@@ -3191,4 +3440,7 @@ function setupGymUploads() {
 if (location.pathname.replace(/\/$/, "") === "/guest") {
   state.guest = true;
   guestPractice.start();
+} else if (document.body.classList.contains("public-library")) {
+  state.guest = true;
+  publicLibrary.start();
 } else boot();

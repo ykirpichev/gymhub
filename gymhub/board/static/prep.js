@@ -5,28 +5,28 @@
 const interviewPrep = (() => {
   const numpy = {
     title: "NumPy & regression",
-    goal: "Write a vectorized training step. Say the shape of every array before you code.",
+    goal: "The interviewer hands you a table of examples. Talk through the shapes, then turn one update into vectorized NumPy code.",
     keys: ["ml-coding/ml_coding_round_lesson", "ml-coding/standardize_features", "ml-coding/linear_regression_gd", "ml-coding/kmeans"],
     ask: "Why fit the scaler on the training split alone?",
     check: "Using test statistics lets the test distribution influence training. Reuse the training mean and scale at inference. Test a constant column and a single training row.",
   };
   const classification = {
     title: "Classification & metrics",
-    goal: "Train a binary classifier, then check how it behaves on imbalanced data.",
+    goal: "Now one class is rare. Train a binary classifier and show the interviewer which mistakes a high accuracy can hide.",
     keys: ["ml-coding/logistic_regression_gd", "ml-coding/binary_metrics_roc_auc"],
     ask: "If all the logits are large and positive, how can you still compute a finite loss?",
     check: "Compute each binary loss from the logit z and label y as max(z, 0) − y·z + log1p(exp(−|z|)). Even if sigmoid(z) rounds to 1, you avoid taking log(0).",
   };
   const gradients = {
     title: "Loss & backpropagation",
-    goal: "Implement stable cross-entropy, backpropagate through a small network and check a gradient.",
+    goal: "Training breaks on a large input. Make the loss stable and prove that the gradient points where you expect.",
     keys: ["ml-coding/softmax_cross_entropy", "ml-coding/mlp_backprop", "ml-coding/gradcheck_read"],
     ask: "How would you catch a missing factor of 1/N in the gradient?",
     check: "Duplicate the batch. With a mean loss, the parameter gradients should stay the same. Compare one entry to a centered finite difference away from ReLU’s kink.",
   };
   const attention = {
     title: "LLMs & attention",
-    goal: "Trace a transformer block, implement masked attention and reuse past keys and values.",
+    goal: "A follow-up shifts to text. Trace one token through masked attention and explain what the next token can reuse.",
     keys: ["llm-fundamentals/transformer_block_lesson", "ml-coding/scaled_dot_product_attention", "ml-coding/attention_bugs",
       "llm-fundamentals/positions_kv_lesson", "ml-coding/kv_cache"],
     ask: "What still grows with context length when you cache keys and values?",
@@ -34,7 +34,7 @@ const interviewPrep = (() => {
   };
   const cuda = {
     title: "CUDA & memory access",
-    goal: "Map work to threads, fill in a CUDA kernel and model a warp’s memory accesses in Python.",
+    goal: "Your code works, but the interviewer asks why it’s slow. Sketch a warp and use its addresses to explain the cost.",
     keys: ["cuda/model_lesson", "gpu-interview/vector_add_fill", "gpu-interview/syncthreads_in_branch",
       "gpu-interview/memory_patterns_lesson", "gpu-interview/warp_sectors", "gpu-interview/block_reduce_fill"],
     ask: "How do you handle the final partial block in a reduction?",
@@ -42,30 +42,30 @@ const interviewPrep = (() => {
   };
   const flash = {
     title: "FlashAttention",
-    goal: "Trace one row, then implement tiled attention in Python and explain its memory savings.",
+    goal: "Bring attention back to the whiteboard. Can you compute a row in tiles and account for every byte you saved?",
     keys: ["gpu-interview/online_softmax", "llm-fundamentals/flashattention_io", "gpu-interview/flash_attention_tiles", "gpu-interview/explain_flash_attention"],
     ask: "Why is the answer unchanged when a later tile contains a larger score?",
     check: "Rescale both the previous weight sum and the weighted value sum by exp(old max − new max). All terms now share a scale that cancels in the final division. Floating-point rounding can still differ.",
   };
   const mock = {
     title: "Mock coding interview",
-    goal: "Work without hints. Spend 5 minutes clarifying shapes, 30 coding and 10 testing and explaining your solution.",
+    goal: "It’s your turn to run the interview clock. Take 5 minutes to clarify shapes, 30 to code without hints and 10 to test and explain your training loop.",
     keys: ["ml-coding/mlp_training_loop"],
     ask: "Debrief after the mock",
     check: "Did you record the loss before each update, compute all gradients before changing any weights and evaluate the final model? Test zero steps, tied logits and a tiny batch. Explain the time and space cost aloud.",
   };
   const week = [numpy, classification, gradients, attention, cuda, flash, mock];
   const short = [
-    {...gradients, title: "ML coding essentials", goal: "Practice vectorization, gradient descent and a stable loss before implementing backpropagation.",
+    {...gradients, title: "ML coding essentials", goal: "The interviewer wants a training step from scratch. Start with one batch, update the weights and trace the loss backward.",
       keys: ["ml-coding/standardize_features", "ml-coding/linear_regression_gd", "ml-coding/softmax_cross_entropy", "ml-coding/mlp_backprop"]},
-    {...flash, title: "LLMs, CUDA & FlashAttention", goal: "Go from dense attention to a CUDA launch, then stream attention over tiles in Python.",
+    {...flash, title: "LLMs, CUDA & FlashAttention", goal: "The attention matrix won’t fit. Sketch the GPU work, then show in Python how to build the answer one tile at a time.",
       keys: ["llm-fundamentals/transformer_block_lesson", "ml-coding/scaled_dot_product_attention", "cuda/model_lesson",
         "gpu-interview/vector_add_fill", "gpu-interview/online_softmax", "llm-fundamentals/flashattention_io", "gpu-interview/flash_attention_tiles"]},
     mock,
   ];
 
   function preference() {
-    return "gymhub:prep:" + state.me.user?.uid;
+    return state.guest ? "gymhub:guest:v1:prep" : "gymhub:prep:" + state.me.user?.uid;
   }
 
   function pace() {
@@ -84,7 +84,7 @@ const interviewPrep = (() => {
         catalog.set(key, {
           key, href: "#/prep/" + mode + "/" + key, title: problem.title.replace(/^Lesson: /i, ""),
           kind: problem.kind || "code", minutes: Number(problem.minutes) || 0, done: isSolved(gym, problem.slug),
-          offline: gym.gradable === false || state.me.can_run === false,
+          offline: gym.gradable === false || state.me?.can_run === false,
         });
       }
     }
@@ -148,9 +148,10 @@ const interviewPrep = (() => {
     else if (day.steps.some(step => step.done)) action = "Resume session";
     const offline = day.steps.some(s => s.kind === "code" && s.offline);
     const privatePlan = Boolean(data.title);
-    setCrumbs(privatePlan ? [["Plans", "#/plans"], [data.title, null]] : [["Practice", "#/tasks"], ["ML interview prep", null]]);
+    setCrumbs(privatePlan ? [["Plans", "#/plans"], [data.title, null]] : [["Learn", "#/gyms"], ["ML interview prep", null]]);
     view.innerHTML = `<div class="prep">
       <header><div><h1>${esc(data.title || "ML interview prep")}</h1>
+        ${privatePlan ? "" : "<p>Imagine you have 45 minutes to turn a model into working code and explain every choice. Rehearse one part each day, then try the full mock without hints.</p>"}
         <p>${privatePlan ? "Private study · Saved in this browser · No submissions" : 'One session a day. No GPU needed. <a class="private-copy" href="#/plans/copy/' + mode + '">Study without submitting →</a>'}</p></div>
         ${privatePlan ? '<a class="button" href="#/plans">My plans</a>' :
           `<nav aria-label="Plan length">${[["week","7 days"],["short","3 days"]].map(([key,label]) =>
@@ -191,20 +192,20 @@ const interviewPrep = (() => {
   async function render(parts) {
     const hash = location.hash;
     const mode = ["week", "short"].includes(parts[1]) ? parts[1] : pace();
-    const {gyms} = await api("/api/home");
+    const {gyms} = state.guest ? publicLibrary.data : await api("/api/home?view=learn");
     if (location.hash !== hash) return;
     const data = plan(gyms, mode);
     try { localStorage.setItem(preference(), mode); } catch {}
     if (!data.steps.length) {
-      setCrumbs([["Practice", "#/tasks"], ["ML interview prep", null]]);
+      setCrumbs([["Learn", "#/gyms"], ["ML interview prep", null]]);
       view.innerHTML = `<section class="panel"><h2>ML interview prep</h2><p>The interview courses aren’t available yet. On a new local board the runner takes a few minutes to publish them.</p>
         <button type="button">Check again</button> <a class="button" href="#/gyms">Browse courses</a></section>`;
-      view.querySelector("button").onclick = route;
+      view.querySelector("button").onclick = state.guest ? () => location.reload() : route;
       return;
     }
     const step = data.steps.find(s => s.href === hash);
     studyPlans.rememberPlan(data.root, step ? data.steps.indexOf(step) : undefined);
-    if (!step) {
+    if (!step || state.guest) {
       overview(data, mode, parts[2] === "day" ? Number(parts[3]) - 1 : -1);
       return;
     }

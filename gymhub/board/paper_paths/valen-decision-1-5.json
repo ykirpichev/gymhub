@@ -1,0 +1,268 @@
+{
+  "id": "valen-decision-1-5",
+  "title": "Valen-Decision-1.5",
+  "full": "Valen-Decision-1.5 Technical Report",
+  "authors": "Valen-Team · 2026",
+  "arxiv": "2612.19976",
+  "pdf": "https://arxiv.org/pdf/2612.19976",
+  "topic": "llm",
+  "blurb": "How can a service answer several questions about the same image or message without repeatedly encoding it or decoding text? Valen combines shared-state probability scoring and visual localization in one forward pass.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What should we automate?",
+      "minutes": 6,
+      "read": [
+        [
+          "Introduction",
+          2
+        ],
+        [
+          "Question types",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say System One decision models accept caller-defined questions and candidates and return probabilities without text decoding.",
+          2,
+          "let callers specify the questions and candidates at inference time and return probabilities without decoding text."
+        ],
+        [
+          "The authors describe separate decision and grounding heads for probabilities and localization.",
+          2,
+          "One returns probabilities for predicates, choices, and ordinal ratings. The other uses an anchor-free detector based on FCOS"
+        ]
+      ],
+      "aid": "Suppose you must route a customer message or decide whether to click a button in a screenshot. You need both an answer and a reason to defer when the available options do not fit. Generating a prose answer for every decision adds a decoding step and leaves application code to interpret the output.\n\nValen instead accepts a shared **state**, such as a message or image, plus typed questions. A predicate asks for a true/false probability; a choice scores supplied options; an ordinal score distributes probability across ordered levels; and a bounding-box question asks where a described object is. The model returns these outputs in one forward pass. The probabilities are useful inputs to a policy, not a guarantee that the correct option was supplied or that a high-confidence action is safe.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A ticket is about an intent missing from the supplied choices. Why is a high choice probability insufficient for automatic routing?",
+        "why": "A distribution over an incomplete candidate set cannot establish that any candidate is appropriate. Validate an out-of-scope policy separately.",
+        "choices": [
+          [
+            "The model scores the supplied options, so the best available option can still be wrong.",
+            true
+          ],
+          [
+            "A high probability means the request must be an image rather than text.",
+            false
+          ],
+          [
+            "A shared state prevents the model from scoring more than one candidate.",
+            false
+          ],
+          [
+            "Choice probabilities are produced only after generating a free-text explanation.",
+            false
+          ]
+        ],
+        "hint": "Consider what information the caller must provide before the model scores a choice."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does one pass work?",
+      "minutes": 8,
+      "read": [
+        [
+          "Shared state and attention",
+          4
+        ],
+        [
+          "Decision and grounding heads",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors state that sharing the state avoids repeated state tokens.",
+          4,
+          "Encoding the state once saves (n− 1)|s| tokens."
+        ],
+        [
+          "The authors select a box from the most probable token and sum probability mass inside it.",
+          5,
+          "We select the most probable token’s box and sum the mass of all token centers inside it."
+        ]
+      ],
+      "aid": "Consider a **toy request** containing one photo, a choice asking for the sport, and a box question asking for the player. The compiler puts the photo state and both question schemas into one sequence. Unlike separate uncached requests, the photo is encoded once. In full-attention layers, state tokens can see the state but not the questions, allowing an identical state prefix to be cached. The recurrent layers remain causal, so question order can still matter.\n\nThe decision head scores each candidate. For the box, the grounding head assigns a probability to each visual-grid token and predicts a box from each token. It chooses the box from the highest-probability token and reports the probability mass whose centers lie inside that box:\n\n$$\\hat b=b_{n^*},\\quad n^*=\\arg\\max_n\\pi_n,\\quad \\mathrm{conf}(\\hat b)=\\sum_{n:(x_n,y_n)\\in\\hat b}\\pi_n.$$\n\nIn a toy grid with masses 0.6, 0.3, and 0.1, a selected box containing the first two centers has confidence 0.9. That is spatial concentration, not necessarily the probability of identifying the right player.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can the same encoded state prefix be reused when the questions change?",
+        "why": "The prefix is independent of the question suffix, even though suffix representations can depend on the prefix and on question ordering.",
+        "choices": [
+          [
+            "The grounding head removes the image from the cached representation.",
+            false
+          ],
+          [
+            "Every question is guaranteed to have an identical answer for the same state.",
+            false
+          ],
+          [
+            "The attention design prevents suffix information from flowing into the prefix.",
+            true
+          ],
+          [
+            "All layers are fully bidirectional over the entire request.",
+            false
+          ]
+        ],
+        "hint": "Trace information flow from question tokens back into state tokens."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Two 0.8B models have the same training data and seed; one uses causal full attention and the other allows all packed questions to see each other in full-attention layers. Training had at most five questions per state, but an evaluation task packs about 58. Which way does accuracy move on that task with the more visible mask?",
+        "options": [
+          "It increases.",
+          "It decreases."
+        ],
+        "correct": 1,
+        "why": "Accuracy decreases by 19.21 points on ACOS. A plausible explanation is the much larger number of other questions visible to each readout than during training, but the experiment does not isolate that mechanism."
+      },
+      "id": "results",
+      "title": "When does attention help?",
+      "minutes": 8,
+      "read": [
+        [
+          "Paired mask ablation",
+          11
+        ],
+        [
+          "Question-count diagnosis",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report a 19.21-point net loss on ACOS in the paired mask comparison.",
+          11,
+          "On ACOS, the block mask corrects 560 answers but breaks 18,061, a net loss of 19.21 points."
+        ],
+        [
+          "The authors say the experiment cannot separate state-attention effects from question-attention effects.",
+          2,
+          "The experiment changes attention within both the state and the questions, so it cannot isolate their individual effects."
+        ]
+      ],
+      "aid": "The paired 0.8B ablation changes only the full-attention mask, keeping the training data and seed fixed. On 16-frame VDB-Video, the block mask improves accuracy by 1.32 percentage points; on ACOS, an aspect-sentiment task with about 58 questions per state, it loses 19.21 points. The authors suggest that exposure to many more neighboring questions than in training may contribute. The aggregate text index rises despite the loss because that index excludes ACOS.\n\nThis does not prove that cross-question visibility alone caused the drop: the mask also changes visibility within the state. It also tests a simpler mask than the released `bbox_blocks` policy. A useful follow-up would independently vary question isolation and state attention, and test different question counts under the released policy.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What conclusion is supported by the ACOS ablation?",
+        "why": "The comparison changes two visibility patterns and uses a different mask from the release. Its task-level result is evidence of a risk, not a complete causal diagnosis.",
+        "choices": [
+          [
+            "Cross-question visibility alone has been proven to cause the entire loss.",
+            false
+          ],
+          [
+            "The tested mask can hurt on a heavily packed task, but the cause and the released mask's effect need separate tests.",
+            true
+          ],
+          [
+            "The released mask must lose the same number of points on every long request.",
+            false
+          ],
+          [
+            "A rising text index proves that accuracy improved on every included and excluded task.",
+            false
+          ]
+        ],
+        "hint": "Distinguish the tested mask and metric from the released policy and the full set of tasks."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 6,
+      "read": [
+        [
+          "Comparison with the previous version",
+          2
+        ],
+        [
+          "Related work",
+          22
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say their previous version required candidate boxes for localization.",
+          2,
+          "Callers had to supply candidate boxes for localization."
+        ],
+        [
+          "The authors distinguish Base Labs' separate suffixes from their packed-question suffix.",
+          2,
+          "Base Labs uses a separate suffix for each question. We pack multiple questions into one suffix"
+        ]
+      ],
+      "aid": "The closest predecessor is Valen-Decision-1.0: it already supported typed decisions over a shared multimodal state. Version 1.5 adds a grounding head and changes full-attention visibility, while expanding the training corpus. Consequently, a simple version-to-version score comparison cannot attribute gains to any one change.\n\nThe components are incremental adaptations, not inventions from scratch. Mammoth-1 and Elephant-1 already used block-bidirectional attention; Valen packs multiple questions into one suffix. FCOS supplies the anchor-free detection idea, adapted here to question-conditioned visual tokens. The released mask also has a special rule for boxes and question order.\n\nA simpler predecessor may be enough when an application needs only typed decisions, already has candidate boxes, or has validated its causal behavior and does not need the new grounding interface. Compare on the actual workload before paying the integration and validation cost.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can't the matched-size comparison between versions alone establish that the new attention mask caused the improvement?",
+        "why": "Matched size is useful, but it does not control the expanded corpus, head, and other version changes. The separate mask ablation is more targeted.",
+        "choices": [
+          [
+            "The new version uses no attention layers.",
+            false
+          ],
+          [
+            "A comparison at matched model size cannot measure any performance difference.",
+            false
+          ],
+          [
+            "The versions also differ in training data and grounding, so several changes are confounded.",
+            true
+          ],
+          [
+            "The earlier version could not process a shared multimodal state.",
+            false
+          ]
+        ],
+        "hint": "List what changed between versions besides the mask."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "How would you deploy it?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A warehouse agent must answer 40 questions about one camera image and then click a described control. Which deployment plan best transfers the paper's lessons?",
+        "why": "Prefix reuse can avoid repeated state encoding while smaller validated blocks address packing risk. Box confidence measures spatial mass, so the intended referent still needs verification.",
+        "choices": [
+          [
+            "Use only the highest choice probability, regardless of whether the correct control is among the options.",
+            false
+          ],
+          [
+            "Re-encode the image separately for every question and assume that this alone verifies the click.",
+            false
+          ],
+          [
+            "Reuse the image prefix across smaller question blocks, validate that batching policy, and independently verify the control before clicking.",
+            true
+          ],
+          [
+            "Pack all 40 questions together and treat high box confidence as proof that the intended control was found.",
+            false
+          ]
+        ],
+        "hint": "Consider both question-count mismatch and what the box confidence actually summarizes."
+      }
+    }
+  ],
+  "submitted": "2026-12-12",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  },
+  "tags": [
+    "reports"
+  ]
+}

@@ -73,6 +73,7 @@ body.ide-mode > main { padding: 0; max-width: none; }
 .ide-home { text-decoration: none; font-weight: 600; }
 .ide-title-center { flex: 1; text-align: center; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ide-title-right { white-space: nowrap; }
+#ide-refresher:empty { display: none; }
 .ide .ide-switch { background: transparent; color: var(--ide-title-fg); border: 1px solid var(--ide-border); font-size: 12px; padding: 1px 10px; }
 .ide .ide-switch:hover { border-color: var(--ide-muted); }
 .ide .good { color: #3fb950; }
@@ -209,7 +210,7 @@ body:has(.excerpt-launch) .ide-toasts { bottom: 80px; }
   width: 380px; padding: 10px 12px; background: var(--ide-side); color: var(--ide-text);
   border: 1px solid var(--ide-border); border-radius: 4px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
 }
-.ide-toast > div { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+.ide-toast > div { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 .ide-toast button { background: var(--ide-button); color: var(--ide-button-fg); border: none; }
 
 @media (max-width: 900px) {

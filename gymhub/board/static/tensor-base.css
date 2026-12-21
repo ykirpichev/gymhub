@@ -1,0 +1,23 @@
+:host {
+  color-scheme:light dark;
+  --page:#f6f8f8; --paper:#fff; --ink:#152e36; --sheet-muted:#516671; --sheet-line:#d8e1e3;
+  --accent:#006552; --wash:#e2f3ed; --np:#195bb0; --pt:#a63b1b;
+}
+@media (prefers-color-scheme:dark) {
+  :host {--page:#10191d; --paper:#172227; --ink:#eef6f8; --sheet-muted:#afc2ca; --sheet-line:#35474f;
+    --accent:#89e4c3; --wash:#1a3b34; --np:#95c5ff; --pt:#ffab89}
+}
+* {box-sizing:border-box}
+:host {display:block; container-type:inline-size; background:var(--page); color:var(--ink); font:15px/1.45 system-ui,sans-serif}
+:host([embedded]) {--page:var(--bg); --sheet-line:var(--line); --sheet-muted:var(--muted); --paper:var(--panel); --ink:var(--text); --accent:var(--good);
+  --wash:color-mix(in srgb,var(--accent) 10%,var(--panel)); --np:var(--run); --pt:var(--bad)}
+button,input {font:inherit; color:inherit; background:var(--paper); border:1px solid var(--sheet-line); border-radius:8px; padding:8px 12px}
+button,label,input[type=checkbox] {cursor:pointer}
+button {font-size:14px; font-weight:550}
+button:hover {border-color:var(--accent)}
+:focus-visible {outline:3px solid var(--np); outline-offset:2px}
+code {font:14px/1.5 ui-monospace,Menlo,Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere}
+label {display:flex; align-items:center; gap:6px}
+p {margin:14px 0; color:var(--sheet-muted)}
+strong {color:var(--ink)}
+[hidden] {display:none!important}

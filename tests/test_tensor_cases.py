@@ -151,3 +151,36 @@ def test_offline_pilot_comparison(tmp_path):
     assert result["same"]["day_30"]["outcomes"] == {"missed": 2}
     assert result["spaced"]["day_7"]["pass_fraction_of_independent_attempts"] is None
     assert result["spaced"]["day_30"]["outcomes"] == {"skip": 1}
+
+
+def test_idioms_notebook_matches_course():
+    import re
+
+    from gymhub import packages
+
+    course = packages.load("pytorch-numpy")
+    track, = [t for t in course.manifest["tracks"] if "idioms_lesson" in t["exercises"]]
+    path = Path(__file__).parents[1] / "gymhub/board/static/numpy-pytorch-idioms.ipynb"
+    cells = json.loads(path.read_text())["cells"]
+    code = ["".join(cell["source"]) for cell in cells if cell["cell_type"] == "code"]
+    markdown = "\n".join("".join(cell["source"]) for cell in cells if cell["cell_type"] == "markdown")
+    examples = []
+    for slug in track["exercises"]:
+        if course.meta(slug)["kind"] == "lesson":
+            examples.extend(re.findall(r"```python\n(.*?)\n```", course.statement(slug), re.S))
+        else:
+            assert f"https://gymhub.dev/gyms/pytorch-numpy/{slug})" in markdown
+    for slug in ("torch_pick", "torch_scatter", "token_project", "token_update", "token_resume", "token_benchmark"):
+        assert f"https://gymhub.dev/gyms/pytorch-numpy/{slug})" in markdown
+    for slug in ("token_project", "token_benchmark"):
+        blocks = re.findall(r"```python\n(.*?)\n```", course.statement(slug), re.S)
+        assert blocks and all(block in code for block in blocks)
+    # The project adds the three lesson blocks and one full-batch comparison.
+    assert len(code) == len(examples) + 5
+    for cell, example in zip(code[1:], examples):
+        assert cell.startswith(example + "\n")
+    pytest.importorskip("numpy")
+    pytest.importorskip("torch")
+    namespace = {}
+    for i, cell in enumerate(code):
+        exec(compile(cell, f"idioms notebook cell {i}", "exec"), namespace)

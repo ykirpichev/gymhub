@@ -24,6 +24,7 @@ left alone there when its gym was deleted, is connected to GitHub or edited in t
 is owned by someone who is not a board admin.
 """
 
+import hashlib
 import json
 import os
 import subprocess
@@ -297,12 +298,21 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
     manifest = json.loads(manifest_path.read_text())
     commit = manifest.get("commit")
     deploy = os.environ.get("K_REVISION", "")  # Cloud Run's revision: new at every deploy
+    # Only a complete pass is reusable. Prefixing the store isolates staging and production.
+    fingerprint = hashlib.sha256(json.dumps([deploy, manifest, sorted(admins)], sort_keys=True).encode()).hexdigest()
+    if deploy and (store.get("settings", "seeded_courses") or {}).get("sha") == fingerprint:
+        return {entry["id"]: "skipped" for entry in manifest.get("courses", [])}
+    complete = True
     outcomes = {}
     for entry in manifest.get("courses", []):
         gym_id, sha = entry["id"], entry["sha"]
         try:
             reason = hosted_needs_seed(store, gym_id, sha, admins, deploy)
-            if reason is None or not _claim(store, gym_id, sha):
+            if reason is None:
+                outcomes[gym_id] = "skipped"
+                continue
+            if not _claim(store, gym_id, sha):
+                complete = False  # another instance could fail before uploading
                 outcomes[gym_id] = "skipped"
                 continue
             data = (Path(folder) / entry["file"]).read_bytes()
@@ -320,6 +330,9 @@ def seed_bundles(store: Store, blobs, folder: Path, admins: set[str], log: Calla
         except Exception as exc:  # noqa: BLE001 - one course failing does not stop the rest, nor the board
             log(f"could not upload course {gym_id}: {type(exc).__name__}: {exc}")
             outcomes[gym_id] = "failed"
+            complete = False
+    if deploy and complete:
+        store.set("settings", "seeded_courses", {"sha": fingerprint})
     return outcomes
 
 

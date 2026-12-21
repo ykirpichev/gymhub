@@ -204,6 +204,34 @@ async function check(page, base) {
   await page.evaluate(() => { state.editor.focus(); state.editor.setPosition({lineNumber:1,column:1}); });
   await page.keyboard.type("k");
   assert.equal(await code(), "kalpha\njbXeta");
+
+  const coachGrip = page.getByRole("separator", {name:"Resize Coach"});
+  const coachToggle = page.locator("#ide-coach-toggle");
+  const coachWidth = async () => (await box("#ide-coach")).width;
+  assert(await coachGrip.isHidden());
+  await coachToggle.click();
+  const initialCoach = await coachWidth();
+  await drag('[data-resize="coach"]', -100, 0);
+  const wider = await coachWidth();
+  assert(Math.abs(wider - initialCoach - 100) < 2);
+  await coachGrip.press("ArrowRight");
+  assert.equal(await coachWidth(), wider - 16);
+  await page.locator("#ide-coach-close").click();
+  assert(await coachGrip.isHidden());
+  await page.reload();
+  await page.locator("#ide-editor .monaco-editor").waitFor();
+  await coachToggle.click();
+  await page.waitForFunction(width => document.querySelector("#ide-coach").offsetWidth === width, wider - 16);
+  await coachGrip.press("End");
+  assert((await box("#ide-editor")).width >= 400);
+  await page.setViewportSize({width:800, height:760});
+  await coachGrip.press("Enter");
+  assert.equal(await coachWidth(), 300);
+  await drag('[data-resize="coach"]', -60, 0);
+  assert.equal(await coachWidth(), 360);
+  await page.setViewportSize({width:1512, height:940});
+  await coachGrip.dblclick();
+  assert.equal(await coachWidth(), initialCoach);
   assert.deepEqual(errors, []);
 }
 

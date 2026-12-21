@@ -1,0 +1,287 @@
+{
+  "id": "opensauce-robot-skills-not-weights",
+  "title": "OpenSauce: robot skills, not weights",
+  "full": "From My Robot to Yours: Turning Local Experience into Transferable Robot Skills",
+  "authors": "Peiyan Li, Tianyi Xia et al.",
+  "arxiv": "2612.17072",
+  "pdf": "https://arxiv.org/pdf/2612.17072",
+  "topic": "robotics",
+  "blurb": "Coding agents turn what they learned while getting a robot task working into a written, platform-agnostic skill that another lab's agent adapts to a different robot, without demonstrations or training. Worth reading for a concrete alternative to fine-tuning VLAs per setup, and for its honest list of what is and is not shown.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Transfer experience as a recipe, not as weights",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 1, Introduction",
+          2
+        ],
+        [
+          "Section 1, scope and contributions",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "Learned policies typically still need new target demonstrations and GPU fine-tuning for each new setup.",
+          2,
+          "Under a new embodiment, camera, or scene, however, they typically still require new target demonstrations and GPU fine-tuning, repeated for every setup"
+        ],
+        [
+          "The paper presents itself as validating a possibility rather than proposing a distillation method.",
+          3,
+          "This work validates a new possibility rather than proposing a method for distilling skills."
+        ],
+        [
+          "The authors argue the split puts each description with the person best placed to write it.",
+          5,
+          "The separation also assigns responsibility naturally: the developer who solved a task is best placed to describe how it was solved"
+        ]
+      ],
+      "aid": "When a developer gets a manipulation task working, much of what they learned (which strategy works, what it assumes, how it fails) ends up in logs and memory, not in the final code. Learned policies (VLAs, world action models) carry experience in **weights**, and moving to a new robot, camera or scene usually needs new demonstrations and GPU fine-tuning for each setup.\n\nOpenSauce proposes carrying experience as an explicit **task skill**, like a recipe: strategy, conditions under which it applies, observed failures and fixes, and reference code. A coding agent writes it in the source lab; a coding agent in another lab adapts it to its own robot. Each robot or simulator is described by an **environment MCP**, a document plus interface that states what the platform offers and its limits.\n\nThe authors frame the paper as validating a possibility, not as an optimized distillation method: the skill format and the distillation steps are deliberately simple, and they do not claim skills beat weights in general.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does OpenSauce separate task skills from environment MCPs instead of sharing complete programs?",
+        "why": "Section 3.2 argues each skill is written once and adapted to any platform, and each environment MCP is written once and reused for any task.",
+        "choices": [
+          [
+            "Complete programs entangle task knowledge with one platform's interfaces; separating them needs about N_task + N_plat artifacts instead of N_task × N_plat",
+            true
+          ],
+          [
+            "Task skills can be executed directly by the robot controller",
+            false
+          ],
+          [
+            "Environment MCPs let robots run without any code",
+            false
+          ],
+          [
+            "It allows the skill to be compiled into model weights later",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Distill, share, adapt",
+      "minutes": 12,
+      "read": [
+        [
+          "Section 3.1, Problem Formulation (Eq. 1)",
+          5
+        ],
+        [
+          "Figure 2, example skill, MCP and adapted program",
+          6
+        ],
+        [
+          "Sections 3.3 and 3.4, distillation and adaptation steps",
+          7
+        ],
+        [
+          "Section 4.1, independent deployment protocol",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "By default, distillation happens at the first success on the source task.",
+          7,
+          "once development reaches the distillation point, by default the first success on the source task"
+        ],
+        [
+          "Each target adaptation run starts from a fresh coding-agent context.",
+          9,
+          "Each target adaptation run starts in a fresh coding-agent context."
+        ]
+      ],
+      "aid": "The formal setup is one line: given a skill distilled on source platform $P_s$, the target's environment MCP $E_t$ and a task description $d$, a coding agent produces a program by iterating with execution feedback on the target:\n\n$$\\pi_t = \\mathcal{A}(S_{task}, E_t, d)$$\n\n**Distillation** (source lab): by default at the first source success, the agent collects its session (code versions, logs, success signals), extracts the strategy, failure modes and applicability conditions, and rewrites the reference code against abstract MCP capabilities, removing platform-specific constants. A developer may review it.\n\n**Adaptation** (target lab): check each applicability condition against the target MCP (met, unmet, uncertain), decide per stage whether to reuse, adapt or re-implement, rebind the code, then iterate, matching new failures against the recorded ones.\n\n**Evaluation protocol**: fresh agent context, frozen skill, no access to earlier code or logs. The baseline is the same agent with the same MCP and budget but no skill. Both stop at the **first** successful run; the program is frozen and then tested on independent trials. Cost is adaptation time, tokens, money and user messages; quality is test success rate.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Both the skill and no-skill agents stop at their first successful run. Why then report success on independent test trials at all?",
+        "why": "Every baseline program had succeeded once, yet many failed most test trials; reliability after first success is the main difference the paper reports.",
+        "choices": [
+          [
+            "To measure how many tokens the program uses at run time",
+            false
+          ],
+          [
+            "Because the no-skill agent never reaches a first success",
+            false
+          ],
+          [
+            "A program that worked once can still be brittle; test trials measure whether it keeps working on new initial states",
+            true
+          ],
+          [
+            "Because the first success is judged by a different simulator",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "Transfer results and comparison with learned policies",
+      "minutes": 14,
+      "read": [
+        [
+          "Table 2, summary of cross-platform transfer",
+          10
+        ],
+        [
+          "Section 4.2, reliability after the first success",
+          11
+        ],
+        [
+          "Table 3 and Section 4.3, learning-based adaptation",
+          12
+        ],
+        [
+          "Table 4, proprietary vs open-weight adapting model",
+          13
+        ]
+      ],
+      "claims": [
+        [
+          "Across nine sim-to-sim pairs, a skill raised mean test success from 41.1% to 93.3% and cut adaptation time by 33.5% and tokens by 47.7%.",
+          10,
+          "providing a source skill raised mean test success from 41.1% to 93.3% and reduced mean adaptation time by 33.5%, token consumption by 47.7%"
+        ],
+        [
+          "With a skill, test success reached at least 80% in 11 of 13 task groups.",
+          11,
+          "With a skill, test success reached at least 80% in 11 of the 13 groups."
+        ],
+        [
+          "On RoboSuite, OpenSauce succeeded on every test trial of the three tasks for a total API cost of $0.88.",
+          12,
+          "On RoboSuite, OpenSauce succeeds on every test trial across the three tasks at a total API cost of $0.88."
+        ],
+        [
+          "An open-weight adapting model reduced mean adaptation cost by 73.9%, from $0.377 to $0.099 per task.",
+          13,
+          "its much lower API rates reduce the estimated mean adaptation cost by 73.9%, from $0.377 to $0.099 per task"
+        ]
+      ],
+      "aid": "**Transfer (Table 2).** Sim-to-sim (9 groups): test success 41.1% to 93.3%, adaptation time down 33.5%, tokens down 47.7%. Sim-to-real and real-to-real (4 groups each, both onto a NERO arm): 30.0% to 89.4% and 94.4%. The main gain is **reliability**: with a skill, 11 of 13 groups reached at least 80% test success.\n\n**Versus learned policies (Table 3).** On three RoboDojo to RoboSuite tasks, adapted programs pass every test trial for $0.88 of API cost, while π0.5 and FastWAM trained on 1,000 demos per task reach at most 61.3%. Under LIBERO-Plus perturbations, 83.3% vs 70.7% and 60.5%.\n\n**Cheaper adapter (Table 4).** DeepSeek V4.1 Flash adapts the same skills at 73.9% lower estimated cost, 83.6% vs 90.9% success.\n\nCaveats: test sets are small (often 5 trials per task, 10 in LIBERO, 40 for Gen PnP on NERO); the cost comparison counts API cost against GPU cost and leaves out demo collection and the one-time distillation cost; environment MCPs must be written per platform; on real robots a human supervises and judges success; and the freeze-point study (Table 5) shows opposite best choices on two routes.",
+      "check": {
+        "kind": "choice",
+        "prompt": "On RoboSuite, π0.5 pretrained on the RoboDojo source tasks and then fine-tuned did not beat π0.5 from its base checkpoint, while skills from the same source tasks reached 100%. Which reading does the paper itself offer?",
+        "why": "Section 4.3 offers this as one possible explanation; it is a hypothesis, not something the experiment isolates.",
+        "choices": [
+          [
+            "The RoboDojo demonstrations were corrupted",
+            false
+          ],
+          [
+            "Learned weights entangle the task with the source observations and dynamics, while an explicit skill keeps task rules that stay valid and perceives the new scene at run time",
+            true
+          ],
+          [
+            "RoboSuite tasks are easier for coding agents because they need no perception",
+            false
+          ],
+          [
+            "π0.5 was not trained to convergence on RoboSuite",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new and what is incremental",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2, Related Work: skills and experience for agents",
+          4
+        ],
+        [
+          "Section 3.2, task skills (format caveat)",
+          6
+        ],
+        [
+          "Section 4.5.2, joint multi-instance distillation",
+          14
+        ]
+      ],
+      "claims": [
+        [
+          "In prior skill work, skills are used in an environment that largely matches the one where they were produced.",
+          4,
+          "In these works, skills are consumed in an environment that largely matches the one in which they were produced"
+        ],
+        [
+          "The authors do not claim each component of the skill format is necessary or that the format is optimal.",
+          6,
+          "This organization is one simple instantiation: we do not claim that each component is necessary or that this format is optimal"
+        ],
+        [
+          "Joint distillation cut cumulative development time by 34–54% and token usage by 54–74% versus per-instance distillation plus merging.",
+          14,
+          "joint distillation reduced cumulative development time by 34–54%, token usage by 54–74%"
+        ]
+      ],
+      "aid": "The building blocks are known: coding agents that write and fix robot programs from execution feedback, agent skills as shareable instructions plus scripts, Voyager-style code libraries, RoboSkill (skills reused on the same robot), and RoboEarth's shared \"action recipes\". Classical task-and-motion planning already aims at cross-robot reuse, with hand-written formal preconditions.\n\nWhat is new here:\n\n- **Cross-platform reuse**: skills consumed on a different robot, simulator or scene, not the one where they were made, with applicability conditions in natural language checked by the adapting agent.\n- **The split** into platform-agnostic skills and platform-bound environment MCPs.\n- **An independent deployment protocol** with a matched no-skill baseline, and comparisons against learned policies.\n- **A sharing platform** with reproduction records.\n\nIncremental or open: the skill format and distillation procedure are deliberately simple and not ablated per component. The distillation studies (freeze point, joint vs per-instance, curriculum order) are observations on few tasks; e.g. joint distillation was cheaper and solved all four tasks on each of three platforms.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement best separates OpenSauce from RoboSkill as the paper describes it?",
+        "why": "The related-work section says RoboSkill reuses skills on the same robot, while OpenSauce states conditions in natural language and leaves their verification to the adapting agent on another platform.",
+        "choices": [
+          [
+            "RoboSkill has no reusable code, OpenSauce does",
+            false
+          ],
+          [
+            "OpenSauce uses formal symbolic preconditions verified by a planner",
+            false
+          ],
+          [
+            "RoboSkill trains model weights, OpenSauce does not",
+            false
+          ],
+          [
+            "RoboSkill reuses skills on the same robot; OpenSauce targets adapting a skill to a different robot, simulator or scene",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: adapting a skill with an unmet condition",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without notes. Think about the four adaptation steps and what the agent does with parts of a skill whose conditions the target cannot meet.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A pouring skill says it applies when a wrist camera can see the cup rim. Your target robot has only a fixed overhead camera. Following the OpenSauce adaptation procedure, what should the adapting agent do?",
+        "why": "Section 3.4: the agent checks applicability, focuses effort on stages affected by unmet conditions, and uses the strategy and failure modes to design a replacement rather than discarding that part.",
+        "choices": [
+          [
+            "Collect wrist-camera demonstrations on the target and fine-tune a policy",
+            false
+          ],
+          [
+            "Mark the condition unmet, keep the rest of the strategy, and design a replacement for the affected stage guided by what that stage was meant to achieve and its recorded failures",
+            true
+          ],
+          [
+            "Reject the skill entirely and develop the task from scratch",
+            false
+          ],
+          [
+            "Run the reference code unchanged and hope the overhead view is enough",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

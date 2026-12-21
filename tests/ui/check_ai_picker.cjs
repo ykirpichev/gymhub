@@ -26,7 +26,8 @@ async function check(browser, base, width) {
     const response = await route.fetch();
     await route.fulfill({response, json:{...await response.json(), plan_agent:true}});
   });
-  await page.route("**/api/ai/models", route => route.fulfill({json:MODELS}));
+  let catalog = MODELS;
+  await page.route("**/api/ai/models", route => route.fulfill({json:catalog}));
   let cooldowns = 1;  // the first question meets a 1-second cooldown: the page counts down and sends it again
   await page.route("**/api/plans/chat", async route => {
     if (cooldowns-- > 0) {
@@ -92,6 +93,22 @@ async function check(browser, base, width) {
   await line.evaluate(el => getSelection().selectAllChildren(el));
   await page.locator(".selection-tutor").click();
   await page.locator(".excerpt-panel.front .ai-pick").getByText("Claude Haiku 5.5").waitFor();
+  // A previous admin's selection cannot put Sonnet back in a member's picker.
+  catalog = {...MODELS, models:MODELS.models.filter(m => m.id !== "claude"), defaults:{chat:"planner", tutor:"claude-haiku"}};
+  await page.evaluate(() => localStorage.setItem("gymhub:ai-choice:v1", JSON.stringify({provider:"claude", effort:"fast"})));
+  await page.evaluate(async () => {
+    aiPicker.reset();
+    await aiPicker.load();
+  });
+  assert.deepEqual(await page.evaluate(() => aiPicker.choice("chat")), {provider:"planner", effort:"fast"});
+  await page.reload();
+  await line.evaluate(el => getSelection().selectAllChildren(el));
+  await page.locator(".selection-tutor").click();
+  await pick.getByText("DeepSeek V4.1 Flash").waitFor();
+  await pick.click();
+  await menu.locator("[data-id=claude-haiku]").waitFor();
+  assert.equal(await menu.locator("[data-id=claude]").count(), 0);
+  await page.keyboard.press("Escape");
   await page.evaluate(() => localStorage.removeItem("gymhub:ai-choice:v1"));
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);

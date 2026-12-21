@@ -94,7 +94,10 @@ def test_ui_catalog_and_separate_launches_share_the_same_limits(live, monkeypatc
     catalog = t.ann.get("/api/me").json()["hosted_agents"]
     assert catalog["launch_available"]
     assert [m["id"] for m in catalog["models"] if m["default"]] == [hosted.DEFAULT_MODEL]
-    assert [m["reservation_nano"] for m in catalog["models"]] == [270336000, 2179072000]
+    assert [m["reservation_nano"] for m in catalog["models"]] == [270336000]
+    premium = {"agents": [{"seat": "claude", "model": "kimi-k3-1-pro"}]}
+    assert t.ann.post(t.path, json=premium, headers={**H, "Idempotency-Key": "blocked"}).status_code == 403
+    assert not t.store.get(runs.COLLECTION, t.sid)
     for seat in ("claude", "codex"):
         body = {**t.body, "agents": [{"seat": seat}]}
         reply = t.ann.post(t.path, json=body, headers={**H, "Idempotency-Key": seat})
@@ -900,6 +903,7 @@ def test_editor_messages_follow_the_selected_worker_only(live):
     runs.stop(t.store, t.sid, rid)
     assert send("too late").status_code == 409
     t.body["agents"] = [{"seat": "claude", "model": "kimi-k3-1-pro"}]
+    t.store.set("users", t.uid, {"role": "admin"}, merge=True)
     new = runs.launch(t.store, t.sid, t.uid, t.body, "another")["runs"][0]
     replacement = running(t, new["id"])
     assert not any(item["kind"] == "message" for item in inbox(replacement))
@@ -914,7 +918,6 @@ def test_team_lead_plan_is_bounded_and_revalidates_authority(live):
     t = live
     preview = t.path.removesuffix("/runs") + "/preview"
     body = {**t.body, "mode": "team_lead"}
-    body["agents"][1]["model"] = "kimi-k3-1-pro"
     headers = {**H, "Idempotency-Key": "lead"}
     assert t.ann.post(preview, headers=H, json=body).status_code == 409
     assert t.ann.post(t.url + "/directed", headers=H, json={"on": True}).is_success
@@ -923,7 +926,7 @@ def test_team_lead_plan_is_bounded_and_revalidates_authority(live):
     assert t.ann.post(t.path, headers=headers, json=body).status_code == 403
     assert t.ann.post(t.url + "/roles", headers=H, json={"roles": {t.uid: ["lead", "reviewer"]}}).is_success
     for patch, status in [({"agents": body["agents"][:1]}, 400), ({"limits": {"max_parallel": 1}}, 400),
-                          ({"limits": {"inference_budget_usd": 2.44}}, 402)]:
+                          ({"limits": {"inference_budget_usd": 0.54}}, 402)]:
         for endpoint in [preview, t.path]:
             assert t.ann.post(endpoint, headers=headers, json={**body, **patch}).status_code == status
     assert t.ann.post(preview, headers=H, json=body).is_success
@@ -1045,3 +1048,43 @@ def test_prefix_check_only_uses_current_members_practice_sandbox(live):
     t.store.set("sessions", t.sid, session)
     assert t.ann.post(check, headers=H).status_code == 404
     assert len(t.calls) == 1
+
+
+def test_empty_dispatcher_backs_off_and_launch_wakes_next_tick(live, monkeypatch):
+    from gymhub.envtasks import hosted_execution
+
+    t = live
+    queries = []
+    where = t.store.where
+    def counted(*args):
+        if args == (runs.COLLECTION, "open", True):
+            queries.append(tick)
+        return where(*args)
+    monkeypatch.setattr(t.store, "where", counted)
+    monkeypatch.setattr(runs.time, "monotonic", lambda: tick)
+    monkeypatch.setattr(t.store, "_work_until", 0.0)  # reset pre-fixture monotonic time
+    for tick in range(0, 360, 60):
+        assert hosted_execution.poll() == {"runs": []}
+    assert queries == [0]  # five-minute shared marker was unchanged
+    t.store.inner.set("hosted_attempts", "changed-elsewhere", {"open": False})
+    tick = 600
+    assert hosted_execution.poll() == {"runs": []}
+    assert queries == [0, 600]
+    launched(t)
+    for tick in (660, 720):
+        assert len(hosted_execution.poll()["runs"]) == 2
+    assert queries == [0, 600, 660, 720]
+
+
+def test_launch_during_empty_query_cannot_be_lost(live, monkeypatch):
+    t = live
+    where = t.store.where
+    def racing(*args):
+        rows = where(*args)
+        if args == (runs.COLLECTION, "open", True):
+            monkeypatch.setattr(t.store, "where", where)
+            launched(t)
+        return rows
+    monkeypatch.setattr(t.store, "where", racing)
+    assert runs.sweep(t.store, idle_backoff=True) == []
+    assert len(runs.sweep(t.store, idle_backoff=True)) == 2

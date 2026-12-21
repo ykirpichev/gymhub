@@ -1,0 +1,255 @@
+{
+  "id": "loopserve",
+  "title": "LoopServe",
+  "full": "LoopServe: Efficient Serving of Looped Language Models at Loop-Step Granularity",
+  "authors": "Sukmin Cho, Jihoon Kim et al. · 2026",
+  "arxiv": "2612.20507",
+  "pdf": "https://arxiv.org/pdf/2612.20507",
+  "topic": "ai-infra",
+  "blurb": "When requests need different numbers of passes through a looped language model, should a serving system schedule whole tokens or individual loop steps? LoopServe explores the trade-off while preserving each model’s cache and exit rules.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Where should scheduling happen?",
+      "minutes": 5,
+      "read": [
+        [
+          "Section 3.1, serving characteristics",
+          4
+        ],
+        [
+          "Section 3.2, existing systems",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say existing loop-serving systems batch execution at step boundaries without similarly coordinating control and memory.",
+          5,
+          "LoopLM serving systems [27,39,46,47] lower only Execution to the step boundary by refilling slots each step (Fig. 3b), while leaving Control and Memory at the token level."
+        ]
+      ],
+      "aid": "Suppose you must serve requests that need different amounts of computation per output token. A looped language model repeats the same block of weights: an easy token might exit after two passes, while another needs four. If the server waits for the longer token before refilling the batch, some GPU slots sit idle.\n\nScheduling each pass separately helps, but the decision is not just about batching. The server must stop the first token at the right pass, retain the correct attention keys and values (KV cache), and allocate space for continuing tokens. The cache has two coordinates: token position and loop step. LoopServe puts these decisions in a step layer below the existing token-level scheduler, rather than treating each token as an indivisible operation.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why is refilling GPU slots at each loop step not sufficient by itself?",
+        "why": "Mixed-depth execution can share weights, but the next batch depends on exact exits and available, correctly indexed KV state.",
+        "choices": [
+          [
+            "The token-level scheduler must be replaced to handle request admission.",
+            false
+          ],
+          [
+            "Exit decisions and cache updates must also be coordinated before the next step.",
+            true
+          ],
+          [
+            "Tokens at different steps cannot share the same loop-body weights.",
+            false
+          ],
+          [
+            "Every request must finish at the same depth to preserve attention.",
+            false
+          ]
+        ],
+        "hint": "Consider what must happen to an exited token’s state before another wave reads the cache."
+      }
+    },
+    {
+      "id": "method",
+      "title": "What happens at a step?",
+      "minutes": 8,
+      "read": [
+        [
+          "Algorithm 1 and its walkthrough",
+          7
+        ],
+        [
+          "Section 4.4, KV translation",
+          9
+        ]
+      ],
+      "claims": [
+        [
+          "The authors’ example packs requests at different loop steps into the same wave.",
+          4,
+          "In Wave 3, it packs R1’s step 1 with R2’s step 3 and R3’s step 2."
+        ]
+      ],
+      "aid": "Follow Algorithm 1 with a toy batch: token A exits at step 2, while token B continues from step 3 to step 4. The GPU reports both outcomes. A dedicated host core commits A’s exit, advances B, allocates any needed KV space, and packs the next wave. A can run its final non-loop layers while B runs its next loop step.\n\nFor a model whose policy aliases skipped steps, later attention reads for A point to its step-2 KV entry rather than copying that entry for each skipped step. This is policy-dependent: other models overwrite or manage their cache differently. The host publishes a plan to reusable, width-bucketed GPU graphs. In contrast, a whole-token baseline can hold A’s slot until B finishes; a naive step baseline can refill slots but incur host and allocation stalls at every wave. LoopServe coordinates those operations through one host-owned state.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A token exits early under a per-loop aliasing policy. Why map its skipped steps to the exit-step entry?",
+        "why": "The alias is a mapping to existing state, not extra execution. Other cache policies can require different handling.",
+        "choices": [
+          [
+            "It guarantees that every cache policy can roll back in-place writes.",
+            false
+          ],
+          [
+            "The mapping makes the token execute its skipped loop steps in parallel.",
+            false
+          ],
+          [
+            "Later attention can see the policy-required KV state without copying it for every skipped step.",
+            true
+          ],
+          [
+            "It allows the host to postpone recording the exit indefinitely.",
+            false
+          ]
+        ],
+        "hint": "Separate the logical address used by attention from the physical storage holding the KV entry."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On Inkling 2 Mini with ShareGPT, compare LoopServe early exit with fixed-depth vLLM. Capacity is measured at three times fixed-depth vLLM’s low-load latency. Which direction do you expect?",
+        "options": [
+          "Early exit supports a higher request rate.",
+          "Early exit supports a lower request rate."
+        ],
+        "correct": 1,
+        "why": "Despite saving some loop steps, ShareGPT tokens exit deeper and incur more expensive six-layer MoE coda checks. The authors report 0.84 times fixed-depth capacity for this comparison."
+      },
+      "id": "results",
+      "title": "When does early exit pay?",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 6.2, adaptive-depth results",
+          11
+        ],
+        [
+          "Section 6.1, experimental setup",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report that Inkling early-exit capacity differs between GSM8K and ShareGPT because of exit depth and check cost.",
+          11,
+          "Inkling gains 1.32× on GSM8K, whereas ShareGPT reaches 0.84×, because ShareGPT tokens exit deeper and run more 6-layer MoE coda checks."
+        ],
+        [
+          "The authors say their prototype targets single-GPU serving.",
+          10,
+          "Our prototype targets single-GPU serving."
+        ]
+      ],
+      "aid": "The reported Inkling comparison is a useful warning against counting only skipped loop steps. On ShareGPT, LoopServe early exit reaches 0.84× the capacity of fixed-depth vLLM; on GSM8K it reaches 1.32×. The paper attributes the difference to deeper exits and more six-layer MoE coda checks on ShareGPT. Capacity here is the request rate at three times fixed-depth vLLM’s low-load latency, not peak GPU throughput.\n\nThis comparison combines a different execution policy with a different serving system, so it does not isolate the scheduler’s contribution. The prototype also targets a single GPU. To test whether the lesson transfers, run matched-criterion adaptive baselines and fixed depth on additional workload mixes and a complete multi-GPU implementation, measuring exit depths, check cost, quality, and latency together.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What can you conclude from the Inkling ShareGPT comparison?",
+        "why": "The result is workload- and setup-specific; both the exit policy and serving system differ from fixed-depth vLLM.",
+        "choices": [
+          [
+            "Early exit must reduce capacity for every model and workload.",
+            false
+          ],
+          [
+            "Multi-GPU serving was measured end to end and shows the same result.",
+            false
+          ],
+          [
+            "The comparison isolates the step scheduler from the exit policy.",
+            false
+          ],
+          [
+            "For this workload and capacity threshold, saved steps did not compensate for the costs of this early-exit setup.",
+            true
+          ]
+        ],
+        "hint": "Check which variables change between the two systems and how capacity is defined."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 3.2, prior LoopLM serving",
+          5
+        ],
+        [
+          "Section 6.4, porting effort",
+          13
+        ]
+      ],
+      "claims": [
+        [
+          "The authors characterize loop-sglang as designed around Ouro-specific assumptions.",
+          5,
+          "For example, loop-sglang is designed around Ouro’s lightweight linear exit gate, LM-head-only non-loop path, and uniform per-loop KV cache."
+        ],
+        [
+          "The authors identify an extension needed for multi-loop or per-step-adapter models.",
+          13,
+          "Multi-loop or per-step-adapter models would need a one-time weight-grouped packing extension."
+        ]
+      ],
+      "aid": "The closest predecessor is loop-sglang: it already batches mixed-depth loop steps, so step batching itself is not the new idea. LoopServe’s contribution is the combined boundary: a single host-owned state coordinates exit decisions, wave execution, and two-dimensional KV management, while a declarative specification binds model policies.\n\nThe pieces are also incremental: paged KV allocation, batching, GPU graphs, and speculative decoding all have prior art. The paper’s claim is about their coordination and reuse for exact step semantics, not invention of each component. Its porting evidence covers four model families; Inkling required new reusable state code, and the authors say multi-loop or per-step-adapter models need an extension. A simpler fixed-depth or existing loop-sglang deployment could be enough when its supported model and exit semantics meet requirements and measured workload performance is adequate.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team serves one supported model at fixed depth and already meets its latency target. What is the most defensible decision?",
+        "why": "The main benefits address adaptive-depth coordination and generality; a fixed-depth deployment may not need that complexity.",
+        "choices": [
+          [
+            "Replace the model’s cache policy with aliasing regardless of its semantics.",
+            false
+          ],
+          [
+            "Adopt LoopServe because mixed-depth step batching was impossible before it.",
+            false
+          ],
+          [
+            "Keep the simpler system unless measurements or new semantic requirements justify the added step-layer machinery.",
+            true
+          ],
+          [
+            "Adopt LoopServe because its evaluation proves all future model topologies require no extension.",
+            false
+          ]
+        ],
+        "hint": "Distinguish a system capability from a demonstrated need in this deployment."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you apply it?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A new looped model overwrites its KV state in place on each step. One request should exit at step 3 while another continues to step 5. A proposed server runs the first request one extra step and then simply emits its step-3 output. What is the main concern?",
+        "why": "Exact exit semantics cover state updates as well as the emitted token. In-place overwrites can make a late exit unsafe without additional recovery.",
+        "choices": [
+          [
+            "The second request must also exit at step 3 to keep the batch valid.",
+            false
+          ],
+          [
+            "The first request must always allocate KV entries for every possible later step.",
+            false
+          ],
+          [
+            "The two requests cannot share loop-body weights because they are at different depths.",
+            false
+          ],
+          [
+            "The extra step may overwrite state that must remain as it was at the exit, so emitting the old output alone is insufficient.",
+            true
+          ]
+        ],
+        "hint": "Think about what changes during the extra step besides the visible output."
+      }
+    }
+  ],
+  "submitted": "2026-12-13",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

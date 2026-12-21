@@ -33,10 +33,14 @@ async function check(browser, base, width) {
   }
 
   await page.goto(reader + "/quick");
-  await page.locator("#step-equation summary").click();
+  await page.locator("#step-equation > summary").click();
   await page.locator("#step-equation .paper-number").fill("123.45");
   await report.click();
-  assert.equal(await step.inputValue(), ""); // Multiple steps open. Don't guess which one.
+  assert.equal(await step.inputValue(), "1"); // The reader opens just one step at a time.
+  await close();
+  await page.locator("#step-equation > summary").click();
+  await report.click();
+  assert.equal(await step.inputValue(), ""); // No step open. Don't guess which one.
   await step.selectOption("1");
   await dialog.locator("textarea").fill("Explain the units " + width);
   await preview.click();
@@ -47,7 +51,7 @@ async function check(browser, base, width) {
   await close();
   assert.equal(await page.locator("#step-equation .paper-number").inputValue(), "123.45");
 
-  await page.getByText("Switch to the full paper path").click();
+  await page.locator('.pr-modes a[href$="/master"]').click();
   await page.locator("#step-problem[open]").waitFor();
   await report.click();
   assert.equal(await step.inputValue(), "0");

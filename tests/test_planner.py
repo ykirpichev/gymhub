@@ -175,6 +175,11 @@ def test_study_chat(monkeypatch, tmp_path):
     assert "Markdown" in prompts[-1] and "Use plain text" not in prompts[-1]
     assert "language tag" in prompts[-1] and "expected output" in prompts[-1]
     assert json.loads(prompts[-1].splitlines()[-1]) == data
+    for paper in ("loopserve", "rsi-drift", "lento-1-0", "arxiv-2701-10000"):
+        rules, material, _ = planner.chat_prompt(planner.Question(**data, selection=True, paper=paper))
+        assert "reading companion" in rules and "[p. N]" in rules and json.loads(material) == data
+    with pytest.raises(ValidationError):
+        planner.Question(**data, selection=True, paper="../invalid")
     req = request()
     req.scope["headers"].append((b"accept", b"application/x-ndjson"))
     finished.clear()
@@ -536,3 +541,24 @@ def test_deepseek_only_without_keys(monkeypatch, tmp_path):
         {"type": "text", "part": {"text": json.dumps({"title": "T", "days": [{"title": "D", "steps": [2]}]})}}))
     out = planner.generate(req, planner.Goal(goal="graphs"), store, owner)
     assert out["model"]["label"] == planner.PLANNER_LABEL and out["days"][0]["steps"] == ["gym/b"]
+
+
+def test_member_grants_do_not_allow_premium_models(monkeypatch, production_planner, board, people):
+    from tests.test_board_auth import H
+    from tests.test_gym_access import UIDS, _gym
+
+    _gym(board, visibility="public")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    board.store.set("study_chat_access", UIDS["bob"], {"can_generate_plans": True, "gyms": ["g1"]})
+    board.store.set("settings", "ai", {"chat_provider": "claude-opus", "tutor_provider": "claude-opus"})
+    member = people["bob"]
+    assert member.get("/api/ai/models").json()["defaults"] == {"chat": "planner", "tutor": "claude-haiku"}
+    headers = {**H, "Origin": "https://testserver", "Accept": "application/x-ndjson"}
+    for path, data in (
+        ("/api/plans/chat", {"gym": "g1", "context": "example", "question": "Why?"}),
+        ("/api/plans/generate", {"goal": "Study algorithms"}),
+        ("/api/gyms/g1/problems/p/tutor", {"action": "review", "code": "my draft"}),
+    ):
+        reply = member.post(path, json={**data, "provider": "claude-opus"}, headers=headers)
+        assert reply.status_code == 403 and "model" in reply.text, reply.text
+    assert member.get("/api/my/tutor").json()["usage"]["requests"] == 0

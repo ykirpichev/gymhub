@@ -77,9 +77,22 @@ def _cmd_run(gym: Gym, args) -> int:
 
 def _cmd_bench(gym: Gym, args) -> int:
     ok = True
+    path = _file_arg(args)
+    if args.measure_memory and (len(args.slugs) != 1 or args.lang == "all"):
+        raise SystemExit("--measure-memory needs one exercise and one language")
     for slug in args.slugs:
         for lang in _langs(gym, args.lang, slug):
-            ok = run_bench(gym, gym.load(slug), lang, runs=args.runs, compare=not args.no_compare, path=_file_arg(args)) and ok
+            problem = gym.load(slug)
+            passed = run_bench(gym, problem, lang, runs=args.runs, compare=not args.no_compare,
+                               path=path, time_tests=args.time_tests)
+            if passed and args.measure_memory:
+                try:
+                    from gymkit.memory import report
+
+                    report(gym, problem, lang, path or gym.solution_path(slug, lang))
+                except Exception as exc:
+                    print(f"  Memory measurement unavailable ({type(exc).__name__}).")
+            ok = passed and ok
     return 0 if ok else 1
 
 
@@ -172,6 +185,8 @@ def main(gym_id: str | None = None, argv: list[str] | None = None) -> int:
     bench.add_argument("--lang", default=default_lang, choices=lang_choices)
     bench.add_argument("--runs", type=int, default=7)
     bench.add_argument("--no-compare", action="store_true")
+    bench.add_argument("--time-tests", action="store_true", help="Time the test suite if there is no benchmark input")
+    bench.add_argument("--measure-memory", action="store_true", help="Measure peak memory separately after timing")
     bench.add_argument("--file", help="Benchmark this file instead of the saved solution")
     bench.set_defaults(func=_cmd_bench)
     hint = commands.add_parser("hint")

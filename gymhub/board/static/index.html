@@ -22,8 +22,11 @@
   <link rel="stylesheet" href="/static/boxoffice.css">
   <link rel="stylesheet" href="/static/pair-chat.css">
   <link rel="stylesheet" href="/static/guest.css">
+  <link rel="stylesheet" href="/static/library.css">
   <link rel="stylesheet" href="/static/coach.css">
   <link rel="stylesheet" href="/static/papers.css">
+  <link rel="stylesheet" href="/static/paper-study.css">
+  <link rel="stylesheet" href="/static/paper-workspace.css">
   <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
@@ -40,22 +43,27 @@
     <a class="brand" href="#/"><span class="logo"></span>GymHub</a>
     <nav class="main-nav">
       <a href="#/" data-nav="home">Home</a>
-      <a href="#/papers" data-nav="papers" id="nav-papers">Papers</a>
-      <a href="#/gyms" data-nav="gyms">Learn</a>
       <a href="#/plans" data-nav="plans">Plans</a>
-      <a href="#/tasks" data-nav="tasks" id="nav-tasks">Practice</a>
+      <a href="#/gyms" data-nav="gyms">Learn</a>
+      <a href="#/papers" data-nav="papers" id="nav-papers">Papers</a>
     </nav>
     <nav id="crumbs" class="crumbs"></nav>
     <div class="spacer"></div>
+    <nav class="landing-nav" aria-label="Explore GymHub">
+      <button data-section="learning-preview">AI tools</button>
+      <button data-section="compute-preview">GPU support</button>
+      <button data-section="signin-card" aria-label="Sign in options">Sign in</button>
+    </nav>
     <a id="runner-pill" class="pill" href="#/compute">runner …</a>
     <span id="user" class="user"></span>
   </header>
   <main id="view"></main>
   <footer class="app-footer">
     <div class="footer-inner">
-      <div class="footer-brand"><b>GymHub</b> <span>Understand AI-infra papers fast. Prove it on a real GPU.</span></div>
+      <div class="footer-brand"><b>GymHub</b> <span>Solve hard problems with AI agents.</span></div>
       <p class="footer-note">We don't train models on your work.</p>
       <nav class="footer-links"><a href="https://github.com/ykirpichev/gymhub" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="/gyms">Courses</a> <a href="/papers">Paper guides</a>
         <a href="/privacy">Privacy</a> <a href="/terms">Terms</a></nav>
     </div>
   </footer>
@@ -72,10 +80,19 @@
   <script src="/static/diagnostic.js"></script>
   <script src="/static/flashstudy.js"></script>
   <script src="/static/flash-pilot.js"></script>
+  <script src="/static/research.js"></script>
+  <script src="/static/paper-experiments.js"></script>
+  <script src="/static/paper-labs.js"></script>
+  <script src="/static/paper-workspace.js"></script>
+  <script src="/static/paper-threads.js"></script>
+  <script src="/static/paper-study.js"></script>
+  <script src="/static/paper-reader.js"></script>
   <script src="/static/papers.js"></script>
+  <script src="/static/course-stories.js"></script>
   <script src="/static/coursenav.js"></script>
   <script src="/static/notify.js"></script>
   <script src="/static/browser-run.js"></script>
+  <script src="/static/compare-solutions.js"></script>
   <script src="/static/coach.js"></script>
   <script src="/static/workspace.js"></script>
   <script src="/static/ide.js"></script>
@@ -86,7 +103,6 @@
   <script src="/static/practice-modes.js"></script>
   <script src="/static/replay-player.js"></script>
   <script src="/static/attempt-outcome.js"></script>
-  <script src="/static/try.js"></script>
   <script src="/static/agent-drills.js"></script>
   <script src="/static/visual-labs.js"></script>
   <script src="/static/agent-tasks.js"></script>
@@ -99,6 +115,7 @@
   <script src="/static/envtasks.js"></script>
   <script src="/static/scenarios.js"></script>
   <script src="/static/arena.js"></script>
+  <script src="/static/guest-transfer.js"></script>
   <script src="/static/guest.js"></script>
   <script src="/static/mock.js"></script>
   <script src="/static/round-review.js"></script>
@@ -109,6 +126,7 @@
   <script src="/static/mock-progress.js"></script>
   <script src="/static/mock-quiz.js"></script>
   <script src="/static/mock-plan.js"></script>
+  <script src="/static/library.js"></script>
   <script src="/static/app.js"></script>
   <script src="/static/learner-reports.js"></script>
   <script src="/static/content-feedback.js"></script>

@@ -50,7 +50,7 @@ const courseDiagnostic = (() => {
     if (mode === "mock" || /^mock-[a-z]$/.test(mode)) return courseMock.render(gym, mode.split("-")[1]);
     const scope = state.selectionScope;
     const endpoint = "/api/gyms/" + encodeURIComponent(gym);
-    const [course, form] = await Promise.all([api(endpoint), api(endpoint + "/diagnostic")]);
+    const [course, form] = await Promise.all([api(endpoint + "?view=course"), api(endpoint + "/diagnostic")]);
     if (scope !== state.selectionScope) return;
     const {version, topics} = form;
     if (course.diagnostic?.sharing && (mode === "share" || mode.startsWith("view-"))) return roundFamily.render(gym, course, form, mode);

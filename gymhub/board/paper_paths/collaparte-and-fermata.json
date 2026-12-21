@@ -1,0 +1,272 @@
+{
+  "id": "collaparte-and-fermata",
+  "title": "CollaParte and Fermata",
+  "full": "Benchmarking and Improving Robot Policies under Timing Shifts of Uncontrolled Partners",
+  "authors": "Hyeongmin Lee, Seonghu Jeon et al.",
+  "arxiv": "2612.17541",
+  "pdf": "https://arxiv.org/pdf/2612.17541",
+  "topic": "robotics",
+  "blurb": "A benchmark where a learned policy controls one arm while a replayed partner arm pauses or changes speed, showing that action-chunking policies depart on a memorized schedule instead of waiting for the partner. Worth reading for the clean diagnosis (action leakage) and three simple training or gating fixes.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Policies know what to do, but not when",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 1, Introduction",
+          2
+        ],
+        [
+          "Section 3.1, Problem setup",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "Under 8-16 s partner pauses, π0.5's success falls to 9.8%.",
+          2,
+          "When the partner pauses for 8–16s at a point where the ego must wait for it, its success rate falls to 9.8%."
+        ],
+        [
+          "The authors summarize the finding as policies knowing what to do but not when.",
+          2,
+          "The policies know what to do, but not when. When the partner pauses a second longer"
+        ],
+        [
+          "Because the partner's state is hidden, the ego has to infer the cue from observations.",
+          4,
+          "Because the partner’s state is hidden, the ego must infer the cue from its observations."
+        ]
+      ],
+      "aid": "A single bimanual policy coordinates both arms because it commands both. Once one arm (the **ego**) is a learned policy and the other (the **partner**) acts on its own, the ego cannot know in advance when the partner will, say, grasp the other pot handle.\n\nCollaParte isolates this: ten tasks (joint lifting, handover, division of labor, support) built from bimanual demos. The policy drives only the left arm; the right arm replays its demonstrated trajectory. Only the partner's **timing** changes: a pause of 1-2 s or 8-16 s just before its **cue** (the partner action the ego waits for), or 0.5x / 1.5x speed. Roles and trajectories stay the same. The ego sees the partner only through head and wrist cameras.\n\nThe headline: π0.5 drops from 46.4% to 9.8% under long pauses. An oracle gate that just holds the ego until the cue (using simulator state) brings it back to 46.4%. So the policy can still finish the task; it fails because it moves on before the partner is ready.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does the oracle-gate experiment matter for the diagnosis?",
+        "why": "The oracle changes only when the ego departs; since success returns to the Original level, the policy's skill is intact and its timing is the problem.",
+        "choices": [
+          [
+            "Holding the unchanged policy until the cue restores its success, so the failure is about departure timing, not about knowing how to do the task",
+            true
+          ],
+          [
+            "It shows the partner's trajectory was recorded incorrectly",
+            false
+          ],
+          [
+            "It proves that the policy needs the partner's joint state as input",
+            false
+          ],
+          [
+            "It shows that longer training would fix the problem",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Action leakage and the three Fermata remedies",
+      "minutes": 13,
+      "read": [
+        [
+          "Section 4.3, pause-follow ratio",
+          7
+        ],
+        [
+          "Section 4.4, why policies depart early",
+          8
+        ],
+        [
+          "Figure 6 and Section 5.1, Fermata-hold",
+          9
+        ],
+        [
+          "Sections 5.2 and 5.3, Fermata-mask and Fermata-gate",
+          10
+        ]
+      ],
+      "claims": [
+        [
+          "The execution horizon controls how much of a predicted departure runs, not whether one is predicted.",
+          8,
+          "The execution horizon sets how much of a predicted departure runs, not whether the policy predicts one."
+        ],
+        [
+          "Chunks starting after the cue keep the demonstrated target, so the policy still learns to depart.",
+          9,
+          "Chunks that start after the cue keep the demonstrated chunk as their target, so the policy still learns to depart."
+        ]
+      ],
+      "aid": "**Action leakage.** An action-chunking policy is trained to predict the next $H$ demonstrated actions from each frame. In the demos the partner never pauses, so from a frame during a wait the target chunk already contains the departure that follows the cue. The policy learns to **guess** when to move on. At test time it executes $K$ of those actions open-loop ($K=H=32$, about 1.92 s at 16.7 Hz), so the guessed departure runs whether or not the cue came. A shorter $K$ helps under slow partners but not long pauses: the policy re-predicts from the same frozen scene many times and any prediction can contain a departure.\n\nThe **pause-follow ratio** measures this: shift in departure time per extra second of pause (1 = waits it out, 0 = ignores it). π0.5 scores 0.11.\n\n**Fermata** uses wait intervals labeled by task rules on the demos:\n\n- **hold**: for target chunks reaching the departure, replace actions from the departure on with the held pose, $a_s \\leftarrow a_{\\tau-1}$ for $s \\ge \\tau$; at test time, if the first 4 predicted actions hold the pose, run only those and re-plan.\n- **mask**: same actions, but zero their loss; same re-planning.\n- **gate**: unchanged policy plus a binary wait detector (DINOv2 features, joint history) with a stillness check.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Adding demonstrations in which the partner pauses (and the ego waits) barely helps under 8-16 s pauses. Why, according to the paper?",
+        "why": "Leakage comes from how target chunks are built, so more varied timing in demos does not remove it; Fermata-hold on the same data does raise long-pause success.",
+        "choices": [
+          [
+            "The perturbed demonstrations removed the cue from the camera view",
+            false
+          ],
+          [
+            "Target chunks that overlap the end of a wait still contain the departure, and repeated queries during a long pause eventually trigger one",
+            true
+          ],
+          [
+            "The new demonstrations were too few to change the policy at all",
+            false
+          ],
+          [
+            "π0.5 cannot be fine-tuned on more than one demonstration set",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "How much the remedies help, and their costs",
+      "minutes": 12,
+      "read": [
+        [
+          "Table 2 and Section 4.2, success under each partner condition",
+          6
+        ],
+        [
+          "Section 4.5, diagnostic interventions",
+          8
+        ],
+        [
+          "Table 3 and Section 5.4, remedies for action leakage",
+          10
+        ],
+        [
+          "Table 4, real-world evaluation",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "Under 8-16 s pauses, the four monolithic policies fall from 30.8-46.4% success under Original to 4.2-9.8%.",
+          6,
+          "Under 8–16s pauses, the success of the four monolithic policies falls from 30.8–46.4%"
+        ],
+        [
+          "Adding timing-perturbed demonstrations raised π0.5's success under 8-16 s pauses only from 9.8% to 15.8%.",
+          8,
+          "Success rises from 26.2% to 33.8% under 1–2s pauses, which lie within the training range, but only from 9.8% to 15.8% under 8–16s pauses"
+        ],
+        [
+          "All three Fermata remedies stay below the oracle gate under long pauses and on average.",
+          10,
+          "All three stay below the oracle gate under 8–16s pauses and on average."
+        ],
+        [
+          "On the real robot, both policies reach the same 67% average success under Original timing.",
+          12,
+          "both policies reach the same average success rate over the three tasks (67%)."
+        ]
+      ],
+      "aid": "**Baseline damage (Table 2).** All tested policies (DP, π0.5, FastWAM, VPP2, a Qwen + π0.5 dual system) lose most of their success under long pauses. Note absolute numbers are modest even without shifts: π0.5 succeeds in 46.4% of Original episodes.\n\n**Remedies on π0.5 (Table 3).** Under 8-16 s pauses: 9.8% becomes 28.6% (hold), 26.6% (mask), 34.2% (gate); the oracle gate reaches 46.4%. Timing-perturbed demos alone give only 15.8%.\n\n**Trade-offs.** Held-pose targets also delay the departure after the cue, which costs success under Original and 1.5x speed (on DP and the WAMs as well). Mask and gate avoid most of this. The gate needs its stillness check: without it, Original success falls to 21.2%.\n\n**Real robot.** Three tasks, two rounds of 10 trials each, a human teleoperating the partner. Under an 8 s pause, mean success goes from 22% to 50%, mostly from Lift Pot and Handover Mic; Stack Blocks Three stays low for both.\n\nWhat it does not show: all three remedies need wait labels from simulator-state rules (hand labels on the real robot), so you must know the cue at training time; and partners here never react to the ego.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Fermata-hold and Fermata-mask edit the same target actions. Which outcome does the paper report when comparing them?",
+        "why": "Held-pose targets teach the policy to stay still until the cue but also delay departure after it; masking avoids that delay, trading a little pause-following for better Original and fast-partner success.",
+        "choices": [
+          [
+            "Mask keeps more success under Original and 1.5x speed, because nothing in its targets holds the ego after the cue",
+            true
+          ],
+          [
+            "Hold is better under every condition because it gives an explicit target",
+            false
+          ],
+          [
+            "They give identical results, since the same actions are affected",
+            false
+          ],
+          [
+            "Mask fails completely under long pauses because the departure has no target",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new and what is incremental",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 2, Related Work and Table 1",
+          3
+        ],
+        [
+          "Section 2, action chunking and premature departures",
+          3
+        ],
+        [
+          "Section 5.4, with timing-perturbed demonstrations",
+          11
+        ]
+      ],
+      "claims": [
+        [
+          "Prior work (Learning to Assist) mitigated leakage only at inference time and left training-time remedies to future work.",
+          3,
+          "It mitigates leakage at inference time by steering policies toward waiting poses and leaves training-time remedies to future work."
+        ],
+        [
+          "CollaParte holds roles and trajectories fixed and varies only the partner's timing.",
+          3,
+          "instead holds roles and trajectories fixed and varies only partner timing to evaluate its effect on"
+        ],
+        [
+          "Without held-pose targets, re-planning alone barely raises success under long pauses.",
+          11,
+          "Without held-pose targets, re-planning barely raises success under 8–16s pauses"
+        ]
+      ],
+      "aid": "**Not new:** the term and idea of action leakage come from Learning to Assist [50], which found premature handovers in human-robot interaction and fixed them at inference time by steering sampled actions toward waiting poses. Timing failures with delayed teammates were also reported before (SAI, CTR).\n\n**New here:**\n\n- A **controlled benchmark** that fixes roles and trajectories and varies only partner timing, both pauses and speed, in simulation and on a real robot. Per Table 1, it is the only listed study that shifts both pause and speed.\n- A **diagnostic chain**: oracle gate, oracle S2 for dual systems, the pause-follow ratio, shorter execution horizons and perturbed demos, which together point to leakage rather than missing skill.\n- **Training-time remedies** (hold, mask) that the prior work left open, plus a learned gate.\n\nThe remedies themselves are simple target edits and a classifier; their value is that they are cheap and that they work across several policy families. They depend on labeled wait intervals, and none closes the gap to the oracle.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does CollaParte add relative to Learning to Assist [50]?",
+        "why": "The concept of leakage and an inference-time fix existed; this paper measures leakage systematically and adds hold/mask training targets and a learned gate, all of which use wait labels.",
+        "choices": [
+          [
+            "A controlled benchmark across many collaborative tasks plus training-time fixes for leakage, where the prior work used only an inference-time fix",
+            true
+          ],
+          [
+            "It introduces the concept of action chunking",
+            false
+          ],
+          [
+            "It is the first to observe that partner timing matters at all",
+            false
+          ],
+          [
+            "It removes the need for any labels of wait intervals",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: compute a pause-follow ratio",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer without notes. Recall how the pause-follow ratio compares two episodes of the same scene that differ only in pause length.",
+      "check": {
+        "kind": "number",
+        "prompt": "In one scene, the ego departs 1.4 s after pause onset when the partner pauses 2 s, and 2.6 s after pause onset when the partner pauses 16 s. What is its pause-follow ratio? (two decimals)",
+        "why": "Ratio = shift in departure / added pause = (2.6 - 1.4) / (16 - 2) = 1.2 / 14 ≈ 0.09. Close to 0: the ego mostly ignores the pause, the signature of action leakage.",
+        "answer": 0.09,
+        "tolerance": 0.01,
+        "hint": "Divide the change in departure time by the change in pause length, not by the pause itself."
+      }
+    }
+  ]
+}

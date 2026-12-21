@@ -1,5 +1,6 @@
 /* Shared exercise coach. The IDE reserves a column so the code remains editable. */
-.ide-coach { flex: 0 0 clamp(286px, 23vw, 380px); min-width: 0; border-left: 1px solid var(--ide-border);
+body.ide-mode { --coach-width: var(--coach-split, clamp(286px, 23vw, 380px)); }
+.ide-coach { flex: 0 0 var(--coach-width); min-width: 0; border-left: 1px solid var(--ide-border);
   display: flex; flex-direction: column; background: var(--ide-editor); color: var(--ide-text); }
 .ide-coach header { height: 35px; flex: none; display: flex; align-items: center; justify-content: space-between;
   background: var(--ide-tabs); padding: 0 8px 0 16px; }
@@ -27,6 +28,7 @@
 .coach-buttons, .coach-send { display: flex; gap: 6px; flex-wrap: wrap; }
 .coach-send { justify-content: space-between; }
 .exercise-coach button { font-size: 13px; padding: 6px 10px; border-radius: 6px; }
+.exercise-coach [data-ai="review"]:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
 .exercise-coach textarea { display: block; resize: vertical; width: 100%; min-height: 72px; font: inherit;
   background: var(--panel); color: var(--text); padding: 10px; border-radius: 6px; border: 1px solid var(--line); margin: 14px 0 8px; }
 .coach-log { max-height: 36vh; overflow: auto; white-space: pre-wrap; }
@@ -43,12 +45,55 @@
 .ide:has(.ide-coach:not(.hidden)) .ide-tab .muted { display: none; }
 .ide:has(.ide-coach:not(.hidden)) .ide-actions .run-on { max-width: 8rem; }
 body.ide-mode:has(.ide-coach:not(.hidden)) .excerpt-tools > .excerpt-launch {
-  right: calc(clamp(286px, 23vw, 380px) + 18px);
+  right: calc(var(--coach-width) + 18px);
 }
 
 @media (max-width: 900px) {
-  .ide-coach { position: absolute; right: 0; top: 30px; bottom: 22px; width: 300px; z-index: 21; }
+  body.ide-mode { --coach-width: var(--coach-split, 300px); }
+  .ide-coach, .ide-resizer[data-resize="coach"] { position: absolute; top: 30px; bottom: 22px; z-index: 21; }
+  .ide-coach { right: 0; width: var(--coach-width); }
+  .ide-resizer[data-resize="coach"] { display: grid; right: var(--coach-width); background: var(--ide-editor); }
   .ide-group.preview:not(.hidden):has([data-preview="hints"].active, [data-preview="editorial"].active) {
     position: absolute; display: flex; inset: 30px 0 22px 48px; z-index: 19;
   }
+}
+
+.solution-compare {
+  box-sizing: border-box; width: min(960px, 96vw); max-width: 96vw; max-height: 94dvh;
+  padding: clamp(12px, 2vw, 24px); border: 1px solid var(--line); border-radius: 14px;
+  color: var(--text); background: var(--panel); font-size: 14px; line-height: 1.45;
+}
+.solution-compare::backdrop { background: rgb(8 16 28 / 55%); }
+.solution-compare :is(header, footer) { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.solution-compare footer { justify-content: flex-end; }
+.solution-compare :is(h2,h3) { margin: 0; }
+.solution-compare h2 { font-size: 20px; }
+.solution-compare .compare-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.solution-compare section { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.solution-compare :is(label, .compare-stats, summary) { font-size: 12px; color: var(--muted); }
+.solution-compare .compare-stats { min-height: 1.5em; }
+.solution-compare .compare-memory { display: grid; grid-template-columns: 1fr auto; align-items: baseline;
+  gap: 2px 8px; border-block: 1px solid var(--line); padding: 8px 0; margin: 6px 0; }
+.solution-compare .compare-memory:empty { display: none; }
+.solution-compare dt { color: var(--muted); font-size: 13px; }
+.solution-compare dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.solution-compare .memory-note { margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+.solution-compare strong { color: var(--text); font-size: clamp(16px, 3vw, 24px); font-variant-numeric: tabular-nums; }
+.solution-compare :is(textarea, pre) {
+  box-sizing: border-box; display: block; width: 100%; font: 13px/1.5 var(--mono); tab-size: 4;
+  padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+  background: var(--code-bg); margin: 6px 0; overflow: auto;
+}
+.solution-compare textarea { height: clamp(140px, 33dvh, 390px); resize: vertical; }
+.solution-compare textarea:not(:read-only) { background: var(--panel); }
+.solution-compare summary { cursor: pointer; color: var(--good); }
+.solution-compare pre { max-height: 160px; white-space: pre-wrap; }
+.solution-compare [role="status"] { border-left: 3px solid var(--accent); padding-left: 10px; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .solution-compare { font-size: 13px; }
+  .solution-compare .compare-grid { gap: 8px; }
+  .solution-compare .compare-memory { grid-template-columns: 1fr; gap: 0; }
+  .solution-compare dt { font-size: 12px; }
+  .solution-compare dd + dt { margin-top: 5px; }
+  .solution-compare textarea { height: 24dvh; padding: 5px; font-size: 12px; }
 }

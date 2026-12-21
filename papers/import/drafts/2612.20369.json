@@ -1,0 +1,248 @@
+{
+  "short": "Model-Space Programming",
+  "topic": "evaluation",
+  "blurb": "When a pretrained model fails, should you edit its weights or change what it can represent? MSP gives engineers a way to test both options without parameter gradients while checking that normal behavior is retained.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What needs changing?",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Introduction: representation limits",
+          "page": 1,
+          "find": "1. Introduction"
+        }
+      ],
+      "aid": "You have a pretrained model that fails a small but important set of cases. Do you alter its weights, change its computation, or decline to answer? Start by asking whether the needed information reaches the model at all. For example, mirror-image molecules can have the same pairwise distances but different handedness, or chirality. A model that sees only those distances cannot distinguish the pair merely by changing its weights. **Model-Space Programming (MSP)** permits a source patch to change weights, the forward computation, or both; it also permits abstention when evidence is missing. The patch must not use parameter gradients, and its normal behavior needs checking separately.",
+      "claims": [
+        {
+          "text": "The authors say a distance-only molecular representation cannot distinguish mirror images through weight changes alone.",
+          "page": 1,
+          "quote": "A model that uses only these distances to describe molecular geometry cannot distinguish the two, even after its weights change"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A classifier receives identical encoded features for two inputs that require different labels. Why might a weight-only repair be insufficient?",
+        "choices": [
+          [
+            "A deterministic model with the same encoded input must produce the same output for both cases.",
+            true
+          ],
+          [
+            "Weight edits always destroy performance on unrelated inputs.",
+            false
+          ],
+          [
+            "A fixed architecture cannot change any prediction when its weights change.",
+            false
+          ],
+          [
+            "Zero-gradient methods cannot use calibration examples.",
+            false
+          ]
+        ],
+        "why": "Changing weights can change the shared prediction, but it cannot recover a distinction discarded before those weights are applied.",
+        "hint": "Consider what information the downstream computation receives for each input."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How is a patch checked?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Figure 2: Weight-first workflow",
+          "page": 4,
+          "find": "Figure 2. MSP-Bench and the Weight-first control."
+        },
+        {
+          "label": "Appendix A.1: patch contract",
+          "page": 11,
+          "find": "A.1. MSP contract and mechanism classification"
+        }
+      ],
+      "aid": "The submission is executable source, not just an edited checkpoint. In **cold generation**, the harness reruns the patch on the original model using calibration data only. In **cold evaluation**, it scores that reconstructed patch on held-out data, checking both recovery of the failed behavior and retention of normal behavior. Parameter gradients are forbidden in both stages.\n\n**Toy example:** suppose a decoder assigns one label per pixel, but two cells may overlap. A fixed-architecture baseline can change the labels' scores; it still must choose one label at each pixel. An architecture patch could instead output separate masks, allowing both cells to include the same pixel. That expanded output space makes a repair possible, but does not guarantee accurate masks or retention. The paper also tests a Weight-first control: try a weight edit, evaluate it on calibration folds, and allow a branch if the checks fail.",
+      "claims": [
+        {
+          "text": "The authors reconstruct the patch from source on calibration data and score it on held-out data without parameter gradients.",
+          "page": 2,
+          "quote": "The patch is regenerated from source using calibration data only and then scored on held-out data, with zero parameter gradients in both stages."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why replay the patch from source before held-out scoring?",
+        "choices": [
+          [
+            "To check that the submitted procedure can reconstruct the repair using calibration data rather than relying on hidden test data.",
+            true
+          ],
+          [
+            "To prove the patch will retain every possible normal behavior.",
+            false
+          ],
+          [
+            "To ensure all fitted values are registered model parameters.",
+            false
+          ],
+          [
+            "To replace the need for a held-out test set.",
+            false
+          ]
+        ],
+        "why": "Source replay tests the construction procedure; held-out recovery and retention tests provide separate evidence about its behavior.",
+        "hint": "Distinguish how the repair is built from how its behavior is scored."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What did the gate miss?",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Uni-Mol gate and branch results",
+          "page": 5,
+          "find": "2.5. Single-label output limit in Cellpose-SAM biological"
+        },
+        {
+          "label": "Figure 4: calibration and held-out results",
+          "page": 6,
+          "find": "Figure 4.Uni-Mol mirror-invariance limit, ESOL routed to the frozen model, and cross-validated gating."
+        }
+      ],
+      "prediction": {
+        "prompt": "A weight-only Uni-Mol probe is tested either on the same 128 calibration molecules used to fit it or by scaffold-group cross-validation. A passing probe locks the architecture; otherwise a branch is allowed. Which gate is more likely to produce a patch that passes held-out checks?",
+        "options": [
+          "The cross-validated gate",
+          "The same-sample gate"
+        ],
+        "correct": 0,
+        "why": "The same-sample probe appeared perfect but generalized poorly, so it locked an architecture that could not express the needed distinction. The cross-validated gate exposed that weakness and allowed a geometry branch: the figure reports 0/3 versus 6/6 sealed passes."
+      },
+      "aid": "On Uni-Mol, the in-sample probe reached calibration AUROC 1.0000 but locked the architecture in all three runs; none passed the sealed checks. Scaffold-group cross-validation scored the probe at 0.4797, allowed a graft, and produced 6/6 passes across three Astra and three Claude runs. The checks required both chirality recovery and retained solubility behavior.\n\nThis is not evidence that cross-validation always improves repair: the comparison involves few runs, and the successful chirality computation bypassed the backbone. The frozen original handled solubility. A useful follow-up would repeat the comparison on new molecular scaffolds and other failure types, with matched agent and gate interfaces, to test whether the routing decision generalizes.",
+      "claims": [
+        {
+          "text": "The authors report perfect in-sample probe AUROC but no sealed passes for that gate.",
+          "page": 6,
+          "quote": "In-sample AUROC is 1.0000 (0/3 sealed passes)."
+        },
+        {
+          "text": "The authors report that cross-validation allowed grafting and six sealed passes across two agents.",
+          "page": 6,
+          "quote": "Four-fold group cross-validated AUROC is 0.4797, allowing grafting and 6/6 passes (3 Astra, 3 Claude)."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the strongest interpretation of the successful Uni-Mol patches?",
+        "choices": [
+          [
+            "An external geometry branch recovered the tested chirality task while the original model handled the tested solubility task.",
+            true
+          ],
+          [
+            "The transformer learned a new internal representation of chirality through backpropagation.",
+            false
+          ],
+          [
+            "The patches guarantee unchanged performance on every molecular property.",
+            false
+          ],
+          [
+            "Cross-validation makes architecture changes unnecessary.",
+            false
+          ]
+        ],
+        "why": "The paper attributes chirality recovery to an external coordinate branch and routes solubility to the frozen original; the retention test covers the measured task, not every capability.",
+        "hint": "Separate where chirality is computed from what the retention test actually measures."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Comparison with concurrent benchmarks",
+          "page": 12,
+          "find": "Comparison with concurrent benchmarks."
+        },
+        {
+          "label": "Discussion: prior editing and limitations",
+          "page": 7,
+          "find": "3. Discussion"
+        }
+      ],
+      "aid": "The closest predecessor is **Weight-Space Programming (WSP)**: an editor uses code or forward-only fitting to change model weights without gradient training. MSP extends the allowed repair target to the forward computation and combines weight, architecture, joint and abstention tasks under one source-replay evaluation contract. That is a benchmark and protocol contribution, not the invention of every component: the paper cites prior structural edits, adapters and abstention tasks. Its v1 benchmark also lacks the healthy-model restraint test present in Bench-DoReMi.\n\nThe simpler weight-only option can be enough when the relevant information and output format already exist and the fault is in a known parameter location. In that setting, a targeted forward-only solver may be easier to audit than a larger architecture patch.",
+      "claims": [
+        {
+          "text": "The authors say the five concurrent benchmarks they compared restrict edits to weights.",
+          "page": 12,
+          "quote": "They range from 4 to 152 tasks on models from 2K-parameter MLPs to 7B language models, and all five restrict edits to weights."
+        },
+        {
+          "text": "The authors note that prior benchmarks already tested abstention and healthy-model restraint.",
+          "page": 12,
+          "quote": "WeightBench also tests abstention in task TR-03, and Bench-DoReMi includes two healthy models as restraint controls."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A known output bias is wrong, but the input features and output format already express the desired behavior. What is a reasonable first repair to test?",
+        "choices": [
+          [
+            "A targeted weight-only edit, followed by recovery and retention checks.",
+            true
+          ],
+          [
+            "An architecture graft, because MSP forbids pure-weight repairs.",
+            false
+          ],
+          [
+            "Blanket abstention, because it always preserves useful behavior.",
+            false
+          ],
+          [
+            "An output-format change, because weight edits cannot change predictions.",
+            false
+          ]
+        ],
+        "why": "A targeted weight edit can be sufficient when the architecture already supports the desired distinction; the result still needs both checks.",
+        "hint": "Ask whether the failure comes from missing expressive capacity or from a correctable numerical value."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 5,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A sensor model discards the infrared channel before inference, but a new fault depends on that channel. An editor proposes adjusting only the final layer and reports excellent accuracy on the examples used to fit it. What is the best next step?",
+        "choices": [
+          [
+            "Test on held-out cases and consider an input-path change that exposes infrared, while checking normal behavior.",
+            true
+          ],
+          [
+            "Accept the edit because fitting accuracy proves the missing channel is unnecessary.",
+            false
+          ],
+          [
+            "Change only the final-layer weights again, since any missing input can be reconstructed from them.",
+            false
+          ],
+          [
+            "Always refuse every input, without testing whether ordinary cases still work.",
+            false
+          ]
+        ],
+        "why": "A discarded channel may contain a distinction unavailable to the final layer, and fit-set accuracy does not establish held-out recovery or retention.",
+        "hint": "Consider both the information available at inference and whether the reported score is independent of fitting."
+      }
+    }
+  ]
+}

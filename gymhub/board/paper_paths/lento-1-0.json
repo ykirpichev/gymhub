@@ -1,0 +1,270 @@
+{
+  "id": "lento-1-0",
+  "title": "Lento 1.0",
+  "full": "Lento 1.0: Unlocking Real-time Generalist Robot-Use Agents via Minimal-Complete Interfaces",
+  "authors": "Yixian Zhang, Yi Nie et al.",
+  "arxiv": "2612.18627",
+  "pdf": "https://arxiv.org/pdf/2612.18627",
+  "topic": "robotics",
+  "blurb": "Lento fine-tunes an open 27B vision-language model to control robots by writing short Python calls against a deliberately small five-primitive interface, trained only on about 6.6k simulated closed-loop trajectories. The paper argues that a minimal but complete robot API is what lets a compact model learn from little data, and it reports near-GPT-6-Astra success at much lower latency.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Robot-use agents: general but slow, or fast but weak",
+      "minutes": 7,
+      "read": [
+        [
+          "Section 1, Introduction",
+          1
+        ],
+        [
+          "Figure 3, ARI sweep and capability gap",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "Robot-use agents built on large proprietary VLMs generalize but are too slow for real-time physical control.",
+          1,
+          "built on large proprietary vision-language models (VLMs) generalize beyond specialist visuomotor policies, yet remain too slow for real-time physical control"
+        ],
+        [
+          "For GPT-6 Astra, moving from unconstrained coding (63.5%) to the five-primitive interface keeps nearly all of its success.",
+          5,
+          "moving down the interface complexity axis from unconstrained coding at 63.5% into the Min ARI regime"
+        ],
+        [
+          "Under the identical interface, Base Qwen reaches 3.3% overall success against 61.3% for GPT-6 Astra.",
+          6,
+          "Base Qwen achieves only 3.3% overall success compared with 61.3% for GPT-6 Astra under the identical ARI"
+        ]
+      ],
+      "aid": "A **robot-use agent** (RUA) is a VLM that controls a robot by calling tools or writing code, the way a computer-use agent drives a desktop. Big proprietary models do this well across new scenes, but each turn takes seconds: remote API, long chain-of-thought, a growing pile of images. Small open models are fast but fail at manipulation.\n\nThe paper looks at the layer in between, the **Agent-Robot Interface (ARI)**: which primitives the model may call and what feedback it gets back. Two diagnostic results set up the rest:\n\n- Shrinking the ARI barely hurts GPT-6 Astra down to a five-primitive set (61.3% vs 63.5% for unconstrained coding). Removing grounded reaching (41.2%) or multi-turn feedback (18.1%) hurts badly.\n- At that same five-primitive interface, zero-shot Base Qwen gets 3.3%. Since the interface, context and feedback are identical, the gap must be in the model.\n\nThey then name three model-side skills that explain the gap (semantic-spatial grounding, 3D relative motion, closed-loop self-correction) and train an open model to have them.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does the paper run Base Qwen and GPT-6 Astra under exactly the same five-primitive interface, context and execution receipts?",
+        "why": "Holding the interface fixed is a controlled comparison; the paper uses it to isolate model-side bottlenecks, which then define what Lento's training targets.",
+        "choices": [
+          [
+            "Because unconstrained coding is not allowed by the simulators.",
+            false
+          ],
+          [
+            "Because Base Qwen cannot produce Python at all without the interface.",
+            false
+          ],
+          [
+            "So the 3.3% vs 61.3% gap cannot be blamed on the interface and must come from the model's own capabilities.",
+            true
+          ],
+          [
+            "To show that the interface makes GPT-6 Astra faster.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "The bias-variance argument and the five primitives",
+      "minutes": 13,
+      "read": [
+        [
+          "Section 2.1, Inverted-U effect",
+          4
+        ],
+        [
+          "Figure 4, Min ARI and canonical cell",
+          6
+        ],
+        [
+          "Section 4.3, Controlled Training Ablations",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "The interface has five core primitives: ground, move_pose, move_delta, set_gripper and finish.",
+          5,
+          "comprises five core primitives shared across parallel-jaw manipulators (Figure 4, left): visual localization (ground), grounded reaching (move_pose), 3D relative motion (move_delta), gripper actuation (set_gripper), and task termination (finish)"
+        ]
+      ],
+      "aid": "The framing is the textbook approximation-estimation split. For interface $\\mathcal{I}$, policy class $\\Pi_{\\mathcal{I}}$ and $N$ training trajectories:\n\n$$J^\\star - J(\\hat\\pi) = \\underbrace{\\Big(J^\\star - \\sup_{\\pi\\in\\Pi_{\\mathcal{I}}} J(\\pi)\\Big)}_{\\text{bias}} + \\underbrace{\\Big(\\sup_{\\pi\\in\\Pi_{\\mathcal{I}}} J(\\pi) - J(\\hat\\pi)\\Big)}_{\\text{variance} \\le O(\\sqrt{\\mathcal{C}(\\Pi_{\\mathcal{I}})/N})}$$\n\nToo small an interface: bias (the right action cannot be written). Too big: the same physical motion can be written many ways (overlapping tools, custom math, ad-hoc loops), so a fixed dataset is spread across equivalent programs and a small model learns less. Hence an inverted U. The bound is used as intuition; it is not measured.\n\nThe chosen interface has five primitives: `ground` (language query to a 3D point via the frozen MolmoPoint pointer), `move_pose` (reach a grounded target), `move_delta` (relative 3D motion), `set_gripper`, `finish`. Bimanual and mobile robots get an arm argument and base/torso versions, not new kinds of action.\n\nEach turn the model writes one short Python cell, may branch on the returned receipt, and gets control back on failure. Training is plain SFT with LoRA (vision encoder frozen) on about 6.6k simulated trajectories that keep real failure-then-recovery sequences. No RL, no chain-of-thought, no real-robot data.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Holding the 6.6k-trajectory budget fixed, the team adds ten convenience APIs that overlap with move_pose (e.g. pick_object, reach_above, approach_from_side). By the paper's argument, what happens to a compact SFT model?",
+        "why": "This is the right side of the inverted U: redundant APIs give little ceiling gain but inflate the effective complexity term for a fixed N.",
+        "choices": [
+          [
+            "It improves only on real robots, because the extra APIs remove sim-to-real gap.",
+            false
+          ],
+          [
+            "It improves, because more primitives always lower approximation bias.",
+            false
+          ],
+          [
+            "Nothing changes, because the model ignores unused APIs.",
+            false
+          ],
+          [
+            "It likely gets worse: bias barely drops, but the same motion now has many equivalent code forms, splitting the data and raising learning variance.",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "Close to GPT-6 Astra in sim, decent on a real Franka, much faster",
+      "minutes": 12,
+      "read": [
+        [
+          "Table 1, simulation results",
+          8
+        ],
+        [
+          "Table 2, capability breakdown",
+          9
+        ],
+        [
+          "Table 3, physical Franka",
+          12
+        ]
+      ],
+      "claims": [
+        [
+          "Across all ten splits, Lento lifts Base Qwen from 7.04% to 52.44% average, against 54.40% for GPT-6 Astra.",
+          7,
+          "Lento lifts Base Qwen from 7.04% to 52.44% on average, closely approaching unconstrained GPT-6 Astra at 54.40%"
+        ],
+        [
+          "On the six unseen splits Lento averages 49.47% against 54.82% for GPT-6 Astra.",
+          8,
+          "Lento transfers zero-shot across the six unseen splits with an average of 49.47% compared with 54.82% for GPT-6 Astra"
+        ],
+        [
+          "Simulation-only SFT raises real-world Franka success from 30.0% (Base Qwen) to 82.5%.",
+          12,
+          "simulation-only closed-loop SFT raises real-world success from 30.0% for zero-shot Base Qwen to 82.5% for Lento"
+        ],
+        [
+          "Lento's per-action latency gives a 12.5x mean and 7.9x median speedup over GPT-6 Astra.",
+          13,
+          "achieving a 12.5× mean and 7.9× median speedup over GPT-6 Astra at 11.10s mean and 7.71s median"
+        ]
+      ],
+      "aid": "**Simulation (three seeds, ten splits).** Average success: Base Qwen 7.04%, Lento 52.44%, GPT-6 Astra 54.40%. Lento is ahead on the four seen splits (56.90 vs 53.78) and behind on the six unseen ones (49.47 vs 54.82). Astra here runs at *low* reasoning effort with unconstrained coding.\n\n**Capabilities.** Lento roughly matches Astra on recovery after a failed step (46.55 vs 47.31) but trails on grounding (60.31 vs 78.83) and relative-motion-only tasks (39.35 vs 51.21). The authors name 3D motion from 2D views as the main remaining gap.\n\n**Real robot.** Four tabletop suites, ten episodes each, on one Franka: Base Qwen 30.0%, Lento 82.5%, Astra 97.5%. Lento's mean steady-state latency per action is 0.89 s vs 11.10 s for Astra; whole episodes take 70.8 s vs 165.9 s, a smaller ratio because Astra needs fewer retries.\n\n**General skills.** With thinking mode re-enabled, Lento stays close to Base Qwen on six general benchmarks.\n\nCaveats: 40 real episodes is a small sample; latency excludes network time; the \"Prior Open RUAs (Best)\" column takes the best published number per benchmark from five different papers, not runs under the same harness.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Lento's per-action latency is 12.5x lower than GPT-6 Astra's, yet its episodes are only about 2.3x shorter. Which explanation does the paper give?",
+        "why": "Section 3.4: episode time includes robot motion, and Astra's higher per-step success reduces retries, so the gap in episode time is smaller than the per-action latency gap.",
+        "choices": [
+          [
+            "Lento runs at a lower control frequency on the real robot.",
+            false
+          ],
+          [
+            "Lento's latency number includes network time and Astra's does not.",
+            false
+          ],
+          [
+            "Astra succeeds more often per step, so it needs fewer turns and retries; episode time also includes physical arm motion that does not speed up.",
+            true
+          ],
+          [
+            "Episode time is measured only for failed episodes.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new: interface design as the lever",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 4, controlled ablations",
+          16
+        ],
+        [
+          "Section 7, Related Work",
+          21
+        ]
+      ],
+      "claims": [
+        [
+          "Unconstrained coding drops compact-model SFT to 24.45% on average because competing code forms inflate learning variance.",
+          16,
+          "unconstrained coding severely hurts compact-model SFT at 24.45% because competing code realizations inflate learning variance"
+        ],
+        [
+          "Training on compiled open-loop demonstrations leaves Lento at 14.08% on average.",
+          16,
+          "leaves Lento at just 14.08% on average and nearly eliminates zero-shot transfer"
+        ],
+        [
+          "The authors do not claim the chosen interface is universally optimal.",
+          5,
+          "is universally optimal across all general-purpose models or settings"
+        ]
+      ],
+      "aid": "Code-as-policy agents, tool libraries for robots, and SFT/RL on open models already exist (Code as Policies, PEAR, CaPtain, RoMA and others). The minimal-interface idea is borrowed from minimal Agent-Computer Interfaces for software agents. The bias-variance decomposition is textbook.\n\nWhat the paper adds is the controlled evidence that, for a compact model trained by SFT on fixed data, **the interface choice matters a lot**. All rows below train on the same LIBERO-only data (four-suite average):\n\n- Same supervision written as unconstrained code: 24.45%. Canonicalized into the five primitives: 51.00%. GPT-6 Astra hardly cares (76.92 vs 74.81).\n- Direct pixel targets instead of language queries to MolmoPoint: 29.46 vs 51.00.\n- Clean open-loop demonstrations compiled into cells, without recovery: 14.08.\n\nAlso new is the serving side (RUAInfer: prefix KV caching, in-motion monitoring, overlapping uploads with arm settling), mostly engineering.\n\nWhat the paper itself limits: the authors do not claim this interface is optimal in general; it is for parallel-jaw grippers and kinematic primitives, and they expect dexterous or force-sensitive tasks to need more. The inverted U for compact models is drawn conceptually and checked only on the LIBERO-only ablation.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Table 4 shows GPT-6 Astra scoring about the same with unconstrained coding and with the minimal interface, while Qwen SFT drops from 51.00 to 24.45 with unconstrained coding. What does this pattern support?",
+        "why": "Equal ceilings for Astra show bias is similar; the drop appears only for the model learned from fixed data, which is the variance side of the argument.",
+        "choices": [
+          [
+            "Interface size mainly hurts through finite-data learning (variance), which matters for a model trained on a few thousand trajectories but not for a strong zero-shot model.",
+            true
+          ],
+          [
+            "GPT-6 Astra was also fine-tuned on LIBERO.",
+            false
+          ],
+          [
+            "The minimal interface is faster to execute, so it scores higher.",
+            false
+          ],
+          [
+            "Unconstrained coding has higher approximation bias than the minimal interface.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer from memory, then check against the steps above.",
+      "check": {
+        "kind": "choice",
+        "prompt": "You are building an open-weight agent for a warehouse arm that also must open drawers. You have 3k simulated trajectories. A colleague proposes training on clean scripted demos (no failures) written in free-form Python with any helper functions. Applying Lento's findings, which change matters most?",
+        "why": "The ablations show free-form code (24.45 vs 51.00), clean open-loop demos (14.08) and pixel targets (29.46) all hurt a compact SFT model; canonical primitives plus recovery supervision is the recipe.",
+        "choices": [
+          [
+            "Fix a small complete set of primitives with canonical calls, and collect closed-loop trajectories that include failures followed by recovery.",
+            true
+          ],
+          [
+            "Use more helper functions so each motion has a dedicated API.",
+            false
+          ],
+          [
+            "Replace SFT with direct pixel-coordinate regression for all targets.",
+            false
+          ],
+          [
+            "Add chain-of-thought before each action so the model can reason about drawers.",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

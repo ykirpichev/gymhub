@@ -1,5 +1,5 @@
 "use strict";
-// Practice is available on all boards. Repository tasks require /api/me "env_tasks".
+// Repository tasks require /api/me "env_tasks".
 // The workspace is either a container on your own
 // machine (python -m gymhub.cli task ...; the page shows the commands and takes the snapshot, work.tar, as an
 // upload) or, where the board has a Modal task host, a terminal in the browser (M2: envTerminal). Then the verdict.
@@ -8,77 +8,7 @@
 const ENV_ACTIVE = ["queued", "provisioning", "ready", "running"];
 const ENV_WAITING = ["submitted", "verifying"];
 
-async function renderEnvTasks() {
-  setCrumbs([]);
-  const here = location.hash;
-  const pilot = state.me?.env_tasks;
-  const [home, data] = await Promise.all([
-    api("/api/home").catch(() => ({gyms: []})),
-    practiceTasks().then(tasks => ({tasks})),
-  ]);
-  if (location.hash !== here) return;
-  const rows = data.tasks || [];
-  if (pilot) state.me.practiceRepos = rows;
-  state.practicePaths = practicePaths(home.gyms, rows);
-  const resume = practiceResume(state.practicePaths, practicePosition());
-  const items = practiceItems(home.gyms, rows);
-  view.innerHTML = `<div class="studio practice-home">
-    <header class="studio-head"><h1>Practice</h1>
-      <nav class="studio-links" aria-label="Practice resources">
-        <a href="#/tasks/engineering">${studioIcon("code")} AI Engineering Gym</a>
-        <a href="#/tasks/benchmarks">${studioIcon("bot")} Agent benchmarks</a>
-        <a href="#/skills">Engineering skills</a>
-        ${pilot ? `<a href="#/scenarios" aria-label="Scenarios · Lead and review agent work">Scenarios</a><a href="#/teams">${studioIcon("network")} Teams and agents</a><a href="#/profile">${studioIcon("target")} Your profile</a>` : ""}
-      </nav>
-      ${rows.length ? `<a class="button studio-link" href="#/challenge">${studioIcon("trophy")} Weekly leaderboard</a>`
-        : `<a class="button studio-link" href="#/gyms">${studioIcon("book")} Browse courses</a>`}
-    </header>
-    ${resume ? `<section class="panel practice-intro"><h2>Continue where you left off</h2><p>${esc(resume.path.title)} · Step ${resume.number} of ${resume.path.steps.length}</p><a class="button primary practice-resume" href="${resume.step.href}">Continue · ${esc(resume.step.title.replace(/^Lesson: /, ""))} →</a></section>` : ""}
-    ${practiceFeature(rows.length > 0)}
-    ${practiceLibrary(items)}
-    ${pilot && !rows.length ? '<p class="muted">No repository tasks are published on this board yet.</p>' : ""}
-    <section class="studio-feature practice-demo">
-      <div><span class="studio-kicker">Incident simulation · 2 min</span>
-        <h2>Stop the retry storm</h2>
-        <p>A five-second slowdown is over. Why are requests still timing out? Adjust the retry budget to bring latency back under 400 ms.</p>
-        <a class="button try-link" href="/static/try.html">Open full simulation ${studioIcon("arrow")}</a>
-      </div>
-      <div class="demo-controls">
-        <div class="studio-head"><span>p99 response time</span><strong id="demo-tail" role="status"></strong></div>
-        <svg viewBox="0 0 600 200" preserveAspectRatio="none" role="img" aria-label="Simulated response time over 40 seconds. Shading marks the slowdown.">
-          <rect x="150" width="75" height="200" fill="#fbbf2440"/>
-          <path d="M0 0H600M0 100H600M0 200H600" stroke="#ffffff45" stroke-width="2"/>
-          <path d="M0 120H600" stroke="#ffc76a" stroke-dasharray="8 5" stroke-width="2"/>
-          <polyline id="demo-curve" fill="none" stroke="#81ffbd" stroke-width="3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
-        </svg>
-        <div class="studio-head demo-ticks"><span>0 s</span><span>10</span><span>20</span><span>30</span><span>40 s</span></div>
-        <label class="studio-head" for="demo-budget">Retry budget <output id="demo-limit" for="demo-budget"></output></label>
-        <input id="demo-budget" type="range" min="0" max="30" step="5" value="30">
-      </div>
-    </section>
-    ${state.practicePaths.length ? '<h2 class="section-title">Guided practice</h2>' : ""}
-    ${practicePanel(state.practicePaths, resume)}
-    ${interviewPrep.entry(home.gyms)}
-    ${pilot && state.me?.user?.is_admin ? `<section class="panel" id="env-pilot"><h3>Pilot (admins)</h3>
-      <button id="env-pilot-load">Load costs, feedback and host controls</button></section>` : ""}
-  </div>`;
-  visualLabs.preview(view.querySelector(".lab-feature canvas"));
-  wirePracticeLibrary(items);
-  const slider = view.querySelector("#demo-budget");
-  const link = view.querySelector(".try-link");
-  slider.oninput = () => {
-    const budget = slider.valueAsNumber;
-    const trace = retryTrace(3, 100, budget === 30 ? 100 : budget);
-    const value = budget === 30 ? "Unlimited" : budget + "%";
-    slider.setAttribute("aria-valuetext", value);
-    view.querySelector("#demo-limit").textContent = value;
-    const tail = view.querySelector("#demo-tail");
-    tail.textContent = trace.tail + " ms · " + (trace.passed ? "Recovered" : "Over target");
-    tail.classList.toggle("miss", !trace.passed);
-    view.querySelector("#demo-curve").setAttribute("points", retryPoints(trace.series));
-    link.href = "/static/try.html" + (budget === 30 ? "" : "?budget=" + budget);
-  };
-  slider.oninput();
+function bindPilotReport() {
   // This report scans everyone's recent sessions and feedback. Only fetch it on request.
   document.getElementById("env-pilot-load")?.addEventListener("click", async event => {
     const button = event.currentTarget;
@@ -146,7 +76,7 @@ async function envPilotPanel() {
       <td>${task.infra_failures}</td><td>${seconds(task.start_wait_s_median)} / ${seconds(task.start_wait_s_max)}</td>
       <td>${task.verify_ms_median == null ? "–" : seconds(task.verify_ms_median / 1000)}</td><td>${usd(task.modal_usd_14d)}</td></tr>`).join("");
   const week = data.spend.slice(0, 7).map((day) => `<span class="badge">${esc(day.day.slice(5))} ${usd(day.usd)}</span>`).join(" ");
-  panel.innerHTML = `<h3>Pilot (admins)</h3>
+  panel.innerHTML = `<h3>Workspace pilot</h3>
     <p class="small">Modal today: <b>${usd(data.spent_today_usd)}</b> of ${data.limit_usd ? usd(data.limit_usd) : "no limit"}
       (new browser workspaces pause at the limit until 00:00 UTC). Last 7 days: ${week}</p>
     <p class="muted small">The latest ${data.tasks.reduce((n, t) => n + t.starts, 0)} sessions span ${data.people} accounts, including owners of agent runs.
@@ -1218,7 +1148,7 @@ function envFinish(session, task, openWeek = null, earlier = []) {
     ${session.team ? `<p class="muted small">The attempt is closed for everyone: connected agents now get "the attempt is over". A new attempt gives
       them new Connect commands (the old link and token stop working).</p>` : ""}
     <p class="env-finish-next">${week ? `<a class="button primary" href="#/challenge/${encodeURIComponent(session.competition_id)}">See the leaderboard</a>` : ""}
-      <a class="button" href="#/tasks">Try another task</a>
+      <a class="button" href="#/gyms">Try another task</a>
       <a class="button" href="#env-again" data-again>Play this again</a></p></div>`;
 }
 
@@ -1424,7 +1354,7 @@ function envNeedsLink(href, count, blocking) {
   link.textContent = count;
   link.title = "Asks and reviews waiting on your team";
   link.setAttribute("aria-label", count + " team items waiting");
-  document.getElementById("nav-tasks")?.after(link);
+  document.querySelector('[data-nav="gyms"]')?.after(link);
 }
 
 async function envNavNeeds(force = false) {
@@ -2395,7 +2325,7 @@ async function renderEnvTask(gym, slug) {
   ]);
   const task = data.task;
   const sessions = data.sessions || [];
-  setCrumbs([["Practice", "#/tasks"], [task.gym_title || gym, null], [task.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], [task.gym_title || gym, null], [task.title, null]]);
   // Teams you are a person on (solo first): start a session for one of them.
   const teams = (entrants.entrants || []).filter(envCanPlay);
   const current = sessions.find((session) => ENV_ACTIVE.includes(session.state) || ENV_WAITING.includes(session.state));
@@ -2508,11 +2438,12 @@ async function renderEnvTask(gym, slug) {
   const history = sessions.filter((session) => session !== shown).slice(0, 10).map((session) => `
     <tr><td>${esc(ago(session.created_at))}</td><td>${esc(session.state)}${envWho(session)}</td><td>${session.result ? envResultBody(session) : envUsage(session.usage)}</td></tr>`).join("");
   const setup = !shown && state.me?.can_run && (data.week || !Array.isArray(task.modes) || task.modes.includes("practice"));
+  const story = typeof repositoryStory === "function" ? repositoryStory(gym, slug) : {before:"", after:""};
   view.innerHTML = `
     ${typeof practiceNext === "function" ? practiceNext(location.hash) : ""}
     <div class="repo-page ${setup ? "repo-setup" : ""} ${live ? "pair-live" : ""}">
     <header class="repo-heading">
-      <a href="#/tasks">← Practice</a> · ${task.team?.parts?.length ? "Team workspace" : "Repository"}
+      <a href="#/gyms">← Learn</a> · ${task.team?.parts?.length ? "Team workspace" : "Repository"}
       <h1>${esc(task.title)}</h1><div>${facts}</div>
       ${page === "teams/prefix_cache_serving" && !current ? '<a href="#/tasks/engineering/prefix">Try the guided cache exercise →</a>' : ""}
       ${setup ? '<button class="jump-setup">Choose how to play ↓</button>' : ""}
@@ -2520,7 +2451,10 @@ async function renderEnvTask(gym, slug) {
     ${guided ? checkoutGuide(data, current, shown) : ""}
     <div class="pair-left">
     <section class="panel repo-brief">${guided ? '<details id="cl-brief"><summary>Repository brief, files and hints</summary>' : '<h2>Task brief</h2>'}
+      ${story.before}
+      ${typeof practicePitch === "function" && practicePitch(gym,slug) ? `<p class="repo-pitch">${esc(practicePitch(gym,slug))}</p>` : ""}
       <div class="markdown">${md(statement)}</div>
+      ${story.after}
       ${task.team?.parts?.length ? `<h3>Team task: ${task.team.parts.length} parts</h3>
         <p class="muted small">Each part is scored on its own; the system check needs all of them. Split the parts${task.team.suggested_team ? ` (${esc(task.team.suggested_team.join("–"))} people or agents suit it)` : ""}, or do them all yourself.</p>
         ${envTeamParts(task.team, null)}` : ""}
@@ -2551,10 +2485,19 @@ async function renderEnvTask(gym, slug) {
     again.open = true;
     again.scrollIntoView({ behavior: "smooth", block: "start" });
   });
+  // Pair mode can fold the brief or move it into a modal. Keep the book on the visible toolbar.
+  const referenceSlot = document.createElement("span");
+  (view.querySelector(".pair-bar .pair-task") || view.querySelector(".repo-heading h1")).after(referenceSlot);
+  const refreshReference = () => {
+    const practice = current ? current.mode === "practice" && !current.competition_id
+      : task.modes?.includes("practice") && envAttemptMode(task, data.week) === "practice";
+    quickRefresher.activate(referenceSlot, practice ? page : null);
+  };
   const choice = document.getElementById("env-attempt-mode");
   const selectedMode = () => envAttemptMode(task, data.week);
   const playAs = document.getElementById("env-play-as");
   const updatePolicy = () => {
+    refreshReference();
     const note = document.getElementById("env-attempt-policy");
     if (!note) return;
     const team = teams.find(t => t.entrant_id === playAs?.value);
@@ -3090,7 +3033,7 @@ async function renderEnvChallenge(id = "current") {
     view.innerHTML = `<div class="contest">${envContestHeader()}<section class="panel">
       ${envEmpty("No challenge available", error.message)}
       <p><a href="#/arena">Play against recorded agents in Arena →</a></p>
-      <p class="contest-note"><a href="${id === "current" ? "#/tasks" : "#/challenge"}">${id === "current" ? "Browse practice tasks" : "Current week"} →</a></p></section></div>`;
+      <p class="contest-note"><a href="${id === "current" ? "#/gyms" : "#/challenge"}">${id === "current" ? "Browse activities" : "Current week"} →</a></p></section></div>`;
     return;
   }
   if (location.hash !== here) return;

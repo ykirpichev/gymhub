@@ -1,0 +1,26 @@
+{
+  "claims_kept": 8,
+  "claims_dropped": [],
+  "links_dropped": [],
+  "steps_dropped": [],
+  "pages": 22,
+  "model": "gpt-6.1-terra",
+  "pdf_sha256": "94914ce125af0b6a206330f3ffb8777a4bc2231fd9277fab3f5bc5bcfa115a9a",
+  "source_sha256": "9024777e475bec3b817194821a319a56e8ea55754f106c3a33ef7db1af8d6484",
+  "usage": {
+    "prompt_tokens": 24062,
+    "completion_tokens": 3296,
+    "total_tokens": 27358,
+    "prompt_tokens_details": {
+      "cached_tokens": 1039,
+      "cache_write_tokens": 23020,
+      "audio_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 405,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    }
+  }
+}

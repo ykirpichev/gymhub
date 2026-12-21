@@ -1,0 +1,1491 @@
+{
+  "2612.21728": {
+    "version": "2612.21728v1",
+    "walkthrough": "At τ = 0 only noise remains. At τ = 1 the clean geometry target remains. Halfway between them, a coordinate of 4 and a noise sample of 2 give 0.5 × 4 + 0.5 × 2 = 3. The denoising branch learns from examples at different points along this line.",
+    "page": 8,
+    "idea": "AuxGeoWAM teaches a robot to predict 3D geometry alongside actions during training. At deployment the robot can still act from RGB images alone.",
+    "title": "Mean success on ten difficult RoboTwin tasks",
+    "unit": "%",
+    "values": [
+      [
+        "Head only",
+        "70.25"
+      ],
+      [
+        "Head and wrists",
+        "73.20"
+      ]
+    ],
+    "result": "With simulator XYZ targets, adding wrist supervision raised mean success by 2.95 percentage points. With learned VGGT features the same change lowered success.",
+    "limit": "The target source and representation both changed. The experiment cannot isolate the effect of wrist depth errors.",
+    "takeaway": "Hold the target format fixed and vary the noise before investing in more camera views.",
+    "focus": "AuxGeoW AM reaches 70.25% when trained to denoise head-camera XYZ point maps and 73.20% when the targets also cover both wrists.",
+    "anchors": {
+      "1 Introduction": "1. Introduction",
+      "2 Why use training-only geometry?": "Table 1.VGGT-Ωdepth error on RoboTwin 2.0.",
+      "3 Point-map denoising": "2.2. Geometry DiT: Point-Map Denoising",
+      "4 Attention and objective": "2.3. Asymmetric Cross-Branch Attention",
+      "8 Controlled geometry ablation": "Table 5.Effect of RGB input views and geometry supervision on RoboTwin 2.0.",
+      "2 Teacher depth diagnostic": "Table 1.VGGT-Ωdepth error on RoboTwin 2.0.",
+      "9 Geometry-aware predecessors": "4.2. Geometry-Aware World Action Models",
+      "3 Coordinate-space denoising": "2.2. Geometry DiT: Point-Map Denoising"
+    }
+  },
+  "2612.20721": {
+    "version": "2612.20721v1",
+    "walkthrough": "Imagine start scores [2, 5] and end scores [4, 0]. Choosing each maximum independently gives an event that ends before it starts. Only (1, 1), (1, 2) and (2, 2) are valid. Their sums are 6, 2 and 5, so the first interval wins.",
+    "page": 6,
+    "idea": "BiSeek lets each video unit attend to the instruction and the rest of the clip. It reads positions and object boxes directly from those states.",
+    "title": "VidSTG mean video IoU for BiSeek-2B",
+    "unit": "",
+    "values": [
+      [
+        "Nearest unit",
+        "27.7"
+      ],
+      [
+        "With neighbors",
+        "33.0"
+      ]
+    ],
+    "result": "Adding neighboring video units to the box predictor raised mean overlap by 5.3 points on VidSTG and 3.5 on HC-STVG v2.",
+    "limit": "These are spatial tracking results under joint training. They say little about the accuracy of event timestamps.",
+    "takeaway": "Compare fast and slow motion separately to see when nearby frames supply useful context.",
+    "focus": "Under joint training, radius-one memory improves mean video IoU over nearest-unit memory by5.3/3.5 points on VidSTG/HC-STVG v2.",
+    "anchors": {
+      "1 Introduction": "1. Introduction",
+      "3 Perception at native video positions": "3.1. Perception at native video positions",
+      "3 Bidirectional encoding and temporal readout": "3.2. Bidirectional video–query contextualization",
+      "4 Box and mask readouts": "Time-addressed box geometry.",
+      "6 Spatial readout ablation": "Effect of spatial readout.",
+      "7 Spatial readout table": "Table 6. Spatial readout (%).",
+      "5 Temporal grounding results": "4.3. Temporal grounding",
+      "2 Generative perception predecessors": "2.1. Generative models for perception",
+      "3 Bidirectional representation predecessors": "2.2. Bidirectional representation learning"
+    }
+  },
+  "2612.17541": {
+    "version": "2612.17541v2",
+    "page": 10,
+    "idea": "An action chunk can reveal when a robot should leave before its partner actually moves. Fermata changes the training targets or gates departure on a visible cue.",
+    "title": "π0.5 success during 8–16 second partner pauses",
+    "unit": "%",
+    "values": [
+      [
+        "Original training",
+        "9.8"
+      ],
+      [
+        "Held pose",
+        "28.6"
+      ],
+      [
+        "Departure gate",
+        "34.2"
+      ]
+    ],
+    "result": "The learned gate more than tripled success during long pauses. Training the arm to hold its pose also helped, but less.",
+    "limit": "The remedies use labeled waiting periods. The replayed partner cannot react to the robot.",
+    "takeaway": "Test early departures and late responses separately. A policy that always waits longer can fail when the partner speeds up.",
+    "focus": "Remedies for action leakage",
+    "anchors": {
+      "2 Section 1, Introduction": "Lifting a pot with a partner is a matter of timing.",
+      "4 Section 3.1, Problem setup": "In CollaParte, we assume a bimanual robot whose left arm is controlled by the ego policy under evaluation",
+      "7 Section 4.3, pause-follow ratio": "Waiting for the cue is essential to act in step with the partner",
+      "8 Section 4.4, why policies depart early": "Open-loop execution.",
+      "9 Figure 6 and Section 5.1, Fermata-hold": "5.1 Fermata-hold: training without the motion after a wait",
+      "10 Sections 5.2 and 5.3, Fermata-mask and Fermata-gate": "5.3 Fermata-gate: holding the ego with a learned gate",
+      "6 Table 2 and Section 4.2, success under each partner condition": "Success rate (%) under each partner condition.",
+      "8 Section 4.5, diagnostic interventions": "4.5 Diagnostic interventions",
+      "10 Table 3 and Section 5.4, remedies for action leakage": "Remedies for action leakage.",
+      "12 Table 4, real-world evaluation": "Real-world evaluation.",
+      "3 Section 2, Related Work and Table 1": "Comparison with related studies.",
+      "3 Section 2, action chunking and premature departures": "Action chunking and premature departures.",
+      "11 Section 5.4, with timing-perturbed demonstrations": "With timing-perturbed demonstrations."
+    }
+  },
+  "2612.18323": {
+    "version": "2612.18323v1",
+    "page": 28,
+    "idea": "ColorGUI trains an operator and a history compressor for mobile tasks. A written procedure can also guide the trained agent at run time.",
+    "title": "Human-confirmed successes among 206 flagged tasks",
+    "unit": "",
+    "values": [
+      [
+        "Without procedure",
+        "84"
+      ],
+      [
+        "With procedure",
+        "94"
+      ]
+    ],
+    "result": "Supplying a procedure yielded ten additional successes overall, a gain of 4.85 percentage points on the selected tasks.",
+    "limit": "An automated judge selected suspected failures from 1,000 tasks. The recovery rate does not estimate the change across all tasks.",
+    "takeaway": "Measure recovery on suspected failures separately from overall performance on an unfiltered sample.",
+    "focus": "improvement of 4.85 percentage points",
+    "anchors": {
+      "26 Training configuration": "which adopts Qwen3.8-27B",
+      "22 Memory update": "Compressor",
+      "19 Offline reinforcement learning": "we optimize only the Operator",
+      "22 Joint optimization": "jointly optimize",
+      "28 Table 4": "improvement of 4.85 percentage points",
+      "1 System overview": "without updating model parameters",
+      "6 Procedure validation": "published to the knowledge base"
+    }
+  },
+  "2612.18226": {
+    "version": "2612.18226v1",
+    "walkthrough": "Begin with the advantage of the entire trajectory. If it is 2 and λ is 0.25, the agent gets 2 and a reviewed prediction gets 0.5. Both updates have the same sign because both depend on the task outcome.",
+    "page": 6,
+    "idea": "CoWISE uses the same model to propose an action and simulate its consequences. Task success rewards predictions that help the agent decide whether to revise.",
+    "title": "Mean score on four text tasks with Qwen2.5-7B",
+    "unit": "",
+    "values": [
+      [
+        "GiGPO",
+        "65.90"
+      ],
+      [
+        "CoWISE",
+        "73.78"
+      ]
+    ],
+    "result": "CoWISE led the strongest baseline by about 7.9 points on the 7B model and 5.6 points on the 9B model.",
+    "limit": "The starting data differed across methods, and the four text environments provide little evidence about physical control.",
+    "takeaway": "Evaluate the trained policy with its simulator switched off to separate learning gains from extra inference work.",
+    "focus": "raising the average over the strongest baseline by 7.9 and 5.6 points with Qwen2.5-7B-Instruct and Qwen3.5-9B",
+    "anchors": {
+      "1 Abstract and Section 1, Introduction": "However, when world-model predictions are used to guide agent decisions, matching the environment is costly for the world model and not necessarily helpful for the agent.",
+      "2 Section 1, the three questions": "First, how can the task outcome tell which world-model predictions are useful?",
+      "3 Section 4.1, Rollout Procedure": "Each rollout step has three parts: the agent proposes a candidate action, the world model predicts its outcome, and the agent keeps or revises it.",
+      "4 Section 4.2 and 4.3, cold start and joint RL": "Since reinforcement learning only reinforces behaviors the model already produces",
+      "5 Section 4.3, rollout penalties and joint objective": "We further apply four penalties during rollouts, starting with the most severe.",
+      "6 Table 1, results on four benchmarks": "Table 1: Results on four benchmarks.",
+      "7 Figure 3 and Table 2, agent-only and noisy observations": "Figure 3: Success rates (%) of GRPO and CoWISE with clean and noisy observations.",
+      "8 Table 3, ablations": "Table 3: Ablation results (%) on ALFWorld (Qwen2.5-7B-Instruct) and WebShop (Qwen3.5-9B).",
+      "2 Section 2, Related Work": "Existing work explores two forms of joint training for agents and world models",
+      "8 Section 5.4, What the World Model Learns": "Among text predictions, the preferred forms vary across environments but agree across backbones."
+    }
+  },
+  "2612.18985": {
+    "version": "2612.18985v1",
+    "walkthrough": "The first expression asks for a distribution of future frames given the starting view, actions and scene context. The second tells the model how to inject motion. Subtracting the initial pose removes a shared offset. Setting the gate g to zero removes that motion update entirely.",
+    "page": 10,
+    "idea": "Echo-RoboWorld generates new head-camera views along recorded robot trajectories and pairs each video with the original actions.",
+    "title": "Held-out action loss after 32,768 updates",
+    "unit": "",
+    "values": [
+      [
+        "10k generated windows",
+        "0.02561"
+      ],
+      [
+        "982k generated windows",
+        "0.00781"
+      ]
+    ],
+    "result": "With the update budget fixed, larger pools of distinct generated clips consistently reduced held-out action loss.",
+    "limit": "The held-out views were generated too. This single-seed result measures action prediction and leaves real task success open.",
+    "takeaway": "Check task completion on real camera views before choosing how much synthetic data to mix in.",
+    "focus": "parent-isolated held-out action flow-matching loss𝐿action,valid falls monotonically from 0.02561 to 0.00781.",
+    "anchors": {
+      "1 Abstract": "A realistic robot video does not tell a learner which actions were commanded or whether task",
+      "2 Section 1, Introduction": "A robot demonstration records what the controller commanded and what the camera saw.",
+      "5 Section 3.1, Head-camera video adaptation": "Manipulation requires a video prior that preserves the hands, objects, and camera geometry",
+      "6 Section 3.2, Spatial residual conditioning": "Frame-level modulation broadcasts an action across all image",
+      "7 Section 3.4, Audited H-packs": "The audit checks completeness and provenance (G0) and valid trajectories and video–action alignment",
+      "9 Section 4.2, Table 2 and Table 3": "On the shared WorldArena scenes, Echo-RoboWorld leads on AQ and JEPA and has the lowest",
+      "10 Section 4.4, Fixed-budget Mixture-H continuation": "More distinct Mixture-H windows lower held-out action loss at fixed updates.",
+      "12 Section 4.5, RoboTwin head substitution": "In a closed-loop RoboTwin pilot, head substitution exhibits a dose-dependent tradeoff between",
+      "3 Table 1, downstream experiments": "Downstream experiments with robot video models.",
+      "3 Section 2, Related Work": "Action-conditioned world models."
+    }
+  },
+  "2612.22220": {
+    "version": "2612.22220v1",
+    "page": 6,
+    "idea": "A second agent manages the working context. It can compress old messages while preserving key evidence and retrieve procedures as the task progresses.",
+    "title": "Mean relative gain across four benchmarks",
+    "unit": "%",
+    "values": [
+      [
+        "Memory",
+        "11.6"
+      ],
+      [
+        "Skills",
+        "8.9"
+      ],
+      [
+        "Both",
+        "11.8"
+      ]
+    ],
+    "result": "Combining memory and skills added just 0.2 percentage points to the mean relative gain from memory alone.",
+    "limit": "Each benchmark has equal weight. On ArxivMath the combination tied the baseline even though memory alone improved it.",
+    "takeaway": "Inspect each task before combining two useful features. Their gains can overlap.",
+    "focus": "and 11.8% for Ours-Mem & Skill",
+    "anchors": {
+      "2 Figure 1": "long-lived Context Manager",
+      "3 Selective pruning": "archives the originals",
+      "5 Skill cards": "Table 1",
+      "6 Table 2": "and 11.8% for Ours-Mem & Skill",
+      "7 Limits of the comparison": "with advice held constant"
+    }
+  },
+  "2612.20776": {
+    "version": "2612.20776v1",
+    "walkthrough": "The next latent equals the current latent plus a step in the predicted direction. If noise drops from 0.8 to 0.6 and one velocity component is 3, the update on that component is (0.6 − 0.8) × 3 = −0.6.",
+    "page": 6,
+    "idea": "EraseAnything edits the full frame so it can remove a masked object and effects outside the mask, such as a shadow.",
+    "title": "ROSE background error (MAE × 100, lower is better)",
+    "unit": "",
+    "values": [
+      [
+        "Unchanged video",
+        "0.78"
+      ],
+      [
+        "EraseAnything",
+        "1.17"
+      ]
+    ],
+    "result": "Error on changed pixels outside the mask fell from 12.99 to 2.86, while error on background that should stay intact rose from 0.78 to 1.17.",
+    "limit": "The comparator is the unchanged video. This test cannot rank competing editing methods.",
+    "takeaway": "Report removal quality and preservation separately so collateral edits remain visible.",
+    "focus": "Outside the mask, EraseAnything reduces MAE on changed pixels from 12.99 to 2.86 on ROSE and from 10.32 to 6.61 on VOR-Eval.",
+    "anchors": {
+      "3 Section 3.1, target selection": "3.1. Target selection and complete reconstruction",
+      "4 Sections 3.2–3.4, weighting and attention": "3.4. Preserving the scene during reconstruction",
+      "5 Section 3.5, inference": "3.5. Joint training and inference",
+      "6 Section 5.4, regional object evaluation": "5.4. Regional object evaluation",
+      "9 Table 5, regional errors": "Table 5.Regional MAE for full-sequence object removal,",
+      "12 Real-video failures": "5.7.1. Failure modes on real videos",
+      "3 Related object-removal and editing work": "2. Related work",
+      "10 Joint versus specialist training": "5.5.1. How does joint training affect each task?"
+    }
+  },
+  "2612.21664": {
+    "version": "2612.21664v1",
+    "page": 6,
+    "idea": "Fish Realtime trains a speech agent on simulated calls. It can reduce the reasoning done each turn while still taking more turns per conversation.",
+    "title": "Mean thinking tokens per simulated call",
+    "unit": "",
+    "values": [
+      [
+        "Before",
+        "4090"
+      ],
+      [
+        "After",
+        "3379"
+      ]
+    ],
+    "result": "Across 352 held-out calls, thinking fell from 179 to 142 tokens per turn. The reduction per call was smaller because calls had more turns.",
+    "limit": "The calls came from the training environment. Reasoning tokens capture only part of the delay a caller experiences.",
+    "takeaway": "Time whole calls and measure response delays alongside token counts.",
+    "focus": "model turn was 21% shorter",
+    "anchors": {
+      "4 Causal audio encoder": "Because the encoder is causal",
+      "1 Speech and text components": "speech-in, text-out",
+      "5 Figure 3": "audio encoder stays frozen",
+      "6 Agentic reinforcement learning": "outcome reward",
+      "6 Held-out calls": "model turn was 21% shorter",
+      "6 Thinking cost and limitations": "the stage without the cost"
+    }
+  },
+  "2612.21487": {
+    "version": "2612.21487v1",
+    "walkthrough": "Expand the contrast as (1 + λ) times the clean logit minus λ times the failure-conditioned logit. With λ = 0.5, a clean logit of 4 and a failure logit of 6 become 3. A token favored by the failed history loses weight.",
+    "page": 5,
+    "idea": "FLEx runs the same model with and without its failed attempts in context. It combines the two sets of token scores to steer the next attempt.",
+    "title": "Mean solve@8 across six benchmarks",
+    "unit": "%",
+    "values": [
+      [
+        "Independent sampling",
+        "42.81"
+      ],
+      [
+        "FLEx",
+        "46.15"
+      ]
+    ],
+    "result": "Within eight attempts, FLEx solved 3.34 percentage points more problems on the equally weighted benchmark average.",
+    "limit": "Two contexts per token and a growing failure history make the attempts more expensive.",
+    "takeaway": "Compare solve rates at equal accelerator time, including the cost of verification.",
+    "focus": "FLEx improves mean solve@8 from 42.81% to 46.15%",
+    "anchors": {
+      "2 Figure 1 and motivation": "Figure 1 By default, FLEx decodes a fresh attempt away from the model’s own failures.",
+      "3 Algorithm 1 and contexts": "2.1 Clean and failure-conditioned Contexts",
+      "4 Decoding rule": "2.2 Failure Logit Extrapolation (FLEx)",
+      "5 Main comparison and metric": "3.2 Results",
+      "6 Detailed benchmark results": "Table 1 Test-time scaling across model sizes and families on evaluations across three domains.",
+      "7 Diversity comparison": "Figure 5 Scaling the number of attempts to 256.",
+      "18 Contrastive decoding baselines": "A.6 Baselines",
+      "9 Related contrastive methods": "Contrastive and Guided Decoding.",
+      "6 Reported method comparison": "Table 1 Test-time scaling across model sizes and families on evaluations across three domains."
+    }
+  },
+  "2612.02442": {
+    "version": "2612.02442v2",
+    "page": 6,
+    "idea": "Freehand lets an agent edit its own conversation history and choose command timeouts using feedback about time, context and cost.",
+    "title": "Freehand advantage over first-party harnesses",
+    "unit": " pp",
+    "values": [
+      [
+        "Mean across 11 settings",
+        "5.1"
+      ],
+      [
+        "OSWorld 2.1 (Astra)",
+        "7.9"
+      ]
+    ],
+    "result": "Across 11 frontier settings, Freehand led the models’ native harnesses by 5.1 percentage points on average.",
+    "limit": "The average covers three model families and five domains. A different model may struggle to manage its own context.",
+    "takeaway": "Retest the harness on the model tier you plan to use and track timeouts and lost context.",
+    "focus": "+5.1 pp on average (up to +7.9 pp on OSWorld",
+    "anchors": {
+      "1 Design motivation": "the model has seen the task",
+      "3 Runtime design": "reports context size, tokens, cost",
+      "6 Main comparison": "+5.1 pp on average (up to +7.9 pp on OSWorld",
+      "23 Table 8": "first-party harness scores higher",
+      "10 Figure 5, tier comparison": "Figure 5"
+    }
+  },
+  "2612.15249": {
+    "version": "2612.15249v1",
+    "page": 7,
+    "idea": "HarnessWorld predicts how several future edits might interact. It executes the first edit of a promising sequence before planning again.",
+    "title": "Held-out AppWorld task goal completion",
+    "unit": "%",
+    "values": [
+      [
+        "Full evaluation",
+        "71.9"
+      ],
+      [
+        "HarnessWorld",
+        "71.1"
+      ]
+    ],
+    "result": "GPU hours fell from 162.6 to 90.7. Overall completion rose, but held-out completion fell by 0.8 percentage points.",
+    "limit": "An improvement on the full task mix can mask weaker performance on unseen tasks.",
+    "takeaway": "Pick the deployment split first, then compare its score against the cost of real executions.",
+    "focus": "lower held-out TGC than Full Evaluation",
+    "anchors": {
+      "1 Figure 1": "model calls and environment interactions",
+      "2 Planning loop": "first edit of the highest-scoring path",
+      "5 Path scoring and retention": "weighted average",
+      "7 Table 1, AppWorld": "lower held-out TGC than Full Evaluation",
+      "6 Online updates": "accepted and rejected edits"
+    }
+  },
+  "2612.20787": {
+    "version": "2612.20787v1",
+    "walkthrough": "Subtract the reference mean, then divide by the reference standard deviation plus a small constant. A query equal to the reference mean maps to zero. A shift of one reference standard deviation maps to approximately asinh(1) = 0.88. Using the query’s own mean would hide a sustained shift.",
+    "page": 8,
+    "idea": "ICAD compares a time window to an example of normal behavior. ICAD-J handles boundaries between separately recorded reference and test segments.",
+    "title": "PATH-S mean VUS-PR on 99 sequences",
+    "unit": "",
+    "values": [
+      [
+        "Constant score",
+        "0.550"
+      ],
+      [
+        "Frozen ICAD",
+        "0.463"
+      ],
+      [
+        "ICAD-J",
+        "0.632"
+      ]
+    ],
+    "result": "Frozen ICAD trailed a constant score on PATH-S. The boundary-aware pipeline finished ahead of both.",
+    "limit": "VUS-PR summarizes ranking across tolerances. It does not specify an alarm threshold or expected false alarm rate.",
+    "takeaway": "Check recording boundaries before treating a level shift as a machine fault.",
+    "focus": "PATH has the structure of Theorem B.9, short tests after a separate prefix, and the frozen ICAD scores 0.463 and 0.493 there, below a constant score (0.550), as on SKAB.",
+    "anchors": {
+      "3 Section 3.1, detection as comparison": "3.1. Detection as a Comparison",
+      "4 Section 3.3, normalization and model": "3.3. The Model Is a Posterior under the Prior",
+      "5 Algorithm 1, series-level inference": "Algorithm 1ICAD inference for one series",
+      "7 Section 4.4, pipeline limitation": "4.4. RQ3: The Limit of the Frozen Pipeline",
+      "8 Section 4.5, new-data test": "4.5. RQ4: The Join-Aware Pipeline on New Data",
+      "3 Section 2, closest related methods": "Normal data as context.",
+      "6 Section 4.3, ablations": "4.3. RQ2: What Carries the Result"
+    }
+  },
+  "2612.18627": {
+    "version": "2612.18627v1",
+    "walkthrough": "Add and subtract the best return achievable through the interface. If the unrestricted optimum is 100, the interface ceiling is 90 and the learned policy scores 75, the 25-point gap splits into 10 points from the interface and 15 from learning within it.",
+    "page": 7,
+    "idea": "Lento turns robot control into short Python calls to five primitives. A compact interface narrows what the model has to learn from simulated trajectories.",
+    "title": "Average success across ten simulation splits",
+    "unit": "%",
+    "values": [
+      [
+        "Base Qwen",
+        "7.04"
+      ],
+      [
+        "Lento",
+        "52.44"
+      ],
+      [
+        "GPT-6 Astra",
+        "54.40"
+      ]
+    ],
+    "result": "Lento approached Astra’s overall success in simulation. Its advantage on seen splits disappeared on unseen splits.",
+    "limit": "Astra used low reasoning effort and unrestricted coding. The physical evaluation covered only 40 episodes on one robot.",
+    "takeaway": "Compare unseen-task success and whole-episode time alongside per-action latency.",
+    "focus": "Lento lifts Base Qwen from 7.04% to 52.44% on average, closely approaching unconstrained GPT-6 Astra at 54.40%",
+    "anchors": {
+      "1 Section 1, Introduction": "Generalist robotic manipulation requires policies that generalize broadly while acting in real time.",
+      "5 Figure 3, ARI sweep and capability gap": "Figure 3. ARI expressivity sweep and capability-gap diagnosis (three seeds).",
+      "4 Section 2.1, Inverted-U effect": "2.1 The Inverted-U Effect and the Minimal-Complete Agent-Robot Interface",
+      "6 Figure 4, Min ARI and canonical cell": "Minimal-Complete Agent-Robot Interface",
+      "15 Section 4.3, Controlled Training Ablations": "4.3 Controlled Training Ablations",
+      "8 Table 1, simulation results": "Table 1. Overall simulation performance across eight benchmarks and ten splits (three seeds).",
+      "9 Table 2, capability breakdown": "Capability-level breakdown across the three core capabilities",
+      "12 Table 3, physical Franka": "Zero-shot physical evaluation on single-arm Franka across four tabletop suites with ten episodes per task.",
+      "16 Table 4, controlled ablations": "Controlled three-seed ablations on semantic query grounding",
+      "21 Section 7, Related Work": "7 Related Work"
+    }
+  },
+  "2612.16318": {
+    "version": "2612.16318v1",
+    "walkthrough": "Subtracting log probabilities gives the log of a ratio. If a teacher assigns a sampled token probability 0.4 and the rollout model assigns 0.2, the gap is log(2), about 0.69. The task weight scales this signal before the outcome gate is applied.",
+    "page": 28,
+    "idea": "LingSante trains a student on its own attempts with specialist teachers. E-MOPD protects successful attempts from negative token updates.",
+    "title": "Full E-MOPD versus standard MOPD across 15 evaluations",
+    "unit": "",
+    "values": [
+      [
+        "Wins",
+        "11"
+      ],
+      [
+        "Ties",
+        "1"
+      ],
+      [
+        "Losses",
+        "3"
+      ]
+    ],
+    "result": "At the matched stage the full configuration won 11 evaluations, tied one and lost three.",
+    "limit": "The schedule and token gate changed together. A single checkpoint per run gives little information about variation.",
+    "takeaway": "Keep sampling ratios and task weights fixed when measuring the effect of the gate.",
+    "focus": "the full E-MOPD configuration scores higher than standard MOPD on 11, ties on 1, and scores lower on 3",
+    "anchors": {
+      "4 Section 1, Introduction": "A central challenge is enabling the model to flexibly and effectively apply general and medical capabil-",
+      "5 Section 2, Overview of Model and Training": "Figure 2 Overview of the training pipeline.",
+      "25 Section 7, Integrating Capabilities from Domain-Specialized Teachers": "We use multi-teacher on-policy distillation (MOPD) to train a single student from independently",
+      "26 Section 7.1, Equations 10 and 11 and Figure 20": "A negative dt means the teacher assigned the sampled token lower probability than the student did.",
+      "26 Section 7.2, Balancing Supervision Across Tasks": "Because the domain-specialized teachers are trained independently, they differ widely from one another.",
+      "6 Section 2.3, Overall Evaluation": "Among the models in Table 1, LingSante-3.1-flash ranks first on EHR-Complex",
+      "7 Table 1, 34 benchmarks": "Performance comparison across 34 benchmarks.",
+      "27 Section 7.2 results, Figure 21(b)": "Figure 21(b) shows how this schedule change aligns peak performance across training stages.",
+      "28 Section 7.3, E-MOPD vs MOPD": "Across the 15 reported evaluations at this matched training stage",
+      "25 Section 7.1, related work on outcome-conditioned distillation": "7.1 Outcome-Conditioned Supervision in E-MOPD",
+      "9 Section 3.1.1, MEDPAR guidance ablation": "Guidance ablations on MedXpertQA-Text.",
+      "10 Section 3.1.2, RA-Toggle": "Across the evaluation checkpoints in Figure 6(b), mean output length on the internal reasoning dataset"
+    }
+  },
+  "2612.20369": {
+    "version": "2612.20369v1",
+    "page": 6,
+    "idea": "Model Space Programming tests whether the original model can represent a missing capability. The gate decides whether to allow a new component.",
+    "title": "Uni-Mol runs passing both sealed checks",
+    "unit": "%",
+    "values": [
+      [
+        "In-sample gate",
+        "0"
+      ],
+      [
+        "Cross-validation gate",
+        "100"
+      ]
+    ],
+    "result": "The in-sample probe looked perfect but all three runs failed sealed checks. Cross-validation allowed a new component and all six runs passed.",
+    "limit": "The sample is small. A separate computation handled chirality while the original backbone retained solubility predictions.",
+    "takeaway": "Test the decision on unseen molecular scaffolds and verify that prior capabilities survive.",
+    "focus": "In-sample AUROC is 1.0000 (0/3 sealed passes).",
+    "anchors": {
+      "1 Introduction: representation limits": "1. Introduction",
+      "4 Figure 2: Weight-first workflow": "Figure 2. MSP-Bench and the Weight-first control.",
+      "11 Appendix A.1: patch contract": "A.1. MSP contract and mechanism classification",
+      "5 Uni-Mol gate and branch results": "2.5. Single-label output limit in Cellpose-SAM biological",
+      "6 Figure 4: calibration and held-out results": "Figure 4.Uni-Mol mirror-invariance limit, ESOL routed to the frozen model, and cross-validated gating.",
+      "12 Comparison with concurrent benchmarks": "Comparison with concurrent benchmarks.",
+      "7 Discussion: prior editing and limitations": "3. Discussion"
+    }
+  },
+  "2612.20174": {
+    "version": "2612.20174v1",
+    "walkthrough": "Consider one position with predicted value 5 and correction 2. A mask value of zero keeps the target at 5. A mask value of one moves it to 7. The stop-gradient operation holds that target still while the student updates.",
+    "page": 13,
+    "idea": "MTVEdit trains on its own successive edits. A teacher sees the original clip and accumulated instructions to help preserve details over time.",
+    "title": "Audio production quality lost over ten visual edits",
+    "unit": " pts",
+    "values": [
+      [
+        "H3–Pika",
+        "2.53"
+      ],
+      [
+        "MTVEdit",
+        "0.60"
+      ]
+    ],
+    "result": "Across 85 ten-turn chains, MTVEdit lost less audio quality than H3–Pika, even though both systems received only visual edit requests.",
+    "limit": "Automated scores on generated clips leave real footage and deliberate audio changes untested.",
+    "takeaway": "Score instruction following and preservation independently across the entire edit history.",
+    "focus": "Although all edits target visual content, PQ falls by 0.60 points for MTVEdit and 2.53 for H3–Pika.",
+    "anchors": {
+      "3 Section 3.1, degradation": "3.1 What Counts as Degradation?",
+      "4 Section 3.3, drift controls": "3.4 Exposure Bias and the Supervision Gap",
+      "8 Section 5.1, overview": "5.1 MTVEdit Overview",
+      "9 Figure 3, training path": "Figure 3 MTVEdit training overview.",
+      "10 Section 5.3, masked distillation": "5.3 On-Policy Masked Distillation",
+      "11 Section 5.3, preservation losses": "Frequency-Split Preservation.",
+      "7 Section 4.4, evaluation protocol": "4.4 Evaluation Protocol",
+      "13 Section 6.3, measured outcomes": "Editing success.",
+      "14 Tables 3 and 4, model comparison": "Table 3 Results by benchmark and chain length ( n scheduled chains).",
+      "18 Section 8, limitations": "8 Conclusion",
+      "2 Section 2.1, closest methods": "2.1 Multi-Turn Editing Methods",
+      "3 Sections 2.2–2.3, benchmark context": "2.3 Video Editing Benchmarks"
+    }
+  },
+  "2612.19608": {
+    "version": "2612.19608v1",
+    "page": 25,
+    "idea": "Nex N3 uses agents to find failures in training examples and revise the pipelines that produced them. The report evaluates checkpoints under separate protocols.",
+    "title": "General benchmark mean after Tiny-SFT",
+    "unit": "",
+    "values": [
+      [
+        "Hy4-Flash-Base",
+        "74.11"
+      ],
+      [
+        "Nex",
+        "76.30"
+      ]
+    ],
+    "result": "After the same small supervised fine-tuning recipe, Nex led Hy4-Flash-Base by 2.19 points across 18 benchmarks.",
+    "limit": "The prompted comparison uses a different suite. A difference between the two averages cannot isolate the effect of fine-tuning.",
+    "takeaway": "Compare checkpoints within one evaluation protocol and hold the benchmark set fixed.",
+    "focus": "2.19 points ahead of runner-up",
+    "anchors": {
+      "1 Model overview": "266B total and 13B active",
+      "3 Quality criteria and agent checks": "trace each failure to its cause",
+      "25 Tiny-SFT comparison": "2.19 points ahead of runner-up",
+      "24 Prompted averages": "80.63",
+      "32 Section 8.1": "after the 400B-token annealing stage",
+      "18 Training schedule": "annealing stage"
+    }
+  },
+  "2612.20313": {
+    "version": "2612.20313v1",
+    "page": 8,
+    "idea": "NexTron keeps persistent training state in host memory and stages the layers that the GPUs need next.",
+    "title": "Gemma training throughput on eight H100s, tokens/s/GPU",
+    "unit": "",
+    "values": [
+      [
+        "Megatron Bridge",
+        "1028"
+      ],
+      [
+        "NexTron",
+        "6805"
+      ]
+    ],
+    "result": "The authors report 6,805 tokens per second per GPU for NexTron versus 1,028 for the published Megatron Bridge recipe.",
+    "limit": "Sequence lengths, tokens per step and activation recomputation differ. The throughput gap cannot be attributed to offloading alone.",
+    "takeaway": "Match batch shape and precision, then profile transfers and recomputation separately.",
+    "focus": "on the same eight GPUs, NVIDIA’s own recipe recomputes every activation and processes 1,028 tokens per second per GPU, whereas NexTron processes 6,805.",
+    "anchors": {
+      "1 Introduction: the memory bottleneck": "1 Introduction",
+      "2 Introduction: the proposed separation": "Highlights.",
+      "12 Host-memory design and predecessors": "Host memory for model states.",
+      "6 Long-context use of freed memory": "6 Long-context training",
+      "8 Same-model comparison and caveats": "Figure 7 |Tokens per second per GPU on the same models using H100 SXM GPUs.",
+      "9 Loss parity": "9.1 Loss parity with Megatron",
+      "12 Related work: host memory for model states": "Host memory for model states."
+    }
+  },
+  "2612.17072": {
+    "version": "2612.17072v2",
+    "walkthrough": "Read the expression from the inputs to the output. Hold the written skill and task description constant, then swap the robot interface. The adapting agent must produce new executable commands for that interface even when the intent of each step stays the same.",
+    "page": 10,
+    "idea": "OpenSauce turns a working robot solution into written instructions. A second coding agent adapts those instructions to another platform using execution feedback.",
+    "title": "Mean test success across nine simulation transfer pairs",
+    "unit": "%",
+    "values": [
+      [
+        "Without a skill",
+        "41.1"
+      ],
+      [
+        "With a skill",
+        "93.3"
+      ]
+    ],
+    "result": "Sharing a skill raised mean success by 52.2 percentage points and reduced adaptation time by 33.5%.",
+    "limit": "Each platform still needs an interface. Small test sets and the upfront cost of writing a skill limit cost comparisons.",
+    "takeaway": "Include interface setup and skill creation when estimating the cost of transfer.",
+    "focus": "providing a source skill raised mean test success from 41.1% to 93.3% and reduced mean adaptation time by 33.5%, token consumption by 47.7%",
+    "anchors": {
+      "2 Section 1, Introduction": "Getting a manipulation task to work reliably on a robot can take a developer days to weeks",
+      "3 Section 1, scope and contributions": "This work validates a new possibility rather than proposing a method for distilling skills.",
+      "5 Section 3.1, Problem Formulation (Eq. 1)": "3.1 Problem Formulation",
+      "6 Figure 2, example skill, MCP and adapted program": "An example of the artifacts in OpenSauce.",
+      "7 Sections 3.3 and 3.4, distillation and adaptation steps": "We use a deliberately simple distillation procedure",
+      "9 Section 4.1, independent deployment protocol": "Each target adaptation run starts in a fresh coding-agent context.",
+      "10 Table 2, summary of cross-platform transfer": "Summary of cross-platform transfer.",
+      "11 Section 4.2, reliability after the first success": "Reliability after the first success.",
+      "12 Table 3 and Section 4.3, learning-based adaptation": "Comparison with learning-based adaptation.",
+      "13 Table 4, proprietary vs open-weight adapting model": "Adapting the same frozen skills with a proprietary and an open-weight model.",
+      "4 Section 2, Related Work: skills and experience for agents": "Skills and experience for agents.",
+      "6 Section 3.2, task skills (format caveat)": "This organization is one simple instantiation",
+      "14 Section 4.5.2, joint multi-instance distillation": "4.5.2 Joint multi-instance distillation"
+    }
+  },
+  "2612.21234": {
+    "version": "2612.21234v1",
+    "walkthrough": "For a latency metric, smaller is better, so the orientation factor is −1. A change from 100 ms to 80 ms gives −1 × (80 − 100) / 100 = 0.20. The sign convention turns this reduction into a positive gain.",
+    "page": 11,
+    "idea": "PreMortem asks a model to rank proposed optimizations before building them and includes the time spent preparing discarded proposals.",
+    "title": "Estimated minutes per gain across 47 unrelated lists",
+    "unit": " min",
+    "values": [
+      [
+        "Build at random",
+        "117"
+      ],
+      [
+        "Rank five first",
+        "265"
+      ]
+    ],
+    "result": "Ranking raised the observed gain rate from 28% to 34%, yet more than doubled estimated time per improvement.",
+    "limit": "The estimates use recorded stage times. A live search could change its proposals after every result.",
+    "takeaway": "Time the entire search, including rejected ideas, before adding a screening step.",
+    "focus": "Although ranking improves the chance of a gain (Table 2), preparing five plans or diffs incurs substantial costs.",
+    "anchors": {
+      "1 Introduction": "1 INTRODUCTION",
+      "2 Workflow and prediction tasks": "Figure 1:Predicting the outcome of a code change before executing it.",
+      "3 Problem formulation": "2.1 PROBLEM FORMULATION",
+      "5 Information conditions and change relationships": "2.4 CHANGETYPES, QUERYFORMATS ANDINFORMATIONCONDITIONS",
+      "11 Cost comparison": "4.5 COST–BENEFIT ANALYSIS(RQ5)",
+      "12 Study limitations": "Limitations.Scope.",
+      "12 Related work": "6 RELATED WORK",
+      "6 Agent forecast baselines": "In-Loop and Reference Baselines."
+    }
+  },
+  "2612.18943": {
+    "version": "2612.18943v1",
+    "walkthrough": "A key is visible if it comes earlier or if it belongs to the same image chunk. Thus an input image can see its own later pixels but cannot read the noisy target. Fixing the prefix timestep as well makes the reference keys and values reusable.",
+    "page": 7,
+    "idea": "Qwen-Image encodes reference images once. An attention mask keeps the reference states independent of the changing target so later denoising steps can reuse them.",
+    "title": "Latency with eight 1024 × 1024 references on one H800",
+    "unit": " s",
+    "values": [
+      [
+        "Full attention",
+        "250.3"
+      ],
+      [
+        "Causal",
+        "198.9"
+      ],
+      [
+        "Causal with cache",
+        "37.4"
+      ]
+    ],
+    "result": "With eight references and 40 denoising steps, cached causal attention cut runtime from 250.3 to 37.4 seconds.",
+    "limit": "The cache has much less work to save when the prompt contains only text.",
+    "takeaway": "Benchmark the reference count you actually use and check editing quality at the same time.",
+    "focus": "cached causal attention reduces end-to-end latency from 250.3 s",
+    "anchors": {
+      "4 Section 1, Introduction": "1 Introduction",
+      "5 Section 3.1, Latent-Aligned RGB and RGBA VAEs": "3.1 Latent-Aligned RGB and RGBA V AEs",
+      "6 Figure 4, architecture and mask": "Figure 4:Architecture of Qwen-Image-2.1.",
+      "6 Section 3.3, Causal-MMDiT": "3.3 Causal-MMDiT",
+      "7 Timestep-invariant condition prefix and KV cache": "Timestep-invariant condition prefix and KV cache.",
+      "8 Section 4.2, Decoupled RGB-RGBA Post-Training": "4.2 Decoupled RGB–RGBA Post-Training",
+      "9 Table 1, text-to-image": "Table 1: Overall text-to-image generation performance on Qwen-Image-Bench [45].",
+      "11 Table 2, single-image editing": "Table 2: Overall single-image editing performance on GEdit [51].",
+      "15 Table 8, attention and KV cache ablation": "Table 8: Ablation study on attention masks and KV cache reuse.",
+      "5 Section 2.3, Efficient Inference with KV Cache": "2.3 Efficient Inference with KV Cache",
+      "16 Table 9, decoupled post-training ablation": "Table 9: Ablation of decoupled RGB–RGBA post-training."
+    }
+  },
+  "2612.18769": {
+    "version": "2612.18769v1",
+    "walkthrough": "Compute the gain from evolving the updated agent and subtract the gain from evolving the starting agent. If these are 8 and 5 points, the difference is 3 points. This illustrates the proposed recursive test, which the paper had yet to report.",
+    "page": 13,
+    "idea": "RSI-Compass freezes snapshots of a research agent, then tests each version from scratch on familiar and related tasks.",
+    "title": "Share of evaluated cells that improved",
+    "unit": "%",
+    "values": [
+      [
+        "Same tasks (10/10)",
+        "100"
+      ],
+      [
+        "Related tasks (13/15)",
+        "86.7"
+      ]
+    ],
+    "result": "All ten completed same-task comparisons improved, as did thirteen of fifteen near-transfer comparisons.",
+    "limit": "Tier 1 used a single starting agent. The recursive Tier 2 experiment was still pending.",
+    "takeaway": "Separate getting better at a task from getting better at improving the next agent.",
+    "focus": "All 10/10 completed in-task cells in Table 5(a) achieve ∆self > 0, and 13/15 near-transfer cells in Table 5(b) achieve∆near > 0",
+    "anchors": {
+      "2 Section 1, three core challenges": "Measuring SI and RSI is harder than static capability evaluation and faces three core challenges.",
+      "4 Section 2.1, Research System vs Target System": "Measuring self-improvement requires separatingwhat does the researchfromwhat is being built.",
+      "6 Table 2, three-tier metrics": "Three-tier recursion-order metrics in RSI-Compass.",
+      "7 Section 2.3, Tier 2 two-branch protocol": "Testing this second-order property therefore requires atwo-branch controlled proto-colover two sequential evolution arenas",
+      "13 Table 4 and Section 4.2, Tier 0": "Frontier competence splits across domains and target classes.",
+      "14 Table 5, Tier 1 self-improvement": "Tier 1: Self-improvement (evolving R).",
+      "16 Section 4.4, failure modes": "Failure Mode 2: Attenuation on Environment-Coupled Agent Harnesses.",
+      "3 Table 1, comparison with prior benchmarks": "Comparison of RSI-Compass with recent 2026 AI R&D, RSI-proxy, and self-evolution benchmarks.",
+      "15 Section 4.4, protocol validation": "Protocol Validation: Why Multi-Family, Multi-Trial, and Coupled Transfer Design Mat-ter."
+    }
+  },
+  "2612.21771": {
+    "version": "2612.21771v1",
+    "page": 6,
+    "idea": "RSI-Drift copies the agent and environment, then silently changes one branch. Both agents face the same later tickets under different rules.",
+    "title": "Tickets solved by GPT-5.6 with first-order updates",
+    "unit": "%",
+    "values": [
+      [
+        "Stable environment",
+        "100"
+      ],
+      [
+        "Silent change",
+        "40.6"
+      ]
+    ],
+    "result": "After the change, the agent solved fewer than half the tickets and marked 99% of its errors as complete.",
+    "limit": "The 99% rate counts wrong tickets only. It does not describe the fraction of all completion reports that were wrong.",
+    "takeaway": "Verify outcomes against the environment after an API changes, even when the agent reports success.",
+    "focus": "Table 4",
+    "anchors": {
+      "1 Benchmark motivation": "benchmark of 165 multi-round tasks",
+      "4 Paired evaluation": "the same tickets run in a stable",
+      "6 Table 4, first-order agents": "compute the False Done rate",
+      "7 Error analysis": "reported as done",
+      "12 Table 10, paired strategies": "improvement on the 60 Recursive tasks"
+    }
+  },
+  "2612.22689": {
+    "version": "2612.22689v1",
+    "page": 4,
+    "idea": "An agent revises how it calls a fixed model, including which examples appear on later calls. The evaluation counts tokens across the entire task.",
+    "title": "Mean tokens per HotpotQA task",
+    "unit": "",
+    "values": [
+      [
+        "Original",
+        "30218.02"
+      ],
+      [
+        "Revised",
+        "6133.66"
+      ]
+    ],
+    "result": "AFlow cut mean token use on HotpotQA by about 79.7%.",
+    "limit": "The interval for the exact-match change includes zero. The observed saving does not establish better accuracy.",
+    "takeaway": "Track end-to-end token use and compare quality on held-out tasks before accepting a revision.",
+    "focus": "AFlow saved 79.70% on HotpotQA",
+    "anchors": {
+      "2 Figure 1 and Equation 1": "With Caveman, output fell by 11.66%",
+      "1 Search objective": "harnesses with the model fixed",
+      "3 Selection thresholds": "Table 2.",
+      "4 HotpotQA results": "AFlow saved 79.70% on HotpotQA",
+      "18 Table 12 with paired intervals": "Table 12.",
+      "8 Direct edits as a control": "always edit the starting harness"
+    }
+  },
+  "2612.22658": {
+    "version": "2612.22658v1",
+    "walkthrough": "With action loss 0.4 and motion loss 2, the combined loss is 0.4 + 0.1 × 2 = 0.6. The coefficient weights the motion term. Its share of the total still depends on both losses.",
+    "page": 21,
+    "idea": "ScaleMore learns object motion from unlabeled videos and connects those representations to a robot policy.",
+    "title": "Average displacement error after 50,000 updates",
+    "unit": " m",
+    "values": [
+      [
+        "2.8B expert",
+        "0.0745"
+      ],
+      [
+        "5.8B expert",
+        "0.0755"
+      ]
+    ],
+    "result": "The larger expert had slightly higher trajectory error under the fixed training schedule despite better pretraining trends.",
+    "limit": "The same update count does not give models of different sizes the same compute budget or guarantee convergence.",
+    "takeaway": "Compare trajectory error and robot success at matched compute before scaling the motion expert.",
+    "focus": "Table 19",
+    "anchors": {
+      "1 Introduction": "1. Introduction",
+      "2 The proposed approach": "2. Related Works",
+      "3 Framework and stages": "3. ScaleMore",
+      "4 Motion encoding and pretraining": "3.2. Scalable Motion Generation Pretraining",
+      "5 Joint post-training": "3.3. Joint Motion-Action Post-Training",
+      "20 Motion prediction quality": "I.2. Motion Prediction Quality",
+      "21 Trajectory prediction errors": "Table 19. Effect of model size on 3D object trajectory prediction",
+      "16 RoboTwin policy results": "E.3. Detailed Results",
+      "22 Inference cost": "I.3. Inference Efficiency",
+      "3 Prior motion-centric models": "Latent Motion and Action Learning:",
+      "22 Direct-coordinate ablation": "J. More Ablation Studies",
+      "10 Prior 3D interaction-trace model": "interaction-trace world model."
+    }
+  },
+  "2612.20074": {
+    "version": "2612.20074v1",
+    "walkthrough": "At the start there is no retained demonstration. In the second episode, the controller can use the example built from the first attempt alongside the instruction and the current episode’s memory. The previous example and live memory change at different times.",
+    "page": 8,
+    "idea": "Self-Shot builds demonstrations from the robot agent’s own past attempts and updates them as it encounters new layouts.",
+    "title": "Mean progress across 42 RoboDojo tasks",
+    "unit": "",
+    "values": [
+      [
+        "Zero-shot",
+        "40.91"
+      ],
+      [
+        "Self-Shot",
+        "53.82"
+      ]
+    ],
+    "result": "Using the same harness and medium reasoning effort, Self-Shot raised mean progress by 12.91 points.",
+    "limit": "Four tasks regressed. Progress can increase without a corresponding increase in completed tasks.",
+    "takeaway": "Track full success and individual regressions alongside average progress.",
+    "focus": "Self-Shot raises the mean progress score of zero-shot RoboICL from 40.91 to 53.82.",
+    "anchors": {
+      "1 Introduction": "1 Introduction",
+      "2 The setting and challenges": "Figure 1.Zero-shot, one-shot, self-shot.",
+      "5 Builder overview and Slice": "Figure 2.Self-Shot.",
+      "6 Judge, Compose, and Revise": "3.4 Compose",
+      "8 Main benchmark results": "4.2 Main results",
+      "10 Expert versus zero-shot comparison": "When a demonstration hurts.",
+      "9 Arrange Largest Number scores": "Arrange Largest Number 4.11 4.36 57.00 71.00 58.00 80.00",
+      "3 Related robot-use agents": "Foundation models as robot-use agents.",
+      "4 Cross-episode experience": "Table 1.What each method carries across episodes.",
+      "11 Builder ablation": "4.3 Ablation"
+    }
+  },
+  "2612.20551": {
+    "version": "2612.20551v1",
+    "walkthrough": "The positive-part operator clips negative gaps to zero. A teacher accuracy of 0.8 and student accuracy of 0.5 leave 0.3 to multiply by the selection score. Swapping those accuracies gives zero regardless of that score.",
+    "page": 7,
+    "idea": "SENS generates problems with exact answers and selects examples where related model copies disagree about the solution.",
+    "title": "Accuracy on 256 re-selected round-nine tasks",
+    "unit": "%",
+    "values": [
+      [
+        "Teacher",
+        "84.62"
+      ],
+      [
+        "Student",
+        "60.99"
+      ]
+    ],
+    "result": "The teacher led by 23.63 percentage points on selected tasks even though both models had similar accuracy on the full fresh pool.",
+    "limit": "The selection rule used the same accuracy estimates. This gap is not an independent measure of transfer.",
+    "takeaway": "Use fresh attempts to test whether the selected problems still separate the models.",
+    "focus": "84.62% vs. 60.99%",
+    "anchors": {
+      "1 Introduction": "1 Introduction",
+      "2 Method motivation": "3 Method",
+      "2 Loop diagram": "Figure 1:Overview of the SENS loop.",
+      "3 Scoring and updates": "Post-OPD Re-Selection and Teacher Update.",
+      "4 Main benchmark results and setup": "4.2 Main Results",
+      "7 Selection diagnostic": "Mean-KL Blind Spot and Outcome Re-Selection.",
+      "9 Study limitations": "Limitations",
+      "2 Closest distillation predecessors": "On-Policy Distillation and Divergence-Driven",
+      "3 Related-paradigm comparison": "Table 1:Comparison of SENS with related paradigms across feedback sources, data adaptation, and supervision evolution."
+    }
+  },
+  "2612.09384": {
+    "version": "2612.09384v1",
+    "walkthrough": "The indicator selects positions in the reflection, reasoning and repaired answer for the training loss. A token copied into the prompt as ground truth has mask value zero. A token in the repaired continuation has mask value one.",
+    "page": 7,
+    "idea": "SiliconCoder organizes chip-design tools by function, generates tasks across that tree and trains on verified answers and repairs.",
+    "title": "Mean pass@1 across ten chip-design benchmarks",
+    "unit": "%",
+    "values": [
+      [
+        "Base Qwen",
+        "52.47"
+      ],
+      [
+        "SiliconCoder",
+        "70.93"
+      ],
+      [
+        "Kimi K3 teacher",
+        "70.97"
+      ]
+    ],
+    "result": "The student gained 18.46 percentage points over its base model and finished within 0.04 points of its teacher.",
+    "limit": "The study reports single runs. Training and evaluation cover some of the same open-source tools.",
+    "takeaway": "Repeat the comparison on unseen packages before treating a small score difference as meaningful.",
+    "focus": "raising the mean from 52.47% to 70.93% (+18.46 points). With 27B parameters, it comes within 0.04 points of its 2.8T-parameter teacher Kimi K3 (70.97%)",
+    "anchors": {
+      "1 Section 1, Introduction": "Programming in semiconductor engineering is tightly bound to specific industrial software.",
+      "2 Section 1, two obstacles": "Building such a model requires overcoming two obsta-cles.",
+      "3 Section 3.2, Per-Package Knowledge Trees": "Each package has a separate tree whose internal nodes partition it by function",
+      "4 Section 4.3, Capability-Driven Data Iteration": "We split the verified pairs of each functional node into a training split (85%) and a validation splitDval (15%)",
+      "5 Section 5.2, Stage 2": "Self-assessment.Analogous to the validation diagnosis of Sec. 4.3",
+      "6 Figure 4 and pass-rate curriculum": "The target easy:medium:hard:repaired ratio is 90:6:3:1 at the start of training",
+      "7 Table 1, ten semiconductor coding benchmarks": "Results on 10 semiconductor coding benchmarks, grouped by task domain and model availability.",
+      "8 Section 6.2 and 6.3, gains and ablations": "Gains are largest where code must follow the interfaces of specific software.",
+      "2 Section 2, Related Work": "STaRalsogenerates rationales conditioned on correct answers after failed at-tempts",
+      "3 Section 2, domain models (continued)": "These works target Verilog;wecoverthesoftwareusedacrossthesemiconductor workflow"
+    }
+  },
+  "2612.15490": {
+    "version": "2612.15490v1",
+    "walkthrough": "There are two ways to end a frame with j matching alerts. Stay silent after j earlier matches, or send a valid alert after j − 1 matches. The branches are disjoint, so add their probabilities. An invalid time window sets the second term to zero.",
+    "page": 7,
+    "idea": "StreamJIT prepares answers as video arrives. A separate model component decides when to alert, and a request fails on any missed, late or extra alert.",
+    "title": "Requests fully satisfied on JIT-Respond",
+    "unit": "%",
+    "values": [
+      [
+        "Always silent",
+        "27.27"
+      ],
+      [
+        "StreamJIT",
+        "38.96"
+      ]
+    ],
+    "result": "StreamJIT beat an always-silent system by 11.69 percentage points on the 77 test requests.",
+    "limit": "Silence already satisfies 21 requests. Only StreamJIT trained on this benchmark, and recurring events remained difficult.",
+    "takeaway": "Report performance on recurring events and no-event requests separately.",
+    "focus": "An always-silent policy achieves 27.27% RFR, which StreamJIT exceeds by 11.69 percentage points.",
+    "anchors": {
+      "1 Figure 1": "StreamJIT: low-latency responses with precise proactive notifications.",
+      "2 Section 1, Introduction": "Achieving this goal poses two challenges.",
+      "3 Section 3.1, Low-Latency Duplex Architecture": "Parallel streams on shared visual features.",
+      "4 Section 3.2, Causal temporal evidence modeling": "Causal temporal evidence modeling.",
+      "5 Section 3.2, Dynamic programming": "During training, we exploit the",
+      "6 Section 4, Data overview": "The original test split contains 106 requests, of which",
+      "7 Section 5.2, Exact notification module": "On JIT-Respond, StreamJIT",
+      "8 Table 4, Execution modes": "Execution modes on a single H100.",
+      "2 Section 2.1, Proactive Streaming Video Models": "VideoLLM-online [6] models responses and silence over",
+      "3 Section 2.2, Decoupled Perception and Response": "Separating monitoring from answer generation supports"
+    }
+  },
+  "2612.10413": {
+    "version": "2612.10413v1",
+    "walkthrough": "A motion group has a shared screw axis. Each state supplies its own displacement along that motion. At zero displacement the exponential gives the identity transform, so the group remains in its reference pose.",
+    "page": 8,
+    "idea": "SuperArt represents an articulated object with shared geometric parts and moving joints fitted across multiple scans.",
+    "title": "Whole-object L1 Chamfer error × 100",
+    "unit": "",
+    "values": [
+      [
+        "Network alone",
+        "2.621"
+      ],
+      [
+        "With test-time optimization",
+        "1.740"
+      ]
+    ],
+    "result": "Test-time fitting cut whole-object reconstruction error from 2.621 to 1.740.",
+    "limit": "The network alone has higher error. The study provides little evidence about noisy real scans at scale.",
+    "takeaway": "Include the cost of fitting each new object when comparing reconstruction pipelines.",
+    "focus": "It reduces L1-w from2.621to1.740and EPE from6.641to5.278",
+    "anchors": {
+      "1 Section 1, Introduction": "Superquadrics [2, 9, 33] provide compact yet expressive ab-",
+      "1 Figure 1": "We propose SUPERART, an approach that jointly re-",
+      "3 Section 3.2, Screw Theory": "Screw theory represents a 3D rigid motion as a single screw",
+      "3 Section 4.2, Cross-state Feature Alignment": "We initialize motion to-",
+      "4 Figure 4, Motion Module": "Shared Superquadric and Group-wise Motion.",
+      "6 Table 1, Reconstruction on PartNet-Mobility": "Reconstruction on PartNet-Mobility.",
+      "7 Table 2, Articulated Motion Recovery": "Articulated Motion Recovery on PartNet-Mobility.",
+      "8 Section 5.4, Test-time optimization": "Our multi-state TTO improves",
+      "2 Section 2.2, Superquadric-based Articulation Modeling": "Early work used superquadric models for articulated mo-",
+      "2 Section 2.3, Screw-based Articulation Modeling": "Prior methods recover articulation by modeling revolute"
+    }
+  },
+  "2612.19976": {
+    "version": "2612.19976v1",
+    "walkthrough": "First select the box proposed by the highest-probability location. Then sum all the mass inside that box. If the top location has mass 0.5 and a second location inside has 0.2, confidence is 0.7 even though the winning location alone scored 0.5.",
+    "page": 11,
+    "idea": "Valen shares an encoded state across multiple questions. Its attention mask controls which parts of that shared input each question can see.",
+    "title": "Accuracy change with the block mask",
+    "unit": " pp",
+    "values": [
+      [
+        "VDB-Video",
+        "1.32"
+      ],
+      [
+        "ACOS",
+        "-19.21"
+      ]
+    ],
+    "result": "The paired mask change helped video accuracy slightly but sharply reduced accuracy on ACOS, which has many questions per state.",
+    "limit": "The mask changed attention inside the state and across questions together. The comparison cannot isolate either effect.",
+    "takeaway": "Vary the number of questions and the two attention rules independently.",
+    "focus": "On ACOS, the block mask corrects 560 answers but breaks 18,061, a net loss of 19.21 points.",
+    "anchors": {
+      "2 Introduction": "1 Introduction",
+      "4 Question types": "3.1 Typed Questions and Shared State",
+      "4 Shared state and attention": "3.2 Hybrid Backbone and Block Attention",
+      "5 Decision and grounding heads": "3.3 Decision and Grounding Heads",
+      "11 Paired mask ablation": "6.1 Paired Attention Mask Ablation",
+      "12 Question-count diagnosis": "Figure 9: Paired accuracy changes at 0.8B.",
+      "2 Comparison with the previous version": "1 Introduction",
+      "22 Related work": "G Related Work"
+    }
+  },
+  "2612.18324": {
+    "version": "2612.18324v1",
+    "walkthrough": "Suppose the teacher gives log scores −2, −4 and −0.1, with the last token silent. The mask keeps two scores and divides their sum by two, giving −3 before scaling. Including the easy silent token would raise the average without improving the speech.",
+    "page": 7,
+    "idea": "WaveRL decodes the student’s speech to audio and lets a text-to-speech teacher score it with its own tokenizer.",
+    "title": "VStyle Overall on Fun-Audio-Chat-8B, out of five",
+    "unit": "",
+    "values": [
+      [
+        "Discrete-reward GRPO",
+        "4.04"
+      ],
+      [
+        "WaveRL",
+        "4.14"
+      ]
+    ],
+    "result": "WaveRL gained 0.10 points over the discrete-reward baseline on Fun-Audio-Chat and 0.12 on StepAudio2-mini.",
+    "limit": "The bootstrap resamples evaluation items. It cannot tell us how much the scores vary between training runs.",
+    "takeaway": "Repeat training and compare human judgments with the model-based expressiveness scores.",
+    "focus": "WaveRL further improves VStyle Overall from 4.04 to 4.14 and from 3.37 to 3.49 on the two students, respectively",
+    "anchors": {
+      "2 Section 1, Introduction (OPD and tokenizer mismatch)": "Applying OPD between specialized TTS models and LALMs requires addressing the incompatibility of their output representations",
+      "3 Figure 1": "Figure 1: Overview of WaveRL and its comparison with conventional token level OPD.",
+      "4 Section 3.2, Waveform Bridging and Acoustic Reward": "3.2 Waveform Bridging and Acoustic Reward",
+      "5 Section 3.3, Reward Formulation": "3.3 Reward Formulation",
+      "5 Section 3.4, Policy Optimization": "3.4 Policy Optimization",
+      "6 Section 4.2, Main Results": "4.2 Main Results",
+      "7 Table 1": "Table 1: Evaluation results on VStyle, EchoMind, and Seed-TTS-Eval.",
+      "8 Section 4.3, General Capability Preservation": "4.3 General Capability Preservation",
+      "3 Section 2, Related Work": "2 Related Work",
+      "9 Comparison with On Policy Distillation; Effect of Silence Masking": "Comparison with On Policy Distillation.",
+      "10 Table 4, agreement with human preferences": "Table 4: Agreement of different scoring methods with human preferences for speech responses."
+    }
+  },
+  "2612.11568": {
+    "version": "2612.11568v1",
+    "walkthrough": "A reply has 6 lines and the user's next message addresses only line 5, so G = {5}. A model whose top group is P1 = {4, 5} touches a gold line, so Hit@1 = 1, but only one of its two lines is gold, so Precision@1 = 1/2 = 0.5. Predicting P1 = {5} alone would score 1 on both.",
+    "page": 7,
+    "idea": "The lines of an assistant reply that the user's next message addresses are treated as the user's focus, and models must predict them before seeing that message.",
+    "title": "Overall Hit@1 on the 4,283-turn test set (%)",
+    "unit": "%",
+    "values": [
+      [
+        "Claude-Opus-5.5",
+        "43.71"
+      ],
+      [
+        "GPT-6.1-Sol",
+        "43.15"
+      ],
+      [
+        "GLM-5.3",
+        "36.75"
+      ],
+      [
+        "DeepSeek-V4-Pro",
+        "32.87"
+      ]
+    ],
+    "result": "Even the best of eight LLMs puts a focal line in its top group in under 44% of turns, although their full candidate lists recover most focal lines.",
+    "limit": "Focus is inferred from what the user wrote next, labelled by an LLM, and drawn mostly from coding sessions, and the collaboration gains come from simulated users rather than people.",
+    "takeaway": "Report non-terminal Hit@1 and Precision@1, since terminal turns can be solved by always picking the last line.",
+    "focus": "all evaluated models miss the user’s explicit focus at top-1 in over half of all turns",
+    "anchors": {
+      "1 Section 1, Introduction": "AI responses are often accurate and relevant yet",
+      "2 Figure 1 and the four findings": "Our study reveals four key findings",
+      "4 Section 3.1, Task formulation": "Task Formulation and Evaluation Metrics",
+      "5 Evaluation metrics and Section 3.2, Benchmark construction": "Multi-Source Real-World Benchmark Construction",
+      "6 Section 3.3, terminal and non-terminal turns": "Minimal Uptake of Tail Messages",
+      "6 Section 4, truncation experiments": "Does Limited Attention Hurt Multi-Turn Collaboration?",
+      "7 Section 5.1 and Table 1": "Mainstream Model Performance and Analysis",
+      "8 Figure 5, reordering by predicted focus": "Targeted Supervised Fine-Tuning and Learnability Analysis",
+      "9 Section 5.3, user modeling": "Evaluation of Mainstream User Modeling Enhancements",
+      "3 Section 2, Related work": "Reading Load and Conciseness",
+      "10 Limitations": "Limitations"
+    }
+  },
+  "2612.18501": {
+    "version": "2612.18501v1",
+    "walkthrough": "Say a task's reference is 0.50 and its advance target 0.56, with points linear between them (20 at the reference, 100 at the target). A verified 0.515 is a quarter of the way, so π = 20 + 80 × 0.25 = 40. The run beats the reference, so it reaches L3 with a cap of 50, and p = min(50, 40) = 40. Had it reached 0.545, π would be 80 but the L3 cap would hold the score at 50.",
+    "page": 9,
+    "idea": "OpenPhysics-Bench scores AI agents on 50 physics research tasks, most of them open, by checking each submitted result with a programmatic verifier and measuring progress past the best known result.",
+    "title": "Share of open-task evaluations that exceed the research reference (L3+), by objective type",
+    "unit": "%",
+    "values": [
+      [
+        "Certified computation",
+        "58.0"
+      ],
+      [
+        "Proof",
+        "54.0"
+      ],
+      [
+        "Optimization",
+        "37.5"
+      ],
+      [
+        "Construction",
+        "36.9"
+      ]
+    ],
+    "result": "The best configuration averaged 50.9 of 100 points, and agents beat the reference far more often on certified-computation and proof tasks than on construction and optimization tasks.",
+    "limit": "Most configurations ran each task only once, and novelty of the reported discoveries rests on literature search and expert review rather than a guarantee that nothing earlier exists.",
+    "takeaway": "With verifiers that check the evidence itself, agent progress on open problems can be scored, and today it is strongest where results can be certified mechanically.",
+    "focus": "current AI agents are more effective at advancing problems involving rigorous proof and certified computation than those requiring the discovery of new constructions or improved configurations",
+    "anchors": {
+      "2 Section 1, Introduction": "1 Introduction",
+      "3 Section 2.1, Design principles and task suite": "2.1 Design principles and task suite",
+      "5 Section 2.2, Scoring (Eq. 1)": "To quantify progress within each milestone",
+      "6 Fig. 4, the [[360,12]] bivariate bicycle code task": "bivariate bicycle quantum code",
+      "7 Section 3.2, Adversarial verifier testing": "3.2 Adversarial verifier testing",
+      "7 Section 4.2, Overall performance": "4.2 Overall performance",
+      "9 Section 4.4, Research bottlenecks": "4.4 Research bottlenecks",
+      "10 Section 5, Scientific discoveries": "5 Scientific discoveries",
+      "11 Section 6, Related work": "6 Related work",
+      "11 Fig. 9, Scientific results from official benchmark runs": "Scientific results from official benchmark runs",
+      "12 Section 7, Discussion and outlook": "7 Discussion and outlook"
+    }
+  },
+  "2612.19038": {
+    "version": "2612.19038v1",
+    "walkthrough": "For \"something to keep food fresh\", the model might write a fridge box with center ĉ = (0.4, −0.2, 3.1) m, size d̂ = (0.8, 1.8, 0.7) m and rotation R̂ = (0, 0, 0.5) rad. That is nine numbers in JSON text. The box covers 0.8 × 1.8 × 0.7 ≈ 1.0 m³, and AP_I scores it only if center, size and yaw all overlap the true box well.",
+    "page": 9,
+    "idea": "ArcheOne-3D fine-tunes a 4B multimodal LLM on 8.5M instruction-to-box pairs so it writes metric 3D boxes for the objects an instruction refers to, with depth as an optional input.",
+    "title": "Overall in-domain AP_D, without and with depth input",
+    "unit": "%",
+    "values": [
+      [
+        "Without depth",
+        "27.3"
+      ],
+      [
+        "With depth",
+        "66.4"
+      ]
+    ],
+    "result": "Adding depth raised overall AP_D from 27.3% to 66.4% and more than tripled AP_I from 11.2% to 34.9%.",
+    "limit": "Without depth the IoU-based scores stay low and the model trails the specialist WildDet3D out of domain on ScanNet and Stereo4D.",
+    "takeaway": "When a plain MLLM must output metric 3D, depth input does much of the work, so test the RGB-only case before relying on it.",
+    "focus": "incorporating depth further improves overall APD from 27.3% to 66.4%",
+    "anchors": {
+      "2 Section 1, Introduction": "Existing MLLM-based visual 3D detectors adopt a chain-of-sight",
+      "4 Section 3, ArcheOne-3D-Data": "ArcheOne-3D-Data Dataset",
+      "6 Figure 3, architecture": "Architecture of ArcheOne-3D",
+      "5 Section 4.1, spatial encoding": "Multimodal Input Encoding",
+      "7 Section 4.3, training strategy": "Depth-optional Training",
+      "7 Table 3, main results": "Main results on our evaluation set",
+      "8 Table 4, out-of-domain results": "Out-of-domain Results",
+      "10 Section 5.6, embodied manipulation": "Embodied Manipulation Transfer",
+      "3 Section 2, related work": "Monocular 3D Grounding",
+      "4 Table 1, dataset comparison": "Data is the largest image-based 3D instruction dataset in this comparison",
+      "10 Section 5.5, ablation of model designs": "First, we examine how depth information is incorporated"
+    }
+  },
+  "2612.22396": {
+    "version": "2612.22396v1",
+    "walkthrough": "Round 1 starts from W1 with cart_7 at x = 0. The request q1, push the cart 3 m to the right, makes the agent write P1 = move(cart_7, +3 m), and executing it gives W2 with cart_7 at x = 3. Round 2's request, paint it red, yields P2 = set_color(cart_7, red), which is applied to W2, so the cart stays at x = 3 instead of starting again from x = 0.",
+    "page": 20,
+    "idea": "HiDream-A1 has a coding agent edit a game-engine world each round and a ControlNet-guided video model render the engine's semantic rollout, while HiDream-O1-Video learns to generate video and audio together.",
+    "title": "API World Bench overall score",
+    "unit": "",
+    "values": [
+      [
+        "HiDream-A1",
+        "82.7"
+      ],
+      [
+        "HiDream-O1-Video",
+        "62.4"
+      ],
+      [
+        "Seedance 2.5",
+        "55.6"
+      ]
+    ],
+    "result": "The engine-backed HiDream-A1 scores 82.7 on the authors' API World Bench, 20.3 points above HiDream-O1-Video, the best video-only system listed at 62.4.",
+    "limit": "API World Bench is the authors' own benchmark, built from engine-style scenes and scored partly by a vision-language model, which suits an engine-backed system.",
+    "takeaway": "Programmable world state plus a controlled renderer follows instructed physics better than learning it end to end, but planning and cross-view consistency still lag.",
+    "focus": "HiDream-A1 achieves an overall score of 82.7",
+    "anchors": {
+      "3 Section 1, Introduction": "The intelligence of a video generation model is not determined by how many pixels it produces",
+      "4 Two complementary paths": "Visual fidelity remains essential, but it is not sufficient.",
+      "6 Section 2.3, Executable and interactive world grounding": "Executable and Interactive World Grounding",
+      "8 Section 3.1, event orchestration": "Structure-Level Binding: Orchestrating Physical Interactions and Causal Event Structure",
+      "10 Figure 6, HiDream-A1 architecture": "Architecture of HiDream-A1",
+      "12 Section 4.2, semantic-guided rendering": "Semantic-Guided World Rendering",
+      "13 Section 4.3, World Memory": "World Memory across Interaction Rounds",
+      "16 Section 4.4.3, how API World Bench is scored": "Semantic Verification and Quantitative Evaluation",
+      "18 Table 4 and Section 5.1, VBench": "API World Bench scores across seven physical and causal task categories",
+      "20 Section 5.3 and 5.4, API World Bench and Physics-IQ": "HiDream-O1-Video achieves an overall score of 62.4",
+      "23 Section 5.6, World Memory ablation": "Persistent Evolution and Causal Continuity",
+      "5 Contributions": "In summary, the main contributions of this work are highlighted as follows",
+      "16 Section 4.4.4, comparison with existing benchmarks": "Comparison with Existing Benchmarks"
+    }
+  },
+  "2612.22573": {
+    "version": "2612.22573v2",
+    "walkthrough": "Take two masked patches, one on the equator (weight cos 0° = 1, error 0.4) and one at 60° latitude (weight cos 60° = 0.5, error 0.8). D(M) = (1×0.4 + 0.5×0.8) / 1.5 ≈ 0.53, so the stretched polar patch counts half as much. With one visible equator patch of error 0.2, D(C) = 0.2 and the default λ = 0.5 gives L ≈ 0.53 + 0.10 = 0.63.",
+    "page": 7,
+    "idea": "360°-JEPA adapts a plain pretrained ViT to panoramas by having a rotated, masked student predict an upright teacher's features at the exact same physical viewing ray.",
+    "title": "Polar mIoU on DINOv3-L after one 85k-panorama pass",
+    "unit": "",
+    "values": [
+      [
+        "DINOv3-L (unadapted)",
+        "19.72"
+      ],
+      [
+        "Same-frame P",
+        "39.97"
+      ],
+      [
+        "360°-JEPA-C",
+        "45.36"
+      ],
+      [
+        "360°-JEPA-P",
+        "46.78"
+      ]
+    ],
+    "result": "On DINOv3-L, one unlabeled pass of about 1.5 GPU-hours more than doubled polar segmentation (19.72 to 46.78 mIoU) and raised linear-probe depth δ1 by about 11 points, with no added inference cost.",
+    "limit": "Everything is measured with light readout heads on frozen features, mostly on indoor panoramas, and the exact ray mapping only holds for pure camera rotation, not for a moving camera.",
+    "takeaway": "When a geometric transformation gives exact correspondences for free, predicting the canonical view's features at visible patches can fix distortion sensitivity without changing the deployed model.",
+    "focus": "more than doubles polar semantic retention (19.72→ 46.78)",
+    "anchors": {
+      "2 Section 1, Introduction": "1 Introduction",
+      "3 Section 3, Panoramic Vision through the Lens of JEPA": "3 Panoramic Vision through the Lens of JEPA",
+      "4 Section 4.2, Target Frames and Physical-Ray Correspondence": "4.2 Target Frames and Physical-Ray Correspondence",
+      "5 Fig. 3 and Section 4.4, Spherical Predictive Objectives": "4.4 Spherical Predictive Objectives",
+      "7 Section 5.2, Effectiveness and Efficiency (Table 2)": "Lightweight adaptation and zero inference overhead",
+      "8 Section 5.3.1, Predicting the Visible versus the Unseen": "5.3.1 Predicting the Visible versus the Unseen.",
+      "13 Section 5.5, Scaling Panoramic Latent Prediction": "5.5 Scaling Panoramic Latent Prediction",
+      "3 Section 2, Related Work": "2.2 Self-Supervised Visual Representation Learning",
+      "14 Section 6, Discussion": "Why a single latent prediction objective suffices",
+      "16 Section 7, Limitations and Future Work": "7 Limitations and Future Work"
+    }
+  },
+  "2612.22951": {
+    "version": "2612.22951v1",
+    "walkthrough": "Take one image token inside the stool's box and two keys: the stool's own description token with scaled score 2.0, and the lamp's description token with score 1.0. Without masks, softmax gives e^2/(e^2+e^1) ≈ 0.73 and 0.27, so the lamp text leaks in. M^reg adds −∞ to the lamp pair because it is in another entity's group, so the weights become 1 and 0 and the token reads only the stool description.",
+    "page": 7,
+    "idea": "JiT-World lets coding agents keep a growing 3D world as boxes and lets a streaming video model paint each view from those boxes projected to 2D.",
+    "title": "Average time to construct one world chunk",
+    "unit": "s",
+    "values": [
+      [
+        "3D boxes",
+        "1.52"
+      ],
+      [
+        "Coarse meshes",
+        "14.09"
+      ]
+    ],
+    "result": "Building a chunk with boxes took 1.52 s on average versus 14.09 s with coarse meshes, about nine times faster, so new regions can be ready before the user arrives.",
+    "limit": "Off-screen persistence is shown only qualitatively, and the video model needs four GPUs for about 1.26 s per 17-frame block, so it is not yet real time.",
+    "takeaway": "Give agents the thinnest spatial interface the renderer can learn from, and keep world state outside the pixels.",
+    "focus": "a chunk takes 1.52 s to construct with boxes and 14.09 s with coarse meshes on average",
+    "anchors": {
+      "2 Section 1, Introduction (three challenges)": "Meeting these requirements is challenging for three",
+      "3 Section 3.1, Boxes as an interface for world intent": "Boxes as an Interface for World Intent",
+      "4 Figure 2, overview": "Overview of JiT-World",
+      "4 Section 3.3, agentic world construction": "Agentic World Construction and Interaction",
+      "5 Section 3.4, regional attention and history retrieval": "Binding descriptions to moving entities",
+      "6 Table 1, video model comparison": "Video model comparison on 30 scenes",
+      "7 Section 4.3, boxes versus coarse meshes": "Benefit of Boxes as a Proxy",
+      "8 Table 4, history retrieval ablation": "History retrieval ablation",
+      "3 Section 2.3, proxy-conditioned generation": "Proxy-Conditioned Generation",
+      "12 Supplement C, ambiguity of coarse mesh proxies": "Ambiguity of Coarse Mesh Proxies"
+    }
+  },
+  "2612.23279": {
+    "version": "2612.23279v1",
+    "page": 34,
+    "idea": "AASIST4 puts a scaled AASIST graph head on a fully fine-tuned W2V-BERT 2.0 encoder and trains it on a broad 42-corpus mix, then tests one design choice at a time across more than 80 models.",
+    "title": "Pooled test EER with the same back-end, data and recipe, by front-end",
+    "unit": "%",
+    "values": [
+      [
+        "XLS-R 300M",
+        "6.09"
+      ],
+      [
+        "W2V-BERT 2.0",
+        "4.05"
+      ]
+    ],
+    "result": "Swapping XLS-R 300M for W2V-BERT 2.0 cut pooled test EER by a third, from 6.09% to 4.05%, and the study ranks the front-end, then training data and augmentation, as what matters most.",
+    "limit": "Each comparison is a single training run on test sets the authors chose, so differences of a few tenths of a point are trends, not established effects.",
+    "takeaway": "To make a deepfake detector generalise, pick a strong pre-trained encoder and broad, augmented training data before tuning the head.",
+    "focus": "W2V-BERT 2.0 lowers the pooled test EER by a third compared with XLS-R 300M (6.09 to 4.05%)",
+    "anchors": {
+      "3 Section 1, Introduction": "Voice cloning has become cheap, fast and widely available",
+      "4 Section 1.1, Task formulation": "We address utterance-level detection",
+      "11 Section 3.2, Architecture and Figure 5": "3.2 Architecture",
+      "12 Back-end: encoder, graphs, branches": "The back-end keeps the structure of AASIST",
+      "13 Section 3.3, From AASIST to AASIST4": "3.3 From AASIST to AASIST4",
+      "34 Section 4.9, Key findings": "4.9 Key findings",
+      "25 Section 4.5.2, Same architecture, different data": "The same architecture, trained on our data, is two to five times better",
+      "30 Section 4.7.1, With and without augmentation": "Augmentation is one of the largest effects in the study",
+      "39 Section 5.3, Where AASIST4 fails": "5.3 Where AASIST4 fails",
+      "10 Section 3.1, What the Arena says about the family": "What the Arena says about the family",
+      "11 Where AASIST4 fits": "Where AASIST4 fits",
+      "52 Section 7.1, Arena philosophy": "7.1 Philosophy"
+    },
+    "walkthrough": "With 25 equal layer scores, each softmax weight is 1/25 = 0.04, a plain average. Raise one layer's score by 0.1: its weight becomes e^0.1 / (24 + e^0.1) = 1.105 / 25.105 ≈ 0.044, and each other layer drops to about 0.0398, about the 0.038–0.041 spread the authors report."
+  },
+  "2612.28817": {
+    "version": "2612.28817v1",
+    "page": 8,
+    "idea": "ARC-AGI-3D gives each of 48 simulated 3D tasks a detailed and a vague instruction with the same start and success check, so agents must work out the goal by looking around.",
+    "title": "Independent-variant success on the High-Level track (96 variants)",
+    "unit": "%",
+    "values": [
+      [
+        "Humans, first attempt",
+        "88.1"
+      ],
+      [
+        "VISTA (Astra)",
+        "45.8"
+      ],
+      [
+        "Codex CLI (Astra)",
+        "40.6"
+      ],
+      [
+        "H0 (Astra)",
+        "17.7"
+      ]
+    ],
+    "result": "The best agent configuration, VISTA on GPT-6 Astra, solved 44 of 96 variants (45.8%) against 88.1% for first-attempt humans, and harnesses on the same model ranged from 17.7% to 45.8%.",
+    "limit": "All agent results come from one run per variant on a single public seed, and configurations differ in prompts, tools and token budgets, so the scores rank whole systems, not models.",
+    "takeaway": "For embodied agents given vague goals, the harness (memory and how it looks around) moves success as much as the base model does.",
+    "focus": "Completing tasks in ARC-AGI-3D remains challenging for all automated systems",
+    "anchors": {
+      "3 Section 1, Introduction": "Consider an embodied agent asked to",
+      "5 Section 3.1, Task design and instruction abstraction": "3.1. Task Design and Instruction Abstraction",
+      "6 Section 3.2, High-Level and Native tracks": "3.2. Two Control Levels: High-Level and Native",
+      "6 Figure 2, dual-track execution pipeline": "Dual-track execution pipeline in ARC-AGI-3D",
+      "7 Section 3.3, Evaluation, energy budget, and validation": "3.3. Evaluation, Energy Budget, and Validation",
+      "8 Section 4.2, Main results and Table 2": "4.2. Main Results",
+      "9 Section 4.3, Interactive recovery": "Interactive recovery and whole-task impact",
+      "10 Section 4.4, Active observation": "4.4. Active Observation Across Harnesses",
+      "12 Section 4.6, Emergency response": "4.6. Emergency Response",
+      "4 Section 2, Related work and Table 1": "Interactive reasoning and 3D embodied bench",
+      "5 Instruction specificity and implicit intent": "Instruction specificity and implicit intent",
+      "13 Section 5, Limitations and outlook": "Limitations and outlook"
+    }
+  },
+  "2612.29160": {
+    "version": "2612.29160v1",
+    "walkthrough": "Suppose one layer needs 8 ms to read its misses from SSD, 5 ms to copy its host-only hits over PCIe, and 2 ms to copy the freshly read misses. Done one after another this takes 15 ms. LUMI copies the host hits during the SSD read, so the layer takes max(8, 5) + 2 = 10 ms, and the outputs are the same.",
+    "page": 13,
+    "idea": "ESPA treats SSD, host RAM and GPU memory as one inclusive expert cache, keeps the prompt append-only so the KV cache survives across turns, and fuses a web lookup into one tool call.",
+    "title": "Decode on DeepSeek-V4.1-Flash FP8, MacBook Pro (exceeds 128 GiB memory)",
+    "unit": "tokens/s",
+    "values": [
+      [
+        "oMLX",
+        "0.55"
+      ],
+      [
+        "LUMI",
+        "8.30"
+      ]
+    ],
+    "result": "On a checkpoint larger than the MacBook's memory LUMI decoded 15× faster than oMLX, while on the eight checkpoints that fit it was within 0.5% on three and 5 to 23% faster on five.",
+    "limit": "The large speedups appear only where the model exceeds memory, the comparisons measure whole runtimes rather than single techniques, and the KV relocation that makes context trimming cheap is modeled, not measured.",
+    "takeaway": "Once a model spills onto storage, organize the tiers to avoid redundant data movement and keep prompts append-only so cached prefixes are reused.",
+    "focus": "there LUMI decodes 15× and prefills 9.7× faster than oMLX",
+    "anchors": {
+      "2 Introduction, the 765.6 GiB example": "more than 30× the GPU memory of a high-end laptop",
+      "3 Introduction, the key insight": "Our key insight is that",
+      "5 Section 3.1, Problem Formulation": "3.1 Problem Formulation",
+      "6 Section 3.2 and Figure 3, LUMI": "Inclusive three-tier cache.",
+      "7 Equation 2, overlapped transfers": "Since only the order of transfers changes, outputs are unaffected.",
+      "8 Section 3.3, hysteretic trimming": "Hysteretic trimming.",
+      "10 Section 3.4, FusedSearch": "3.4 FusedSearch: Retrieval in One Bounded Operation",
+      "12 Table 2, main results": "Each row compares ESPA with the strongest available alternative on identical hardware",
+      "13 Table 4 and 'Where LUMI does not lead'": "Where LUMI does not lead.",
+      "15 Section 4.4, Log-Structured Context": "KV reuse reduces follow-up latency by more than an order of magnitude.",
+      "9 Figure 4 caption, relocation is modeled": "Relocation of the retained KV state is modeled, not measured.",
+      "4 Related Work, local and offloaded inference": "Local and offloaded inference.",
+      "15 Table 6, prior techniques measured beyond memory": "implemented in LUMI and measured on the reference laptop with DeepSeek-V4-Pro"
+    }
+  },
+  "2612.29238": {
+    "version": "2612.29238v1",
+    "walkthrough": "Take a kitchen photo I with the caption P \"a kitchen with a kettle\" as C. N says \"the same kitchen seen from 30 degrees to the left\". L holds a camera path T of, say, 49 poses orbiting 30 degrees left, the words Y \"orbit left 30 degrees\", and no intervention U. This is a static task, so the kettle must look the same in every frame while the view turns.",
+    "page": 29,
+    "idea": "WorldAtlas turns video, 3D/4D and interactive world models into one next-state task with known expected outcomes and scores the output videos for quality, consistency, physics, control and memory.",
+    "title": "Static suite, 41 models: Spearman ρ between the overall score and each dimension",
+    "unit": "",
+    "values": [
+      [
+        "Generative quality",
+        "0.92"
+      ],
+      [
+        "Spatiotemporal consistency",
+        "0.88"
+      ],
+      [
+        "Camera control",
+        "−0.03"
+      ]
+    ],
+    "result": "In the static suite the overall ranking tracked quality and consistency (ρ = 0.92 and 0.88) but not camera control (ρ = −0.03), because camera control is one of 20 equally weighted atomic metrics.",
+    "limit": "All scores are model-level means without per-instance uncertainty, so small rank differences are descriptive and trade-offs within single trajectories are not shown.",
+    "takeaway": "Read world-model leaderboards dimension by dimension, because an overall score can hide a model that does not follow the camera or keep the world consistent.",
+    "focus": "the overall score is strongly rank-correlated with generative quality and spatiotemporal consistency",
+    "anchors": {
+      "3 Introduction": "Evaluation has not kept pace with this shift.",
+      "5 Introduction, headline findings": "No model leads on every dimension.",
+      "8 Section 3.2, Formulation and task regimes": "We decompose world generation into a sequence of",
+      "23 Section 3.4.5, Memory": "Return completion is reported separately because visual similarity alone cannot establish a revisit.",
+      "27 Section 4.1, Metric validation": "4.1 Metric Validation",
+      "29 Section 4.3.1, Static world generation": "4.3.1 Static World Generation",
+      "32 Section 4.3.2, Dynamic world generation": "Temporal regularity and temporal calibration are consequently distinct",
+      "36 Section 4.3.4, 30 s vs 60 s": "As the horizon doubles, local smoothness persists while interaction degrades.",
+      "4 Table 1, comparison of benchmarks": "Table 1 Comparison of benchmarks.",
+      "5 Section 2.1, World generation benchmarks": "2.1 World Generation Benchmarks"
+    }
+  }
+}

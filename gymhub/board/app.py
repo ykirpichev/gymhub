@@ -27,8 +27,8 @@ from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, ru
 from gymhub.board import boxoffice, bench_runner, diagnostics
 from gymhub.board import mocks
 from gymhub.board import family, mock_history, ml_solutions
-from gymhub.board import study
-from gymhub.board import feedback, learner_reports
+from gymhub.board import library, study
+from gymhub.board import feedback, learner_reports, papers
 from gymhub.board.auth import User, current_user, mode, require_admin
 from gymhub.store import expires_in, new_id, now, open_store, problem_id
 
@@ -48,9 +48,11 @@ app.include_router(authoring.router)
 app.include_router(poolmachines.router)
 app.include_router(legal.router)
 app.include_router(seo.router)
+app.include_router(library.router)
 app.include_router(ml_solutions.router)
 app.include_router(feedback.router)
 app.include_router(learner_reports.router)
+app.include_router(papers.router)
 
 
 def _mount_env_tasks() -> None:
@@ -124,7 +126,7 @@ app.router.on_startup.append(_restore_daily_limits)
 
 def _seed_courses_at_start():
     # Waited for (up to a minute) because Cloud Run gives a starting instance its CPU, while a thread left
-    # running after start may be throttled between requests. An unchanged course takes one read.
+    # running after start may be throttled between requests. An already seeded revision takes one read.
     seeding = threading.Thread(target=seed_courses, name="seed-courses", daemon=True)
     seeding.start()
     seeding.join(timeout=60)
@@ -201,8 +203,10 @@ async def security_headers(request: Request, call_next):
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):
-        # Always revalidate; the versioned URLs from index.html change on every deploy anyway.
-        response.headers["Cache-Control"] = "no-cache"
+        # Navigating between public documents reuses the same fingerprinted app shell.
+        asset = request.url.path + "?" + request.url.query
+        response.headers["Cache-Control"] = ("public, max-age=31536000, immutable"
+                                             if asset in _assets and response.status_code == 200 else "no-cache")
     return response
 
 
@@ -330,6 +334,18 @@ RESTING = ("This board has used today's free allowance and is resting until 00:0
            "Your code and progress are kept. Please come back later.")
 
 
+@app.exception_handler(workers.PollPaused)
+async def _paused_worker_response(request: Request, exc: workers.PollPaused) -> Response:
+    return _idle_poll()
+
+
+def _idle_poll() -> Response:
+    # Existing runners retry a 503 five times. No identity, new work or publishing rights.
+    return JSONResponse({"resting": True, "job": None, "poll_ms": 300_000,
+                         "heartbeat_ms": 300_000, "can_publish": False},
+                        headers={"Cache-Control": "no-store"})
+
+
 def _paused_staging_response(request: Request) -> Response | None:
     """Do no lookup for idle traffic, including admin machines. Drain existing work through
     the normal authenticated handlers. No new lease, signup, publish or inference is allowed."""
@@ -338,11 +354,7 @@ def _paused_staging_response(request: Request) -> Response | None:
         return None
     if request.method == "POST":
         if path in ("/v1/worker/lease", "/v1/worker/heartbeat"):
-            # A 503 makes existing runners retry five times. An explicit idle response grants
-            # no identity or permissions and disables catalog sync until the next real heartbeat.
-            return JSONResponse({"resting": True, "job": None, "poll_ms": 300_000,
-                                 "heartbeat_ms": 300_000, "can_publish": False},
-                                headers={"Cache-Control": "no-store"})
+            return _idle_poll()
         if path == "/api/admin/guard/resume" or path.startswith(("/v1/worker/jobs/", "/v1/worker/sessions/")):
             return None
         if ((path.startswith("/api/env/hosted-worker/") and path.endswith("/cleaned")) or
@@ -391,13 +403,16 @@ async def guard_requests(request: Request, call_next):
             return paused
     elif fuse.resting and not path.startswith(RESTING_PATHS):
         show_study = study.available(fuse)
-        reader = show_study and request.method == "GET" and path == study.PATH
+        reader = show_study and request.method == "GET" and path in (study.PATH, study.PAPERS_PATH, study.CPU_PATH, study.MEMORY_PATH)
         if not reader and not await run_in_threadpool(_is_admin_request, request, uid):
             return _resting_response(path, show_study)
     elif _catalog_deferred and not fuse.resting:
         await run_in_threadpool(_resume_catalog)
     with guard.request_usage(request.scope):
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        finally:
+            fuse.route_request()
     if hosted and not bucket and 200 <= response.status_code < 300 and request.path_params.get("run_id"):
         limiter.hosted_bucket(path, auth_header, verified_run=request.path_params["run_id"])
     fuse.add("egress", int(response.headers.get("content-length") or 0))
@@ -405,7 +420,7 @@ async def guard_requests(request: Request, call_next):
         if fuse.staging():
             await run_in_threadpool(fuse.flush, if_due=True)
         else:
-            asyncio.get_running_loop().run_in_executor(None, fuse.flush)
+            asyncio.get_running_loop().run_in_executor(None, lambda: fuse.flush(if_due=True))
     return response
 
 
@@ -420,6 +435,8 @@ async def count_active_members(request: Request, call_next):
 
 def _flush_metrics_at_exit() -> None:
     metrics.activity.flush(store)  # Cloud Run stops an idle instance: keep the members it saw
+    if not fuse.staging() and fuse.pending["requests"]:
+        fuse.flush()  # persist a sparse final batch before scale-down
 
 
 app.router.on_shutdown.append(_flush_metrics_at_exit)
@@ -628,7 +645,7 @@ def generate_plan(request: Request, body: planner.Goal, user: User = Depends(cur
 def ai_models(request: Request, user: User = Depends(current_user)):
     """The assistant's model and effort picker. Members pay for models other than the planner's from their own
     monthly AI budget (gymhub/tutor.py), so they see it here too."""
-    found = planner.picker(request, store)
+    found = planner.picker(request, store, is_admin=user.is_admin)
     found["budget"] = None if user.is_admin else tutor.monthly_budget()
     found["usage"] = tutor.usage(store, user.uid)
     return found
@@ -670,7 +687,7 @@ def me(request: Request, user: User = Depends(current_user)):
     if me["env_tasks"] and me["can_run"] and os.environ.get("GYMHUB_HOSTED_AGENTS") in ("preview", "pilot"):
         from gymhub.envtasks.hosted_routes import catalog_for
 
-        me["hosted_agents"] = catalog_for(user.uid)
+        me["hosted_agents"] = catalog_for(user.uid, is_admin=user.is_admin)
     return me
 
 
@@ -746,7 +763,7 @@ def admin_users(_admin: User = Depends(require_admin)):
     for user in users:
         user["usage"] = quotas.usage(store, user["uid"])
     return {"users": users, "settings": {**auth.auth_settings(), "signups_so_far": guard.signups_so_far(store)}, "admin_emails": sorted(auth.admin_emails()), "limits": quotas.limits(store),
-            "ai": {"enabled": tutor.enabled(store), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
+            "ai": {"enabled": tutor.enabled(store, is_admin=True), "monthly_usd": tutor.board_budget(store), "spent": tutor.board_usage(store),
                    "claude": tutor.claude_enabled(), "providers": [p.public() for p in llm.available()],
                    "tutor_provider": tutor.provider_id(store), "chat_provider": planner.chat_provider_id(store),
                    "plans": planner.plan_summary(store)},
@@ -1041,6 +1058,7 @@ def gym_versions(gym: str | None = None, user: User = Depends(auth.publisher)):
         docs = docs[:50]
     live = {}
     for doc in docs:
+        doc.pop("guest_steps", None)
         if doc["gym"] not in live:
             live[doc["gym"]] = (store.get("gyms", doc["gym"]) or {}).get("version")
         doc["live"] = live[doc["gym"]] == doc.get("version")
@@ -1133,9 +1151,10 @@ def overview(user: User = Depends(current_user), view: str = ""):
     owner's job list is read from the whole board, a Firestore read per job."""
     gyms = []
     mine = _user_progresses(user)
+    tutor_enabled = tutor.enabled(store, is_admin=user.is_admin)
     for doc_id, doc in sorted(catalog.gyms(store), key=lambda item: _gym_order(item[1])):
         if gymaccess.listed(user.uid, user.is_admin, doc):
-            gyms.append({**_public_gym(doc, user), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
+            gyms.append({**_public_gym(doc, user, tutor_enabled), "id": doc_id, "solved": _solved_count(progress_for(user, doc_id, doc, mine))})
     if view == "gyms":
         return {"gyms": gyms}
     # Run-mode jobs are scratch work: never listed. 15 are shown; a few more are read for the run-mode ones.
@@ -1155,8 +1174,8 @@ def _recent_jobs(user: User, limit: int = 100) -> list[tuple[str, dict]]:
     Firestore composite index on jobs (uid, created_at desc), made by deploy/gcp.sh); the board's owner
     also sees the owner's own unisolated jobs, as before."""
     if is_owner(user):
-        return [(doc_id, doc) for doc_id, doc in store.recent("jobs", "created_at", limit) if _visible(user, doc)]
-    return [(doc_id, doc) for doc_id, doc in store.recent_where("jobs", "uid", user.uid, "created_at", limit) if _visible(user, doc)]
+        return [(doc_id, doc) for doc_id, doc in store.recent("jobs", "created_at", limit) if _visible(user, doc) and not jobqueue.comparison(doc)]
+    return [(doc_id, doc) for doc_id, doc in store.recent_where("jobs", "uid", user.uid, "created_at", limit) if _visible(user, doc) and not jobqueue.comparison(doc)]
 
 
 def _problem_jobs(user: User, pid: str) -> list[tuple[str, dict]]:
@@ -1187,6 +1206,7 @@ def home(user: User = Depends(current_user), view: str = ""):
     progress_only = view in ("practice", "skills")
     gyms = []
     runner_docs = [] if progress_only else _runner_docs(user)
+    tutor_enabled = not progress_only and tutor.enabled(store, is_admin=user.is_admin)
     if view == "practice":
         # Guided paths use a single course. Apply the same listing rules as Home.
         slo = catalog.gym(store, "slo")
@@ -1206,7 +1226,7 @@ def home(user: User = Depends(current_user), view: str = ""):
         row = {"id": gym_id, "title": doc.get("title"), "problem_list": problems,
                "progress": progress_for(user, gym_id, doc, mine)}
         if not progress_only:
-            row = {**_public_gym(doc, user), **row, "gradable": _gradable(user, gym_id, doc, runner_docs)}
+            row = {**_public_gym(doc, user, tutor_enabled), **row, "gradable": _gradable(user, gym_id, doc, runner_docs)}
         gyms.append(row)
     if progress_only:
         return {"gyms": gyms}
@@ -1221,14 +1241,14 @@ def home(user: User = Depends(current_user), view: str = ""):
     return data
 
 
-def _public_gym(doc: dict, user: User) -> dict:
+def _public_gym(doc: dict, user: User, tutor_enabled: bool | None = None) -> dict:
     """A gym document as this user may see it: sharing lists and the join code only for its owner."""
     current = gym_role(user, doc)
     shown = {key: value for key, value in doc.items() if key not in {"editors", "learners", "share_code"}}
     shown.update({
         "role": current, "visibility": gymaccess.visibility(doc), "can_fork": gymaccess.can_fork(current, doc),
         "tags": doc.get("tags") or [],
-        "tutor": bool(doc.get("tutor", True)) and tutor.enabled(store),
+        "tutor": bool(doc.get("tutor", True)) and (tutor.enabled(store, is_admin=user.is_admin) if tutor_enabled is None else tutor_enabled),
     })
     return shown
 
@@ -1312,10 +1332,18 @@ def diagnostic_grade(gym: str, body: diagnostics.Attempt, user: User = Depends(c
 
 
 @app.get("/api/gyms/{gym}")
-def gym_detail(gym: str, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
+def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""):  # also personal API tokens (gymhub.cli)
     doc = require_gym(user, gym)  # unlisted gyms open only after joining with the link's code (POST .../join)
-    problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
+    # Course screens do not use the worker's benchable flag. Keep the full API for CLI clients.
+    if view in ("course", "progress"):
+        problems = catalog.browse(store, gym, doc)
+    else:
+        problems = [{key: problem.get(key) for key in LIST_FIELDS} for _id, problem in catalog.problems(store, gym)]
     problems.sort(key=lambda problem: problem.get("order", 0))
+    if view == "progress":
+        # The GPU design map and paper links need only the ordered list and current learner's marks.
+        return {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems,
+                "progress": progress_for(user, gym, doc)}
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "mastery": {r["slug"]: reviews.summary(r) for _, r in store.where_all("reviews", {"uid": user.uid, "gym": gym})
@@ -1339,6 +1367,11 @@ def _path_links(user: User, gym: str, doc: dict) -> dict:
     "prerequisites") and after it (its "next", and every gym that lists it as a prerequisite).
     Only gyms on the gym list this user may open; the catalog is cached, so this reads nothing."""
     listed = {gym_id: other for gym_id, other in catalog.gyms(store) if gymaccess.listed(user.uid, user.is_admin, other)}
+    return course_links(gym, doc, listed)
+
+
+def course_links(gym: str, doc: dict, listed: dict) -> dict:
+    """Resolve prerequisite and next-course links within the caller's visible catalog."""
     link = lambda gym_id: {"id": gym_id, "title": listed[gym_id].get("title", gym_id)}  # noqa: E731
     before = [gym_id for gym_id in doc.get("prerequisites") or [] if gym_id in listed and gym_id != gym]
     after = [gym_id for gym_id in doc.get("next") or [] if gym_id in listed and gym_id != gym]
@@ -1352,10 +1385,12 @@ def _path_links(user: User, gym: str, doc: dict) -> dict:
 
 def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict[str, list[str]]:
     """slug -> languages whose last passing submission ran against tests that have changed since."""
+    if not any(current.values()):
+        return {}
     changed: dict[str, list[str]] = {}
-    for _id, solve in store.where("solves", "uid", user.uid):
+    for _id, solve in store.where_all("solves", {"uid": user.uid, "gym": gym}):
         slug = solve.get("slug")
-        if solve.get("gym") == gym and current.get(slug) and solve.get("tests_hash") != current[slug]:
+        if current.get(slug) and solve.get("tests_hash") != current[slug]:
             changed.setdefault(slug, []).append(solve.get("lang") or "")
     return changed
 
@@ -1375,7 +1410,10 @@ def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(curr
     attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume)
     # Whitelist the starter materials. Never hydrate a review with a saved solution or history.
     public = {key: target[key] for key in (*LIST_FIELDS, "statement", "starters", "examples", "case_template") if key in target}
-    return {"problem": public, "gym": {**_public_gym(gym_doc, user), "id": gym, "tutor": False},
+    if not gym_doc.get("tutor", True) or target.get("study_chat_disabled"):
+        public["study_chat_disabled"] = True
+    shown = _public_gym(gym_doc, user)
+    return {"problem": public, "gym": {**shown, "id": gym, "tutor": False}, "tutor_after_pass": shown["tutor"],
             "jobs": [], "progress": {}, "check_id": attempt, "mastery_check": mastery,
             "origin_title": origin.get("title", slug)}
 
@@ -1400,7 +1438,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
     jobs = [
         _job_summary(doc_id, job)
         for doc_id, job in _problem_jobs(user, problem_id(gym, slug))
-        if job.get("action") in {"test", "bench", "answer"} and _visible(user, job)
+        if job.get("action") in {"test", "bench", "answer"} and _visible(user, job) and not jobqueue.comparison(job)
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
     if not gym_doc.get("tutor", True):
@@ -1522,6 +1560,20 @@ def _finished_job(user: User, request: "JobRequest", output: str, revision: str 
 @app.post("/api/jobs")
 def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     workers.record_activity(user)
+    # An explicit API action fails closed on old boards. Use Run's short retention,
+    # quotas and cancellation, without saving a solution or fetching a gym bundle.
+    scratch = request.action == "scratch"
+    if scratch:
+        if request.lang != "python" or not (request.code or "").strip() or not gpufallback.chosen({"target": request.target}):
+            raise HTTPException(400, "Choose a Modal sandbox and enter Python code to run.")
+        request = request.model_copy(update={"action": "run", "options": {}})
+    # A distinct API action fails closed on older boards. Runners still receive
+    # a regular bench job, always with its own scratch file and progress.
+    comparison = request.action == "compare"
+    if comparison:
+        if not (request.code or "").strip():
+            raise HTTPException(400, "Choose a complete solution to compare.")
+        request = request.model_copy(update={"action": "bench", "options": {}})
     if request.action not in ACTIONS:
         raise HTTPException(400, f"Unknown action {request.action!r}")
     if request.action in RUN_ACTIONS and not auth.can_run(user):
@@ -1536,11 +1588,12 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         raise HTTPException(404, "Unknown exercise")
     if request.action == "run" and request.code is None:
         raise HTTPException(400, "Run needs the code to run")
-    if request.action != "hint" and request.lang not in problem.get("langs", []):
+    if not scratch and request.action != "hint" and request.lang not in problem.get("langs", []):
         raise HTTPException(400, f"{request.slug} has no language {request.lang!r}")
     owner = not uses_workspace(user, gym_doc)
     # Re-solving from scratch (spaced review): a scratch run that never replaces the saved solution.
     review = request.action == "test" and request.options.get("review") is True and request.code is not None
+    isolated = not owner or review or comparison or scratch
     check = None
     if "check_id" in request.options:
         check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
@@ -1551,9 +1604,11 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         reviews.assisted(store, user.uid, request.gym, request.slug)
     requires = routing.requirements(request.gym, gym_doc, request.lang)
     # An uploaded gym's jobs grade with the version the learner is looking at.
-    bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
+    bundle = (gym_doc or {}).get("bundle") if not scratch and gymversions.is_bundle_gym(gym_doc) else None
     routed = {"gym": request.gym, "slug": request.slug, "lang": request.lang, "action": request.action, "uid": user.uid,
-              "isolated": not owner or review, "requires": requires, "bundle": bundle}
+              "isolated": isolated, "requires": requires, "bundle": bundle}
+    if scratch:
+        routed["options"] = {"scratchpad": True}
     target = request.target if request.action in RUN_ACTIONS and request.target else None
     from gymhub import flashgpu
 
@@ -1574,7 +1629,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     if not owner:
         workspace = _workspace_id(user.uid, request.gym, request.slug, request.lang)
         revision = None
-        if request.action in {"save", "test", "bench"} and request.code is not None and not review:
+        if request.action in {"save", "test", "bench"} and request.code is not None and not (review or comparison):
             revision = _store_workspace(user, request, workspace, problem)
         if request.action == "save":
             return _finished_job(user, request, "Saved to your workspace.\n", revision)
@@ -1597,6 +1652,10 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         options["bet"] = medals.bet_value(request.options["bet"])  # the learner's guess at the speedup
     if review:
         options["review"] = True
+    if comparison:
+        options = {"comparison": True, "runs": 7}
+    if scratch:
+        options = routed["options"]
     if request.action == "run" and request.options.get("cases"):
         cases = request.options["cases"]
         if not isinstance(cases, list) or len(cases) > 20 or len(json.dumps(cases)) > 64_000:
@@ -1619,26 +1678,28 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
             "created_at": now(),
             "created_by": user.email,
             "uid": user.uid,
-            # Not the owner, or a review: the runner uses a scratch copy and this user's own progress.
-            "isolated": not owner or review,
+            "isolated": isolated,
             "requires": requires,
             "bundle": bundle,
             "tests_hash": problem.get("tests_hash"),
             "output": "",
             **({"target": target} if target else {}),
-            **jobqueue.expiry(request.action),
+            **jobqueue.expiry("run" if comparison else request.action),
         },
     )
     health.log_created(job_id, {"uid": user.uid, "gym": request.gym, "slug": request.slug, "lang": request.lang,
-                                "action": request.action, "isolated": not owner or review})
+                                "action": request.action, "isolated": isolated})
     reply = {"id": job_id, **({"revision": revision} if not owner and revision else {})}
+    if scratch:
+        gpufallback.wake_if_needed(store, routed)
+        return reply
     if target:
         warning = runtargets.waiting(store, routed)
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
         warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
-                                      job={"isolated": not owner or review, "bundle": bundle, "action": request.action})
+                                      job={"isolated": isolated, "bundle": bundle, "action": request.action})
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
@@ -1650,7 +1711,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
 
 
 def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job: dict | None = None,
-                 runners: list | None = None) -> tuple[dict | None, set, int, int]:
+                 runners: list | None = None, *, listed_doc: dict | None = None) -> tuple[dict | None, set, int, int]:
     """The first online machine this user may use that can run the job (None when there is none), and
     for messages: what the others lack, how many are online, and how many of those grade only their
     owners' jobs. A pool bridge counts with the pool's capabilities for the jobs it grades there
@@ -1665,7 +1726,7 @@ def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job
             continue
         online += 1
         # Whose jobs it takes (private unless shared, gymhub/board/workers.py), which gyms may reach it.
-        if not runtargets.allowed(store, runner_id, runner, job):
+        if not runtargets.allowed(store, runner_id, runner, job, listed_doc=listed_doc):
             private += 1
             continue
         if not routing.serves(runner, gym, bundle):
@@ -1687,7 +1748,7 @@ def _gradable(user: User, gym_id: str, doc: dict, runners: list) -> bool:
     bundle = doc.get("bundle") if gymversions.is_bundle_gym(doc) else None
     job = {"isolated": uses_workspace(user, doc), "action": "test", "gym_public": gymaccess.public(doc)}
     requires = routing.requirements(gym_id, doc, "")
-    grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners)
+    grader, *_ = _find_grader(user, gym_id, requires, bool(bundle), job, runners, listed_doc=doc)
     if grader is None:
         if requires.get("gpu"):
             return gpufallback.available(store)
@@ -1717,13 +1778,21 @@ def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = Fal
 
 
 @app.get("/api/run-targets")
-def run_targets(gym: str, slug: str, lang: str = "", user: User = Depends(current_user)):
+def run_targets(gym: str, slug: str, lang: str = "", user: User = Depends(current_user), scratch: bool = False):
     """The "Run on" choices for an exercise: the machines this user's job could run on now."""
     gym_doc = require_gym(user, gym)
     if store.get("problems", problem_id(gym, slug)) is None:
         raise HTTPException(404, "Unknown exercise")
     if not auth.can_run(user):
         return {"choices": []}
+    if scratch:
+        requires = routing.requirements(gym, gym_doc, lang)
+        if lang != "python" or (requires["gpu"] and not user.is_admin):
+            return {"choices": []}
+        option = gpufallback.choice(store, {"gym": gym, "slug": slug, "lang": lang, "action": "run",
+                                            "uid": user.uid, "isolated": True, "options": {"scratchpad": True},
+                                            "requires": requires})
+        return {"choices": [option] if option else [], "scratch": True}
     bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
     job = {"gym": gym, "slug": slug, "lang": lang, "action": "test", "uid": user.uid, "isolated": uses_workspace(user, gym_doc),
            "requires": routing.requirements(gym, gym_doc, lang), "bundle": bundle}
@@ -1808,6 +1877,8 @@ def cancel_job(job_id: str, user: User = Depends(auth.publisher)):  # also perso
     doc = _own_job(job_id, user)
     if doc.get("status") == "queued":
         end = {"status": "cancelled", "finished_at": now()}
+        if jobqueue.comparison(doc) or gpufallback.scratchpad(doc):
+            end["code"] = None
         if store.claim("jobs", job_id, {"status": "queued"}, end):
             health.log_finished(job_id, doc, end)
     else:
@@ -1844,7 +1915,13 @@ def browser_python(name: str):
 
 
 app.add_api_route(study.PATH, study.reader, methods=["GET"])
+app.add_api_route(study.MEMORY_PATH, study.reader, methods=["GET"])
+app.add_api_route(study.CPU_PATH, study.reader, methods=["GET"])
+app.add_api_route(study.PAPERS_PATH, study.reader, methods=["GET"])
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+_assets = set()
 
 
 def _versioned_index() -> str:
@@ -1854,6 +1931,7 @@ def _versioned_index() -> str:
     import re
     for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
+        _assets.add(f"/static/{name}?v={version}")
         html = html.replace(f"/static/{name}", f"/static/{name}?v={version}")
     return html
 
@@ -1869,7 +1947,7 @@ def gym_markdown_guide():
 
 @app.get("/{path:path}")
 def spa(path: str):
-    if path.startswith("api/"):
+    if path.startswith(("api/", "gyms/", "papers/")):
         raise HTTPException(404, "Not found")
     return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
 

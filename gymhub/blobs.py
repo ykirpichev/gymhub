@@ -33,7 +33,7 @@ class FileBlobs:
         tmp.write_bytes(data)
         tmp.replace(path)
 
-    def get(self, key: str) -> bytes:
+    def get(self, key: str, *, timeout: int = 120) -> bytes:
         path = self._path(key)
         if not path.is_file():
             raise BlobMissing(key)
@@ -70,9 +70,9 @@ class GcsBlobs:
         if reply.status_code >= 300:
             raise RuntimeError(f"GCS upload of {key} failed: HTTP {reply.status_code} {reply.text[:300]}")
 
-    def get(self, key: str) -> bytes:
+    def get(self, key: str, *, timeout: int = 120) -> bytes:
         url = f"{self.API}/storage/v1/b/{self.bucket}/o/{urllib.parse.quote(self.prefix + key, safe='')}"
-        reply = self.session.get(url, params={"alt": "media"}, timeout=120)
+        reply = self.session.get(url, params={"alt": "media"}, timeout=timeout)
         if reply.status_code == 404:
             raise BlobMissing(key)
         if reply.status_code >= 300:

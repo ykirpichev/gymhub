@@ -1,8 +1,8 @@
 # GymHub
 
-**What do you want to learn?**
+**Learn faster with practice that adapts to you.**
 
-GymHub helps you practice engineering. [Create a study plan](http://localhost:8080/#/plans/new) from a goal, work through exercises, then come back to check what you can solve independently. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual).
+Build your own engineering curriculum in GymHub. [Create a study plan](http://localhost:8080/#/plans/new) from a goal, work through exercises, then come back to check what you can solve independently. You can also [choose topics and time manually](http://localhost:8080/#/plans/manual).
 
 ## Try a learning path
 
@@ -17,8 +17,7 @@ See the [learning roadmap](https://github.com/ykirpichev/gymhub/issues/347) for 
 ## Ways to practice
 
 - **[GymHub ML 100](http://localhost:8080/#/ml100)** takes you from NumPy to production inference in 100 graded exercises. Start with a [placement check](http://localhost:8080/#/ml100/check) or open any of the [ten modules](docs/board.md#gymhub-ml-100).
-- **Learn** the concepts through guided courses, exercises and benchmarks.
-- **Practice** by topic, from debugging an emoji stream to rescuing a training run after half the GPUs disappear.
+- **[Learn](http://localhost:8080/#/gyms)** brings courses, papers, exercises, labs and benchmarks together. Search by topic or choose a format.
 
 Agent competitions are deprecated. The [legacy benchmark guide](docs/agent-benchmarks.md) remains available for existing users. GPU kernel benchmarks remain part of the learning path.
 
@@ -28,7 +27,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 
 ![An exercise on the board: the statement on the left, the editor and a benchmark result on the right](docs/images/board-exercise.png)
 
-**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Practice.
+**Try it locally** by opening [Stop the retry storm](gymhub/board/static/try.html) in a browser. The two-minute simulation runs without installing GymHub. On a running board, open `/static/try.html` to continue directly into Learn.
 
 ## What's inside
 
@@ -36,6 +35,7 @@ Run the board locally, host it for a group or use the command-line graders. The 
 | --- | --- | --- |
 | [USAAIO Round 1 prep](http://localhost:8080/#/gym/usaaio-round-1) | Basics, Advanced and Expert with 15 illustrated lessons, 197 questions, 39 graded Python problems and 27 Colab activities. Four timed papers with adaptive study plans. [Practice guide and future rounds](docs/usaaio.md) | CPU, NumPy and PyTorch |
 | [USAAIO Round 2 prep](http://localhost:8080/#/gym/usaaio-round-2) | 278 activities across seven tracks including Transformers, NLP, detection and generative AI. Four timed papers with adaptive study plans. [Practice guide](docs/usaaio.md#round-2-practice-guide) | CPU grading and optional GPU Colab lab |
+| [Distributed GPU programming](gymhub/curricula/distributed-gpu.gym.md) | Trace messages, then test your predictions in 28 quizzes, 13 browser simulations and 21 graded PyTorch exercises on two and three processes. Study tensor parallelism, expert routing, gradient overlap and sharded AdamW. Model bandwidth, collective costs, topology, scaling and peak memory before streaming causal attention around a ring. In the seven-part capstone, train a character language model, compare held-out loss, profile throughput and recover sharded AdamW after a worker failure. Carry your code forward and download a runnable torchrun project. The PyTorch course shares the process exercises. Try the optional [NCCL lab](gymhub/board/static/distributed_gpu.py) on GPUs. | CPU, optional NVIDIA GPUs |
 | [CUDA kernels lab](docs/gpu-gym.md) (`gyms/gpu`) | 34 CUDA kernels beside the CUDA course, one track per course track: from vector add to tiled matmul, scans, sorting, FP16 Tensor Core and int8 kernels and flash attention, benchmarked against your GPU's bandwidth or FLOP/s | NVIDIA GPU |
 | [Triton](docs/gpu-gym.md) (`gyms/triton`) | 24 Triton kernels, each raced against `torch.compile`, with a lesson opening each of its 5 tracks: elementwise, row kernels, `tl.dot` matmuls, flash attention, and fusions such as residual add + RMSNorm, cross-entropy and LayerNorm backward, a top-2 router and an int8-weight matmul | NVIDIA GPU |
 | [FlashAttention](https://gymhub.dev/#/gym/flash-attention) | Trace an attention map, practice FA1–FA4, [write full kernels](docs/gpu-gym.md#flashattention-on-gymhub) and [merge sharded attention](docs/gpu-gym.md#merge-sharded-attention). | Browser and Python activities, plus 10 NVIDIA GPU exercises |

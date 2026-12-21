@@ -33,6 +33,7 @@ async function renderIde(gymId, slug) {
   state.cleanup = () => {
     ide.disposed = true;
     document.body.classList.remove("ide-mode");
+    document.body.style.removeProperty("--coach-split");
     window.removeEventListener("keydown", onKey, true);
     state.editor?.setModel(null);
     for (const model of ide.models.values()) model.dispose();
@@ -42,11 +43,12 @@ async function renderIde(gymId, slug) {
   const overview = await flashCourse.load(gymId);
   ide.gym = overview.gym;
   ide.problems = overview.problems;
+  const story = courseStory(ide.gym, ide.problems);
   ide.mastery = overview.mastery || {};
   ide.progress = overview.progress || { exercises: {} };
   let gyms = [];
   try {
-    gyms = flashCourse.catalog((await api("/api/overview")).gyms);
+    gyms = flashCourse.catalog((await api("/api/overview?view=gyms")).gyms);
   } catch {}
   const langMeta = Object.fromEntries((ide.gym.langs || []).map((lang) => [lang.id, lang]));
 
@@ -55,6 +57,7 @@ async function renderIde(gymId, slug) {
       <div class="ide-title">
         <a href="#/" class="ide-home" title="Control board">◆ GymHub</a>
         <div class="ide-title-center" id="ide-title"></div>
+        <span id="ide-refresher"></span>
         <button id="ide-coach-toggle" class="ide-switch" aria-controls="ide-coach" aria-expanded="false">Coach</button>
         <button id="ide-simple" class="ide-switch" title="Back to the simple editor (remembered in this browser)">Simple view</button>
         <span id="ide-runner" class="ide-title-right"></span>
@@ -123,6 +126,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
             <div class="ide-cases cases hidden" id="ide-cases"></div>
           </div>
         </section>
+        <div class="ide-resizer v hidden" data-resize="coach"></div>
         <aside id="ide-coach" class="ide-coach hidden" aria-label="Exercise coach">
           <header><strong>Coach</strong><button aria-label="Close coach" id="ide-coach-close">×</button></header>
           <div class="ide-coach-body" id="ide-coach-body"></div>
@@ -145,6 +149,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     </div>`;
 
   const $ = (id) => document.getElementById(id);
+  const referenceSlot = $("ide-refresher");
   let tryButton = null; // "Try in browser" (browser-run.js), set up with the other buttons below
 
   // ---------- data ----------------------------------------------------------------------------
@@ -276,7 +281,11 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const problem = data.problem;
     if (ide.preview === "problem") {
       // A ladder (app.js ladderHtml) sits above the statement here too: its rungs open as the benches climb.
-      $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`) + md(problem.statement);
+      const items = courseSelection(ide.gym.id, ide.slug, ide.gym, ide.problems);
+      const moment = storyMoment(story, items, items.findIndex(p => p.slug === ide.slug), ide.previousSlug);
+      $("ide-preview").innerHTML = ladderHtml(problem.ladder, data.medals, `${gymId}/${ide.slug}`)
+        + moment.before + md(problem.statement) + moment.after;
+      mountTransformerProject($("ide-preview"), gymId, problem, ide.models.get(`${ide.slug}/python`), $("ide-output"));
       if (gymId === "flash-kernels") flashComparison($("ide-preview"), gymId, ide.slug, preferredLang(gymId, problem), data);
       if (ide.gym.levels) studyPlans.problemChat($("ide-preview"), problem, gymId);
       $("ide-preview").querySelector("[data-ladder-peek]")?.addEventListener("click", () => {
@@ -369,6 +378,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   let refreshCoach;
   function toggleCoach(open) {
     $("ide-coach").classList.toggle("hidden", !open);
+    grip("coach").classList.toggle("hidden", !open);
     $("ide-coach-toggle").setAttribute("aria-expanded", String(open));
     if (!open) return;
     if (refreshCoach) return refreshCoach();
@@ -441,7 +451,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
       const next = ide.codeTabs[Math.min(index, ide.codeTabs.length - 1)];
       ide.active = null;
       if (next) activate(next.id);
-      else { editor.setModel(null); refreshCoach?.(); }
+      else { editor.setModel(null); quickRefresher.activate(referenceSlot, null); refreshCoach?.(); }
     }
     renderCodeTabs();
     renderTree();
@@ -468,7 +478,8 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     });
     ide.models.set(tab.id, model);
     if (draft && draft.code !== machine && draft.base !== machine) {
-      toast(`${tab.slug}/${tab.name}: the file on your machine changed since you started this draft.`, [
+      toast(draft.guest ? "Your guest draft differs from the file on your machine." :
+        `${tab.slug}/${tab.name}: the file on your machine changed since you started this draft.`, [
         { label: "Use machine version", run: () => replaceWithMachine(tab) },
         { label: "Keep my draft", run: () => writeDraft(gymId, tab.slug, tab.lang, { code: model.getValue(), base: machine }) },
       ]);
@@ -496,12 +507,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     if (ide.active && editor.getModel()) ide.viewStates.set(ide.active, editor.saveViewState());
     ide.active = id;
     editor.setModel(modelFor(tab));
+    quickRefresher.activate(referenceSlot, gymId + "/" + tab.slug, tab.lang);
     refreshCoach?.();
     const view = ide.viewStates.get(id);
     if (view) editor.restoreViewState(view);
     editor.focus();
     if (tab.slug !== ide.slug) selectExercise(tab.slug);
-    try { localStorage.setItem(`gymhub:lang:${gymId}`, tab.lang); } catch {}
+    try { localStorage.setItem(languageKey(gymId), tab.lang); } catch {}
     renderCodeTabs();
     renderTree();
     updateStatus();
@@ -533,6 +545,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   async function selectExercise(target) {
     await loadProblem(target);
     if (ide.slug !== target || !ide.cases) {
+      if (ide.slug !== target) ide.previousSlug = ide.slug;
       ide.slug = target;
       scope.reading = ide.cache.get(target).problem;
       ide.preview = "problem";
@@ -557,7 +570,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
     const langs = data.problem.langs || [];
     let lang = langs[0];
     try {
-      const saved = localStorage.getItem(`gymhub:lang:${gymId}`);
+      const saved = localStorage.getItem(languageKey(gymId));
       if (saved && langs.includes(saved)) lang = saved;
     } catch {}
     if (lang) await openCode(target, lang);
@@ -566,11 +579,12 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
 
   // ---------- jobs -----------------------------------------------------------------------------
 
-  function renderJob(job) {
+  function renderJob(job, source) {
     const output = $("ide-output");
     const atBottom = output.scrollHeight - output.scrollTop - output.clientHeight < 40;
     output.textContent = outputWithHost(job, job.status === "queued" ? ide.queueWarning || "Waiting for a machine…" : "");
     if (atBottom || job.status === "running" || job.status === "queued") output.scrollTop = output.scrollHeight;
+    $("ide-preview")?.querySelector(".transformer-project")?.onJob(job, source);
     const elapsed = job.started_at ? ` · ${((job.finished_at || Date.now() / 1000) - job.started_at).toFixed(1)} s` : "";
     const mode = job.action === "run" ? " · not recorded" : "";
     $("ide-job").innerHTML = `${statusBadge(job)} ${esc(actionLabel(job.action))} · ${esc(job.slug || "")} · ${esc(job.lang)}${elapsed}${mode}`;
@@ -583,7 +597,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   async function poll(jobId, tab, attempt) {
     if (ide.disposed) return;
     try {
-      const job = await followJob(jobId, (update) => !ide.disposed && renderJob(update));
+      const job = await followJob(jobId, (update) => !ide.disposed && renderJob(update, attempt.code));
       if (ide.disposed) return;
       ide.activeJob = null;
       await refreshExercise(tab.slug, job.action === "reset" ? tab : null);
@@ -610,7 +624,13 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
         const go = () => next.slug ? openExercise(next.slug) : location.hash = next.href;
         if (attempt.advance && next.slug) return go();
         const actions = [];
-        if (!ide.cache.get(tab.slug)?.problem.warmup && !ide.mastery[tab.slug]?.independent_at) {
+        const problem = ide.cache.get(tab.slug).problem;
+        const offer = exerciseCoach.reviewOffer(ide.gym, problem, attempt, () => {
+          toggleCoach(true);
+          return $("ide-coach-body");
+        });
+        if (offer) actions.push(offer);
+        if (!problem.warmup && !ide.mastery[tab.slug]?.independent_at) {
           actions.push({label:"Start independent check", run:() => location.hash = exerciseCoach.path(gymId, tab.slug)});
         }
         actions.push({label: next.label + " →", run: go});
@@ -762,6 +782,18 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   bindPaneGrip(grip("sidebar"), $("ide-sidebar"), "Explorer", 160, 660);
   bindPaneGrip(grip("preview"), $("ide-preview-group"), "Problem", 180, 480);
   bindPaneGrip(grip("panel"), $("ide-panel"), "Output", 60, 220, $("ide-groups"));
+  const coachGrip = grip("coach");
+  bindResizeGrip(coachGrip, $("ide-coach"), "Coach", {
+    reverse: true, min: 260, other: $("ide-editor"),
+    total: () => innerWidth,
+    limit(width) {
+      // The narrow layout overlays the editor. Otherwise leave room for code and any open problem.
+      const groups = $("ide-groups");
+      const reserve = width <= 900 ? 0 : $("ide-preview-group").offsetWidth ? 660 : 480;
+      return width - groups.getBoundingClientRect().left - coachGrip.offsetWidth - reserve;
+    },
+    apply: value => document.body.style.setProperty("--coach-split", value),
+  });
 
   // ---------- status bar, toasts, quick open ----------------------------------------------------
 
@@ -900,6 +932,7 @@ Submit (Ctrl+Shift+Enter) saves the file, runs the full tests, and records your 
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyJ, togglePanel);
 
   function onKey(event) {
+    if (event.target.closest?.(".solution-compare, .refresher-panel")) return;
     if (event.target.closest?.("#ide-coach")) {
       if (event.key === "Escape") $("ide-coach-close").click();
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") event.preventDefault();

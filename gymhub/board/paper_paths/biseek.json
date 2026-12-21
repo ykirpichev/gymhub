@@ -1,0 +1,269 @@
+{
+  "id": "biseek",
+  "title": "BiSeek",
+  "full": "BiSeek: Repurposing Generative Video--Language Models for Fine-Grained Perception",
+  "authors": "Deshui Miao, Wenzhao Gao et al. · 2026",
+  "arxiv": "2612.20721",
+  "pdf": "https://arxiv.org/pdf/2612.20721",
+  "topic": "vision",
+  "blurb": "How can a video-language model use a user's instruction to locate an event, track an object, or segment it without generating an intermediate answer? BiSeek adapts the model's attention and reads predictions from indexed video states.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Where should the query enter?",
+      "minutes": 6,
+      "read": [
+        [
+          "Introduction",
+          1
+        ],
+        [
+          "Perception at native video positions",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The authors state that video-first causal attention prevents native video states from incorporating the later instruction.",
+          1,
+          "Under video-first causal attention, native video positions cannot incorporate the subsequent instruction."
+        ],
+        [
+          "The authors study offline perception with the complete sampled video and instruction available.",
+          3,
+          "We study offline perception, with the sampled video and complete instruction available at prediction time."
+        ]
+      ],
+      "aid": "Suppose you must build a system that finds either the giver or the receiver in a recorded handoff. You could ask a generative video-language model to describe its answer and then turn that response into a box trajectory. But its response states are indexed by generated words, not directly by video time and image location.\n\nA native video state is a hidden representation attached to an existing video position, such as a sampled unit boundary or a spatial patch. In a video-first causal model, that state cannot see a later instruction, so changing “giver” to “receiver” does not change the video state itself. BiSeek instead lets video and instruction positions attend to the complete input, then reads task outputs from the resulting indexed states. This is an offline design: the complete sampled video and instruction are available before prediction.",
+      "check": {
+        "kind": "choice",
+        "prompt": "For the same video, why can a video-first causal model's native patch state not directly distinguish a request for the giver from one for the receiver?",
+        "why": "The restriction is directional: an earlier video position cannot read a later query, although later response positions can read earlier content.",
+        "choices": [
+          [
+            "The model must resample the video whenever the instruction changes.",
+            false
+          ],
+          [
+            "Causal attention prevents the instruction from seeing any video patches.",
+            false
+          ],
+          [
+            "A spatial patch has no position in the input sequence.",
+            false
+          ],
+          [
+            "The patch occurs before the instruction and cannot attend to it.",
+            true
+          ]
+        ],
+        "hint": "Consider the sequence order and which direction causal attention permits information to travel."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How are positions read out?",
+      "minutes": 9,
+      "read": [
+        [
+          "Bidirectional encoding and temporal readout",
+          3
+        ],
+        [
+          "Box and mask readouts",
+          4
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say each valid input position can attend to every other valid input position.",
+          3,
+          "We instead allow every valid input position to attend to every other valid position."
+        ],
+        [
+          "The authors state that requested-time box queries reuse one backbone encoding and can be decoded in parallel.",
+          4,
+          "All requested-time queries read the same backbone encoding and can be decoded in parallel."
+        ]
+      ],
+      "aid": "The input contains timestamped video units followed by the instruction. Unlike the causal baseline, BiSeek permits each valid position to attend to all valid positions, while still masking padding. It scores each unit's start and end boundary states and chooses an ordered pair:\n\n$$ (\\hat{i},\\hat{j})=\\arg\\max_{i\\le j}(\\ell_i^s+\\ell_j^e). $$\n\nToy example: with start logits [0, 4, 0] and end logits [3, 0, 2], independent maxima would put the end before the start. Ordered selection instead chooses units 2–3. For a box at a requested time, a query built from the instruction and time cross-attends to patches in the nearest unit and its neighbors. For masks, query and boundary states condition SAM 3, which also receives independently encoded frame features. The backbone encoding is reused across output times.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In the toy example, why does the temporal decoder choose units 2–3 rather than the separate highest-scoring start and end?",
+        "why": "The independent maxima are start 2 and end 1. Among pairs satisfying start ≤ end, units 2–3 have the largest summed logits.",
+        "choices": [
+          [
+            "It always chooses the two units with the largest start logits.",
+            false
+          ],
+          [
+            "The separate maxima violate temporal order, so the decoder selects the highest-scoring valid pair.",
+            true
+          ],
+          [
+            "It ignores the end scores whenever the query is available.",
+            false
+          ],
+          [
+            "It forces the start and end to belong to the same unit.",
+            false
+          ]
+        ],
+        "hint": "Check both the ordering constraint and the sum of the two endpoint scores."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "BiSeek-2B's patch states already have full-video context. Under joint training, what happens to VidSTG mean video IoU when the box decoder reads the nearest unit plus its neighbors instead of only the nearest unit?",
+        "options": [
+          "It increases.",
+          "It decreases."
+        ],
+        "correct": 0,
+        "why": "It rises from 27.7 to 33.0. A plausible explanation is that contextualized states still benefit from exposing neighboring patches as separate spatial evidence; the comparison alone does not prove that mechanism."
+      },
+      "id": "results",
+      "title": "Does local memory matter?",
+      "minutes": 8,
+      "read": [
+        [
+          "Spatial readout ablation",
+          6
+        ],
+        [
+          "Spatial readout table",
+          7
+        ],
+        [
+          "Temporal grounding results",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report that radius-one memory improves mean video IoU by 5.3 and 3.5 points on VidSTG and HC-STVG v2, respectively.",
+          6,
+          "Under joint training, radius-one memory improves mean video IoU over nearest-unit memory by5.3/3.5 points on VidSTG/HC-STVG v2."
+        ],
+        [
+          "The authors report that BiSeek-4B is 0.8 mean-IoU points below Qwen3-VL-4B on QVHighlights.",
+          5,
+          "On QVHighlights, it reaches60.9 mean IoU,0.8 points below Qwen3-VL-4B."
+        ]
+      ],
+      "aid": "The spatial ablation compares BiSeek-2B box readouts under joint training. On VidSTG, mean video IoU is 27.7 with nearest-unit memory and 33.0 with the nearest unit plus adjacent units; on HC-STVG v2 the corresponding scores are 45.0 and 48.5. Video IoU measures the predicted tube's overlap, so these are not simply frame-classification scores.\n\nThe comparison supports the value of this local memory in the tested setup, not a guarantee that neighbors help every video or that they are the only reason for improvement. An experiment stratifying videos by motion speed, with matched retraining, could test when neighboring patches matter. Results are also task-dependent: on QVHighlights temporal grounding, BiSeek-4B trails Qwen3-VL-4B by 0.8 mean-IoU points.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What is the safest interpretation of the nearest-unit versus local-memory comparison?",
+        "why": "The measured outcome is video IoU for a particular trained setup. The ablation changes the readout memory and does not by itself establish how the benefit varies across videos.",
+        "choices": [
+          [
+            "Bidirectional attention alone explains the entire difference between the two rows.",
+            false
+          ],
+          [
+            "The result proves neighboring units will help every motion pattern and dataset.",
+            false
+          ],
+          [
+            "Local patch memory improved tube overlap in these jointly trained 2B models, but the comparison does not establish a universal cause or benefit.",
+            true
+          ],
+          [
+            "The result measures only whether the model selected the correct event interval.",
+            false
+          ]
+        ],
+        "hint": "Separate the measured tube-overlap comparison from an explanation of why it occurs."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 7,
+      "read": [
+        [
+          "Generative perception predecessors",
+          2
+        ],
+        [
+          "Bidirectional representation predecessors",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The authors describe SetCon as using generated concept states to condition SAM 3 set prediction.",
+          2,
+          "SetCon generates clip-level concept states through a causal LVLM and uses them to condition SAM 3 set prediction across frames"
+        ],
+        [
+          "The authors distinguish prior image-token bidirectional attention from BiSeek's joint video-query contextualization.",
+          3,
+          "Their bidirectional attention among image tokens alleviates limited context at early patch positions, while other token pairs retain causal masking."
+        ]
+      ],
+      "aid": "SetCon is a close predecessor for the segmentation branch: it generates clip-level concept states with a causal video-language model and uses them to condition SAM 3 set prediction. BiSeek instead conditions that decoder with a shared query state and time-indexed native boundary states, without generating concept states first. Its broader design also uses the same jointly contextualized video-query encoding for interval and box readouts.\n\nThe pieces are incremental rather than entirely new. LLM2Vec and NV-Embed already use bidirectional attention for representations; Wu and colleagues use bidirectional attention among image tokens; and prior work supplies time-aligned box decoding and SAM-style mask decoding. The contribution is their combination with query-conditioned native video positions and task-specific readouts. A simpler causal generated-state interface may be enough when it meets quality and latency requirements; test both on the actual task rather than assuming this architecture is necessary.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A team already uses SetCon successfully for video masks. What is the most useful reason to evaluate BiSeek rather than assume it is a wholly new segmentation decoder?",
+        "why": "The distinction is the conditioning interface and shared encoding, not the invention of SAM 3 or bidirectional attention.",
+        "choices": [
+          [
+            "It changes how video and query information reaches time-indexed conditions, while reusing a SAM 3 set decoder.",
+            true
+          ],
+          [
+            "It introduces bidirectional attention to machine learning for the first time.",
+            false
+          ],
+          [
+            "It replaces all image features with generated text.",
+            false
+          ],
+          [
+            "It eliminates the need for any task-specific readout or training.",
+            false
+          ]
+        ],
+        "hint": "Compare what conditions the mask decoder and where those conditions are indexed."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "You must localize 'the worker drops the wrench' in a fully recorded clip, then draw a box at a requested time. Which design best transfers BiSeek's approach?",
+        "why": "The complete clip permits offline bidirectional conditioning, while indexed boundaries and time-addressed patches preserve the structure needed by the two outputs.",
+        "choices": [
+          [
+            "Predict the event from image patches alone and discard all time indices before decoding the box.",
+            false
+          ],
+          [
+            "Keep video-first causal states unchanged and assume every native patch has already incorporated the later query.",
+            false
+          ],
+          [
+            "Generate a separate explanation for every output frame and treat its word positions as video timestamps.",
+            false
+          ],
+          [
+            "Jointly encode the complete clip and query bidirectionally; score indexed boundaries and use time-addressed local patches for the box.",
+            true
+          ]
+        ],
+        "hint": "Think about both where the instruction enters and which indices each output needs."
+      }
+    }
+  ],
+  "submitted": "2026-12-13",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

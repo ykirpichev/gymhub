@@ -82,12 +82,17 @@ def chat_provider_id(store) -> str:
     return saved or os.environ.get("GYMHUB_CHAT_PROVIDER") or PLANNER_PROVIDER
 
 
-def chat_provider(store, requested: str | None = None):
+def chat_provider(store, requested: str | None = None, *, is_admin: bool):
     """The study chat's model when it is not the planner's endpoint, if that provider is set up.
     requested: the learner's pick; one that is not set up here is refused rather than replaced."""
     chosen = requested or chat_provider_id(store)
     if chosen == PLANNER_PROVIDER:
         return None
+    if not is_admin:
+        found = next((p for p in llm.member_models() if p.id == chosen), None)
+        if requested and found is None:
+            raise HTTPException(403, "This model is unavailable for your account.")
+        return found  # A premium board default falls back to the included planner.
     found = llm.get(chosen)
     if found is not None and found.configured():
         return found
@@ -104,21 +109,26 @@ def planner_ready(request) -> bool:
     return _production_ready(request) or (auth.mode() == "dev" and CONFIG.is_file())
 
 
-def picker(request, store) -> dict:
-    """The assistant's model picker: every configured model with its efforts and a cost hint, which surfaces can
+def picker(request, store, *, is_admin: bool) -> dict:
+    """The assistant's model picker: each allowed model with its efforts and a cost hint, which surfaces can
     use it (the study chat and the exercise tutor), and each surface's board default (Admin > AI spend)."""
     planner_ok = planner_ready(request)
     models = []
     if planner_ok:
         models.append({**planner_choice(), "surfaces": ["chat"]})
-    for p in llm.available():
+    for p in llm.choices(is_admin=is_admin):
         # The planner's endpoint already is DeepSeek for the chat (free to members), so the per-token one is tutor-only.
         surfaces = ["tutor"] if planner_ok and p.id == "deepseek" else ["chat", "tutor"]
         models.append({**p.describe(), "surfaces": surfaces})
     chat_default = chat_provider_id(store)
     if not any(m["id"] == chat_default and "chat" in m["surfaces"] for m in models):
         chat_default = next((m["id"] for m in models if "chat" in m["surfaces"]), None)
-    return {"models": models, "defaults": {"chat": chat_default, "tutor": tutor.provider_id(store)},
+    tutor_default = tutor.provider_id(store)
+    if not is_admin:
+        ids = [m["id"] for m in models if "tutor" in m["surfaces"]]
+        if tutor_default not in ids:
+            tutor_default = ids[0] if ids else None
+    return {"models": models, "defaults": {"chat": chat_default, "tutor": tutor_default},
             "efforts": [{"id": e, "label": label, "hint": llm.EFFORT_HINTS[e]} for e, label in llm.EFFORTS.items()]}
 
 
@@ -171,6 +181,8 @@ class Question(BaseModel):
     context: str = Field(min_length=1, max_length=16000)
     question: str = Field(min_length=1, max_length=2000)
     selection: bool = False
+    # An optional path slug selects the paper prompt. It never grants tutor access.
+    paper: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,79}$")
     exercise: str | None = Field(default=None, pattern=r"^[\w-]{1,80}$")
     coach_action: str | None = None
     practice_task: str | None = Field(default=None, pattern=r"^[\w-]+$", max_length=300)
@@ -549,12 +561,18 @@ def plan_model_ids() -> list[str]:
     return [i for i in ids if i not in (PLANNER_PROVIDER, "off")]
 
 
-def plan_models(store, requested: str | None = None, rng=random) -> list:
+def plan_models(store, requested: str | None = None, rng=random, *, is_admin: bool = True) -> list:
     """The paid models to try for one plan, in order: the requested one first if it is set up, the rest at random.
     Empty when DeepSeek should write it (requested "planner", no keys, or the board's AI cap reached)."""
     if requested == PLANNER_PROVIDER:
         return []
-    ready = [p for p in (llm.get(i) for i in plan_model_ids()) if p is not None and p.configured()]
+    if is_admin:
+        ready = [p for p in (llm.get(i) for i in plan_model_ids()) if p is not None and p.configured()]
+    else:
+        allowed = {p.id: p for p in llm.member_models()}
+        if requested and requested not in allowed:
+            raise HTTPException(403, "This model is unavailable for your account.")
+        ready = [allowed[i] for i in plan_model_ids() if i in allowed]
     if requested and requested not in {p.id for p in ready}:
         raise HTTPException(400, f"{requested} can't write plans on this board. Pick another model.")
     if not ready or (store is not None and tutor.board_cap_reached(store)):
@@ -642,12 +660,17 @@ def _paid_plan(store, chosen, body, prompt, activities):
     return {**doc, "model": {**reply.stats(), "label": chosen.label}}
 
 
+def _full_catalog(user) -> bool:
+    # Only local development calls omit a user. HTTP routes require current_user.
+    return user.is_admin if user is not None else auth.mode() == "dev"
+
+
 def generate(request, body, store, user=None):
     """Write a study plan for the learner's goal. Returns the plan plus "model": who wrote it, seconds and $."""
     with connection(request, store, user, generate_plan=True) as config:
         activities = choices(store, body.goal)
         prompt = instructions(body.goal, activities, body.schedule())
-        tried = plan_models(store, body.provider)
+        tried = plan_models(store, body.provider, is_admin=_full_catalog(user))
         for chosen in tried:
             plan = _paid_plan(store, chosen, body, prompt, activities)
             if plan is not None:
@@ -770,7 +793,13 @@ the result follows. Show expected output separately in a fenced text block when 
 """ + MATH_STYLE
     else:
         prompt += "Use plain text. Use a tiny fenced python example if useful.\n"
-    material = json.dumps(body.model_dump(exclude={"gym", "selection", "practice_task", "exercise", "coach_action", "provider", "effort"}),
+    if body.paper and body.selection and not body.exercise and not body.practice_task:
+        prompt += """You are a reading companion. The selection includes paper evidence and a GymHub guide.
+Distinguish the authors' findings from GymHub's explanations and your own examples or inferences.
+Cite the supplied supporting page as [p. N] for each reported claim. Never invent page numbers or measurements.
+If the excerpt lacks evidence, say what is missing. Label numerical illustrations and code as examples.
+"""
+    material = json.dumps(body.model_dump(exclude={"gym", "selection", "paper", "practice_task", "exercise", "coach_action", "provider", "effort"}),
                           ensure_ascii=False)
     return prompt, material, action
 
@@ -789,7 +818,7 @@ def chat(request, body: Question, store, user):
     with ExitStack() as stack:
         gym = None if body.practice_task else body.gym
         config = stack.enter_context(connection(request, store, user, chat_gym=gym))
-        other = chat_provider(store, body.provider)
+        other = chat_provider(store, body.provider, is_admin=_full_catalog(user))
         if other is not None:
             return _provider_chat(request, body, store, user, other, rules, material, stack, action)
         # Fast (the default): thinking off, so the reply starts at once instead of after the model's hidden
@@ -862,7 +891,7 @@ def _provider_chat(request, body, store, user, chosen, rules, material, stack, a
     """The same chat on another configured model. Its cost counts toward the board's monthly AI cap and, for a
     member, toward their own monthly AI budget (gymhub/tutor.py)."""
     uid = getattr(user, "uid", "") or ""
-    unlimited = user is None or getattr(user, "is_admin", False)
+    unlimited = _full_catalog(user)
     try:
         tutor.check_budget(store, uid, unlimited)
     except tutor.BudgetExceeded as exc:

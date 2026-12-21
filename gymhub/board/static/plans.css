@@ -161,6 +161,9 @@ a.plan-create:hover { border-color: currentColor; }
 .study-scratch { position: sticky; top: 72px; max-height: calc(100dvh - 90px); overflow: auto; }
 .scratch-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .scratch-bar > :last-child { margin-left: auto; }
+.scratch-runtime { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.scratch-runtime select { font-size: inherit; padding: 5px 8px; max-width: 13rem; }
+.scratch-runtime select:disabled { opacity: 1; color: var(--muted); }
 .scratch-more > summary { font-size: 13px; padding: 6px 10px; display: flex; align-items: center; gap: 6px; }
 .scratch-more > div { top: auto; bottom: calc(100% + 4px); max-height: 45dvh; overflow: auto; }
 .scratch-more[open] summary, .scratch-more summary:hover, .scratch-more button:hover { background: var(--code-bg); }

@@ -1,6 +1,6 @@
 # Using the board
 
-**What would you like to learn or practice?** On [Home](http://localhost:8080/), enter a goal such as “I want to understand NumPy broadcasting” and choose **Find practice**. GymHub matches your words to available lessons, exercises, drills and simulations in your browser. You can narrow the results by duration.
+**What would you like to learn or practice?** On [Home](http://localhost:8080/), enter a goal such as “I want to understand NumPy broadcasting” and choose **Find practice**. GymHub matches your words to available lessons, exercises, drills and labs in your browser. You can narrow the results by duration.
 
 If you’re signed in and have a plan saved in this browser, Home shows your next step and progress. It prioritizes the plan you last opened and resumes an unfinished step where you left off. Once you finish a plan, Home suggests another unfinished plan if you have one. Otherwise, you can review your work or choose **Explore another goal**. You can switch plans anytime under **My plans**.
 
@@ -9,6 +9,24 @@ GymHub combines [active recall and spaced repetition](https://doi.org/10.1007/s1
 To explore recent developments, open [Plans](http://localhost:8080/guest#/plans) and expand **Stay current**. You can test your reasoning about FlashAttention-4 against a worked example and read the linked PyTorch announcement. These links open guest practice on a local board. Signed-in learners can use the same tools under **Plans**.
 
 The board includes an editor and progress tracking. For graded code submissions, machines you add pick up jobs and run the tests (see [Self-hosting](self-hosting.md)).
+
+## Quick refresher
+
+All 26 built-in gyms have a topic reference for every practice exercise and lesson. Click the book beside an exercise or press **Alt+Shift+R** (Option+Shift+R on Mac). On desktop you can keep editing with the reference open. **Escape** returns you to your work. Looking up a concept leaves your draft and hint count unchanged.
+
+Every Algo gym practice problem and lesson opens a relevant card. Choose **All topics** to browse by lesson, or search for “fewest steps”, “prefix sum” or “Fenwick tree” and press Enter. Many cards let you expand pseudocode or switch a short example between Python, C++ and Rust. **This exercise** brings back the opening card. When choosing an algorithm is part of the problem, **Show suggested method** lets you decide when to see it.
+
+**ML Coding** opens a topic card for every exercise and lesson. Coding problems include a short Python example. Search for an operation like `np.logaddexp` or a topic like “LoRA”. Select **NumPy & PyTorch** for the full function sheet, then **← ML Coding** to return to the same card or search.
+
+**ML Fundamentals** covers every track, from learning paradigms through experiments and the breadth round. Cards use a separate example so you can check the idea against your own work. On questions that test recall, open **Review the method** when you want more detail.
+
+**NumPy & PyTorch** opens on the current concept across all 11 tracks. Use the paired function table for syntax and shapes. For example, **Sliding windows** links to an interactive NumPy lab. You can also reach this sheet from ML Coding, LLM Coding, LLM Fundamentals, ML System Design, Distributed GPU and both USAAIO rounds.
+
+**Other courses** use the same book and search. In CUDA, try “bank conflicts”. In Consensus, try “quorum”. In a chip design exercise, look up “slack”. A card shows the idea, a small example, a common mistake and a lesson link when the track has one.
+
+**Repository and team practice** puts the book near the task title or beside **Task** in a live workspace. If the task is in a weekly challenge, choose **Practice** to use the reference. The book is outside the terminal. Keyboard shortcuts work when the board has focus.
+
+Independent checks, timed mocks and active weekly challenges keep the reference closed.
 
 ## GymHub ML 100
 
@@ -61,11 +79,19 @@ Each module has four recall questions. A correct answer schedules the next one a
 
 Choose **Practice as a guest** on the welcome page or open [guest practice](http://localhost:8080/guest). Try a scripted incident, practice a skill on the knowledge map, or open the Python scratchpad. You can also create a manual study plan, import study cards and review missed predictions.
 
-The guest course list includes lessons, checklists and Python exercises with browser examples from public, published repository courses. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
+[Browse all courses](http://localhost:8080/gyms) to find open courses and previews. On GymHub, FlashAttention (including its kernel lab) and PyTorch and NumPy are open to guests. CUDA and other preview courses offer their first lesson and first two exercises where available. Algo gym offers separate previews for [Algorithms](http://localhost:8080/gyms/algo/sweep_lesson) and [Advanced Algorithms](http://localhost:8080/gyms/algo/dc_lesson). Each activity has a shareable address such as `/gyms/flash-attention/attention_basics`. For members-only activities, guests see a summary and can sign in to continue. [Paper guides](http://localhost:8080/papers) stay public. Both libraries work without JavaScript.
 
-**Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading or team competitions. AI tutoring, generated plans and hosted workspaces are unavailable in guest mode.
+Self-hosted boards can set `GYMHUB_OPEN_COURSES` to a space-separated list of course IDs. An empty list enables previews for all eligible courses. Leaving the variable unset keeps all published public repository courses open. This setting never publishes private courses or community uploads.
 
-Guest plans, drafts, reviews and progress stay in the current browser profile, separate from member accounts. Anyone using the same profile can see them. **Clear guest data** removes just the guest records on this device.
+Guests use the same **Learn** search, course outlines, contents drawer, quizzes and code editor as members. Mark a lesson as read, tick off checklist items or edit a draft in any starter language. Community uploads stay behind sign-in. An empty course list still leaves the simulations, adaptive drills and scratchpad available.
+
+**Check answer** sends the current answer to GymHub for a one-time check against the published answer key. This works for short answers, multiple choice, ordering, matching and fill-in questions. The board returns feedback without creating a job, saving a submission or calling an AI model. Written answers stay in the browser until you choose to submit work from an account.
+
+**Run examples** runs Python in a sandbox in your browser. The first run downloads Python and NumPy. Passing examples gives you a local checkmark. Sign in for full grading, GPU or hosted compute, agents, AI tutoring, generated plans and team competitions.
+
+When you sign in, check the account shown before choosing **Keep my work**. GymHub moves guest plans, notes, code drafts, written answers, checklists, paper bookmarks and practice history into that account in this browser. You can choose **Leave separate** and return later through **Keep guest work…** in the account menu. Anyone using the same browser profile can see guest data. Only move work that belongs to you.
+
+The transfer does not sync across devices, submit answers or award grades. Find ungraded exercise history on Home. Existing member drafts take priority. Conflicting drafts and guest simulations remain in guest mode. Older shared drafts without an owner stay untouched and do not load into member editors. **Clear guest data** removes only the remaining guest records on this device.
 
 ## Where to start
 
@@ -79,7 +105,11 @@ For a local plan without inference charges, [choose topics manually](http://loca
 
 **Python scratchpad.** On a private plan step or Python lesson, choose **Run example** to execute a snippet in the current session and keep your draft. Choose **Copy to scratchpad** to append the code and select it for editing. Choose **Run** or press Ctrl+Enter (⌘Enter on Mac) to run the selection or the entire draft. Each expression displays its value. NumPy is available as `np`. **Try NumPy strides** inserts an editable example. Change the dtype or slice and compare the results.
 
-The first run downloads Python and NumPy. Code runs in an isolated browser worker without a submission. Variables last until you leave the step, reload, stop a run or choose **Reset session**. Runs stop after 20 seconds of execution. On browsers with WebGPU and WebAssembly JSPI, `import torch` loads the experimental [torch-pyodide](https://pypi.org/project/torch-pyodide/) implementation. It supports a subset of PyTorch and can differ from native PyTorch.
+**Run on** defaults to **Browser** each time you open a step. The first run downloads Python and NumPy. No personal worker is needed. Variables last until you leave the step, reload, switch runtimes, stop a run or choose **Reset session**. Runs stop after 20 seconds of execution. On browsers with WebGPU and WebAssembly JSPI, `import torch` loads the experimental [torch-pyodide](https://pypi.org/project/torch-pyodide/) implementation. It supports a subset of PyTorch and can differ from native PyTorch.
+
+On a gym step or lesson, signed-in learners with permission to run code can choose **Modal · CPU** for CPU gyms. Admins can also choose a Modal GPU for GPU gyms. Each run sends the selection or full draft through the board to a fresh sandbox without network access. The board temporarily stores the job and output, clears the code on completion and charges the usual cloud allowance. Scratch runs leave your saved solution and course progress unchanged. Debug, Predict and variable inspection use the browser.
+
+The board needs `GYMHUB_GPU_FALLBACK=1` and, for CPU, `GYMHUB_PYTHON_FALLBACK=1`. Deploy the Modal task host with its grader image and wake link and let it send a heartbeat advertising `python_scratch`. Older grading hosts cannot accept scratchpad code. Browser execution works independently.
 
 **Predict.** Choose **Predict** beside a Python example or in the scratchpad to make a guess before running the code. Compare the full output, including each displayed expression, or choose Shape, Strides or Dtype. Use a variable name like `a`, a NumPy transpose like `a.T`, or leave the variable blank for the last displayed array or tensor. **Run & check** runs the code shown once and explains the comparison locally. Predictions never submit a course answer or contact the tutor.
 
@@ -139,19 +169,18 @@ Minimizing keeps a draft or a pending reply. Closing a window cancels its pendin
 
 **Mark complete** records a self-check. Plans, scratchpads and checkmarks are saved in browser storage for this board and account. Anyone sharing the browser profile and account can see them. Clearing site data removes them. The original link recreates a plan without its notes or progress.
 
-For an ML coding interview, search for “ML interview” on Home or choose **ML interview prep** on Learn or Practice. The [seven-day plan](http://localhost:8080/#/prep/week) starts with regression and covers classification, backpropagation, transformers, CUDA memory access and FlashAttention. The [three-day plan](http://localhost:8080/#/prep/short) focuses on coding essentials, attention and a mock. Both finish with a 45-minute training-loop problem. Start the optional clock inside the editor. It never submits your code for you.
+For an ML coding interview, search for “ML interview” on Home or choose **ML interview prep** on Learn. The [seven-day plan](http://localhost:8080/#/prep/week) starts with regression and covers classification, backpropagation, transformers, CUDA memory access and FlashAttention. The [three-day plan](http://localhost:8080/#/prep/short) focuses on coding essentials, attention and a mock. Both finish with a 45-minute training-loop problem. Start the optional clock inside the editor. It never submits your code for you.
 
 Choose a day to jump ahead. **Mark as read** finishes a lesson and **Submit** records a graded attempt. Both plans use the same exercise progress. Reopen `/#/prep` to resume at the first unfinished session in your chosen plan. On the FlashAttention day, expand **Trace FlashAttention one tile at a time** to compare the running result to dense attention. Try masking future keys. The CUDA exercises use kernel fill-ins and CPU simulations. For hardware runs, open the CUDA kernels lab with an NVIDIA runner.
 
-Open **Try a 2-minute simulation** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.
+Open **Stop the retry storm** in Learn or go to `/static/try.html` on your board. Change the retry budget, timeout and max retries in the browser without a worker. The full Python exercise has a different workload and is graded separately.
 
-- **Learn** opens the catalog of courses and exercises.
-- **Practice** connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.
+- **Learn** lets you search courses, exercises, paper paths, labs, simulations and benchmarks together. Filter by topic, format or course progress. Choose **All workspaces** for repository and team tasks when available.
+- **Guided practice** in Learn connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.
 
-  **Continue where you left off** on Home or Practice opens the last unfinished step on this browser. After completing it, the link moves to the next unfinished step, including any you skipped. The browser remembers the location separately for each signed-in account. The board counts lessons marked read, solved exercises and trusted passes on the current repository or team task version in Practice. Only human participants on the roster receive credit. Opening a step or completing the anonymous simulation does not earn credit.
-- **Practice → Scenarios** (boards and members with task access) has five scenarios for leading and reviewing agent work: a production incident, an ML pipeline, a startup CTO split, a code review and a $1 cost challenge. Each starts with one decision made from fixed evidence. The board checks it, keeps your first choice as the result and only then shows why each option is right or wrong, with a debrief. Four continue in a repository or team task graded by its hidden tests. The cost challenge is a simulation. Decisions never start a workspace or call a model. Filter by category and difficulty; **Continue** opens the first scenario whose task you haven't passed (`gymhub/envtasks/scenarios.py`).
+  **Continue where you left off** on Home or Learn opens the last unfinished step on this browser. After completing it, the link moves to the next unfinished step, including any you skipped. The browser remembers the location separately for each signed-in account. The board counts lessons marked read, solved exercises and trusted passes on the current repository or team task version in Practice. Only human participants on the roster receive credit. Opening a step or completing the anonymous simulation does not earn credit.
+- **Learn → Scenarios** (boards and members with task access) has five scenarios for leading and reviewing agent work: a production incident, an ML pipeline, a startup CTO split, a code review and a $1 cost challenge. Each starts with one decision made from fixed evidence. The board checks it, keeps your first choice as the result and only then shows why each option is right or wrong, with a debrief. Four continue in a repository or team task graded by its hidden tests. The cost challenge is a simulation. Decisions never start a workspace or call a model. Filter by category and difficulty; **Continue** opens the first scenario whose task you haven't passed (`gymhub/envtasks/scenarios.py`).
 - **Way of working with agents** (team tasks with agent seats): the human lead picks **Coach** (agents explain and hint, never change the code), **Pair programmer** (agents propose edits; a person approves every agent change), **Autonomous** (agents work delegated cards within the attempt's limits) or **Team lead** (two or more agent seats you route work between). The board enforces it for every agent path: MCP tools and the REST team routes. The picker shows what agents may do and the effect on cost and review. Giving agents more permissions asks you to confirm, and changing the mode never starts an agent or a model call. In every mode only a person submits. With no mode chosen, roles work as before (`gymhub/envtasks/practice_modes.py`).
-- **Practice** lets you search by topic, difficulty or keyword and filter by format. Guided practice connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.
 - **[Arena](http://localhost:8080/guest#/arena)** lets guests and members play the same case as a recorded agent. Pick a task and seed, read **Mission and commands**, then choose **Start trial**. Expand a recording to see each command and observation. Members with repository access can also open **Weekly repository challenge**. Its standings are separate.
 - **Compute** is in the account menu and the runner status link.
 
@@ -167,7 +196,7 @@ Open [AI Engineering Gym](agent-benchmarks.md#lead-two-agents-in-the-ai-engineer
 
 Choose **Agent benchmarks** to [play the same six tasks as an agent](agent-benchmarks.md). Try to catch a faulty grader or delegate a release fix under a simulated dollar budget. You can also take over a recording and spend its remaining turns on a different experiment.
 
-For a coding challenge, filter [Practice](http://localhost:8080/#/tasks) by **Interactive lab**. The starter and two simulated agent proposals each miss a case. Edit the JavaScript, choose **Run checks** and open a failed check to compare the values. Scrub the replay to see your change. **Copy agent brief** copies your current code, the task and a failing example from the matching run. Only your best score stays in the browser.
+For a coding challenge, filter [Learn](http://localhost:8080/#/gyms) by **Interactive lab**. The starter and two simulated agent proposals each miss a case. Edit the JavaScript, choose **Run checks** and open a failed check to compare the values. Scrub the replay to see your change. **Copy agent brief** copies your current code, the task and a failing example from the matching run. Only your best score stays in the browser.
 
 - [Pin the AR overlay to the road](http://localhost:8080/#/tasks/lab/windshield) follows a car through a lane change, a pass and a camera zoom. Keep the marker within one pixel of the bumper and hide it when the car leaves the image.
 - [Build a deep-sea robot environment](http://localhost:8080/#/tasks/lab/abyss) challenges you to stop a robot earning points from the same sample over and over. Try **Plot a custom dive** to see how your rules handle a new route.
@@ -192,7 +221,7 @@ On a repository task, **Show hint** reveals one published hint at a time. After 
 
 Choose **Compare code** to load a private diff of supported solution files. Both submissions must belong to you, with no other humans or agents sponsored by someone else. Only small text files are shown. Results remain available if saved files have expired.
 
-**Practice → My engineering skills** shows completed exercises and suggests what to try next. Passing an exercise unlocks a downloadable achievement card. Each PNG is made locally from a skill label and pass count. It omits your name, board, code and private course titles.
+**Learn → My engineering skills** shows completed exercises and suggests what to try next. Passing an exercise unlocks a downloadable achievement card. Each PNG is made locally from a skill label and pass count. It omits your name, board, code and private course titles.
 
 See the [solo and agent-assisted pilot](practice-pilot.md) for a small group trial.
 
@@ -343,13 +372,22 @@ With AI enabled, describe your approach or ask about a concept. **Review my appr
 
 The coach can suggest code changes, explain tradeoffs and give a test case, even after a solution passes. Select code and choose **Simplify** in the selection tutor to ask for a focused rewrite. Review and copy any example you want to use. The coach cannot edit, run or submit your work. Hints and interview feedback stay focused on reasoning.
 
-AI actions send the problem, draft, question and previous reply to paid inference. Failure explanations include your submission output. Claude also receives authored hints and uses the failed submission’s code for explanations. Grader files stay private. The coach uses Claude (`claude-sonnet-5-5`, or `GYMHUB_TUTOR_MODEL`) with a board key (`deploy/gcp.sh anthropic-key`, then `deploy/gcp.sh deploy`). Without that key it can use [DeepSeek study chat](agents.md#creating-a-private-study-plan) for accounts and gyms with access. DeepSeek has separate access and billing.
+AI actions send the problem, draft, question and previous reply to the selected provider. Failure explanations include submission output. The exercise tutor also uses authored hints and the failed submission’s code for explanations. Grader files stay private.
 
-Each member has a monthly Claude budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. The board charges each request from the API's reported token usage, at the price of the model that answered, and admins have no limit. Owners can turn the tutor off for a gym in its Manage panel.
+### Model access
+
+Sign in to use AI. Guests can still read lessons and use the browser exercises.
+
+- **Members** can use Claude Haiku, GPT Luna, Qwen4 and DeepSeek Flash when configured. Existing course and study chat permissions still apply. Hosted agents offer DeepSeek Flash to eligible members.
+- **Admins** can use every configured model. New, custom and automatically discovered models start as admin-only.
+
+The server checks the account on each request. When a board default is restricted, members get an available low-cost tutor or the included DeepSeek study chat. If no eligible tutor is configured, authored hints remain available.
+
+Each member has a monthly AI budget, `GYMHUB_TUTOR_MONTHLY_USD`, which defaults to $2. Paid tutor and study chat requests count toward it. The included DeepSeek study chat uses a separate allowance. Admins have no individual limit. Owners can turn off the tutor for a gym in its Manage panel.
 
 ### Monthly AI cap
 
-The board as a whole has a monthly cap on what it spends on Claude, for the tutor and essay grading together, admins included. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor says it is paused until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
+The monthly board cap includes paid tutoring, study chat, plan generation and essay grading, including admin requests. It defaults to $20 (`GYMHUB_AI_MONTHLY_USD`), and admins can change it, or set 0 for no cap, under **AI spend** on the Admin page, which also shows this month's spend. Once the cap is reached, the tutor says it is paused until the 1st (UTC) and essays are self-marked against the rubric. Requests already running still finish, so the total can pass the cap by a few cents. The cap is the board's own count, so keep a budget alert on the Anthropic account as well.
 
 ### Profiling a kernel (bench --profile)
 
@@ -377,6 +415,8 @@ sudo update-initramfs -u && sudo reboot
 **Independent** means you passed a separate check. Choose **Start independent check** in Coach or after a pass. You can also start here without first submitting in practice. The check opens the starter in a scratch editor without coach, hints, editorial or submission history. Run as often as you need. Submit checks a scratch copy and preserves your practice draft and saved solution. Reloading the same tab can resume the current attempt. Use **Copy attempt** before returning to practice if you want to keep the scratch code. A fresh check begins with the starter.
 
 **Mastered** means you passed a second check at least 24 hours after your independent pass. Open it from Home, the gym overview or Coach. GymHub chooses another coding problem from the same track with a shared language, preferring similar difficulty. If there is no match, solve the original from scratch again. The next reviews are due after 7 and then 30 days. Practicing early keeps the scheduled date. Performance medals remain separate.
+
+After you pass either check, choose **Chat with Coach** in the result banner to discuss the code in your scratch editor. Opening Coach sends no message. If you have study chat access, **Ask about this problem** lets you discuss the statement without sharing your code. You can also highlight code and choose **Ask about selection**. Your review credit and saved solution stay intact.
 
 These levels track practice in GymHub. They cannot verify authorship or exclude outside help.
 

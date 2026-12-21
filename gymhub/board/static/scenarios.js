@@ -19,7 +19,7 @@ function scenarioResume(rows) {
 }
 
 async function renderScenarios() {
-  setCrumbs([["Practice", "#/tasks"], ["Scenarios", null]]);
+  setCrumbs([["Learn", "#/gyms"], ["Scenarios", null]]);
   const here = location.hash;
   const data = await api("/api/env/scenarios");
   if (location.hash !== here) return;
@@ -83,7 +83,7 @@ async function renderScenario(id) {
   const here = location.hash;
   const s = await api(`/api/env/scenarios/${encodeURIComponent(id)}`);
   if (location.hash !== here) return;
-  setCrumbs([["Practice", "#/tasks"], ["Scenarios", "#/scenarios"], [s.title, null]]);
+  setCrumbs([["Learn", "#/gyms"], ["Scenarios", "#/scenarios"], [s.title, null]]);
   const decided = s.progress.status !== "not_started";
   const form = `<form class="panel scenario-decision"><fieldset><legend><h3>${esc(s.decision.prompt)}</h3></legend>
       ${s.decision.options.map(o => `<label class="scenario-option"><input type="radio" name="option" value="${esc(o.id)}"

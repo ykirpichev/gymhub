@@ -1,0 +1,102 @@
+name: Prepare learning catalog
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Run the production checks and publish passing paths
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - 'learning/**'
+      - 'gymhub/board/guest-index.json'
+      - 'gymhub/board/practice.json'
+      - 'gymhub/board/paper_paths/**'
+      - 'gymhub/board/static/discovery.*'
+      - 'gymhub/board/static/research.js'
+      - '.github/workflows/learning.yml'
+permissions:
+  contents: read
+concurrency:
+  group: learning-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node learning/prepare.mjs --check
+      - run: node --test learning/test.mjs learning/refresh.test.mjs
+      - name: Read opt-in requests and the last successful main snapshot
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and (.title | startswith("[Learning] "))) | {number,state,body,user:{type:.user.type}}' \
+            | jq -s . > "$RUNNER_TEMP/requests.json"
+          last=$(gh run list --workflow learning.yml --branch main --status success --limit 30 \
+            --json databaseId,event --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch")][0].databaseId // empty')
+          if [[ -n "$last" ]]; then
+            gh run download "$last" --name learning-review --dir "$RUNNER_TEMP/previous" ||
+              echo "::warning::Previous snapshot unavailable. Starting a new review window."
+          fi
+      - name: Discover papers, map coverage and draft practice
+        if: github.event_name != 'pull_request'
+        run: |
+          if ! command -v pdftotext >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+          fi
+          node learning/prepare.mjs --refresh "$RUNNER_TEMP/requests.json" \
+            "$RUNNER_TEMP/review" "$RUNNER_TEMP/previous/state.json"
+      - name: Show review in Actions
+        if: "!cancelled() && github.event_name != 'pull_request'"
+        run: cat "$RUNNER_TEMP/review/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && github.event_name != 'pull_request'"
+        with:
+          name: learning-review
+          path: ${{ runner.temp }}/review/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: prepare
+    if: >-
+      github.repository == 'ykirpichev/gymhub' && github.ref == 'refs/heads/main' &&
+      vars.PAPER_PUBLISH_ENABLED == '1' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: learning-review
+          path: ${{ runner.temp }}/review/
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Publish verified paths and check guest access
+        run: python3 learning/publish.py "$RUNNER_TEMP/review"

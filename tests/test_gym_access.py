@@ -441,3 +441,23 @@ def test_a_gym_page_shows_the_gyms_before_and_after_it(board, people):
                     "after": [{"id": "top-gym", "title": "TOP-GYM"}, {"id": "side-gym", "title": "SIDE-GYM"}]}
     assert {"id": "hidden-gym", "title": "HIDDEN-GYM"} in people["ann"].get("/api/gyms/mid-gym").json()["path"]["after"]
     assert people["eve"].get("/api/gyms/base-gym").json()["path"]["after"] == [{"id": "mid-gym", "title": "MID-GYM"}]
+
+
+def test_stats_skip_exercise_scan_but_refresh_progress_and_permissions(board, people, tmp_path, monkeypatch):
+    from gymhub import catalog
+    from tests.test_poll_cost import _counting
+    import json
+
+    _gym(board, editors=[UIDS["bob"]], problems=100)
+    rows = [{"slug": str(i), "title": f"Task {i}", "order": i} for i in reversed(range(100))]
+    monkeypatch.setenv("GYMHUB_COURSES_DIR", str(tmp_path))
+    (tmp_path / catalog.BROWSE_FILE).write_text(json.dumps({"g1": {"sha": "0" * 64, "problems": rows}}))
+    counter = _counting(board, monkeypatch)
+    path = "/api/gyms/g1/stats"
+    stats = people["bob"].get(path).json()
+    assert len(stats["problems"]) == 100 and stats["problems"][0]["title"] == "Task 0"
+    assert counter.reads <= 5 and stats["learners"] == 0
+    board.store.set("user_progress", "student__g1", {"gym": "g1", "data": {"exercises": {"0": {"hints_seen": 1}}}})
+    assert people["bob"].get(path).json()["problems"][0]["started"] == 1
+    board.store.set("gyms", "g1", {"editors": []}, merge=True)
+    assert people["bob"].get(path).status_code in (403, 404)

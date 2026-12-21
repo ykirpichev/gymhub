@@ -19,7 +19,22 @@ const base = process.argv[2];
     let launches=0;
     page.on("request",r=>{if (r.method()==="POST" && r.url().endsWith("/hosted-agents/runs")) launches++;});
     await page.goto(base+"/#/task/teams/prefix_cache_serving");
-    await page.locator("[data-hosted-seats]").selectOption("2");
+    // Prefix Cache Serving can rotate into the weekly challenge. The two-agent
+    // setup and the Quick refresher both require a practice attempt.
+    const seatCount = page.locator("[data-hosted-seats]");
+    await seatCount.waitFor();
+    const mode = page.getByRole("combobox", {name:"Attempt type"});
+    const book = page.getByRole("button", {name:"Quick refresher", exact:true});
+    if (await mode.count()) {
+      assert.equal(await book.count(), 0);
+      await mode.selectOption("practice");
+    }
+    await book.click();
+    const refresher = page.getByRole("dialog", {name:"Quick refresher"});
+    await refresher.getByRole("heading", {name:"Prefix cache ownership"}).waitFor();
+    await page.keyboard.press("Escape");
+    await refresher.waitFor({state:"hidden"});
+    await seatCount.selectOption("2");
     await page.getByRole("button",{name:"Set up two agents"}).click();
     await button("Require my review").click();
     await panel.getByText(/Merge review required/).waitFor();

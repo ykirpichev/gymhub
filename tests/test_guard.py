@@ -93,10 +93,47 @@ def test_a_members_machine_waits_while_the_board_rests(board, monkeypatch):
     monkeypatch.setenv("GYMHUB_DAILY_WRITES", "1")
     board.fuse.flush()
     assert board.fuse.resting
-    for who, status in (("owner", 200), ("ann", 503)):
+    assert client(board).post("/v1/worker/lease", json={"gyms": []}).status_code == 401
+    for who in tokens:
         machine = client(board)
         machine.headers.update({"Authorization": f"Bearer {tokens[who]}"})
-        assert machine.post("/v1/worker/heartbeat", json={"gyms": ["algo"]}).status_code == status, who
+        for action in ("heartbeat", "lease"):
+            response = machine.post("/v1/worker/" + action, json={"gyms": ["algo"]})
+            assert response.status_code == 200
+            reply = response.json()
+            if who == "owner":
+                assert not reply.get("resting")
+            else:
+                assert reply["resting"] and reply["job"] is None and not reply["can_publish"]
+                assert min(reply["poll_ms"], reply["heartbeat_ms"]) >= 300_000
+                assert "worker" not in reply
+        if who == "ann":
+            assert machine.post("/v1/worker/progress", json={"gym": "algo", "data": {}}).status_code == 503
+
+
+@pytest.mark.workers_only
+def test_production_paused_polls_leave_queued_work_untouched_until_reset(board, monkeypatch):
+    from tests.test_sharing import JOB, _lease, _setup
+
+    _, ann, _, machine, _ = _setup(board)
+    job_id = ann.post("/api/jobs", json=JOB, headers=H).json()["id"]
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "100000")
+    board.store.set(guard.USAGE, guard.today(), {"reads": 100001})
+    board.fuse.flush()
+    assert board.fuse.resting
+    before = board.fuse.pending.copy()
+    for _ in range(5):
+        for route in ("heartbeat", "lease"):
+            reply = machine.post("/v1/worker/" + route, json={"gyms": ["algo"]})
+            assert reply.status_code == 200  # a 503 would trigger five attempts per poll
+            assert reply.json()["resting"] and reply.json()["job"] is None
+    # Authentication is already warm. No new queue scans or heartbeat writes.
+    for kind in ("reads", "writes"):
+        assert board.fuse.pending[kind] == before[kind]
+    assert board.store.get("jobs", job_id)["status"] == "queued"
+    monkeypatch.setattr(guard, "today", lambda: "29990101")
+    assert _lease(machine)["id"] == job_id
+    assert not board.fuse.resting
 
 
 def test_too_many_requests_asks_the_kill_switch_once(board, monkeypatch):
@@ -273,6 +310,8 @@ def test_daily_report_groups_reads_by_route_without_ids_or_queries(board):
     report = board.fuse.report()
     routes = report["by_route"]
     assert routes["GET /api/jobs/{job_id}"]["reads"] >= 2, routes
+    row = routes["GET /api/jobs/{job_id}"]
+    assert row["requests"] == 2 and row["reads_per_request"] == row["reads"] / 2
     assert routes["POST /api/auth/google"]["writes"] > 0
     assert "private-job" not in json.dumps(routes) and "never-save" not in json.dumps(routes)
     for kind in ("reads", "writes"):
@@ -401,3 +440,41 @@ def test_staging_flushes_read_bursts_and_keeps_request_protection(monkeypatch):
     fuse.resting = True
     fuse.add("requests", 500)
     assert fuse.due()
+
+
+def test_production_batches_only_quiet_traffic_away_from_daily_limits(monkeypatch):
+    monkeypatch.delenv("GYMHUB_STORE_PREFIX", raising=False)
+    monkeypatch.setenv("GYMHUB_DAILY_READS", "100000")
+    fuse = guard.Fuse(lambda: None)
+    fuse.flushed_at -= 61
+    fuse.add("requests", 2)
+    assert not fuse.due()
+    fuse.totals = {"reads": 99998}
+    assert fuse.due()
+    fuse.totals = {}
+    fuse.resting = True
+    assert fuse.due()
+    fuse.resting = False
+    fuse.day = "yesterday"
+    assert fuse.due()
+    fuse.day = guard.today()
+    for kind, threshold in guard.IDLE_BATCH.items():
+        fuse.add(kind, threshold)
+        assert fuse.due()
+        fuse.add(kind, -threshold)
+    assert not fuse.due()
+    fuse.flushed_at -= 540
+    assert not fuse.due()
+    fuse.flushed_at -= 300
+    assert fuse.due()
+
+
+def test_route_average_includes_zero_read_requests_and_excludes_legacy_traffic(board):
+    key = "GET /api/version"
+    board.store.set(guard.USAGE, guard.today(), {"by_route": {key: {"reads": 100, "writes": 0}}})
+    c = client(board)
+    for _ in range(2):
+        assert c.get("/api/version").status_code == 200
+        board.fuse.flush()
+    row = board.fuse.report()["by_route"][key]
+    assert row["reads"] == 100 and row["requests"] == 2 and row["reads_per_request"] == 0

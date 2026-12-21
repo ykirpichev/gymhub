@@ -57,7 +57,7 @@ function achievements(gyms, medalsByGym) {
 function summarize(gyms) {
   const days = new Map();
   const bump = (date) => date && days.set(dayKey(date), (days.get(dayKey(date)) || 0) + 1);
-  let last = null;
+  const recent = [];
   let solved = 0;
   let total = 0;
   let solvedThisWeek = 0;
@@ -65,6 +65,7 @@ function summarize(gyms) {
   const weekAgo = Date.now() - 7 * DAY_MS;
 
   for (const gym of gyms) {
+    let last = null;
     const titles = Object.fromEntries((gym.problem_list || []).map((problem) => [problem.slug, problem]));
     for (const problem of practiceProblems(gym)) {
       total++;
@@ -84,8 +85,8 @@ function summarize(gyms) {
           if (at && at.getTime() !== lastRun?.getTime()) bump(at);
         }
         if (solvedAt && (!firstSolved || solvedAt < firstSolved)) firstSolved = solvedAt;
-        if (lastRun && (!last || lastRun > last.at)) {
-          last = { at: lastRun, gym, problem: titles[slug], lang, status: entry.last_status, solved: Boolean(entry.first_solved) };
+        if (!titles[slug].warmup && lastRun && (!last || lastRun > last.at)) {
+          last = { at: lastRun, gym, problem: titles[slug] };
         }
         const bestAt = localDate(entry.best_at);
         if (bestAt && entry.best_ms != null) {
@@ -99,6 +100,7 @@ function summarize(gyms) {
       }
       if (firstSolved && firstSolved.getTime() >= weekAgo && !titles[slug].warmup && titles[slug].kind !== "lesson") solvedThisWeek++;
     }
+    if (last) recent.push(last);
   }
 
   // Streak: consecutive days with activity, ending today (or yesterday, if nothing yet today).
@@ -110,7 +112,8 @@ function summarize(gyms) {
     cursor.setDate(cursor.getDate() - 1);
   }
   bests.sort((a, b) => b.at - a.at);
-  return { days, last, solved, total, solvedThisWeek, streak, bests: bests.slice(0, 4) };
+  recent.sort((a, b) => b.at - a.at);
+  return { days, recent, solved, total, solvedThisWeek, streak, bests: bests.slice(0, 4) };
 }
 
 // Members see how much of their running allowance they have used (admins have no limits).
@@ -204,7 +207,7 @@ function learningPathPanel(gyms) {
 
 // One line per gym: name, progress, what is next. With `detail` (the Learn page) also the
 // description and what it needs.
-function gymRow(gym, detail = false) {
+function gymRow(gym, detail = false, hook = "") {
   const practice = practiceProblems(gym);
   const solved = practice.filter((problem) => isSolved(gym, problem.slug)).length;
   const next = upNext(gym);
@@ -217,7 +220,7 @@ function gymRow(gym, detail = false) {
   ].filter(Boolean);
   return `<a class="gym-row" href="#/gym/${esc(gym.id)}">
       ${courseMark(gym)}<div class="gym-row-main"><b>${esc(gym.title)}</b> ${visibilityBadge(gym)}
-        ${detail ? `<p>${esc(gym.description)}</p><div class="muted small">${esc(meta.join(" · "))}</div>` : ""}</div>
+        ${detail ? `<p${hook ? ' class="course-hook"' : ""}>${esc(hook || gym.description)}</p><div class="muted small">${esc(meta.join(" · "))}</div>` : ""}</div>
       <div class="gym-row-progress" title="${solved} of ${practice.length} solved">
         <div class="bar"><span style="width:${percent}%"></span></div><span class="muted small">${solved} / ${practice.length}</span></div>
       <div class="gym-row-next small">${next ? `<span class="muted">Next:</span> ${esc(next.title)}` : `<span class="muted">All solved</span>`}</div>
@@ -225,6 +228,31 @@ function gymRow(gym, detail = false) {
 }
 
 // ---------- Home ------------------------------------------------------------------------------
+
+function homeCourses(recent) {
+  const cards = [];
+  for (const {gym, problem} of recent) {
+    const resume = !isSolved(gym, problem.slug);
+    const next = resume ? problem : upNext(gym);
+    if (!next) continue;
+    const steps = pathProblems(gym);
+    const done = steps.filter(step => isSolved(gym, step.slug)).length;
+    cards.push(`<a class="home-resume" href="${courseHref(gym.id, next.slug)}">
+      <span class="course-name">${courseMark(gym)}<b>${esc(gym.title)}</b>${studioIcon("arrow")}</span>
+      <span class="course-step"><span class="muted">${resume ? "Resume" : "Next"} ·</span> ${esc(next.title)}</span>
+      <span class="studio-progress"><progress aria-label="Steps completed" value="${done}" max="${steps.length}"></progress>
+        ${done} of ${steps.length} complete</span>
+    </a>`);
+  }
+  if (!cards.length) return "";
+  const grid = items => `<div class="home-course-grid">${items.join("")}</div>`;
+  const more = cards.length - 4;
+  return `<section class="home-courses" aria-labelledby="home-courses-title">
+    <h2 class="section-title" id="home-courses-title">Courses in progress</h2>
+    ${grid(cards.slice(0, 4))}
+    ${more > 0 ? `<details><summary>${more} more ${more === 1 ? "course" : "courses"}</summary>${grid(cards.slice(4))}</details>` : ""}
+  </section>`;
+}
 
 // Shown only when something is due; what comes up later is a line under the cards.
 function reviewSection(reviews) {
@@ -343,8 +371,8 @@ function practiceNext(hash) {
     try { localStorage.setItem("gymhub:practice:" + uid, JSON.stringify({href: hash, at: Date.now()})); }
     catch {} // Private browsing may disable storage.
   }
-  return `<div class="practice-next small"><a href="#/tasks">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
-    ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/tasks">Choose another path →</a>`}</div>`;
+  return `<div class="practice-next small"><a href="#/gyms/paths">${esc(path.title)}</a> · Step ${index + 1} of ${path.steps.length}
+    ${next ? `<a href="${next.href}">Next in path · ${esc(next.title)} →</a>` : `<a href="#/gyms/paths">Choose another path →</a>`}</div>`;
 }
 
 async function practiceTasks(progress = true) {
@@ -364,6 +392,8 @@ function studioIcon(name) {
     download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
     bot: '<rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 6V3H9m-1 9v2m8-2v2M1 12v3m22-3v3"/>',
+    chat: '<path d="M5 17a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4zM8 8h8m-8 4h5"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/>',
     arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
     play: '<path d="M6 4v16l14-8z"/>',
     network: '<rect x="8" y="2" width="8" height="6" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/>',
@@ -387,7 +417,7 @@ function studioIcon(name) {
 }
 
 function courseMark(gym) {
-  const [icon, tone] = gym.gpu || gym.requires?.gpu || ["gpu-interview","cuda","triton","flash-attention"].includes(gym.id) ? ["chip","purple"]
+  const [icon, tone] = gym.gpu || gym.requires?.gpu || ["gpu-interview","distributed-gpu","cuda","triton","flash-attention","chip-design","digital-design","computer-architecture","memory-systems"].includes(gym.id) ? ["chip","purple"]
     : gym.id === "slo" ? ["pulse","orange"] : /^(llm|ml-)/.test(gym.id) ? ["nodes","blue"]
     : gym.id === "pytorch-numpy" ? ["layers","orange"] : gym.langs?.length ? ["code","green"] : ["book","blue"];
   return `<span class="studio-mark ${tone}">${studioIcon(icon)}</span>`;
@@ -432,6 +462,71 @@ function planIntro({plan, step, day, resume}) {
   </section>`;
 }
 
+// Fixed examples so visitors can explore the tools without an account or model calls.
+function learningPreview(visitor) {
+  const examples = [
+    {
+      name: "AI Coach", icon: "chat", title: "center_rows.py",
+      detail: "Ask the coach to review your code and explain the last failing test.",
+      body: `<pre><span>def</span> <b>center_rows</b>(x):
+    means = x.mean(axis=<em>1</em>)
+    <span>return</span> x - means</pre>
+        <div class="preview-error">Shape mismatch: (3, 4) and (3,)</div>
+        <p><b>Coach</b> NumPy compares shapes from the right, so 4 and 3 clash. How could you keep the column dimension so the means have shape <code>(3, 1)</code>?</p>`,
+    },
+    {
+      name: "Context agents", icon: "nodes", title: "NumPy · Broadcasting",
+      detail: "Select a formula or passage in a lesson and ask about it without leaving the page.",
+      body: `<blockquote>Two dimensions are compatible when they’re equal or <mark>one of them is 1</mark>.</blockquote>
+        <strong>Why can I subtract a single column from a 3 × 4 array?</strong>
+        <p><b>Context agent</b> With a <code>(3, 1)</code> column, NumPy reuses each row’s value across all four columns. You only need to store three values.</p>`,
+    },
+    {
+      name: "Agentic study plans", icon: "calendar", title: "NumPy · 3-day plan",
+      detail: "Tell an agent what you know, your goal and your time budget. Get daily lessons and exercises.",
+      body: `<blockquote>“I know Python. Help me learn NumPy broadcasting in 15 minutes a day.”</blockquote>
+        <ol>
+          <li>Predict the shape of a sum</li>
+          <li>Subtract the mean from each row</li>
+          <li>Debug a broadcasting error</li>
+        </ol>`,
+    },
+  ];
+  return `<section class="learning-preview" aria-labelledby="preview-heading">
+    <header><h2 id="preview-heading">How agents help you learn</h2>
+      <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
+    <div class="preview-layout">
+      <div class="preview-choices" role="group" aria-label="Choose an example">
+        ${examples.map(({name, icon, detail}, i) => `
+          <button type="button" aria-pressed="${i === 0}" aria-controls="example-${i}">
+            ${studioIcon(icon)}<span><b>${name}</b><small>${detail}</small></span>${studioIcon("chevron")}
+          </button>`).join("")}
+      </div>
+      <div class="preview-window" aria-live="polite">
+        ${examples.map(({name, title, icon, detail, body}, i) => `
+          <article id="example-${i}" aria-label="${name} example" ${i ? "hidden" : ""}>
+            <div class="preview-summary">${detail}</div>
+            <header>${studioIcon(icon)} ${title}<small>Example</small></header>
+            ${body}
+          </article>`).join("")}
+      </div>
+    </div>
+    <small>AI features depend on your account and course.${visitor ? " Guest practice works without signing in." : ""}</small>
+  </section>`;
+}
+
+function computePreview(visitor) {
+  return `<section class="compute-preview" aria-labelledby="compute-heading">
+    <div class="studio-kicker">${studioIcon("chip")} GPU programming</div>
+    <h2 id="compute-heading">Bring your own hardware</h2>
+    <p>Connect your CPU or NVIDIA GPU with one Docker command. Measure memory bandwidth in a CUDA kernel or compare a Triton kernel with <code>torch.compile</code>.</p>
+    <div class="compute-links">
+      <a href="#/compute">${visitor ? "Sign in to connect a worker" : "Open Compute"} ${studioIcon("arrow")}</a>
+      <a href="${visitor ? "/guest" : ""}#/tasks/drill/gpu-layout">Trace a CUDA warp in your browser ${studioIcon("arrow")}</a>
+    </div>
+  </section>`;
+}
+
 // The public landing page and Home share the same local search.
 function goalIntro(visitor = false, joining = false, focus = null) {
   const prompt = joining ? "" : `<form class="goal-form">
@@ -443,47 +538,27 @@ function goalIntro(visitor = false, joining = false, focus = null) {
         </div>
       </form>
       <div class="goal-links">${visitor
-        ? `<a class="guest-start" href="/guest">Practice as a guest</a><span>No sign-up needed</span>`
-        : `<a href="#/papers">${studioIcon("book")} Papers</a>
+        ? `<a href="/gyms">${studioIcon("layers")} Browse all courses</a>
+           <a class="guest-start" href="/guest">${studioIcon("book")} Practice as a guest</a>`
+        : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Understand AI-infra papers fast. <span>Then prove it on a real GPU.</span></h1>
-       <p>Read the pages that matter with a tutor beside you, check yourself with recall questions, then build the key idea and have it graded. Start with <a href="/guest#/papers/flash-attention/quick">the 20-minute FlashAttention path</a>.</p>
-       <p>Built on <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">research into active recall and spaced repetition</a>, so what you learn stays.</p>
+       <h1>Solve hard problems <span>with AI agents.</span></h1>
+       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
-      : `<section class="studio-feature studio-banner goal-banner">${prompt}</section>`;
+      : `<section class="studio-feature studio-banner goal-banner">
+          <p>${state.me?.plan_agent || state.me?.can_generate_plans
+            ? "Describe your goal and schedule. Choose <b>Create plan</b> to have an AI agent map out daily lessons and exercises."
+            : "Choose <b>Create plan</b> to organize a topic into daily lessons and exercises."}</p>
+          ${prompt}</section>`;
   return `<div class="goal-start">
     ${intro}
     <section class="goal-results" aria-live="polite" aria-label="Practice matches" hidden></section>
   </div>`;
-}
-
-function agentStory(visitor) {
-  const root = (visitor ? "/guest" : "") + "#/tasks/boxoffice/1/";
-  const modes = [
-    ["pair", "bot", "Pair up", "Set the queue speed and seat holds. Ask Theo to trace checkout."],
-    ["team", "network", "Lead a team", "Fit three agents’ proposals into one capacity budget. Test the full sale before opening the doors."],
-    ["solo", "code", "Solo", "Tune the queue, seat holds and checkout yourself. Compare your results with the team’s."]
-  ];
-  return `<section class="studio agent-story" aria-labelledby="story-title">
-    <div class="story-copy">
-      <div class="story-label">${studioIcon("bot")} Free practice with simulated agents</div>
-      <h2 id="story-title" tabindex="-1">Last 100 Seats</h2>
-      <p>Two ticket sales, 15 decisions. How many seats can you sell without charging anyone twice?</p>
-    </div>
-    <div class="story-tasks">
-      <h3 class="${visitor ? "" : "visually-hidden"}">Choose how to play</h3>
-      <div class="story-links">${modes.map(([mode, icon, title, detail]) => `
-        <a href="${root}${mode}">
-          <span class="story-icon">${studioIcon(icon)}</span>
-          <span><b>${title}</b>${detail}</span>${studioIcon("arrow")}
-        </a>`).join("")}</div>
-    </div>
-  </section>`;
 }
 
 // A course name can be the whole goal, or context for a more specific skill.
@@ -501,9 +576,10 @@ function goalHas(tokens, term) {
   return tokens.some(w => w === term || w + "s" === term || w === term + "s");
 }
 
-function goalMatches(goal, gyms, visitor, lab) {
+function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
   const terms = goalTerms(goal).filter(word => !/^(about|complete|courses?|find|full|please|show|study|take|tutorials?)$/.test(word));
   const courses = [], drills = [];
+  const reviewed = new Set(discoveries.filter(x => x.score >= 70).map(x => x.doc.id));
   const matches = [];
   if (!terms.length) return {courses, drills, matches};
   const covers = tokens => terms.every(term => goalHas(tokens, term));
@@ -516,11 +592,13 @@ function goalMatches(goal, gyms, visitor, lab) {
       else if (!goalHas(secondary, term)) continue;
       hits++;
     }
+    // Only boost an approved course route if this learner can already open the step.
+    if (reviewed.has(href.split("#/")[1])) hits = direct = terms.length + 1;
     if (hits && (!requireDirect || direct)) matches.push({title, detail, href, minutes, offline, hits, direct, inCourse});
   }
   const base = visitor ? "/guest" : "";
-  add("FlashAttention paper", "20-minute reading path · CPU and GPU exercises", base + "#/papers/flash-attention/quick",
-      "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", 45);
+  add("FlashAttention paper", "Reading path · CPU and GPU exercises", base + "#/papers/flash-attention/quick",
+      "flashattention flash attention paper papers arxiv read reading online softmax io aware", "gpu kernels transformers llm", paperPaths.quickMinutes);
   if (!visitor && gyms.some(g => g.id === "ml-coding")) {
     add("GymHub ML 100", "Guided curriculum · 10 modules", "#/ml100", "ml100 engineering engineer curriculum");
   }
@@ -553,9 +631,10 @@ function goalMatches(goal, gyms, visitor, lab) {
     for (const step of steps) {
       const code = (step.kind || "code") === "code";
       const offline = !visitor && code && (gym.gradable === false || state.me?.can_run === false);
-      const kind = code ? visitor ? "Python" : "Coding exercise" : step.kind === "lesson" ? "Lesson" : "Exercise";
-      const detail = [gym.title, inCourse && step.track, kind].filter(Boolean).join(" · ");
-      add(step.title, detail, base + "#/gym/" + encodeURIComponent(gym.id) + "/" + encodeURIComponent(step.slug),
+      const kind = code ? "Coding exercise" : step.kind === "lesson" ? "Lesson" : "Exercise";
+      const detail = [gym.title, inCourse && step.track, kind, step.locked && "Sign in"].filter(Boolean).join(" · ");
+      const href = (visitor ? "/gyms/" : "#/gym/") + encodeURIComponent(gym.id) + "/" + encodeURIComponent(step.slug);
+      add(step.title, detail, href,
         step.slug, [step.track, context, kind, code ? languages : ""].join(" "), step.minutes, {offline, inCourse});
     }
   }
@@ -565,25 +644,28 @@ function goalMatches(goal, gyms, visitor, lab) {
     if (covers(goalWords(library))) drills.push({title, href, library});
     else add(title, "Adaptive drill", href, id, library);
   }
-  add("Last 100 Seats · Pair up with Theo", "Human + agent collaboration",
-      base + "#/tasks/boxoffice/1/pair", "solve hard problems with AI agents teamwork pair human collaboration", "systems engineering");
-  for (const item of practiceItems([], [])) {
+  for (const item of practiceItems()) {
+    if (!["Interactive lab", "Skill round"].includes(item.format)) continue;
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
-    const context = item.format === "Agent simulation" ? "AI agent simulation collaboration delegation" : item.format;
-    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, context, item.minutes);
+    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, item.format, item.minutes);
   }
-  add("Stop the retry storm", "Reliability simulation", "/static/try.html" + (visitor ? "?guest=1" : ""), "retries latency", "reliability", 2);
   courses.sort((a,b) => Number(b.exact) - Number(a.exact));
   matches.sort((a,b) => b.hits - a.hits || Number(b.inCourse) - Number(a.inCourse) ||
     b.direct - a.direct || Number(a.offline) - Number(b.offline));
   // A broad course match alone shouldn't fill the list when we found the
   // requested skill, e.g. other NumPy drills for “NumPy broadcasting”.
-  return {courses, drills, matches: matches.filter(item => item.hits === matches[0].hits &&
-    (!courses.length || item.inCourse || item.direct))};
+  const results = matches.filter(item => item.hits === matches[0].hits &&
+    (!courses.length || item.inCourse || item.direct));
+  const papers = discoveries.filter(x => x.doc.format === "Paper");
+  const paths = papers.map(({doc}) => ({title:doc.title, detail:"Paper · arXiv " + doc.arxiv,
+    href:base + "#/" + doc.id, minutes:doc.minutes, paper:doc}));
+  const preferPaper = papers.length && (papers[0].score >= 70 || !results.length ||
+    /\b(papers?|arxiv|research)\b/i.test(goal));
+  return {courses, drills, matches: preferPaper ? paths.concat(results) : results.concat(paths)};
 }
 
 function goalCourse({gym, steps}, visitor) {
-  const root = (visitor ? "/guest" : "") + "#/gym/" + encodeURIComponent(gym.id);
+  const root = (visitor ? "/gyms/" : "#/gym/") + encodeURIComponent(gym.id);
   const stepHref = step => root + "/" + encodeURIComponent(step.slug);
   const tracks = new Map();
   for (const step of steps) {
@@ -598,9 +680,9 @@ function goalCourse({gym, steps}, visitor) {
   const topics = [...tracks].map(([name, items], index) => `<a href="${esc(stepHref(items[0]))}">
     <span class="topic-number">${index + 1}</span><span><b>${esc(name)}</b><small>${count(items.length, "step")}</small></span></a>`);
   return `<article class="goal-course panel">
-    <a class="goal-overview" href="${esc(visitor ? stepHref(steps[0]) : root)}">
+    <a class="goal-overview" href="${esc(root)}">
       ${courseMark(gym)}<span><b>${esc(gym.title)}</b><small>${meta.join(" · ")}</small></span>
-      <span class="goal-open">${visitor ? "Start guest course" : "View full course"} ${studioIcon("arrow")}</span>
+      <span class="goal-open">${gym.preview ? "Preview course" : "View full course"} ${studioIcon("arrow")}</span>
     </a>
     ${topics.length ? `<div class="goal-topics">${topics.slice(0, 3).join("")}</div>` : ""}
     ${topics.length > 3 ? `<details><summary>${count(topics.length - 3, "more topic")}</summary>
@@ -612,18 +694,47 @@ function bindGoal(gyms) {
   const form = view.querySelector(".goal-form");
   if (!form) return; // An invitation or password reset takes priority.
   const visitor = !gyms;
-  const story = view.querySelector(".agent-story");
-  if (story) view.querySelector(".story-jump").onclick = () => {
-    story.querySelector("h2").focus({preventScroll:true});
-    story.scrollIntoView({block:"start"});
-  };
-  // Production loads guest.js only on /guest. Use the anonymous catalog on /.
+  const choices = view.querySelectorAll(".preview-choices button");
+  for (const choice of choices) {
+    choice.onclick = () => {
+      for (const button of choices) {
+        button.setAttribute("aria-pressed", String(button === choice));
+        document.getElementById(button.getAttribute("aria-controls")).hidden = button !== choice;
+      }
+    };
+  }
+  if (view.querySelector(".landing-hero")) {
+    // Jump within the page without replacing a pending post-login route.
+    for (const button of document.querySelectorAll(".landing-nav button")) {
+      button.onclick = () => {
+        const section = view.querySelector("." + button.dataset.section);
+        const title = section.querySelector("h2");
+        title.tabIndex = -1;
+        title.focus({preventScroll: true});
+        section.scrollIntoView();
+      };
+    }
+    // Keep the destination hash for the router, which starts after sign-in.
+    const heading = view.querySelector(".signin-card h2");
+    for (const link of view.querySelectorAll('a[href="#/plans"], a[href="#/compute"]')) {
+      const title = link.hash === "#/plans" ? "Sign in to open Plans" : "Sign in to open Compute";
+      if (location.hash === link.hash) heading.textContent = title;
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        heading.textContent = title;
+        heading.tabIndex = -1;
+        heading.focus();
+      };
+    }
+  }
+  // Search all published activities, including those outside the scratchpad planner.
   let guestCatalog;
   async function guestCourses() {
-    const response = await fetch("/api/guest/courses", {credentials: "omit"});
+    const response = await fetch("/api/guest/courses/search", {credentials: "omit"});
     if (response.ok) guestCatalog = (await response.json()).courses;
     return guestCatalog;
   }
+  research.warm();
   const input = form.querySelector("input");
   const results = view.querySelector(".goal-results");
   input.oninput = () => {
@@ -640,12 +751,13 @@ function bindGoal(gyms) {
     }
     results.hidden = false;
     results.textContent = "Finding practice…";
-    const [catalog, lab] = await Promise.all([
+    const [catalog, lab, engine] = await Promise.all([
       visitor ? guestCatalog || guestCourses().catch(() => null) : gyms,
       import("./numpy-tasks.js").then(module => module.guide ? module : null).catch(() => null),
+      Promise.race([research.load(), new Promise(resolve => setTimeout(resolve, 750))]),
     ]);
     if (!form.isConnected || goal !== input.value.trim() || results.hidden) return;
-    const {courses, drills, matches} = goalMatches(goal, catalog || [], visitor, lab);
+    const {courses, drills, matches} = goalMatches(goal, catalog || [], visitor, lab, research.search(engine, goal));
     const prep = !visitor && /\binterviews?\b/i.test(goal) && /\b(ml|machine learning)\b/i.test(goal) ? interviewPrep.entry(gyms) : "";
     const featured = courses.length || drills.length;
     results.innerHTML = `${courses.length ? `<div class="studio-head"><h2>${visitor ? "Guest courses" : courses.length === 1 ? "Course" : "Courses"}</h2></div>
@@ -663,7 +775,9 @@ function bindGoal(gyms) {
       ${matches.some(item => item.minutes) ? `<select aria-label="Maximum session length" id="session-length">
         <option value="0">Any duration</option><option value="10">Up to 10 min</option>
         <option value="20">Up to 20 min</option><option value="45">Up to 45 min</option></select>` : ""}</div>
-      <div class="goal-list"></div>`);
+      <div data-research></div>
+      <div class="goal-list"></div>
+      <p class="small muted">Missing a topic? <a href="https://github.com/ykirpichev/gymhub/issues/new?template=learning.yml" target="_blank" rel="noopener noreferrer">Request material on GitHub ↗</a> · Public form. Your search stays here.</p>`);
     const limit = results.querySelector("select");
     const list = results.querySelector(".goal-list");
     const links = items => items.map(item => `<a href="${esc(item.href)}">
@@ -673,6 +787,11 @@ function bindGoal(gyms) {
       const minutes = Number(limit?.value || 0);
       const choices = matches.filter(item => !minutes || (item.minutes > 0 && item.minutes <= minutes));
       const plan = !minutes ? prep : "";
+      const round = results.querySelector("[data-research]");
+      round.replaceChildren();
+      if (choices[0]?.paper?.prediction) {
+        research.mount(round, engine, choices.filter(c => c.paper).map(c => c.paper), visitor, {explicit:true});
+      }
       list.innerHTML = plan + links(choices.slice(0, 5)) + (choices.length > 5
         ? `<details class="goal-list"><summary>Show ${choices.length - 5} more</summary></details>` : "");
       const more = list.querySelector("details.goal-list");
@@ -687,7 +806,7 @@ function bindGoal(gyms) {
   };
   const plan = view.querySelector(".goal-plan");
   if (plan) plan.onclick = event => {
-    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) state.planGoal = input.value.trim();
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey) state.planGoal = input.value.trim() || (state.guest ? undefined : "");
   };
 }
 
@@ -731,10 +850,19 @@ function homeWeek(days) {
   describe();
 }
 
+function homeStart(focus) {
+  return `<header class="studio-head">
+      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : '<h1>Home</h1>'}
+      <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
+    </header>
+    <section class="panel daily" data-today></section>
+    ${goalIntro(false, false, focus)}`;
+}
+
 async function renderHome() {
   const here = location.hash;
   setCrumbs([]);
-  const [data, me] = await Promise.all([api("/api/home"), api("/api/me").catch(() => null)]);
+  const [data, me] = await Promise.all([api("/api/home?view=home"), api("/api/me").catch(() => null)]);
   if (location.hash !== here) return;
   if (me) {
     state.me = me;
@@ -765,20 +893,15 @@ async function renderHome() {
         ? `<div>Ready for a boss? <a href="#/gym/${esc(wins.nextBoss.gym.id)}/${esc(wins.nextBoss.problem.slug)}">${esc(wins.nextBoss.problem.title)}</a> <span class="muted">· ${esc(wins.nextBoss.track)}</span></div>` : ""}</div>`
     : "";
 
-  const {last} = summary;
-  const resume = !focus?.step && last && !last.solved
-    ? `<a class="home-resume" href="#/gym/${encodeURIComponent(last.gym.id)}/${encodeURIComponent(last.problem.slug)}">
-        ${courseMark(last.gym)}<span><small>Resume · ${esc(last.gym.title)}</small><b>${esc(last.problem.title)}</b></span>${studioIcon("arrow")}</a>`
-    : "";
+  const firstVisit = !focus && !summary.days.size;
+  const hasAgents = state.me.plan_agent || state.me.can_generate_plans || gyms.some(g => g.tutor || studyPlans.canAsk(g.id));
   const goals = Array.from({length: 7}, (_, i) => `<option value="${i + 1}">${i + 1} day${i ? "s" : ""} / week</option>`).join("");
   view.innerHTML = `<div class="studio goal-home">
-    <header class="studio-head">
-      ${focus ? '<span class="studio-title">Home</span><a class="my-plans" href="#/plans">My plans</a>' : '<h1>Home</h1>'}
-      <a class="button plan-create goal-plan" href="#/plans/new">${studioIcon("plus")}Create plan</a>
-    </header>
-    <section class="panel daily" data-today></section>
-    ${goalIntro(false, false, focus)}
-    ${resume}
+    ${homeStart(focus)}
+    ${guestTransfer.summary()}
+    ${homeCourses(summary.recent)}
+    ${firstVisit && hasAgents ? learningPreview(false) : ""}
+    ${firstVisit && state.me.can_run ? computePreview(false) : ""}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
@@ -805,7 +928,7 @@ async function renderHome() {
         </div>
       </section>
     </details>
-    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and simulations. <a href="#/compute">Set up a worker</a></p>' : ""}
+    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and labs. <a href="#/compute">Set up a worker</a></p>' : ""}
   </div>`;
   dailyPractice.mount(view.querySelector("[data-today]"),focus,state.me.can_run ? data.reviews?.due : []);
   bindGoal(gyms);

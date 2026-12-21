@@ -68,3 +68,54 @@ def test_public_community_gym_still_requires_membership(board):
     guest_course(board.store)
     board.store.set("gym_versions", version_id("basics", 1), {"source": "editor"}, merge=True)
     assert client(board).get("/api/guest/courses/basics/intro").status_code == 404
+
+
+def test_empty_legacy_guest_index_never_scans_or_serves_other_versions(board, monkeypatch):
+    from gymhub.board import gyms
+    from tests.test_poll_cost import _counting
+
+    guest_course(board.store)
+    monkeypatch.setattr(gyms, "_GUEST_INDEX", {"basics": {"sha": "a" * 64, "steps": []}})
+    counter = _counting(board, monkeypatch)
+    guest = client(board)
+    assert guest.get("/api/guest/courses").json() == {"courses": []}
+    assert guest.get("/api/guest/courses/basics/intro").status_code == 404
+    assert counter.reads == 5  # marker + two gyms + version, then one shared index lookup
+    guest_course(board.store, version=2, bundle={"sha": "b" * 64})
+    assert guest.get("/api/guest/courses").json() == {"courses": []}
+
+
+def test_shared_guest_index_invalidates_across_instances_and_during_build(board, monkeypatch):
+    from gymhub import catalog
+    from tests.test_poll_cost import _counting
+
+    guest_course(board.store)
+    other = catalog.Watched(board.store.inner)
+    path = "/api/guest/courses"
+    c = client(board)
+    expected = c.get(path).json()
+    assert expected["courses"]
+    monkeypatch.setattr(board, "store", other)
+    counter = _counting(board, monkeypatch)
+    assert c.get(path).json() == expected
+    assert counter.reads == 1
+    assert c.get(path + "/basics/intro").status_code == 200
+    assert counter.reads <= 5
+    writer = catalog.Watched(other.inner)
+    writer.set("gyms", "basics", {"hidden": True}, merge=True)
+    assert c.get(path).json() == {"courses": []}
+    assert c.get(path + "/basics/intro").status_code == 404
+    writer.set("gyms", "basics", {"hidden": False}, merge=True)
+    claim = counter.claim
+
+    def race(*args):
+        monkeypatch.setattr(counter, "claim", claim)
+        writer.set("gyms", "basics", {"visibility": "private"}, merge=True)
+        return claim(*args)
+
+    monkeypatch.setattr(counter, "claim", race)
+    assert c.get(path).json() == {"courses": []}
+    writer.set("gyms", "basics", {"visibility": "public", "title": "Updated"}, merge=True)
+    assert c.get(path).json()["courses"][0]["title"] == "Updated"
+    writer.delete("gyms", "basics")
+    assert c.get(path).json() == {"courses": []}

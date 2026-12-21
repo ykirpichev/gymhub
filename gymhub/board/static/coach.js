@@ -5,6 +5,23 @@
 const exerciseCoach = (() => {
   const path = (gym, slug) => `#/review/${encodeURIComponent(gym)}/${encodeURIComponent(slug)}`;
   const level = m => m?.mastered_at ? "Mastered" : m?.independent_at ? "Independent" : "";
+  const canChat = (gym, problem) => !problem.study_chat_disabled && !!(gym.tutor || studyPlans.canAsk(gym.id));
+  function attempted(p, lang, code) {
+    const draft = code.trim();
+    return draft.length > 0 && draft !== p.starters?.[lang]?.trim();
+  }
+
+  // Opening the offer leaves the paid request and any unsent question to the learner.
+  function reviewOffer(gym, problem, attempt, openCoach) {
+    if (problem.warmup || !canChat(gym, problem)
+        || !attempted(problem, attempt.lang, attempt.code)) return null;
+    return {label:"Review with Coach", run() {
+      const controls = openCoach().querySelector(".coach-controls");
+      controls.querySelector('[data-ai="review"]').focus({preventScroll:true});
+      controls.scrollIntoView({block:"center"});
+    }};
+  }
+
   const date = stamp => new Date(stamp * 1000).toLocaleString(undefined, {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"});
   function overview(gym, problems, records = {}) {
     const items = problems.filter(p => !p.warmup && (!p.kind || p.kind === "code"));
@@ -18,7 +35,6 @@ const exerciseCoach = (() => {
 
   function mount(host, gym, current, hints) {
     const sessions = new Map();
-    const provider = gym.tutor || studyPlans.canAsk(gym.id);
     const surface = gym.tutor ? "tutor" : "chat";  // which endpoint answers, for the model picker (ai-picker.js)
     const actions = {
       review: "Review my approach", explain: "Explain my last failure", interview: "Interview me",
@@ -45,6 +61,8 @@ const exerciseCoach = (() => {
         || data.jobs?.some(j => j.action === "test" && j.ok);
       q("h3").textContent = p.title || p.slug;
       q(".coach-file").textContent = p.slug + " · " + lang;
+      // A finished check already shows its result and next step in the banner.
+      q(".coach-progress").hidden = !!data.check_id;
       q(".coach-level").textContent = level(m) || (passed ? "Completed" : "Practicing");
       const check = q(".coach-check");
       check.hidden = !state.me?.can_run || !!p.warmup;
@@ -56,14 +74,14 @@ const exerciseCoach = (() => {
       const hint = q("[data-hints]");
       hint.hidden = !p.hints?.length;
       hint.textContent = item.shown ? `Review hints · ${item.shown}/${p.hints.length}` : "Get a first hint";
-      const enabled = provider && !p.study_chat_disabled;
-      q("form").hidden = q(".coach-cost").hidden = !enabled;
+      const enabled = canChat(gym, p);
+      q("form").hidden = q(".coach-cost").hidden = q(".coach-intro").hidden = !enabled;
       q(".coach-prompt").hidden = !!enabled;
       session.failure = data.jobs?.find(j => j.lang === lang && j.finished_at && j.status === "done" && !j.ok && ["test","bench"].includes(j.action));
       for (const b of panel.querySelectorAll("[data-ai]")) {
         const action = b.dataset.ai;
         b.hidden = !enabled || (action === "explain" && !session.failure)
-          || (action === "hint" && item.shown < (p.hints?.length || 0));
+          || (action === "hint" && (data.check_id || item.shown < (p.hints?.length || 0)));
         b.disabled = session.busy;
       }
       const budget = usage?.paused ? " The monthly board budget is exhausted."
@@ -79,10 +97,12 @@ const exerciseCoach = (() => {
       panel.innerHTML = `<div class="coach-file"></div><h3></h3>
         <div class="coach-progress"><strong class="coach-level"></strong><p class="coach-next"></p><a class="coach-check"></a></div>
         <h4>Work through it</h4>
-        <p class="coach-intro">Ask for a hint or review your draft for simpler code, faster approaches and edge cases.</p>
-        <p class="coach-cost"></p>
-        <div class="coach-buttons"><button data-hints></button>
-        ${["hint","review","explain","interview"].map(a => `<button data-ai="${a}">${actions[a]}</button>`).join("")}</div>
+        <div class="coach-controls">
+          <p class="coach-intro">Choose <b>Review my approach</b> to check edge cases and compare runtime and memory use with a faster or simpler alternative.</p>
+          <p class="coach-cost"></p>
+          <div class="coach-buttons"><button data-hints></button>
+          ${["hint","review","explain","interview"].map(a => `<button data-ai="${a}">${actions[a]}</button>`).join("")}</div>
+        </div>
         <div class="coach-prompt"><p>What should happen on the smallest valid input? Trace it before running your code.</p>
           <button>Next question</button><p class="small muted">AI coaching is unavailable here. These prompts work offline.</p></div>
         <div class="coach-log" role="log" aria-label="Coaching conversation"></div>
@@ -122,7 +142,7 @@ const exerciseCoach = (() => {
         const question = ["ask","feedback"].includes(action) ? input.value.trim() : "";
         if (!question && ["ask","feedback"].includes(action)) return;
         const status = q(".coach-status");
-        if (["interview","review","feedback"].includes(action) && (!code.trim() || code.trim() === p.starters?.[lang]?.trim())) {
+        if (["interview","review","feedback"].includes(action) && !attempted(p, lang, code)) {
           status.textContent = "Write your first attempt, then come back for feedback.";
           return;
         }
@@ -139,6 +159,17 @@ const exerciseCoach = (() => {
           }
           const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 32;
           renderSelectionAnswer(reply.lastChild, text, complete);
+          if (complete && action === "review" && state.me?.can_run) {
+            for (const block of reply.lastChild.querySelectorAll("pre > code")) {
+              const compare = document.createElement("button");
+              compare.textContent = "Compare performance";
+              compare.onclick = () => compareSolutions({
+                gym:gym.id, slug:p.slug, lang, original:code, alternative:block.textContent,
+                select:document.querySelector("#ide-run-on, #run-on")
+              });
+              block.parentElement.after(compare);
+            }
+          }
           if (follow) log.scrollTop = log.scrollHeight;
         }
         refresh();
@@ -196,5 +227,5 @@ const exerciseCoach = (() => {
     refresh();
     return refresh;
   }
-  return {mount, level, overview, path};
+  return {mount, level, overview, path, reviewOffer, canChat};
 })();

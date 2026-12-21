@@ -19,6 +19,15 @@ def test_exercise_coach_ui(live_board, tmp_path):
     def worker():
         while not stop.wait(0.1):
             for key, job in store.where("jobs", "status", "queued"):
+                if jobqueue.comparison(job):
+                    assert job["isolated"] and job["options"] == {"comparison": True, "runs": 7}
+                    store.set("jobs", key, {"status": "running", "runner": "box", "host": "box", "hardware": "CPU"}, merge=True)
+                    ms = "2.0000" if "my draft" in job["code"] else "1.0000"
+                    ok = "broken" not in job["code"]
+                    output = f"  time    {ms} ms median   min {ms}  max {ms}  7 runs" if ok else "Wrong result"
+                    output += f"\n  peak    rss 33554432 bytes\n  peak    python {4096 if ms == '2.0000' else 8192} bytes"
+                    assert jobqueue.complete(store, key, "box", {"status": "done", "ok": ok, "output": output})
+                    continue
                 if job["action"] not in ("test", "run"):
                     continue
                 if job["action"] == "test":
@@ -98,6 +107,21 @@ def test_independent_then_mastery(board, people):
     assert people["bob"].get("/api/gyms/g1").json()["mastery"] == {}
 
 
+def test_check_chat_respects_gym_settings_and_preserves_credit(board, people, claude):
+    from tests.test_tutor import _ask
+
+    _gym(board, visibility="public")
+    eve = people["eve"]
+    check = start(eve)
+    assert not check["gym"]["tutor"] and check["tutor_after_pass"]
+    earned = grade(board, eve, check)
+    assert _ask(eve, "ask", code="scratch", question="Can I simplify this?").is_success
+    assert eve.get("/api/gyms/g1").json()["mastery"]["p"] == earned
+    board.store.set("gyms", "g1", {"tutor": False}, merge=True)
+    disabled = start(eve)
+    assert not disabled["tutor_after_pass"] and disabled["problem"]["study_chat_disabled"]
+
+
 def test_guidance_and_fresh_retry(board, people):
     _gym(board, visibility="public")
     eve = people["eve"]
@@ -151,6 +175,10 @@ def test_coach_can_show_a_simplification(board, people, claude):
         reply = _ask(people["eve"], action, code="return sum(list(values))", question="Can I simplify this?")
         assert reply.json()["text"] == answer
         assert "simplification" in claude.calls[-1]["system"][0]["text"]
+        if action == "review":
+            prompt = claude.calls[-1]["messages"][0]["content"]
+            assert "one concrete alternative" in prompt and "time and extra space" in prompt
+            assert "Never invent speedups" in prompt
 
 
 def test_coding_selection_and_review_keep_code_and_mark_assistance(board, people, monkeypatch):
@@ -242,7 +270,7 @@ def test_tutor_stream_charges_once_and_checks_guided_replies(board, people, clau
     claude.reply.content[0].text = "def solve(a): return 42"
     guided = eve.post(url, headers=headers, json={"action": "hint"})
     assert "implementation yours" in guided.json()["text"] and "42" not in guided.text
-    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.001")
+    monkeypatch.setenv("GYMHUB_TUTOR_MONTHLY_USD", "0.0008")
     assert eve.post(url, headers=headers, json=body).status_code == 429
     assert len(claude.calls) == 2
 

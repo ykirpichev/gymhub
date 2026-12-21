@@ -11,15 +11,18 @@ async function check(browser, width) {
   page.on("pageerror", error => errors.push(error.message));
   const origin = "http://gymhub.test";
   let published = false;
+  let uid = "maya";
   const solved = {exercises: {shard_merge: {langs: {python: {first_solved: 1}}}}};
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
     const key = url.pathname;
-    if (key === "/" || key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], key === "/" ? "index.html" : path.basename(key))});
+    if (key === "/" || key === "/guest") return route.fulfill({path: path.join(process.argv[2], "index.html")});
+    if (key.startsWith("/static/")) return route.fulfill({path: path.join(process.argv[2], path.basename(key))});
     if (route.request().method() !== "GET") errors.push(key);
+    if (key.startsWith("/api/gyms/") && url.searchParams.get("view") !== "progress") errors.push(key);
     const fixtures = {
-      "/api/me": {user: {name: "Maya", uid: "maya"}, can_run: true, env_tasks: false, auth: "local"},
+      "/api/me": {user: {name: uid, uid}, can_run: true, env_tasks: false, auth: "local"},
       "/api/home": {gyms: [], runners: []}, "/api/runners": {runners: []},
       "/api/gyms/flash-attention": {progress: solved}, "/api/gyms/flash-kernels": {problems: published ? [{slug:"shard_merge_triton"}] : [], progress: {exercises: {}}},
     };
@@ -33,18 +36,18 @@ async function check(browser, width) {
   assert.equal(await page.locator(".paper-step[open]").count(), 1);
   // Every reading link points at a page of the cited PDF, and claims are labelled as the authors'.
   const pages = await page.locator(".paper-read a").evaluateAll(as => as.map(a => a.href));
-  assert(pages.length && pages.every(href => /^https:\/\/arxiv\.org\/pdf\/2205\.14135#page=\d+$/.test(href)));
+  assert(pages.length && pages.every(href => /^https:\/\/arxiv\.org\/pdf\/2205\.14135v2#page=\d+$/.test(href)));
   assert.match(await page.locator(".paper-step[open] .paper-claims").innerText(), /The authors claim/);
-  await page.getByText("Try the 20-minute reading path").click();
-  await page.locator(".paper-head small").filter({hasText:"20 min"}).waitFor();
+  await page.locator('.pr-modes a[href$="/understand"]').click();
+  await page.locator(".paper-head > small").filter({hasText:"15 min"}).waitFor();
   const pageLink = page.locator("#step-problem .paper-read a").first();
-  assert.equal(await pageLink.getAttribute("href"), "https://arxiv.org/pdf/2205.14135#page=6");
+  assert.equal(await pageLink.getAttribute("href"), "https://arxiv.org/pdf/2205.14135v2#page=6");
   assert.match(await page.locator("#step-problem .paper-claims").innerText(), /forward \+ backward, batch 64/);
   await page.locator("#step-problem [data-skip]").click();
   await page.reload();
   await page.locator("#step-equation[open]").waitFor();
-  assert.match(await page.locator("#step-problem summary").innerText(), /skipped/);
-  await page.locator("#step-problem summary").click();
+  assert.match(await page.locator("#step-problem > summary").innerText(), /skipped/);
+  await page.locator("#step-problem > summary").click();
   // Step 1: a wrong answer does not count, the right one marks the step and offers the next.
   const step1 = page.locator("#step-problem");
   await step1.locator("input[value='1']").check();
@@ -104,7 +107,7 @@ async function check(browser, width) {
   await fits();
   // A board can publish the second package later. Use the real course registration.
   published = true;
-  await page.getByText("Switch to the full paper path").click();
+  await page.locator('.pr-modes a[href$="/master"]').click();
   await page.locator('#prove a[href="#/gym/flash-attention/shard_merge_triton"]').waitFor();
   assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);
   await page.locator("#step-recall summary").click();
@@ -112,6 +115,30 @@ async function check(browser, width) {
   await fits();
   await page.goto(origin + "/#/");
   await page.locator(".paper-feature a.button").filter({hasText: "5 of 5 done"}).waitFor();
+  // A different member in the same browser must start fresh, even with unowned legacy data.
+  uid = "ben";
+  await page.reload();
+  assert.match(await page.locator(".paper-feature a.button").innerText(), /Start reading/);
+  await page.evaluate(() => localStorage.setItem("gymhub:papers:v1:flash-attention",
+    JSON.stringify({done:["problem"], recall:"revealed"})));
+  await page.locator(".paper-feature a.button").click();
+  await page.locator("#step-problem").waitFor();
+  assert.equal(await page.locator(".paper-step.done").count(), 0);
+  assert(await page.locator("#step-problem .paper-feedback").isHidden());
+  assert.equal(await page.locator("[data-recall]").textContent(), "");
+  await page.locator("#step-problem [data-skip]").click();
+  await page.reload();
+  await page.locator("#step-equation[open]").waitFor();
+  await page.goto(origin + "/guest#/papers/flash-attention/quick");
+  await page.locator("#step-problem[open]").waitFor();
+  assert.equal(await page.locator(".paper-step.done").count(), 0);
+  await page.locator("#step-problem .paper-reveal").click();
+  await page.reload();
+  await page.locator("#step-problem.done").waitFor();
+  uid = "maya";
+  await page.goto(origin + "/#/papers/flash-attention");
+  assert.match(await page.locator(".paper-head [role=status]").innerText(), /All reading steps done/);
+  assert.match(await page.locator("[data-recall]").textContent(), /First prediction missed/);
   assert.deepEqual(errors, []);
   await page.close();
 }

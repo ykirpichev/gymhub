@@ -1,0 +1,196 @@
+{
+  "short": "Freehand",
+  "topic": "harnesses",
+  "blurb": "Who should decide when to compress memory or stop a command? Freehand tests how the answer changes across model tiers.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Locate the decision maker",
+      "minutes": 3,
+      "read": [
+        {
+          "label": "Design motivation",
+          "page": 1,
+          "find": "the model has seen the task"
+        }
+      ],
+      "aid": "A preset workflow can save a model from planning every step. It can also insist on a costly sequence when a short check would settle the problem. Freehand moves choices about execution and memory into the model’s hands.",
+      "claims": [
+        {
+          "text": "The authors identify choices that conventional harnesses make before seeing the task.",
+          "page": 1,
+          "quote": "the model has seen the task"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which choice is a workflow preset?",
+        "choices": [
+          [
+            "Always inspect the entire project before editing.",
+            true
+          ],
+          [
+            "Track the elapsed time.",
+            false
+          ],
+          [
+            "Record whether a test passed.",
+            false
+          ]
+        ],
+        "why": "A required sequence constrains how the agent starts. The other two provide observations.",
+        "hint": "Distinguish an instruction from a measurement."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Give the model a meter",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Runtime design",
+          "page": 3,
+          "find": "reports context size, tokens, cost"
+        }
+      ],
+      "aid": "The model can choose a command timeout and edit its conversation history as a file. Each turn provides feedback about elapsed time, context size and cost. That feedback lets the model decide when pruning is worth the risk of losing a useful detail.",
+      "claims": [
+        {
+          "text": "The runtime exposes resource use after each turn.",
+          "page": 3,
+          "quote": "reports context size, tokens, cost"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "What would let a model manage memory in this design?",
+        "choices": [
+          [
+            "An automatic reset at a fixed threshold.",
+            false
+          ],
+          [
+            "Editable history plus information about context use.",
+            true
+          ],
+          [
+            "A read-only archive hidden from the model.",
+            false
+          ]
+        ],
+        "why": "The agent needs both a signal and a way to act on it.",
+        "hint": "Which choice provides observation and control?"
+      }
+    },
+    {
+      "id": "results",
+      "title": "Compare the frontier runs",
+      "minutes": 5,
+      "read": [
+        {
+          "label": "Main comparison",
+          "page": 6,
+          "find": "+5.1 pp on average (up to +7.9 pp on OSWorld"
+        }
+      ],
+      "aid": "Across 11 frontier settings the authors report a 5.1 percentage point mean advantage over each model’s first-party harness. These settings use three model families across five domains. The average describes that mix. A model outside the comparison deserves a separate test.",
+      "claims": [
+        {
+          "text": "The reported mean advantage is 5.1 percentage points.",
+          "page": 6,
+          "quote": "+5.1 pp on average (up to +7.9 pp on OSWorld"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Does this imply every setting improved by 5.1 points?",
+        "choices": [
+          [
+            "Yes, it is a paired comparison.",
+            false
+          ],
+          [
+            "No, individual differences can vary.",
+            true
+          ],
+          [
+            "Yes, all benchmarks use the same tasks.",
+            false
+          ]
+        ],
+        "why": "A mean summarizes the differences without forcing them to match.",
+        "hint": "Consider how an average is computed."
+      },
+      "prediction": {
+        "prompt": "Across the 11 frontier settings, did at least one first-party harness outscore Freehand?",
+        "options": [
+          "Yes, in some settings.",
+          "No, Freehand led in all 11."
+        ],
+        "correct": 1,
+        "why": "The authors report a consistent direction for the frontier comparisons, with varying margins."
+      }
+    },
+    {
+      "id": "new",
+      "title": "Change the model tier",
+      "minutes": 4,
+      "read": [
+        {
+          "label": "Table 8",
+          "page": 23,
+          "find": "first-party harness scores higher"
+        },
+        {
+          "label": "Figure 5, tier comparison",
+          "page": 10,
+          "find": "Figure 5"
+        }
+      ],
+      "aid": "On Terminal-Bench 4 the direction reverses for all three lower-tier models. For instance, GPT-6 Sol scores 34.9% with Codex and 29.2% with Freehand. The pattern suggests a deployment test that crosses each target model with each harness on the same tasks.",
+      "claims": [
+        {
+          "text": "All three lower-tier comparisons favor the first-party harness.",
+          "page": 23,
+          "quote": "first-party harness scores higher"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "How many percentage points does Codex lead by in this example?",
+        "answer": 5.7,
+        "tolerance": 0.001,
+        "why": "34.9 minus 29.2 is 5.7 points.",
+        "hint": "Use an absolute difference."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Try a new case from memory",
+      "minutes": 3,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "You switch to a smaller model to save money. How should you choose its harness?",
+        "choices": [
+          [
+            "Keep the winner from the largest model automatically.",
+            false
+          ],
+          [
+            "Pick the one with fewer tools.",
+            false
+          ],
+          [
+            "Compare both on the same work and measure quality and cost together.",
+            true
+          ]
+        ],
+        "why": "Changing the model can reverse the ranking. Paired tasks reveal whether the savings survive.",
+        "hint": "Which part of the system changed?"
+      }
+    }
+  ]
+}

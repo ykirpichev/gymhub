@@ -11,7 +11,7 @@ const paperPaths = (() => {
 
   const papers = {
     "flash-attention": {
-      id: "flash-attention",
+      id: "flash-attention", topic: "ai-infra",
       title: "FlashAttention",
       full: "FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness",
       authors: "Dao, Fu, Ermon, Rudra and Ré · NeurIPS 2022",
@@ -183,10 +183,15 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       ...step, ...quickSteps[step.id], claims:step.id === "problem" ? step.claims.slice(-1) : []
     }))};
   }
+  const quickMinutes = quickPath(papers["flash-attention"]).steps.reduce((sum, step) => sum + step.minutes, 0);
 
   // Markdown and KaTeX come from a CDN. If they did not load, show the plain text.
   const text = source => typeof md === "function" && window.marked && window.DOMPurify ? md(source) : `<p>${esc(source)}</p>`;
-  const storeKey = id => "gymhub:papers:v1:" + id;
+  function storeKey(id) {
+    // The old shared v1 records have no owner. Never assign them to the next account to sign in.
+    const uid = !guestMode() && state.me?.user?.uid;
+    return uid ? `gymhub:papers:v2:${encodeURIComponent(uid)}:${id}` : "gymhub:guest:v1:papers:" + id;
+  }
   function load(id) {
     try { return JSON.parse(localStorage.getItem(storeKey(id))) || {done: []}; } catch { return {done: []}; }
   }
@@ -197,6 +202,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   const base = () => guestMode() ? "/guest" : "";
   const studyHref = (paper, slug) => guestMode() ? `/study/${paper.course}#${slug}` : `#/gym/${paper.course}/study/${slug}`;
   const pathHref = id => `#/papers/${id}`;
+  const pageOf = (paper, n) => `${paper.pdf}#page=${n}`;
 
   // The interactive part of step 2: the same two blocks merged two ways.
   function mergeLab() {
@@ -268,20 +274,43 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </form>`;
   }
 
+  function predictionHtml(prediction, pick) {
+    const {prompt, options, correct, why} = prediction;
+    const answered = pick !== undefined;
+    const lead = pick === -1 ? "Reported outcome" : pick === correct ? "You predicted it" : "The authors found the opposite";
+    return `<section class="paper-predict">
+      <span class="paper-tag">Predict the result · ungraded</span>
+      <p><b>${esc(prompt)}</b></p>
+      ${answered ? `<p tabindex="-1" role="status"><b>${lead} — ${esc(options[correct])}</b> ${esc(why)}</p>`
+        : `<div>${options.map((option, i) => `<button type="button" data-pick="${i}">${esc(option)}</button>`).join("")}</div>
+           <button type="button" class="paper-reveal" data-pick="-1">Go straight to the evidence</button>`}
+    </section>`;
+  }
+
   function stepHtml(paper, step, index, data, open) {
     const done = data.done.includes(step.id);
-    const reads = (step.read || []).map(([label, n]) => `<a href="${page(n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
-    const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">(their measurements, on A100 GPUs; not re-run by GymHub)</span>
-      <ul>${step.claims.map(([text, n]) => `<li>${esc(text)} <a href="${page(n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a></li>`).join("")}</ul></div>` : "";
+    const pick = data.predictions?.[step.id] ?? (done ? -1 : undefined);
+    const reads = (step.read || []).map(([label, n]) => `<a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">${esc(label)} · p. ${n} ↗</a>`).join("");
+    const claims = (step.claims || []).length ? `<div class="paper-claims"><b>The authors claim</b> <span class="muted small">${esc(paper.claimsNote || "(their measurements, on A100 GPUs; not re-run by GymHub)")}</span>
+      <ul>${step.claims.map(([text, n, quote]) => `<li>${esc(text)} <a href="${pageOf(paper, n)}" target="_blank" rel="noopener noreferrer">p. ${n}</a>${quote ? `<q class="paper-quote">${esc(quote)}</q>` : ""}</li>`).join("")}</ul></div>` : "";
     return `<details class="panel paper-step${done ? " done" : ""}" id="step-${step.id}" data-id="${step.id}" ${open ? "open" : ""}>
       <summary><span class="paper-num">${done ? "✓" : index + 1}</span><span class="paper-step-title"><b>${esc(step.title)}</b>
         <small>${step.minutes} min${done ? " · done" : data.skipped?.includes(step.id) ? " · skipped" : ""}</small></span>${studioIcon("chevron")}</summary>
       <div class="paper-step-body">
+        ${step.prediction ? predictionHtml(step.prediction, pick) : ""}
+        <div class="paper-evidence" ${step.prediction && pick === undefined ? "hidden" : ""}>
         ${reads ? `<div class="paper-read"><b>${studioIcon("book")} In the paper</b>${reads}</div>` : ""}
-        <div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>
+        ${paper.guide && !step.recall ? '<div class="pw-links pw-guide-link"><button data-discuss-step>Discuss section</button><button data-keep-step>Pin beside guide</button></div>' : ""}
+        ${step.aid ? `<div class="paper-aid"><span class="paper-tag">Reading aid · GymHub's explanation</span>${text(step.aid)}</div>` : ""}
+        ${step.expanded ? `<details class="pr-expand"><summary>Read the full explanation</summary><div class="paper-aid">${text(step.expanded)}</div></details>` : ""}
+        ${paperReader.derivation(paper,step)}
+        ${paper.guide?.figureStep === step.id ? paperReader.figure(paper) : ""}
+        ${step.exercise ? `<aside class="pr-exercise"><b>${esc(step.exercise[1])} · ${step.exercise[0]} min</b><p>${esc(step.exercise[2])}</p></aside>` : ""}
+        ${paperStudy.enabled(paper) ? paperLabs.html(paper,step.id) : ""}
         ${step.lab ? mergeLab() : ""}
         ${claims}
         ${checkHtml(step, data)}
+        </div>
         ${!done && !step.recall ? `<button class="small-button ghost" data-skip="${step.id}">Skip this step for now</button>` : ""}
         ${step.study ? `<p class="small"><a href="${studyHref(paper, step.study)}">Go deeper in the study reader →</a></p>` : ""}
       </div>
@@ -289,6 +318,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
   }
 
   function proveHtml(paper, solved, hasMerge = false) {
+    if (!(paper.prove || []).length) return nextHtml(paper);
     const exercises = [...paper.prove];
     if (hasMerge) exercises.splice(1, 0, {
       slug:"shard_merge_triton", title:"Merge shard summaries on one GPU",
@@ -301,18 +331,18 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         ${hasMerge ? "Then use the same rule on the GPU. Convert a nonempty shard’s summary to log-sum-exp with m + ln(ℓ)." : "Try the GPU kernel when a runner is available."}</p>
       <div class="paper-prove-list">${exercises.map(item => {
         const ok = solved.has(item.slug);
-        const href = `${guest ? "/" : ""}#/gym/${paper.course}/${item.slug}`;
+        const href = guest ? `/gyms/${flashCourse.runtime(paper.course,item.slug)}/${item.slug}` : `#/gym/${paper.course}/${item.slug}`;
         return `<a href="${href}" class="${ok ? "solved" : ""}"><span><b>${ok ? "✓ " : ""}${esc(item.title)}</b><small>${esc(item.detail)}</small></span>${studioIcon("arrow")}</a>`;
       }).join("")}</div>
-      ${guest ? `<p class="muted small">Choose an exercise to sign in and open it. Your reading progress stays in this browser.</p>` : ""}
+      ${guest ? `<p class="muted small"><a data-paper-signin href="/?signin=1#/papers/${esc(paper.id)}">Sign in</a> to save grades and run the kernel on a GPU.</p>` : ""}
     </section>`;
   }
 
   async function exerciseStatus(paper) {
     const solved = new Set();
-    if (guestMode() || typeof api !== "function") return {solved};
+    if (!paper.course || guestMode() || typeof api !== "function") return {solved};
     const lists = await Promise.all([paper.course, "flash-kernels"].map(gym =>
-      api(`/api/gyms/${encodeURIComponent(gym)}`).catch(() => null)));
+      api(`/api/gyms/${encodeURIComponent(gym)}?view=progress`).catch(() => null)));
     for (const gym of lists)
       for (const [slug, entry] of Object.entries(gym?.progress?.exercises || {}))
         if (Object.values(entry?.langs || {}).some(lang => lang?.first_solved)) solved.add(slug);
@@ -321,32 +351,353 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     return {solved, hasMerge};
   }
 
-  function list() {
+  async function list() {
     if (typeof setCrumbs === "function") setCrumbs([["Papers", null]]);
     document.title = "Papers · GymHub";
     view.innerHTML = `<div class="studio papers">
-      <header class="studio-head"><h1>Read a paper fast</h1></header>
-      <p class="papers-lead">Choose a 20-minute first read or explore the full paper path. Both share your progress. Then check your understanding with a CPU exercise and a GPU kernel.</p>
-      ${Object.values(papers).map(paperCard).join("")}
+      <header class="studio-head">
+        <div><h1>Paper library</h1>
+          <p class="papers-lead">Skim in 3 minutes, understand the method in 15 or spend about 45 minutes on the full guide.</p></div>
+        <button class="studio-link" aria-expanded="false" aria-controls="paper-import">${studioIcon("plus")} Open by link</button>
+      </header>
+      <div id="paper-import" hidden>${anyPaperHtml()}</div>
+      ${paperStudy.library()}
+      <div data-library><p role="status">Loading papers…</p></div>
+      <div data-admin></div>
     </div>`;
+    const toggle = view.querySelector('[aria-controls="paper-import"]');
+    const panel = view.querySelector("#paper-import");
+    toggle.onclick = () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      if (!panel.hidden) panel.querySelector("input, a").focus();
+    };
+    bindAnyPaper(view);
+    const slot = view.querySelector("[data-library]");
+    const cards = await library.cards();
+    if (!slot.isConnected) return;
+    const builtIn = Object.values(papers).map(p => ({
+      ...p, steps: p.steps.length, minutes: p.steps.reduce((sum, step) => sum + step.minutes, 0)
+    }));
+    browse(slot, [...builtIn, ...(cards || [])]);
+    if (!cards) {
+      slot.insertAdjacentHTML("afterbegin", '<p role="alert">More papers could not load. <button class="small-button">Retry</button></p>');
+      slot.querySelector("button").onclick = list;
+    }
+    const admin = view.querySelector("[data-admin]");
+    if (admin && !guestMode() && typeof state === "object" && state.me?.user?.is_admin) paperAdmin.render(admin);
   }
 
-  function paperCard(paper) {
-    const data = load(paper.id);
-    const total = paper.steps.length, done = paper.steps.filter(s => data.done.includes(s.id)).length;
-    const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
-    return `<a class="panel paper-card" href="${base()}${pathHref(paper.id)}">
-      <span class="studio-mark blue">${studioIcon("book")}</span>
-      <span class="paper-card-body"><small>Paper · arXiv ${esc(paper.arxiv)}</small><b>${esc(paper.title)}</b>
-        <span class="muted">${esc(paper.blurb)}</span>
-        <span class="small">${done ? `${done} of ${total} steps done` : `${total} steps · about ${minutes} min reading`} · then a GPU-graded build</span></span>
+  function browse(slot, cards) {
+    const pageSize = 8;
+    const counts = new Map();
+    const entries = cards.map(card => {
+      const topics = [...new Set(paperTopics(card))];
+      if (!topics.length) topics.push("other");
+      for (const topic of topics) counts.set(topic, (counts.get(topic) || 0) + 1);
+      const {done = []} = load(card.id);
+      const completed = Object.hasOwn(papers, card.id) ? papers[card.id].steps.filter(s => done.includes(s.id)).length
+        : Math.min(done.length, card.steps);
+      const progress = !completed ? "new" : completed === card.steps ? "done" : "started";
+      const text = [card.full, card.title, "arXiv " + card.arxiv, card.blurb, ...topics.map(topicLabel)].join(" ").toLowerCase();
+      // The Master path includes extra work on the method and results (paper-reader.js).
+      const minutes = card.steps >= 4 ? Math.max(45, card.minutes || 0) : card.minutes;
+      return {card, topics, completed, progress, text, minutes};
+    });
+    const topics = [...counts.keys()].sort((a,b) => topicLabel(a).localeCompare(topicLabel(b)));
+    slot.innerHTML = `<div class="paper-filters" role="search" aria-label="Paper library">
+        <label>${studioIcon("search")}<input type="search" placeholder="Search papers or arXiv ID" aria-label="Search papers"></label>
+        <select aria-label="Filter by topic"><option value="">All topics</option>
+          ${topics.map(t => `<option value="${esc(t)}">${esc(topicLabel(t))} (${counts.get(t)})</option>`).join("")}
+        </select>
+        <select aria-label="Filter by progress"><option value="">All progress</option>
+          <option value="new">Not started</option><option value="started">In progress</option><option value="done">Completed</option>
+        </select>
+        <select aria-label="Sort papers"><option value="">Library order</option>
+          <option value="time">Shortest first</option><option value="title">Title A–Z</option>
+        </select>
+      </div>
+      <div class="paper-results">
+        <span role="status"></span><button data-clear hidden>Clear filters</button>
+        <label><input type="checkbox"> Show summaries</label>
+      </div>
+      <div class="panel paper-list">
+        <div data-cards tabindex="-1"></div>
+        <nav aria-label="Paper pages" hidden><button>Previous</button><span></span><button>Next</button></nav>
+      </div>`;
+    const search = slot.querySelector("input");
+    const [topic, progress, sort] = slot.querySelectorAll("select");
+    const summaries = slot.querySelector('[type="checkbox"]');
+    const results = slot.querySelector("[data-cards]");
+    const clear = slot.querySelector("[data-clear]");
+    const pager = slot.querySelector("nav");
+    const [prev, next] = pager.querySelectorAll("button");
+
+    // Keep the selection on this history entry when returning from a paper.
+    const saved = history.state?.paperList || {};
+    search.value = saved.query || "";
+    if (counts.has(saved.topic)) topic.value = saved.topic;
+    progress.value = saved.progress || "";
+    sort.value = saved.sort || "";
+    summaries.checked = !!saved.summaries;
+    let page = saved.page || 1;
+    function update() {
+      const query = search.value.trim().toLowerCase();
+      const matches = entries.filter(e => (!topic.value || e.topics.includes(topic.value)) &&
+        (!progress.value || e.progress === progress.value) && e.text.includes(query));
+      if (sort.value === "time") matches.sort((a,b) => a.minutes - b.minutes);
+      if (sort.value === "title") matches.sort((a,b) => a.card.title.localeCompare(b.card.title));
+      const total = matches.length, pages = Math.ceil(total / pageSize);
+      page = Math.max(1, Math.min(page, pages));
+      const start = (page - 1) * pageSize;
+      clear.hidden = !(query || topic.value || progress.value);
+      slot.querySelector("[role=status]").textContent = !total ? "No papers match" :
+        (pages > 1 ? `${start + 1}–${Math.min(start + pageSize, total)} of ` : "") + `${total} paper${total === 1 ? "" : "s"}`;
+      results.innerHTML = matches.slice(start, start + pageSize).map(libraryCard).join("") ||
+        '<p class="muted">Try a different search or clear the filters.</p>';
+      results.classList.toggle("with-summaries", summaries.checked);
+      pager.hidden = pages <= 1;
+      pager.querySelector("span").textContent = `Page ${page} of ${pages}`;
+      prev.disabled = page === 1;
+      next.disabled = page >= pages;
+      history.replaceState({...history.state, paperList: {page, query:search.value, topic:topic.value,
+        progress:progress.value, sort:sort.value, summaries:summaries.checked}}, "");
+    }
+    function turn(target) {
+      page = target;
+      update();
+      results.focus({preventScroll:true});
+      slot.scrollIntoView({block:"start"});
+    }
+    prev.onclick = () => turn(page - 1);
+    next.onclick = () => turn(page + 1);
+    search.oninput = topic.onchange = progress.onchange = sort.onchange = () => {
+      page = 1;
+      update();
+    };
+    summaries.onchange = update;
+    clear.onclick = () => {
+      search.value = topic.value = progress.value = "";
+      page = 1;
+      update();
+      search.focus();
+    };
+    update();
+  }
+
+  // "Read any paper": paste an arXiv or Hugging Face link; the board opens its path or drafts one on the spot.
+  function anyPaperHtml() {
+    if (guestMode()) return `<p class="small muted paper-any"><a href="/?signin=1#/papers">Sign in</a> to open any arXiv paper as a paper path.</p>`;
+    return `<form class="panel paper-any" data-any>
+      <label for="paper-any-link"><b>Read any paper</b> <span class="muted small">Paste an arXiv or Hugging Face paper link. If GymHub has no path for it yet, one is drafted from the PDF now (about a minute).</span></label>
+      <div class="paper-any-row"><input id="paper-any-link" type="url" inputmode="url" placeholder="https://arxiv.org/abs/2205.14135" autocomplete="off" required>
+        <button class="button primary">Open</button></div>
+      <p class="small" role="status" data-any-status></p>
+    </form>`;
+  }
+
+  function bindAnyPaper(root) {
+    const form = root.querySelector("[data-any]");
+    if (!form) return;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = form.querySelector("[data-any-status]"), button = form.querySelector("button");
+      button.disabled = true;
+      status.textContent = "Looking for the paper…";
+      const slow = setTimeout(() => { status.textContent = "Reading the PDF and drafting a path. This takes about a minute; claims are checked against the PDF before you see them."; }, 1200);
+      try {
+        const found = await api("/api/papers/read", {method: "POST", body: JSON.stringify({arxiv: form.querySelector("input").value})});
+        location.hash = pathHref(found.id);
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        clearTimeout(slow);
+        button.disabled = false;
+      }
+    };
+  }
+
+  function libraryCard({card, topics, completed, progress, minutes}) {
+    const [primary, ...tags] = topics;
+    const meta = [`arXiv ${card.arxiv}`, card.submitted, ...tags.map(topicLabel),
+      card.course && "GPU build"].filter(Boolean);
+    const steps = progress === "done" ? "Completed ✓" : completed ? `${completed} of ${card.steps} steps done` : `${card.steps} steps`;
+    return `<a class="paper-card" href="${base()}${pathHref(esc(card.id))}">
+      <span class="paper-card-body"><b>${esc(card.title)}</b>
+        <small>${esc(meta.join(" · "))}
+          ${card.status && card.status !== "published" ? ` · <strong class="paper-status">${esc(card.status)}</strong>` : ""}</small>
+        ${card.blurb ? `<span class="paper-blurb">${esc(card.blurb)}</span>` : ""}</span>
+      <span class="paper-topic" data-topic="${esc(primary)}">${esc(primary === "rsi" ? "RSI" : topicLabel(primary))}</span>
+      <span class="paper-time"><span>${studioIcon("clock")}${card.steps >= 4 ? "3–" : ""}${esc(minutes)} min</span>
+        <small class="${completed ? "paper-started" : ""}">${esc(steps)}</small></span>
       ${studioIcon("arrow")}</a>`;
   }
 
-  async function render(parts) {
+  const paperTopics = card => [card.topic, ...(card.tags || [])].filter(Boolean);
+  const TOPICS = {rsi: "Recursive self-improvement (RSI)", harnesses: "Agent harnesses", reports: "Model training reports",
+    "ai-infra": "AI infra", llm: "LLMs", agents: "Agents", robotics: "Robotics", vision: "Vision", audio: "Audio",
+    medical: "Medical AI", evaluation: "Evaluation", other: "Research"};
+  const topicLabel = topic => TOPICS[topic] || topic;
+
+  // Papers an admin imported from arXiv (gymhub/board/papers.py): drafted by a model from the PDF, every quoted
+  // claim checked against its page. Published ones are public; admins also open drafts.
+  const library = (() => {
+    const cache = new Map();
+    async function get(url) {
+      const response = await fetch(url, {credentials: "same-origin", headers: {"X-Gymhub": "1"}});
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }
+    return {
+      async cards() {
+        if (guestMode() && publicLibrary.data.papers) return publicLibrary.data.papers;
+        try { return (await get("/api/guest/papers")).papers || []; } catch { return null; }
+      },
+      async path(id) {
+        if (guestMode() && publicLibrary.data.paper?.id === id) return publicLibrary.data.paper;
+        if (cache.has(id)) return cache.get(id);
+        let found = null;
+        try { found = await get(`/api/guest/papers/${encodeURIComponent(id)}`); } catch {}
+        if (!found && !guestMode() && typeof api === "function") {
+          try { found = await api(`/api/papers/${encodeURIComponent(id)}`); } catch {}
+        }
+        if (found && !found.status) cache.set(id, found);
+        return found;
+      },
+      forget(id) { id ? cache.delete(id) : cache.clear(); },
+      banner(paper) {
+        if (!paper.drafted && !paper.status) return "";
+        const fresh = paper.status === "fresh";
+        const status = fresh ? `<b class="paper-status">Not reviewed yet</b> · drafted on request. `
+          : paper.status && paper.status !== "published" ? `<b class="paper-status">${esc(paper.status)}</b> · only admins see this. ` : "";
+        if (paper.drafted?.automatic) return `<p class="small paper-drafted">${status}AI-generated reading path. ${paper.drafted.verified ? "An automated review checked the page quotes and independently solved the exercises." : "Check the explanations against the original paper."} GymHub has not reproduced the research results.</p>`;
+        return `<p class="small paper-drafted">${status}This path was drafted by a model from the PDF${fresh ? "" : " and reviewed before publishing"}. Each claim below is quoted word for word from the page it links to; the reading aids are explanations, so check them against the paper. ${guestMode() ? "" : "See a mistake? Select it and press Comment."}</p>`;
+      },
+    };
+  })();
+
+  // Admin: paste links (one paper, a list or a whole Hugging Face digest), draft them one by one, review, publish.
+  const paperAdmin = (() => {
+    async function render(root) {
+      let data;
+      try { data = await api("/api/admin/papers"); } catch (error) { root.innerHTML = `<p class="muted small">${esc(error.message)}</p>`; return; }
+      const model = data.model ? `${esc(data.model.label || data.model.id)}` : "no model configured";
+      root.innerHTML = `<section class="panel paper-admin">
+        <h2>Add papers <small class="muted">admin</small></h2>
+        <p class="small muted">Paste arXiv or Hugging Face paper links, or a whole daily digest. Each paper is fetched from arXiv and drafted by ${model} (about $0.10–0.40 each; ${data.drafted_today} of ${data.daily_limit} drafts used today). Claims whose quote is not on the cited page are dropped. Drafts stay private until you publish them.</p>
+        <textarea rows="4" placeholder="https://huggingface.co/papers/2612.16318&#10;https://arxiv.org/abs/2205.14135" aria-label="Paper links"></textarea>
+        <div class="paper-check-actions"><button class="button primary" data-go ${data.model ? "" : "disabled"}>Draft new papers</button></div>
+        <ol class="paper-admin-progress" data-progress></ol>
+        <table class="paper-admin-list"><thead><tr><th>Paper</th><th>Status</th><th>Checks</th><th></th></tr></thead>
+          <tbody>${data.papers.map(row).join("") || `<tr><td colspan="4" class="muted">No imported papers yet.</td></tr>`}</tbody></table>
+        <div data-editor></div>
+      </section>`;
+      root.querySelector("[data-go]").onclick = () => draftAll(root);
+      for (const button of root.querySelectorAll("[data-act]")) button.onclick = () => act(root, button);
+    }
+
+    function row(p) {
+      const r = p.report || {};
+      const dropped = (r.claims_dropped || []).length + (r.links_dropped || []).length + (r.steps_dropped || []).length;
+      return `<tr data-id="${esc(p.id)}"><td><a href="#/papers/${esc(p.id)}">${esc(p.title)}</a><br><small class="muted">arXiv ${esc(p.arxiv || "")}</small></td>
+        <td>${esc(p.status)}${p.status === "draft" && r.review?.length ? `<br><strong>Needs review</strong><br>${r.review.map(esc).join("<br>")}` : ""}</td>
+        <td><small>${r.claims_kept ?? "?"} claims kept, ${dropped} dropped${r.usd != null ? ` · $${Number(r.usd).toFixed(2)}` : ""}</small>${dropped ? `<details><summary class="small">What was dropped</summary><ul class="small">${
+          [...(r.claims_dropped || []).map(d => `${d.step}: “${d.text}” (p. ${d.page}): ${d.why}`), ...(r.links_dropped || []).map(d => `${d.step}: link “${d.label}” p. ${d.page}`),
+           ...(r.steps_dropped || []).map(d => `step ${d.step}: ${d.why}`)].map(t => `<li>${esc(t)}</li>`).join("")}</ul></details>` : ""}</td>
+        <td class="paper-admin-actions">${p.status !== "published" ? `<button data-act="publish">Publish</button>` : `<button data-act="draft">Unpublish</button>`}
+          ${p.status !== "hidden" ? `<button data-act="hide">Hide</button>` : ""}<button data-act="edit">Edit JSON</button><button data-act="redraft">Redraft</button></td></tr>`;
+    }
+
+    async function draftAll(root) {
+      const text = root.querySelector("textarea").value;
+      const progress = root.querySelector("[data-progress]");
+      const button = root.querySelector("[data-go]");
+      button.disabled = true;
+      try {
+        const found = (await api("/api/admin/papers/links", {method: "POST", body: JSON.stringify({text})})).papers;
+        if (!found.length) { progress.innerHTML = `<li>No arXiv ids found in that text.</li>`; return; }
+        progress.innerHTML = found.map(p => `<li data-arxiv="${esc(p.arxiv)}">${esc(p.arxiv)}: ${p.id ? "already imported" : "waiting"}</li>`).join("");
+        for (const p of found.filter(p => !p.id)) {
+          const line = progress.querySelector(`[data-arxiv="${CSS.escape(p.arxiv)}"]`);
+          line.textContent = `${p.arxiv}: reading the PDF and drafting (about a minute)…`;
+          try {
+            const made = await api("/api/admin/papers/draft", {method: "POST", body: JSON.stringify({arxiv: p.arxiv})});
+            line.innerHTML = `${esc(p.arxiv)}: drafted <a href="#/papers/${esc(made.id)}">${esc(made.title)}</a> (${made.report?.claims_kept ?? 0} claims kept)`;
+          } catch (error) {
+            line.textContent = `${p.arxiv}: ${error.message}`;
+            if (/limit/.test(error.message)) break;
+          }
+        }
+        const keep = progress.innerHTML;
+        await render(root);
+        root.querySelector("[data-progress]").innerHTML = keep;
+      } catch (error) {
+        progress.innerHTML = `<li>${esc(error.message)}</li>`;
+      } finally {
+        const again = root.querySelector("[data-go]");
+        if (again) again.disabled = false;
+      }
+    }
+
+    async function act(root, button) {
+      const id = button.closest("tr").dataset.id;
+      const action = button.dataset.act;
+      button.disabled = true;
+      try {
+        if (action === "edit") return edit(root, id);
+        if (action === "redraft") {
+          const arxiv = button.closest("tr").querySelector("small").textContent.replace("arXiv ", "");
+          button.textContent = "Drafting…";
+          await api("/api/admin/papers/draft", {method: "POST", body: JSON.stringify({arxiv, replace: true})});
+        } else {
+          await api(`/api/admin/papers/${encodeURIComponent(id)}`, {method: "POST", body: JSON.stringify({action})});
+        }
+        library.forget(id);
+        await render(root);
+      } catch (error) {
+        button.disabled = false;
+        button.title = error.message;
+        button.textContent = "Failed: " + error.message.slice(0, 60);
+      }
+    }
+
+    async function edit(root, id) {
+      const path = await api(`/api/admin/papers/${encodeURIComponent(id)}`);
+      const {status, report, ...clean} = path;
+      const slot = root.querySelector("[data-editor]");
+      slot.innerHTML = `<h3>Edit ${esc(path.title)}</h3><p class="small muted">The JSON the reader shows. Saving does not re-run the PDF checks: if you change a quote, you vouch for it.</p>
+        <textarea rows="18" class="paper-json" aria-label="Paper path JSON">${esc(JSON.stringify(clean, null, 2))}</textarea>
+        <div class="paper-check-actions"><button class="button primary" data-save>Save</button><button data-cancel>Cancel</button><span class="small" data-msg></span></div>`;
+      slot.querySelector("[data-cancel]").onclick = () => { slot.innerHTML = ""; render(root); };
+      slot.querySelector("[data-save]").onclick = async () => {
+        try {
+          await api(`/api/admin/papers/${encodeURIComponent(id)}`, {method: "PUT", body: JSON.stringify({path: JSON.parse(slot.querySelector("textarea").value)})});
+          library.forget(id);
+          await render(root);
+        } catch (error) { slot.querySelector("[data-msg]").textContent = error.message; }
+      };
+      slot.scrollIntoView({block: "start"});
+    }
+
+    return {render};
+  })();
+
+  function nextHtml(paper) {
+    return `<section class="panel paper-prove" id="prove">
+      <div class="studio-head"><h2>${studioIcon("book")} Next</h2></div>
+      <p>Use the recall question to check whether you can apply the idea without notes.</p>
+      <p><a href="${base()}#/papers">More papers →</a></p>
+      <div data-related></div>
+    </section>`;
+  }
+
+  async function render(parts, openingPick) {
     const id = parts[1];
     if (!id) return list();
-    const paper = id === "flash-attention" && parts[2] === "quick" ? quickPath(papers[id]) : papers[id];
+    const here = location.hash;
+    const original = papers[id] || await library.path(id);
+    const paper = original && await paperReader.prepare(original, parts[2], quickPath);
+    if (here !== location.hash) return;
     if (!paper) {
       view.innerHTML = `<section class="studio panel"><h2>Paper not found</h2><p><a href="#/papers">All papers →</a></p></section>`;
       return;
@@ -355,29 +706,87 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     document.title = paper.title + " · Papers · GymHub";
     if (id === "flash-attention" && parts[2] === "pilot") return flashPilot.render(paper);
     const data = load(id);
+    const picked = research.prediction(paper);
+    const result = paper.steps.find(s => s.prediction);
+    if (result && Number.isInteger(picked) && result.prediction.options[picked] && data.predictions?.[result.id] == null)
+      data.predictions = {...data.predictions, [result.id]:picked};
+    // A page anchor still opens the entire PDF. Mount no lesson content until the first choice.
+    if (paper.prediction_first && result) {
+      if (openingPick !== undefined) data.predictions = {...data.predictions, [result.id]:openingPick};
+      if (data.predictions?.[result.id] == null && !data.done.includes(result.id)) {
+        view.innerHTML = `<div class="studio paper-path">
+          <header class="paper-head">
+            <small>Before you read · ${paper.steps.length} steps</small>
+            <h1>${esc(paper.title)}</h1>
+            <p class="muted">${esc(paper.blurb)}</p>
+          </header>
+          ${predictionHtml(result.prediction)}
+          <p class="small muted">Choose an outcome or reveal the evidence to open the lesson and PDF.</p>
+        </div>`;
+        for (const button of view.querySelectorAll("[data-pick]")) {
+          button.onclick = () => {
+            const pick = Number(button.dataset.pick);
+            const latest = load(id);
+            latest.predictions = {...latest.predictions, [result.id]: pick};
+            save(id, latest);
+            if (pick >= 0) research.fromReader(paper, result, pick);
+            render(parts, pick);
+          };
+        }
+        return;
+      }
+    }
     const remaining = paper.steps.filter(s => !data.done.includes(s.id));
     const current = remaining.find(s => !data.skipped?.includes(s.id)) || remaining[0];
     const next = paper.steps.indexOf(current);
+    const study = paperStudy.enabled(paper);
+    const focus = study && parts[3] ? parts[3] : ["method","results"].includes(parts[2]) ? parts[2] : null;
+    const requested = paper.steps.findIndex(s => s.id === focus);
     const done = paper.steps.filter(s => data.done.includes(s.id)).length;
     const minutes = paper.steps.reduce((sum, s) => sum + s.minutes, 0);
-    view.innerHTML = `<div class="studio paper-path">
+    const skim = paper.mode === "skim";
+    const guide = paper.guide;
+    view.innerHTML = `<div class="studio paper-path${guide ? " pr-reader" : ""}">
+      ${guide ? paperReader.viewer() + '<div class="pr-guide">' + paperWorkspace.nav(paper) : ""}
       <header class="paper-head">
-        <small>Paper path · ${paper.steps.length} steps · about ${minutes} min, then build it</small>
+        <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         <h1>${esc(paper.title)}</h1>
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
-        <p><a class="button" href="${pathHref(id)}${paper.quick ? "" : "/quick"}">${paper.quick ? "Switch to the full paper path" : "Try the 20-minute reading path"} →</a></p>
+        ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
+        ${skim ? "" : `
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
-        <p class="small" role="status">${done === paper.steps.length ? "All reading steps done. Now prove it below." : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>
-        ${id === "flash-attention" ? flashPilot.link() : ""}
+        ${library.banner(paper)}
+        <p class="small" role="status">${done === paper.steps.length ? (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") : done ? `${done} of ${paper.steps.length} done. <a href="#step-${paper.steps[next].id}" data-resume>Continue with step ${next + 1} →</a>` : guide ? "Choose a citation to see the passage. Progress is shared across modes in this browser." : guestMode() ? "Open the PDF next to this page. Your progress stays in this browser." : "Open the PDF next to this page. Select any sentence or formula here to ask the tutor why."}</p>`}
+        ${!skim && id === "flash-attention" ? flashPilot.link() : ""}
       </header>
-      ${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === next)).join("")}
+      ${study ? paperStudy.controls() : ""}
+      ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
+      ${guide ? paperWorkspace.html(paper) + paperReader.summary(paper) : ""}
+      ${study && skim ? paperLabs.html(paper,"skim") : ""}
+      ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}
-      ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}
+      ${done || data.skipped?.length ? `<p class="small muted"><button class="paper-reset">Start the path again</button></p>` : ""}`}
+      ${guide ? "</div>" : ""}
     </div>`;
+    if (guide) {
+      const root = view.querySelector(".pr-reader");
+      window.scrollTo(0,0);
+      const viewer = paperReader.bind(root,paper);
+      if (study) paperStudy.bind(root,paper,viewer,parts);
+    }
+    if (skim) return;
+    if (openingPick !== undefined && requested < 0) view.querySelector(".paper-predict [role=status]")?.focus();
+    if (requested >= 0) {
+      view.querySelector(".paper-step[open]")?.scrollIntoView({block:"start"});
+    }
+    // Consume passage links once so advancing the guide won't reopen a note.
+    if (requested >= 0 || parts[3]) parts = parts.slice(0,parts[3] ? 3 : 2);
+    const related = view.querySelector("[data-related]");
+    if (related && done === paper.steps.length) research.related(related, paper, guestMode());
     bindLab(view);
-    if (state.me && state.selectionScope) {
+    if (!guestMode() && state.me && state.selectionScope) {
       // Fingerprint the published step, never the rendered DOM or a learner's answers.
-      const pace = paper.quick ? "quick" : "full";
+      const pace = paper.quick || paper.mode === "understand" ? "quick" : "full";
       const options = paper.steps.map((step, i) => ({
         title: (i + 1) + ". " + step.title,
         activity: `paper/${paper.id}/${pace}/${step.id}`,
@@ -389,11 +798,34 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
         return {options, index};
       };
     }
+    for (const button of view.querySelectorAll("[data-pick]")) {
+      button.onclick = () => {
+        const el = button.closest(".paper-step");
+        const step = paper.steps.find(s => s.id === el.dataset.id);
+        const pick = Number(button.dataset.pick);
+        const latest = load(id);
+        latest.predictions = {...latest.predictions, [step.id]: pick};
+        if (pick >= 0) research.fromReader(paper, step, pick);
+        save(id, latest);
+        el.querySelector(".paper-predict").outerHTML = predictionHtml(step.prediction, pick);
+        el.querySelector(".paper-evidence").hidden = false;
+        el.querySelector(".paper-predict [role=status]").focus();
+      };
+    }
     for (const button of view.querySelectorAll("[data-skip]")) {
       button.onclick = () => {
         const latest = load(id);
         latest.skipped = [...new Set([...(latest.skipped || []), button.dataset.skip])];
         save(id, latest);
+        if (paper.guide) {
+          const next = paper.steps.find(s=>!latest.done.includes(s.id) && !latest.skipped.includes(s.id));
+          if (next) {
+            button.disabled = true;
+            button.closest(".paper-step").querySelector(".paper-step-title small").textContent += " · skipped";
+            view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:next.id}));
+            return;
+          }
+        }
         render(parts);
       };
     }
@@ -403,7 +835,11 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       el.open = true;
       el.scrollIntoView({block: "start"});
     });
-    view.querySelector(".paper-reset")?.addEventListener("click", () => { save(id, {done: []}); render(parts); });
+    view.querySelector(".paper-reset")?.addEventListener("click", () => {
+      view.querySelector(".pr-reader")?.dispatchEvent(new Event("paperreset"));
+      save(id,{done:[]});
+      render(parts);
+    });
     for (const form of view.querySelectorAll(".paper-check")) bindCheck(paper, form, parts);
     const initial = view.querySelector("#prove");
     const {solved, hasMerge} = await exerciseStatus(paper);
@@ -440,17 +876,22 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       el.querySelector(".paper-step-title small").textContent = step.minutes + " min · done";
       view.querySelector(".paper-progress div").style.width = Math.round(100 * data.done.length / paper.steps.length) + "%";
       const status = view.querySelector(".paper-head [role=status]");
-      status.textContent = data.done.length === paper.steps.length ? "All reading steps done. Now prove it below." :
+      status.textContent = data.done.length === paper.steps.length ?
+        (paper.prove ? "All reading steps done. Now prove it below." : "All steps done. Pick your next paper below.") :
         `${data.done.length} of ${paper.steps.length} done.`;
+      const related = view.querySelector("[data-related]");
+      if (related && data.done.length === paper.steps.length) research.related(related, paper, guestMode());
       const nextBtn = document.createElement("button");
       nextBtn.type = "button";
       nextBtn.className = "button paper-next";
       const index = paper.steps.indexOf(step);
       const following = paper.steps.slice(index + 1).find(s => !data.done.includes(s.id) && !data.skipped?.includes(s.id));
-      nextBtn.textContent = following ? `Next: ${following.title} →` : "Prove it →";
+      nextBtn.textContent = following ? `Next: ${following.title} →` : paper.prove ? "Prove it →" : "More papers →";
       nextBtn.onclick = () => {
         if (following) {
-          render(parts).then(() => {
+          if (paper.guide) {
+            view.querySelector(".pr-reader").dispatchEvent(new CustomEvent("paperjump",{detail:following.id}));
+          } else render(parts).then(() => {
             const target = view.querySelector(`#step-${following.id}`);
             if (target) { target.open = true; target.scrollIntoView({block: "start"}); }
           });
@@ -464,20 +905,22 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       if (c.kind === "choice") {
         const picked = form.querySelector("input:checked");
         if (!picked) return finish("Pick an answer first.", false);
-        if (c.choices[Number(picked.value)][1]) { finish("✓ " + c.why, true); markDone(); }
-        else finish("Not quite. Reread the pages linked above and try again.", false);
+        const right = c.choices[Number(picked.value)][1];
+        recordFirst(right ? "correct" : "missed");
+        if (right) { finish("✓ " + c.why, true); markDone(); }
+        else finish("Not quite. " + (c.hint || "Reconsider the mechanism and try again."), false);
       } else {
         const raw = form.querySelector(".paper-number").value.trim().replace(",", ".");
         const value = Number(raw);
         if (!raw || Number.isNaN(value)) return finish("Enter a number.", false);
         recordFirst(Math.abs(value - c.answer) <= c.tolerance ? "correct" : "missed");
         if (Math.abs(value - c.answer) <= c.tolerance) { finish("✓ " + c.why, true); markDone(); }
-        else finish("Not yet. Convert both masses to the same maximum before you combine them.", false);
+        else finish(c.hint ? "Not yet. " + c.hint : "Not yet. Check the units and try again.", false);
       }
     };
     form.querySelector(".paper-reveal").onclick = () => {
       recordFirst("revealed");
-      const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : (Math.round(c.answer * 100) / 100).toString();
+      const answer = c.kind === "choice" ? c.choices.find(([, ok]) => ok)[0] : String(c.answer);
       finish(`Answer: ${answer.replace(/\*\*/g, "")}. ${c.why}`, true);
       markDone();
     };
@@ -492,7 +935,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     return `<section class="studio paper-feature" aria-labelledby="paper-feature-title">
       <div class="paper-feature-copy">
         <div class="story-label">${studioIcon("book")} Read a paper fast</div>
-        <h2 id="paper-feature-title">FlashAttention · 20-minute reading path</h2>
+        <h2 id="paper-feature-title">FlashAttention · ${quickMinutes}-minute reading path</h2>
         <p>Follow one row through the paper. Predict when averaging fails, repair the merge on CPU, then test a kernel on a GPU. The reading time is an estimate.</p>
       </div>
       <div class="paper-feature-steps">
@@ -503,5 +946,5 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
     </section>`;
   }
 
-  return {papers, render, feature, list};
+  return {papers, render, feature, list, quickMinutes};
 })();

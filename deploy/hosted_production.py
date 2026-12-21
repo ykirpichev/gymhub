@@ -46,6 +46,12 @@ def main(project, region, mode=None):
     if len(serving) != 1 or not serving[0]:
         raise ValueError("Cannot infer production settings from split traffic")
     revision = get("revisions", "describe", serving[0])
+    if mode == "--daily-reads":
+        env = revision["spec"]["containers"][0].get("env", [])
+        for item in env:
+            if item["name"] == "GYMHUB_DAILY_READS":
+                print(item.get("value", "invalid"))
+        return
     if mode == "--check-planner":
         env = revision["spec"]["containers"][0].get("env", [])
         if any(e["name"] == "GYMHUB_PLANNER_ENDPOINT" for e in env):

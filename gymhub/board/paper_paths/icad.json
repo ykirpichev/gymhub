@@ -1,0 +1,241 @@
+{
+  "id": "icad",
+  "title": "ICAD",
+  "full": "Normal Is Relative: Time-Series Anomaly Detection as In-Context Comparison",
+  "authors": "Quy-Anh Dang, Chris Ngo · 2026",
+  "arxiv": "2612.20787",
+  "pdf": "https://arxiv.org/pdf/2612.20787",
+  "topic": "other",
+  "blurb": "How can you monitor many machines without retraining a detector for each one? ICAD compares each new window with a supplied example of normal behavior, using a model trained on synthetic data.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "What is normal?",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 3.1, detection as comparison",
+          3
+        ]
+      ],
+      "claims": [
+        [
+          "The authors define the task as predicting each query point's anomalous-label probability given both windows.",
+          3,
+          "The task is to output, for each query point t, the probability that it is labelled anomalous given both windows."
+        ]
+      ],
+      "aid": "Suppose you must monitor hundreds of pumps. You could fit a detector separately to each pump, or use a pretrained detector that sees only the series it must score. ICAD takes a third route: give one pretrained model a **reference**, a window from data declared normal for that pump, alongside the **query**, the window to judge. A vibration pattern might be ordinary for one pump but suspicious for another; changing the reference can change the verdict. The model returns a score for each query point without fitting its weights to that pump. Its training examples are synthetic reference-query pairs, including simulated anomalies and labels.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A pattern is routine on pump A but signals a fault on pump B. What should a reference-conditioned detector be able to do?",
+        "why": "The reference supplies the system-specific definition of normal without a per-system weight update.",
+        "choices": [
+          [
+            "Fit new model weights for each query before producing a score.",
+            false
+          ],
+          [
+            "Always assign the same score to the same query, regardless of reference.",
+            false
+          ],
+          [
+            "Score the same query differently when paired with normal data from A versus B.",
+            true
+          ],
+          [
+            "Assume that every point in a reference is an anomalous example.",
+            false
+          ]
+        ],
+        "hint": "Separate the model's fixed weights from the information supplied at inference."
+      }
+    },
+    {
+      "id": "method",
+      "title": "How does comparison work?",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 3.3, normalization and model",
+          4
+        ],
+        [
+          "Algorithm 1, series-level inference",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors state that tokens contain normalized values and first differences from eight-point patches.",
+          4,
+          "Each window is cut into patches of 8 points; a token embeds the 8 normalised values and their first differences"
+        ]
+      ],
+      "aid": "For each channel, ICAD compares a 512-point query with a 512-point reference. Both are normalized using only the reference's mean and standard deviation:\n\n$$\\phi_r(x)=\\operatorname{asinh}\\left(\\frac{x-\\mu_r}{\\sigma_r+\\varepsilon}\\right),\\qquad \\varepsilon=10^{-5}.$$\n\n**Toy example:** if the query is shifted upward while the reference stays fixed, the shift remains visible. Normalizing each window independently could instead erase it. The transformer jointly reads eight-point patches from both windows and predicts query labels. Synthetic training also widens labels around interventions, imitating benchmark annotations. Cross-entropy makes the ideal loss-minimizing predictor a label posterior under that synthetic prior; the trained network is only an approximation. For whole series, the pipeline scores against 16 references, keeps the lowest score, and combines channels and resolutions. The minimum tolerates multiple normal states but can also let an anomaly match a reference.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why normalize the query using reference statistics rather than the query's own statistics?",
+        "why": "Reference-based normalization preserves differences between the two windows; it does not guarantee real-world calibration or detection.",
+        "choices": [
+          [
+            "It guarantees that the output is calibrated on any real deployment.",
+            false
+          ],
+          [
+            "It guarantees that all anomalies are visible in every channel.",
+            false
+          ],
+          [
+            "A query-wide level or spread change remains visible relative to normal.",
+            true
+          ],
+          [
+            "It makes multiple reference windows unnecessary.",
+            false
+          ]
+        ],
+        "hint": "Consider what happens if the entire query rises while its own mean rises with it."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On PATH, the normal prefix is a separate recording and tests can be short. Before reading the result, predict how frozen ICAD compares with a constant score on the same-cycle PATH-S track, using mean VUS-PR, where higher is better.",
+        "options": [
+          "Frozen ICAD scores below the constant baseline.",
+          "Frozen ICAD scores above the constant baseline."
+        ],
+        "correct": 0,
+        "why": "Frozen ICAD scores 0.463 versus 0.550 for a constant. A recording boundary can look like a persistent level-change anomaly, and crossing windows can dominate a short test, producing a misleading ranking."
+      },
+      "id": "results",
+      "title": "What happens at a join?",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 4.4, pipeline limitation",
+          7
+        ],
+        [
+          "Section 4.5, new-data test",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "The authors report that frozen ICAD scored below a constant baseline on both PATH tracks.",
+          8,
+          "PATH has the structure of Theorem B.9, short tests after a separate prefix, and the frozen ICAD scores 0.463 and 0.493 there, below a constant score (0.550), as on SKAB."
+        ]
+      ],
+      "aid": "VUS-PR summarizes precision-recall quality across tolerances around labeled ranges; it does not choose an alarm threshold. On 99 PATH-S sequences, frozen ICAD scores 0.463 versus 0.550 for a constant score. A window crossing the boundary between separately recorded prefix and test can mistake their level difference for a lasting anomaly. The post-development ICAD-J rules split windows at that boundary, omit too-coarse resolutions, and optionally align a shifted test to the prefix; on PATH-S it scores 0.632. PATH was run after those rules were fixed, whereas TAB-M and HAI informed their development. This is evidence on particular datasets, not proof of reliable alarms everywhere. Because channels are scored independently, a useful further test would inject faults visible only in cross-channel relationships and compare with a joint-channel detector.",
+      "check": {
+        "kind": "choice",
+        "prompt": "What does the PATH-S improvement most directly support?",
+        "why": "The comparison tests ranking on PATH under a protocol fixed before the run; it does not establish thresholded operational performance or universal coverage.",
+        "choices": [
+          [
+            "The original frozen pipeline was tuned on PATH-S before its reported run.",
+            false
+          ],
+          [
+            "A higher mean VUS-PR proves that every sequence improved and every alarm is actionable.",
+            false
+          ],
+          [
+            "The join-aware pipeline guarantees detection of faults defined only by relationships between channels.",
+            false
+          ],
+          [
+            "The fixed join-aware pipeline improved this benchmark comparison, but still needs testing for the target deployment and alarm threshold.",
+            true
+          ]
+        ],
+        "hint": "Distinguish an aggregate ranking metric and held-out dataset from a deployment guarantee."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is actually new?",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 2, closest related methods",
+          3
+        ],
+        [
+          "Section 4.3, ablations",
+          6
+        ]
+      ],
+      "claims": [
+        [
+          "The authors say reference conditioning and synthetic anomalies existed separately before their combination.",
+          3,
+          "Reference conditioning and synthetic anomalies each exist separately; the combination is new."
+        ]
+      ],
+      "aid": "The paper identifies Time-RCD as the nearest synthetic-pretraining predecessor: it scores a window against surrounding, unlabelled context rather than a reference declared normal. Other cited methods already condition on normal examples, while prior-data fitted networks already learn from synthetic tasks. ICAD's contribution is the combination: synthetic reference-query tasks, an explicit target label posterior, a prior that also models annotation conventions, and a series-level pipeline. None of those general ingredients is wholly new. The authors also analyze a boundary failure and add join-aware rules. A simpler unconditioned detector may be enough when no trustworthy normal prefix exists, or when a deployment trial shows it meets the required quality and cost. ICAD can draw references from the series itself, but that gives up the declared-normal distinction.",
+      "check": {
+        "kind": "choice",
+        "prompt": "When is it sensible to evaluate the simpler Time-RCD-style option first?",
+        "why": "Time-RCD does not require a declared-normal reference. Whether it is sufficient depends on measured deployment quality and cost.",
+        "choices": [
+          [
+            "When a trustworthy normal reference must explicitly determine the verdict for every query.",
+            false
+          ],
+          [
+            "When no trustworthy normal reference is available and an unconditioned detector may meet the deployment target.",
+            true
+          ],
+          [
+            "When the application requires a guarantee that every anomaly will be detected.",
+            false
+          ],
+          [
+            "When the benchmark result alone proves that reference quality is irrelevant.",
+            false
+          ]
+        ],
+        "hint": "Compare what each method needs as input, rather than assuming one is always superior."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you transfer it?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "A separate normal recording precedes a 768-point test. A detector uses 512-point query windows and also scores at downsampling factor 2. What is the most appropriate diagnosis and response?",
+        "why": "At factor 2 the test has 384 points, fewer than the 512-point query window. Separate tiling avoids a boundary-spanning query, and the too-coarse resolution cannot cover the test on its own.",
+        "choices": [
+          [
+            "The test is longer than 512 points in original units, so no resolution can cross the boundary.",
+            false
+          ],
+          [
+            "At factor 2 the test is shorter than a window, so crossing the recording boundary is a risk; score the two recordings separately and omit that too-coarse resolution.",
+            true
+          ],
+          [
+            "Normalize each query independently to ensure genuine level shifts are always retained.",
+            false
+          ],
+          [
+            "Treat the whole test as normal because a separate normal recording was supplied.",
+            false
+          ]
+        ],
+        "hint": "Compute the test length after downsampling before comparing it with the query window."
+      }
+    }
+  ],
+  "submitted": "2026-12-13",
+  "drafted": {
+    "model": "gpt-6.1-terra"
+  }
+}

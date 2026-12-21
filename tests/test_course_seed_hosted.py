@@ -215,3 +215,23 @@ def test_a_case_template_firestore_cannot_store_is_dropped_not_the_version(board
     problem = store.get("problems", "hello__sum_list")
     assert "case_template" not in problem and problem["benchable"] is False
     assert gymversions._has_empty_key({"a": [{"b": {"": 1}}]}) and not gymversions._has_empty_key({"a": [{"b": 1}]})
+
+
+def test_complete_revision_costs_one_read_and_incomplete_claims_retry(board, monkeypatch):
+    from gymhub import guard
+
+    store, blobs, gyms, deploy = board
+    root = _course(gyms)
+    monkeypatch.setenv("K_REVISION", "board-00010")
+    claim = courses._claim
+    monkeypatch.setattr(courses, "_claim", lambda *args: False)
+    assert deploy() == {"hello": "skipped"}
+    monkeypatch.setattr(courses, "_claim", claim)
+    assert deploy() == {"hello": "uploaded"}
+    _validated(store, blobs, "hello")
+    meter = guard.Fuse(lambda: store)
+    watched = guard.Metered(store, meter)
+    assert courses.seed_bundles(watched, blobs, gyms.parent / "packed", ADMINS) == {"hello": "skipped"}
+    assert meter.pending["reads"] == 1 and meter.pending["writes"] == 0
+    _change(root)
+    assert deploy() == {"hello": "uploaded"}

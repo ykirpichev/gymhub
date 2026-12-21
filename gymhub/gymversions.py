@@ -187,8 +187,15 @@ def finish(store: Store, blobs, job: dict, final: dict) -> None:
         keys = json.loads(blobs.get(keys_key(gym_id, version["sha"])))
     except Exception:  # versions uploaded before non-code kinds existed have none
         keys = {}
-    _publish(store, gym_id, version, catalog, enrich)
-    _publish_keys(store, gym_id, version, catalog, keys)
+    previous = _previous_catalog(blobs, gym_id, live)
+    published = _publish(store, gym_id, version, catalog, enrich, previous)
+    if version.get("source") == "repo":
+        # Build after validation so code without runnable examples stays out. Leave room
+        # for Firestore field overhead and fall back to live reads for oversized versions.
+        summary = json.dumps(guest_steps(published, version["version"]), separators=(",", ":"))
+        if len(summary) + len(json.dumps({**version, **fields}, default=str)) < 800_000:
+            fields["guest_steps"] = summary
+    _publish_keys(store, gym_id, version, catalog, keys, previous)
     store.set("gym_versions", doc_id, {**fields, "status": "published"}, merge=True)
 
 
@@ -201,18 +208,57 @@ def _has_empty_key(value) -> bool:
     return False
 
 
-def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str]) -> None:
-    """Call immediately after upserting every distinct slug with this gym field."""
-    # Each expected ID now matches the query. An equal count means there are no extras.
-    if slugs and store.count_where(collection, "gym", gym_id) == len(slugs):
+def _previous_catalog(blobs, gym_id, live):
+    sha = (live.get("bundle") or {}).get("sha")
+    if is_bundle_gym(live) and isinstance(sha, str) and _SAFE.fullmatch(sha):
+        try:
+            rows = json.loads(blobs.get(catalog_key(gym_id, sha)))["problems"]
+            return {p["slug"]: p.get("kind", "code") for p in rows}
+        except Exception:  # missing legacy catalog or transient blob error: use the count and scan
+            pass
+    return {}
+
+
+def prune_gym_rows(store: Store, collection: str, gym_id: str, slugs: set[str],
+                   previous=None, version=None) -> None:
+    """Upserts make the count exact. Delete known extras first, then repair any drift."""
+    if previous and version:
+        for slug, kind in previous.items():
+            if slug not in slugs and (collection == "problems" or kind != "code"):
+                store.delete_older(collection, problem_id(gym_id, slug), gym_id, version)
+    if store.count_where(collection, "gym", gym_id) == len(slugs):
         return
     expected = {problem_id(gym_id, slug) for slug in slugs}
     for doc_id, _ in store.where(collection, "gym", gym_id):
         if doc_id not in expected:
-            store.delete(collection, doc_id)
+            if version:
+                store.delete_older(collection, doc_id, gym_id, version)
+            else:
+                store.delete(collection, doc_id)
 
 
-def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict) -> None:
+def guest_activity(problem: dict, version: int) -> bool:
+    if problem.get("version") != version or not problem.get("slug"):
+        return False
+    kind = problem.get("kind")
+    if kind in ("lesson", "checklist"):
+        return True
+    if kind != "code" or not (problem.get("starters") or {}).get("python"):
+        return False
+    try:
+        cases = json.loads(problem.get("examples") or "{}").get("cases")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return isinstance(cases, list) and bool(cases)
+
+
+def guest_steps(problems, version: int) -> list[dict]:
+    fields = ("slug", "title", "kind", "minutes", "difficulty", "track", "order")
+    return [{k: p[k] for k in fields if k in p} for p in problems if guest_activity(p, version)]
+
+
+def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: dict, previous=None) -> list[dict]:
+    published = []
     bundle = {"sha": version["sha"], "key": bundle_key(gym_id, version["sha"]), "version": version["version"]}
     slugs = set()
     for problem in catalog["problems"]:
@@ -225,9 +271,10 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if "examples" in extra and not (isinstance(extra["examples"], str) and len(extra["examples"]) <= MAX_EXAMPLES):
             extra.pop("examples")  # a JSON string from gymkit/examples.py; anything else is dropped
         slugs.add(slug)
-        store.set("problems", problem_id(gym_id, slug),
-                  {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()})
-    prune_gym_rows(store, "problems", gym_id, slugs)
+        row = {**problem, **extra, "gym": gym_id, "version": version["version"], "updated_at": now()}
+        store.set("problems", problem_id(gym_id, slug), row)
+        published.append(row)
+    prune_gym_rows(store, "problems", gym_id, slugs, previous, version["version"])
     live = store.get("gyms", gym_id)
     fields = {
         **catalog["gym"], "id": gym_id, "problems": len(slugs), "source": "bundle", "version": version["version"],
@@ -244,16 +291,18 @@ def _publish(store: Store, gym_id: str, version: dict, catalog: dict, enrich: di
         if version.get("forked_from"):
             fields["forked_from"] = version["forked_from"]
     store.set("gyms", gym_id, fields, merge=True)  # keep the owner's settings across versions
+    return published
 
 
-def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict) -> None:
+def _publish_keys(store: Store, gym_id: str, version: dict, catalog: dict, keys: dict, previous=None) -> None:
     """answer_keys/{gym}__{slug}: kind, key, version. Read only by the board's grader."""
     kinds = {problem["slug"]: problem.get("kind", "code") for problem in catalog["problems"]}
     for slug, kind in kinds.items():
         if kind != "code":
             store.set("answer_keys", problem_id(gym_id, slug),
                       {"gym": gym_id, "slug": slug, "kind": kind, "key": keys.get(slug) or {}, "version": version["version"]})
-    prune_gym_rows(store, "answer_keys", gym_id, {slug for slug, kind in kinds.items() if kind != "code"})
+    prune_gym_rows(store, "answer_keys", gym_id, {slug for slug, kind in kinds.items() if kind != "code"},
+                   previous, version["version"])
 
 
 def is_bundle_gym(gym_doc: dict | None) -> bool:

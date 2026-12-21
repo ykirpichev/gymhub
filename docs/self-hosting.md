@@ -78,7 +78,7 @@ deploy/install-runner.sh                    # runner as a systemd user service, 
 
 **Cost.** At personal or small-group scale this stays within Google Cloud's free tiers:
 - The board scales to zero.
-- Every machine costs about one Firestore read per poll: every 15 s when idle, every second while someone uses the board.
+- An idle machine checks for work every 30 seconds. Most empty checks use cached information.
 
 ## Sign-in and inviting people
 
@@ -105,7 +105,7 @@ The board works at its `run.app` URL. To serve production at a domain of your ow
 3. Under **Google Auth Platform**, add `https://gymhub.dev` to the OAuth client's *Authorized JavaScript origins* (Clients) and `gymhub.dev` to *Authorized domains* (Branding). Without the origin, *Sign in with Google* fails on the new domain.
 4. `deploy/gcp.sh deploy`, and `gh secret set GCP_ENV < deploy/gcp.env` so GitHub Actions deploys keep the domain. Production then hands out `https://gymhub.dev` in its links (`GYMHUB_PUBLIC_URL`, unless you set that yourself). Staging is unaffected.
 
-5. Search engines: production at its domain serves `robots.txt`, `sitemap.xml` (the landing page and the legal pages) and a canonical link to `https://gymhub.dev/` (`gymhub/board/seo.py`). In [Search Console](https://search.google.com/search-console), open the `gymhub.dev` property (verified in step 2), then *Sitemaps* and submit `https://gymhub.dev/sitemap.xml`. Staging, the `run.app` address, IAP and local boards answer `Disallow: /` and `X-Robots-Tag: noindex`, so they are never indexed.
+5. At its primary domain, production serves `robots.txt`, `sitemap.xml` and a canonical link for each course, exercise and paper guide (`gymhub/board/seo.py`). The sitemap includes `/gyms`, published public repository courses and their exercises, published paper guides, the homepage, the demo and the legal pages. Community uploads and private courses stay out. In [Search Console](https://search.google.com/search-console), open the `gymhub.dev` property (verified in step 2), then *Sitemaps* and submit `https://gymhub.dev/sitemap.xml`. Staging, the `run.app` address, IAP and local boards answer `Disallow: /` and `X-Robots-Tag: noindex`, so they are never indexed.
 
 The `run.app` URL keeps working, and machines keep using the workers URL they were given. The kill switch closes the domain too, since it closes the service. Cloudflare's proxy (orange cloud) can go in front once the certificate is active: set SSL/TLS to *Full (strict)* and turn off *Always Use HTTPS*, or Google cannot renew the certificate.
 
@@ -138,27 +138,42 @@ Firestore's daily allowance (50,000 reads, 20,000 writes). Cloud Run (2 million 
 vCPU-seconds a month), Cloud Storage (5 GB) and Cloud Logging (50 GB) are far from their limits at that
 size. What the board does to stay inside it:
 
-- **The gym catalog is cached in each instance** (`gymhub/catalog.py`): a Home page reads about 5
-  documents instead of every exercise of every gym. A new instance reads the catalog once.
+- **Each instance caches the course catalog** (`gymhub/catalog.py`). Home and course pages use the
+  deployment's list when the bundle hash matches. For other versions the board reads the catalog
+  saved with the upload and caches only navigation fields. If neither source is usable, it reads
+  live exercises. Learner progress and course-specific test changes are fetched separately.
 - **A member's pages read only their own things**: their jobs (a composite index on `jobs`
   (uid, created_at desc), which `deploy/gcp.sh deploy` and `deploy/gcp.sh indexes` create), their
   progress and their machines. Open pages refresh the runner status through `/api/runners`, one read.
-- **Machines cost almost nothing while their owner is away.** With workers only, a worker polls every
-  2 s only while its owner has used the board in the last 10 minutes (opening the board wakes it, so it
-  is usually polling fast before the first test), and every 30 s otherwise, without reading the
-  database (`gymhub/board/workers.py`). A heartbeat comes every 2 minutes and is
-  written only when the machine's status changes, or every 5 minutes; a machine counts as online for 8
-  minutes after the last one written.
+- **Idle workers.** In workers-only mode the board validates the machine token on each poll.
+  When idle it can return an empty reply without looking up the owner. It checks owner permissions
+  before granting work. Submissions and page views wake the owner's machines on this instance.
+  Other instances refresh activity within five minutes. The board checks nonempty queues at
+  least every 15 minutes. Active workers send heartbeats every two minutes and idle workers every five.
+  A machine counts as online for eight minutes after the last written heartbeat.
+- **Idle board.** The hosted dispatcher checks every two minutes in production and every five minutes on staging. One shared change marker
+  per board covers empty queues and unchanged idle heartbeats. Each instance reads it every
+  five minutes. Store writes that affect pending work or worker access update the marker atomically.
+  Launching a run clears the local result. A full check every six hours covers changes made
+  outside the store. The daily usage counter
+  batches quiet production traffic for up to fifteen minutes and resumes minute checks under load
+  or near a limit. Staging keeps its separate limits.
 - **Product metrics are daily totals** (`gymhub/metrics.py`, Admin > Product metrics): a sign-up or a
   first pass adds one transaction to a request that already writes; each member is written once a day
   as active (kept in memory, flushed at most once a minute per instance); the dashboard reads about 100
   documents and is cached for 5 minutes. About 2 writes per active member a day.
 
-Measured per request (tests/test_poll_cost.py keeps them there): Home 4 to 6 reads, an exercise page about 8,
-a submitted job about 10, the runner-status refresh 1, an idle worker's poll 0. An active member costs
-about 500 reads an hour; a worker about 450 reads and 300 writes a day while its owner is away. With 100
-members active half an hour a day and 20 workers, that is about 50,000 reads and 11,000 writes a day,
-at the free limit; ten times that is still about $5 a month.
+The daily regression test in `tests/test_poll_cost.py` budgets fewer than 500 reads for one
+warm instance running the dispatcher with zero, one or two always-connected idle
+admin workers. Cold starts, additional instances and workers, guest visits, jobs and signed-in
+traffic add reads. The first guest request after a gym or version write builds a shared
+summary from validated public repository activities. Later requests read one document.
+Activity detail always rechecks live visibility and publication. A completed course seeding
+pass is reused for the same revision, manifest and admin set.
+
+The daily usage report includes request counts and mean reads per request under `by_route`.
+Only resolved route templates are recorded. The average includes requests with zero reads
+and excludes reads from before counting began. Background operations have no request average.
 
 Costs that are not Google Cloud's: the AI tutor and essay grading spend on Anthropic's API only when
 an API key is stored (`deploy/gcp.sh anthropic-key`), up to the monthly cap on the Admin page
@@ -183,6 +198,9 @@ and sign up with many Google accounts. The board stays open, and the bill stays 
   (`GYMHUB_DAILY_READS`, `_WRITES`, `_EGRESS_MB`, `_REQUESTS`; 0 turns one off); staging's are lower, so
   the two stay inside Firestore's free tier together. **Admin → Daily limits** shows today's usage and,
   while resting, *Resume* gives the board another day's allowance for today.
+  Production deploys preserve the serving revision's `GYMHUB_DAILY_READS` setting. To change it,
+  set `PRODUCTION_DAILY_READS` in `deploy/gcp.env`. Staging keeps its own limit.
+  A higher cap can incur additional Firestore charges. Check the daily route counts before raising it.
 - **A sign-up gate.** With open sign-up, the first `signups_per_day` new accounts a day (100, Admin →
   Access settings) join at once; later ones wait, and get in by signing in again on a later day or when
   an admin sets them to *active*. The board also lets in only `signups_total` open sign-ups in all (50 by
@@ -288,7 +306,7 @@ Every machine is private by default: it runs only its owner's jobs, a machine or
 
 ## Runner modes
 
-- **Worker token** (default; the worker container and the pool bridge's container both use it): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page (*Add a worker*, or *Create bridge token* in the pool's step 2). `deploy/install-runner.sh`, which installs the runner from a checkout as a systemd unit, is deprecated: the board marks such a worker "old install". The machine holds no cloud credentials. The runner polls about every second while someone has used the board in the last 15 minutes, and every 10 s otherwise.
+- **Worker token** (default; the worker container and the pool bridge's container both use it): the runner talks only to the board's worker API (`/v1/worker/*`) with a token made on the **Compute** page (*Add a worker*, or *Create bridge token* in the pool's step 2). `deploy/install-runner.sh`, which installs the runner from a checkout as a systemd unit, is deprecated: the board marks such a worker "old install". The machine holds no cloud credentials. The runner polls every 2–8 seconds while active and every 30 seconds while idle.
   ```bash
   install -D -m 600 /dev/stdin ~/.config/gymhub/worker-token   # paste the token, then Ctrl+D
   echo 'RUNNER_API=https://<worker-url>' >> deploy/gcp.env && deploy/install-runner.sh

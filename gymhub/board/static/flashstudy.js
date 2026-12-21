@@ -138,5 +138,5 @@ const flashStudy = (() => {
     window.scrollTo(0, 0);
   }
 
-  return {chapters, render};
+  return {chapters, papers, render};
 })();

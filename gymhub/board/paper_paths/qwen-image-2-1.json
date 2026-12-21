@@ -1,0 +1,254 @@
+{
+  "id": "qwen-image-2-1",
+  "title": "Qwen-Image-2.1",
+  "full": "Qwen-Image-2.1: A General, Fast, and Strong Open Image Generation Foundation Model",
+  "authors": "Shengming Yin, Zhening Liu et al.",
+  "arxiv": "2612.18943",
+  "pdf": "https://arxiv.org/pdf/2612.18943",
+  "topic": "vision",
+  "blurb": "Qwen-Image-2.1 is a 7B open image model that does text-to-image, single- and multi-image editing and transparent (RGBA) images in one network. Two ideas carry the report: an attention mask that lets the conditioning images be encoded once and cached across all denoising steps, and a training recipe that moves RL gains made in RGB into an RGBA model without any RGBA reward model.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "One open model for generation, editing and transparency, and fast",
+      "minutes": 6,
+      "read": [
+        [
+          "Section 1, Introduction",
+          4
+        ],
+        [
+          "Section 3.1, Latent-Aligned RGB and RGBA VAEs",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "GPT Image 2 takes 123 seconds to generate one image.",
+          4,
+          "for example, GPT Image 2 [58] takes 123 seconds to generate a single image"
+        ],
+        [
+          "Because transparent data are scarce and no reward model accepts RGBA, most capabilities must be learned in RGB pretraining and RL.",
+          5,
+          "transparent data are scarce and no reward model accepts RGBA inputs, so most capabilities have to be acquired in the raster pretraining and reinforcement learning"
+        ]
+      ],
+      "aid": "Open image models tend to be specialists: one is good at text rendering, another at editing, another at transparent assets. Closed systems look more general but are opaque and can be slow; the report cites 123 seconds for one GPT Image 2 image.\n\nThe report sets three goals: general, fast, strong. Two concrete obstacles shape the design:\n\n- **Transparency.** Transparent (RGBA) training data are scarce and no reward model accepts RGBA images. So the RL that makes images look good can only run in RGB. The question is how to get those RL gains into a model that outputs RGBA.\n- **Editing cost.** Editing models usually concatenate the input images and prompt with the noisy target and run full attention over everything at every denoising step. With eight 1024x1024 reference images, that conditioning is re-processed 40 times though it never changes.\n\nThe answers are (1) two VAEs whose latent spaces line up, so an RGB-trained diffusion model can decode through the RGBA decoder, and (2) an attention mask that makes the conditioning independent of the noisy target, so its keys and values can be cached.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why can't the team simply run reinforcement learning directly on the RGBA model?",
+        "why": "The paper's whole decoupled post-training design exists because rewards exist only for RGB images.",
+        "choices": [
+          [
+            "RL is not used anywhere in the pipeline.",
+            false
+          ],
+          [
+            "Existing image reward models take RGB images; there is no reward model that scores RGBA outputs, and transparent data are scarce.",
+            true
+          ],
+          [
+            "The RGBA VAE is too slow to decode during RL rollouts.",
+            false
+          ],
+          [
+            "RGBA images cannot be denoised with flow matching.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "method",
+      "title": "Hybrid-granularity causal mask, fixed-timestep prefix, cached KV",
+      "minutes": 13,
+      "read": [
+        [
+          "Figure 4, architecture and mask",
+          6
+        ],
+        [
+          "Section 3.3, Causal-MMDiT",
+          6
+        ],
+        [
+          "Timestep-invariant condition prefix and KV cache",
+          7
+        ],
+        [
+          "Section 4.2, Decoupled RGB-RGBA Post-Training",
+          8
+        ]
+      ],
+      "claims": [
+        [
+          "With fixed-timestep modulation, the prefix keys and values are identical at every denoising step.",
+          7,
+          "As a result, the keys and values of the prefix tokens in every layer are identical at all denoising steps."
+        ],
+        [
+          "A diffusion model trained with the RGB VAE can run with the RGBA VAE without retraining.",
+          5,
+          "a diffusion model trained in the RGB VAE can operate with the RGBA VAE without retraining"
+        ]
+      ],
+      "aid": "**Sequence.** Qwen3-VL-8B encodes the prompt and input images; the image hidden states are swapped for VAE latents. The sequence is system prefix, input images $z_1..z_K$, user prompt, then the noisy target. $K=0$ is text-to-image. A 7B single-stream DiT denoises with flow matching.\n\n**Mask.** With $b(i)$ the image chunk of token $i$ ($-1$ for text), query $i$ may see key $j$ iff\n\n$$j \\le i \\lor b(i) = b(j) \\ge 0$$\n\nText is causal token by token; each image is bidirectional inside itself and causal across images. The target comes last, so it sees everything and nothing sees it.\n\n**Timestep.** Timestep modulation would still change the prefix every step. Fix: modulate all prefix tokens with the embedding of $t=0$. Now prefix K/V are identical at every step: compute them on step 1, then each later step runs only the $N_x$ target tokens. Attention per step drops from $O((N_c+N_x)^2)$ to $O(N_x(N_c+N_x))$.\n\n**Post-training.** From one RGB base: branch A does RL in RGB with existing rewards (three text-to-image experts plus one edit expert); branch B swaps in the RGBA VAE and continues training on transparency data. On-policy distillation then trains a student (initialized from B) to match each expert's velocity along its own sampled ODE trajectories, with B as an anchor teacher to keep transparency.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Suppose you keep the hybrid causal mask but still modulate prefix tokens with the current timestep t. What breaks?",
+        "why": "The mask stops the prefix from seeing the noisy target, but timestep modulation would still vary it; fixing t = 0 for the prefix is what makes the cache valid.",
+        "choices": [
+          [
+            "Nothing: the mask alone guarantees the prefix is static.",
+            false
+          ],
+          [
+            "The prefix hidden states, and so its keys and values, change every step, so they cannot be cached and reused.",
+            true
+          ],
+          [
+            "The target can no longer attend to the input images.",
+            false
+          ],
+          [
+            "Text tokens start attending to the target latent.",
+            false
+          ]
+        ]
+      }
+    },
+    {
+      "id": "results",
+      "title": "Leading open model on most benchmarks; big speedup only with many references",
+      "minutes": 10,
+      "read": [
+        [
+          "Table 1, text-to-image",
+          9
+        ],
+        [
+          "Table 2, single-image editing",
+          11
+        ],
+        [
+          "Table 8, attention and KV cache ablation",
+          15
+        ]
+      ],
+      "claims": [
+        [
+          "With eight 1024x1024 references, cached causal attention cuts latency from 250.3 s (full attention) to 37.4 s.",
+          7,
+          "cached causal attention reduces end-to-end latency from 250.3 s with full attention and 198.9 s with uncached causal attention to 37.4 s"
+        ],
+        [
+          "On Qwen-Image-Bench the model scores 60.28 overall, 2.21 points above MOSS-Image-SFT.",
+          9,
+          "It achieves an overall score of 60.28, surpassing MOSS-Image-SFT’s 58.07 by 2.21 points"
+        ],
+        [
+          "KV cache reuse keeps benchmark scores while reducing latency, most of all for image editing.",
+          15,
+          "KV cache reuse preserves the benchmark scores while significantly reducing inference latency, particularly for image editing"
+        ]
+      ],
+      "aid": "**Quality.** On Qwen-Image-Bench (text-to-image) it scores 60.28 overall, top among open models listed and above GPT Image 1.5 and Nano Banana 2, below GPT Image 2 (64.69). On GEdit it is the top open model and on MDMR-Bench (multi-image editing) it is second overall. It also leads the listed models on transparent generation (GenEval 0.89) and transparent editing. These are automatic benchmarks reported once, with no error bars, and the transparency comparisons are mostly against a few specialised models including the team's own Qwen-Image-Layered 1.5.\n\n**Speed.** The headline 6.70x is for a 1024x1024 output with **eight** same-size reference images, 40 steps on an H800: 250.3 s full attention, 198.9 s causal without cache, 37.4 s with cache. The gain grows with the number of references. Table 8 shows the other end: for text-to-image the cache changes latency only from 42.97 s to 40.28 s, because the prefix is only text. On GEdit (one input image) latency goes 107.99 s (full attention) to 94.14 s (causal) to 56.12 s (causal + cache), with the overall score at 8.370 vs 8.366.\n\nThe report does not detail how the full-attention row in Table 8 was trained, so read the quality gap between those rows cautiously.",
+      "check": {
+        "kind": "number",
+        "prompt": "From Table 8 on GEdit, latency is 107.99 s with full attention and 56.12 s with hybrid causal attention plus KV cache. What is the speedup factor? (2 decimals)",
+        "why": "107.99 / 56.12 = 1.92. With one input image the cached prefix is small, so the speedup is far below the 6.70x seen with eight references.",
+        "answer": 1.92,
+        "tolerance": 0.02,
+        "hint": "Divide the slow latency by the fast one."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, and what is reused",
+      "minutes": 8,
+      "read": [
+        [
+          "Section 2.3, Efficient Inference with KV Cache",
+          5
+        ],
+        [
+          "Table 9, decoupled post-training ablation",
+          16
+        ]
+      ],
+      "claims": [
+        [
+          "Block-causal attention was already used in autoregressive video generation to cache earlier frames.",
+          5,
+          "In autoregressive video generation, block-causal attention [89; 31; 50; 83] has been adopted to enable KV caching of previous frames"
+        ],
+        [
+          "Distilling from RL experts beats distilling from the RGB base on all four benchmarks.",
+          15,
+          "Compared with OPD using the RGB base as a teacher (OPD w/o RGB RL), the full model achieves higher scores on all four benchmarks"
+        ],
+        [
+          "Removing the RGBA anchor substantially degrades transparency-aware tasks.",
+          16,
+          "removing the RGBA anchor substantially degrades performance on transparency-aware tasks"
+        ]
+      ],
+      "aid": "Most ingredients are known. Block-causal attention with KV caching is already used in autoregressive video generation; in-context editing by concatenating reference latents is standard (FLUX.1 Kontext, Qwen-Image-Edit); the RGBA VAE with alpha-aware alignment loss and a unified RGB/RGBA model come from Qwen-Image-Layered 1.5; RL uses DiffusionNFT; on-policy distillation is borrowed.\n\nWhat is new is the combination for image editing:\n\n- **Static, cacheable conditioning** in a single-stream editing DiT, via the hybrid mask plus fixed-timestep modulation of the prefix.\n- **Decoupled RGB/RGBA post-training**: get RL gains in RGB, transparency in RGBA, merge by on-policy distillation through aligned latents.\n\nTable 9 is the evidence for the second. Distilling from the plain RGB base instead of the RL experts loses on all four benchmarks, so the RL gains do carry into transparent tasks (GenEval 0.81 to 0.89, TransEdit 8.43 to 8.78). Dropping the RGBA anchor wrecks transparent editing (TransEdit 5.36) while text-to-image is slightly *higher* (60.57 vs 60.28): the anchor trades a little raster quality for keeping transparency.\n\nThis is a technical report: one model, no repeated runs or error bars, and the leaderboard ranking (LMArena) is a snapshot by date.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In Table 9, 'OPD w/o RGBA anchor' scores slightly higher than the full model on Qwen-Image-Bench but far lower on TransEdit-Bench. What is the best reading?",
+        "why": "The anchor's job is to preserve RGBA skills during distillation; giving up 0.29 on one raster benchmark buys a large gain in transparent editing.",
+        "choices": [
+          [
+            "TransEdit-Bench does not measure transparency.",
+            false
+          ],
+          [
+            "The full model was trained for fewer steps.",
+            false
+          ],
+          [
+            "The anchor teacher has a bug that lowers raster quality.",
+            false
+          ],
+          [
+            "Without the anchor the student follows the RGB experts more fully, gaining a little raster quality but forgetting transparency; the anchor is a deliberate trade.",
+            true
+          ]
+        ]
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "Answer from memory, then check against the steps above.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A request has the sequence [system prefix, image A, image B, image C, prompt, target]. Under Qwen-Image-2.1's mask, which statement is true?",
+        "why": "Within a chunk attention is bidirectional; across chunks it is causal, so a later image sees earlier ones but not later ones. The prompt follows the images and sees them all; no context token sees the target.",
+        "choices": [
+          [
+            "Image B's tokens see the system prefix, all of image A and all of image B, but nothing from image C, the prompt or the target.",
+            true
+          ],
+          [
+            "Image A's tokens see the target, so the target must be recomputed for the cache.",
+            false
+          ],
+          [
+            "The prompt tokens cannot see any image, because text is token-level causal.",
+            false
+          ],
+          [
+            "Image B's tokens see every other token, because image tokens are bidirectional.",
+            false
+          ]
+        ]
+      }
+    }
+  ]
+}

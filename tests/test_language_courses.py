@@ -1,0 +1,177 @@
+"""Each language has a standalone course, editor, grader and reader."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from gymhub import courses, packages
+from gymhub.runner.validate import validate
+
+
+@pytest.fixture(scope="module", params=["python", "rust", "cpp"])
+def course(tmp_path_factory, request):
+    [source] = courses.courses(only=[request.param])
+    assert source in courses.hosted_gyms()
+    return packages.unpack(courses._pack(source), tmp_path_factory.mktemp(source.id))
+
+
+def test_activities(course):
+    assert packages.validate_upload(course) == []
+    assert not course.manifest["requires"]["gpu"]
+    assert [lang["id"] for lang in course.langs] == [course.id]
+    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 6, "cpp": 7}[course.id]
+    labs = {}
+    for slug in course.slugs():
+        kind = course.meta(slug)["kind"]
+        if kind == "code":
+            labs[slug] = set(course.starters(slug))
+            assert labs[slug] == set(course.references(slug)) == {course.id}
+            assert course.hints(slug) and course.editorial(slug)
+        elif kind != "lesson":
+            assert course.answer_key(slug)["explanation"]
+    assert len(labs) == {"python": 17, "rust": 13, "cpp": 10}[course.id]
+    # Each course climbs from a short exercise to a guided one before its hardest lab.
+    ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
+              "rust": ["count_late", "calibrate", "compact_series", "parse_field", "line_protocol", "transitions", "hysteresis"],
+              "cpp": ["owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
+    slugs = course.slugs()
+    assert [s for s in slugs if s in ladder] == ladder
+    if course.id == "cpp":
+        assert course.answer_key("pack_check")["blanks"]["b1"]["answers"] == ["2"]
+
+
+def test_language_graders(course):
+    compiler = {"rust": "rustc", "cpp": "g++"}.get(course.id)
+    if compiler and not shutil.which(compiler):
+        pytest.skip(f"needs a compiler for {course.id}")
+    result = validate(course.root)
+    assert result["ok"] and not result["warnings"], result["checks"]
+
+
+@pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("bounded_stack", 17), ("price_levels", 17), ("fix_fields", 17), ("order_book", 17),
+                                           ("cpp26_pack", 20), ("cpp23_expected", 23), ("cpp26_pack", 26)])
+def test_cpp_versions(course, tmp_path, slug, standard):
+    # The board runs C++20. Check the older solutions in their original modes
+    # and the complete local experiments on toolchains implementing each feature.
+    compiler = ["c++", f"-std=c++{standard}", "-pedantic-errors", "-x", "c++", "-"]
+    if standard > 20:
+        feature = {23: "__cpp_lib_expected", 26: "__cpp_pack_indexing"}[standard]
+        probe = subprocess.run([*compiler, "-dM", "-E"], input="#include <version>\n",
+                               capture_output=True, text=True)
+        if probe.returncode or feature not in probe.stdout:
+            pytest.skip(f"compiler does not advertise {feature} in C++{standard} mode")
+    if standard < 20:
+        source = course.references(slug)["cpp"].read_text()
+        subprocess.run([*compiler, "-fsyntax-only"], input=source, text=True, check=True)
+        return
+    [source] = re.findall(r"```cpp\n(.*?)```", course.statement(slug), re.S)
+    binary = tmp_path / "example"
+    subprocess.run([*compiler, "-o", str(binary)], input=source, text=True, check=True)
+    result = subprocess.run([str(binary)], capture_output=True, text=True, check=True)
+    if slug == "cpp26_pack":
+        assert result.stdout.strip() == ("pack indexing" if standard == 26 else "tuple fallback")
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node for the reader")
+def test_reader_coverage(course):
+    static = Path(__file__).resolve().parents[1] / "gymhub/board/static"
+    script = (static / "course-stories.js").read_text() + """
+const id = process.argv[1];
+const library = (await import("./refresher-" + id + ".js")).default;
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const tracks = JSON.parse(readFileSync(0, "utf8"));
+const items = tracks.flatMap(t => t.exercises.map(slug => ({slug, track:t.name})));
+const story = courseStory({id}, items);
+for (const {name, exercises} of tracks) {
+  assert.ok(story.chapters.get(name), name);
+  const cards = library.sections.find(s => s.title === name).cards;
+  for (const slug of exercises) {
+    const card = cards[library.assignment(slug).topic];
+    assert.ok(card?.rule && card.trace && card.pitfall && exercises.includes(card.lesson), slug);
+  }
+}
+"""
+    subprocess.run(["node", "--input-type=module", "-e", script, course.id], cwd=static,
+                   input=json.dumps(course.manifest["tracks"]), text=True, check=True)
+
+
+def _problem(course, slug):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"{course.id}_{slug}", course.root / "problems" / slug / "problem.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build()
+
+
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+def test_python_streaming_labs_reject_eager_solutions(course):
+    import types
+    eager = {
+        "merge_logs": lambda streams, limit: sorted(e for s in streams for e in s)[:limit],
+        "first_errors": lambda lines, k: [l.rstrip("\n") for l in list(lines) if " ERROR " in l][:k],
+    }
+    for slug, solve in eager.items():
+        problem = _problem(course, slug)
+        module = types.SimpleNamespace(solve=solve)
+        failed = 0
+        for case in problem.functional_cases():
+            args = [case[k] for k in problem.params]
+            try:
+                failed += problem.call(module, args) != problem.reference(*args)
+            except AssertionError:
+                failed += 1
+        assert failed, slug
+
+
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+def test_build_order_cycle_case_blocks_its_dependent(course):
+    problem = _problem(course, "build_order")
+    [case] = [c for c in problem.functional_cases() if "cycle" in c.get("_name", "")]
+    assert problem.reference(case["targets"]) == ["cycle", ["//cyc:a", "//cyc:b", "//cyc:c", "//cyc:user"]]
+
+
+@pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
+def test_window_max_covers_i64_edges(course):
+    problem = _problem(course, "window_max")
+    edge = [[-2**63, 5], [-2**63 + 1, 1]]
+    assert any(c["points"] == edge and c["width"] == 10 for c in problem.functional_cases())
+    assert problem.reference(10, edge) == [5, 5]
+
+
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_vwap_has_a_case_that_defeats_rescans(course):
+    problem = _problem(course, "vwap_window")
+    # A per-trade backward rescan costs (shares in window) per trade.
+    work = max(len(c["trades"]) * min(c["window"], len(c["trades"]))
+               for c in problem.functional_cases() if all(q == 1 for _, q in c["trades"]))
+    assert work >= 10**10
+    perf = problem.performance_case(0)
+    assert all(q == 1 for _, q in perf["trades"]) and perf["window"] * 2 >= len(perf["trades"])
+
+
+@pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
+    import gymkit
+    harness = course.root / "problems" / "owned_slab" / "cpp" / "harness.cpp"
+    good = course.references("owned_slab")["cpp"].read_text()
+    shallow = (good.replace("Slab(const Slab&) = delete;", "Slab(const Slab&) = default;")
+                   .replace("Slab& operator=(const Slab&) = delete;", "Slab& operator=(const Slab&) = default;")
+                   .replace(" noexcept", ""))
+    assert shallow != good
+    include = Path(gymkit.__file__).parent / "cpp"
+    for source, ok in ((good, True), (shallow, False)):
+        (tmp_path / "solution.cpp").write_text(source)
+        (tmp_path / "harness.cpp").write_text(harness.read_text())
+        result = subprocess.run(["c++", "-std=c++20", "-fsyntax-only", "-I", str(include), "-I", str(tmp_path),
+                                 str(tmp_path / "harness.cpp")], capture_output=True, text=True)
+        assert (result.returncode == 0) == ok, result.stderr[-2000:]
+        if not ok:
+            assert "must not be copy-constructible" in result.stderr

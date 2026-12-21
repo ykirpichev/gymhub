@@ -191,7 +191,7 @@ function wireTutorWindow(panel) {
 // The tutor only receives the excerpt shown in the preview. Never snapshot the
 // page, look inside workspace frames, or include agent connection instructions.
 function mountSelectionTutor(gym, tutorReply, addExamples) {
-  const excluded = ".editor-chat, .pair-chat, .study-chat, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
+  const excluded = ".editor-chat, .pair-chat, .study-chat, .ps-dialog, [data-agent-cmd], [data-setup-out], .env-swarm, input[type=password], iframe";
   const lifetime = new AbortController();
   const {signal} = lifetime;
   const root = document.createElement("div");
@@ -612,6 +612,7 @@ function mountSelectionTutor(gym, tutorReply, addExamples) {
     const selection = window.getSelection();
     if (!selection?.rangeCount || selection.isCollapsed || !view.contains(selection.anchorNode) || !view.contains(selection.focusNode)) return;
     const range = selection.getRangeAt(0);
+    if (selection.anchorNode.parentElement?.closest("[data-paper-selection],.ps-text")) return;
     if ([...view.querySelectorAll(excluded)].some(el => range.intersectsNode(el))) return;
     offer(selection.toString(), range.getBoundingClientRect());
   }

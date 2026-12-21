@@ -516,3 +516,114 @@ def test_native_worker_capability_and_shared_board_limit(gpu_board, monkeypatch)
     assert list(store.get("modal_spend", spend.day())["holds"]) == ["one"]
     gpufallback.release_native(store, job)
     assert not gpufallback.reserve_native(store, other)
+
+
+def test_comparison_ships_measurement_code_into_cloud_grader(fake_modal):
+    import io
+    import tarfile
+
+    final = modalgpu.grade(dict(JOB, action="bench", options={"comparison": True, "runs": 7}), Backend(), log=lambda *_: None)
+    assert final["ok"]
+    with tarfile.open(fileobj=io.BytesIO(Box.made[0].files["/in/work.tar"])) as payload:
+        names = payload.getnames()
+        assert any(name.endswith("gymkit/memory.py") for name in names)
+        assert any(name.endswith("gpu_gym/runner.py") for name in names)
+        assert not any("/solution/" in name for name in names)
+
+
+SCRATCH = {**PY_JOB, "action": "scratch", "target": {"cloud": "CPU"}, "code": "x = np.arange(3)\nx"}
+SCRATCH_TARGETS = PY_TARGETS + "&scratch=true"
+
+
+@pytest.mark.parametrize("admin", [False, True])
+def test_scratch_cpu_is_explicit_and_private(python_board, admin):
+    owner, ann = _people(python_board)
+    learner = owner if admin else ann
+    host = _host(python_board, owner)
+    personal = _machine(python_board, learner, "personal", {"bundles": True})
+    [choice] = learner.get(SCRATCH_TARGETS).json()["choices"]
+    assert choice["target"] == {"cloud": "CPU"} and not choice["blocked"]
+    assert not python_board.pings
+    for target in (None, {"runner": "personal"}, {"cloud": "T4"}):
+        assert learner.post("/api/jobs", headers=H, json={**SCRATCH, "target": target}).status_code in (400, 403)
+    assert not python_board.pings
+    job = learner.post("/api/jobs", headers=H, json={**SCRATCH, "options": {"cases": [1]}}).json()
+    assert python_board.pings and _lease(personal) is None
+    leased = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    assert leased["id"] == job["id"] and leased["code"] == SCRATCH["code"]
+    assert leased["isolated"] and leased["action"] == "run" and leased["options"] == {"scratchpad": True}
+    assert leased["hardware"] == "CPU (Modal)" and not leased["bundle"] and "user_progress" not in leased
+    assert (ann if admin else owner).get("/api/jobs/" + job["id"]).status_code == 404
+    final = {"status": "done", "ok": True, "output": "array([0, 1, 2])",
+             "usage": {"kind": "cpu", "seconds": 10, "cpu": 1, "memory_mb": 4096}}
+    assert host.post(f"/v1/worker/jobs/{job['id']}/complete", json={"final": final, "lease_id": leased["lease_id"]}).is_success
+    assert gpufallback.spent_today(python_board.store, leased["uid"]) > 0
+    assert python_board.store.get("jobs", job["id"])["code"] is None
+    assert not learner.get("/api/gyms/algo/problems/p").json()["jobs"]
+    assert not list(python_board.store.where("workspaces", "uid", leased["uid"]))
+    assert not list(python_board.store.where("user_progress", "uid", leased["uid"]))
+
+
+def test_gpu_scratch_is_admin_only_even_on_cuda_only_exercises(gpu_board):
+    owner, ann = _people(gpu_board)
+    host = _host(gpu_board, owner)
+    url = "/api/run-targets?gym=gpu&slug=k&lang=python&scratch=true"
+    request = {**SCRATCH, "gym": "gpu", "slug": "k", "target": {"cloud": "T4"}}
+    assert not ann.get(url).json()["choices"]
+    assert ann.post("/api/jobs", headers=H, json=request).status_code == 403
+    assert owner.post("/api/jobs", headers=H, json={**request, "target": {"cloud": "CPU"}}).status_code == 403
+    assert not gpu_board.pings
+    [choice] = owner.get(url).json()["choices"]
+    assert choice["target"] == {"cloud": "T4"}
+    job = owner.post("/api/jobs", headers=H, json=request).json()
+    assert gpu_board.pings
+    leased = host.post("/v1/worker/lease", json={"gyms": []}).json()["job"]
+    assert leased["id"] == job["id"] and leased["requires"]["gpu"]
+    assert not gpufallback.takes(gpu_board.store, {**leased, "uid": "g_2"}, "modal", host=modalgpu.capabilities())
+
+
+def test_scratch_needs_access_budget_and_compatible_host(python_board, monkeypatch):
+    owner, ann = _people(python_board)
+    caps = modalgpu.capabilities()
+    del caps["python_scratch"]
+    old = _machine(python_board, owner, "old", {**caps, "wake_url": WAKE})
+    assert not ann.get(SCRATCH_TARGETS).json()["choices"]
+    assert ann.post("/api/jobs", headers=H, json=SCRATCH).status_code == 403
+    _host(python_board, owner)
+    assert client(python_board).post("/api/jobs", headers=H, json=SCRATCH).status_code == 401
+    job = ann.post("/api/jobs", headers=H, json=SCRATCH).json()
+    assert _lease(old) is None
+    ann.post("/api/jobs/" + job["id"] + "/cancel", headers=H)
+    assert python_board.store.get("jobs", job["id"])["code"] is None
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
+    assert ann.get(SCRATCH_TARGETS).json()["choices"][0]["blocked"]
+    assert ann.post("/api/jobs", headers=H, json=SCRATCH).status_code == 403
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "1")
+    owner.put("/api/admin/settings", json={"members_can_run": False}, headers=H)
+    assert not ann.get(SCRATCH_TARGETS).json()["choices"]
+    assert ann.post("/api/jobs", headers=H, json=SCRATCH).status_code == 403
+    monkeypatch.delenv("GYMHUB_PYTHON_FALLBACK")
+    assert not owner.get(SCRATCH_TARGETS).json()["choices"]
+
+
+@pytest.mark.parametrize("gpu", [False, True])
+def test_sandbox_runs_scratch_source_without_grader(fake_modal, tmp_path, gpu):
+    import io
+    import subprocess
+    import tarfile
+
+    job = {**SCRATCH, "id": "cell", "action": "run", "options": {"scratchpad": True}, "isolated": True,
+           "requires": {"gpu": gpu}, "target": {"cloud": "T4" if gpu else "CPU"}}
+    final = modalgpu.grade(job, Backend())
+    [box] = Box.made
+    assert box.terminated and box.kwargs["block_network"]
+    assert box.kwargs.get("gpu") == ("T4" if gpu else None)
+    assert final["usage"]["kind"] == ("gpu" if gpu else "cpu") and "user_progress" not in final
+    assert box.execs[-1][1]["timeout"] == 20
+    with tarfile.open(fileobj=io.BytesIO(box.files["/in/work.tar"])) as archive:
+        assert set(archive.getnames()) == {".", "./scratch.py", "./cell.py"}
+        for name in ("scratch.py", "cell.py"):
+            (tmp_path / name).write_bytes(archive.extractfile("./" + name).read())
+    pytest.importorskip("numpy")
+    result = subprocess.check_output([sys.executable, "-I", "-u", "scratch.py"], cwd=tmp_path, text=True)
+    assert result.strip() == "array([0, 1, 2])"

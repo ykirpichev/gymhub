@@ -12,7 +12,7 @@ async function check(browser, width) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const slugs = ["overload_lesson", "retry_amplification", "stop_retry_storm", "tail_lesson", "latency_report", "serving_lesson", "kv_cache_size"];
-  const slo = {id: "slo", problem_list: slugs.map(slug => ({slug, title: slug, kind: slug.endsWith("lesson") ? "lesson" : "code"}))};
+  const slo = {id: "slo", title: "Service objectives", problem_list: slugs.map(slug => ({slug, title: slug, kind: slug.endsWith("lesson") ? "lesson" : "code"}))};
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.fulfill({body: ""});
@@ -22,7 +22,9 @@ async function check(browser, width) {
     if (key === "/api/me" && !signedIn) return route.fulfill({status: 401, json: {detail: "Sign in"}});
     if (key.startsWith("/api/env/") && !pilot) errors.push(key);
     const fixtures = {
-      "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: []},
+      "/api/auth/config": {mode: "local"}, "/api/showcase": {gyms: [
+        {id: "slo", title: "Service objectives", description: "A service simulation", problems: 7, langs: ["Python"]},
+      ]},
       "/api/me": {user: {name: "Engineer", uid: "engineer"}, env_tasks: pilot, auth: "local"},
       "/api/runners": {runners: []}, "/api/home": {gyms: [slo]},
       "/api/env/team/needs": {count: 1, sessions: [{gym: "teams", slug: "gateway_retry_storm"}]},
@@ -33,6 +35,19 @@ async function check(browser, width) {
   });
   const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(origin);
+  await page.locator(".welcome-intro").waitFor();
+  if (width === 390) {
+    await page.setViewportSize({width: 320, height: 900});
+    await fits();
+    await page.setViewportSize({width, height: 900});
+  }
+  if (process.env.GYMHUB_UI_SCREENSHOTS) await page.screenshot({path: process.env.GYMHUB_UI_SCREENSHOTS + "/landing-" + width + ".png", fullPage:true});
+  for (const section of ["learning-preview", "compute-preview", "signin-card"]) {
+    await page.locator(`.landing-nav [data-section="${section}"]`).press("Enter");
+    await page.locator(`.${section} h2:focus`).waitFor();
+    assert.equal(page.url(), origin + "/");
+    await fits();
+  }
   // Arena is no longer linked from the front door (#358), but its pages still work by URL.
   await page.locator(".welcome-intro").waitFor();
   assert.equal(await page.locator('.welcome-intro a[href="/guest#/arena"]').count(), 0);
@@ -47,7 +62,17 @@ async function check(browser, width) {
   await page.locator(".arena-row li").first().waitFor();
   await fits();
   await page.goto(origin);
-  await page.locator(".try-link").click();
+  await page.locator(".landing summary").click();
+  await page.locator(".landing-gym").waitFor();
+  assert.doesNotMatch(await page.locator("#view").innerText(), /simulat/i);
+  assert.equal(await page.locator('a[href*="try.html"]').count(), 0);
+  await page.locator('.compute-links a[href="#/compute"]').click();
+  assert.equal(page.url(), origin + "/#/compute");
+  assert.equal(await page.locator(".signin-card h2:focus").innerText(), "Sign in to open Compute");
+  await page.locator('.compute-links a[href="/guest#/tasks/drill/gpu-layout"]').click();
+  await page.locator(".drill-choice").first().waitFor();
+  await fits();
+  await page.goto(origin + "/static/try.html?guest=1");
   const status = page.locator("#status");
   assert.equal(await status.innerText(), "Retry storm");
   await fits();
@@ -67,10 +92,42 @@ async function check(browser, width) {
   await page.locator('.guest-library a[href="#/tasks/drill/double-charge"]').click();
   await page.locator(".drill-choice").first().waitFor();
   await fits();
+  await page.goto(origin);
+  await page.getByRole("link", {name: "personal study plan"}).click();
+  assert.equal(page.url(), origin + "/#/plans");
+  await page.locator(".signin-card h2:focus").waitFor();
+  await page.locator('[name="username"]').fill("engineer");
+  await page.locator('[name="password"]').fill("fixture-password");
   signedIn = true;
+  await page.locator("#local-form button").click();
+  await page.locator('.plan-empty a[href="#/plans/new"]').waitFor();
   await page.goto(origin + "/#/tasks");
   await page.locator(".practice-paths").waitFor();
+  assert.equal(page.url(), origin + "/#/gyms");
+  assert.deepEqual(await page.locator(".main-nav [data-nav]").allTextContents(), ["Home", "Plans", "Learn", "Papers"]);
+  assert.equal(await page.locator('.main-nav [aria-current="page"]').innerText(), "Learn");
   assert.equal(await page.locator(".practice-paths article").count(), 3);
+  await page.locator("#gym-search").fill("retry");
+  assert.equal(await page.locator('.step-results a[href="#/gym/slo/stop_retry_storm"]').count(), 1);
+  assert.equal(await page.locator('.task-card[href="/static/try.html"]').count(), 1);
+  assert.equal(await page.locator('.task-card[href^="#/gym/"]').count(), 0);
+  await page.locator("#clear-search").click();
+  await page.locator("#learn-topic").selectOption("Reliability");
+  assert.equal(await page.locator('.gym-row[href="#/gym/slo"]').count(), 1);
+  assert(await page.locator('.task-card[href="/static/try.html"]').isVisible());
+  await page.locator("#task-format").selectOption("exercises");
+  assert.equal(await page.locator(".step-results a").count(), 4);
+  assert.equal(await page.locator('.step-results a[href*="lesson"]').count(), 0);
+  await page.locator("#clear-search").click();
+  await page.locator("#task-format").selectOption("papers");
+  assert.equal(await page.locator(".task-card").count(), 3);
+  await page.locator("#gym-search").fill("Dao benchmark");
+  assert.equal(await page.locator(".task-card").getAttribute("href"), "#/tasks/benchmarks/flash");
+  await fits();
+  await page.locator("#clear-search").click();
+  await page.locator("#show-tasks").click();
+  assert.equal(await page.locator(".task-card").count(), 18);
+  assert.equal(await page.locator(".task-card[href='#/plans/numpy']").count(), 1);
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 0);
   assert.equal(await page.locator("#nav-challenge").count(), 0);
   await page.goto(origin + "/#/arena");
@@ -82,18 +139,21 @@ async function check(browser, width) {
   await page.locator('.arena-mission summary').press("Enter");
   await page.locator('.arena-mission code').first().waitFor();
   await fits();
-  await page.locator('[data-nav="tasks"]').click();
+  await page.locator('[data-nav="gyms"]').click();
   await page.locator(".practice-paths").waitFor();
   await fits();
-  await page.locator('[data-topic="Code review"]').click();
+  await page.locator("#learn-topic").selectOption("Code review");
   assert.equal(await page.locator(".task-card").count(), 1);
-  await page.locator("#task-search").fill("missing");
+  await page.locator("#gym-search").fill("missing");
   await page.getByRole("button", {name: "Clear filters"}).click();
   await page.locator("#task-format").selectOption("Agent simulation");
   assert.equal(await page.locator(".task-card").count(), 6);
   const drills = await page.locator(".task-card").evaluateAll(cards => cards.map(a => a.hash));
   for (const href of drills) {
     await page.locator(`.task-card[href="${href}"]`).click();
+    await page.locator(".drill-choice").first().waitFor();
+    assert.equal(await page.locator('.main-nav [aria-current="page"]').innerText(), "Learn");
+    assert.equal(await page.locator(".agent-drill header a").getAttribute("href"), "#/gyms");
     const answers = await page.evaluate(() => agentDrills.find(d => location.hash.endsWith("/" + d.id)).steps.map(s => s.answer));
     for (const [index, answer] of answers.entries()) {
       if (!index) {
@@ -111,14 +171,20 @@ async function check(browser, width) {
     assert.equal(await page.locator("#task-format").inputValue(), "Agent simulation");
     assert.match(await page.locator(`.task-card[href="${href}"]`).innerText(), /Best 2\/3/);
   }
-  assert.equal(await page.locator("#pair-repos").count(), 0);
+  assert.equal(await page.locator('#task-format option[value="workspaces"]').count(), 0);
   pilot = true;
+  await page.route("**/api/env/tasks?progress=1", route => route.fulfill({status:503, json:{detail:"Offline"}}), {times:1});
   await page.reload();
+  await page.locator("#learn-retry").waitFor();
+  assert(await page.locator('.gym-row[href="#/gym/slo"]').isVisible());
+  assert.equal(await page.locator('#task-format option[value="workspaces"]').count(), 0);
+  await page.locator("#learn-retry").click();
+  await page.locator('#task-format option[value="workspaces"]').waitFor({state:"attached"});
   await page.locator(".practice-paths").waitFor();
   assert.equal(await page.locator("#nav-challenge").count(), 0);
   assert.equal(await page.locator("#nav-needs").getAttribute("href"), "#/task/teams/gateway_retry_storm");
-  assert.equal(await page.locator("#nav-tasks").getAttribute("href"), "#/tasks");
-  await page.locator("#pair-repos").click();
+  assert.equal(await page.locator("#nav-tasks").count(), 0);
+  await page.locator("#task-format").selectOption("workspaces");
   assert.equal(await page.locator("#task-format").inputValue(), "workspaces");
   assert.equal(await page.locator(".task-card").count(), 2);
   await page.locator("#task-format").selectOption("Team workspace");
@@ -126,10 +192,11 @@ async function check(browser, width) {
   await page.locator("#task-format").selectOption("Repository");
   assert.match(await page.locator(".task-card").innerText(), /Repair <client>/);
   assert.equal(await page.locator(".task-card client").count(), 0);
+  await page.locator("#learn-paths").click();
   assert.equal(await page.locator(".practice-paths a[href^='#/task/']").count(), 2);
   assert.equal(await page.locator(".practice-paths client").count(), 0);
   assert.match(await page.locator(".practice-paths").innerText(), /Fix the inference client/);
-  assert.match(await page.evaluate(() => practiceNext("#/gym/slo/stop_retry_storm")), /#\/task\/terminal\/retry_storm/);
+  assert.equal(await page.locator('.practice-paths article:first-child a').nth(3).getAttribute("href"), "#/task/terminal/retry_storm");
   await fits();
   await page.evaluate(() => {
     const latest = {task_version_id: "v2", entrant: {view: "human+agent"}, result: {tier: "trusted_worker", status: "failed", reward: .2,

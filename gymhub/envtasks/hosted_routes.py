@@ -23,11 +23,11 @@ def _planner(who: Principal = Depends(principal)) -> Principal:
 
 @router.get("/api/env/hosted-agents/catalog")
 def catalog(_who: Principal = Depends(_planner)):
-    return catalog_for(_who.user.uid)
+    return catalog_for(_who.user.uid, is_admin=_who.user.is_admin)
 
 
-def catalog_for(uid: str) -> dict:
-    result = hosted.catalog()
+def catalog_for(uid: str, *, is_admin: bool) -> dict:
+    result = hosted.catalog(is_admin=is_admin)
     for model in result["models"]:
         model["reservation_nano"] = hosted_runs.nano(hosted.estimate_usd(
             model["id"], input_tokens=hosted_runs.CONTEXT_TOKENS, output_tokens=hosted_runs.OUTPUT_TOKENS))
@@ -51,7 +51,7 @@ async def preview(session_id: str, request: Request, who: Principal = Depends(_p
     except ValueError:
         raise HTTPException(400, "Send a JSON object") from None
     try:
-        plan = hosted.preview(session, store.get("entrants", session.get("entrant_id") or "") or {}, who.user.uid, body)
+        plan = hosted.preview(session, store.get("entrants", session.get("entrant_id") or "") or {}, who.user.uid, body, is_admin=who.user.is_admin)
         if plan["agents"][0].get("review_by"):
             hosted_runs.check_team_capacity(plan, store.get(hosted_runs.COLLECTION, session_id) or {})
         plan["launch_available"] = catalog(who)["launch_available"]
