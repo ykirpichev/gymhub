@@ -102,6 +102,8 @@ RATTLE_MODAL_HARDWARE = "CPU x86_64 (Modal)"
 
 def modal_rattle_job(job: dict) -> bool:
     """Only the uploaded course's proof checks may use the opt-in Modal runner."""
+    if job.get("rattle_lesson") and (job.get("action") != "run" or not job.get("isolated") or job.get("target")):
+        return False
     return bool(job.get("bundle") and job.get("gym") == "rattle" and not target_machine(job)
                 and needs_rattle(job) and job.get("requires") == tool_requirements(False, ["rattle"])
                 and (job.get("action") == "validate" or
@@ -139,6 +141,9 @@ def refuses(capabilities: dict | None, job: dict) -> bool:
     capabilities) never takes a job it would not grade on the pool: it has nowhere else to run it.
     Benchmark envelopes are reserved until an executor exists. Every other runner takes what its
     capabilities allow."""
+    if job.get("rattle_lesson") and not (capabilities and capabilities.get("rattle_modal")
+                                         and capabilities.get("rattle_lessons") and modal_rattle_job(job)):
+        return True  # standalone programs must never reach a solve driver or a local compiler
     if job.get("lang") == "rattle" and job.get("action") in ("test", "run", "bench") and not needs_rattle(job):
         return True  # do not lease a queued job from the old Rust practice grader
     return benchmark_job(job) or (is_dispatcher(capabilities) and not on_pool(capabilities, job)

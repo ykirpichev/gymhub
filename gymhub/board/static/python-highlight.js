@@ -1,5 +1,3 @@
-// Keep the native textarea responsible for editing, selection, undo and accessibility.
-// Only the non-interactive layer underneath it contains styled tokens.
 const keywords = new Set((
   "and as assert async await break class continue def del elif else except finally for from " +
   "global if import in is lambda nonlocal not or pass raise return try while with yield"
@@ -22,7 +20,7 @@ function stringEnd(source, start, quote) {
   return source.length;
 }
 
-function paint(layer, source) {
+export function paintPython(layer, source) {
   const fragment = document.createDocumentFragment();
   let offset = 0, match;
   token.lastIndex = 0;
@@ -47,32 +45,4 @@ function paint(layer, source) {
   }
   fragment.append(source.slice(offset));
   layer.replaceChildren(fragment);
-}
-
-export function highlightPython(editor) {
-  const area = editor.textarea;
-  const source = document.createElement("div");
-  source.className = "scratch-source";
-  const clip = document.createElement("div");
-  clip.className = "scratch-highlight";
-  clip.setAttribute("aria-hidden", "true");
-  const layer = document.createElement("div");
-  layer.className = "plain-editor";
-  clip.append(layer);
-  area.before(source);
-  source.append(clip, area);
-
-  function scroll() {
-    layer.style.transform = "translate(" + -area.scrollLeft + "px," + -area.scrollTop + "px)";
-  }
-  function update() {
-    // Avoid rebuilding thousands of spans for large pastes. Plain editing still works.
-    clip.hidden = area.value.length > 100000;
-    if (clip.hidden) return layer.replaceChildren();
-    paint(layer, area.value);
-    scroll();
-  }
-  editor.onDidChangeModelContent(update);
-  area.addEventListener("scroll", scroll);
-  update();
 }

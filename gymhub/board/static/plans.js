@@ -1363,6 +1363,13 @@ ${[...choices].join("\n") || "No matches. Write original study cards."}`;
   }
 
   async function lessonTools(lesson, problem, gym, separateChat = false) {
+    if (gym === "rattle") {
+      const code = lesson.querySelector("pre > code.language-rattle");
+      if (!code || !code.textContent.includes("fn main()")) return;
+      const {mountRattleLesson} = await import("./rattle-lesson.js");
+      if (lesson.isConnected) mountRattleLesson(code, problem.slug);
+      return;
+    }
     if (!lesson.querySelector("pre > code:is(.language-python, .language-py, .language-python3)") &&
         gym !== "pytorch-numpy") return;
     const {mountScratchpad} = await import("./scratchpad.js");

@@ -12,12 +12,38 @@ from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
 
+from gymhub import routing
 from gymhub.runner import pooled
 
 
 PREBUILT = "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8"
 _RECIPE = {"prepare.sh", "export.py", "lab", "lab/BUILD.bazel", "lab/src", "lab/src/main.rt",
            "lab/proofs", "lab/proofs/Lib.antt"}
+
+
+# This entry point runs only inside a fresh Modal Sandbox. Keep the learner's
+# source in a file, separate from the command and any exercise data.
+LESSON_RUNNER = """
+import contextlib, subprocess, sys, tempfile
+from pathlib import Path
+from gymkit import rattle
+from gymkit.cpp import CompileError
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            binary = rattle._verify(Path("main.rt").read_text(), work)
+    except CompileError as exc:
+        sys.exit(str(exc).replace("solution.rt", "main.rt"))
+    print("Rattle · running main.rt", file=sys.stderr, flush=True)
+    try:
+        result = subprocess.run([str(binary)], cwd=work, stdin=subprocess.DEVNULL, timeout=30)
+    except subprocess.TimeoutExpired:
+        sys.exit("The program exceeded the 30 second execution limit.")
+    if result.returncode:
+        sys.exit(f"Program stopped with exit code {result.returncode}.")
+"""
 
 
 def _toolchain(modal):
@@ -81,7 +107,12 @@ def run(adapter, job, on_output, timeout: int):
     action = job["action"]
     with tempfile.TemporaryDirectory(prefix="rattle-modal-") as tmp:
         folder = Path(tmp)
-        if action == "validate":
+        if job.get("rattle_lesson"):
+            if not routing.modal_rattle_job(job):
+                raise ValueError("Invalid Rattle lesson job")
+            (folder / "main.rt").write_text(job["code"])
+            command = ["python3", "-u", "-c", LESSON_RUNNER]
+        elif action == "validate":
             command = pooled.stage_validation(adapter.mounts[0], folder, graders=False)
         else:
             command = pooled.stage(adapter, job["slug"], "rattle", job["code"],
@@ -108,6 +139,7 @@ def run(adapter, job, on_output, timeout: int):
         try:
             _upload(box, folder)
             proc = box.exec("sh", "-c", 'exec "$@" >/tmp/grade.log 2>&1', "grade", *command,
+                            workdir="/tmp/work",
                             env={"POOL_WORK": "/tmp/work", "POOL_OUTPUTS": "/tmp/outputs",
                                  "PYTHONUNBUFFERED": "1", "GYM_SANDBOX": "1", "HOME": "/tmp"})
             while (code := proc.poll()) is None:

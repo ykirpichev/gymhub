@@ -302,6 +302,23 @@ a.plan-create:hover { border-color: currentColor; }
 
 .example-actions, .viz-controls, .viz-pair, .viz-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .example-actions { margin: 6px 0 16px; white-space: normal; }
+.rattle-example { margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.rt-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
+.rt-bar .rt-edited { flex: 1; }
+.rt-bar [data-run] { display: inline-flex; align-items: center; gap: 6px; }
+.rt-bar svg { width: 15px; height: 15px; }
+.rt-bar .rt-note { flex: 1 1 160px; line-height: 1.4; }
+.rt-source { display: flex; background: var(--code-bg); border-block: 1px solid var(--line); }
+.rt-source:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rt-source textarea.plain-editor { max-height: 62vh; overflow: auto; }
+.rt-source .plain-editor { background: var(--code-bg); }
+.rt-console { border-top: 1px solid var(--line); padding: 10px 12px; }
+.rt-console .bad { color: var(--bad); }
+.markdown .rt-console pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; margin: 6px 0 0; }
+@media (max-width: 640px) {
+  .rt-source .plain-editor { font-size: 16px; }
+  .rt-shortcut { display: none; }
+}
 .example-actions button, .study-scratch .scratch-bar button, .study-visuals button { font-size: 13px; padding: 6px 10px; }
 button.inline-example { padding: 2px 5px; margin-left: 3px; color: var(--good); font-size: 12px; vertical-align: middle; }
 .study-scratch [hidden] { display: none; }

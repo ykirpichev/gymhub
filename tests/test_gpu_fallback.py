@@ -669,6 +669,27 @@ def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch,
         assert not _lease(host)
 
 
+def test_lesson_requires_new_rattle_host_and_wakes_it(gpu_board, monkeypatch):
+    owner, ann = _people(gpu_board)
+    monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
+    monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
+    gpu_board.store.set("gyms", "rattle", {"source": "bundle", "visibility": "public", "title": "Rattle",
+                                           "bundle": {"sha": "a" * 64, "key": "k"}})
+    gpu_board.store.set("problems", "rattle__p", {"gym": "rattle", "slug": "p", "kind": "lesson"})
+    body = {"gym": "rattle", "slug": "p", "lang": "rattle", "action": "rattle_lesson", "code": "fn main() {}"}
+    old = _machine(gpu_board, owner, "old", {**modalhost.grading_capabilities(), "rattle_lessons": False,
+                                             "task_host": True, "wake_url": WAKE})
+    assert ann.post("/api/jobs", json=body, headers=H).status_code == 503
+    host = _host(gpu_board, owner)
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
+    assert ann.post("/api/jobs", json=body, headers=H).status_code == 429
+    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.10")
+    reply = ann.post("/api/jobs", json=body, headers=H).json()
+    assert gpu_board.pings and not _lease(old)
+    job = _lease(host)
+    assert job["id"] == reply["id"] and job["rattle_lesson"] and job["action"] == "run"
+
+
 def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
     from gymhub import courses, gymversions
 
