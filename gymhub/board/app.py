@@ -200,6 +200,8 @@ async def security_headers(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin" if google_sign_in else "same-origin"
     if not seo.indexable(request):  # staging, local boards, and production's run.app address (gymhub/board/seo.py)
         response.headers["X-Robots-Tag"] = "noindex, nofollow"
+    elif request.url.path in ("/guest", "/guest/", "/static/index.html"):
+        response.headers["X-Robots-Tag"] = "noindex"
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     elif request.url.path.startswith("/static/"):
@@ -1935,7 +1937,6 @@ _assets = set()
 def _versioned_index() -> str:
     """index.html with ?v=<content hash> on our assets, so a deploy is never hidden by a browser cache."""
     html = (STATIC / "index.html").read_text()
-    html = html.replace("<title>GymHub</title>", "<title>GymHub</title>\n  " + seo.head_tags(), 1)
     import re
     for name in set(re.findall(r'"/static/([a-zA-Z0-9_.-]+\.(?:js|css))"', html)):
         version = hashlib.sha256((STATIC / name).read_bytes()).hexdigest()[:12]
@@ -1945,6 +1946,14 @@ def _versioned_index() -> str:
 
 
 INDEX_HTML = _versioned_index()
+# Only the homepage gets this introduction. Library pages supply their own head and article.
+HOME_HTML = INDEX_HTML.replace("<title>GymHub</title>", seo.head_tags("/", seo.TITLE, seo.DESCRIPTION), 1).replace(
+    '<main id="view"></main>', f"""<main id="view">
+    <section class="panel" id="home-intro">
+      <h1>{seo.TITLE}</h1><p>{seo.DESCRIPTION}</p>
+      <a href="/gyms">Browse programming courses and exercises</a> ·
+      <a href="/papers">Read AI research paper guides</a>
+    </section></main>""", 1)
 
 
 @app.get("/docs/gym-markdown")
@@ -1954,10 +1963,15 @@ def gym_markdown_guide():
 
 
 @app.get("/{path:path}")
-def spa(path: str):
+def spa(path: str, request: Request):
     if path.startswith(("api/", "gyms/", "papers/")):
         raise HTTPException(404, "Not found")
-    return HTMLResponse(INDEX_HTML, headers={"Cache-Control": "no-cache"})
+    headers = {"Cache-Control": "no-cache"}
+    if not path and "signin" not in request.query_params:
+        return HTMLResponse(HOME_HTML, headers=headers)
+    # Sign-in and fallback routes share an empty app shell.
+    headers["X-Robots-Tag"] = "noindex"
+    return HTMLResponse(INDEX_HTML, headers=headers)
 
 
 if os.environ.get("GYMHUB_AUTH") not in {None, "app", "iap", "local", "dev"}:

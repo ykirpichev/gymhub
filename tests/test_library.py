@@ -44,6 +44,39 @@ def test_missing_course_or_activity_does_not_redirect(public, path):
     assert public.get(path, follow_redirects=False).status_code == 404
 
 
+@pytest.mark.parametrize("gym,topic,slug,detail", [
+    ("rust", "ownership", "utf8_prefix", "UTF-8"),
+    ("golang", "Golang", "manifest", "bookings"),
+    ("rattle", "AnTT", "admit_batch", "batch"),
+])
+def test_language_course_search_pages(board, public, monkeypatch, tmp_path, gym, topic, slug, detail):
+    from gymhub import courses, packages
+
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", "")
+    [source] = courses.courses(only=[gym])
+    catalog = packages.public_catalog(packages.unpack(courses._pack(source), tmp_path / gym))
+    board.store.set("gyms", gym, {**catalog["gym"], "source": "bundle", "version": 1,
+                                 "bundle": {"sha": "a" * 64}, "visibility": "public", "updated_at": 1})
+    board.store.set("gym_versions", version_id(gym, 1),
+                    {"source": "repo", "status": "published", "sha": "a" * 64})
+    for item in catalog["problems"]:
+        board.store.set("problems", problem_id(gym, item["slug"]), {**item, "gym": gym, "version": 1})
+    path = "/gyms/" + gym
+    assert f'href="{path}"' in public.get("/gyms").text
+    page = public.get(path).text
+    heading = re.search(r"<h1>(.*?)</h1>", page)[1]
+    assert topic in heading and f"<title>{heading} · GymHub</title>" in page
+    assert f'property="og:title" content="{heading} · GymHub"' in page
+    assert topic in re.search(r'<meta name="description" content="(.*?)">', page)[1]
+    assert page.count('<link rel="canonical"') == page.count("<title>") == 1
+    assert f'href="https://gymhub.dev{path}"' in page and 'id="home-intro"' not in page
+    paths = urls(public)
+    assert all(f'https://gymhub.dev{path}/{p["slug"]}' in paths for p in catalog["problems"])
+    preview = public.get(path + "/" + slug).text
+    assert detail in re.search(r'<meta name="description" content="(.*?)">', preview)[1]
+    assert detail in preview.split("<main")[1] and "noindex" not in preview
+
+
 def test_public_tensor_outline(board, public, monkeypatch):
     from gymhub import packages
 
@@ -94,6 +127,9 @@ def test_course_previews_control_html_practice_and_grading(board, public, monkey
     assert not next(course for course in search if course["id"] == "open")["preview"]
     assert "Private option" not in public.get("/gyms/basics/quiz").text
     assert "Private hint" not in public.get("/gyms/basics/quiz").text
+    assert "https://gymhub.dev/gyms/basics/quiz" not in urls(public)
+    assert '<meta name="robots" content="noindex">' in public.get("/gyms/basics/quiz").text
+    assert "https://gymhub.dev/gyms/open/quiz" in urls(public)
     assert public.get("/api/guest/courses/basics/later").status_code == 404
     assert public.post("/api/guest/courses/basics/quiz/check", headers={"X-Gymhub": "1"},
                        json={"response": "a"}).status_code == 401

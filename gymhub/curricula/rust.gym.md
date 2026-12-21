@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn to read and write Rust with the standard library. Start with numbers, expressions and functions. Work with borrowed slices, UTF-8 text and collections, define your own types, handle errors and test a command-line program. Each lesson includes a complete example you can run with Cargo. The exercises use Rust 2021 and the standard library.
+Learn Rust with runnable Cargo examples and 16 coding exercises. Practice ownership, borrowing, lifetimes and traits as you build a command-line word counter. Start with functions and numbers, then work with UTF-8 strings, collections, error handling and threads. The exercises use Rust 2021 and the standard library.
 
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Language concepts and larger examples.
 - [Standard library](https://doc.rust-lang.org/std/): Search for a type or method, such as u8, str or split_once.
@@ -149,6 +149,7 @@ An explicit cast can lose information. `300u16 as u8` keeps the low eight bits, 
 
 ## Convert signed seconds to a time of day
 id: clock_parts
+summary: Convert signed seconds to hours, minutes and seconds on a 24-hour clock, including times before midnight.
 difficulty: easy
 minutes: 12
 concepts: integers, tuples, rem_euclid
@@ -295,6 +296,7 @@ Use a wide enough type **before** shifting. A `u8` cannot hold a result with bit
 
 ## Unpack a hexadecimal color
 id: rgb_bytes
+summary: Extract the red, green and blue bytes from a packed 32-bit color and discard the alpha channel.
 difficulty: easy
 minutes: 10
 concepts: u32, u8, casts, bit shifts
@@ -406,6 +408,7 @@ A `while` checks its condition before the first iteration. A `loop` enters uncon
 
 ## Count decimal digits and sum them
 id: digit_stats
+summary: Count and sum decimal digits with integer arithmetic, including the case where the input is zero.
 difficulty: easy
 minutes: 10
 concepts: loops, u32, tuples
@@ -568,6 +571,7 @@ The second loop binds `x` to an `&mut i32`. The dereference `*x` names the origi
 
 ## Reverse a half-open slice
 id: reverse_section
+summary: Reverse part of a mutable slice in place while preserving the elements outside the range.
 difficulty: easy
 minutes: 10
 concepts: slices, usize, mutation
@@ -670,6 +674,7 @@ A function that only reverses or sorts elements can accept `&mut [T]`. One that 
 
 ## Merge two vectors into sorted unique values
 id: vec_union
+summary: Combine two owned vectors into a sorted set of distinct values while reusing the first vector’s storage.
 difficulty: easy
 minutes: 12
 concepts: Vec, ownership, sort_unstable, dedup
@@ -786,6 +791,7 @@ One visible symbol can contain multiple scalar values. `"e\u{301}"` combines an 
 
 ## Fit text into a byte limit
 id: utf8_prefix
+summary: Borrow the longest string prefix that fits a byte budget without splitting a UTF-8 character.
 difficulty: medium
 minutes: 15
 concepts: str, UTF-8, byte offsets, borrowing
@@ -893,6 +899,7 @@ Each split gives borrowed pieces. `collect` gathers them into the type named on 
 
 ## Number nonblank lines
 id: line_numbers
+summary: Trim and number nonblank lines while preserving their original positions in the input.
 difficulty: medium
 minutes: 14
 concepts: lines, trim, formatting, String
@@ -1079,6 +1086,7 @@ Use `if let` when you only care about one pattern. Use `match` if the empty case
 
 ## Implement an undo stack
 id: edit_history
+summary: Implement undo for text edits with an enum and a stack of previous values.
 difficulty: medium
 minutes: 20
 concepts: struct, enum, Vec, methods, Option
@@ -1268,6 +1276,7 @@ When error types differ, `?` can convert them using `From` if an implementation 
 
 ## Parse an inclusive byte range
 id: parse_range
+summary: Parse two byte values from a range and distinguish missing delimiters, invalid numbers and reversed bounds.
 difficulty: medium
 minutes: 17
 concepts: Result, Option, split_once, u8, enum
@@ -1411,6 +1420,7 @@ Use `iter_mut()` for mutable references and `into_iter()` to consume an owned ve
 
 ## Parse a column without losing errors
 id: parse_columns
+summary: Parse a column of integers and report the original line number of the first invalid value.
 difficulty: medium
 minutes: 17
 concepts: iterators, collect, Result, enumerate
@@ -1541,6 +1551,7 @@ Hash table iteration order is unspecified. To print reproducible output, sort th
 
 ## Print an ordered word count
 id: word_counts
+summary: Count words with ASCII case folding and print one row per word in sorted order.
 difficulty: medium
 minutes: 18
 concepts: BTreeMap, entry, split_whitespace, String
@@ -1672,6 +1683,7 @@ With two possible sources, `'a` tells the caller that both inputs must stay vali
 
 ## Borrow a value from a table
 id: lookup_borrow
+summary: Return a reference to a table value whose lifetime is independent of the search key.
 difficulty: medium
 minutes: 15
 concepts: lifetimes, slices, String, Option
@@ -1794,6 +1806,7 @@ A trait specifies methods a type must provide. For example, `trait Label { fn la
 
 ## Format a duration with Display
 id: format_time
+summary: Implement the Display trait to format a duration in hours, minutes and seconds.
 difficulty: medium
 minutes: 16
 concepts: Display, Formatter, tuples, integers
@@ -1973,6 +1986,7 @@ The two `unwrap` calls are justified by the literal file name above. With arbitr
 
 ## Extract Rust source names
 id: rust_filenames
+summary: Use the standard library’s path methods to collect file stems from Rust source paths.
 difficulty: medium
 minutes: 15
 concepts: Path, file_stem, extension, Option
@@ -2153,6 +2167,7 @@ fn main() {
 
 ## Sum two borrowed halves
 id: parallel_totals
+summary: Split a borrowed slice between two scoped threads and compute both sums without copying the input.
 difficulty: hard
 minutes: 22
 concepts: thread::scope, split_at, i64, join
@@ -2282,6 +2297,7 @@ The program passes a borrowed byte slice as input. The expression `b"a\n\nb"` is
 
 ## Count lines, words and UTF-8 bytes
 id: text_stats
+summary: Count lines, words and UTF-8 bytes from a buffered reader, including a final line without a newline.
 difficulty: hard
 minutes: 25
 concepts: BufRead, io::Result, UTF-8, split_whitespace
