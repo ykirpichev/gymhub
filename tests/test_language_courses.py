@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 4, "cpp": 7}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 6, "cpp": 7}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,7 +33,7 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 7, "rust": 7, "cpp": 5}[course.id]
+    assert len(labs) == {"python": 8, "rust": 5, "cpp": 4}[course.id]
     if course.id == "cpp":
         assert course.answer_key("pack_check")["blanks"]["b1"]["answers"] == ["2"]
 
@@ -48,7 +48,7 @@ def test_language_graders(course):
 
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
-@pytest.mark.parametrize("slug,standard", [("make_alarm", 14), ("first_online", 17),
+@pytest.mark.parametrize("slug,standard", [("ring_buffer", 17), ("fix_fields", 17), ("order_book", 17),
                                            ("cpp26_pack", 20), ("cpp23_expected", 23), ("cpp26_pack", 26)])
 def test_cpp_versions(course, tmp_path, slug, standard):
     # The board runs C++20. Check the older solutions in their original modes
