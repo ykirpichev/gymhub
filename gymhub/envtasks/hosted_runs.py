@@ -236,6 +236,42 @@ def view(doc: dict, ids=None) -> dict:
             "max_parallel": doc["max_parallel"], "blocked": bool(doc.get("blocked")), "runs": list(rows.values())}
 
 
+def _watching(doc: dict) -> bool:
+    return bool(doc.get("pending_spend")) or any(_needs_watch(r) for r in doc["runs"].values())
+
+
+def _queue_charge(doc: dict, key: str, amount: int) -> None:
+    # Commit the handoff with the evidence. A late usage callback can arrive after
+    # the last worker stopped and must make the attempt visible to sweep again.
+    doc.setdefault("pending_spend", {})[key] = amount
+    doc["open"] = True
+
+
+def _flush_charges(store, sid: str, doc: dict) -> None:
+    """Replay only confirmed outcomes. Both downstream operations are idempotent."""
+    pending = doc.get("pending_spend")
+    if not pending:
+        return
+    for key, amount in pending.items():
+        if key.startswith("run_"):
+            _release_capacity(store, key.removeprefix("run_"))
+        spend.settle_hosted(store, sid, key, amount,
+                            blocked=key.startswith("model_") and bool(doc.get("blocked")))
+
+    def acknowledge(current):
+        # Another callback may have added work while these receipts were committed.
+        outstanding = current.get("pending_spend", {})
+        for key, amount in pending.items():
+            if outstanding.get(key) == amount:
+                del outstanding[key]
+        if not outstanding:
+            current.pop("pending_spend", None)
+        current["open"] = _watching(current)
+        return current
+
+    store.transact(COLLECTION, sid, acknowledge)
+
+
 def stop(store, sid: str, rid: str, reason: str = "stopped") -> None:
     def apply(doc):
         if not doc or rid not in doc["runs"]:
@@ -243,10 +279,10 @@ def stop(store, sid: str, rid: str, reason: str = "stopped") -> None:
         run = doc["runs"][rid]
         if run["state"] in ACTIVE:
             run.update(state="stopped", reason=reason, finished_at=now())
+            if "claimed_at" not in run:
+                _queue_charge(doc, "run_" + rid, 0)
         return doc
-    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
-    if "claimed_at" not in result:
-        spend.settle_hosted(store, sid, "run_" + rid, 0)
+    _flush_charges(store, sid, store.transact(COLLECTION, sid, apply))
 
 
 def complete_merge(store, merge: dict) -> None:
@@ -403,24 +439,23 @@ def heartbeat(store, sid: str, rid: str, sandbox_id: str = "", finished: bool = 
             if run["state"] in ACTIVE:
                 run.update(state="failed" if failed else "completed", finished_at=at)
             # An ambiguous creation can end authority without proving any resource stopped.
-            if run.get("sandbox_id"):
+            if run.get("sandbox_id") and not run.get("cleaned"):
                 run["cleaned"] = True
-                run.setdefault("cleaned_at", at)
+                run["cleaned_at"] = at
+                charged = sum(compute({"runs": {rid: run}}, at))
+                _queue_charge(doc, "run_" + rid, math.ceil(charged * NANO))
         elif run["state"] in ("starting", "running"):
             if not run.get("sandbox_id"):
                 raise Error(400, "Register the sandbox before using the run")
             run.update(state="running", lease_until=at + LEASE_SECONDS)
             run.setdefault("started_at", at)
-        doc["open"] = any(_needs_watch(r) for r in doc["runs"].values())
+        doc["open"] = _watching(doc)
         return doc
-    result = store.transact(COLLECTION, sid, apply)["runs"][rid]
+    saved = store.transact(COLLECTION, sid, apply)
     _wake_dispatcher()
-    if finished and result.get("sandbox_id"):
-        # Only a confirmed identified sandbox can release its capacity early. Ambiguous creates
-        # retain the slot until the hard deadline, even when the supervisor reports failure.
-        _release_capacity(store, rid)
-        charged = sum(compute({"runs": {rid: result}}, result["cleaned_at"]))
-        spend.settle_hosted(store, sid, "run_" + rid, math.ceil(charged * NANO))
+    if finished:
+        _flush_charges(store, sid, saved)
+    result = saved["runs"][rid]
     return {"stop": result["state"] not in ACTIVE, "state": result["state"]}
 
 
@@ -464,6 +499,7 @@ def sweep(store, *, idle_backoff=False) -> list[dict]:
                 _empty_until = (store, time.monotonic() + IDLE_SWEEP_SECONDS, revision)
     pending = []
     for sid, doc in attempts:
+        _flush_charges(store, sid, doc)
         still_open = False
         held = None
         available = doc["max_parallel"] - len(_occupied(doc, now()))
@@ -500,7 +536,7 @@ def sweep(store, *, idle_backoff=False) -> list[dict]:
             continue
 
         def close(current):
-            current["open"] = any(_needs_watch(r) for r in current["runs"].values())
+            current["open"] = _watching(current)
             return current
         store.transact(COLLECTION, sid, close)
     return pending
@@ -593,6 +629,7 @@ def settle(store, sid: str, request_id: str, usage: dict | None) -> None:
                        usage={"input": counts[0], "output": counts[1], "cached_input": cached})
         doc["reserved_nano"] -= request["amount"]
         run["reserved_nano"] -= request["amount"]
+        _queue_charge(doc, "model_" + request_id, charged)
         doc["spent_nano"] += charged
         run["spent_nano"] += charged
         run.pop("inflight", None)
@@ -600,7 +637,6 @@ def settle(store, sid: str, request_id: str, usage: dict | None) -> None:
             run.update(state="completed", finished_at=now())
         return doc
     result = store.transact(COLLECTION, sid, apply)
-    request = result["requests"][request_id]
-    if request["state"] == "settled":
-        spend.settle_hosted(store, sid, "model_" + request_id, request["charged_nano"],
-                            blocked=bool(result.get("blocked")))
+    if result.get("pending_spend"):
+        _wake_dispatcher()
+    _flush_charges(store, sid, result)
