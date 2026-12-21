@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 7, "cpp": 7}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 10, "cpp": 7}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,11 +33,12 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 17, "rust": 14, "cpp": 10}[course.id]
+    assert len(labs) == {"python": 17, "rust": 16, "cpp": 10}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
-              "rust": ["rust_program", "rust_loops", "packet_excess", "ownership", "count_late",
-                       "calibrate", "compact_series", "parse_field", "line_protocol", "transitions", "hysteresis"],
+              "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
+                       "utf8_prefix", "rust_result", "rust_iterators", "rust_lifetimes", "rust_traits",
+                       "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli"],
               "cpp": ["owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -56,22 +57,25 @@ def test_language_graders(course):
 @pytest.mark.skipif(not shutil.which("rustc"), reason="needs a Rust compiler")
 @pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
 def test_rust_lesson_examples(course, tmp_path):
-    # Blocks on one lesson page share bindings. Run each page in its own scope.
-    examples = []
+    # Every example runs unmodified in a new Cargo project's working directory.
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "hello"\nversion = "0.1.0"\n')
     for slug in course.slugs():
         if course.meta(slug)["kind"] != "lesson":
             continue
-        blocks = re.findall(r"```rust\n(.*?)```", course.statement(slug), re.S)
-        if blocks:
-            body = "\n".join(blocks)
-            if "fn main()" in body:
-                body += "\nmain();"
-            examples.append(f"#[test]\nfn {slug}() {{\n{body}\n}}")
-    assert examples
-    binary = tmp_path / "lessons"
-    subprocess.run(["rustc", "--edition=2021", "--test", "-", "-o", str(binary)],
-                   input="\n".join(examples), text=True, check=True)
-    subprocess.run([str(binary)], check=True)
+        [source] = re.findall(r"```rust\n(.*?)```", course.statement(slug), re.S)
+        binary = tmp_path / slug
+        compiler = ["rustc", "--edition=2021", "--crate-name", slug, "-", "-o", str(binary)]
+        subprocess.run(compiler, input=source, text=True, check=True)
+        sample = "café au\nlait"
+        run = subprocess.run([binary], cwd=tmp_path, input=sample, capture_output=True, text=True, check=True)
+        if slug == "rust_cli":
+            assert run.stdout.strip() == "2 3 13"
+            path = tmp_path / "sample.txt"
+            path.write_text(sample)
+            assert subprocess.check_output([binary, path], text=True) == run.stdout
+        if "#[test]" in source:
+            subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
+            subprocess.run([binary], cwd=tmp_path, check=True)
 
 
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
@@ -160,11 +164,14 @@ def test_build_order_cycle_case_blocks_its_dependent(course):
 
 
 @pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
-def test_window_max_covers_i64_edges(course):
-    problem = _problem(course, "window_max")
-    edge = [[-2**63, 5], [-2**63 + 1, 1]]
-    assert any(c["points"] == edge and c["width"] == 10 for c in problem.functional_cases())
-    assert problem.reference(10, edge) == [5, 5]
+def test_rust_boundary_cases(course):
+    clock = _problem(course, "clock_parts")
+    assert any(c["seconds"] == -2**31 for c in clock.functional_cases())
+    assert clock.reference(-2**31) == [20, 45, 52]
+    prefix = _problem(course, "utf8_prefix")
+    assert {"text": "café!", "limit": 4} in prefix.functional_cases()
+    assert prefix.reference("café!", 4) == "caf"
+    assert prefix.reference("東京", 4) == "東"
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
