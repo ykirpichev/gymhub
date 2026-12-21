@@ -45,7 +45,7 @@ jobs:
         env:
           GYMHUB_UI_CHECKS: required
         # In parallel, one worker per core: most tests wait on servers, agents and subprocesses.
-        run: python -m pytest -q -n auto --durations=15
+        run: python -m pytest -q -n auto --durations=0 --durations-min=0.5
 
   pool-postgres:
     # The compute pool's server and database tests against Postgres, beside the main job instead of
