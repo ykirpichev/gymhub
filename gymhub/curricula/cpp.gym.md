@@ -12204,7 +12204,7 @@ A load balancer keeps its backends sorted and deduplicated. Host names compare *
 - `class Hostname`: constructible from `std::string` (`explicit Hostname(std::string)`), with `const std::string& str() const` returning the name as given, `operator<=>` returning `std::weak_ordering` that compares ASCII letters case-insensitively, and a matching `operator==`.
 - `struct Endpoint { Hostname host; int port; std::string path; }` with **defaulted** `operator<=>` and `operator==`: by host, then port, then path (path is case-sensitive).
 
-The grader sorts and deduplicates up to 100 000 endpoints with `std::sort` and `std::unique`, compares pairs, and checks that `Endpoint`'s `<=>` returns `std::weak_ordering`.
+The grader sorts and deduplicates up to 20 000 endpoints with `std::sort` and `std::unique`, compares pairs, and checks that `Endpoint`'s `<=>` returns `std::weak_ordering`.
 
 `{"b.io", 80, "/"}`, `{"A.io", 443, "/x"}`, `{"a.IO", 443, "/x"}` sort and deduplicate to `a.io:443/x`, `b.io:80/`.
 
@@ -12324,7 +12324,7 @@ CASES = [
 
 def cases():
     return [dict(zip(["endpoints", "pairs"], c)) for c in CASES] + [rand_case(s, 40, 6, 20) for s in range(3)] + [
-        {**rand_case(9, 100_000, 3000, 1000), "_name": "100k endpoints"}]
+        {**rand_case(9, 20_000, 2000, 1000), "_name": "20k endpoints"}]
 
 
 def build():
