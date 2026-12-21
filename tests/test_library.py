@@ -29,6 +29,44 @@ def urls(client):
     return {node.text for node in ET.fromstring(response.content).iterfind(".//{*}loc")}
 
 
+@pytest.mark.parametrize("path", ["/gyms/basics", "/gyms/basics/intro"])
+def test_public_course_canonical_url(public, path):
+    query = "?from=study%2Fguide&tag=a&tag=b"
+    result = public.get(path + "/" + query, follow_redirects=False)
+    assert result.status_code == 308
+    assert result.headers["location"] == path + query
+    assert public.get(result.headers["location"]).status_code == 200
+    assert public.get(path + "/", follow_redirects=False).headers["location"] == path
+
+
+@pytest.mark.parametrize("path", ["/gyms/missing/", "/gyms/basics/missing/"])
+def test_missing_course_or_activity_does_not_redirect(public, path):
+    assert public.get(path, follow_redirects=False).status_code == 404
+
+
+def test_public_tensor_outline(board, public, monkeypatch):
+    from gymhub import packages
+
+    gym = "pytorch-numpy"
+    monkeypatch.setenv("GYMHUB_OPEN_COURSES", gym)
+    catalog = packages.public_catalog(packages.load(gym))
+    board.store.set("gyms", gym, {**catalog["gym"], "source": "bundle", "version": 1,
+                                 "bundle": {"sha": "a" * 64}, "visibility": "public", "updated_at": 1})
+    board.store.set("gym_versions", version_id(gym, 1),
+                    {"source": "repo", "status": "published", "sha": "a" * 64})
+    for item in catalog["problems"]:
+        board.store.set("problems", problem_id(gym, item["slug"]), {**item, "gym": gym, "version": 1})
+    page = public.get("/gyms/pytorch-numpy/")
+    assert page.status_code == 200
+    assert "112 activities · 21 lessons · 91 graded exercises" in page.text
+    assert 'href="/gyms/pytorch-numpy/idioms_lesson">Idioms index' in page.text
+    assert 'href="/static/numpy-pytorch-idioms.ipynb"' in page.text
+    project = public.get("/gyms/pytorch-numpy/token_project/")
+    assert project.status_code == 200
+    for slug in ("torch_pick", "token_loss", "token_update", "token_resume", "token_benchmark"):
+        assert f'href="/gyms/pytorch-numpy/{slug}"' in project.text
+
+
 def test_course_previews_control_html_practice_and_grading(board, public, monkeypatch):
     guest_course(board.store, "open")
     for gym in ("open", "basics"):

@@ -169,8 +169,14 @@ def test_idioms_notebook_matches_course():
         if course.meta(slug)["kind"] == "lesson":
             examples.extend(re.findall(r"```python\n(.*?)\n```", course.statement(slug), re.S))
         else:
-            assert f"#/gym/pytorch-numpy/{slug})" in markdown
-    assert len(code) == len(examples) + 1
+            assert f"https://gymhub.dev/gyms/pytorch-numpy/{slug})" in markdown
+    for slug in ("torch_pick", "torch_scatter", "token_project", "token_update", "token_resume", "token_benchmark"):
+        assert f"https://gymhub.dev/gyms/pytorch-numpy/{slug})" in markdown
+    for slug in ("token_project", "token_benchmark"):
+        blocks = re.findall(r"```python\n(.*?)\n```", course.statement(slug), re.S)
+        assert blocks and all(block in code for block in blocks)
+    # The project adds the three lesson blocks and one full-batch comparison.
+    assert len(code) == len(examples) + 5
     for cell, example in zip(code[1:], examples):
         assert cell.startswith(example + "\n")
     pytest.importorskip("numpy")
