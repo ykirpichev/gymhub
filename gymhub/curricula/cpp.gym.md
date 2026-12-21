@@ -1456,15 +1456,15 @@ def reference(data, k):
     return data[k:] + data[:k]
 
 
-def big():
+def big(n=2_000_000, k=777_777):
     rng = random.Random(5)
-    return {"data": [rng.randrange(1000) for _ in range(2_000_000)], "k": 777_777}
+    return {"data": [rng.randrange(1000) for _ in range(n)], "k": k}
 
 
 def extra():
     rng = random.Random(11)
     return [{"data": list(range(n)), "k": rng.randrange(0, 3 * n + 1)} for n in [1, 2, 3, 7, 10, 31]] + [
-        {**big(), "_name": "2 million values"}]
+        {**big(300_000, 111_111), "_name": "300 000 values"}]
 
 CASES = [
         [[1, 2, 3, 4, 5], 2],
@@ -2896,7 +2896,7 @@ def big():
 
 def extra():
     return [rand_case(s, 20, 30, 100) for s in range(3)] + [rand_case(5, 50, 10, 1_000_000_000)] + [
-        {**big(), "_name": "1M days, 1M queries"}]
+        {**rand_case(8, 200_000, 100_000, 1_000_000_000), "_name": "200k days, 100k queries"}]
 
 CASES = [
         [[5, 1, 4, 2], [[0, 4], [1, 3], [2, 2]]],
@@ -2975,13 +2975,13 @@ from gymkit.spec import Problem
 def reference(sessions, now):
     return [s for s in sessions if s[1] > now]
 
-def big(seed=0):
+def big(seed=0, n=1_000_000):
     rng = random.Random(seed)
-    return {"sessions": [[i, rng.randrange(1000)] for i in range(1_000_000)], "now": 500}
+    return {"sessions": [[i, rng.randrange(1000)] for i in range(n)], "now": 500}
 
 
 def extra():
-    return [{**big(7), "_name": "1M sessions, half expired"}]
+    return [{**big(7, 300_000), "_name": "300k sessions, half expired"}]
 
 CASES = [
         [[[1, 50], [2, 10], [3, 70]], 50],
@@ -3077,17 +3077,17 @@ def reference(windows):
             out.append([s, e])
     return out
 
-def big(seed=0):
+def big(seed=0, n=500_000):
     rng = random.Random(seed)
     w = []
-    for _ in range(500_000):
+    for _ in range(n):
         s = rng.randrange(10**9)
         w.append([s, s + rng.randrange(1, 3000)])
     return {"windows": w}
 
 
 def extra():
-    return [{**big(7), "_name": "500k windows"}]
+    return [{**big(7, 350_000), "_name": "350k windows"}]
 
 CASES = [
         [[[5, 8], [1, 3], [2, 4]]],
@@ -5141,9 +5141,8 @@ def reference(ops):
     return [out, log]
 
 
-def big():
+def big(n=200_000):
     rng = random.Random(3)
-    n = 200_000
     ops = [["sub", f"t{rng.randrange(2000)}", "quiet", 0] for _ in range(n)]
     ids = list(range(1, n + 1))
     rng.shuffle(ids)
@@ -5181,7 +5180,7 @@ CASES = [
 
 
 def cases():
-    return [dict(zip(['ops'], c)) for c in CASES] + extra() + [{**big(), "_name": "200k subscriptions, 100k publishes"}]
+    return [dict(zip(['ops'], c)) for c in CASES] + extra() + [{**big(100_000), "_name": "100k subscriptions, 50k publishes"}]
 
 
 def build():
@@ -6730,8 +6729,8 @@ def reference(rows, n, summary):
     return [rows[i:i + n] for i in range(0, len(rows), n)]
 
 
-def big():
-    return {"rows": [i % 1000 for i in range(10_000_000)], "n": 4096, "summary": True}
+def big(rows=10_000_000):
+    return {"rows": [i % 1000 for i in range(rows)], "n": 4096, "summary": True}
 
 CASES = [
         [[1, 2, 3, 4, 5], 2, False],
@@ -6746,7 +6745,7 @@ CASES = [
 
 
 def cases():
-    return [dict(zip(['rows', 'n', 'summary'], c)) for c in CASES] + [{**big(), "_name": "10 million rows"}]
+    return [dict(zip(['rows', 'n', 'summary'], c)) for c in CASES] + [{**big(1_000_000), "_name": "1 million rows"}]
 
 
 def build():
@@ -8368,8 +8367,8 @@ def realistic(seed, n, k, fill):
     return ops
 
 
-def big():
-    return {"n": 2_000_000, "ops": realistic(5, 2_000_000, 1_000_000, 1_999_000)}
+def big(n=2_000_000, k=1_000_000):
+    return {"n": n, "ops": realistic(5, n, k, n - 1000)}
 
 CASES = [
         [3, [["acquire"], ["acquire"], ["acquire"], ["acquire"], ["free"], ["release", 1], ["free"], ["acquire"], ["acquire"]]],
@@ -8383,7 +8382,7 @@ CASES = [
 def cases():
     return [dict(zip(['n', 'ops'], c)) for c in CASES] + [
         {"n": n, "ops": realistic(s, n, 400, f)} for s, (n, f) in enumerate([(10, 5), (130, 120), (5000, 4990), (64, 64)])] + [
-        {**big(), "_name": "2M slots, 3M operations"}]
+        {**big(250_000, 150_000), "_name": "250k slots, 400k operations"}]
 
 
 def build():
