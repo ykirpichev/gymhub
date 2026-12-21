@@ -90,7 +90,7 @@ def test_main_and_unavailable_base_use_complete_matrices(repo, monkeypatch):
         raise subprocess.CalledProcessError(128, command)
 
     monkeypatch.setattr(subprocess, "check_output", fail)
-    assert ci.for_base("missing") == full
+    assert ci.for_base("missing") == ci.plan(None)  # a pull request whose diff is unreadable
 
 
 def test_diff_uses_whole_pr_and_nul_delimiters(repo, monkeypatch):
