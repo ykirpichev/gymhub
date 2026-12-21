@@ -6,7 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
-- **[NumPy and PyTorch idioms](https://gymhub.dev/#/gym/pytorch-numpy/idioms_lesson)** starts with one histogram per row. Try 30 examples in a downloadable notebook, solve five exercises and search nine new Quick refresher entries.
+- **[Train a token classifier](https://gymhub.dev/gyms/pytorch-numpy/token_project)** on uneven batches, recover the next update from a checkpoint and compare gather with a dense one-hot mask. Five new PyTorch coding exercises and two debugging questions connect the project to earlier lessons.
+- **[NumPy and PyTorch idioms](https://gymhub.dev/gyms/pytorch-numpy/idioms_lesson)** starts with one histogram per row. Try 30 examples and the classifier lab in a downloadable notebook, solve six exercises and search the Quick refresher.
 
 - Visitors can preview AI Coach, context agents and agentic study plans through a worked NumPy example on the homepage. No sign-in or model request is needed for the examples.
 
@@ -28,6 +29,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 - **Board:** a landing page for signed-out visitors under the sign-in card: the board's public gyms with exercise counts, how it works, and a link to the source.
 
 ### Changed
+
+- Public course and activity links accept a trailing slash. The PyTorch and NumPy outline links directly to the idioms index and notebook. Sliding windows now checks shared storage, custom log-sum-exp tests the backward method directly, and packed sums accepts and returns tensors.
 
 - **Paper library** now shows eight compact rows per page. Search by title or arXiv ID, filter by topic and reading progress, sort by title or reading time, and turn on summaries when needed. Going back from a paper restores the list. The library no longer displays prediction or quick practice panels.
 - The main navigation now shows Home, Plans, Learn and Papers in that order.

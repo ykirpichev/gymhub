@@ -178,6 +178,14 @@ async function renderQuestion(gymId, slug, data) {
     const statement = view.querySelector(".q-statement");
     if (gymId === "pytorch-numpy") {
       if (slug === "idioms_lesson") {
+        statement.classList.add("tensor-idioms");
+        const trace = statement.querySelector("table");
+        if (trace) {
+          trace.tabIndex = 0;
+          trace.setAttribute("aria-label", "Votes, flat bin IDs and counts by photo");
+        }
+      }
+      if (["idioms_lesson", "token_project", "token_benchmark"].includes(slug)) {
         statement.before(Object.assign(document.createElement("a"), {
           href:"/static/numpy-pytorch-idioms.ipynb", download:"numpy-pytorch-idioms.ipynb",
           textContent:"Download the idioms notebook"

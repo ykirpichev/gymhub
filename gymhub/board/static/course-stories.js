@@ -235,6 +235,7 @@ const courseStories = {
   "pytorch-numpy": {
     hook: "You transpose an array, change one value and discover that the original changed too. What else is your training code sharing?",
     journey: "Follow a number from a NumPy buffer through a PyTorch training step. Then track what happens to its gradient as you change precision, compile the code and split a batch across workers.",
+    openingOnly: ["idioms_lesson"],
     reflect: "Two training runs disagree after a change in layout, precision or worker count. Which intermediate values would you compare first?",
     chapters: {
       arrays_lesson: "Trace a single element through a transpose. Its coordinates change, but where do its bytes live?",
@@ -243,6 +244,7 @@ const courseStories = {
       autograd_lesson: "Run the calculation backward. How does a value used in two places receive credit for both paths?",
       training_loop_lesson: "A gradient only matters if the right parameter changes. Follow one batch from prediction to the next set of weights.",
       numerics_lesson: "A shorter expression looks faster and its answer is close. Check the rounding error and the clock before accepting either conclusion.",
+      token_project: "A batching change reverses the training update. Use five sequences to track down the error and reproduce your next step after a restart.",
       idioms_lesson: "Two photos get votes for the same class. How can you count both with one histogram while keeping the results separate?",
       autograd_internals_lesson: "Open the backward engine. Decide what it must remember from the forward pass and what it can afford to recompute.",
       mixed_precision_lesson: "Smaller numbers save space, but a tiny update can vanish. Trace the update all the way into the stored weight.",
@@ -458,7 +460,8 @@ function storyMoment(story, items, index, previousSlug) {
   if (!story || !item) return {before:"", after:""};
   const chapter = p => p?.sharedChapter || p?.track;
   const previous = items.find(p => p.slug === previousSlug);
-  const intro = story.chapters.get(chapter(item));
+  const opener = items.find(p => chapter(p) === chapter(item));
+  const intro = story.openingOnly?.includes(opener.slug) && item !== opener ? "" : story.chapters.get(chapter(item));
   const start = !index || (!previous && index === 1 && items[0].warmup);
   const opening = start ? story.hook + " " + (intro || story.journey)
     : chapter(item) !== chapter(previous) ? intro : "";

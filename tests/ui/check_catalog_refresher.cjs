@@ -80,11 +80,18 @@ async function check(browser) {
       await page.keyboard.press("Escape");
     }
   }
-  assert.equal(count, 1688);
+  assert.equal(count, 1697);
   await page.setViewportSize({width:390, height:844});
-  await page.goto(base + "/#/gym/pytorch-numpy/idioms_lesson");
+  await page.goto(base + "/#/gym/pytorch-numpy");
+  const shortcuts = page.getByRole("navigation", {name:"Course shortcuts"});
+  await shortcuts.getByText("Token classifier project").waitFor();
+  assert.match(await page.locator(".course-stats").innerText(), /graded\s+exercises/);
+  await shortcuts.getByText("Idioms index").click();
   const download = page.getByRole("link", {name:"Download the idioms notebook"});
   await download.waitFor();
+  const trace = page.locator(".tensor-idioms table").first();
+  assert(await trace.evaluate(t => getComputedStyle(t.querySelector("th")).whiteSpace === "nowrap" &&
+    t.scrollWidth > t.clientWidth && document.documentElement.scrollWidth <= innerWidth));
   const notebook = await page.request.get(base + await download.getAttribute("href"));
   assert.equal((await notebook.json()).nbformat, 4);
   await page.locator('[data-quick-refresher="pytorch-numpy/idioms_lesson"]').click();
@@ -96,6 +103,10 @@ async function check(browser) {
   await page.keyboard.press("Escape");
   await page.getByRole("link", {name:"Gather, sort and search", exact:true}).first().click();
   await page.waitForURL("**/#/gym/pytorch-numpy/idiom_select");
+  await page.goto(base + "/#/gym/pytorch-numpy/packed_sums");
+  await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor();
+  await page.locator(".cn-top").waitFor();
+  assert.equal(await page.locator(".chapter-opening").count(), 0);
   await page.goto(base + "/#/gym/usaaio-round-2/drill_2_11");
   await page.locator('[data-quick-refresher="usaaio-round-2/drill_2_11"]').click();
   assert.match(await heading.innerText(), /odds/);

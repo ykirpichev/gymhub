@@ -586,6 +586,7 @@ async function renderGym(gymId) {
   const stats = [
     tracks.length > 1 ? tracks.length + " tracks" : "",
     path.length > practice.length ? (path.length - practice.length) + (path.length - practice.length === 1 ? " lesson" : " lessons") : "",
+    gymId === "pytorch-numpy" ? practice.length + " graded exercises" : "",
     time, gym.requires?.gpu ? "GPU required" : "",
   ].filter(Boolean);
   view.innerHTML = `
@@ -610,6 +611,12 @@ async function renderGym(gymId) {
             ${solved} of ${practice.length} solved</span>` : ""}
         </div>
       </div>
+      ${gymId === "pytorch-numpy" && path.some(p => p.slug === "idioms_lesson" && !p.locked) ? `
+        <nav class="tensor-links" aria-label="Course shortcuts">
+          <a href="#/gym/pytorch-numpy/idioms_lesson">Idioms index</a>
+          <a href="/static/numpy-pytorch-idioms.ipynb" download>Download the idioms notebook</a>
+          ${path.some(p => p.slug === "token_project" && !p.locked) ? '<a href="#/gym/pytorch-numpy/token_project">Token classifier project</a>' : ""}
+        </nav>` : ""}
       <div class="course-info">
         ${details ? `<details class="course-details"><summary>Course details and requirements ${studioIcon("chevron")}</summary>${details}</details>` : ""}
         ${Object.keys(bosses).length ? `<div class="gym-badges" title="Beat a track's boss to earn its badge">${studioIcon("trophy")} ${badges.length} of ${Object.keys(bosses).length} track badges${gym.medals ? medalCounts(problems.map(medalOf)) : ""}</div>` : ""}

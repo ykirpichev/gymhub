@@ -9,8 +9,8 @@ import re
 from html import escape
 from threading import Lock
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from markdown_it import MarkdownIt
 
 from gymhub import catalog, gymversions, kinds, packages
@@ -217,6 +217,18 @@ def _title(step):
     return step.get("title") or step["slug"]
 
 
+@router.get("/gyms/{gym}/", include_in_schema=False)
+@router.get("/gyms/{gym}/{slug}/", include_in_schema=False)
+def canonical_course(request: Request, gym: str):
+    slug = request.path_params.get("slug")
+    entry = _courses().get(gym)
+    if not entry or (slug and not any(step["slug"] == slug for step in entry[1])):
+        raise HTTPException(404, "Not found")
+    path = f"/gyms/{gym}" + (f"/{slug}" if slug else "")
+    query = request.url.query
+    return RedirectResponse(path + ("?" + query if query else ""), status_code=308)
+
+
 @router.get("/gyms/{gym}", response_class=HTMLResponse)
 def outline(gym: str):
     return course(gym, "")
@@ -292,6 +304,11 @@ def _outline(gym, title, doc, steps, gyms_data):
     path = f"/gyms/{gym}"
     rows = []
     allowed = previews.samples(gym, steps)
+    if gym == "pytorch-numpy" and "idioms_lesson" in allowed:
+        lessons = sum(step["kind"] == "lesson" for step in steps)
+        rows.append(f'<p>{len(steps)} activities · {lessons} lessons · {len(steps) - lessons} graded exercises</p>')
+        rows.append(f'<nav class="library-links"><a href="{path}/idioms_lesson">Idioms index</a>'
+                    '<a href="/static/numpy-pytorch-idioms.ipynb" download>Download the idioms notebook</a></nav>')
     for label, slug in _sample_sections(gym, steps, allowed).items():
         rows.append(f'<a class="library-row" href="{path}/{slug}">Preview {escape(label)} →</a>')
     summaries = {t["name"]: t.get("summary") for t in doc.get("tracks") or []}
@@ -361,7 +378,8 @@ def _exercise(path, course_title, steps, index, p, gyms_data):
         if 0 <= index + offset < len(steps):
             other = steps[index + offset]
             links.append(f'<a href="{path}/{other["slug"]}"><small>{label}</small>{escape(_title(other))}</a>')
-    content = f"""<article class="panel">
+    extra = " tensor-idioms" if path == "/gyms/pytorch-numpy" and p["slug"] == "idioms_lesson" else ""
+    content = f"""<article class="panel{extra}">
         <a href="{path}">← {escape(course_title)}</a>
         <p class="library-meta">{LABEL[p['kind']]} · {index + 1} of {len(steps)}</p>
         <h1>{escape(title)}</h1>{_markdown(statement)}
