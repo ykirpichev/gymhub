@@ -751,7 +751,9 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       <header class="paper-head">
         <small>${skim ? "Paper overview · about 3 min" : `Paper path · ${paper.steps.length} steps · about ${minutes} min${paper.prove ? ", then build it" : ""}`}</small>
         <h1>${esc(paper.title)}</h1>
+        ${guide ? "<details><summary>Authors &amp; original paper</summary>" : ""}
         <p class="muted">${esc(paper.full)} · ${esc(paper.authors)} · <a href="${paper.pdf}" target="_blank" rel="noopener noreferrer">PDF on arXiv ↗</a></p>
+        ${guide ? "</details>" : ""}
         ${guide ? `<div class="pr-controls">${paperReader.modes(paper)}</div>` : ""}
         ${skim ? "" : `
         <div class="paper-progress"><div style="width:${Math.round(100 * done / paper.steps.length)}%"></div></div>
@@ -761,7 +763,7 @@ Online softmax itself was known earlier (Milakov and Gimelshein, 2018; Rabe and 
       </header>
       ${study ? paperStudy.controls() : ""}
       ${openingPick !== undefined && result && !(guide && openingPick === -1) ? predictionHtml(result.prediction, openingPick) : ""}
-      ${guide ? paperWorkspace.html(paper) + paperReader.summary(paper) : ""}
+      ${guide ? paperReader.summary(paper) : ""}
       ${study && skim ? paperLabs.html(paper,"skim") : ""}
       ${skim ? "" : `${paper.steps.map((step, i) => stepHtml(paper, step, i, data, i === (requested < 0 ? next : requested))).join("")}
       ${proveHtml(paper, new Set())}

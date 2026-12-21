@@ -33,6 +33,7 @@ async function check(browser,width) {
     if (fixtures && key.endsWith(".mjs"))
       return route.fulfill({headers,contentType:"text/javascript",path:path.join(fixtures,path.basename(key))});
     if (url.hostname === "arxiv.org") {
+      if (key==="/pdf/"+extra.arxiv) return route.abort();
       if (!fixtures) errors.push("Unexpected PDF request " + key);
       else return route.fulfill({headers,path:path.join(fixtures,"pdfs",path.basename(key)+".pdf"),contentType:"application/pdf"});
     }
@@ -52,6 +53,11 @@ async function check(browser,width) {
     const summary = page.locator("article.pr-summary");
     await summary.waitFor();
     assert.equal(await page.locator(".paper-check").count(),0);
+    await page.locator(".pr-split .pr-pdf[open]").waitFor();
+    if (fixtures && note && width===1280) {
+      const first=steps[0].read[0][1];
+      await page.locator(`.pr-sheet canvas[aria-label$="page ${first}"]`).waitFor();
+    }
     await fits(id);
     assert.equal(await page.locator("[data-companion], [data-notebook], [data-bookmark]").count(),3,id);
     const skimLab = page.locator(".ps-lab");
@@ -75,7 +81,7 @@ async function check(browser,width) {
         "https://arxiv.org/pdf/"+note.version+"#page="+note.page);
       if (fixtures && width === 1280) {
         await page.click("[data-figure]");
-        await page.locator(".pr-sheet canvas").waitFor();
+        await page.locator(`.pr-sheet:has(mark) canvas[aria-label$="page ${note.page}"]`).waitFor();
         assert.equal(await page.locator(".pr-sheet mark").count(),1,id);
         await fits(id);
         if (["lento-1-0","valen-decision-1-5","colorgui","scalemore"].includes(id))
