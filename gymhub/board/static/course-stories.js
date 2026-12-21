@@ -243,6 +243,7 @@ const courseStories = {
       autograd_lesson: "Run the calculation backward. How does a value used in two places receive credit for both paths?",
       training_loop_lesson: "A gradient only matters if the right parameter changes. Follow one batch from prediction to the next set of weights.",
       numerics_lesson: "A shorter expression looks faster and its answer is close. Check the rounding error and the clock before accepting either conclusion.",
+      idioms_lesson: "Two photos get votes for the same class. How can you count both with one histogram while keeping the results separate?",
       autograd_internals_lesson: "Open the backward engine. Decide what it must remember from the forward pass and what it can afford to recompute.",
       mixed_precision_lesson: "Smaller numbers save space, but a tiny update can vanish. Trace the update all the way into the stored weight.",
       compile_lesson: "The second batch runs quickly and the third stalls. Find which change in the input made the compiler reconsider its work.",

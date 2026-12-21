@@ -177,6 +177,12 @@ async function renderQuestion(gymId, slug, data) {
   if (problem.kind === "lesson") {
     const statement = view.querySelector(".q-statement");
     if (gymId === "pytorch-numpy") {
+      if (slug === "idioms_lesson") {
+        statement.before(Object.assign(document.createElement("a"), {
+          href:"/static/numpy-pytorch-idioms.ipynb", download:"numpy-pytorch-idioms.ipynb",
+          textContent:"Download the idioms notebook"
+        }));
+      }
       const links = Object.entries(studySkills.topics).filter(([,topic])=>topic[2] === slug)
         .map(([id,[title]])=>`<a href="#/plans/practice/${id}">${title} →</a>`);
       if (links.length) statement.before(Object.assign(document.createElement("nav"), {
