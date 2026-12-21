@@ -339,6 +339,8 @@ class Runner:
                     self.job_result = data
                 elif action == "test":
                     self.user_progress = data
+            elif job.get("rattle_lesson"):
+                raise RuntimeError("Standalone Rattle lessons require the Modal runner.")
             elif action == "validate":
                 output, ok, exit_code = self._execute_validation(job_id, job, adapter)
             else:

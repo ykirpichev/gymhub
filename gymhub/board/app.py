@@ -1562,6 +1562,14 @@ def _finished_job(user: User, request: "JobRequest", output: str, revision: str 
 @app.post("/api/jobs")
 def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     workers.record_activity(user)
+    # A complete main.rt is a scratch run. Only this API action can set the
+    # lesson flag, never a client-supplied option on a graded submission.
+    lesson = request.action == "rattle_lesson"
+    if lesson:
+        if (request.gym != "rattle" or request.lang != "rattle" or request.target is not None
+                or not (request.code or "").strip()):
+            raise HTTPException(400, "Enter a Rattle lesson program to run on Modal.")
+        request = request.model_copy(update={"action": "run", "options": {}})
     # An explicit API action fails closed on old boards. Use Run's short retention,
     # quotas and cancellation, without saving a solution or fetching a gym bundle.
     scratch = request.action == "scratch"
@@ -1590,12 +1598,15 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         raise HTTPException(404, "Unknown exercise")
     if request.action == "run" and request.code is None:
         raise HTTPException(400, "Run needs the code to run")
-    if not scratch and request.action != "hint" and request.lang not in problem.get("langs", []):
+    if lesson:
+        if problem.get("kind") != "lesson" or not gymversions.is_bundle_gym(gym_doc):
+            raise HTTPException(400, "Only Rattle lessons can run a standalone program.")
+    elif not scratch and request.action != "hint" and request.lang not in problem.get("langs", []):
         raise HTTPException(400, f"{request.slug} has no language {request.lang!r}")
     owner = not uses_workspace(user, gym_doc)
     # Re-solving from scratch (spaced review): a scratch run that never replaces the saved solution.
     review = request.action == "test" and request.options.get("review") is True and request.code is not None
-    isolated = not owner or review or comparison or scratch
+    isolated = not owner or review or comparison or scratch or lesson
     check = None
     if "check_id" in request.options:
         check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
@@ -1609,6 +1620,17 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     bundle = (gym_doc or {}).get("bundle") if not scratch and gymversions.is_bundle_gym(gym_doc) else None
     routed = {"gym": request.gym, "slug": request.slug, "lang": request.lang, "action": request.action, "uid": user.uid,
               "isolated": isolated, "requires": requires, "bundle": bundle}
+    wake_cloud = scratch
+    if lesson:
+        routed["rattle_lesson"] = True
+        grader, *_ = _find_grader(user, request.gym, requires, bool(bundle), job=routed)
+        if grader is None:
+            cloud = gpufallback.choice(store, routed)
+            if not cloud:
+                raise HTTPException(503, "No Modal lesson runner is online. Try again later.")
+            if cloud["blocked"]:
+                raise HTTPException(429, cloud["blocked"])
+            wake_cloud = True
     if scratch:
         routed["options"] = {"scratchpad": True}
     target = request.target if request.action in RUN_ACTIONS and request.target else None
@@ -1675,6 +1697,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
             "action": request.action,
             "code": request.code,
             "options": options,
+            **({"rattle_lesson": True} if lesson else {}),
             **({"check": check} if check else {}),
             "status": "queued",
             "created_at": now(),
@@ -1692,8 +1715,9 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     health.log_created(job_id, {"uid": user.uid, "gym": request.gym, "slug": request.slug, "lang": request.lang,
                                 "action": request.action, "isolated": isolated})
     reply = {"id": job_id, **({"revision": revision} if not owner and revision else {})}
-    if scratch:
-        gpufallback.wake_if_needed(store, routed)
+    if scratch or lesson:
+        if wake_cloud:
+            gpufallback.wake_if_needed(store, routed)
         return reply
     if target:
         warning = runtargets.waiting(store, routed)
@@ -1887,7 +1911,7 @@ def cancel_job(job_id: str, user: User = Depends(auth.publisher)):  # also perso
     doc = _own_job(job_id, user)
     if doc.get("status") == "queued":
         end = {"status": "cancelled", "finished_at": now()}
-        if jobqueue.comparison(doc) or gpufallback.scratchpad(doc):
+        if jobqueue.comparison(doc) or gpufallback.scratchpad(doc) or doc.get("rattle_lesson"):
             end["code"] = None
         if store.claim("jobs", job_id, {"status": "queued"}, end):
             health.log_finished(job_id, doc, end)

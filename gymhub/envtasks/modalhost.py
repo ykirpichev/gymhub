@@ -620,7 +620,7 @@ def rattle_enabled() -> bool:
 def grading_capabilities() -> dict:
     caps = modalgpu.capabilities() if modalgpu.enabled() else {}
     if rattle_enabled():
-        caps.update(bundles=True, rattle_modal=True, rattle_fallback=True)
+        caps.update(bundles=True, rattle_modal=True, rattle_fallback=True, rattle_lessons=True)
     return caps
 
 

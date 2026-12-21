@@ -837,6 +837,7 @@ function createPlainEditor(host, { value = "", label = "Code", minHeight = 200, 
   };
   // Through the browser's own editing, so its undo (Ctrl+Z, shake to undo) keeps working.
   const insert = (text) => {
+    if (area.readOnly) return;
     if (!document.execCommand?.("insertText", false, text)) {
       area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
       changed();

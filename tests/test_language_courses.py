@@ -40,18 +40,20 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     lab_counts = {
         "python": 38,
-        "rust": 28,
+        "rust": 31,
         "cpp": 47,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
-              "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
-                       "utf8_prefix", "rust_result", "rust_iterators", "rust_lifetimes", "rust_traits",
-                       "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli",
-                       "borrow_or_own", "slice_runs", "smallest_positions", "parse_version", "rotate_array",
-                       "all_macro", "decode_records", "retry_delays", "endpoint_list", "ordered_messages",
-                       "countdown_poll", "stream_search", "search_cli"],
+              "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "split_borrows",
+                       "rust_text", "utf8_prefix", "rust_result", "retry_setting", "rust_iterators", "peak_window",
+                       "rust_lifetimes", "rust_traits", "rule_objects",
+                       "rust_modules", "cargo_library", "weak_links", "scoped_workers",
+                       "rust_reader", "text_stats", "rust_cli",
+                       "borrow_or_own", "drop_guard", "slice_runs", "smallest_positions", "sensor_order",
+                       "parse_version", "rotate_array", "all_macro", "decode_records", "retry_delays",
+                       "endpoint_list", "ordered_messages", "countdown_poll", "stream_search", "search_cli"],
               "cpp": ["cpp_program", "page_count", "cpp_basics", "cpp_strings", "cpp_pointers", "cpp_classes",
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
@@ -97,6 +99,55 @@ def test_rust_lesson_examples(course, tmp_path):
         if "#[test]" in source:
             subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
             subprocess.run([binary], cwd=tmp_path, check=True)
+
+
+@pytest.mark.skipif(not shutil.which("rustc"), reason="needs a Rust compiler")
+@pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
+@pytest.mark.parametrize("slug,old,new,code", [
+    ("rust_program", "width * height", "width * height;", "E0308"),
+    ("bindings", "let mut elapsed", "let elapsed", "E0384"),
+    ("rust_branches", "_ => 0,", "", "E0004"),
+    ("ownership", "let greeting = finish(name);", 'let greeting = finish(name);\n    println!("{name}");', "E0382"),
+    ("first_reading", "assert_eq!(total(middle), 7);\n    double(&mut numbers[1..3]);",
+     "double(&mut numbers[1..3]);\n    assert_eq!(total(middle), 7);", "E0502"),
+    ("split_borrows", "let (left, right) = trays.split_at_mut(from.max(to));",
+     "move_one(&mut trays[from], &mut trays[to]);\n    let (left, right) = trays.split_at_mut(from.max(to));", "E0499"),
+    ("rust_text", 'let word: &str = "café";', 'let word: &str = "café";\n    let _ = word[3];', "E0277"),
+    ("rust_lifetimes", "saved = answer.to_owned();", "saved = answer;", "E0597"),
+    ("rust_modules", "fn main() {", 'fn main() {\n    names::valid("a");', "E0603"),
+    ("take_replace", "mem::take(&mut self.lines)", "self.lines", "E0507"),
+    ("typed_state", "let signed = draft.sign", "draft.render();\n    let signed = draft.sign", "E0599"),
+    ("typed_state", "assert_eq!(signed.render()", "draft.len();\n    assert_eq!(signed.render()", "E0382"),
+])
+def test_rust_compiler_diagnostics(course, tmp_path, slug, old, new, code):
+    # Make the edit described in the lesson. Check the code, since wording varies by release.
+    lesson = course.statement(slug)
+    [source] = re.findall(r"```rust\n(.*?)```", lesson, re.S)
+    assert source.count(old) == 1 and code in lesson
+    result = subprocess.run(["rustc", "--edition=2021", "--emit=metadata", "--error-format=json", "-"],
+                            input=source.replace(old, new), text=True, cwd=tmp_path, capture_output=True)
+    errors = [json.loads(line) for line in result.stderr.splitlines()]
+    assert result.returncode != 0
+    assert any(e["level"] == "error" and (e.get("code") or {}).get("code") == code for e in errors), result.stderr
+
+
+@pytest.mark.skipif(not shutil.which("cargo"), reason="needs Cargo")
+@pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
+def test_rust_library_project(course, tmp_path):
+    # Follow the file split in the lesson, including the runnable documentation comment.
+    lesson = course.statement("cargo_library")
+    [source] = re.findall(r"```rust\n(.*?)```", lesson, re.S)
+    [integration] = re.findall(r"\n```text\n(.*?)\n```\n", lesson, re.S)
+    [docs] = re.findall(r"\n````text\n(.*?)\n````", lesson, re.S)
+    library, main = source.split("fn main()")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "Cargo.toml").write_text('[package]\nname = "label_check"\nversion = "0.1.0"\nedition = "2021"\n')
+    (tmp_path / "src/lib.rs").write_text(library.replace("    pub fn label", docs + "\n    pub fn label"))
+    (tmp_path / "src/main.rs").write_text("use label_check::label;\nfn main()" + main)
+    (tmp_path / "tests/public.rs").write_text(integration)
+    subprocess.run(["cargo", "test", "--offline"], cwd=tmp_path, check=True)
+    assert subprocess.check_output(["cargo", "run", "--offline", "--quiet"], cwd=tmp_path, text=True) == "notes\n"
 
 
 @pytest.mark.skipif(not shutil.which("g++"), reason="needs g++")

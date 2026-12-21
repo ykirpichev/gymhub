@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust ownership, borrowing, lifetimes and traits with 48 runnable Cargo programs and 28 coding exercises. Build a word counter and a file search tool using Rust 2021 and the standard library.
+Learn Rust ownership, borrowing, lifetimes and traits with 56 runnable Cargo programs and 31 coding exercises. Build a word counter and a file search tool using Rust 2021 and the standard library.
 
 **Chapters 1–10** start with expressions, functions and primitive types. Learn how ownership affects strings, slices and collections. Define types, implement traits and test a command-line word counter.
 
@@ -64,9 +64,9 @@ The program prints `6 by 4 = 24`. Execution begins in `main` even though `area` 
 
 `area(w, h)` is a function call. The `!` in `println!` and `assert_eq!` marks a macro invocation. The first macro formats and prints its arguments. The second checks that two values compare equal and stops the program on a mismatch. A passing assertion prints nothing. Text after `//` is a comment.
 
-**Make the compiler explain a semicolon.** Put a semicolon after `width * height` and run `cargo check`. The diagnostic contains `expected i32, found ()`. A semicolon turns that expression into a statement and discards its value. A block with no final expression produces `()`, called unit. Remove the semicolon or write `return width * height;`. Run `cargo fmt` to format the file.
+**E0308 · Mismatched types.** Put a semicolon after `width * height` and run `cargo check`. The diagnostic contains `expected i32, found ()`. A semicolon turns that expression into a statement and discards its value. A block with no final expression produces `()`, called unit. Remove the semicolon or write `return width * height;`. Run `cargo fmt` to format the file.
 
-Each lesson has a complete program. Reuse this project or run the program in the [Rust Playground](https://play.rust-lang.org/). The graded exercises supply `main`, so keep the given function signature and edit its body. All examples use Rust 2021 and the standard library.
+Each lesson has a complete program. To investigate an error code such as E0308, run `rustc --explain E0308`. Start with the first diagnostic, find the highlighted expression and compare its type with the type expected there. Reuse this project or run the program in the [Rust Playground](https://play.rust-lang.org/). The graded exercises supply `main`, so keep the given function signature and edit its body. All examples use Rust 2021 and the standard library.
 
 ## Mutation, shadowing and scope
 id: bindings
@@ -100,7 +100,7 @@ fn main() {
 }
 ```
 
-`let mut elapsed = 58;` creates one mutable integer. `elapsed += 5;` assigns 63 to that same variable. Take out `mut` and Rust rejects the assignment. A `const` has an explicit type and a value the compiler can evaluate. It can live outside a function.
+`let mut elapsed = 58;` creates one mutable integer. `elapsed += 5;` assigns 63 to that same variable. Take out `mut` and Rust reports E0384 on the second assignment. A `const` has an explicit type and a value the compiler can evaluate. It can live outside a function.
 
 `split(63)` returns the tuple `(1, 3)`. The operator `/` divides integers and `%` gives the remainder. A tuple groups a fixed number of values whose types can differ. For example, `(42, true)` can have type `(i32, bool)`. Read a field by position, starting at `.0`, or unpack both fields with a pattern such as `let (minutes, seconds) = pair;`. A one-element tuple needs a comma, as in `(3,)`.
 
@@ -262,7 +262,7 @@ A `bool` has two values, `true` and `false`. Comparisons produce booleans. `==` 
 
 Both `if` and `match` can produce a value. The two branches that initialize `label` must have compatible types. Use `if month == 0 { return 0; }` for an early exit when the remaining code should run only for valid input.
 
-Read each `match` arm as `pattern => expression`. The first matching arm wins. February in 1900 matches the pattern `2`, fails the guard `if leap` and reaches the next arm. The vertical bar separates alternatives in a pattern. The inclusive range catches the remaining valid months. The wildcard `_` handles everything else. Remove it and the compiler lists uncovered values.
+Read each `match` arm as `pattern => expression`. The first matching arm wins. February in 1900 matches the pattern `2`, fails the guard `if leap` and reaches the next arm. The vertical bar separates alternatives in a pattern. The inclusive range catches the remaining valid months. The wildcard `_` handles everything else. Remove it and E0004 lists the uncovered values. The compiler checks all possible `u8` inputs, including zero.
 
 Zero here is an agreed marker for an invalid month. Later we'll give that case its own type with `Option`.
 
@@ -530,7 +530,7 @@ An integer implements `Copy`. After `let b = a;` either name can still be used. 
 | `name.clone()` | A second string gets its own copy of the text. |
 | `finish(name)` | The string moves into `text`. The returned string moves out to `greeting`. |
 
-Try adding `println!("{name}");` after the call to `finish`. The compiler reports a borrow of a moved value. The diagnostic points both to the move and to the later use. If you need to keep using the edited string under the same name, write `let name = finish(name);`.
+Try adding `println!("{name}");` after the call to `finish`. E0382 reports a borrow of a moved value. The diagnostic points both to the move and to the later use. If you need to keep using the edited string under the same name, write `let name = finish(name);`.
 
 Here `&String` makes the borrow visible alongside its owned type. A more flexible parameter for reading text is `&str`. It accepts a view into a string as well as a literal. The text chapter shows why.
 
@@ -571,7 +571,7 @@ A slice reference contains a location and a length. `&numbers[1..3]` borrows ele
 
 The second loop binds `x` to an `&mut i32`. The dereference `*x` names the original element, so the assignment changes the array. `mut numbers` allows a mutable borrow of the array. `&mut [i32]` gives the function exclusive access to that region.
 
-**Reproduce a borrow conflict.** Move the first assertion below `double`. The shared reference would have to survive an overlapping mutable borrow. Keep its last use before the edit or take a fresh slice after it. For simultaneous edits to disjoint regions, `numbers.split_at_mut(2)` returns two mutable slices.
+**E0502 · Overlapping borrows.** Move the first assertion below `double`. The shared reference would have to survive an overlapping mutable borrow. Keep its last use before the edit or take a fresh slice after it. For simultaneous edits to disjoint regions, `numbers.split_at_mut(2)` returns two mutable slices.
 
 ## Reverse a half-open slice
 id: reverse_section
@@ -640,6 +640,53 @@ fn solve(xs: &mut [i32], start: usize, end: usize) {
     xs[start..end].reverse();
 }
 ```
+
+## Borrow two elements for one operation
+id: split_borrows
+minutes: 11
+summary: Split a mutable slice at a known boundary to borrow distinct elements at the same time.
+concepts: split_at_mut, disjoint slices, reborrowing, E0499
+
+A print shop moves sheets from one tray to another. The operation needs two mutable references. If both arguments pointed to the same tray, subtracting from one and adding to the other would be a mistake. How can we make the separation visible to Rust?
+
+```rust
+fn move_one(source: &mut u32, target: &mut u32) -> bool {
+    if *source == 0 || *target == u32::MAX {
+        return false;
+    }
+    *source -= 1;
+    *target += 1;
+    true
+}
+
+fn transfer(trays: &mut [u32], from: usize, to: usize) -> bool {
+    if from == to || from >= trays.len() || to >= trays.len() {
+        return false;
+    }
+    let (left, right) = trays.split_at_mut(from.max(to));
+    if from < to {
+        move_one(&mut left[from], &mut right[0])
+    } else {
+        move_one(&mut right[0], &mut left[to])
+    }
+}
+
+fn main() {
+    let mut trays = [0, 3, 8];
+    assert!(transfer(&mut trays, 2, 0));
+    assert_eq!(trays, [1, 3, 7]);
+    assert!(transfer(&mut trays, 0, 1));
+    assert!(!transfer(&mut trays, 0, 2));
+    assert!(!transfer(&mut trays, 1, 1));
+    assert_eq!(trays, [0, 4, 7]);
+}
+```
+
+For `from = 2` and `to = 0`, the split is at 2. The left slice contains `[0, 3]` and the right slice contains `[8]`. The higher index always becomes index zero of the right slice. The lower index keeps its original position on the left. The branch restores the requested direction.
+
+**Read error E0499.** Replace the split and the final `if` expression with `move_one(&mut trays[from], &mut trays[to])`. Run `cargo check`. The first borrow must remain live through the call, and the second expression asks to borrow the same slice mutably again. The check that the indices differ makes sense to us, but indexing twice does not give the compiler two independent regions.
+
+`split_at_mut` returns references to nonoverlapping pieces. When the call ends, the caller can use the entire array again. Check both arithmetic limits before writing either slot. Otherwise a failed addition could leave the source one sheet short.
 
 ## Grow, sort and shorten a vector
 id: rust_vec
@@ -787,7 +834,7 @@ fn main() {
 | f | 2..3 | 66 |
 | é | 3..5 | c3 a9 |
 
-Byte 4 is inside `é`. `&word[..4]` would panic and `word.get(..4)` reports the invalid range as `None`. An integer index like `word[3]` is a compile error. Choose the unit you need. `as_bytes()[3]` gives 195. `chars().nth(3)` gives `Some('é')`. The latter walks the preceding characters.
+Byte 4 is inside `é`. `&word[..4]` would panic and `word.get(..4)` reports the invalid range as `None`. An integer index like `word[3]` produces E0277 because `str` does not implement indexing by a single integer. Choose the unit you need. `as_bytes()[3]` gives 195. `chars().nth(3)` gives `Some('é')`. The latter walks the preceding characters.
 
 The loop prints byte positions 0, 1, 2, 3, 5, 6 and 7. A slice ends **before** its upper bound. Adding `ch.len_utf8()` to a character's starting offset gives the next valid boundary.
 
@@ -1376,6 +1423,163 @@ fn solve(text: &str) -> Result<(u8, u8), Error> {
 }
 ```
 
+## Separate a missing setting from a bad value
+id: optional_parse
+minutes: 10
+summary: Transpose Option<Result<T, E>> into Result<Option<T>, E> so the question mark can propagate a parsing error.
+concepts: Option, Result, transpose, as_deref, parse
+
+A configuration file may omit a timeout. A user who writes `timeout=soon` should see a parse error. Using `.ok()` on the parse result would turn that typo into the same `None` as an absent setting.
+
+```rust
+use std::num::ParseIntError;
+
+fn timeout(raw: Option<&str>) -> Result<Option<u16>, ParseIntError> {
+    let parsed = raw.map(str::parse::<u16>);
+    parsed.transpose()
+}
+
+fn main() -> Result<(), ParseIntError> {
+    let setting = Some(String::from("0"));
+    assert_eq!(timeout(setting.as_deref())?, Some(0));
+    assert_eq!(setting.unwrap(), "0");
+    assert_eq!(timeout(None)?.unwrap_or(30), 30);
+    assert!(timeout(Some("soon")).is_err());
+    assert!(timeout(Some("65536")).is_err());
+    Ok(())
+}
+```
+
+`as_deref` borrows an `Option<String>` as an `Option<&str>`. The caller still owns its string. `Option::map` calls the supplied function once for `Some` and skips it for `None`. Here the function is `str::parse::<u16>`. Omitting parentheses passes the function itself.
+
+| Input | After `map` | After `transpose` |
+|---|---|---|
+| `None` | `None` | `Ok(None)` |
+| `Some("0")` | `Some(Ok(0))` | `Ok(Some(0))` |
+| `Some("soon")` | `Some(Err(e))` | `Err(e)` |
+
+In `timeout(None)?.unwrap_or(30)`, the `?` handles the outer `Result`. Only the successful path reaches `unwrap_or`. The default therefore applies to absence alone. An explicit zero remains zero.
+
+## Parse an optional retry limit with line numbers
+id: retry_setting
+summary: Parse a configuration file and distinguish an absent limit from an invalid or repeated setting.
+difficulty: medium
+minutes: 22
+concepts: Option, Result, parsing, enumerate
+
+Read one configuration string. Ignore blank lines and lines whose first non-whitespace character is `#`. Every other line must contain `=` and a nonempty key. Split only at the first `=`. Trim whitespace around key and value. Ignore well-formed entries for keys other than the exact name `retries`.
+
+Return `Ok(None)` when the setting is absent. Otherwise return `Ok(Some(n))` for a single value consisting of ASCII digits in the range 0 to 255. Leading zeros are valid. An empty value, a sign, an inline comment or a repeated `retries` key is an error. Return `Err(line_number)` at the first invalid line, counting from 1 including comments and blank lines.
+
+`"# old\nmode=a=b\nretries = 007"` gives `Ok(Some(7))`. `"retries=0\n\nretries=2"` gives `Err(3)`. The grader prints `missing`, `value 7` or `error 3` for these result shapes.
+
+For the digit check, `value.bytes().all(|b| b.is_ascii_digit())` visits each byte and stops at the first failure. The expression between the parentheses is a small function called a closure. Its parameter `b` sits between vertical bars. Chapter 6 covers closures in detail.
+
+### Hints
+- Track the setting as an Option. A value of zero counts as present.
+- Use split_once and ok_or to attach a line number to a missing separator. Check digits before parsing because a plus sign can otherwise be accepted.
+
+### Starter
+```rust
+fn solve(text: &str) -> Result<Option<u8>, usize> {
+    todo!()
+}
+```
+
+### Solution
+```rust
+fn solve(text: &str) -> Result<Option<u8>, usize> {
+    let mut setting = None;
+    for (i, line) in text.lines().enumerate() {
+        let n = i + 1;
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        let (key, raw) = line.split_once('=').ok_or(n)?;
+        let key = key.trim();
+        if key.is_empty() { return Err(n); }
+        if key != "retries" { continue; }
+        let value = raw.trim();
+        if setting.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(n);
+        }
+        setting = Some(value.parse::<u8>().map_err(|_| n)?);
+    }
+    Ok(setting)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(text):
+    value = None
+    for i, line in enumerate(text.split('\n'), 1):
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, sep, raw = line.partition('=')
+        if not sep or not key.strip():
+            return f'error {i}'
+        if key.strip() == 'retries':
+            raw = raw.strip()
+            if value is not None or not raw.isascii() or not raw.isdigit() or int(raw) > 255:
+                return f'error {i}'
+            value = int(raw)
+    return 'missing' if value is None else f'value {value}'
+
+
+def cases():
+    return [{'text': x} for x in ["", "  # skip\nmode=a=b", "retries=0", "# old\nmode=a=b\nretries = 007",
+        "retries=0\n\nretries=2", "Retries=99", "retries=+1", "retries=256", "retries=255\r\n",
+        "retries=", "retries=٢", "a=b\nbad\nretries=x", "=a", "retries=1 # ok", "retries=2\nbad"]]
+
+
+def build():
+    return Problem(slug="retry_setting", title="Parse an optional retry limit with line numbers", difficulty="medium",
+                   summary="Option, Result, parsing, enumerate", params=['text'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let text: String = gym_io::arg(args, 0);
+        gym_io::timed(move || match solve(&text) {
+            Ok(None) => "missing".to_string(),
+            Ok(Some(n)) => format!("value {n}"),
+            Err(n) => format!("error {n}"),
+        })
+    }));
+}
+```
+
+### Editorial
+Number the lines before skipping comments. Validate each line while its original position is available. An empty byte sequence passes `all`, but parsing the empty string still fails. Keeping the parsed number in Some distinguishes zero from absence. Delaying parsing until after the loop could report a later malformed line first.
+
+```rust
+fn solve(text: &str) -> Result<Option<u8>, usize> {
+    let mut setting = None;
+    for (i, line) in text.lines().enumerate() {
+        let n = i + 1;
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        let (key, raw) = line.split_once('=').ok_or(n)?;
+        let key = key.trim();
+        if key.is_empty() { return Err(n); }
+        if key != "retries" { continue; }
+        let value = raw.trim();
+        if setting.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(n);
+        }
+        setting = Some(value.parse::<u8>().map_err(|_| n)?);
+    }
+    Ok(setting)
+}
+```
+
 # 6 · Iterators and collections
 Transform a sequence, count words and choose a collection by the operations you need.
 
@@ -1506,6 +1710,133 @@ fn solve(text: &str) -> Result<Vec<i32>, usize> {
         .filter(|(_, line)| !line.trim().is_empty())
         .map(|(i, line)| line.trim().parse::<i32>().map_err(|_| i + 1))
         .collect()
+}
+```
+
+## Overlapping windows and exact chunks
+id: slice_windows
+minutes: 11
+summary: Choose whether adjacent groups should share elements, and decide what to do with an incomplete final group.
+concepts: windows, chunks_exact, remainder, zip, slices
+
+The numbers `[2, 5, 4, 9, 8]` might be readings taken over time or alternating left and right audio samples. The grouping rule changes which values belong together.
+
+```rust
+fn main() {
+    let xs = [2, 5, 4, 9, 8];
+    let changes: Vec<_> = xs.windows(2).map(|w| w[1] - w[0]).collect();
+    assert_eq!(changes, [3, -1, 5, -1]);
+
+    let mut pairs = xs.chunks_exact(2);
+    let sums: Vec<_> = pairs.by_ref().map(|p| p[0] + p[1]).collect();
+    assert_eq!(sums, [7, 13]);
+    assert_eq!(pairs.remainder(), &[8]);
+
+    let shifted: Vec<_> = xs.iter().zip(xs.iter().skip(2))
+        .map(|(&old, &new)| new - old)
+        .collect();
+    assert_eq!(shifted, [2, 4, 4]);
+}
+```
+
+`windows(2)` advances by one item, yielding `[2, 5]`, `[5, 4]`, `[4, 9]` and `[9, 8]`. Each window borrows a slice. The adjacent windows share an element. A mutable iterator with the same overlap would let the caller hold two mutable references to that element.
+
+`chunks_exact(2)` advances by two and leaves the last item for `remainder`. `by_ref` lets the adapter borrow the iterator for the sum calculation so it remains available afterward. Ordinary `chunks(2)` would yield a one-element chunk at the end and indexing it at 1 would panic. All three grouping methods require a nonzero size.
+
+`zip` stops when either input ends. Pairing a sequence with itself shifted by two gives `(2, 4)`, `(5, 9)` and `(4, 8)`. Each difference tells us how much a two-item sum changes when the window moves one place. Starting at 7, the next sums are 9, 13 and 17.
+
+## Find the earliest interval with the largest sum
+id: peak_window
+summary: Find the highest-sum interval in a single pass, handling negative values and ties.
+difficulty: medium
+minutes: 23
+concepts: zip, slices, rolling sums, widening
+
+Return `Some((start, sum))` for the highest-sum contiguous interval of exactly `width` readings. Use the earliest zero-based index for ties. Return `None` for width zero or larger than the input. A valid interval can have a negative sum.
+
+For `[4, -2, 5, -2, 5]` and width 2, the answer is `Some((1, 3))`. Up to 100,000 readings can each span the full `i32` range. Compute sums in `i64`. Use linear time and constant extra space. The grader represents `None` as an empty list and `Some((i, s))` as `[i, s]`.
+
+### Hints
+- Initialize the best result from the first complete interval. Zero is an invalid starting score for all-negative data.
+- Pair each outgoing value with the value width places later. Widen each one before subtracting.
+
+### Starter
+```rust
+fn solve(xs: &[i32], width: usize) -> Option<(usize, i64)> {
+    todo!()
+}
+```
+
+### Solution
+```rust
+fn solve(xs: &[i32], width: usize) -> Option<(usize, i64)> {
+    if width == 0 || width > xs.len() { return None; }
+    let mut sum: i64 = xs[..width].iter().copied().map(i64::from).sum();
+    let mut best = (0, sum);
+    for (i, (&old, &new)) in xs.iter().zip(&xs[width..]).enumerate() {
+        sum += i64::from(new) - i64::from(old);
+        if sum > best.1 { best = (i + 1, sum); }
+    }
+    Some(best)
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(xs, width):
+    if not 0 < width <= len(xs):
+        return []
+    s = sum(xs[:width])
+    best = [0, s]
+    for i in range(width, len(xs)):
+        s += xs[i] - xs[i-width]
+        if s > best[1]:
+            best = [i-width+1, s]
+    return best
+
+
+def cases():
+    return [dict(zip(['xs', 'width'], row)) for row in [([],0),([],1),([1],0),([1],2),([4,-2,5,-2,5],2),([-9,-8,-7,-6],2),
+        ([0,0,0],1),([-2**31,2**31-1],1),([2**31-1]*4,4),([2,-1,2,-1],3),
+        (list(range(-500,500)),435)]]
+
+
+def build():
+    return Problem(slug="peak_window", title="Find the earliest interval with the largest sum", difficulty="medium",
+                   summary="zip, slices, rolling sums, widening", params=['xs', 'width'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let xs: Vec<i32> = gym_io::arg(args, 0);
+        let width: usize = gym_io::arg(args, 1);
+        gym_io::timed(move || match solve(&xs, width) {
+            Some((i, sum)) => vec![i as i64, sum],
+            None => Vec::new(),
+        })
+    }));
+}
+```
+
+### Editorial
+At iteration i the old window starts at i and the incoming reading ends the window starting at i + 1. Subtract the outgoing reading and add the incoming one. Strict comparison keeps the earlier index on ties. Recomputing each window sum would visit up to width elements per step.
+
+```rust
+fn solve(xs: &[i32], width: usize) -> Option<(usize, i64)> {
+    if width == 0 || width > xs.len() { return None; }
+    let mut sum: i64 = xs[..width].iter().copied().map(i64::from).sum();
+    let mut best = (0, sum);
+    for (i, (&old, &new)) in xs.iter().zip(&xs[width..]).enumerate() {
+        sum += i64::from(new) - i64::from(old);
+        if sum > best.1 { best = (i + 1, sum); }
+    }
+    Some(best)
 }
 ```
 
@@ -1683,7 +2014,7 @@ fn main() {
 
 The compiler can infer the relationship in `first` because it has one borrowed input. Its full signature is `fn first<'a, T>(xs: &'a [T]) -> Option<&'a T>`. This omission is called lifetime elision.
 
-With two possible sources, `'a` tells the caller that both inputs must stay valid for as long as it uses the returned reference. Replace `answer.to_owned()` with `answer` and the last assertion fails to compile. Even though apple sorts first, the signature permits either result and `b` is dropped at the inner brace. A lifetime annotation describes a relationship. It cannot keep a local variable alive.
+With two possible sources, `'a` tells the caller that both inputs must stay valid for as long as it uses the returned reference. Replace `answer.to_owned()` with `answer` and E0597 points to the borrow of `b` and the later use of `saved`. Even though apple sorts first, the signature permits either result and `b` is dropped at the inner brace. A lifetime annotation describes a relationship. It cannot keep a local variable alive.
 
 ## Borrow a value from a table
 id: lookup_borrow
@@ -1902,6 +2233,60 @@ impl fmt::Display for Duration {
 }
 ```
 
+## Define a trait and combine different implementations
+id: rule_objects
+minutes: 12
+summary: Use a generic type for one concrete implementation and a trait object when a collection mixes implementations.
+concepts: trait, default methods, dyn, Self, dispatch
+
+A file name must be short enough and contain no path separators. These rules have different data. A length limit stores a number. A separator rule needs no fields. Give them one interface so the caller can apply a list of rules.
+
+```rust
+trait Rule {
+    fn accepts(&self, name: &str) -> bool;
+
+    fn rejects(&self, name: &str) -> bool {
+        !self.accepts(name)
+    }
+}
+
+struct Limit(usize);
+struct NoSlash;
+
+impl Rule for Limit {
+    fn accepts(&self, name: &str) -> bool {
+        name.len() <= self.0
+    }
+}
+
+impl Rule for NoSlash {
+    fn accepts(&self, name: &str) -> bool {
+        !name.contains('/')
+    }
+}
+
+fn first_failure(rules: &[&dyn Rule], name: &str) -> Option<usize> {
+    rules.iter().position(|rule| rule.rejects(name))
+}
+
+fn main() {
+    let short = Limit(4);
+    let rules: [&dyn Rule; 2] = [&short, &NoSlash];
+    assert_eq!(first_failure(&rules, "lib"), None);
+    assert_eq!(first_failure(&rules, "a/b"), Some(1));
+    assert_eq!(first_failure(&rules, "café"), Some(0));
+    assert_eq!(first_failure(&rules, "src/a"), Some(0));
+}
+```
+
+`accepts` ends with a semicolon in the trait. Each implementation must provide its body. `rejects` has a default body that calls the current type's `accepts`. Neither implementation needs to repeat the negation.
+
+A parameter `rules: &[T]` with `T: Rule` would work for a slice of several `Limit` values. Every element would need the same type. Here each element is a reference containing a pointer to the value and information about which methods to call. This is dynamic dispatch. The references borrow their targets. A `Vec<Box<dyn Rule>>` could own the rules instead.
+
+`position` tests rules in order and stops at the first rejection. The string `"café"` occupies five bytes. Replace `name.len()` with `name.chars().count()` and the third assertion changes to `None`. Specify the unit in the type name if callers could reasonably expect either.
+
+**Why use `&self`?** Imagine adding `fn duplicate(&self) -> Self;`. A caller with only `&dyn Rule` cannot know the concrete size of the returned value. Restricting that method with `where Self: Sized` keeps it available to concrete types while excluding it from calls through `dyn Rule`.
+
 # 8 · Modules, tests and files
 Organize a small crate, test its public functions and handle file paths without splitting strings by hand.
 
@@ -1944,13 +2329,69 @@ fn main() {
 
 A package has a `Cargo.toml` manifest. A crate is a unit the compiler builds. A package can contain a library crate rooted at `src/lib.rs` and a binary crate rooted at `src/main.rs`. Here the entire example is one binary crate.
 
-`mod names { ... }` creates a module. Items are private by default. The parent can call `names::cleaned` because it is public. Calling `names::valid` from `main` fails because `valid` is private to the module and its descendants. The nested tests can use both functions.
+`mod names { ... }` creates a module. Items are private by default. The parent can call `names::cleaned` because it is public. Calling `names::valid` from `main` produces E0603 because `valid` is private to the module and its descendants. The nested tests can use both functions.
 
 `crate::` begins at the crate root. `super::` begins in the parent module and `self::` in the current module. `use super::*;` brings the accessible names in the parent into the test module.
 
 **Run both paths.** Use `cargo run` to exercise `main` and `cargo test` for the function marked `#[test]`. The test module is compiled only for tests because of `#[cfg(test)]`. Change `!s.is_empty()` to `true` and run `cargo test` again. The assertion for the empty name now identifies the regression.
 
 **Move the module to a file.** Copy everything inside the outer `mod names` braces to `src/names.rs`. Replace the original block in `src/main.rs` with `mod names;`. Keep the import and `main` unchanged. The module path stays the same.
+
+## Move a function into a library and test its public API
+id: cargo_library
+minutes: 15
+summary: An integration test is a separate crate. It reaches your library by package name and can use only its public API.
+concepts: Cargo, library, integration tests, doctests, pub use
+
+A label must be nonempty after trimming and must contain no slash. Start with a single file, then separate the library from its caller. The binary, the integration test and the documentation example will call the same implementation.
+
+```rust
+mod labels {
+    /// Return a trimmed label with no slash.
+    pub fn label(raw: &str) -> Option<&str> {
+        let s = raw.trim();
+        if s.is_empty() || s.contains('/') { None } else { Some(s) }
+    }
+}
+
+pub use labels::label;
+
+fn main() {
+    assert_eq!(label("  notes  "), Some("notes"));
+    println!("{}", label("  notes  ").unwrap());
+}
+```
+
+Create a new package with `cargo new --lib --edition 2021 label_check`. Work inside `label_check`. The downloadable course also includes the finished package in `projects/label_check`.
+
+1. Replace `src/lib.rs` with the code above through `pub use labels::label;`. The module remains private. The public re-export gives callers a short path to the function.
+2. Create `src/main.rs` with `use label_check::label;` followed by the entire `fn main` above. Run `cargo run`. The binary prints `notes`. The binary and library are separate crates, so `crate::label` in the binary would refer to the binary's own root.
+3. Create `tests/public.rs` with this integration test.
+
+```text
+use label_check::label;
+
+#[test]
+fn rejects_paths() {
+    assert_eq!(label("a/b"), None);
+    assert_eq!(label("  "), None);
+    assert_eq!(label(" café "), Some("café"));
+}
+```
+
+Run `cargo test --test public`. Remove `pub` from the re-export and run it again. The compiler reports E0603 because the test imports a private function. Restore `pub`. The implementation module can stay private even though the function is part of the library API.
+
+**Test the documentation.** Add the following lines immediately below the `/// Return` line in `src/lib.rs`. Each `///` attaches documentation to the next item. The three backticks delimit a runnable example.
+
+````text
+    ///
+    /// ```
+    /// use label_check::label;
+    /// assert_eq!(label("  title "), Some("title"));
+    /// ```
+````
+
+Run `cargo test --doc`. Change the expected answer to `Some("  title ")` and watch the example fail. Restore it, then run `cargo test` to run both kinds of tests. A unit test in the module can exercise private helpers. The integration test checks the exported interface and the documentation test checks what you told users to expect.
 
 ## Path, PathBuf and std::fs
 id: rust_paths
@@ -2122,6 +2563,60 @@ A `Box<T>` owns a heap allocation. Moving the box transfers ownership. The point
 `RefCell<T>` checks the usual many-readers-or-one-writer rule at runtime. `borrow_mut()` returns a guard. The write borrow lasts until that guard is dropped at the inner closing brace. A call to `borrow()` inside the block would panic. `try_borrow()` reports a conflict through a `Result` instead. After the block, the reader sees the new length.
 
 If one owner can pass `&mut T` directly, the compiler can check the borrow without those runtime guards.
+
+## Let a child refer back to its parent
+id: weak_links
+minutes: 11
+summary: Use a weak link for a relationship that should stop working when the last owner disappears.
+concepts: Rc, Weak, RefCell, downgrade, upgrade
+
+A folder owns the entries inside it. The editor can also keep an entry open after the folder closes. Following an entry back to its folder must then handle a missing parent.
+
+```rust
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
+
+struct Folder {
+    name: String,
+    entries: RefCell<Vec<Rc<Entry>>>,
+}
+
+struct Entry {
+    parent: Weak<Folder>,
+}
+
+fn main() {
+    let folder = Rc::new(Folder {
+        name: "notes".into(),
+        entries: RefCell::new(Vec::new()),
+    });
+    let entry = Rc::new(Entry { parent: Rc::downgrade(&folder) });
+    folder.entries.borrow_mut().push(Rc::clone(&entry));
+    assert_eq!(Rc::strong_count(&entry), 2);
+    assert_eq!(Rc::strong_count(&folder), 1);
+
+    let held = entry.parent.upgrade().unwrap();
+    assert_eq!(held.name, "notes");
+    drop(folder);
+    assert!(entry.parent.upgrade().is_some());
+    drop(held);
+    assert!(entry.parent.upgrade().is_none());
+    assert_eq!(Rc::strong_count(&entry), 1);
+}
+```
+
+`Rc::clone` creates a second owner of the entry. `Rc::downgrade` creates a link to the folder without adding an owner. Those two operations determine whether the structure can be freed.
+
+| After this statement | Strong folder handles | Strong entry handles |
+|---|---|---|
+| Push the entry | 1 | 2 |
+| Bind `held` | 2 | 2 |
+| Drop `folder` | 1 | 2 |
+| Drop `held` | 0 | 1 |
+
+`upgrade` returns `Option<Rc<Folder>>`. On success the new handle keeps the folder alive until that handle is dropped. The temporary handle inside `is_some` lasts through that assertion. After `drop(held)` the folder value and its vector are destroyed, releasing the vector's handle to the entry.
+
+A strong link in each direction would leave both counts above zero even after the editor dropped its handles. `RefCell` controls access to the vector. It cannot break an ownership cycle.
 
 ## Scoped threads, locks and channels
 id: scoped_workers
@@ -2647,11 +3142,65 @@ fn main() {
 }
 ```
 
-Replace `mem::take(&mut self.lines)` with `self.lines`. The compiler reports a move out of a borrowed field. The caller still owns the draft and can call `finish` again, so every field must remain initialized.
+Replace `mem::take(&mut self.lines)` with `self.lines`. E0507 reports a move out of a borrowed field. The caller still owns the draft and can call `finish` again, so every field must remain initialized.
 
 `mem::replace` installs the value you provide and returns the old one. `mem::take` chooses `Default::default()` as the replacement. For a vector that means an empty vector, while the returned vector keeps the original allocation. `Option::take` leaves `None`. None of these operations needs to clone the old contents.
 
 If you want the draft to keep its allocation, `clear()` drops its elements and retains capacity. If you already have two buffers, `mem::swap` exchanges them without dropping either. For an operation that permanently consumes the draft, a receiver of `self` lets you move its fields directly, provided the struct has no custom `Drop` implementation.
+
+## Undo a temporary change with Drop
+id: drop_guard
+minutes: 12
+summary: Put cleanup in a guard when every exit from a block should restore the same state.
+concepts: Drop, RAII, guards, lifetimes, truncate
+
+A formatter builds a path in a reusable string. Formatting a preview adds a suffix temporarily. An early return on a length error must remove the suffix too. A guard can store the original byte length and borrow the string until cleanup.
+
+```rust
+struct Suffix<'a> {
+    text: &'a mut String,
+    end: usize,
+}
+
+impl<'a> Suffix<'a> {
+    fn append(text: &'a mut String, extra: &str) -> Self {
+        let end = text.len();
+        text.push_str(extra);
+        Self { text, end }
+    }
+}
+
+impl Drop for Suffix<'_> {
+    fn drop(&mut self) {
+        self.text.truncate(self.end);
+    }
+}
+
+fn preview(path: &mut String, limit: usize) -> Result<String, usize> {
+    let guard = Suffix::append(path, ".bak");
+    let bytes = guard.text.len();
+    if bytes > limit {
+        return Err(bytes);
+    }
+    Ok(guard.text.to_uppercase())
+}
+
+fn main() {
+    let mut path = String::from("café");
+    assert_eq!(preview(&mut path, 8), Err(9));
+    assert_eq!(path, "café");
+    assert_eq!(preview(&mut path, 9).unwrap(), "CAFÉ.BAK");
+    assert_eq!(path, "café");
+}
+```
+
+`"café"` occupies five bytes. Appending `".bak"` adds four. For a limit of 8, Rust constructs `Err(9)` and drops the guard on the way out. For a limit of 9, `to_uppercase` creates an independent string before the guard truncates the original.
+
+`end` was a UTF-8 boundary before the append. It remains one because this code only changes the suffix. If the guard allowed arbitrary edits to the prefix, truncation could cut through a multibyte character. A reusable library would keep the fields private and expose only read access while the guard lives.
+
+Rust calls `Drop::drop` automatically. To release a guard early, move it into `drop(guard)`. A binding named `_guard` stays alive until its scope ends. Writing `let _ = Suffix::append(path, ".bak");` drops the temporary at the end of that statement.
+
+This pattern is called RAII. The same principle releases a `MutexGuard` when it leaves scope. Keep cleanup simple. A process abort can skip destructors entirely.
 
 # 12 · Closures and custom iterators
 Choose a closure bound and implement an iterator that yields borrowed pieces of its input.
@@ -3011,6 +3560,124 @@ fn solve(xs: &[i32], k: usize) -> Vec<usize> {
         if kept.len() > k { kept.pop(); }
     }
     kept.into_sorted_vec().into_iter().map(|(_, i)| i).collect()
+}
+```
+
+## Sort measurements that include NaN and signed zero
+id: float_order
+minutes: 11
+summary: Use total_cmp for a deterministic floating-point order and decide explicitly where missing readings belong.
+concepts: f32, PartialOrd, total_cmp, sort_by, Ordering
+
+Sorting needs a consistent answer for every pair. For floating-point values, `partial_cmp` can return `None`. A missing sensor value represented by NaN can make `partial_cmp(...).unwrap()` panic in the middle of a sort.
+
+```rust
+use std::cmp::Ordering;
+
+fn main() {
+    let nan = f32::from_bits(0x7fc0_0000);
+    assert_eq!(nan.partial_cmp(&2.0), None);
+    assert_eq!(-0.0_f32, 0.0);
+    assert_eq!((-0.0_f32).total_cmp(&0.0), Ordering::Less);
+
+    let mut samples = [(2.0_f32, "a"), (nan, "b"), (2.0, "c"),
+                       (0.0, "d"), (-0.0, "e"), (f32::NEG_INFINITY, "f")];
+    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert_eq!(samples.map(|(_, id)| id), ["f", "e", "d", "a", "c", "b"]);
+
+    let bits = (-0.0_f32).to_bits();
+    assert_eq!(bits, 0x8000_0000);
+    assert!(f32::from_bits(bits).is_sign_negative());
+}
+```
+
+`total_cmp` distinguishes negative zero from positive zero, even though `==` treats them as equal. `sort_by` is stable, so the equal readings from sensors a and c keep their original order. Use `sort_unstable_by` only when the order of equivalent items is irrelevant or the comparator breaks every tie you care about.
+
+The example constructs a positive NaN from a specific bit pattern. A NaN can also carry a negative sign and then sort before negative infinity. If every NaN represents missing data, filter those readings first or compare the missing flag before comparing the values.
+
+`to_bits` exposes the 32 bits of an `f32`. `from_bits` reverses that operation. Compare `f32::from_bits(0x3f80_0000)`, which is 1.0, with `0x3f80_0000u32 as f32`, which converts the integer's numeric value.
+
+## Rank sensor readings while preserving ties
+id: sensor_order
+summary: Rank floating-point readings while excluding NaNs and preserving input order for equal values.
+difficulty: hard
+minutes: 22
+concepts: f32, total_cmp, enumerate, stable sorting
+
+The input holds the raw `u32` bit patterns of `f32` readings. Return the original indices of all non-NaN readings in descending `total_cmp` order. Keep both infinities. Positive zero ranks above negative zero. Preserve input order for identical readings. Skip every NaN regardless of its sign or payload.
+
+For `[0x80000000, 0x3f800000, 0x00000000, 0x7fc00000, 0x3f800000]` the readings are negative zero, 1, positive zero, NaN and 1. Return `[1, 4, 2, 0]`. The grader displays the bit patterns as decimal integers.
+
+### Hints
+- Enumerate before filtering so indices still refer to the original input.
+- For descending order, swap the operands of total_cmp inside a stable sort. Reversing the whole sorted vector reverses ties too.
+
+### Starter
+```rust
+fn solve(bits: &[u32]) -> Vec<usize> {
+    todo!()
+}
+```
+
+### Solution
+```rust
+fn solve(bits: &[u32]) -> Vec<usize> {
+    let mut readings: Vec<_> = bits.iter().enumerate()
+        .map(|(i, &b)| (i, f32::from_bits(b)))
+        .filter(|(_, x)| !x.is_nan())
+        .collect();
+    readings.sort_by(|a, b| b.1.total_cmp(&a.1));
+    readings.into_iter().map(|(i, _)| i).collect()
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(bits):
+    def key(i):
+        b = bits[i]
+        return (0xffffffff - b) if b >> 31 else (b + 0x80000000)
+    valid = [i for i, b in enumerate(bits) if (b & 0x7fffffff) <= 0x7f800000]
+    return sorted(valid, key=key, reverse=True)
+
+
+def cases():
+    return [{'bits': x} for x in [[], [0x80000000,0x3f800000,0,0x7fc00000,0x3f800000],
+        [0xff800001,0x7fc00001,0xffffffff], [0xff800000,0x7f800000,0x7fffffff,0xbf800000],
+        [0,0x80000000,0x80000000,0], [0xbf800000,0xc0000000,0xbf800000],
+        [0x80000001,0x80000000,0,1,0x7f7fffff,0xff7fffff], [7,6,7,6,7]]]
+
+
+def build():
+    return Problem(slug="sensor_order", title="Rank sensor readings while preserving ties", difficulty="hard",
+                   summary="f32, total_cmp, enumerate, stable sorting", params=['bits'], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let bits: Vec<u32> = gym_io::arg(args, 0);
+        gym_io::timed(move || solve(&bits))
+    }));
+}
+```
+
+### Editorial
+Filter first so NaNs at either end of the total order are excluded. Reversing the comparison preserves equality for ties. The stable sort keeps equal readings in their input order. Reversing a vector after an ascending sort would put later identical readings first.
+
+```rust
+fn solve(bits: &[u32]) -> Vec<usize> {
+    let mut readings: Vec<_> = bits.iter().enumerate()
+        .map(|(i, &b)| (i, f32::from_bits(b)))
+        .filter(|(_, x)| !x.is_nan())
+        .collect();
+    readings.sort_by(|a, b| b.1.total_cmp(&a.1));
+    readings.into_iter().map(|(i, _)| i).collect()
 }
 ```
 
@@ -3400,7 +4067,7 @@ fn main() {
 
 `Letter<Draft>` and `Letter<Signed>` are different types. The empty struct `Draft` needs no data. The signed state contains a real name, so `render` can access it without unwrapping an optional field.
 
-Try `draft.render()` before signing. No such method exists for that type. Try `draft.len()` after signing. The method exists, but signing already moved the draft. These are different diagnostics with different fixes.
+Try `draft.render()` before signing. E0599 says that no such method exists for that type. Try `draft.len()` after signing. E0382 says that signing already moved the draft. These are different diagnostics with different fixes.
 
 This technique is called typestate. It works well when the order of operations is fixed in the program. If a file contains a mixture of drafts and signed letters, an enum and a runtime `match` may be a better fit. A signature here records a name only. If an empty name is invalid, the transition must validate it too.
 
