@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from pathlib import Path
 import time
 
@@ -14,6 +15,11 @@ def pytest_sessionstart(session):
     config = session.config
     if not config.option.collectonly and not hasattr(config, "workerinput"):
         pytest_tools.configure(config)
+    # The controller and every xdist worker (which parse the original command line again) narrow
+    # `tests` to this shard's files before collecting.
+    if (os.environ.get("GYMHUB_TEST_SHARD") and config.args in (["tests"], ["tests/"])
+            and config.option.markexpr in ("", "not slow", "slow") and not config.option.keyword):
+        _shard_by_files(config)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -101,6 +107,7 @@ def _no_request_limits(monkeypatch, request):
 # tenth of a second. Tests recorded at 4 s or more (the suite on one 4-core machine, uncontended) are marked `slow`: pull requests skip them
 # (`-m "not slow"`), and main and a daily run run them (.github/workflows/slow-tests.yml).
 DURATIONS = Path(__file__).with_name("durations.json")
+COUNTS = Path(__file__).with_name("test-counts.json")
 SLOW_SECONDS = 4
 
 
@@ -135,6 +142,50 @@ def _balance_workers(items, known, workers):
         offset = end
 
 
+def _file_plan(count: int, slow: bool | None) -> tuple[list[list[str]], list[str], list[float]]:
+    """Split the suite by files before collection, so each runner imports and collects only its share.
+    Returns each shard's whole files, the shared files (too long for one shard: every shard collects them and
+    keeps its share of their tests) and each shard's load from whole files. `slow`: True for `-m slow`, False for
+    `-m "not slow"`, None for both. Pure, so the controller and every worker compute the same plan."""
+    known = _recorded()
+    per_file: dict[str, float] = {}
+    for nodeid, seconds in known.items():
+        if slow is None or (seconds >= SLOW_SECONDS) == slow:
+            name = nodeid.partition("::")[0]
+            per_file[name] = per_file.get(name, 0.0) + seconds
+    try:  # tests per file (refreshed with tests/durations.py); a new file counts its test functions
+        counts = json.loads(COUNTS.read_text())
+    except (OSError, ValueError):
+        counts = {}
+    weights = {}
+    for path in sorted(Path(__file__).parent.glob("test_*.py")):
+        name = f"tests/{path.name}"
+        tests = counts.get(name) or len(re.findall(r"^(?:async )?def test_", path.read_text(errors="replace"), re.M))
+        # Unrecorded tests count a tenth of a second each.
+        unrecorded = max(0, tests - sum(1 for nodeid in known if nodeid.startswith(name + "::")))
+        weights[name] = per_file.get(name, 0.0) + 0.1 * unrecorded * (slow is not True)
+    share = sum(weights.values()) / count
+    shared = sorted(name for name, weight in weights.items() if weight > share / 2)
+    files: list[list[str]] = [[] for _ in range(count)]
+    loads = [0.0] * count
+    for name in sorted((n for n in weights if n not in shared), key=lambda n: (-weights[n], n)):
+        shard = min(range(count), key=lambda i: (loads[i], i))
+        files[shard].append(name)
+        loads[shard] += weights[name]
+    return files, shared, loads
+
+
+_SHARD_FILES = pytest.StashKey[bool]()
+
+
+def _shard_by_files(config) -> None:
+    index, count = (int(part) for part in os.environ["GYMHUB_TEST_SHARD"].split("/"))
+    markexpr = config.option.markexpr
+    files, shared, _ = _file_plan(count, {"slow": True, "not slow": False}.get(markexpr))
+    config.args[:] = sorted(files[index - 1] + shared)
+    config.stash[_SHARD_FILES] = True  # collection then splits only the shared files by test
+
+
 @pytest.hookimpl(wrapper=True)
 def pytest_collection_modifyitems(config, items):
     known = _recorded()
@@ -153,7 +204,13 @@ def pytest_collection_modifyitems(config, items):
     index, count = (int(part) for part in spec.split("/"))
     loads = [0.0] * count
     kept = set()
-    for item in sorted(items, key=lambda item: (-known.get(item.nodeid, 0.1), item.nodeid)):
+    candidates = items
+    if config.stash.get(_SHARD_FILES, False):
+        # Whole files were already split before collection; share out the tests of the shared files.
+        files, shared, loads = _file_plan(count, {"slow": True, "not slow": False}.get(config.option.markexpr))
+        candidates = [item for item in items if item.nodeid.partition("::")[0] in shared]
+        kept = {item.nodeid for item in items if item.nodeid.partition("::")[0] not in shared}
+    for item in sorted(candidates, key=lambda item: (-known.get(item.nodeid, 0.1), item.nodeid)):
         shard = min(range(count), key=lambda s: (loads[s], s))
         loads[shard] += known.get(item.nodeid, 0.1)
         if shard == index - 1:
