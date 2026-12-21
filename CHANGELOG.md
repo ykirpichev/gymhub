@@ -6,7 +6,7 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
-- The [Rust course](https://gymhub.dev/gyms/rust/rust_program) teaches primitives, ownership, Unicode, collections, traits and the standard library through runnable programs and 16 coding exercises. The final program counts lines, words and bytes from a file or standard input.
+- The [Rust course](https://gymhub.dev/gyms/rust/rust_program) now has 22 chapters, 48 runnable programs and 28 coding exercises. New chapters cover custom iterators, const generics, macros, binary I/O, processes, networking, channels, atomics and futures. The final project searches files or standard input and tests how the program handles I/O failures.
 
 - **[Train a token classifier](https://gymhub.dev/gyms/pytorch-numpy/token_project)** on uneven batches, recover the next update from a checkpoint and compare gather with a dense one-hot mask. Five new PyTorch coding exercises and two debugging questions connect the project to earlier lessons.
 - **[NumPy and PyTorch idioms](https://gymhub.dev/gyms/pytorch-numpy/idioms_lesson)** starts with one histogram per row. Try 30 examples and the classifier lab in a downloadable notebook, solve six exercises and search the Quick refresher.
