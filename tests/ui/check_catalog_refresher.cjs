@@ -88,6 +88,7 @@ async function check(browser) {
         assert.equal(await box.isChecked(), false);
         await page.setViewportSize({width:390, height:844});
         await page.locator("#go-source").fill(lab.solution);
+        assert.equal(await page.evaluate(() => readDraft("golang", "fare", "go")?.code), lab.solution);
         await run.click();
         await page.locator(".go-result .good").waitFor();
         assert.equal(await box.isChecked(), true);

@@ -25,13 +25,12 @@ async function check(source, tests) {
   }
 }
 
-export async function mount(form, slug, user) {
+export async function mount(form, slug, guest) {
   const response = await fetch(asset("labs.json"));
   if (!response.ok) throw Error("Unavailable lab");
   const labs = await response.json();
   if (!form.isConnected || !Object.hasOwn(labs, slug)) return;
   const lab = labs[slug];
-  const key = "gymhub:go-lab:v1:" + user + ":" + slug;
   const host = document.createElement("section");
   host.className = "go-lab";
   host.innerHTML = `
@@ -49,18 +48,18 @@ export async function mount(form, slug, user) {
   const input = $("textarea"), run = $("[data-run]"), reset = $("[data-reset]"), output = $(".go-result");
   const box = form.querySelector("input[name=q-item]");
   const status = $("[data-storage]");
-  input.value = lab.starter;
-  try { input.value = localStorage.getItem(key) ?? lab.starter; } catch {}
+  const draft = guest ? publicLibrary.code("go") : readDraft("golang", slug, "go")?.code;
+  input.value = draft ?? lab.starter;
   input.rows = Math.max(9, lab.starter.split("\n").length + 3);
   $("[data-cases]").textContent = (lab.helper ? lab.helper + "\n\n" : "") +
     lab.tests.map(t => t.call + " → " + t.want).join("\n");
   $("[data-answer]").textContent = lab.solution;
   input.oninput = () => {
     output.replaceChildren();
-    try {
-      localStorage.setItem(key, input.value);
-      status.textContent = "Draft saved in this browser";
-    } catch { status.textContent = "Draft storage unavailable"; }
+    if (!guest) writeDraft("golang", slug, "go", {code:input.value, base:lab.starter});
+    const saved = guest ? publicLibrary.saveCode("go", input.value)
+      : readDraft("golang", slug, "go")?.code === input.value;
+    status.textContent = saved ? "Draft saved in this browser" : "Draft storage unavailable";
   };
   input.onkeydown = event => {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
