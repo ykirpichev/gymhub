@@ -1,3 +1,6 @@
+import json
+import os
+from pathlib import Path
 import time
 import pytest
 
@@ -31,6 +34,7 @@ def _pools_on(monkeypatch, request):
 def pytest_configure(config):
     config.addinivalue_line("markers", "untrusted_sandbox: run with the board's default, a runner's own sandbox claim not trusted")
     config.addinivalue_line("markers", "request_limits: keep the board's per-caller request limits (gymhub/guard.py)")
+    config.addinivalue_line("markers", "slow: recorded at a minute or more (tests/durations.json); pull requests skip it")
     config.addinivalue_line("markers", "workers_only: run with the board's default, no compute pool (GYMHUB_POOLS unset)")
 
 
@@ -46,3 +50,43 @@ def _no_request_limits(monkeypatch, request):
 
         at = time.time()
         monkeypatch.setattr(guard.Limiter, "clock", staticmethod(lambda: at))
+
+
+
+# CI splits the suite across parallel runners: GYMHUB_TEST_SHARD=<i>/<n> (1-based) keeps one share of the
+# collected tests. Tests are spread by their recorded time (tests/durations.json, refreshed with
+# `python tests/durations.py <pytest --durations=0 log or junit xml>`), longest first onto the least
+# loaded shard, so the shards take about as long as each other. A test with no recorded time counts as a
+# tenth of a second. Tests recorded at a minute or more are marked `slow`: pull requests skip them
+# (`-m "not slow"`), and main and a daily run run them (.github/workflows/slow-tests.yml).
+DURATIONS = Path(__file__).with_name("durations.json")
+SLOW_SECONDS = 60
+
+
+def _recorded():
+    try:
+        return json.loads(DURATIONS.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection_modifyitems(config, items):
+    known = _recorded()
+    for item in items:
+        if known.get(item.nodeid, 0) >= SLOW_SECONDS:
+            item.add_marker(pytest.mark.slow)
+    yield  # `-m` drops the tests this run skips
+    spec = os.environ.get("GYMHUB_TEST_SHARD", "")
+    if not spec:
+        return
+    index, count = (int(part) for part in spec.split("/"))
+    loads = [0.0] * count
+    kept = set()
+    for item in sorted(items, key=lambda item: (-known.get(item.nodeid, 0.1), item.nodeid)):
+        shard = min(range(count), key=lambda s: (loads[s], s))
+        loads[shard] += known.get(item.nodeid, 0.1)
+        if shard == index - 1:
+            kept.add(item.nodeid)
+    config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in kept])
+    items[:] = [item for item in items if item.nodeid in kept]
