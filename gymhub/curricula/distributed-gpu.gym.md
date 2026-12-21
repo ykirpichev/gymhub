@@ -28,7 +28,7 @@ minutes: 3
 summary: Work out what two workers need to share to report one accuracy.
 concepts: distributed programming, local data, global result
 
-Imagine you want to check how often an image classifier gets the answer right. One GPU could check all eight images. With two GPUs, you can give each one four images and let them work at the same time.
+Compute classification accuracy for eight images using two GPUs. Each GPU can evaluate four images in parallel with the other GPU. How should you combine the two local results?
 
 Each GPU has a **worker**, a running copy of your program. The workers use the same model, but each sees only its own images. When they finish, each can report its own score.
 
@@ -3565,7 +3565,7 @@ minutes: 9
 summary: Plan a tensor-parallel decoder block and trace one prediction from input features to vocabulary shards.
 concepts: transformer training, tensor parallelism, attention heads, residual connections
 
-Your team can fit one transformer block by splitting its weights across workers. The goal is to train **the same model** a single worker would train on the same tokens. Every rank must finish with its own slice of the reference weights. A matching loss on the first batch is just the first check.
+Split the weights of a transformer block across workers and train **the same model** a single worker would train on the same tokens. Compare each rank’s final weight shard against the corresponding slice of the reference weights. Agreement on the initial loss alone cannot verify the updates.
 
 Each milestone has a short study, a quiz and a coding task. Keep the starter function names. The project workspace brings your previous passing Python code into an untouched starter. You can also import your previous draft. Each file runs independently, so edits to an earlier step leave your later work intact. Save before switching devices. From step 4 onward you can download your Python project. Use the project history to restore local snapshots or compare a newer draft with a passing submission.
 

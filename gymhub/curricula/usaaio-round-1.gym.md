@@ -27,7 +27,7 @@ summary: Write a formula, run a calculation and compare the two.
 
 #### Pick a challenge
 
-- **Basics** · Read a diagram, cover the explanation and predict the result. Can you explain it to a friend in one sentence?
+- **Basics** · Read a diagram, cover the explanation and predict the result. Summarize the rule in one sentence.
 - **Advanced** · Set a 60-minute timer for the 20 questions. Then give yourself 75 minutes for the eight coding tasks. Choose **Timed mock** for these two sections. The other Advanced activities are extra practice.
 - **Expert** · Try a problem without hints. Before submitting code, invent a tiny input that could break it. Finish by testing an image classifier in Colab.
 
@@ -37,7 +37,7 @@ Choose a level on the [course page](#/gym/usaaio-round-1). Each level covers all
 
 #### Make a tiny model
 
-Imagine a bike rental costs one dollar to unlock plus two dollars per hour. For three hours, the cost is `2 × 3 + 1 = 7`. We can write that rule as $\hat y=wx+b$. Read the hat as “predicted.” Here $x$ is hours, $w$ is the hourly rate and $b$ is the fixed fee.
+An affine model predicts $\hat y=wx+b$. The hat means “predicted.” The input is $x$, the weight $w$ scales it, and the bias $b$ adds a constant. For $w=2$, $x=3$ and $b=1$, the prediction is `2 × 3 + 1 = 7`.
 
 In [Google Colab](https://colab.research.google.com/), create a notebook. A notebook is a sequence of editable blocks called **cells**. Add a **text** cell and paste this Markdown, the plain-text format that tells Colab how to display your work.
 
@@ -74,7 +74,7 @@ Press **Shift + Enter**. Look for a heading, two snippets of code and a centered
 - `$x_{12}^2$` renders $x_{12}^2$. Braces group the two digits, the underscore lowers them and the caret raises the exponent.
 - Double dollar signs put a formula on its own line. Inside math, `\frac{a}{b}` makes a fraction and `\cdot` makes a multiplication dot.
 
-**Try it.** Change the rental to four hours in the code cell. What else needs editing?
+**Try it.** Change `x` to 4 in the code cell. What else needs editing?
 
 <details><summary>Check your reasoning</summary>
 
@@ -262,7 +262,7 @@ difficulty: medium
 minutes: 6
 concepts: Colab, Show raw math
 
-In Colab, complete this notebook task. Teach a classmate how to write a fraction. Show the source for three quarters literally, then render the equation below it.
+In Colab, show the LaTeX source for three quarters literally, then render the fraction below it.
 
 ### Checklist
 - I rendered the text cell and checked the result against the instructions.
@@ -406,7 +406,7 @@ difficulty: medium
 minutes: 6
 concepts: Colab, Reset stale state
 
-In Colab, complete this notebook task. Create two cells defining a price and calculating a total. Change the price and rerun just the definition. Explain why the old total is visible.
+Create two Colab cells. Define `x` in the first and print the total `x + 2` in the second. Change `x` and rerun only the first cell. Explain why the old total remains visible.
 
 ### Checklist
 - I rendered the text cell and checked the result against the instructions.
@@ -501,7 +501,7 @@ difficulty: hard
 minutes: 12
 concepts: Colab, Markdown, derivatives
 
-A teammate claims that the gradient of the **mean** squared residual is zero whenever the residuals sum to zero. Test that claim in a fresh Colab notebook.
+Test whether the gradient of the **mean** squared residual must be zero whenever the residuals sum to zero. Use a fresh Colab notebook.
 
 Use a line through the origin, $p_i=wx_i$, with $x=(1,3)$, $y=(1,7)$ and $w=2$. In a text cell, typeset the loss with a summation and derive its slope. In a code cell, estimate the slope from two nearby loss values.
 
@@ -656,21 +656,21 @@ minutes: 7
 concepts: linear algebra, vectors, eigenvalues
 summary: Predict with a weighted sum and see how a matrix changes a vector.
 
-#### From a price to a vector
+#### From a single input to a feature vector
 
-Suppose a bike shop also rents helmets. For two bike hours and one helmet, write the **features** (the measurements you know) as a list $x=(2,1)$. The prices are the **weights** $w=(3,4)$. A list of numbers in a fixed order is a **vector**.
+A **vector** is an ordered list of numbers. For a model with two inputs, write the **features** as $x=(2,1)$ and the corresponding **weights** as $w=(3,4)$. Multiply matching entries and add the products.
 
 <figure class="diagram">
-<svg role="img" aria-label="Two bike hours at three dollars give six. One helmet at four dollars gives four. Their sum is ten." viewBox="0 0 340 159" width="520" text-anchor="middle">
+<svg role="img" aria-label="The dot product of (2, 1) and (3, 4) is 6 plus 4, or 10." viewBox="0 0 340 159" width="520" text-anchor="middle">
 <text class="d-text d-bold" x="56" y="18">Feature</text>
 <text class="d-text d-bold" x="170" y="18">Weight</text>
-<text class="d-text d-bold" x="284" y="18">Cost</text>
-<rect class="d-a" x="5" y="29" width="102" height="30" rx="5"/><text class="d-text d-bold" x="56" y="48.5">2 hours</text>
+<text class="d-text d-bold" x="284" y="18">Product</text>
+<rect class="d-a" x="5" y="29" width="102" height="30" rx="5"/><text class="d-text d-bold" x="56" y="48.5">2</text>
 <text class="d-text" x="119" y="49">×</text>
 <rect class="d-fill" x="132" y="29" width="76" height="30" rx="5"/><text class="d-text d-bold" x="170" y="48.5">3</text>
 <text class="d-text" x="221" y="49">=</text>
 <rect class="d-b" x="234" y="29" width="100" height="30" rx="5"/><text class="d-text d-bold" x="284" y="48.5">6</text>
-<rect class="d-a" x="5" y="67" width="102" height="30" rx="5"/><text class="d-text d-bold" x="56" y="86.5">1 helmet</text>
+<rect class="d-a" x="5" y="67" width="102" height="30" rx="5"/><text class="d-text d-bold" x="56" y="86.5">1</text>
 <text class="d-text" x="119" y="87">×</text>
 <rect class="d-fill" x="132" y="67" width="76" height="30" rx="5"/><text class="d-text d-bold" x="170" y="86.5">4</text>
 <text class="d-text" x="221" y="87">=</text>
@@ -679,14 +679,14 @@ Suppose a bike shop also rents helmets. For two bike hours and one helmet, write
 <text class="d-text" x="154" y="136">Dot product</text>
 <rect class="d-c" x="234" y="115" width="100" height="30" rx="5"/><text class="d-text d-bold" x="284" y="134.5">10</text>
 </svg>
-<figcaption>Pair each quantity with its own price, multiply, then add. Changing the order of just one list changes the bill.</figcaption>
+<figcaption>Each feature multiplies its corresponding weight. Swapping the entries of only one vector changes the result.</figcaption>
 </figure>
 
-That multiply-and-add calculation is the **dot product**. You will see it as $w^\top x$ in math and `w @ x` for NumPy vectors. Adding a fixed fee, called a **bias** $b$, gives an **affine** rule $\hat y=w^\top x+b$. If the prediction is 11 and the actual bill is 9, the prediction minus the actual bill is 2. We call that difference the **residual**. A **loss** turns that error into a penalty. We will use it to adjust the weights shortly.
+This multiply-and-add calculation is the **dot product**. Write it as $w^\top x$ in math or `w @ x` for NumPy vectors. Adding a **bias** $b$ produces the affine model $\hat y=w^\top x+b$. With a prediction of 11 and a target of 9, the **residual** is `11 − 9 = 2`. A **loss** converts this error into a penalty that guides weight updates.
 
 #### What does a matrix do?
 
-A **matrix** is a rectangular table. Each row acts like a separate price list. Multiply each row by the same input vector to get one number per row.
+A **matrix** is a rectangular table. Each row is a vector of weights. Take the dot product of each row with the same input vector to get one output per row.
 
 $$A=\begin{pmatrix}3&1\\1&3\end{pmatrix},\qquad v=\begin{pmatrix}2\\2\end{pmatrix}$$
 
@@ -766,7 +766,7 @@ minutes: 8
 concepts: gradient descent, derivatives, chain rule
 summary: Use a slope to choose the direction and size of an update.
 
-Suppose the actual bill is 4. Call the prediction $p$. A useful loss is $L=(p-4)^2/2$. Squaring makes errors in either direction costly. Dividing by two keeps the derivative simple.
+Set the target to 4. Call the prediction $p$. A useful loss is $L=(p-4)^2/2$. Squaring makes errors in either direction costly. Dividing by two keeps the derivative simple.
 
 <figure class="diagram">
 <svg role="img" aria-label="A graph of half squared error has its minimum at a prediction of four. Moving from six to five reduces loss from two to one half." viewBox="0 0 340 192" width="520" text-anchor="middle">
@@ -807,7 +807,7 @@ Two shortcuts are enough for the next exercise.
 
 With $u=p-4$, changing $p$ by one changes $u$ by one. So $dL/dp=u\cdot1=p-4$. At 6 this gives the same slope of 2.
 
-#### Work backward to the prices
+#### Compute the gradient with respect to the weights
 
 For $p=2w_1+w_2+1$, start with $w=(2,1)$, so $p=6$. Change one weight at a time and hold the others fixed. The resulting slope is a **partial derivative**. The list of all those slopes is the **gradient**. Read $\partial L/\partial w_1$ as “the slope of the loss as the first weight changes.” The symbol $\nabla_w L$ collects these slopes into a vector.
 
@@ -840,7 +840,7 @@ At the bottom of this upward-opening parabola, the slope is zero. Solve ${5}w-12
 
 </details>
 
-## Predict a rental bill
+## Evaluate an affine model
 id: bill
 difficulty: easy
 minutes: 2
@@ -848,16 +848,16 @@ concepts: affine functions
 match: text
 placeholder: Three digits, e.g. 007
 
-A bike rental costs 3 dollars per hour plus a one-time fee of 4 dollars. What is the total in dollars for five hours? Enter three digits.
+For `y = 3x + 4`, what is the output when `x = 5`? Enter three digits.
 
 ### Answer
 - 019
 
 ### Hints
-- The fixed fee is charged once.
+- Multiply the input by its weight, then add the bias once.
 
 ### Explanation
-Five hours cost 15 dollars. Adding the fee gives 19 dollars, entered as `019`.
+The prediction is `3 × 5 + 4 = 19`. Enter `019`.
 
 ## Count the false alarms
 id: false_alarm
@@ -1705,22 +1705,22 @@ minutes: 6
 concepts: Python, NumPy, broadcasting
 summary: Read a table by rows or columns and predict an array's shape.
 
-A school recorded two quiz scores per student. A Python **list** keeps values in order. A list of lists can store a table. Try these lines in a Colab code cell.
+A Python **list** keeps values in order. To represent a table, use one inner list per row. Run this three-row, two-column example in Colab.
 
 ```python
 rows = [[1, 4], [3, 2], [5, 0]]
-print(rows[0])      # first student, [1, 4]
-print(rows[0][1])   # second quiz, 4
+print(rows[0])      # first row, [1, 4]
+print(rows[0][1])   # second column, 4
 for row in rows:
     print(sum(row) / len(row))
 ```
 
-Indices start at zero. The loop takes one row at a time. All three averages are 2.5. What if you want the average for each quiz?
+Indices start at zero. The loop takes one row at a time. All three averages are 2.5. What if you want the average for each column?
 
 <figure class="diagram">
 <svg role="img" aria-label="A three by two score table. Down each column the means are three and two. Across each row the mean is two point five." viewBox="0 0 340 212" width="520" text-anchor="middle">
-<text class="d-text d-bold" x="68" y="17">Quiz 1</text>
-<text class="d-text d-bold" x="137" y="17">Quiz 2</text>
+<text class="d-text d-bold" x="68" y="17">Feature 1</text>
+<text class="d-text d-bold" x="137" y="17">Feature 2</text>
 <text class="d-text d-bold" x="263" y="17">Row mean</text>
 <rect class="d-a" x="35" y="26" width="66" height="33" rx="5"/><text class="d-text d-bold" x="68" y="47">1</text><rect class="d-fill" x="104" y="26" width="66" height="33" rx="5"/><text class="d-text d-bold" x="137" y="47">4</text>
 <rect class="d-a" x="35" y="62" width="66" height="33" rx="5"/><text class="d-text d-bold" x="68" y="83">3</text><rect class="d-fill" x="104" y="62" width="66" height="33" rx="5"/><text class="d-text d-bold" x="137" y="83">2</text>
@@ -1739,7 +1739,7 @@ Indices start at zero. The loop takes one row at a time. All three averages are 
 <text class="d-text" x="260" y="181">Column means</text>
 <text class="d-text" x="260" y="199">axis = 0</text>
 </svg>
-<figcaption>Read down for a quiz average and across for a student average. The axis you average over disappears unless you ask to keep it.</figcaption>
+<figcaption>Read down a column for its mean and across a row for its mean. The reduced axis disappears unless you explicitly keep it.</figcaption>
 </figure>
 
 #### Choose which direction to average
@@ -1761,11 +1761,11 @@ print(X.mean(axis=1, keepdims=True).shape)  # (3, 1)
 
 Compare shapes from the right. Two lengths work together when they match or one of them is 1. A missing dimension acts like a 1. For example, combining `(3, 1)` and `(1, 2)` gives `(3, 2)`.
 
-**Try it.** What shape should the student averages have to subtract one average from each row of `X`?
+**Try it.** What shape should the row means have to subtract one mean from each row of `X`?
 
 <details><summary>Check your reasoning</summary>
 
-Use `(3, 1)`. The single column stretches across both quizzes. A shape of `(3,)` would align 3 with the last dimension 2, which fails. Try both in Colab.
+Use `(3, 1)`. The single column stretches across both columns. A shape of `(3,)` would align 3 with the last dimension 2, which fails. Try both in Colab.
 
 </details>
 
@@ -1814,11 +1814,11 @@ sns.scatterplot(data=df, x="first", y="second", hue="team")
 plt.show()
 ```
 
-The symbol `&` means both conditions must hold for a row. Put parentheses around each comparison. Only the blue team member passes both tests.
+The operator `&` combines two boolean masks. Put parentheses around each comparison. Only the row labeled blue passes both tests.
 
 <figure class="diagram">
-<svg role="img" aria-label="Scatterplot of first and second quiz scores with points at (1,4), (3,2) and (5,0)." viewBox="0 0 340 174" width="520" text-anchor="middle">
-<text class="d-text d-bold" x="78" y="14">Second quiz</text>
+<svg role="img" aria-label="Scatterplot of the two features with points at (1,4), (3,2) and (5,0)." viewBox="0 0 340 174" width="520" text-anchor="middle">
+<text class="d-text d-bold" x="78" y="14">Feature 2</text>
 <path class="d-line" d="M44 24V136H316"/>
 <text class="d-text" x="30" y="140">0</text>
 <text class="d-text" x="30" y="115">1</text>
@@ -1836,9 +1836,9 @@ The symbol `&` means both conditions must hold for a row. Put parentheses around
 <text class="d-text" x="119" y="40">Red</text>
 <text class="d-text" x="222" y="90">Blue</text>
 <text class="d-text" x="306" y="129">Red</text>
-<text class="d-text d-bold" x="175" y="171">First quiz</text>
+<text class="d-text d-bold" x="175" y="171">Feature 1</text>
 </svg>
-<figcaption>Each dot represents a student. Both teams average 3 on quiz one. The plot also shows that higher first scores go with lower second scores in this tiny sample.</figcaption>
+<figcaption>Each point represents a row. Both groups have a mean of 3 for the first feature. The scatterplot also shows that the second feature decreases as the first increases in this sample.</figcaption>
 </figure>
 
 #### Two useful tools for the coding problems
@@ -2831,13 +2831,13 @@ Try the numbers 1, 3, 7 and 9 with centers 0 and 8. The halfway point is 4. The 
 
 #### Can one number describe two measurements?
 
-Suppose each student takes two similar quizzes. Students who do well on one tend to do well on the other. Subtract each quiz's mean so that the center is at zero. **Principal component analysis (PCA)** asks which direction captures the most spread if we project every point onto a line.
+Consider two features that tend to increase together. Subtract each feature’s mean to center the data at zero. **Principal component analysis (PCA)** finds the direction that captures the greatest variance when the points are projected onto a line.
 
 <figure class="diagram">
 <svg role="img" aria-label="Five centered points lie near an upward diagonal. A dashed perpendicular shows the shortest path from a point to the diagonal." viewBox="0 0 340 207" width="520" text-anchor="middle">
 <path class="d-line" d="M70 102H270 M170 9V195"/>
-<text class="d-text" x="295" y="106">Quiz 1</text>
-<text class="d-text" x="205" y="15">Quiz 2</text>
+<text class="d-text" x="295" y="106">Feature 1</text>
+<text class="d-text" x="205" y="15">Feature 2</text>
 <path class="d-line" d="M85 187L255 17"/>
 <path class="d-line d-dash" d="M108 136L122 150 M136 164L122 150 M204 40L218 54 M232 68L218 54"/>
 <circle class="d-a" cx="108" cy="136" r="5"/>
@@ -2856,7 +2856,7 @@ Suppose each student takes two similar quizzes. Students who do well on one tend
 
 **Variance** measures spread using squared distances from a mean. **Covariance** measures whether two features rise and fall together. For centered data, average the pairwise products. A positive value favors the upward diagonal.
 
-Take a covariance matrix with 4 on the diagonal and 2 elsewhere. Each quiz contributes 4 units of variance. The total is 8. Multiply the matrix by $(1,1)$ and you get $(6,6)$. Multiply by $(1,-1)$ and you get $(2,-2)$. The eigenvalues are 6 and 2. The first direction therefore explains ${6}/8=75\%$ of the variance.
+Take a covariance matrix with 4 on the diagonal and 2 elsewhere. Each feature contributes 4 units of variance. The total is 8. Multiply the matrix by $(1,1)$ and you get $(6,6)$. Multiply by $(1,-1)$ and you get $(2,-2)$. The eigenvalues are 6 and 2. The first direction therefore explains ${6}/8=75\%$ of the variance.
 
 **Try it.** If you reverse the arrow along the first direction, does the fraction of variance change?
 
@@ -2878,7 +2878,7 @@ cov = Z.T @ Z / len(Z)
 values, directions = np.linalg.eigh(cov)
 print(values)                    # [0.5 4.5]
 print(values[-1] / values.sum()) # 0.9
-print(Z @ directions[:, -1])     # one number per student
+print(Z @ directions[:, -1])     # one number per row
 ```
 
 </details>
@@ -2889,7 +2889,7 @@ minutes: 7
 concepts: kNN, model selection, bias and variance
 summary: Compare a local vote with a fitted rule and test a model in Colab.
 
-A model that estimates a number such as a rental fee performs **regression**. Predicting a category such as a bird species is **classification**. One way to classify is to find the $k$ closest labeled examples and let them vote. This is **k-nearest neighbors**, or kNN.
+A model that estimates a continuous value performs **regression**. Predicting a category such as a bird species is **classification**. One way to classify is to find the $k$ closest labeled examples and let them vote. This is **k-nearest neighbors**, or kNN.
 
 <figure class="diagram">
 <svg role="img" aria-label="A query at 5 is closest to a B at 4 but its three nearest neighbors at 3, 4 and 7 contain two A points." viewBox="0 0 340 148" width="520" text-anchor="middle">

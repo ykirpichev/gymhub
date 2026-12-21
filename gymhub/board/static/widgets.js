@@ -1995,7 +1995,7 @@ const gymWidgets = (() => {
   function cacheWalk(root,params) {
     // Seven data operations from the same loop used by the instruction-level view.
     const rows=rvLoop(false).filter(r=>["lw","add","sw"].includes(r.op));
-    const ui=frame(root,"A morning at the weather station",{
+    const ui=frame(root,"Trace loads, additions and a store",{
       step:{label:"Action",min:0,max:rows.length,value:num(params,"step",0)}
     },({step},pic,out)=>{
       const r=rows[step-1], read=r?.op==="lw", add=r?.op==="add", write=r?.op==="sw";

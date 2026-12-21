@@ -7,7 +7,7 @@ gpu: false
 order: 5
 ---
 
-Start with eight guided lessons on why quantum computing might help a chemist. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. In each of five advanced units, work through examples, solve problems and test your reasoning in Python. Five research seminars connect these tools to experiments and proposals in quantum simulation, hardware, algorithms and chemistry. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
+Study quantum states, circuits and measurement in eight guided lessons. Compare two molecular shapes in a simulator, then follow the evidence to a proposed speedup. In each of five advanced units, work through examples, solve problems and test your reasoning in Python. Five research seminars connect these tools to experiments and proposals in quantum simulation, hardware, algorithms and chemistry. Bring complex linear algebra, tensor products, probability and basic Python. Six review tracks cover the circuit foundations. The final assignment is a referee report on a published chemistry calculation.
 
 - [Validating and certifying stabilizer states](https://arxiv.org/abs/1808.10786) derives fidelity bounds from incomplete data.
 - [IBM Quantum Learning · Quantum channels](https://quantum.cloud.ibm.com/learning/en/courses/general-formulation-of-quantum-information/quantum-channels/representations-of-channels) develops operator representations of noise.
@@ -37,7 +37,7 @@ concepts: computational cost, quantum simulation, classical algorithms
 
 <span class="qc-tag">Unit 0 · Why quantum computing? · 1 of 8</span>
 
-Imagine a chemist who can hold the same molecule in two shapes, A and B. She asks you to calculate **which shape has the lower electronic energy**. You have a computer, a description of the two shapes and a weekend. Where would you start?
+Compare two configurations of the same molecule, A and B. **Which has the lower electronic energy?** To estimate the work involved, identify what stays fixed and how many possible electron configurations the calculation must represent.
 
 First, fix the positions of the nuclei in each shape. The electrons feel the pull of the nuclei and repel one another. Moving one electron changes what the others experience. To estimate the energy well, we may need to describe how they behave together.
 
@@ -75,7 +75,7 @@ In these eight lessons you’ll build and test a model of shapes A and B. In the
 
 #### What are researchers trying to make possible?
 
-Imagine three teams working on the chemist’s problem. One tries to make a physical system reveal something hard to calculate. Another tries to keep that system accurate long enough to use it. A third writes a faster program for the computer already on the chemist’s desk. Progress by any team changes what experiment is worth doing next.
+Three factors determine whether a quantum calculation is useful here. The algorithm must extract the energy difference, the hardware must control errors for long enough to run it, and the result must compare favorably with the best classical method.
 
 **Five research seminars · December 2026.** Each advanced unit returns to a real study. In your notebook, separate what the team measured from what it predicted. Then name a test that could change your verdict.
 
@@ -102,7 +102,7 @@ concepts: qubits, preparation, measurement, sampling
 
 <span class="qc-tag">Unit 0 · Why quantum computing? · 2 of 8</span>
 
-In the chemist’s model, keep just one electron and two sites, left and right. If we put detectors at the sites, which one will click? Call the left result 0 and the right result 1. Assume a perfect detector and exactly one click per run.
+Model one electron at two possible sites, left and right. Label the left detector outcome 0 and the right outcome 1. Assume exactly one click per run. How can we predict the probability of each outcome?
 
 A **bit** is the answer we record. A **qubit** is the two-level quantum system we control before we read that answer. For instance, a processor can use two internal energy levels of a trapped ion. The ion stays in the trap. We choose one level to represent the electron on the left and the other to represent it on the right.
 
@@ -188,7 +188,7 @@ concepts: superposition, interference, relative phase, Hadamard gate
 
 <span class="qc-tag">Unit 0 · Why quantum computing? · 4 of 8</span>
 
-Imagine two ripples on a pond meeting at a point. Two crests raise the water higher. A crest meeting an equal trough leaves the surface level. In a quantum calculation we add amplitudes for indistinguishable alternatives leading to the same outcome. We square the magnitude **after** adding them.
+When indistinguishable alternatives lead to the same outcome, add their amplitudes **before** squaring the magnitude. Equal and opposite amplitudes sum to zero, so the outcome has probability zero. This cancellation is destructive interference.
 
 A state like `[s, s]` is a **superposition** of left and right. Both sites contribute to a single quantum state. The relative sign between the contributions is information we can use. A gate is a controlled operation on that state.
 
@@ -339,7 +339,7 @@ This is a useful warning. Even an experiment with many entangled pairs can ask a
 
 #### What makes chemistry promising?
 
-The chemist needs one small quantity, the energy difference between two shapes. A quantum algorithm can encode information about energy in a relative phase and then use interference to turn that phase into measurable bits. It can leave the vast majority of the state unobserved. In Unit 3 you’ll build the phase measurement. In Unit 4 you’ll see how energy sets the rate of phase change.
+The target is a single number, the energy difference between two configurations. A quantum algorithm can encode information about energy in a relative phase and then use interference to turn that phase into measurable bits. It can leave the vast majority of the state unobserved. In Unit 3 you’ll build the phase measurement. In Unit 4 you’ll see how energy sets the rate of phase change.
 
 Whether this helps depends on how well a classical method can approximate the answer and how often the quantum machine produces a useful result. Let’s price a hypothetical experiment.
 
@@ -359,7 +359,7 @@ Whether this helps depends on how well a classical method can approximate the an
 
 For the research perspective, [Lee and colleagues](https://www.nature.com/articles/s41467-023-37587-6) examine what would justify an exponential speedup for ground-state chemistry. In the final assignment you’ll audit a proposal using published gate counts and explicit assumptions about preparation.
 
-**Next.** [Run the chemist’s two-site experiment.](#/gym/quantum-computing/energy_lab)
+**Next.** [Simulate the two-site energy experiment.](#/gym/quantum-computing/energy_lab)
 
 ## Guided lab · Which shape has lower energy?
 id: energy_lab
@@ -370,7 +370,7 @@ concepts: measurement basis, energy, interference, experimental design
 
 <span class="qc-tag">Unit 0 · Why quantum computing? · 8 of 8</span>
 
-Return to the chemist’s two shapes. We’ll model one electron on two sites. Both sites have energy 2 in our chosen units. The electron can move between them. A number t, called the **coupling**, describes the strength of that connection. Shape A has t = 1. Shape B has t = 0.6. Assume everything else contributes equally to both totals.
+Compare two configurations of a two-site model with one electron. Both sites have energy 2 in our chosen units. The electron can move between them. A number t, called the **coupling**, describes the strength of that connection. Shape A has t = 1. Shape B has t = 0.6. Assume everything else contributes equally to both totals.
 
 Recall that s = 1/√2. For this model, take the following rule as given. You’ll derive it in [Unit 4](#/gym/quantum-computing/two_level_model).
 
@@ -379,7 +379,7 @@ Recall that s = 1/√2. For this model, take the following rule as given. You’
 | Equal signs [s, s] | 2 − t | 0 |
 | Opposite signs [s, −s] | 2 + t | 1 |
 
-The lower energy is called the **ground energy**. Your job is to compare the ground energies, using the same procedure on both shapes.
+The lower energy is called the **ground energy**. Compare the ground energies of A and B using the same measurement procedure.
 
 #### 1 · Decide what to measure
 
@@ -395,7 +395,7 @@ quantum mode=sites
 
 <details class="qc-prep"><summary>Check your observations for A</summary><p>Both states predict a 50% chance of a left click. In the energy setting, equal signs always give 0, which means 2 − 1 = 1. Opposite signs always give 1, which means 2 + 1 = 3. The final H is the same operation that exposed the hidden sign earlier.</p></details>
 
-#### 3 · Return a result to the chemist
+#### 3 · Compare the ground energies
 
 Switch to **Shape B**. Write down both possible energies before looking at the labels. Prepare the lower-energy state and verify your prediction. In your notebook, give the winning shape, the energy difference and one reason the conclusion might fail for a real molecule.
 
@@ -409,11 +409,11 @@ Keep **Shape B** and **Energy**. Prepare **Left only**. The final H sends `[1, 0
 
 #### Before you leave the lab
 
-Close the simulator and try to describe your measurement to another student. Which gate did you add, what did you measure, and what did you learn that a site detector could never tell you?
+Without the simulator, explain which gate you added, what you measured and what the site detector alone could not reveal.
 
 <details class="qc-prep"><summary>Check your explanation before Unit 1</summary><p>Both energy states put half the probability on each site. H combines the amplitudes so that equal signs give 0 and opposite signs give 1. The choice of measurement determines which distinction we can see. If that step is unclear, <a href="#/gym/quantum-computing/wave_signs">replay the interference experiment</a>.</p></details>
 
-The chemist now wants to include a second particle. Before trusting a calculation with two qubits, she needs to check whether the device can prepare them in the right joint state. We’ll test it on a pair whose behavior we can predict by hand.
+Extend the model to two particles. Before using two qubits in an energy calculation, test whether the circuit prepares the expected joint state. Start with a state whose measurement probabilities you can calculate by hand.
 
 **Continue to Unit 1.** [Can two detectors tell an entangled pair from a shared coin?](#/gym/quantum-computing/quantum_intro)
 
@@ -566,7 +566,7 @@ Now count how many trials each explanation needs to produce 30 disagreements on 
 
 #### Change the question
 
-The chemist needs to know how well the output will work in the next calculation. She can test the state that arrived even if the device kept no record of how it was made. Imagine an ideal test that accepts the plus pair with certainty and rejects every state perpendicular to it. The probability of passing this test is called **fidelity** to the plus pair. We use the squared-overlap convention throughout.
+You can measure agreement with a target state even without a record of how the device prepared the output. An ideal test accepts the plus pair with certainty and rejects states perpendicular to it. The probability of passing this test is the **fidelity** to the plus pair. We use the squared-overlap convention throughout.
 
 A coin trial can also pass that test. In the next lesson you’ll calculate its chance and see why both recipes above give the same fidelity.
 
@@ -1041,7 +1041,7 @@ concepts: parity measurement, syndrome, coherence
 
 <span class="qc-tag">Unit 1 → 2 · From measurement to correction</span>
 
-To estimate noise rates we prepared fresh qubits and measured them at the end of each trial. The chemist now wants to catch a bit flip **during** a calculation. In the [Bell experiment](#/gym/quantum-computing/quantum_intro) we read two bits and checked whether they matched. This time we need both qubits for the next gate. Reading both would destroy the superposition. Could we record just their agreement?
+To estimate noise rates we prepared fresh qubits and measured them at the end of each trial. Now detect a bit flip **during** a calculation. In the [Bell experiment](#/gym/quantum-computing/quantum_intro) we read two bits and checked whether they matched. This time we need both qubits for the next gate. Reading both would destroy the superposition. Could we record just their agreement?
 
 Suppose the data are a|00⟩ + b|11⟩. Add a helper qubit in |0⟩. Use each data qubit in turn to control a flip of the helper, just as in the [CNOT circuit](#/gym/quantum-computing/joint_states). Both gates target the same helper. We read only the helper at the end.
 
@@ -1486,7 +1486,7 @@ concepts: logical error, relative phase, interference, measurement basis
 
 <span class="qc-tag">Unit 2 → 3 · From correction to phase estimation</span>
 
-In the [hardware seminar](#/gym/quantum-computing/logical_hardware) we counted logical faults. Which of them would change a result? The [decoder lab](#/gym/quantum-computing/optimal_recovery) counted a residual logical Z as a failure even when every check passed. Let’s see what that failure would do to the chemist’s calculation.
+In the [hardware seminar](#/gym/quantum-computing/logical_hardware) we counted logical faults. Which of them would change a result? The [decoder lab](#/gym/quantum-computing/optimal_recovery) counted a residual logical Z as a failure even when every check passed. Trace how a residual error changes the energy estimate.
 
 Think of the protected block as one logical qubit. For this experiment the simulator shows its ideal logical action. It omits the physical wires and the decoder. A logical Z reverses the sign of the second amplitude, just like Z on one physical qubit.
 
@@ -1868,7 +1868,7 @@ A [2025 study of early fault-tolerant phase estimation](https://journals.aps.org
 
 <details class="qc-prep"><summary>Check both constraints</summary><p>The original design needs more qubits than you can book. The alternative needs about 20,000 for ten hours, which fits. It consumes 200,000 qubit-hours against 40,000 originally. A fivefold increase in total use can be worth accepting if it makes the experiment possible. The device sizes and booking limits here are illustrative.</p></details>
 
-**Next.** Suppose your estimate is reliable. [What does a phase bin mean to a chemist?](#/gym/quantum-computing/phase_to_energy)
+**Next.** Suppose your estimate is reliable. [How does a phase bin map to energy?](#/gym/quantum-computing/phase_to_energy)
 
 ## What physical quantity does a phase bin measure?
 id: phase_to_energy
@@ -1879,7 +1879,7 @@ concepts: calibration, phase estimation, energy, aliasing
 
 <span class="qc-tag">Unit 3 → 4 · From a phase to an energy</span>
 
-Your [phase estimator](#/gym/quantum-computing/qpe_distribution) reports a bin number. The chemist wants an energy difference. What information do you need to put an energy scale on the horizontal axis?
+The [phase estimator](#/gym/quantum-computing/qpe_distribution) reports a bin number. What information do you need to convert that bin into an energy difference?
 
 Imagine an arrow attached to a state of definite energy. During a fixed waiting time, the arrow rotates relative to a reference. Higher energy means faster rotation. For this calibration, suppose each unit of energy turns the arrow **one eighth of a turn clockwise**. The phase estimator counts counterclockwise turns and drops whole turns. Assume the phase lies exactly on the eight-bin grid.
 
@@ -2249,7 +2249,7 @@ Squaring the amplitude gives `p = 2^(-n)`. At fixed confidence the proposed batc
 A better preparation could change the argument. It would need its own cost and overlap analysis. For a real example, revisit [the iron–molybdenum benchmark](#/gym/quantum-computing/evidence) and compare the assumptions with [the analysis of ground-state quantum advantage](https://www.nature.com/articles/s41467-023-37587-6). Ask which quantities were measured, which were extrapolated and which might change with a better algorithm.
 
 
-## Could a quantum sampler help a classical chemist?
+## Use quantum samples to reduce a classical eigenvalue problem
 id: hybrid_subspace
 difficulty: hard
 minutes: 8
@@ -2260,7 +2260,7 @@ concepts: hybrid algorithms, sample-based quantum diagonalization, active spaces
 
 The [experiment planner](#/gym/quantum-computing/price_experiment) priced the repeated controlled operations needed to read a phase. What if the machine could prepare an interesting state, but lost coherence long before the last controlled power?
 
-Consider a smaller job for it. A chemist picks a set of orbitals whose occupations can change during a reaction. This is the **active space**. Each allowed occupation string labels one possible arrangement of the electrons. There may be far too many to include in a classical eigenvalue calculation.
+Select a subset of orbitals whose occupations can change during a reaction. This is the **active space**. Each allowed occupation string labels one possible arrangement of the electrons. There may be far too many to include in a classical eigenvalue calculation.
 
 In **sample-based quantum diagonalization** (SQD), a quantum circuit prepares and measures a trial state. The most useful samples suggest which arrangements to keep. A classical computer builds the Hamiltonian restricted to the selected configurations and solves for its lowest eigenvalue. That last step recovers superpositions of the selected arrangements even though each measurement returned just one string.
 
@@ -2311,7 +2311,7 @@ concepts: query cost, gate count, precision, resource estimates
 
 <span class="qc-tag">Unit 4 → 5 · From an experiment to a circuit</span>
 
-In the [experiment planner](#/gym/quantum-computing/price_experiment), you entered a number called <code>unit_cost</code>. Imagine the chemist asking where that number came from. How many elementary gates will it take to apply the controlled operation even once?
+In the [experiment planner](#/gym/quantum-computing/price_experiment), you entered a number called <code>unit_cost</code>. How many elementary gates will it take to apply the controlled operation even once?
 
 Keep the model, initial state and accuracy target fixed. Two teams propose different circuits. Both get a usable result on half of their independent attempts. Assume both meet the required precision on a successful run. These figures are illustrative.
 
@@ -2355,7 +2355,7 @@ concepts: linear combination of unitaries, block encoding, Hamiltonian simulatio
 
 In the [circuit comparison](#/gym/quantum-computing/price_a_call), the cheaper call won even though we needed more calls. To estimate what a call costs, we need to see inside the circuit. We’ll build an alternative to time evolution, then show how to read energies from its phases.
 
-#### Start with the chemist’s two sites
+#### Start with the two-site model
 
 The matrix for shape A is $K=2I-X$. Recall that K stretches the left-site input [1, 0] to length √5, which a gate cannot do. Instead we will arrange for **one part** of a larger circuit output to equal $K|\psi\rangle/3$. The other part will account for the remaining probability.
 

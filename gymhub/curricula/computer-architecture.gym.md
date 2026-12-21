@@ -27,9 +27,9 @@ concepts: RISC-V, registers, instruction, program counter
 
 <img class="gd-lesson-art" src="/static/rv32-core.webp" alt="Illustration of a CPU die connected to its ceramic package by gold bond wires.">
 
-Imagine a sensor has recorded three changes in temperature. The readings are **3, −2 and 7**. Your job is to build a processor that can read them, compute the net change and leave the answer where another device can find it.
+Trace a processor as it loads three signed integers, **3, −2 and 7**, adds them and stores the result in memory.
 
-You can solve the arithmetic in your head. The interesting question is how to make the same pieces of hardware do the right thing on every pass through a loop.
+The sum is 8. The goal is to identify the instructions, registers and memory accesses needed to compute it in a loop.
 
 ```python
 samples = [3, -2, 7]
@@ -59,7 +59,7 @@ A **register** holds a value inside the CPU until an instruction replaces it. Ou
 | 8 | 7 | Third reading |
 | 12 | 0 | Space for the result |
 
-We’ll use x1 for the address of the current sample, x2 for the address just beyond the input, x3 for the running total and x4 for the sample itself. These are choices made by the programmer. The hardware has no built-in idea of a temperature or a total.
+Register x1 holds the current input address, x2 the address just beyond the input, x3 the running total and x4 the current value. The program assigns these roles to the registers.
 
 #### Read three instructions
 
@@ -165,7 +165,7 @@ minutes: 11
 summary: Separate observable instruction semantics from implementation and testbench choices.
 concepts: ISA, microarchitecture, retirement
 
-Suppose you built one CPU that finishes each instruction before starting the next. A teammate built another that starts reading the next instruction while the current one adds. Can both run the same seven words? To answer, agree on what the program can observe.
+Compare a processor that completes each instruction before fetching the next with one that overlaps fetch and execution. Can both execute the same seven instruction words? Identify which effects the program can observe.
 
 #### Specify one step
 
@@ -244,7 +244,7 @@ The leftmost bit of a signed word tells us whether the value is negative. The ea
 
 Four bits give 16 patterns. Start at `0000` and subtract one. Borrowing across the low four positions leaves `1111`. Add one back and the low four bits return to `0000`. This is why the same circuit can treat `1111` as 15 for unsigned arithmetic or as −1 for signed arithmetic.
 
-For the sensor’s second sample, write 2 as `0010`. Invert the four bits to get `1101` and add one to get `1110`. That is −2 in **two’s complement**. Add `0011` for 3. The five-bit result is `10001`. Keeping four bits gives `0001`, exactly the total from the second pass.
+For the second integer, write 2 as `0010`. Invert the four bits to get `1101` and add one to get `1110`. That is −2 in **two’s complement**. Add `0011` for 3. The five-bit result is `10001`. Keeping four bits gives `0001`, exactly the total from the second pass.
 
 #### Scale up to a word
 

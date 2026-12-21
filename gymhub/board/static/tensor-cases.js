@@ -3,8 +3,8 @@
 // Cases are versioned independently of drills. Change the ID for a new task.
 export const cases = [
   {
-    id:"stations", topic:"broadcast", title:"The weather station report",
-    task:"Each row belongs to a station. Add that station’s offset to every reading in its row. The report prints the first reading from the second station.",
+    id:"stations", topic:"broadcast", title:"Broadcast one offset per row",
+    task:"Add each row’s offset to all elements in that row. Predict the value at row 1, column 0.",
     source:"import numpy as np\nreadings = np.zeros((2, 2))\noffset = np.array(INPUT)\nPATCH\nprint(report[1, 0])",
     original:"report = readings + offset",
     prediction:"The vector aligns to the columns. Column zero gets 3 in every row.",
@@ -25,8 +25,8 @@ export const cases = [
     hints:["Which offset lines up with column zero?","Which side of the shape gets aligned first?","Give the vector a singleton column axis.","Can you tell a row from a column if all offsets match?"]
   },
   {
-    id:"photo", topic:"strides", title:"The disappearing pixel",
-    task:"An editor erases a pixel in a thumbnail. The source image must stay unchanged. The last line checks the corresponding source pixel.",
+    id:"photo", topic:"strides", title:"Keep a slice independent",
+    task:"Set one element in a subarray to zero without changing the source image. The last line checks the corresponding element in the original array.",
     source:"import numpy as np\nimage = np.array(INPUT)\nPATCH\nthumb[0, 0] = 0\nprint(image[0, 1])",
     original:"thumb = image[:, 1:]",
     prediction:"The first thumbnail pixel shares the second source column, so assigning zero erases the source pixel too.",
@@ -47,8 +47,8 @@ export const cases = [
     hints:["Trace thumb[0, 0] back to its original column.","A new array object can point to the same bytes.","Which operation guarantees independent storage?","What value would hide a write of zero?"]
   },
   {
-    id:"votes", topic:"indexing", title:"The missing votes",
-    task:"Each ID earns one vote per appearance. The tally prints the total number of votes earned by all three candidates.",
+    id:"votes", topic:"indexing", title:"Accumulate repeated indices",
+    task:"Increment a counter for each occurrence of an ID, including duplicates. The last line prints the sum of the three counters.",
     source:"import numpy as np\nids = np.array(INPUT)\nvotes = np.zeros(3, dtype=int)\nPATCH\nprint(votes.sum())",
     original:"votes[ids] += 1",
     prediction:"The two occurrences of ID 1 both write back the value 1. Only two distinct bins increase.",
@@ -69,8 +69,8 @@ export const cases = [
     hints:["Start with three zero bins. What values are gathered before writing?","Consider two writes to the same address.","Find the operation that accumulates without buffering.","Try making the number of votes differ from the number of occupied bins."]
   },
   {
-    id:"teacher", topic:"autograd", title:"The moving teacher",
-    task:"A student should learn toward a target computed from its own weight. Treat the target as fixed during backward. The last line prints the weight gradient.",
+    id:"teacher", topic:"autograd", title:"Stop gradients through a target",
+    task:"The prediction and target depend on the same weight. Treat the target as fixed during backward. The last line prints the weight gradient.",
     source:"import torch\nvalue, gain = INPUT\nw = torch.tensor(value, requires_grad=True)\nPATCH\nloss = (w - target) ** 2\nloss.backward()\nprint(w.grad.item())",
     original:"target = gain * w",
     prediction:"At w = 2 the error is −4. Its derivative is 1 − 3 = −2, so the gradient is 2 × (−4) × (−2) = 16.",
@@ -91,7 +91,7 @@ export const cases = [
     hints:["Differentiate w − 3w before applying the square rule.","Trace every path from w to the loss.","Keep the forward value and cut the target branch.","If the error is zero, both gradients vanish."]
   },
   {
-    id:"batches", topic:"accumulation", title:"Yesterday’s gradient",
+    id:"batches", topic:"accumulation", title:"Reset gradients between batches",
     task:"Two batches run independent gradient checks on the same weight. Only the second batch should contribute to the printed gradient.",
     source:"import torch\nw = torch.tensor(1., requires_grad=True)\nfirst, second = INPUT\n(w * first).backward()\nPATCH\n(w * second).backward()\nprint(w.grad.item())",
     original:"# prepare the second batch",
@@ -113,8 +113,8 @@ export const cases = [
     hints:["The gradient of w times a constant is that constant.","What lives on the leaf after the first backward?","Clear the gradient between the calls.","Make the first batch leave a visible trace."]
   },
   {
-    id:"epoch", topic:"batching", title:"A suspicious epoch loss",
-    task:"The last batch can be shorter. The dashboard should report the mean loss per sample across both batches.",
+    id:"epoch", topic:"batching", title:"Weight the loss by batch size",
+    task:"The last batch can be shorter. Compute the mean loss per sample across both batches.",
     source:"import torch\na, b = [torch.tensor(x) for x in INPUT]\nPATCH\nprint(metric.item())",
     original:"metric = (a.mean() + b.mean()) / 2",
     prediction:"The batch means are 2 and 8. Giving each batch half the weight produces 5.",

@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Rust for engineers who already write C++, Go or Python. You build the core of a metrics agent: compact a time series in place, parse a line protocol without panicking, roll points up into buckets, keep a sliding-window maximum in amortized O(1) per point and drive an alert with hysteresis across batches. The labs are graded on the inputs that crash agents in production: late samples, negative timestamps, integer overflow, duplicate keys and state that must survive between calls.
+Practice ownership, borrowing, error handling and concurrency by implementing a metrics processor in Rust. Compact slices in place, parse records, group points by key, compute a sliding maximum in amortized O(1) time per point and maintain alert state across batches. Test late samples, overflow and duplicate keys.
 
 The board compiles with `rustc --edition=2021` and the standard library only. Code must build on Rust 1.63.
 
@@ -132,7 +132,7 @@ difficulty: easy
 minutes: 8
 concepts: Rust, slices, borrowing
 
-A metrics agent receives `(timestamp, value)` points. A point is a retransmission if its timestamp is not greater than every timestamp before it in the batch. Count the retransmissions. Borrow the batch: the caller keeps it.
+Borrow a slice of `(timestamp, value)` points. Count each point whose timestamp is less than or equal to the largest timestamp seen earlier in the batch. These points are retransmissions. The caller retains ownership of the slice.
 
 `[(1, 5), (3, 5), (2, 9), (3, 1), (4, 1)]` has 2: `(2, 9)` and `(3, 1)` arrive after 3.
 
@@ -229,7 +229,7 @@ difficulty: easy
 minutes: 10
 concepts: Rust, mutable slices, loops
 
-A disk-usage sensor reads 2 points low. Add 2 to each reading in the batch, then cap it at 100 percent. Change the caller’s slice in place; the grader reads it back after your function returns. Readings range from −1000 to 1000.
+Mutate the caller’s slice in place. Add 2 to every element and cap each result at 100. The grader reads the same slice after your function returns. Inputs range from −1000 to 1000.
 
 `[-4, 98, 99]` should become `[-2, 100, 100]`.
 
@@ -318,7 +318,7 @@ difficulty: medium
 minutes: 25
 concepts: Rust, mutable borrows, in-place algorithms
 
-A metrics agent stores `(timestamp, value)` points. Before upload, compact the series in place:
+Compact a mutable slice of `(timestamp, value)` points in place using the following rules.
 
 1. **Drop late points.** A point whose timestamp is not greater than the last accepted point's timestamp is a retransmission. Drop it. Late points take no further part.
 2. **Deadband.** Among the accepted points, a run of consecutive equal values keeps only its **first and last** point, so a chart still draws the flat segment with the right length. A run of one point keeps that point.
@@ -650,7 +650,7 @@ difficulty: medium
 minutes: 18
 concepts: Rust, iterators, closures
 
-Keep readings strictly above 4. For the first three that qualify, report the excess over 4 in input order. Return as many as exist, including duplicates. Values are within ±1000.
+Use a filter, transformation and limit to return the first three values strictly above 4, subtracting 4 from each. Preserve order and duplicates. If fewer than three values qualify, return all qualifying results. Inputs are within ±1000.
 
 `[3, 5, 4, 9, 5, 20]` gives `[1, 5, 1]`. Use `take(3)` to limit an iterator to three items. Decide where it belongs relative to `filter`.
 
@@ -1885,7 +1885,7 @@ difficulty: medium
 minutes: 15
 concepts: Rust, state machines
 
-Return all zero-based positions where a reading above 4 begins a new incident. The first reading can start one. A value at or below 4 resets the alarm. There are at most 10,000 readings.
+Return the zero-based index of the first element in each consecutive run of values above 4. Index 0 can start a run. Any value at or below 4 ends it. There are at most 10,000 readings.
 
 `[7, 8, 4, 5, 2]` gives `[0, 3]`. The next lab keeps this detector alive across batches.
 
