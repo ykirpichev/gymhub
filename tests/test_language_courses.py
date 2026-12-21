@@ -58,9 +58,11 @@ def test_activities(course):
                       "cpp_containers", "owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
-    if course.id == "cpp":
-        # take() increments its iterator once more after the last element, so the filter runs up to 9.
-        assert course.answer_key("generic_check")["blanks"]["b3"]["answers"] == ["9"]
+    if course.id in ("rust", "cpp"):
+        # Same shape as the Rust course: no quizzes, and a short lesson right before every lab.
+        kinds = [course.meta(slug).get("kind", "code") for slug in slugs]
+        assert set(kinds) == {"lesson", "code"}
+        assert all(kinds[i - 1] == "lesson" for i, kind in enumerate(kinds) if kind == "code")
 
 
 def test_language_graders(course):
@@ -169,7 +171,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 28, checked
+    assert len(checked) == 47, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
