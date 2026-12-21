@@ -95,7 +95,7 @@ const courseStories = {
   },
   cpp: {
     hook: "Learn C++ from your first program to modern, fast and safe code, by writing the parts of real services.",
-    journey: "Start with syntax, types, control flow and functions. Work with strings, pointers and your own classes, then the standard containers and algorithms. Learn ownership, polymorphism, templates and iterators, files and time, exceptions, threads and atomics, bits and compile-time code. Finish with a price-time-priority order book.",
+    journey: "Start with syntax, types, control flow and functions. Work with strings, pointers and your own classes, then the standard containers and algorithms, graphs and other data structures, and advanced algorithms. Learn ownership, polymorphism, templates and iterators, files and time, exceptions, threads, atomics, thread pools and coroutines, bits and compile-time code, and what each standard from C++14 to C++26 added. Finish with a price-time-priority order book.",
     reflect: "Which mistakes did the compiler catch, which needed a sanitizer, and which only a test with the right input?",
     chapters: {
       cpp_program: "Compile programs and use types, arithmetic, branches and loops to count pages, classify HTTP statuses and check card numbers.",
@@ -105,6 +105,8 @@ const courseStories = {
       cpp_classes: "Write classes that keep an invariant and overload operators to build a rate limiter and order versions.",
       cpp_containers: "Use vector, unordered_map, priority_queue and list to dedupe ids, rank words, keep the top k and build an LRU cache.",
       cpp_algorithms: "Use standard algorithms, binary search, prefix sums and lambdas to filter, merge, rank and summarize.",
+      cpp_graphs: "Use adjacency lists, BFS, union-find and Fenwick trees to count hops through a service mesh, track replica groups and sum counters that change.",
+      cpp_dijkstra: "Use Dijkstra, topological sort, dynamic programming and binary search on the answer to route backups, plan deploys, price diffs and split a model into stages.",
       cpp_lifetimes: "Use RAII, smart pointers and move semantics to build a trie, own buffers and keep move-only orders in a ring buffer.",
       cpp_inheritance: "Use virtual functions, std::variant and std::function to evaluate alert rules, replay a ledger and build an event bus.",
       cpp17_views: "Use optional, string_view and from_chars to parse integers and FIX messages without copying.",
@@ -112,7 +114,9 @@ const courseStories = {
       cpp_files: "Read files and streams and use chrono to summarize a CSV log and split activity into sessions.",
       cpp_exceptions: "Throw and catch exceptions to reject a bad config, and return typed errors with std::expected.",
       cpp20_workers: "Use threads, condition variables and atomics to build a blocking queue, count in parallel and pass ticks through a lock-free ring.",
+      cpp_futures: "Use futures, packaged tasks, stop tokens, semaphores and coroutines to build a thread pool, cap concurrent calls and write a lazy generator.",
       cpp_bits: "Use bit operations and constexpr to allocate slots from a bitmap and build a CRC-32 table at compile time.",
+      cpp14: "Use generic lambdas, fold expressions, if constexpr and operator<=> to format CSV rows from any arguments and order endpoints case-insensitively.",
       cpp26_pack: "Use pack indexing and contracts on a new compiler, and check support feature by feature.",
       book_design: "Use map, list and an id index to match orders by price and time with O(log n) cancels.",
     },

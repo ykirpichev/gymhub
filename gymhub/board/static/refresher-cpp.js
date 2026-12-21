@@ -125,7 +125,46 @@ export default course("Modern C++", [
       trace: "std::nth_element(v.begin(), v.begin() + k, v.end());",
       pitfall: "std::sort may reorder equal elements."},
   ]],
-  ["8 · Ownership, RAII and move semantics", [
+  ["8 · Data structures: graphs, union-find and Fenwick trees", [
+    {exercises: "cpp_graphs hop_counts", lesson: "cpp_graphs",
+      title: "Adjacency lists and BFS",
+      rule: "Build vector<vector<int>> once. BFS with a queue gives fewest hops; set the distance when you push.",
+      trace: "if (hops[w] == -1) { hops[w] = hops[v] + 1; q.push(w); }",
+      pitfall: "Marking on pop instead of push lets a vertex enter the queue many times."},
+    {exercises: "cpp_union_find link_groups", lesson: "cpp_union_find",
+      title: "Union-find",
+      rule: "find follows parents to the root, halving the path; unite hangs the smaller tree under the larger.",
+      trace: "parent[x] = parent[parent[x]]; x = parent[x];",
+      pitfall: "Read a group's size at its root; sizes at other nodes go stale."},
+    {exercises: "cpp_fenwick live_counts", lesson: "cpp_fenwick",
+      title: "Fenwick tree",
+      rule: "Point update and prefix sum in O(log n): i += i & -i to update, i -= i & -i to query.",
+      trace: "for (++i; i <= n; i += i & -i) tree[i] += delta;",
+      pitfall: "Index 0 has no lowest set bit: shift to 1-based inside."},
+  ]],
+  ["9 · Advanced algorithms", [
+    {exercises: "cpp_dijkstra cheapest_route", lesson: "cpp_dijkstra",
+      title: "Dijkstra",
+      rule: "Min-heap of (distance, vertex); skip entries whose distance is stale; long long distances.",
+      trace: "if (d != dist[v]) continue;",
+      pitfall: "BFS is wrong for weighted edges, Dijkstra for negative ones."},
+    {exercises: "cpp_toposort deploy_order", lesson: "cpp_toposort",
+      title: "Topological order",
+      rule: "Kahn: start from in-degree 0, decrement neighbours, push at zero. Leftovers mean a cycle.",
+      trace: "if (--indegree[w] == 0) ready.push(w);",
+      pitfall: "A plain queue gives a valid order, not the smallest one: use a min-heap for that."},
+    {exercises: "cpp_dp diff_cost", lesson: "cpp_dp",
+      title: "Dynamic programming",
+      rule: "Define the state, write the recurrence with base cases, fill in dependency order, keep two rows.",
+      trace: "cur[j] = std::min({prev[j] + del, cur[j - 1] + ins, prev[j - 1] + cost});",
+      pitfall: "Plain recursion recomputes subproblems exponentially often."},
+    {exercises: "cpp_answer_search split_shards", lesson: "cpp_answer_search",
+      title: "Binary search on the answer",
+      rule: "If can(x) flips from false to true, keep lo failing and hi passing, and halve until adjacent.",
+      trace: "while (hi - lo > 1) { mid = lo + (hi - lo) / 2; (can(mid) ? hi : lo) = mid; }",
+      pitfall: "Running totals in the check overflow int: use long long and stop early."},
+  ]],
+  ["10 · Ownership, RAII and move semantics", [
     {exercises: "cpp_lifetimes cpp_raii", lesson: "cpp_lifetimes",
       title: "Dangling references",
       rule: "A reference never extends a lifetime. Check returns, views of temporaries, container growth and stored lambdas.",
@@ -142,7 +181,7 @@ export default course("Modern C++", [
       trace: "slot.emplace(std::move(v)); ... slot.reset();",
       pitfall: "A move constructor without noexcept makes vector growth copy."},
   ]],
-  ["9 · Polymorphism: interfaces, variants and callbacks", [
+  ["11 · Polymorphism: interfaces, variants and callbacks", [
     {exercises: "cpp_inheritance alert_rules", lesson: "cpp_inheritance",
       title: "Virtual dispatch",
       rule: "A virtual function runs the derived override through a base reference. Mark overrides override; give the base a virtual destructor.",
@@ -159,14 +198,14 @@ export default course("Modern C++", [
       trace: "std::vector<std::function<void(const std::string&)>> handlers;",
       pitfall: "A stored callback that captures [&] or [this] dangles once the scope or object is gone."},
   ]],
-  ["10 · Vocabulary types and zero-copy text", [
+  ["12 · Vocabulary types and zero-copy text", [
     {exercises: "cpp17_views first_online cpp_from_chars parse_ints field_trace fix_fields", lesson: "cpp17_views",
       title: "Parse without copying",
       rule: "Return string_views into the input and optional or variant for the result. Check from_chars consumed the field.",
       trace: "auto [ptr, ec] = std::from_chars(b, e, n);\nok = ec == std::errc{} && ptr == e;",
       pitfall: "A string_view of a temporary std::string dangles at the semicolon."},
   ]],
-  ["11 · Templates, concepts, ranges and iterators", [
+  ["13 · Templates, concepts, ranges and iterators", [
     {exercises: "cpp_templates summary_stats", lesson: "cpp_templates",
       title: "Templates",
       rule: "A template is stamped out per type. if constexpr drops the branch not taken; requires limits a member to some types.",
@@ -188,7 +227,7 @@ export default course("Modern C++", [
       trace: "static_assert(std::forward_iterator<Batches::iterator>);",
       pitfall: "Stepping by n past the end forms an invalid pointer that never equals end()."},
   ]],
-  ["12 · Files, streams and time", [
+  ["14 · Files, streams and time", [
     {exercises: "cpp_files csv_report", lesson: "cpp_files",
       title: "Streams and files",
       rule: "Write processing against std::istream& and std::ostream&; pass an ifstream, std::cin or a string stream.",
@@ -200,7 +239,7 @@ export default course("Modern C++", [
       trace: "auto day = std::chrono::floor<std::chrono::days>(t);",
       pitfall: "duration_cast truncates toward zero: wrong day for times before 1970."},
   ]],
-  ["13 · Errors and exceptions", [
+  ["15 · Errors and exceptions", [
     {exercises: "cpp_exceptions parse_config", lesson: "cpp_exceptions",
       title: "Throw and catch",
       rule: "Throw by value, catch by const&. Destructors run during unwinding, so RAII code needs no cleanup on errors.",
@@ -212,7 +251,7 @@ export default course("Modern C++", [
       trace: "if (!r) handle(r.error()); else use(*r);",
       pitfall: "optional cannot say why a value is missing."},
   ]],
-  ["14 · Concurrency", [
+  ["16 · Concurrency", [
     {exercises: "cpp20_workers parallel_histogram", lesson: "cpp20_workers",
       title: "Synchronize every shared write",
       rule: "Give each thread its own partial result and merge after join, or use a mutex or an atomic read-modify-write.",
@@ -229,7 +268,24 @@ export default course("Modern C++", [
       trace: "slots_[t % cap_] = x;\ntail_.store(t + 1, std::memory_order_release);",
       pitfall: "Plain ints for shared indices are a data race even if tests pass on x86."},
   ]],
-  ["15 · Bits, compile time and performance", [
+  ["17 · Modern concurrency: futures, stop tokens, semaphores and coroutines", [
+    {exercises: "cpp_futures cpp_stop_tokens thread_pool", lesson: "cpp_futures",
+      title: "Futures and thread pools",
+      rule: "packaged_task stores a result or exception for its future; workers drain the queue before they stop.",
+      trace: "auto task = std::make_shared<std::packaged_task<R()>>(std::move(f));",
+      pitfall: "std::function needs a copyable callable: wrap move-only tasks in a shared_ptr."},
+    {exercises: "cpp_sync_primitives throttle", lesson: "cpp_sync_primitives",
+      title: "Latches, barriers, semaphores",
+      rule: "latch waits for N events once; barrier syncs phases; counting_semaphore caps concurrency.",
+      trace: "slots.acquire(); Guard g{slots}; return f();",
+      pitfall: "acquire without a guard leaks a slot when f throws."},
+    {exercises: "cpp_coroutines generator", lesson: "cpp_coroutines",
+      title: "Coroutines",
+      rule: "promise_type decides suspension; the return type owns the handle and destroys the frame.",
+      trace: "std::suspend_always yield_value(T v) { current = std::move(v); return {}; }",
+      pitfall: "A coroutine parameter taken by reference can dangle: take it by value."},
+  ]],
+  ["18 · Bits, compile time and performance", [
     {exercises: "cpp_bits slot_bitmap", lesson: "cpp_bits",
       title: "Masks and <bit>",
       rule: "Use unsigned types; set with |, clear with & ~, test with &. countr_zero(~w) finds the lowest zero bit.",
@@ -246,7 +302,19 @@ export default course("Modern C++", [
       trace: "for (r) for (c) sum += grid[r * n + c];  // row order",
       pitfall: "Timing a -O0 build or a loop the compiler removed measures nothing."},
   ]],
-  ["16 · C++26 by experiment", [
+  ["19 · C++14, C++17 and C++20 in practice", [
+    {exercises: "cpp14 cpp17 csv_row", lesson: "cpp17",
+      title: "C++14 and C++17",
+      rule: "Generic lambdas, init captures, structured bindings, if constexpr and folds replace most template tricks.",
+      trace: "((out += (first ? \"\" : \",\") + field(xs), first = false), ...);",
+      pitfall: "bool is an integral type: test it before is_integral_v."},
+    {exercises: "cpp20 sort_records", lesson: "cpp20",
+      title: "C++20 comparisons",
+      rule: "Default operator<=> and ==; the result category is the weakest among the members.",
+      trace: "auto operator<=>(const Endpoint&) const = default;",
+      pitfall: "== is not generated from a hand-written <=>: write or default it too."},
+  ]],
+  ["20 · C++26 by experiment", [
     {exercises: "cpp26_pack", lesson: "cpp26_pack",
       title: "Pack indexing",
       rule: "xs...[I] selects an argument and Ts...[I] its type. Test the feature macro with the language mode.",
@@ -258,7 +326,7 @@ export default course("Modern C++", [
       trace: "double mean(double s, int n) pre (n > 0);",
       pitfall: "A contract never replaces validation of external input."},
   ]],
-  ["17 · Project · A limit order book", [
+  ["21 · Project · A limit order book", [
     {exercises: "book_design price_levels cpp_book_matching order_book", lesson: "book_design",
       title: "Price-time priority",
       rule: "Best price first, then arrival order. Fill at the resting price. Index every resting order by id.",
