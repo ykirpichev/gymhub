@@ -28,6 +28,13 @@ SHARED = {
     "tests/conftest.py", "tests/pytest_tools.py", "tests/ci_selection.py", "tests/durations.py",
     "gymhub/store.py", "gymhub/packages.py", "gymhub/gymsfetch.py",
 }
+# Arena (benchmark editions, native verifiers, SWE-bench): over half of the suite's tests. A pull request runs
+# them only when it changes Arena code or tests; every push to main still runs them all.
+ARENA_TESTS = ("benchmark_", "native_", "arena_")
+ARENA_PATHS = (
+    "gymhub/envtasks/benchmarks/", "gymhub/envtasks/benchmark_routes.py", "gymhub/board/static/arena.js",
+    "tests/benchmark_", "tests/native_", *(f"tests/test_{prefix}" for prefix in ARENA_TESTS),
+)
 DOCS = {"README.md", "CHANGELOG.md", "CONTRIBUTING.md", "CLAUDE.md", "SECURITY.md"}
 
 
@@ -127,6 +134,17 @@ def affected(paths):
     return selected
 
 
+def is_arena(name):
+    return name.partition("::")[0].startswith(ARENA_TESTS)
+
+
+def without_arena(selected):
+    """Drop Arena modules; full coverage becomes every other test module."""
+    if selected is None:
+        selected = {path.stem[5:] for path in Path("tests").glob("test_*.py")}
+    return {name for name in selected if not is_arena(name)}
+
+
 def suite(names, limit, per_shard):
     if names is None:
         files, count = ["tests"], limit
@@ -140,13 +158,16 @@ def suite(names, limit, per_shard):
     return {"files": " ".join(files), "shards": [f"{i}/{count}" for i in range(1, count + 1)]}
 
 
-def plan(selected):
+def plan(selected, full=None):
     """Keep integration suites on their existing allowlists and cap shards for small diffs."""
     def include(allowed):
         return allowed if selected is None else selected & allowed
 
+    pytest = suite(selected, 10, 12)
+    # Validating every gym package belongs with complete coverage (main, shared or uncertain changes).
+    pytest["full"] = full if full is not None else selected is None
     return {
-        "pytest": suite(selected, 10, 12),
+        "pytest": pytest,
         "postgres": suite(include(POSTGRES), 2, 4),
         "firestore": suite(include(FIRESTORE), 6, 2),
         "docker": bool(include(DOCKER)),
@@ -162,10 +183,13 @@ def for_base(base):
         # checkout@v4 fetches the PR merge commit and both parents at depth 2.
         # Represent renames as delete/add so a removed dependency triggers full coverage.
         raw = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--"])
-        selected = affected(os.fsdecode(p) for p in raw.split(b"\0") if p)
+        paths = [os.fsdecode(p) for p in raw.split(b"\0") if p]
+        selected = affected(paths)
     except (OSError, subprocess.CalledProcessError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"Unable to determine affected tests ({type(exc).__name__}). Running all checks.")
-        selected = None
+        return plan(None)
+    if not any(p.startswith(ARENA_PATHS) for p in paths):
+        return plan(without_arena(selected), full=selected is None)
     return plan(selected)
 
 
