@@ -14,7 +14,7 @@ jobs:
   firestore-shard:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).firestore.files != '' }}
-    # Up to four runners, each with its own emulator and a share of the tests by recorded time (GYMHUB_TEST_SHARD, tests/conftest.py).
+    # Up to six runners, each with its own emulator and a share of the tests by recorded time (GYMHUB_TEST_SHARD, tests/conftest.py).
     name: firestore-emulator (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -42,15 +42,18 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
         with:
           install_components: cloud-firestore-emulator
+      - name: Start a local emulator (it boots while the dependencies install)
+        run: |
+          nohup gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --project=demo-gymhub-tests --quiet > "$RUNNER_TEMP/firestore.log" 2>&1 &
+          echo "EMULATOR_PID=$!" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@v6
       - name: Install test dependencies
-        run: python -m pip install -e '.[hub]' pytest
-      - name: Start a local emulator and run both storage backends
+        run: uv pip install --system -e '.[hub]' pytest
+      - name: Run both storage backends
         shell: bash
         run: |
-          gcloud emulators firestore start --host-port="$FIRESTORE_EMULATOR_HOST" --project=demo-gymhub-tests --quiet > "$RUNNER_TEMP/firestore.log" 2>&1 &
-          emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          EMULATOR_PID="$emulator_pid" python - <<'PY'
+          trap 'kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          python - <<'PY'
           import os
           import socket
           import time
