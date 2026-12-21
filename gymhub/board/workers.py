@@ -430,7 +430,7 @@ def heartbeat(body: Heartbeat, worker: Worker, *, repeat=False):
         # host's wake link, so only an admin's machine may give one.
         # Likewise the cloud GPU fallback (gymhub/gpufallback.py): it grades other members' runs.
         fields["capabilities"] = {k: v for k, v in fields["capabilities"].items()
-                                  if k not in ("remote_sessions", "wake_url", "tool_url", "gpu_fallback", "python_fallback", "python_scratch", "flash_gpus")}
+                                  if k not in ("remote_sessions", "wake_url", "tool_url", "gpu_fallback", "rattle_fallback", "python_fallback", "python_scratch", "flash_gpus")}
         body.capabilities = fields["capabilities"]
     # Only an admin's machine may tell everyone which pool machines grade their jobs.
     report = poolview.clean_report(body.pool_report) if worker.owner_is_admin else None

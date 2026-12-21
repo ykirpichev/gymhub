@@ -155,7 +155,7 @@ def grade(job: dict, backend) -> dict:
         status, ok, code, data = "error", False, None, None
         output = f"Rattle cloud grading failed ({type(exc).__name__}). Please retry.\n"
     final = {"status": status, "ok": ok, "output": output, "exit_code": code,
-             "host": "Modal Rattle", "hardware": "CPU x86_64 (Modal)",
+             "host": "Modal Rattle", "hardware": routing.RATTLE_MODAL_HARDWARE,
              "usage": {"kind": "cpu", "cpu": 4, "memory_mb": 16384,
                        "seconds": round(time.monotonic() - started, 3)}}
     if action == "validate":

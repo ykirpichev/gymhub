@@ -10,7 +10,7 @@ import types
 import pytest
 
 from gymhub import gpufallback
-from gymhub.envtasks import modalgpu, spend
+from gymhub.envtasks import modalgpu, modalhost, spend
 from tests.test_board_auth import H, board, client, sign_in  # noqa: F401  (fixture)
 
 WAKE = "https://ws--gymhub-taskhost-staging-wake.modal.run?k=secret"
@@ -55,7 +55,7 @@ def _machine(board, person, name, capabilities):
 
 
 def _host(board, owner):
-    return _machine(board, owner, "modal", {**modalgpu.capabilities(), "task_host": True, "wake_url": WAKE})
+    return _machine(board, owner, "modal", {**modalhost.grading_capabilities(), "task_host": True, "wake_url": WAKE})
 
 
 def _submit(person, action="test"):
@@ -630,7 +630,8 @@ def test_sandbox_runs_scratch_source_without_grader(fake_modal, tmp_path, gpu):
 
 
 @pytest.mark.parametrize("action", ["run", "test"])
-def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch, action):
+@pytest.mark.parametrize("with_gpu", [True, False])
+def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch, action, with_gpu):
     from gymhub import routing
 
     owner, ann = _people(gpu_board)
@@ -640,6 +641,8 @@ def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch,
     gpu_board.store.set("gyms", "rattle", gym)
     gpu_board.store.set("problems", "rattle__p", {"gym": "rattle", "slug": "p", "title": "P", "langs": ["rattle"]})
     path = "/api/run-targets?gym=rattle&slug=p&lang=rattle"
+    if not with_gpu:
+        monkeypatch.delenv("GYMHUB_GPU_FALLBACK_IMAGE")
     old = _host(gpu_board, owner)
     assert ann.get(path).json()["choices"] == []
     monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
@@ -656,7 +659,14 @@ def test_rattle_needs_prepared_host_and_member_allowance(gpu_board, monkeypatch,
     monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0")
     assert not _lease(host)
     monkeypatch.setenv("GYMHUB_GPU_FALLBACK_USER_USD", "0.10")
-    assert _lease(host)["id"] == reply["id"]
+    leased = _lease(host)
+    assert leased["id"] == reply["id"]
+    assert leased["hardware"] == "CPU x86_64 (Modal)"
+    if not with_gpu:
+        assert not gpufallback.available(gpu_board.store)
+        assert not gpufallback.available(gpu_board.store, cpu=True)
+        _submit(ann)
+        assert not _lease(host)
 
 
 def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
@@ -671,4 +681,6 @@ def test_rattle_host_only_validates_board_seed(gpu_board, monkeypatch):
     version = gymversions.upload(gpu_board.store, Mock(), data, "u", "owner@example.com")
     assert not _lease(host)
     gpu_board.store.set("gym_versions", version["id"], {"source": courses.HOSTED_SOURCE}, merge=True)
-    assert _lease(host)["id"] == version["job"]
+    leased = _lease(host)
+    assert leased["id"] == version["job"]
+    assert leased["hardware"] == "CPU x86_64 (Modal)"

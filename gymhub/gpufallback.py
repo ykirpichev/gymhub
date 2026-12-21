@@ -53,7 +53,8 @@ def is_admin(store: Store, uid: str) -> bool:
 
 
 def is_fallback_host(capabilities: dict | None) -> bool:
-    return bool((capabilities or {}).get("gpu_fallback"))
+    caps = capabilities or {}
+    return bool(caps.get("gpu_fallback") or caps.get("rattle_fallback"))
 
 
 def wants_gpu(job: dict) -> bool:
@@ -142,15 +143,16 @@ def _hosts(store: Store) -> list[tuple[str, dict]]:
     return found
 
 
-def _ready(store: Store, cpu: bool = False) -> list[dict]:
+def _ready(store: Store, cpu: bool = False, *, rattle: bool = False) -> list[dict]:
     """Only wake compatible hosts. Old GPU-only hosts may coexist during rollout."""
     if not enabled():
         return []
     from gymhub.envtasks import remote
 
+    capability = "rattle_modal" if rattle else "python_fallback" if cpu else "gpu_fallback"
     return [doc["capabilities"] for _id, doc in _hosts(store)
             if now() - float(doc.get("heartbeat_at") or 0) < remote.WAKEABLE_SEC
-            and (not cpu or doc["capabilities"].get("python_fallback") is True)]
+            and doc["capabilities"].get(capability)]
 
 
 def available(store: Store, cpu: bool = False) -> bool:
@@ -196,9 +198,7 @@ def _scratch_device(store: Store, job: dict, host: dict) -> str | None:
 
 
 def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
-    hosts = _ready(store, cpu)
-    if wants_rattle(job):
-        return [host for host in hosts if host.get("rattle_modal") is True]
+    hosts = _ready(store, cpu, rattle=wants_rattle(job))
     if scratchpad(job):
         from gymhub.envtasks import remote
 
@@ -210,9 +210,12 @@ def _job_hosts(store: Store, job: dict, cpu: bool) -> list[dict]:
 def takes(store: Store, job: dict, host_id: str, cache: dict | None = None, *, host: dict | None = None) -> bool:
     """May the fallback host grade this job now? (The rest of the lease rules do not apply to it.)"""
     host = host or {}
-    if wants_rattle(job) and host.get("rattle_modal") is not True:
+    if not enabled():
         return False
-    if not enabled() or not (wants_gpu(job) or (host.get("python_fallback") is True and wants_cpu(job))):
+    if wants_rattle(job):
+        if host.get("rattle_modal") is not True:
+            return False
+    elif not ((host.get("gpu_fallback") and wants_gpu(job)) or (host.get("python_fallback") is True and wants_cpu(job))):
         return False
     target = job.get("target")
     if scratchpad(job):

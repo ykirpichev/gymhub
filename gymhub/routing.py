@@ -97,6 +97,9 @@ def needs_rattle(job: dict) -> bool:
     return isinstance(tools, list) and "rattle" in tools
 
 
+RATTLE_MODAL_HARDWARE = "CPU x86_64 (Modal)"
+
+
 def modal_rattle_job(job: dict) -> bool:
     """Only the uploaded course's proof checks may use the opt-in Modal runner."""
     return bool(job.get("bundle") and job.get("gym") == "rattle" and not target_machine(job)
@@ -192,7 +195,7 @@ def for_job(capabilities: dict | None, job: dict) -> dict | None:
                 bridge = {**bridge, "avx2": False}
         return {**bridge, "bundles": bool(capabilities.get("bundles")), "sandbox": True}
     if (capabilities or {}).get("rattle_modal") and modal_rattle_job(job):
-        return {**capabilities, "arch": "amd64", "os": "linux", "avx2": True, "tools": ["rattle"]}
+        return {**capabilities, "gpus": [], "arch": "amd64", "os": "linux", "avx2": True, "tools": ["rattle"]}
     if file_edit(capabilities, job):
         return None  # a dispatcher saves or resets the owner's file: no GPU or compiler involved
     return capabilities
@@ -236,7 +239,9 @@ def misses_target(worker: str, capabilities: dict | None, job: dict) -> bool:
         return False
     if "runner" in target:
         return target["runner"] != worker
-    if "cloud" in target:  # "Cloud GPU": only the board's cloud GPU fallback host (gymhub/gpufallback.py)
+    if "cloud" in target:
+        if (capabilities or {}).get("rattle_fallback") and modal_rattle_job(job):
+            return target["cloud"] != "CPU"
         return not (capabilities or {}).get("gpu_fallback")
     name = target_machine(job)
     if name is None:

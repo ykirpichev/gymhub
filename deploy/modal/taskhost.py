@@ -38,7 +38,8 @@ GPU_IMAGE = os.environ.get("GYMHUB_GPU_FALLBACK_IMAGE", "")
 BAKED = {"GYMHUB_MODAL_APP": NAME, "GYMHUB_MODAL_SECRET": SECRET, **({"GYMHUB_GPU_FALLBACK_IMAGE": GPU_IMAGE} if GPU_IMAGE else {})}
 # Resolve the shared toolchain on the deploy machine, where the recipe is
 # present. A deployed host only needs its ID and the current GymKit package.
-if modal.is_local() and GPU_IMAGE and NAME in ("gymhub-taskhost-staging", "gymhub-taskhost-prod"):
+# Rattle runs on CPU, even when no CUDA grader is configured.
+if modal.is_local() and NAME in ("gymhub-taskhost-staging", "gymhub-taskhost-prod"):
     sys.path.insert(0, str(REPO))
     from gymhub.runner import modal_rattle
 

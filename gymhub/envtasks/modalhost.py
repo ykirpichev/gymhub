@@ -612,6 +612,18 @@ def watch(backend, live, log=print) -> bool:
     return awake
 
 
+def rattle_enabled() -> bool:
+    return (staging_limits.context() is None and os.environ.get("GYMHUB_RATTLE_MODAL_IMAGE") == "prebuilt"
+            and bool(os.environ.get("GYMHUB_RATTLE_PREBUILT_ID")))
+
+
+def grading_capabilities() -> dict:
+    caps = modalgpu.capabilities() if modalgpu.enabled() else {}
+    if rattle_enabled():
+        caps.update(bundles=True, rattle_modal=True, rattle_fallback=True)
+    return caps
+
+
 def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
     from gymhub import routing
     from gymhub.envtasks import taskhost
@@ -622,7 +634,7 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
         return taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
     if str(job.get("action", "")).startswith("session_") and sessions_enabled():
         return session_job(job, backend, gyms_dir, live)
-    if routing.modal_rattle_job(job) and modalgpu.enabled() and modalgpu.capabilities().get("rattle_modal"):
+    if routing.modal_rattle_job(job) and rattle_enabled():
         # Runner code lives on the task host, never in the board image.
         import importlib
 
@@ -653,9 +665,7 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
     from concurrent.futures import ThreadPoolExecutor
 
     live = {} if live is None else live
-    capabilities = dict(CAPABILITIES)
-    if modalgpu.enabled():  # grades members' GPU runs when they have no worker online (gymhub/gpufallback.py)
-        capabilities.update(modalgpu.capabilities())
+    capabilities = {**CAPABILITIES, **grading_capabilities()}
     if sessions_enabled():
         capabilities["remote_sessions"] = True
         if wake_url:
@@ -694,7 +704,8 @@ def serve(backend, gyms_dir: Path, name: str = "modal-taskhost", idle_s: float =
                 running.discard(job["id"])  # release even if capability validation below fails
                 counter["done"] += job.get("action") == "verify_env" or (
                     str(job.get("action", "")).startswith("session_") and sessions_enabled()) or (
-                    job.get("action") in ("run", "test", "bench") and modalgpu.enabled())
+                    job.get("action") in ("run", "test", "bench") and modalgpu.enabled()) or (
+                    capabilities.get("rattle_modal") is True and job.get("gym") == "rattle")
 
     idle_since, watched, open_sessions = time.monotonic(), float("-inf"), False
     empty_polls = 0
