@@ -37,7 +37,9 @@ class Lang:
 
     @property
     def kind(self) -> str:
-        """How solutions run: "cpp" for compiled C++, "rust" for Rust, "python" otherwise."""
+        """Select the grading backend from the solution file type."""
+        if self.file.endswith(".rt"):
+            return "rattle"
         if self.file.endswith((".cpp", ".cc")):
             return "cpp"
         if self.file.endswith(".rs"):

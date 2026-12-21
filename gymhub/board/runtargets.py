@@ -104,8 +104,11 @@ def choices(store, job: dict) -> list[dict]:
         pinned = {**job, "target": {"runner": runner_id}}
         if able(runner_id, runner, pinned) and allowed(store, runner_id, runner, pinned):
             on_pool = routing.on_pool(capabilities, pinned)
+            hardware = "the pool" if on_pool else routing.hardware(capabilities)
+            if (capabilities or {}).get("rattle_modal") and routing.modal_rattle_job(pinned):
+                hardware = "Modal · Linux x86-64"
             found.append({"target": {"runner": runner_id}, "name": name, "kind": "runner",
-                          "hardware": "the pool" if on_pool else routing.hardware(capabilities)})
+                          "hardware": hardware})
         for machine in routing.pool_machines((capabilities or {}).get("pool")) if pools_enabled() else []:
             pinned = {**job, "target": {"pool_machine": machine["name"]}}
             if machine["name"] in machines or not able(runner_id, runner, pinned) or not allowed(store, runner_id, runner, pinned):

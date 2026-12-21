@@ -1,6 +1,6 @@
 # Grader image for jobs without a GPU (issue #132): Python, numpy, g++, rustc, and the graders at /opt/gym.
 # rustc is the distribution's compiler with the standard library only: solutions use no crates and
-# nothing is downloaded at grade time (gymkit/rust/).
+# nothing is downloaded at grade time (gymkit/rust/). Rattle jobs use deploy/rattle/ instead.
 # Multi-arch (amd64, arm64), so it also runs CPU jobs on a DGX Spark or a Jetson.
 #
 # The pool job brings only the gym slice and the submission, at /work (gymhub/runner/pooled.py).

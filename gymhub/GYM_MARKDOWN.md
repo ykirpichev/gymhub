@@ -39,7 +39,7 @@ The statement, in Markdown.
 
 - **Front matter** (between `---` lines) holds `key: value` lines: `id` (3-40 characters: lowercase letters, digits and `-`)
   and `title` are required. Optional: `description` (otherwise the paragraph after the front matter), `langs` (for code:
-  `python`, `cpp`, `cuda`, `pytorch`, `triton`; default `python`), `runtime` (`gymkit`, or `gpu_gym` for CUDA gyms),
+  `python`, `cpp`, `rust`, `rattle`, `cuda`, `pytorch`, `triton`; default `python`), `runtime` (`gymkit`, or `gpu_gym` for CUDA gyms),
   `gpu: true` when exercises need an NVIDIA GPU, `order` (a number; lists sort by it), `medals` (see Races below), and the learning path: `prerequisites` (gym ids to take
   first, comma-separated) and `next` (gym ids to take after this one). The board links them on the gym's page and
   lays every gym out as steps on the Gyms page; ids of gyms a board does not have are ignored.
@@ -339,6 +339,14 @@ C++ and Rust exercises also need a harness that reads the JSON arguments and cal
 (`#include "gym_io.hpp"` and `#include "solution.cpp"`, see `gymkit/cpp/gym_io.hpp`) or `rust/harness.rs`
 (`mod gym_io;` and `include!("solution.rs");`, see `gymkit/rust/gym_io.rs`). `cpp/reference.cpp` and
 `rust/reference.rs` are the reference solutions in those languages. Copy one from `gyms/algo`.
+
+The [Rattle labs](curricula/rattle.gym.md) use `langs: rattle` and `rattle` fences for `solution.rt`.
+Supply a single `#[total] pub fn solve(...) -> u8` with byte arguments, optionally borrowing
+the first with `&mut`. Keep the same signature, optional `requires` and single `ensures` in the
+starter and solution. Use flat clauses and `//` comments. The [native worker](../deploy/rattle/README.md)
+generates a Rattle driver and checks the proof before running the binary. In `problem.py`, reject
+inputs outside the precondition with `ValueError`. For a mutable argument, return
+`[receipt, final_byte]` from the Python reference.
 
 A fenced block in `### Starter` or `### Solution` goes to that language's file (the fence names the language; the gym's
 `langs:` must include it). `file=<path>` in a fence's info string puts it at that path instead: under `starter/` or

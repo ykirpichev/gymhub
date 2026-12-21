@@ -126,12 +126,25 @@ def _validate(data: bytes, timeout: int) -> dict:
 
 def seed_one(store: Store, blobs, package: Course, log: Callable[[str], None] = print,
              timeout: int = gymversions.VALIDATE_TIMEOUT) -> str:
-    """Seed one course. Returns "published", "failed" or "skipped"."""
+    """Seed one course. Returns "published", "queued", "failed" or "skipped"."""
     data = _pack(package)
     reason = needs_seed(store, package, packages.bundle_hash(data))
     if reason is None:
         return "skipped"
     first = store.get("gyms", package.id) is None
+    # A laptop cannot validate native Rattle with its local Python subprocess.
+    # Leave the upload in the ordinary worker queue until its proofs pass.
+    if package.id == "rattle":
+        from gymkit import rattle
+
+        if not rattle.available():
+            version = gymversions.upload(store, blobs, data, OWNER_UID, OWNER_EMAIL,
+                                         may_publish=lambda _existing, _gym: None,
+                                         extra={"source": SOURCE, "initial_visibility": "public"})
+            if version.get("duplicate"):
+                return "skipped"
+            log(f"{package.id} v{version['version']}: waiting for a native Rattle worker")
+            return "queued"
     version = gymversions.upload(store, blobs, data, OWNER_UID, OWNER_EMAIL, may_publish=lambda _existing, _gym: None,
                                  extra={"source": SOURCE})
     job_id = version["job"]

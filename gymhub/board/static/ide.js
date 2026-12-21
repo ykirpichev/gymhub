@@ -4,7 +4,7 @@
 // readDraft, writeDraft, state). Loaded before app.js; only called after it has run.
 
 const IDE_GYM_ICONS = { gpu: "GPU", llm: "LLM", algo: "ALG" };
-const FILE_ICONS = { cuda: "CU", cpp: "C++", rust: "RS", pytorch: "PY", python: "PY", triton: "TR", md: "M↓", hints: "?", editorial: "✎" };
+const FILE_ICONS = { cuda: "CU", cpp: "C++", rust: "RS", rattle: "RT", pytorch: "PY", python: "PY", triton: "TR", md: "M↓", hints: "?", editorial: "✎" };
 
 async function renderIde(gymId, slug) {
   document.body.classList.add("ide-mode");
