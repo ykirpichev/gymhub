@@ -56,7 +56,6 @@ const paperStudy = (() => {
   }
   function controls() {
     return `<div class="ps-tools">
-      <button data-companion>Reading companion</button>
       <button data-notebook>Notebook</button>
       <button data-bookmark>Save for later</button>
       <small class="muted">Select guide or PDF text to highlight, add a note or ask a question.</small>
@@ -118,7 +117,6 @@ const paperStudy = (() => {
     }
   }
 
-  const actions = ["Explain simply","Numerical example","Derive step by step","Prerequisites","Challenge the claim","Show code"];
   function explain(paper, worked) {
     const g = paper.guide, lab = g.experiment;
     if (lab) {
@@ -150,84 +148,30 @@ const paperStudy = (() => {
     ];
   }
 
-  function companion(host, paper, step, selection, go, signal, worked, topic) {
-    const g = paper.guide;
-    const gym = state.me?.plan_agent ? undefined : paper.course;
-    const available = !guest() && studyPlans.canAsk(gym);
+  function material(paper,thread) {
+    const g = paper.guide, selection = thread.pick;
+    const step = paper.steps.find(s=>s.id===thread.step);
+    const worked = g.experiment && paperLabs.workedExample(g.experiment,thread.params);
     const sources = (step?.claims || []).map(([claim,n,quote]) =>
       `Authors, p. ${n}: ${claim}${quote ? " — " + quote : ""}`);
     const pages = new Set([...(step?.read || []).map(r=>r[1]),...(step?.claims || []).map(c=>c[1])]);
     if (selection?.page) pages.add(selection.page);
+    if (selection?.diagramPage) pages.add(selection.diagramPage);
     if (!step) pages.add(g.page);
     if (worked) pages.add(g.experiment.page);
     const context = [paper.full + " · arXiv " + g.version,
       selection?.quote && "Selected text" + (selection.page ? " on p. " + selection.page : "") + ": " + selection.quote,
+      thread.seed && "Prior AI reply for discussion only, not source evidence: "+thread.seed,
       worked && "GymHub illustration only, related to p. "+g.experiment.page+": "+g.experiment.concept+"\n"+worked.example,
       step ? "GymHub guide, "+step.title+": "+step.aid : "GymHub overview: "+g.idea,
       ...sources, !step && "Reported result, p. "+g.page+": "+g.result,
       !step && "GymHub interpretation: "+g.limit].filter(Boolean).join("\n\n").slice(0,16000);
-    host.innerHTML = `<p class="paper-tag">${esc(paper.title)} · ${esc(step?.title || "Overview")}</p>
-      ${selection ? `<blockquote>${esc(selection.quote)}</blockquote>` : ""}
-      <div class="ps-actions">${actions.map((label,i)=>`<button data-topic="${i}">${label}</button>`).join("")}</div>
-      <div class="ps-example"></div>
-      ${available ? `<h3>Ask AI about this passage</h3><details><summary>Review context sent to the tutor</summary><pre>${esc(context)}</pre></details>
-        <div class="ps-log" role="log"></div>
-        <form><textarea rows="3" maxlength="2000" required aria-label="Question for the paper tutor"></textarea>
-        <small>Sending shares the context above, your question and up to four previous exchanges with your chosen model. Normal AI usage limits apply.</small>
-        <button class="primary">Send question</button><span role="status"></span></form>`
-        : '<p class="muted small">These examples work offline. Custom AI questions require an account with tutor access for this paper.</p>'}`;
-    const input = host.querySelector("textarea"), answers = explain(paper,worked);
-    if (step && g.short[step.id]) {
-      answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
-    }
-    function cite(target,n) {
-      const button = document.createElement("button");
-      button.textContent = "View p. " + n;
-      button.onclick = () => go(n);
-      target.append(button);
-    }
-    const topics = [...host.querySelectorAll("[data-topic]")];
-    topics.forEach((button,i) => button.onclick = () => {
-      topics.forEach(el => el.setAttribute("aria-pressed",String(el===button)));
-      const [n,answer] = answers[i];
-      const example = host.querySelector(".ps-example");
-      example.innerHTML = `<small>GymHub · ${i===5 ? "Illustrative Python" : "Reading guide"}</small>
-        <pre${i===5 ? " data-code" : ""}>${esc(answer)}</pre>`;
-      cite(example,n);
-      if (input && (!input.value || input.dataset.preset === input.value)) {
-        input.value = input.dataset.preset = actions[i] + " for " + (selection ? "the selected passage." : "this section.");
-      }
-    });
-    topics[topic].click();
-    if (!available) return;
-    const history = [];
-    const form = host.querySelector("form"), send = form.querySelector("button"), status = form.querySelector("span");
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const question = input.value.trim();
-      if (!question || send.disabled) return;
-      const log = host.querySelector(".ps-log");
-      const row = document.createElement("article");
-      row.innerHTML = `<b>${esc(question)}</b><p class="paper-tag">AI response</p><div></div>`;
-      const reply = row.querySelector("div");
-      log.append(row);
-      send.disabled = input.readOnly = true;
-      status.textContent = "Thinking…";
-      try {
-        const answer = await studyPlans.tutorReply({selection:true, paper:paper.id, gym, context, question, history:history.slice(-4)},
-          partial => renderSelectionAnswer(reply,partial,false),signal,
-          seconds => status.textContent = "Retrying in "+seconds+"s");
-        if (signal.aborted) return;
-        renderSelectionAnswer(reply,answer,true);
-        for (const n of pages) cite(row,n);
-        history.push({question,answer:answer.slice(0,4000)});
-        status.textContent = input.value = "";
-        row.scrollIntoView({block:"nearest"});
-      } catch(error) {
-        row.remove();
-        status.textContent = error.message;
-      } finally { send.disabled = input.readOnly = false; }
-    };
+    const answers = explain(paper,worked);
+    if (step && g.short[step.id]) answers[0] = [step.read?.[0]?.[1] || g.page, g.short[step.id][1]];
+
+    if (selection?.diagramPage===g.page) answers[0]=[g.page,g.result+" "+g.limit];
+    const title = paper.title+" · "+(selection?.label || step?.title || "Overview");
+    return {answers,pages,context,title};
   }
 
   let detach;
@@ -238,10 +182,14 @@ const paperStudy = (() => {
     const mode = paper.legacy ? "quick" : paper.mode;
     const id = paper.id;
     const doc = read(id);
+    const owner = key(id);
+    if (doc.workspace?.version!==paper.guide.version) doc.workspace = {version:paper.guide.version};
+    const space = doc.workspace;
     const find = selector => root.querySelector(selector);
     const tools = find(".ps-tools");
     const status = tools.querySelector("[role=status]");
     const modal = find(".ps-dialog");
+    root.append(modal);
     const host = modal.querySelector("section");
     const notebook = find("[data-notebook]"), bookmark = find("[data-bookmark]");
     const guide = find(".pr-guide");
@@ -249,12 +197,12 @@ const paperStudy = (() => {
     const bar = document.createElement("div");
     bar.className = "ps-select";
     bar.hidden = true;
-    bar.innerHTML = '<button>Highlight</button><button>Add note</button><button>Ask</button>';
+    bar.innerHTML = '<button>Highlight</button><button>Add note</button><button>Ask</button><button>Derive</button><button>Challenge</button><button>Code</button>';
     root.append(bar);
-    let draft, request;
+    let draft;
     function cleanup() {
+      if (!signal.aborted) workspace.flush();
       life.abort();
-      request?.abort();
       CSS.highlights?.delete("paper-notes");
       if (detach === cleanup) detach = null;
     }
@@ -263,7 +211,11 @@ const paperStudy = (() => {
     guide.dataset.paperSelection = "";
     const current = () => paper.steps.find(s=>s.id===find(".paper-step[open]")?.dataset.id);
     function persist(message="") {
-      status.textContent = save(id,doc) ? message : "Storage unavailable. Changes last until reload.";
+      if (signal.aborted || owner!==key(id)) return;
+      const stored = save(id,doc);
+      status.textContent = stored ? message : "Storage unavailable. Changes last until reload.";
+      const storage = host.querySelector("[data-storage]");
+      if (storage) storage.textContent = stored ? "Saved in this browser" : status.textContent;
       notebook.textContent = "Notebook (" + doc.notes.length + ")";
       bookmark.textContent = doc.saved ? "✓ Saved for later" : "Save for later";
       bookmark.setAttribute("aria-pressed",String(!!doc.saved));
@@ -286,27 +238,54 @@ const paperStudy = (() => {
       },{signal});
     }
     bookmark.onclick = () => { doc.saved = !doc.saved; persist(); };
-    function open(title) {
-      request?.abort();
-      request = new AbortController();
+    const wide = matchMedia("(min-width: 1000px)");
+    function open(title,discussion=false) {
       bar.hidden = true;
+      space.discuss = discussion;
+      const dock = discussion && wide.matches;
+      root.classList.toggle("pw-chat",dock);
+      if (modal.open && modal.matches(":modal")===dock) modal.close();
       modal.querySelector("h2").textContent = title;
-      if (!modal.open) modal.showModal();
+      if (!modal.open) {
+        if (dock) modal.show();
+        else modal.showModal();
+      }
       modal.scrollTop = 0;
     }
-    modal.querySelector("[data-close-study]").onclick = () => modal.close();
-    modal.onclose = () => { request?.abort(); host.replaceChildren(); };
-    const go = n => { modal.close(); viewer.show(n); };
-    const lab = find(".ps-lab"), experiment = paper.guide.experiment;
-    function ask(pick,topic=0) {
-      const step = pick?.page || pick?.area === "overview" ? undefined : current();
-      if (step?.recall) { status.textContent = "Finish recall or open a reading step to ask for help."; return; }
-      open("Reading companion");
-      const worked = experiment && paperLabs.workedExample(experiment,
-        [...lab.querySelectorAll("select")].map(el=>Number(el.value)));
-      companion(host,paper,step,pick,go,request.signal,worked,topic);
+    function close() {
+      modal.close();
+      root.classList.remove("pw-chat");
+      space.discuss = false;
+      persist();
     }
-    find("[data-companion]").onclick = () => ask();
+    modal.querySelector("[data-close-study]").onclick = close;
+    modal.onclose = () => {
+      if (modal.open || signal.aborted) return;
+      root.classList.remove("pw-chat");
+      space.discuss = false;
+      host.replaceChildren();
+      persist();
+    };
+    wide.addEventListener("change",()=>{ if (modal.open) close(); },{signal});
+    const go = n => { if (!wide.matches) close(); viewer.show(n); };
+    const lab = find(".ps-lab"), experiment = paper.guide.experiment;
+    const gym = state.me?.plan_agent ? undefined : paper.course;
+    const threads = paperThreads.bind({host,paper,space,save:persist,open:()=>open("Reading companion",true),
+      close,go,reveal,signal,material:t=>material(paper,t),available:!guest() && studyPlans.canAsk(gym),gym});
+    function ask(pick,topic,resume=false,pin=false) {
+      if (current()?.recall) {
+        status.textContent = "Finish recall or open a reading step to ask for help.";
+        status.scrollIntoView({block:"nearest"});
+        return;
+      }
+      const step = pick ? paper.steps.find(s=>s.id===pick.area) : current();
+      const params = experiment && [...lab.querySelectorAll("select")].map(el=>Number(el.value));
+      threads.start(step,pick,params,topic,resume,pin);
+    }
+    const workspace = paperWorkspace.bind(root,paper,viewer,space,persist,signal,ask,!parts[3] || parts[3]===space.reading?.step);
+    root.addEventListener("paperjump",e=>workspace.jump(e.detail),{signal});
+    if (space.discuss && wide.matches && threads.active() && !current()?.recall && !parts[4]) ask(null,null,true);
+    else space.discuss=false;
     if (lab) paperLabs.bind(lab,experiment);
     if (experiment) find("[data-explain-lab]").onclick = () => ask(undefined,1);
 
@@ -344,7 +323,7 @@ const paperStudy = (() => {
       if (bar.contains(document.activeElement)) return;
       bar.hidden = true;
       const sel = window.getSelection();
-      if (modal.open || !sel?.rangeCount || sel.isCollapsed) return;
+      if (modal.matches(":modal") || !sel?.rangeCount || sel.isCollapsed) return;
       const range = sel.getRangeAt(0);
       const el = range.startContainer.parentElement?.closest("[data-ps-unit],.ps-text");
       if (!el || !root.contains(el) || !el.contains(range.endContainer)) return;
@@ -362,7 +341,7 @@ const paperStudy = (() => {
       (page ? pdf : root).append(bar);
       bar.hidden = false;
       bar.style.left = Math.max(6, Math.min(innerWidth-bar.offsetWidth-6,rect.left)) + "px";
-      bar.style.top = Math.min(innerHeight-bar.offsetHeight-6,Math.max(6,rect.top > 62 ? rect.top-bar.offsetHeight-6 : rect.bottom+6)) + "px";
+      bar.style.top = Math.min(innerHeight-bar.offsetHeight-6,Math.max(6,rect.top > bar.offsetHeight+6 ? rect.top-bar.offsetHeight-6 : rect.bottom+6)) + "px";
     }
     document.addEventListener("selectionchange",selection,{signal});
     document.addEventListener("scroll",selection,{capture:true,signal});
@@ -394,7 +373,7 @@ const paperStudy = (() => {
     }
     function reveal(note) {
       if (!note) return;
-      modal.close();
+      close();
       if (!note.page && mode !== note.mode) {
         location.hash = href(id,note.mode,note.area) + "/" + encodeURIComponent(note.id);
         return;
@@ -417,7 +396,7 @@ const paperStudy = (() => {
         if (note.page) {
           const pane = find(".pr-pages"), frame=pane.getBoundingClientRect();
           pane.scrollBy(rect.left-frame.left-pane.clientWidth/3,rect.top-frame.top-pane.clientHeight/3);
-        } else window.scrollBy(0,rect.top-innerHeight/3);
+        } else guide.scrollBy(0,rect.top-guide.getBoundingClientRect().top-guide.clientHeight/3);
       } else {
         (el || find(".paper-step[open]") || tools).scrollIntoView({block:"center"});
         if (note.raw) status.textContent = "This passage changed. The original text is in your notebook.";
@@ -456,15 +435,18 @@ const paperStudy = (() => {
       window.getSelection()?.removeAllRanges();
       if (action===0) commit(note);
       if (action===1) edit(note);
-      if (action===2) ask(note);
+      if (action>=2) ask(note,[0,2,4,5][action-2]);
       draft = null;
     };
+    function savedPassage(id) {
+      return doc.notes.find(n=>n.id===id) || space.threads.find(t=>t.pick?.id===id)?.pick;
+    }
     paint();
     root.addEventListener("paperpage",event=>{
       paint();
-      if (event.detail) reveal(doc.notes.find(n=>n.id===event.detail));
+      if (event.detail) reveal(savedPassage(event.detail));
     },{signal});
-    if (parts[4]) requestAnimationFrame(()=>reveal(doc.notes.find(n=>n.id===parts[4])));
+    if (parts[4]) requestAnimationFrame(()=>reveal(savedPassage(parts[4])));
   }
   return {enabled, controls, library, bind, pdfText};
 })();

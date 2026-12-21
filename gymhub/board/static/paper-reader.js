@@ -198,7 +198,7 @@ const paperReader = (() => {
       <h3>Limitations</h3><p>${esc(g.limit)} ${limitSource}</p>
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
     return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${figure(paper)}${body}
-        <a class="button primary" href="#/papers/${paper.id}/understand">Walk through the method →</a></article>`
+        <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
       : `<details class="panel pr-summary"><summary>Results &amp; limitations</summary>${body}</details>`;
   }
 
@@ -221,9 +221,12 @@ const paperReader = (() => {
   function viewer() {
     return `<dialog class="pr-pdf" aria-label="Original paper">
       <div class="pr-tools">
+        <button data-pdf-back aria-label="Previous PDF location" title="Previous PDF location">↶</button>
+        <button data-pdf-forward aria-label="Next PDF location" title="Next PDF location">↷</button>
         <button data-prev aria-label="Previous page">‹</button>
-        <span data-counter aria-live="polite"></span>
+        <form data-page-form><input type="number" min="1" required aria-label="PDF page number"><span data-counter aria-live="polite"></span></form>
         <button data-next-page aria-label="Next page">›</button>
+        <button data-pin aria-pressed="false" title="Keep this page when changing guide sections">Pin</button>
         <button data-zoom aria-label="Toggle zoom">Zoom</button>
         <a data-external target="_blank" rel="noopener noreferrer">PDF ↗</a>
         <button data-close>Guide</button>
@@ -237,9 +240,8 @@ const paperReader = (() => {
   // Fetch only after a reader requests the source. Reuse one worker while
   // moving between checks, and release it when the route changes.
   const build = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/";
-  let task, active, pinned = false;
+  let task, active;
   function dispose() {
-    pinned = false;
     task?.destroy().catch(() => {});
     task = null;
   }
@@ -292,9 +294,37 @@ const paperReader = (() => {
     const pages = find(".pr-pages"), sheet = find(".pr-sheet"), status = find("[role=status]");
     const wide = () => matchMedia("(min-width: 1000px)").matches;
     let page, region, zoom = false, generation = 0, lastLink;
+    let position = {}, save = ()=>{}, defer = ()=>{};
+    const field = find("[data-page-form] input");
+    find("[data-page-form]").onsubmit = e=>{
+      e.preventDefault();
+      if (field.checkValidity()) show(field.valueAsNumber,null);
+    };
+    function locationInPaper() {
+      return {page,box:region,zoom,x:pages.scrollLeft,y:pages.scrollTop};
+    }
+    function travel(from,to) {
+      if (!from.length) return;
+      to.push(locationInPaper());
+      const target = from.pop();
+      zoom = target.zoom;
+      show(target.page,target.box,undefined,target);
+    }
+    find("[data-pdf-back]").onclick = ()=>travel(position.back,position.forward);
+    find("[data-pdf-forward]").onclick = ()=>travel(position.forward,position.back);
+    function togglePin() {
+      find("[data-pin]").setAttribute("aria-pressed",String(!!position.locked));
+      find("[data-pin]").textContent = position.locked ? "Pinned" : "Pin";
+    }
+    find("[data-pin]").onclick = ()=>{
+      position.locked = !position.locked;
+      togglePin();
+      save();
+    };
     function close() {
       generation++;
-      pinned = false;
+      position.open = false;
+      save();
       dialog.close();
       root.classList.remove("pr-split");
     }
@@ -307,20 +337,30 @@ const paperReader = (() => {
       find("[data-zoom]").textContent = zoom ? "Fit" : "Zoom";
       show(page, region);
     };
-    async function show(n, box, noteId) {
+    async function show(n, box, noteId, offsets) {
+      if (!Number.isSafeInteger(n) || n<1) return;
+      if (!offsets && page && (page!==n || JSON.stringify(region)!==JSON.stringify(box))) {
+        position.back = [...position.back.slice(-19),locationInPaper()];
+        position.forward = [];
+      }
+      find("[data-pdf-back]").disabled = !position.back.length;
+      find("[data-pdf-forward]").disabled = !position.forward.length;
+      Object.assign(position,{open:true,page:n,box,zoom,x:offsets?.x || 0,y:offsets?.y || 0});
+      save();
+      field.value = n;
+      find("[data-zoom]").textContent = zoom ? "Fit" : "Zoom";
       const token = ++generation;
       page = n;
       region = box;
       if (!dialog.open) {
-        pinned = wide();
-        if (pinned) {
+        if (wide()) {
           root.classList.add("pr-split");
           dialog.show();
         } else dialog.showModal();
       }
       find("[data-external]").href = `https://arxiv.org/pdf/${g.version}#page=${n}`;
       const counter = find("[data-counter]");
-      counter.textContent = "p. " + n;
+      counter.textContent = "";
       find("[data-prev]").disabled = n === 1;
       find("[data-next-page]").disabled = true;
       sheet.replaceChildren();
@@ -329,7 +369,8 @@ const paperReader = (() => {
       try {
         const doc = await documentFor(g);
         if (!doc || stale()) return;
-        counter.textContent = n + " / " + doc.numPages;
+        field.max = doc.numPages;
+        counter.textContent = " / " + doc.numPages;
         find("[data-next-page]").disabled = n >= doc.numPages;
         const source = await doc.getPage(n);
         if (stale()) return;
@@ -362,6 +403,7 @@ const paperReader = (() => {
           pages.scrollTo(mark.offsetLeft - Math.max(15,(pages.clientWidth - mark.offsetWidth)/2),
             mark.offsetTop - Math.max(15,(pages.clientHeight - mark.offsetHeight)/2));
         }
+        if (offsets) pages.scrollTo(offsets.x,offsets.y);
         if (layer) root.dispatchEvent(new CustomEvent("paperpage",{detail:noteId}));
       } catch {
         if (stale()) return;
@@ -396,6 +438,7 @@ const paperReader = (() => {
       }
       targets.set(link, [n,box]);
     }
+    let initial = root.querySelector(".paper-step[open]");
     for (const section of root.querySelectorAll(".paper-step")) {
       const id = section.dataset.id;
       section.name = "paper-guide-step";
@@ -417,7 +460,8 @@ const paperReader = (() => {
         if (step.recall) {
           close();
           root.querySelector(".pr-summary").open = false;
-        } else if (pinned && wide()) follow(section);
+        } else if (dialog.open && !position.locked && wide() && section!==initial) follow(section);
+        initial = null;
       });
     }
     function follow(section) {
@@ -433,13 +477,37 @@ const paperReader = (() => {
       };
     }
     const open = root.querySelector("[data-open-paper]");
-    open.onclick = () => { lastLink = open; follow(root.querySelector(".paper-step[open]")); };
-    // Open <details> elements emit a toggle event on insertion.
-    if (pinned && wide() && !root.querySelector(".paper-step[open]")) follow();
+    open.onclick = () => {
+      if (dialog.open) return close();
+      lastLink = open;
+      if (position.locked && position.page) show(position.page,position.box,undefined,{...position});
+      else follow(root.querySelector(".paper-step[open]"));
+    };
+    function connect(space,persist,later,signal,restore) {
+      position = space.pdf ??= {};
+      position.back ??= [];
+      position.forward ??= [];
+      initial = root.querySelector(".paper-step[open]");
+      save = persist;
+      defer = later;
+      zoom = !!position.zoom;
+      togglePin();
+      pages.addEventListener("scroll",()=>{
+        if (!dialog.open || !sheet.firstChild) return;
+        position.x = pages.scrollLeft;
+        position.y = pages.scrollTop;
+        defer();
+      },{signal});
+      if (restore && position.open) show(position.page,position.box,undefined,{...position});
+      else if (!wide()) position.open = false;
+      matchMedia("(min-width: 1000px)").addEventListener("change",()=>{
+        if (dialog.open) close();
+      },{signal});
+    }
     // Reuse the page's verified passage for companion links. Passing null
     // bypasses this default when the notebook restores an exact selection.
     const passage = n => g.regions?.[n] || [...targets.values()].find(([p,box])=>p===n && box)?.[1];
-    return {show:(n,box = passage(n),noteId) => show(n,box,noteId)};
+    return {connect,show:(n,box = passage(n),noteId) => show(n,box,noteId)};
   }
   return {prepare, modes, comparison, figure, summary, derivation, viewer, bind};
 })();

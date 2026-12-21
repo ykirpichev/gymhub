@@ -58,7 +58,13 @@ async function check(browser,width) {
     const ref = Number(await skimLab.locator("[data-lab-source]").getAttribute("data-source"));
     assert(steps[1].read.some(([,page])=>page===ref),id);
     assert.equal(await skimLab.locator(".paper-tag").textContent(),note ? "Interactive lab" : "Source check",id);
+    assert.deepEqual(await page.locator(".pw-nodes button span").allTextContents(),
+      steps.filter(s=>!s.recall).map(s=>s.title),id);
     if (id === "future") {
+      await page.click('[data-node="1"]');
+      await page.click("[data-branch]");
+      assert((await page.innerText(".ps-dialog blockquote"))===(await page.innerText(".pw-detail")));
+      await page.click("[data-close-study]");
       assert.equal(await summary.locator(".pr-flow li").count(),3);
       assert((await summary.innerText()).includes(steps[2].claims[0][0]));
     } else {

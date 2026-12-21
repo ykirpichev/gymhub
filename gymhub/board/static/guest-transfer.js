@@ -97,7 +97,20 @@ const guestTransfer = (() => {
         if (!prior) notes.push(note);
         else if (JSON.stringify(prior) !== JSON.stringify(note)) return null;
       }
-      return JSON.stringify({...(a.time > b.time ? a : b), saved:a.saved || b.saved, notes});
+      // Guest reading positions must not replace the member's conversations.
+      const recent = a.time > b.time ? a : b;
+      const workspace = recent.workspace || a.workspace || b.workspace;
+      if (a.workspace && b.workspace) {
+        if (a.workspace.version !== b.workspace.version) return null;
+        const threads = [...(a.workspace.threads || [])];
+        for (const thread of b.workspace.threads || []) {
+          const prior = threads.find(t=>t.id===thread.id);
+          if (!prior) threads.push(thread);
+          else if (JSON.stringify(prior)!==JSON.stringify(thread)) return null;
+        }
+        workspace.threads = threads;
+      }
+      return JSON.stringify({...recent, saved:a.saved || b.saved, notes, workspace});
     }
     if (["debug","numpy","research"].includes(key)) {
       const data = JSON.parse(member);
