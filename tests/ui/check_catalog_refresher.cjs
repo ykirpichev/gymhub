@@ -80,8 +80,22 @@ async function check(browser) {
       await page.keyboard.press("Escape");
     }
   }
-  assert.equal(count, 1675);
+  assert.equal(count, 1688);
   await page.setViewportSize({width:390, height:844});
+  await page.goto(base + "/#/gym/pytorch-numpy/idioms_lesson");
+  const download = page.getByRole("link", {name:"Download the idioms notebook"});
+  await download.waitFor();
+  const notebook = await page.request.get(base + await download.getAttribute("href"));
+  assert.equal((await notebook.json()).nbformat, 4);
+  await page.locator('[data-quick-refresher="pytorch-numpy/idioms_lesson"]').click();
+  assert.match(await heading.innerText(), /offset trick/);
+  await drawer.getByRole("searchbox").fill("batched counting");
+  const histogram = drawer.locator("tbody tr").filter({hasText:"Count IDs per row"});
+  assert.match(await histogram.innerText(), /bincount[\s\S]*scatter_add_/);
+  assert(await drawer.evaluate(d => d.scrollWidth <= d.clientWidth));
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", {name:"Gather, sort and search", exact:true}).first().click();
+  await page.waitForURL("**/#/gym/pytorch-numpy/idiom_select");
   await page.goto(base + "/#/gym/usaaio-round-2/drill_2_11");
   await page.locator('[data-quick-refresher="usaaio-round-2/drill_2_11"]').click();
   assert.match(await heading.innerText(), /odds/);

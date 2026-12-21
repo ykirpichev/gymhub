@@ -6,6 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- **[NumPy and PyTorch idioms](https://gymhub.dev/#/gym/pytorch-numpy/idioms_lesson)** starts with one histogram per row. Try 30 examples in a downloadable notebook, solve five exercises and search nine new Quick refresher entries.
+
 - Visitors can preview AI Coach, context agents and agentic study plans through a worked NumPy example on the homepage. No sign-in or model request is needed for the examples.
 
 - **Paper reading** now offers Skim, Understand and Master modes across the library. Follow citations into the original PDF, explore interactive examples, and compare findings with their limitations. The reading companion includes guided explanations and optional AI questions for eligible accounts. Highlights, notes, saved papers and reading history stay in the current browser.
