@@ -16,7 +16,7 @@ export default course("Modern C++", [
       pitfall: "A move constructor without noexcept makes vector growth copy."},
   ]],
   ["3 · C++17: views and vocabulary types", [
-    {exercises: "cpp17_views view_lifetime first_online fix_fields", lesson: "cpp17_views",
+    {exercises: "cpp17_views view_lifetime first_online field_trace fix_fields", lesson: "cpp17_views",
       title: "Parse without copying",
       rule: "Return string_views into the input and a variant of result or error. Check from_chars consumed the field.",
       trace: "auto [end, ec] = std::from_chars(b, e, n);",

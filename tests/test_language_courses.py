@@ -154,3 +154,24 @@ def test_vwap_has_a_case_that_defeats_rescans(course):
     assert work >= 10**10
     perf = problem.performance_case(0)
     assert all(q == 1 for _, q in perf["trades"]) and perf["window"] * 2 >= len(perf["trades"])
+
+
+@pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
+@pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
+def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
+    import gymkit
+    harness = course.root / "problems" / "owned_slab" / "cpp" / "harness.cpp"
+    good = course.references("owned_slab")["cpp"].read_text()
+    shallow = (good.replace("Slab(const Slab&) = delete;", "Slab(const Slab&) = default;")
+                   .replace("Slab& operator=(const Slab&) = delete;", "Slab& operator=(const Slab&) = default;")
+                   .replace(" noexcept", ""))
+    assert shallow != good
+    include = Path(gymkit.__file__).parent / "cpp"
+    for source, ok in ((good, True), (shallow, False)):
+        (tmp_path / "solution.cpp").write_text(source)
+        (tmp_path / "harness.cpp").write_text(harness.read_text())
+        result = subprocess.run(["c++", "-std=c++20", "-fsyntax-only", "-I", str(include), "-I", str(tmp_path),
+                                 str(tmp_path / "harness.cpp")], capture_output=True, text=True)
+        assert (result.returncode == 0) == ok, result.stderr[-2000:]
+        if not ok:
+            assert "must not be copy-constructible" in result.stderr

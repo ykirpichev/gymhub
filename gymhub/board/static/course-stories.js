@@ -37,7 +37,7 @@ const courseStories = {
       ownership: "Read a borrowed slice, change a batch through &mut, then compact a time series in place without allocating.",
       rust_result: "Use Option, Result, ? and iterators on small inputs, then parse a metrics line and return the first error.",
       rust_collections: "Count with the entry API and key maps with borrowed &str, then roll points up into time buckets.",
-      rust_traits: "Put a rule behind a trait, then keep a sliding-window maximum with a VecDeque in O(1) per point.",
+      rust_traits: "Put a rule behind a trait, then keep a sliding-window maximum with a VecDeque in amortized O(1) per point.",
       scoped_workers: "Use scoped threads, and read the Send and Sync bounds of Arc, Mutex and RefCell to see why code compiles or not.",
       alert_design: "Detect incident starts, carry state across batches, then drive an alert with a streak, hysteresis and staleness.",
     },
@@ -53,7 +53,7 @@ const courseStories = {
       cpp20_concepts: "Constrain templates with concepts, build a lazy ranges pipeline, then compute a rolling VWAP in one pass.",
       cpp20_workers: "Share state between threads without a data race and return failures with std::expected.",
       cpp26_pack: "Try C++26 pack indexing and contracts, and check compiler support for each feature separately.",
-      book_design: "Trace iterators through a cancel, keep depth per price level, then match orders by price and time with O(1) cancels.",
+      book_design: "Trace iterators through a cancel, keep depth per price level, then match orders by price and time, with cancels that find their order through an index instead of scanning.",
     },
   },
   "chip-design": {

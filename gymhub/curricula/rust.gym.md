@@ -7,7 +7,7 @@ gpu: false
 order: 2.3
 ---
 
-Rust for engineers who already write C++, Go or Python. You build the core of a metrics agent: compact a time series in place, parse a line protocol without panicking, roll points up into buckets, keep a sliding-window maximum in O(1) per point and drive an alert with hysteresis across batches. The labs are graded on the inputs that crash agents in production: late samples, negative timestamps, integer overflow, duplicate keys and state that must survive between calls.
+Rust for engineers who already write C++, Go or Python. You build the core of a metrics agent: compact a time series in place, parse a line protocol without panicking, roll points up into buckets, keep a sliding-window maximum in amortized O(1) per point and drive an alert with hysteresis across batches. The labs are graded on the inputs that crash agents in production: late samples, negative timestamps, integer overflow, duplicate keys and state that must survive between calls.
 
 The board compiles with `rustc --edition=2021` and the standard library only. Code must build on Rust 1.63.
 
@@ -46,6 +46,20 @@ Pick the narrowest parameter type:
 | change elements, not the length | `&mut [T]` |
 | push, remove, truncate | `&mut Vec<T>` |
 | keep the allocation | `Vec<T>` |
+
+A value that may be missing is an `Option<T>`: either `Some(value)` or `None`. `match` makes you handle both:
+
+```rust
+let mut newest: Option<i64> = None;      // nothing seen yet
+for &ts in &[4, 2, 7] {
+    match newest {
+        Some(n) if ts <= n => println!("{} is late", ts),   // a guard adds a condition
+        _ => newest = Some(ts),                           // None, or a newer timestamp
+    }
+}
+```
+
+This prints `2 is late`. Starting from `None` instead of a made-up value such as `i64::MIN` keeps "no timestamp yet" distinct from a real timestamp. The first lab uses exactly this pattern.
 
 To filter a vector in place, keep a write index `w` and a read index `r`. Copy each kept element from `r` to `w`, then `truncate(w)`. Each element moves at most once and nothing is allocated. `Vec::retain` does the same when the decision depends only on the element itself.
 
@@ -294,7 +308,7 @@ Compact `[(1,5), (2,5), (3,5), (2,8), (4,8)]` with the rules of the next lab: dr
 | 3 | (2,8) | 2 ≤ 3: late, skip | (1,5) | 1 | (3,5), held |
 | 4 | (4,8) | new value: write held (3,5), then (4,8) | (1,5) (3,5) (4,8) | 3 | (4,8), written |
 
-At the end `prev` is already written, so `truncate(3)` gives `[(1,5), (3,5), (4,8)]`. Writes never get ahead of reads: `w <= r` on every row, so the loop never overwrites a point it still has to read.
+At the end `prev` is already written, so `truncate(3)` gives `[(1,5), (3,5), (4,8)]`. Writes never get ahead of reads: `w <= r` when row `r` starts and `w <= r + 1` when it ends (the table shows `w` after each row). A write at `r` only touches slots up to `r`, which the loop has already read.
 
 **The failure case.** A tempting shortcut checks lateness against `points[w - 1]`, the last point *written*. At r = 3 that is `(1,5)`, so `(2,8)` looks on time and the output becomes `[(1,5), (3,5), (2,8), (4,8)]`, with time going backwards. The held points (2,5) and (3,5) were accepted even though they weren't written.
 
@@ -712,7 +726,7 @@ Tags arrive as `key=value` pairs joined by commas: `host=a,shard=12,retry=-1`. W
 
 An empty `tags` string has no pairs. Later pairs with the same key are not parsed.
 
-`("host=a,shard=12", "shard")` gives `Ok(Some(12))`. `("host=a,shard=12", "zone")` gives `Ok(None)`. `("host=a,oops,shard=1", "host")` gives `Err(1)`. The grader shows `[1, value]`, `[0]` or `[-1, index]`.
+`("host=a,shard=12", "shard")` gives `Ok(Some(12))`. `("host=a,shard=12", "zone")` gives `Ok(None)`. `("host=7,oops,shard=1", "host")` gives `Err(1)`: `host` is found and parses, but checking continues and pair 1 has no `=`. `("host=a,oops,shard=1", "host")` gives `Err(0)`, because `a` is not a number. The grader shows `[1, value]`, `[0]` or `[-1, index]`.
 
 ### Hints
 - `pair.split_once('=')` returns `Option<(&str, &str)>`. `.ok_or(i)?` turns a missing `=` into `Err(i)` and returns.
@@ -767,12 +781,15 @@ def reference(tags, key):
 
 def cases():
     fixed = [
-        ("host=a,shard=12", "shard"), ("host=a,shard=12", "zone"), ("host=a,oops,shard=1", "host"),
+        ("host=a,shard=12", "shard"), ("host=a,shard=12", "zone"), ("host=7,oops,shard=1", "host"),
+        ("host=a,oops,shard=1", "host"),
         ("", "host"), ("shard=", "shard"), ("shard=+7", "shard"), ("shard= 7", "shard"),
         ("shard=1,shard=x", "shard"), ("shard=x,shard=1", "shard"), ("a=1,b=2,", "a"),
         ("x=9223372036854775807", "x"), ("x=9223372036854775808", "x"), ("=5", ""),
         ("k=1=2", "k"), ("Host=1", "host"), ("a=b,c", "zzz"),
     ]
+    assert reference("host=7,oops,shard=1", "host") == [-1, 1]
+    assert reference("host=a,oops,shard=1", "host") == [-1, 0]
     return [{"tags": t, "key": k} for t, k in fixed]
 
 

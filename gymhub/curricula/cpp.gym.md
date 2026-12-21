@@ -43,13 +43,13 @@ A reference or pointer never extends the life of what it refers to (the one exce
 4. **A lambda that captures by reference and runs later.** `[&]` in a callback stored for later captures locals that are gone by the time it runs. Capture by value or move ownership in with an init-capture (C++14): `[buf = std::move(buf)]`.
 
 ```cpp
-std::vector<Order> book = {{101, 5}, {102, 3}};   // size 2, capacity 2
-Order& best = book.front();                         // refers into the current buffer
-book.push_back(incoming);   // size would exceed capacity: allocate, move, free the old buffer
-best.qty -= 1;              // writes into freed memory
+std::vector<Order> book = {{101, 5}, {102, 3}};
+Order& best = book.front();                // refers into the current buffer
+book.reserve(book.capacity() + 1);         // more than the capacity: allocate, move, free the old buffer
+best.qty -= 1;                             // writes into freed memory
 ```
 
-Build with `-Wall -Wextra -fsanitize=address,undefined` while developing. AddressSanitizer reports this example as `heap-use-after-free` on the last line. Had the vector started empty, `front()` itself would be the bug: it is undefined on an empty vector, and UBSan or a debug-mode library stops there first.
+Build with `-Wall -Wextra -fsanitize=address,undefined` while developing. AddressSanitizer reports this example as `heap-use-after-free` on the last line. `reserve(capacity() + 1)` always reallocates; a single `push_back` reallocates only if the vector happens to be full, and the initial capacity is up to the library. Had the vector started empty, `front()` itself would be the bug: it is undefined on an empty vector, and UBSan or a debug-mode library stops there first.
 
 ## Choose a parameter type
 id: cpp_reference
@@ -171,11 +171,11 @@ minutes: 3
 concepts: iterator invalidation, containers
 
 ```cpp
-std::vector<int> v = {1, 2, 3};      // capacity 3
+std::vector<int> v = {1, 2, 3};
 int* p = &v[0];
 std::map<int, int> m = {{1, 1}};
 int* q = &m[1];
-v.push_back(4);                      // A
+v.reserve(v.capacity() + 1);         // A
 m[2] = 2;                            // B
 std::cout << *q;                     // C
 std::cout << *p;                     // D
@@ -190,7 +190,7 @@ Which line has undefined behavior?
 - [ ] Neither
 
 ### Explanation
-Pushing past capacity reallocates the vector, so `p` points into freed memory. A `std::map` node never moves, so `q` stays valid after the insert.
+Reserving more than the current capacity always reallocates the vector, so `p` points into freed memory. A `std::map` node never moves, so `q` stays valid after the insert.
 
 # 2 · RAII and move semantics
 Every resource has exactly one owner, and the owner's destructor releases it.
@@ -249,7 +249,7 @@ A market-data decoder keeps price ladders in buffers it gets from an allocator i
 - Copying is deleted.
 - `std::size_t size() const` and `int& operator[](std::size_t i)`.
 
-The grader defines `slab_alloc` and `slab_free` before your code. It counts live buffers and every free of a pointer it didn't hand out (a double free or a free of garbage). After all slabs are destroyed, both counts must be 0.
+The grader defines `slab_alloc` and `slab_free` before your code. It counts live buffers and every free of a pointer it didn't hand out (a double free or a free of garbage). After all slabs are destroyed, both counts must be 0. It also checks at compile time that `Slab` can't be copied and that both moves are `noexcept`.
 
 ### Hints
 - `std::exchange(other.p_, nullptr)` takes the pointer and empties the source in one step.
@@ -407,6 +407,14 @@ void slab_free(int* p) {
 }
 
 #include "solution.cpp"
+
+#include <type_traits>
+
+// A shallow copy would free one buffer twice, and a throwing move makes containers copy.
+static_assert(!std::is_copy_constructible_v<Slab>, "Slab must not be copy-constructible");
+static_assert(!std::is_copy_assignable_v<Slab>, "Slab must not be copy-assignable");
+static_assert(std::is_nothrow_move_constructible_v<Slab>, "Slab's move constructor must be noexcept");
+static_assert(std::is_nothrow_move_assignable_v<Slab>, "Slab's move assignment must be noexcept");
 
 int main() {
     return gym::serve([](const gym::Json& args) {
@@ -1124,6 +1132,27 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
     return std::nullopt;
 }
 ```
+
+## Trace one FIX field
+id: field_trace
+minutes: 5
+summary: View boundaries for one tag=value field, and where from_chars stops on a bad tag.
+concepts: string_view, from_chars, parsing
+
+Take the message view `msg = "35=D|49=DESK7|"` and parse its first field. Offsets are byte positions in `msg`.
+
+| Step | Code | Result |
+|---|---|---|
+| find the field end | `auto bar = msg.find('|')` | `3` |
+| the field | `auto field = msg.substr(0, bar)` | `"35=D"`, offsets 0 to 3 |
+| split at the first `=` | `auto eq = field.find('=')` | `2` |
+| tag text, value | `field.substr(0, eq)`, `field.substr(eq + 1)` | `"35"` (offsets 0 to 1), `"D"` (offset 3) |
+| parse the tag | `std::from_chars(tag.data(), tag.data() + tag.size(), n)` | `n == 35`, `ptr == tag.data() + 2`, the end |
+| next field | `msg.remove_prefix(bar + 1)` | `"49=DESK7|"` |
+
+`value.data() == msg.data() + 3`: the value is a view into the message, not a copy. Nothing above allocates.
+
+**The failure case.** For `"35x=D|"` the tag text is `"35x"`. `from_chars` reads `35`, stops at `x` and reports success: `ec == std::errc()`, `n == 35`, but `ptr == tag.data() + 2`, one short of the end. Checking only `ec` would accept tag 35. Checking `ptr == tag.data() + tag.size()` rejects it as a syntax error. The same check rejects an empty tag (`"=D"`), where `from_chars` fails with `errc::invalid_argument`.
 
 ## Parse and verify a FIX message
 id: fix_fields
@@ -1884,12 +1913,14 @@ int main() {
     assert(good && *good == 0);
     auto bad = decode(true, 101);
     assert(!bad && bad.error() == Fault::invalid);
+#if __cpp_lib_expected >= 202211L  // transform and and_then: GCC 13+, not GCC 12
     auto shifted = decode(true, 5).transform([](int x) { return x + 2; });
     assert(shifted && *shifted == 7);
+#endif
 }
 ```
 
-Check before you dereference: `*bad` on an error is undefined, and `error()` on a value is undefined too. `transform` maps a success and passes an error through; `and_then` chains another step that can fail.
+Check before you dereference: `*bad` on an error is undefined, and `error()` on a value is undefined too. `transform` maps a success and passes an error through; `and_then` chains another step that can fail. Both arrived after the first `<expected>` (library version 202211L), so GCC 12 has `expected` without them.
 
 Exceptions or `expected`? Use exceptions for failures that unwind far (a corrupt config at startup). Use `expected` when failure is a normal outcome the immediate caller handles, such as one malformed message out of millions, where a throw per message costs microseconds.
 
@@ -2052,7 +2083,7 @@ A **limit order** says "buy up to `qty` at `price` or better". If it crosses the
 |---|---|---|
 | Best bid / best ask | ordered prices | `std::map<price, Level, std::greater<>>` for bids, `std::map<price, Level>` for asks: `begin()` is the best |
 | FIFO within a price | queue with removal from the middle | `std::list<Resting>` per level |
-| Cancel by id in O(1) | where an order lives | `std::unordered_map<id, {side, price, list iterator}>` |
+| Cancel by id without scanning | where an order lives | `std::unordered_map<id, {side, price, list iterator}>` |
 
 `std::list` and `std::map` iterators stay valid when other elements are inserted or erased, which is what makes storing an iterator in the index safe. A `std::vector` per level would invalidate them on every insert or erase.
 
@@ -2656,7 +2687,7 @@ int main() {
 ### Editorial
 The matching loop is the same for both sides once you notice that each side's map is ordered best-first: `std::greater` for bids, the default `std::less` for asks. A template over the map type removes the duplicated code; the only difference left is the direction of the price check.
 
-Costs per operation: finding the best level is O(1) (`begin()`), creating a level O(log L) for L price levels, each fill O(1), a cancel O(1) through the index plus an O(log L) `find` on the level map. The total quantity per level makes the top of book O(1).
+Costs per operation: finding the best level is O(1) (`begin()`), creating a level O(log L) for L price levels, each fill O(1), a cancel O(1) on average through the index plus an O(log L) `find` on the level map, so O(log L) in total. Storing the level's map iterator in the index as well would make the cancel O(1) on average. The total quantity per level makes the top of book O(1).
 
 What the tests catch:
 

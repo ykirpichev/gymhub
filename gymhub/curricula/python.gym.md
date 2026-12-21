@@ -465,7 +465,7 @@ How many items does `'id,"Lee, A","x,y",3'.split(",")` return?
 - 6
 
 ### Explanation
-Each of the three commas inside quotes adds an extra split, so the 4 CSV fields become 6 pieces.
+There are two commas inside quotes, one in `"Lee, A"` and one in `"x,y"`. Each adds an extra split, so the 4 CSV fields become 6 pieces.
 
 ## Put validation in order
 id: parse_order
@@ -729,7 +729,7 @@ def solve(lines):
 ```python
 import re
 
-LINE = re.compile(r'(\S+) \S+ \S+ \[[^\]]*\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-) \d+\.\d+', re.ASCII)
+LINE = re.compile(r'(\S+) - \S+ \[[^\]]*\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-) \d+\.\d+', re.ASCII)
 
 
 def solve(lines):
@@ -740,7 +740,8 @@ def solve(lines):
             continue
         parts = m.group(2).split(" ")
         method = parts[0]
-        if len(parts) != 3 or not method.isalpha() or not method.isupper() or not parts[1].startswith("/"):
+        if (len(parts) != 3 or not method.isalpha() or not method.isupper()
+                or not parts[1].startswith("/") or not parts[2]):
             continue
         path = parts[1].partition("?")[0]
         row = stats.setdefault(path, [0, 0, 0])
@@ -761,18 +762,19 @@ solve(['1.1.1.1 - - [x] "GET /q?s=\\"x\\" HTTP/1.1" 200 10 0.010']) == [["/q", 1
 solve(['1.1.1.1 - - [x] "GET /a HTTP/1.1" 200 10 0.010 trailing']) == []
 solve(['1.1.1.1 - - [x] "get /a HTTP/1.1" 200 10 0.010', '1.1.1.1 - - [x] "GET a HTTP/1.1" 200 10 0.010', '1.1.1.1 - - [x] "GET /a" 200 10 0.010']) == []
 solve(['1.1.1.1 - - [x] "GET /a HTTP/1.1" 499 1 0.1', '1.1.1.1 - - [x] "GET /a HTTP/1.1" 500 1 0.1', '1.1.1.1 - - [x] "GET /b HTTP/1.1" 200 1 0.1', '1.1.1.1 - - [x] "GET /b?x HTTP/1.1" 504 1 0.1']) == [["/a", 2, 1, 2], ["/b", 2, 1, 2]]
+solve(['1.1.1.1 WRONG - [x] "GET /a HTTP/1.1" 200 10 0.010', '1.1.1.1 - - [x] "GET /b " 200 10 0.010']) == []
 solve(['1.1.1.1 - - [x] "GET /a HTTP/1.1" 200 1 1', '1.1.1.1 - - [x] "GET /a HTTP/1.1" 2000 1 0.1', '1.1.1.1 - - [x] "GET /a HTTP/1.1" 200 -1 0.1']) == []
 ```
 
 ### Editorial
-One anchored regular expression does the structural work. The request group `((?:[^"\\]|\\.)*)` consumes either a normal character or a backslash plus whatever it escapes, which is how the expression gets past `\"`. Validate the request's three parts after the match: the method check and the leading `/` reject lines a looser pattern would count.
+One anchored regular expression does the structural work. The request group `((?:[^"\\]|\\.)*)` consumes either a normal character or a backslash plus whatever it escapes, which is how the expression gets past `\"`. Validate the request's three parts after the match: the method check, the leading `/` and a nonempty protocol reject lines a looser pattern would count. `"GET /b "` splits into three parts, the last one empty. The second field is a literal `-` in the pattern, not `\S+`.
 
 `re.ASCII` keeps `\d` and `\S` to ASCII, so a status written in other digit scripts doesn't sneak through. Sorting with the key `(-requests, path)` gives the descending count and ascending tie-break in one pass. Time is linear in the input plus `O(p log p)` for `p` distinct paths.
 
 ```python
 import re
 
-LINE = re.compile(r'(\S+) \S+ \S+ \[[^\]]*\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-) \d+\.\d+', re.ASCII)
+LINE = re.compile(r'(\S+) - \S+ \[[^\]]*\] "((?:[^"\\]|\\.)*)" (\d{3}) (\d+|-) \d+\.\d+', re.ASCII)
 
 
 def solve(lines):
@@ -783,7 +785,8 @@ def solve(lines):
             continue
         parts = m.group(2).split(" ")
         method = parts[0]
-        if len(parts) != 3 or not method.isalpha() or not method.isupper() or not parts[1].startswith("/"):
+        if (len(parts) != 3 or not method.isalpha() or not method.isupper()
+                or not parts[1].startswith("/") or not parts[2]):
             continue
         path = parts[1].partition("?")[0]
         row = stats.setdefault(path, [0, 0, 0])
@@ -1996,7 +1999,7 @@ Now add `log → api`. How many targets end up in the order?
 - 0
 
 ### Explanation
-Without the new edge, step 3 pops `db`, which drops `api` to zero, and the order is `log, cli, db, api`. With `log → api`, `log` waits for `api`, `api` waits for `log`, so no count starts at 0 and the heap is empty from the start. `db` and `cli` depend on `log`, so they are stuck too: all four are reported, although only two are on the cycle.
+Without the new edge, step 3 pops `db`, which drops `api` to zero, and the order is `log, cli, db, api`. With `log → api`, `log` waits for `api`, and `api` waits for `log` directly and through `db`, so `api`, `db` and `log` are all on cycles (`api → log → api` and `api → db → log → api`). No count starts at 0 and the heap is empty from the start. `cli` is on no cycle; it is blocked only because it depends on `log`. All four are reported, and only `cli` is there purely as a dependent.
 
 ## Order the build
 id: build_order
