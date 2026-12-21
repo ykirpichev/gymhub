@@ -30,6 +30,7 @@ Python 3.10 or newer is required. CI runs Python 3.12.
 
 ```bash
 python -m pytest -q -m "not slow"        # same selection as pull requests
+python -m pytest -q -m slow              # remaining tests, up to 6 workers
 python -m pytest -q                      # include slow tests
 python -m pytest -q -n 0                 # full suite, serially
 python -m pytest -q tests/test_pool.py   # one module

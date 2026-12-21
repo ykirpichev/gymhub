@@ -243,8 +243,12 @@ async function check(browser, base, width) {
   await study.click();
   await page.locator('.ft-study-actions a[href="#/gym/flash-attention/hopper"]').click();
   await page.waitForFunction(() => state.editor?.getValue().includes("TensorDescriptor"));
+  // The editor is populated before the asynchronous course navigation mounts.
+  // Let the Hopper route finish before opening the saved problem again.
+  await page.locator(".cn-top .cn-toc-button").waitFor();
   await page.goto(base + "/#/gym/flash-attention/fa1");
-  await page.waitForFunction(() => state.editor?.getValue() === "# my draft");
+  await page.locator("#draft-notice").waitFor();
+  assert.equal(await page.evaluate(() => state.editor.getValue()), "# my draft");
   assert.deepEqual(jobs, []);
   assert.deepEqual(errors, []);
   await page.close();

@@ -33,7 +33,9 @@ def pytest_cmdline_main(config):
     if opts.numprocesses is None:
         opts.numprocesses = "auto"
     if opts.numprocesses == "auto" and opts.maxprocesses is None:
-        opts.maxprocesses = 12  # Some graders start several PyTorch processes of their own.
+        # The slow-only selection runs Chromium and multi-process PyTorch
+        # graders together. Leave cores available for their child processes.
+        opts.maxprocesses = 6 if opts.markexpr == "slow" else 12
     if opts.dist == "no":
         opts.dist = "worksteal"
 
