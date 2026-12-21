@@ -6127,7 +6127,7 @@ int main() {
     }
 
     std::vector<int> v;
-    try { v.at(3); } catch (const std::out_of_range&) { log.push_back("bad index"); }
+    try { log.push_back(std::to_string(v.at(3))); } catch (const std::out_of_range&) { log.push_back("bad index"); }
     assert(log.back() == "bad index");
 }
 ```
