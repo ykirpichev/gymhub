@@ -1,0 +1,271 @@
+{
+  "short": "AASIST4",
+  "topic": "audio",
+  "blurb": "A speech deepfake detector (W2V-BERT 2.0 encoder plus a scaled AASIST graph head, trained on 26,000 hours from 42 corpora) and a study of more than 80 trained models on which choices actually make such detectors work on audio they were not trained on.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Detectors that only look solved",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 3,
+          "find": "Voice cloning has become cheap, fast and widely available"
+        },
+        {
+          "label": "Section 1.1, Task formulation",
+          "page": 4,
+          "find": "We address utterance-level detection"
+        }
+      ],
+      "aid": "The task: given one recording, output a score (higher = real, 'bona fide') that separates real speech from speech made by a generator (text-to-speech, voice conversion, a vocoder or a neural codec). Quality is measured by the **equal error rate (EER)**: slide a threshold until the share of fakes accepted equals the share of real speech rejected; that common rate is the EER. 50% is chance.\n\nThe trouble is generalisation. Most detectors are trained on ASVspoof 2019 LA, where the median system in the authors' leaderboard is near 1% EER. On other sources the same detectors reach 10-44% pooled EER. A new generator, language or phone channel is exactly where a deployed detector is needed, and exactly where it breaks.\n\nThe authors argue two things are missing. First, evidence: new papers change the encoder, the head, the data and the augmentations at once, so nobody knows which change helped. Second, comparable evaluation: different splits, scoring code and unreleased checkpoints. The report answers with a detector (AASIST4), a one-factor-at-a-time study of 80+ models, and an open leaderboard (the Speech Anti-Spoofing Arena).",
+      "claims": [
+        {
+          "text": "The authors report that released detectors reach 10-44% pooled EER on nine public test sets none of them was trained on.",
+          "page": 3,
+          "quote": "in our evaluation the released systems reach 10–44% pooled EER on nine public test sets that none of them was trained on"
+        },
+        {
+          "text": "On ASVspoof 2019 LA, the corpus most detectors train on, the median Arena system is at about 1% EER.",
+          "page": 3,
+          "quote": "On ASVspoof 2019 LA, the benchmark most detectors are trained on, the median system in the Speech Anti-Spoofing Arena reaches an EER of about 1%"
+        },
+        {
+          "text": "The authors say new detectors usually change several components at once and train on a single corpus, so it is unclear what drives generalisation.",
+          "page": 3,
+          "quote": "New detectors usually change the front-end, the back-end, the training data and the augmentations at once, and are trained on a single corpus"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "A detector scores 0.2% EER on ASVspoof 2019 LA, the corpus it was trained on. What does that tell you about a new commercial voice-cloning service?",
+        "choices": [
+          [
+            "Little: in-domain EER says little about unseen generators, languages and channels.",
+            true
+          ],
+          [
+            "It will also be near 0.2%, because EER is threshold-free.",
+            false
+          ],
+          [
+            "It will be near 50%, because in-domain scores always mean overfitting.",
+            false
+          ],
+          [
+            "It will be near 1%, the median of the Arena.",
+            false
+          ]
+        ],
+        "why": "The paper's starting observation is that the same detectors that look solved on their training benchmark reach 10-44% pooled EER on sources they never saw.",
+        "hint": "Think about what a deployed detector meets that its training corpus never contained."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Encoder, bridge, graph head",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Section 3.2, Architecture and Figure 5",
+          "page": 11,
+          "find": "3.2 Architecture"
+        },
+        {
+          "label": "Back-end: encoder, graphs, branches",
+          "page": 12,
+          "find": "The back-end keeps the structure of AASIST"
+        },
+        {
+          "label": "Section 3.3, From AASIST to AASIST4",
+          "page": 13,
+          "find": "3.3 From AASIST to AASIST4"
+        }
+      ],
+      "aid": "AASIST4 has three parts.\n\n1. **Front-end.** 4.04 s of 16 kHz audio becomes log-mel frames that go through W2V-BERT 2.0, a 24-layer Conformer pre-trained on 4.5 M hours in 143+ languages. Instead of using only the last layer, all 25 hidden states $h_\\ell$ are mixed with one learned scalar per layer:\n$$h = \\sum_{\\ell=0}^{24} \\frac{e^{w_\\ell}}{\\sum_k e^{w_k}}\\, h_\\ell$$\nThe whole encoder is fine-tuned.\n2. **Bridge.** A two-layer MLP shrinks 1024 channels to 128 and adds a learned *temporal* position embedding.\n3. **Back-end (AASIST, scaled).** The feature map is treated as an image and passed through six residual blocks with ConvNeXt units. Pooling over time gives spectral nodes, pooling over frequency gives temporal nodes. A heterogeneous graph-attention layer (HS-GAL) passes messages between both node types plus a 'stack' node. Original AASIST runs 2 such branches and keeps the element-wise max; AASIST4 runs **8 branches, each 3 HS-GAL layers deep**. Max and mean read-outs feed a linear layer; the bona fide logit is the score.\n\nAlmost all parameters sit in the encoder; the head is tiny. Training is plain cross-entropy, AdamW at 1e-5 for everything, with 30% of examples degraded by codecs, noise, reverberation, pitch and speed changes.",
+      "claims": [
+        {
+          "text": "The learned layer weights end up nearly uniform, so in practice AASIST4 averages all encoder layers.",
+          "page": 12,
+          "quote": "these weights stay close to uniform (0.038–0.041), so in practice AASIST4 averages all layers rather than selecting a few"
+        },
+        {
+          "text": "AASIST4 has 581.4 M parameters, of which the back-end is only 0.78 M, 2.6 times the original AASIST's 0.30 M.",
+          "page": 13,
+          "quote": "The model has 581.4 M parameters, almost all in the front-end (580.5 M). The back-end has 0.78 M, 2.6 times AASIST’s 0.30 M"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "If the softmax weights over AASIST4's 25 encoder hidden states were exactly uniform, what weight would each layer get? (2 decimals)",
+        "answer": 0.04,
+        "tolerance": 0.002,
+        "why": "1/25 = 0.04, which is why the learned weights of 0.038-0.041 amount to a plain average of all layers.",
+        "hint": "Count the hidden states: 24 Conformer layers plus the input embedding."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What the 80+ models show",
+      "minutes": 14,
+      "read": [
+        {
+          "label": "Section 4.9, Key findings",
+          "page": 34,
+          "find": "4.9 Key findings"
+        },
+        {
+          "label": "Section 4.5.2, Same architecture, different data",
+          "page": 25,
+          "find": "The same architecture, trained on our data, is two to five times better"
+        },
+        {
+          "label": "Section 4.7.1, With and without augmentation",
+          "page": 30,
+          "find": "Augmentation is one of the largest effects in the study"
+        },
+        {
+          "label": "Section 5.3, Where AASIST4 fails",
+          "page": 39,
+          "find": "5.3 Where AASIST4 fails"
+        }
+      ],
+      "aid": "The study changes one factor at a time against a reference model and reports pooled ('micro') EER over 15 test sets, which is dominated by the two biggest ones (ASVspoof 5 and VoiceWukong), plus the per-set mean ('macro').\n\nThe ranked findings: (1) **the encoder matters most**: W2V-BERT 2.0 (0.6 B) beats XLS-R and OmniASR models up to 2-3 B; (2) **data, not architecture**, explains the gap to released detectors: the very same XLS-R + AASIST design is 2-5x better trained on the 42-source mix; (3) covering more generator families beats more hours of the same ones; (4) **augmentation is essential**; (5) the graph head beats generic Conformer or ECAPA-TDNN heads of similar size, and KAN layers (the authors' own AASIST3 idea) do not help.\n\nWhat it does not show: each comparison is a single training run, so the authors themselves read differences of a few tenths of a point as trends. Development and test rankings often disagree (Spearman 0.15 for augmentation profiles), and the fifteen test sets were chosen by the authors. Remaining failures are concrete: adversarially filtered ASVspoof 5 attacks (some optimised against an AASIST model), unit-selection TTS and commercial services such as OpenAI and ElevenLabs voices.",
+      "claims": [
+        {
+          "text": "With the same back-end, data and recipe, W2V-BERT 2.0 lowers pooled test EER from 6.09% to 4.05% compared with XLS-R 300M.",
+          "page": 34,
+          "quote": "W2V-BERT 2.0 lowers the pooled test EER by a third compared with XLS-R 300M (6.09 to 4.05%)"
+        },
+        {
+          "text": "Retraining the released XLS-R 300M + AASIST design on the authors' mixture cuts pooled test EER from 18.93% to 7.31%.",
+          "page": 25,
+          "quote": "With XLS-R 300M and AASIST, the pooled test EER falls from 18.93% to 7.31%."
+        },
+        {
+          "text": "Turning augmentation off raises pooled test EER from 6.77% to 10.77%, 59% relative.",
+          "page": 30,
+          "quote": "Without augmentation the pooled test EER rises from 6.77 to 10.77%, by 59% relative"
+        },
+        {
+          "text": "AASIST4's mean EER on the adversarial ASVspoof 5 attacks is 10.8% against 7.4% on the other attacks.",
+          "page": 39,
+          "quote": "its mean EER is 10.8% on the adversarial attacks against 7.4% on the others"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "With the same front-end, data and recipe, an AASIST-style head gives 7.07% pooled test EER and an ECAPA-TDNN head of similar size 11.29%. By what percent (relative) is ECAPA-TDNN worse? (whole number)",
+        "answer": 60,
+        "tolerance": 1.5,
+        "why": "(11.29 - 7.07) / 7.07 = 0.597, about 60%, as large as the effect of switching augmentation off (59%). The head family matters even on top of a big pre-trained encoder.",
+        "hint": "Relative change = difference divided by the better (smaller) value."
+      },
+      "prediction": {
+        "prompt": "AASIST4's reference model already trains on 26,000 hours from 42 corpora. Switch off its codec, noise, reverberation, pitch and speed augmentation and keep everything else. What happens to pooled test EER?",
+        "options": [
+          "It barely changes: the broad training mix already covers those conditions.",
+          "It rises substantially."
+        ],
+        "correct": 1,
+        "why": "Even with 42 sources, augmentation is one of the largest effects in the study: without it the authors report pooled test EER rising from 6.77 to 10.77%, 59% relative."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 3.1, What the Arena says about the family",
+          "page": 10,
+          "find": "What the Arena says about the family"
+        },
+        {
+          "label": "Where AASIST4 fits",
+          "page": 11,
+          "find": "Where AASIST4 fits"
+        },
+        {
+          "label": "Section 7.1, Arena philosophy",
+          "page": 52,
+          "find": "7.1 Philosophy"
+        }
+      ],
+      "aid": "Architecturally AASIST4 is an assembly of known parts: the AASIST graph head (2022), a self-supervised encoder in front of it (the template since SSL-AASIST), learned layer weighting (as in XLSR-SLS and DF Arena), ConvNeXt blocks, and more and deeper branches. The new pieces are the choice of W2V-BERT 2.0 as the encoder (a first, by the authors' account), the specific scaling of the head, and a much larger and broader training mixture.\n\nThe more durable contribution is the evidence. Because one recipe trains every variant, the report can say how much each choice is worth: the encoder and the data move EER by many points, head variants within AASIST by at most about 2 points. It also reports a negative result about the authors' own previous model: the KAN layers of AASIST3 do not help at scale.\n\nThe second contribution is infrastructure: the Speech Anti-Spoofing Arena runs every submitted system on every dataset, recomputes metrics from submitted scores, does not credit a model on data it trained on, and retires datasets once they are solved. Plus three new test sets: LRLspoof (66 languages), EchoOfDysarthria and RuASD.\n\nNote that the 42-source mixture includes a proprietary in-house set that is not released.",
+      "claims": [
+        {
+          "text": "The authors believe AASIST4 is the first detector built on the W2V-BERT 2.0 encoder.",
+          "page": 11,
+          "quote": "to our knowledge it is the first detector built on W2V-BERT 2.0"
+        },
+        {
+          "text": "From the Arena, the authors conclude that among published systems head changes mattered far less than data changes.",
+          "page": 11,
+          "quote": "Among published systems, changes to the head have mattered far less than changes to the data."
+        },
+        {
+          "text": "Plain AASIST, with eight times fewer parameters than the authors' earlier KAN-based AASIST3, scores better on the test aggregates.",
+          "page": 17,
+          "quote": "Even plain AASIST, with eight times fewer parameters than AASIST3, is better on the test aggregates."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "According to the study, what mainly explains why AASIST4 beats released detectors such as Wav2Vec2-AASIST by a wide margin?",
+        "choices": [
+          [
+            "The training data: the same released architecture retrained on the 42-source mix is 2-5x better.",
+            true
+          ],
+          [
+            "The 8-branch graph head: head variants move pooled EER by 10+ points.",
+            false
+          ],
+          [
+            "KAN layers in the graph attention.",
+            false
+          ],
+          [
+            "Averaging 32 windows at test time, which all results use.",
+            false
+          ]
+        ],
+        "why": "Within one architecture, changing the training data moves test EER by 10 points or more; AASIST head variants move it by at most about 2 points. Results use a single window except Figure 1, and AASIST4 dropped KAN layers.",
+        "hint": "Compare how far EER moves when the data changes with how far it moves when only the head changes."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: plan a detector",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "Your team has an XLS-R 300M detector with a new attention head, trained only on ASVspoof 2019 LA with no augmentation. It must work on phone calls in Spanish from commercial TTS services. Following this paper's findings, which change should come first?",
+        "choices": [
+          [
+            "Train on a broad multi-corpus mix covering many generator families and languages, with codec and waveform augmentation.",
+            true
+          ],
+          [
+            "Replace the attention head with KAN layers for more capacity.",
+            false
+          ],
+          [
+            "Scale the encoder to XLS-R 2B while keeping the same training data.",
+            false
+          ],
+          [
+            "Tune the learning rate between 1e-5 and 3e-5.",
+            false
+          ]
+        ],
+        "why": "The study ranks data coverage and augmentation (59% worse without it, and phone codecs are exactly what codec simulation covers) far above head tweaks; KAN did not help, a bigger XLS-R gave small gains, and the learning rates in that range were equivalent.",
+        "hint": "Recall which factors the study ranked highest and which tweaks did not help at scale."
+      }
+    }
+  ]
+}

@@ -1,0 +1,290 @@
+{
+ "short": "ESPA",
+ "topic": "ai-infra",
+ "submitted": "2026-12-17",
+ "drafted": {
+  "model": "claude-opus-5-5"
+ },
+ "blurb": "ESPA runs trillion-parameter mixture-of-experts models on a laptop or phone by treating SSD, host RAM and GPU memory as one expert cache, keeping the prompt append-only so the KV cache survives, and fusing a web lookup into one tool call. Worth reading if you care about where local inference time actually goes once the model no longer fits in memory.",
+ "steps": [
+  {
+   "id": "problem",
+   "title": "Beyond memory, data movement is the bottleneck",
+   "minutes": 8,
+   "read": [
+    {
+     "label": "Introduction, the 765.6 GiB example",
+     "page": 2,
+     "find": "more than 30× the GPU memory of a high-end laptop"
+    },
+    {
+     "label": "Introduction, the key insight",
+     "page": 3,
+     "find": "Our key insight is that"
+    },
+    {
+     "label": "Section 3.1, Problem Formulation",
+     "page": 5,
+     "find": "3.1 Problem Formulation"
+    }
+   ],
+   "aid": "A frontier open-weight model today is a huge mixture-of-experts (MoE): DeepSeek-V4-Pro has 1.6T parameters, but each token only uses a few routed experts per layer. The routed experts alone are 765.6 GiB, far more than a 24 GB laptop GPU plus 192 GB of RAM. So the weights must live on SSD and be pulled in as tokens need them.\n\nThe authors' framing: once you are in this regime, the GPU is mostly waiting for bytes, and many of those bytes are moved *redundantly*. They write the latency of one assistant request as\n\n$$T=\\sum_{i=1}^{R}\\big(t_{pre}(|P_i|-c_i)+n_i\\,t_{tok}\\big)$$\n\nwhere $R$ is the number of model rounds (each tool call is a round), $|P_i|$ the prompt length, $c_i$ the prefix already in the KV cache, $n_i$ decoded tokens. Each term has waste: experts re-read after eviction (inflates $t_{tok}$, $t_{pre}$), prompts whose prefix was rewritten so the cache is thrown away (small $c_i$), and extra rounds just to fetch one more web page (large $R$). ESPA attacks one term with each of its three components: LUMI, Log-Structured Context and FusedSearch.",
+   "claims": [
+    {
+     "text": "DeepSeek-V4-Pro's routed experts alone occupy 765.6GiB in native 4-bit format, more than 30× the GPU memory of a high-end laptop.",
+     "page": 2,
+     "quote": "alone occupy 765.6GiB in native 4-bit format, more than 30× the GPU memory of a high-end laptop"
+    },
+    {
+     "text": "The authors argue that out of memory, on-device inference is bound by data movement rather than computation, and that this movement is largely redundant.",
+     "page": 3,
+     "quote": "on-device intelligence becomes bound by data movement rather than computation, and that this movement is largely redundant and arises at three levels of the stack"
+    },
+    {
+     "text": "On a laptop, storage reads account for about half of the per-token latency.",
+     "page": 3,
+     "quote": "storage reads account for about half of the per-token latency on a laptop"
+    }
+   ],
+   "check": {
+    "kind": "choice",
+    "prompt": "An agent framework replaces the earliest turns with a short summary on every turn once the window is full. Which term of the latency equation does this hurt most on a local model?",
+    "choices": [
+     [
+      "It shrinks the cached prefix c_i, so almost the whole prompt is prefilled again each turn.",
+      true
+     ],
+     [
+      "It raises t_tok, because decoding a token reads more experts.",
+      false
+     ],
+     [
+      "It raises R, because the model needs more tool rounds.",
+      false
+     ],
+     [
+      "None: a shorter prompt is always cheaper to process.",
+      false
+     ]
+    ],
+    "why": "Any change near the start of the prompt invalidates the KV cache from that point on, so c_i drops and |P_i| - c_i becomes nearly the whole history. Shorter is not cheaper if nothing can be reused.",
+    "hint": "Ask which part of the latency sum is recomputed when the start of the prompt changes."
+   }
+  },
+  {
+   "id": "method",
+   "title": "LUMI's inclusive cache, overlapped copies, append-only context",
+   "minutes": 15,
+   "read": [
+    {
+     "label": "Section 3.2 and Figure 3, LUMI",
+     "page": 6,
+     "find": "Inclusive three-tier cache."
+    },
+    {
+     "label": "Equation 2, overlapped transfers",
+     "page": 7,
+     "find": "Since only the order of transfers changes, outputs are unaffected."
+    },
+    {
+     "label": "Section 3.3, hysteretic trimming",
+     "page": 8,
+     "find": "Hysteretic trimming."
+    },
+    {
+     "label": "Section 3.4, FusedSearch",
+     "page": 10,
+     "find": "3.4 FusedSearch: Retrieval in One Bounded Operation"
+    }
+   ],
+   "aid": "**LUMI** keeps the small dense part (attention, routers, shared experts, about 17 GiB) on the GPU and treats routed experts as a three-tier *inclusive* cache: GPU ⊆ host RAM ⊆ SSD. Inclusive means evicting from the GPU is just a metadata update: the expert is still in RAM, one PCIe copy away. Each layer also reserves one *anchor* slot for its most-used expert so layers do not evict each other's experts.\n\nPer layer, the $K$ needed experts split into $h_1$ GPU hits, $h_2$ host-only hits and $m$ SSD misses (row size $b$). Serial movement costs $mb/B_{ssd} + (h_2+m)b/B_{h2d}$. Host hits do not depend on the SSD read, so LUMI copies them while the SSD read is in flight:\n\n$$t_{move}=\\max\\Big(\\frac{mb}{B_{ssd}},\\frac{h_2b}{B_{h2d}}\\Big)+\\frac{mb}{B_{h2d}}$$\n\nOnly the order changes, so outputs stay bit-exact. Per-layer CUDA graphs then remove kernel-launch overhead.\n\n**Log-Structured Context** keeps each prompt a byte-exact extension of the last one (replies are stored as generated, not re-serialized). When history hits budget $B$ it trims old rounds down to $\\rho B$ ($\\rho=0.6$) once, summarizing them, then leaves the cut fixed. Amortized prefill per turn becomes $\\Delta/(1-\\rho)$ for $\\Delta$ new tokens per turn, instead of about $B$ per turn when trimming a little on every request.\n\n**FusedSearch** does search, parallel page reading and passage selection in one tool call, returning at most 900 characters per page.",
+   "claims": [
+    {
+     "text": "Because weights are read-only, evicting an expert from the GPU is only a metadata update and the expert stays one PCIe transfer away.",
+     "page": 6,
+     "quote": "Because weights are read-only, a GPU eviction is a metadata update, the evicted expert remains one PCIe transfer away"
+    },
+    {
+     "text": "Overlapping transfers changes only their order, so model outputs are unaffected.",
+     "page": 7,
+     "quote": "Since only the order of transfers changes, outputs are unaffected."
+    },
+    {
+     "text": "LSC trims history rarely and in large steps instead of removing a little on every request.",
+     "page": 8,
+     "quote": "LSC instead trims rarely and in large steps"
+    },
+    {
+     "text": "FusedSearch runs the whole search, fetch and read chain within one tool call.",
+     "page": 10,
+     "quote": "FusedSearch executes the entire search, fetch and read chain within"
+    }
+   ],
+   "check": {
+    "kind": "number",
+    "prompt": "For one layer, reading the misses from SSD takes mb/B_ssd = 10 ms, copying the host-only hits takes h2·b/B_h2d = 6 ms, and copying the freshly read misses takes mb/B_h2d = 3 ms. Serial movement takes 19 ms. How many ms does LUMI's overlapped schedule (Equation 2) take? (whole number)",
+    "answer": 13,
+    "tolerance": 0.01,
+    "why": "max(10, 6) + 3 = 13 ms: the host-hit copies hide under the SSD read, but the misses still have to be copied after they arrive.",
+    "hint": "Only the host-only hit copies overlap with the SSD read; the copy of the misses still comes after it."
+   }
+  },
+  {
+   "prediction": {
+    "prompt": "On the MacBook Pro, GLM-5.3 Flash (mixed Q2 GGUF) fits in unified memory, and LUMI decodes it about 7% faster than ds4. Before reading Table 4, which direction do you expect for prefill?",
+    "options": [
+     "LUMI also prefills faster than ds4.",
+     "ds4 prefills faster than LUMI."
+    ],
+    "correct": 1,
+    "why": "Faster decoding does not carry over to prefill here. The authors report that ds4 and Strata prefill 7 to 20% faster than LUMI on three Q2 checkpoints; for GLM-5.3 Flash, ds4 prefills 445.71 tokens/s against LUMI's 369.89."
+   },
+   "id": "results",
+   "title": "What was measured, and what was only modeled",
+   "minutes": 12,
+   "read": [
+    {
+     "label": "Table 2, main results",
+     "page": 12,
+     "find": "Table 2Main results."
+    },
+    {
+     "label": "Table 4 and 'Where LUMI does not lead'",
+     "page": 13,
+     "find": "Where LUMI does not lead."
+    },
+    {
+     "label": "Section 4.4, Log-Structured Context",
+     "page": 15,
+     "find": "KV reuse reduces follow-up latency by more than an order of magnitude."
+    },
+    {
+     "label": "Figure 4 caption, relocation is modeled",
+     "page": 9,
+     "find": "Relocation of the retained KV state is modeled, not measured."
+    }
+   ],
+   "aid": "**Scale.** On an RTX 5090 laptop (24 GB GPU, 192 GB RAM) LUMI runs DeepSeek-V4-Pro (1.6T) at 2.07 tokens/s decode, lossless. That is usable for short answers, slow for long ones.\n\n**Speed on identical hardware.** The headline 15× over oMLX is on one checkpoint, DeepSeek-V4.1-Flash FP8, which does *not* fit in the MacBook's 128 GiB, so oMLX is badly off its design point. On the eight MacBook checkpoints that do fit, LUMI is within 0.5% on three and 5-23% faster on five. Some baselines prefill faster. The authors state it directly: gains grow with the model-size to memory ratio.\n\n**Context.** Carrying the KV cache across turns takes follow-up time-to-first-token from about 3 s to 0.05-0.08 s with identical outputs. Extractive folding shrinks a 288K-token message to about 1.66K tokens and the needle is still found, but the folding tests are synthetic.\n\n**Search.** Over 20 queries FusedSearch returns 6.3× less text and finishes in a median 6.8 s vs 12.4 s, excluding model time; it reads fewer pages (1.85 vs 2.15 of 3).\n\n**Caution.** The KV *relocation* that makes LSC's cut cheap at large budgets (Figure 4) is a cost model, not a measurement, and its quality effect is not evaluated.",
+   "claims": [
+    {
+     "text": "On native FP8 DeepSeek-V4.1-Flash, which exceeds the MacBook's 128GiB of unified memory, LUMI decodes 15× and prefills 9.7× faster than oMLX.",
+     "page": 13,
+     "quote": "there LUMI decodes 15× and prefills 9.7× faster than oMLX"
+    },
+    {
+     "text": "On the eight MacBook checkpoints that fit in memory, LUMI's decode is within 0.5% of the baseline on three and 5 to 23% higher on five.",
+     "page": 13,
+     "quote": "of LUMI is within 0.5% of the baseline on three and 5 to 23% higher on five"
+    },
+    {
+     "text": "Carrying the KV cache across turns cut follow-up TTFT from about 3s to 0.05–0.08s.",
+     "page": 15,
+     "quote": "the TTFT of a follow-up turn decreases from about 3s to 0.05–0.08s, and the generated outputs are identical"
+    },
+    {
+     "text": "The relocation of the retained KV state in Figure 4 is modeled, not measured.",
+     "page": 9,
+     "quote": "Relocation of the retained KV state is modeled, not measured."
+    }
+   ],
+   "check": {
+    "kind": "choice",
+    "prompt": "You run a 35B model that fits comfortably in your Mac's unified memory. Based on Table 4, what speedup over a strong existing runtime should you expect from LUMI's decode?",
+    "choices": [
+     [
+      "Roughly parity to a modest gain (within a few percent up to about 23%).",
+      true
+     ],
+     [
+      "About 15×, as in the headline result.",
+      false
+     ],
+     [
+      "About 2.1×, matching the model-scale ratio.",
+      false
+     ],
+     [
+      "A slowdown, since LUMI always pays SSD reads.",
+      false
+     ]
+    ],
+    "why": "The 15× is for a checkpoint that exceeds memory. When the model fits, LUMI matches or modestly beats the baselines; the gains grow with model size relative to memory.",
+    "hint": "Check whether the 35B model fits in memory, and what happens on the checkpoints that fit."
+   }
+  },
+  {
+   "id": "new",
+   "title": "What is new, what is integration",
+   "minutes": 8,
+   "read": [
+    {
+     "label": "Related Work, local and offloaded inference",
+     "page": 4,
+     "find": "Local and offloaded inference."
+    },
+    {
+     "label": "Table 6, prior techniques measured beyond memory",
+     "page": 15,
+     "find": "Table 6Design choices of prior offloading systems"
+    }
+   ],
+   "aid": "Each piece has close relatives. Expert offloading, prefetching and CPU expert execution exist in prior MoE systems; LUMI builds on FreeToken's on-disk format and uses LES's expert scheduling on the iPhone. Prefix caching exists in vLLM and SGLang; trimming and summarizing history exist in agent frameworks; fusing tool calls echoes LLMCompiler and code-as-action work.\n\nWhat is new is mostly the regime and the combination: (1) an inclusive three-tier expert cache designed for an expert pool several times larger than *host* memory, not just larger than GPU memory; (2) evidence, re-implemented inside LUMI, that the usual offloading tricks stop helping there: speculative prefetching slows decoding by 20% because the experts that miss both caches are rare ones you cannot predict, and LFU or segmented LRU barely help because expert use is nearly uniform; (3) an explicit append-only rule plus hysteretic trimming that makes context compaction compatible with prefix caching, with a small cost analysis analogous to log-structured file systems.\n\nIncremental parts: the security layer (approval prompts, isolated browser, credential vault) is careful engineering rather than a new defense, and the runtime comparisons measure whole implementations, not single techniques.",
+   "claims": [
+    {
+     "text": "The authors state that most prior local MoE systems assume the expert pool fits in host memory.",
+     "page": 4,
+     "quote": "Most assume that the expert pool fits in host memory."
+    },
+    {
+     "text": "Speculative prefetching slowed DeepSeek-V4-Pro decoding by 20% when implemented in LUMI.",
+     "page": 14,
+     "quote": "Speculative prefetching slows decoding by 20%"
+    },
+    {
+     "text": "The authors note that paired comparisons measure runtimes as a whole, since the two runtimes differ in their whole implementation.",
+     "page": 13,
+     "quote": "these comparisons measure runtimes as a whole"
+    }
+   ],
+   "check": {
+    "kind": "choice",
+    "prompt": "Why does speculative expert prefetching, useful in earlier offloading systems, hurt once experts spill onto SSD?",
+    "choices": [
+     [
+      "The experts that miss both GPU and host caches are rarely used ones whose selection cannot be predicted from past routing, so prefetches mostly waste bandwidth.",
+      true
+     ],
+     [
+      "Prefetching changes the model's outputs, so it had to be disabled for bit-exactness.",
+      false
+     ],
+     [
+      "SSDs cannot serve more than one read at a time.",
+      false
+     ],
+     [
+      "The GPU has no free slots to prefetch into on any device.",
+      false
+     ]
+    ],
+    "why": "Only double misses could benefit, and the predictors cover at most 1-2% of them, far below the roughly 50% break-even, so the extra reads slow decoding.",
+    "hint": "Think about which experts are still missing after both the GPU and host caches have been checked."
+   }
+  },
+  {
+   "id": "recall",
+   "title": "Recall: plan a trimming policy",
+   "minutes": 5,
+   "recall": true,
+   "aid": "",
+   "check": {
+    "kind": "number",
+    "prompt": "Your local agent appends about Δ = 800 tokens per turn and uses hysteretic trimming with cut fraction ρ = 0.5 (after a cut, half the budget is kept). Assuming the KV cache of the previous turn is retained, how many tokens does it prefill per turn on average? (whole number)",
+    "answer": 1600,
+    "tolerance": 0.01,
+    "why": "Amortized prefill is Δ/(1−ρ) = 800/0.5 = 1600 tokens per turn, independent of the budget B.",
+    "hint": "The cost does not depend on B: each cycle re-prefills the retained part once and otherwise only appends Δ."
+   }
+  }
+ ]
+}

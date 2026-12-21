@@ -1,0 +1,253 @@
+{
+ "id": "arc-agi-3d",
+ "title": "ARC-AGI-3D",
+ "full": "ARC-AGI-3D: Benchmarking Task Execution from Abstract Goals in Simulated 3D Environments",
+ "authors": "Haoyuan Chen, Shuo Liang et al. · 2026",
+ "arxiv": "2612.28817",
+ "pdf": "https://arxiv.org/pdf/2612.28817",
+ "topic": "evaluation",
+ "blurb": "A physics-simulated 3D benchmark of 48 household and workplace tasks, each given once with a detailed and once with a vague instruction, that tests whether agents can work out what to do by looking around. The best agent setup solves 45.8% of variants against 88.1% for first-attempt humans.",
+ "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+ "steps": [
+  {
+   "id": "problem",
+   "title": "Vague goals in a 3D world",
+   "minutes": 6,
+   "read": [
+    [
+     "Section 1, Introduction",
+     3
+    ],
+    [
+     "Section 3.1, Task design and instruction abstraction",
+     5
+    ]
+   ],
+   "claims": [
+    [
+     "The authors argue that named action vocabularies in discrete 3D benchmarks leak available operations and targets in text.",
+     3,
+     "yet explicit skill names (e.g.,Slice,pick up the towel) leak available operations and targets in text"
+    ],
+    [
+     "Across the 96 variants, abstract prompts omit 66.49% of the reference semantic slots on average.",
+     3,
+     "yielding 96 variants whose abstract prompts omit 66.49%of reference semantic slots on average"
+    ],
+    [
+     "The authors note that static-plan evaluation removes motor errors but throws away closed-loop visual feedback.",
+     3,
+     "Static-plan evaluation removes motor errors yet discards closed-loop visual feedback"
+    ]
+   ],
+   "aid": "Ask a robot to \"prepare a hotel room for the next guest\" and it has to discover which cups are used, where the clean towels are and what the room's conventions are, by looking around and checking the effect of each action. The authors want to measure that decision-making part on its own.\n\nExisting benchmarks blur it in one of two ways. Continuous motor control lets a dropped grasp ruin a sound plan. Discrete benchmarks avoid that, but their menus of named skills (\"Slice\", \"pick up the towel\") tell the agent in text what it can do and to what.\n\nARC-AGI-3D has 12 scenes in five domains, each with four task levels: L1 direct execution, L2 scene-specific rules found by inspection, L3 longer workflows that need planning and memory, L4 a timed emergency injected into an L2 task. Every one of the 48 tasks comes in two wordings with the same start state and the same success check: a **standard** prompt (\"Return the books on the book cart to the shelves\") and an **abstract** one (\"Return the books\"). That gives 96 variants. Because only the wording differs, any score gap is due to the missing detail.",
+   "check": {
+    "kind": "choice",
+    "prompt": "Why does each task have a standard and an abstract prompt with the same start state and the same success predicates?",
+    "why": "Matched starts and predicates hold the task fixed; only the wording changes, which isolates the effect of instruction abstraction.",
+    "choices": [
+     [
+      "So that a difference in success can be attributed to the missing instruction detail rather than to a different task.",
+      true
+     ],
+     [
+      "So that the abstract prompt can be used for training and the standard one for testing.",
+      false
+     ],
+     [
+      "So that agents get two attempts at every task and the better one counts.",
+      false
+     ],
+     [
+      "So that humans and agents receive different instructions.",
+      false
+     ]
+    ],
+    "hint": "Ask what else could explain a score gap if the two prompts came with different scenes or success checks."
+   }
+  },
+  {
+   "id": "method",
+   "title": "Two tracks and an energy budget",
+   "minutes": 10,
+   "read": [
+    [
+     "Section 3.2, High-Level and Native tracks",
+     6
+    ],
+    [
+     "Figure 2, dual-track execution pipeline",
+     6
+    ],
+    [
+     "Section 3.3, Evaluation, energy budget, and validation",
+     7
+    ]
+   ],
+   "claims": [
+    [
+     "On the High-Level track, energy starts at 100 units: travel costs 1 unit/m, blocking 2 units/s, invalid interact calls 5 units, and first-time milestones restore up to 3.",
+     7,
+     "energy starts at 100 units: billed travel costs 1unit/m, sustained blocking drains 2units/s, invalidinteract calls deduct 5units, and first-time milestones restore up to 3units"
+    ],
+    [
+     "Humans issue one action per turn while agents may submit up to five per decision.",
+     6,
+     "Humans issue one action per turn; agents submit up to five per decision"
+    ]
+   ],
+   "aid": "**High-Level track** (the one evaluated). The agent drives a simulated Unitree G1 humanoid in MuJoCo with keyboard-like moves (0.05-2 m), turns, head pitch, waits, a camera switch between the head view and a third-person view, and a single generic `interact` command with no object id: it acts on the nearest eligible thing in front of the robot. Agents may send up to five actions per decision; humans one per turn.\n\n**Energy budget.** Each episode starts at 100 units. Travel costs 1 unit per metre, being blocked costs 2 units per second, an invalid `interact` costs 5, and each first-time milestone gives back up to 3 (capped at 100). At 0 the episode fails. This punishes wandering and trial-and-error clicking.\n\n**Scores.** Primary: did the task predicate hold before termination. Diagnostics: final milestone fraction, energy, and **workflow coverage** $U = 100\\,|\\hat S \\cap S|/|S|$, the share of the necessary stages $S$ that the agent states in its public text.\n\n**Native track.** Same 48 tasks, but timed base velocities, joint and gripper targets across five robots, with physical checks (the object must settle and contact must end). The authors only verify that each task is physically solvable by replaying privileged-state plans; no agent is evaluated on it.",
+   "check": {
+    "kind": "number",
+    "prompt": "An agent starts with 100 energy, walks 30 m, is blocked against a wall for 4 s, makes 3 invalid interact calls and reaches 2 first-time milestones worth the full 3 units each. How much energy is left? (whole number)",
+    "why": "100 - 30 (travel) - 8 (blocking) - 15 (invalid interacts) + 6 (milestones) = 53.",
+    "answer": 53.0,
+    "tolerance": 0.5,
+    "hint": "Blocking is charged per second, not per event."
+   }
+  },
+  {
+   "prediction": {
+    "prompt": "VISTA, the strongest configuration, keeps a structured visual memory and can look around before acting. Compare its success on the 48 standard prompts with the 48 abstract ones. Which do you expect?",
+    "options": [
+     "About the same: exploring the scene recovers the missing detail.",
+     "Clearly fewer tasks solved under abstract prompts."
+    ],
+    "correct": 1,
+    "why": "Exploration recovers much of the stated workflow but not all the execution: the authors report VISTA dropping from 25/48 to 19/48 under abstract prompts."
+   },
+   "id": "results",
+   "title": "Agents versus first-try humans",
+   "minutes": 14,
+   "read": [
+    [
+     "Section 4.2, Main results and Table 2",
+     8
+    ],
+    [
+     "Section 4.3, Interactive recovery",
+     9
+    ],
+    [
+     "Section 4.4, Active observation",
+     10
+    ],
+    [
+     "Section 4.6, Emergency response",
+     12
+    ]
+   ],
+   "claims": [
+    [
+     "Humans reach 88.1% first-attempt success (846/960), while the best automated configuration, VISTA on GPT-6 Astra, completes 44/96 (45.8%).",
+     8,
+     "human participants achieve an88.1%first-attempt success rate (846/960), whereas the strongest automated configuration, VISTA with Astra, completes44/96"
+    ],
+    [
+     "The authors conclude that visual exploration mitigates the initial abstraction bottleneck but does not remove execution loss in capable agents.",
+     10,
+     "Thus, visual exploration substantially mitigates the initial abstraction bottleneck but does not eliminate execution loss in capable agents."
+    ],
+    [
+     "Keeping multi-view context across turns reduces redundant camera cycling and frees decision steps for physical execution.",
+     10,
+     "Retaining multi-view context across turns reduces redundant camera cycling and frees decision steps for physical execution."
+    ],
+    [
+     "Only 19 of 231 triggered emergency events are resolved after onset, and only three of those trials also finish the main task.",
+     12,
+     "Overall, only 19 of 231 triggered events resolve after onset (ER≤ 13.6%) and only three also finish the main task"
+    ]
+   ],
+   "aid": "Ten configurations ran the 96 variants (plus 24 L2-to-L3 transfer chains): six base models in a minimal stateless harness (H0: current views, a short note, the last 40 steps), two CLI agents (Claude Code with Opus 5.5, Codex CLI with GPT-6 Astra), and two specialised harnesses on Astra (VISTA with structured visual memory, Continual Harness with self-adapting skills).\n\n- **Scaffolding matters a lot.** On the same Astra model, H0 solves 17/96, Continual Harness 23, Codex CLI 39, VISTA 44. Twenty first-try humans: 846/960.\n- **Abstraction.** Vague prompts sharply cut how much of the workflow agents state up front, but looking around recovers much of it. Strong agents still lose some tasks under abstract prompts (VISTA 25 to 19 of 48), as do humans (91.3% to 85.0%).\n- **Looking efficiently.** Memory-keeping harnesses switch cameras less and finish more.\n- **Emergencies** are nearly unsolved. The authors define the immediate handling rate IR = share of *reported* events where the next action addresses the event, and the event resolution rate ER = share of *triggered* events that get resolved.\n\nCaveats: one scored run per variant on a single public seed; configurations differ in prompts, tools and token budgets (VISTA uses about 4.3x the tokens of H0 Astra), so these are whole-system comparisons; event reports are judged offline by AI-assisted review without a human reliability check.",
+   "check": {
+    "kind": "number",
+    "prompt": "Humans solved 846 of 960 trials and VISTA 44 of 96 variants. How many percentage points apart are their success rates? (1 decimal)",
+    "why": "846/960 = 88.1% and 44/96 = 45.8%; the gap is about 42.3 points, so even the best scaffolded agent fails more than half the tasks humans usually solve on the first try.",
+    "answer": 42.3,
+    "tolerance": 0.2,
+    "hint": "Convert both to percentages before subtracting."
+   }
+  },
+  {
+   "id": "new",
+   "title": "What is new and what is limited",
+   "minutes": 7,
+   "read": [
+    [
+     "Section 2, Related work and Table 1",
+     4
+    ],
+    [
+     "Instruction specificity and implicit intent",
+     5
+    ],
+    [
+     "Section 5, Limitations and outlook",
+     13
+    ]
+   ],
+   "claims": [
+    [
+     "Unlike earlier work comparing separate splits, the authors pair all 48 multi-step tasks with standard and abstract descriptions under identical states and predicates.",
+     5,
+     "we pair all 48 multi-step tasks with standard and abstract descriptions under identical states and predicates"
+    ],
+    [
+     "Because of the cost of 1,200 full-episode runs, the High-Level evaluation uses a single public seed.",
+     13,
+     "Given the compute cost of 1,200 full-episode multimodal runs, our High-Level evaluation uses a single public seed (seed 42)"
+    ],
+    [
+     "Autonomous observation-only evaluation on the Native track is left as an open community track because current visuomotor policies do not cover all 48 tasks.",
+     7,
+     "autonomous observation-only evaluation on the Native track is established as an open community track"
+    ]
+   ],
+   "aid": "Each ingredient has a predecessor that the paper cites: ARC-AGI-3 does interactive rule discovery calibrated against first-try humans, but in 2D grids without language goals; LongAct and IntentionNav compare detailed and concise instructions, but as separate splits or for navigation only; HAZARD and TARSphere add disruptions during a task. The new part is putting them together in one 3D suite: **instance-wise paired** standard/abstract prompts on all 48 multi-step tasks, a generic `interact` with no skill names, an energy budget, timed L4 emergencies, an L2-to-L3 experience-transfer protocol, and same-interface human baselines.\n\nThe incremental or unfinished parts should be read plainly. The Native track, which is the part that would test real robot control, is specified and checked for solvability, but no agent is scored on it; it is released as an open track. All agent results come from one public seed, with private seeds left for future releases. The ten configurations are complete systems with different prompts, memory and budgets, so the leaderboard ranks systems, not models. The 66.49% implicitness figure rests on human annotation of semantic slots.",
+   "check": {
+    "kind": "choice",
+    "prompt": "Which statement about what the paper establishes is accurate?",
+    "why": "Native-track autonomy is an open track; the configurations differ in harness, prompts and budgets; one public seed is used; and LongAct and IntentionNav already compared instruction detail, though not as instance-wise pairs across all tasks.",
+    "choices": [
+     [
+      "It shows that GPT-6 Astra is a better model than Claude Opus 5.5 at embodied control, since harnesses were held fixed.",
+      false
+     ],
+     [
+      "It is the first benchmark to compare detailed and concise instructions in 3D homes.",
+      false
+     ],
+     [
+      "It scores agents only on the High-Level track; the Native track is verified as solvable but not used to evaluate agents.",
+      true
+     ],
+     [
+      "Its results are averaged over many random seeds, so layout memorisation is ruled out.",
+      false
+     ]
+    ],
+    "hint": "Check which track agents were actually scored on, how many seeds were used and whether harnesses were held fixed."
+   }
+  },
+  {
+   "id": "recall",
+   "title": "Recall: score an emergency run",
+   "minutes": 4,
+   "recall": true,
+   "aid": "",
+   "check": {
+    "kind": "number",
+    "prompt": "A new agent runs the 24 L4 tasks. The emergency triggers in 20 of them; the agent publicly reports it in 10; in 4 of those its next action addresses the event; the event gets resolved in 3 trials. What is its event resolution rate ER, in percent? (1 decimal)",
+    "why": "ER is conditioned on triggered events: 100 x 3/20 = 15.0%. The immediate handling rate is conditioned on reports instead: 100 x 4/10 = 40%.",
+    "answer": 15.0,
+    "tolerance": 0.1,
+    "hint": "ER divides by the events that triggered, not by the 24 tasks or by the reports."
+   }
+  }
+ ],
+ "submitted": "2026-12-17",
+ "drafted": {
+  "model": "claude-opus-5-5"
+ }
+}

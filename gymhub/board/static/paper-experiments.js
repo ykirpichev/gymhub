@@ -334,5 +334,95 @@ const paperExperiments = {
     calculate:(n,s)=>[(-6+n*s)/(2+n),-3],
     python:"print((-6 + count * score) / (2 + count), (-2 - 4) / 2)",
     steps:"Add all log scores and divide by the full count.|Mask silent units from both numerator and denominator.|Compare averages. Easy silence can raise the unmasked score with identical speech."
+  },
+  "2612.11568": {
+    page:5, title:"Does a wider top guess pay off?",
+    concept:"An 8-line reply has one gold line, line 3, that the next user message addresses. The top predicted group P1 is a run of consecutive lines.",
+    inputs:[["start","First line of P1",[1,2,3,4],2],["size","Lines in P1",[1,2,3,4],2]],
+    rows:["Hit@1","Precision@1"],
+    calculate:(s,k)=>{const h=s<=3&&s+k-1>=3?1:0;return [h,h/k];},
+    python:"hit = 1 if start <= 3 <= start + size - 1 else 0\nprint(hit, hit / size)",
+    steps:"List the lines in P1, from the first line through size lines.|Hit@1 is 1 if P1 contains gold line 3.|Precision@1 divides the gold lines found by the size of P1, so wide guesses score lower."
+  },
+  "2612.18501": {
+    page:5, title:"How much does the milestone cap cost?",
+    concept:"A verified result q maps linearly to points: 0 at a lower anchor of 40, 20 at a reference of 50 and 100 at an advance target of 56. The milestone reached caps the score.",
+    inputs:[["level","Milestone L",[0,1,2,3,4],3],["q","Verified result q",[40,45,50,53,56],53]],
+    rows:["Points π(q)","Milestone cap","Final score"],
+    calculate:(l,q)=>{const pi=q<=50?2*(q-40):20+80*(q-50)/6;const c=[10,15,20,50,100][l];return [pi,c,Math.min(c,pi)];},
+    python:"pi = 2 * (q - 40) if q <= 50 else 20 + 80 * (q - 50) / 6\ncap = [10, 15, 20, 50, 100][level]\nprint(pi, cap, min(cap, pi))",
+    steps:"Interpolate q between the anchors to get π(q).|Look up the cap for the milestone reached.|Take the minimum. Beating the reference without reaching L4 earns at most 50."
+  },
+  "2612.19038": {
+    page:6, title:"Why put the camera in the prompt?",
+    concept:"The model writes a metric 3D box as text, and camera intrinsics are written into the prompt. Under a pinhole camera, an object 200 pixels right of the image center sits at x = 200·z/f metres.",
+    inputs:[["focal","Focal length (px)",[500,1000,2000],1000],["depth","Depth z (m)",[2,4,8],4]],
+    rows:["Center x (m)","Pixel width of a 1.8 m car"],
+    calculate:(f,z)=>[200*z/f,f*1.8/z],
+    python:"print(200 * depth / focal, focal * 1.8 / depth)",
+    steps:"Fix the object's pixel offset from the image center.|Scale by depth over focal length to get metres.|Change the focal length: the same pixels now mean a different metric box, so the model needs the intrinsics."
+  },
+  "2612.22396": {
+    page:13, title:"How many views does World Memory keep?",
+    concept:"Each round, an entity's memory is its compatible old references plus new segmented crops, capped at four images. References that no longer match a changed appearance are discarded first.",
+    inputs:[["old","Compatible old references",[0,1,2,3,4],2],["new","New crops this round",[0,1,2,4,6],2]],
+    rows:["Candidates","References kept","Dropped by the cap"],
+    calculate:(o,n)=>[o+n,Math.min(o+n,4),Math.max(o+n-4,0)],
+    python:"candidates = old + new\nprint(candidates, min(candidates, 4), max(candidates - 4, 0))",
+    steps:"Pool the compatible old references with this round's crops.|Keep at most four, preferring clear and complementary views.|The rest are dropped, so memory stays compact across rounds."
+  },
+  "2612.22573": {
+    page:5, title:"How much does a polar patch count in the loss?",
+    concept:"ERP cells near the poles cover little of the sphere, so each patch error is weighted by cos φ. Average an equator patch with error 1 and a second patch at latitude φ with error E.",
+    inputs:[["lat","Latitude φ (°)",[0,30,60,75,85],60],["err","Error E",[0,1,2,4,8],4]],
+    rows:["Plain mean","Weight cos φ","Weighted mean D"],
+    calculate:(p,e)=>{const w=Math.cos(p*Math.PI/180);return [(1+e)/2,w,(1+w*e)/(1+w)];},
+    python:"import math\nw = math.cos(math.radians(lat))\nprint((1 + err) / 2, w, (1 + w * err) / (1 + w))",
+    steps:"Weight the equator patch by cos 0° = 1.|Weight the second patch by cos φ.|Divide the weighted error sum by the weight sum. Near the poles the over-sampled patch barely moves the loss."
+  },
+  "2612.22951": {
+    page:5, title:"What 2D box does the video model see?",
+    concept:"The engine projects a 3D box under the camera and keeps the tight rectangle around its visible pixels. Take a 2 m wide box centered on the view axis, focal length 0.5 in image widths, and a nearer box hiding everything left of an edge.",
+    inputs:[["depth","Depth (m)",[2,4,8,16],4],["edge","Occluder edge",[0,.3,.5,.7],.5]],
+    rows:["Projected width","Visible left edge","Visible width"],
+    calculate:(z,o)=>{const l=.5-.5/z,r=.5+.5/z;return [r-l,Math.min(Math.max(l,o),r),Math.max(r-Math.max(l,o),0)];},
+    python:"left = 0.5 - 0.5 * 1 / depth\nright = 0.5 + 0.5 * 1 / depth\nvisible_left = min(max(left, edge), right)\nprint(right - left, visible_left, max(right - max(left, edge), 0))",
+    steps:"Project both box edges: farther boxes shrink toward the center.|Cut away the part behind the nearer box.|Keep the tight rectangle of what remains. Width 0 means the entity is fully hidden and omitted."
+  },
+  "2612.23279": {
+    page:12, title:"Does one layer dominate the mix?",
+    concept:"The front-end mixes all encoder hidden states with a softmax over one learned scalar per layer. Give one layer a logit d above the rest, which all sit at 0.",
+    inputs:[["d","Logit lead d",[0,.5,1,2,4],1],["layers","Hidden states",[5,13,25],25]],
+    rows:["Favoured layer weight","Each other layer","Favoured ÷ uniform"],
+    calculate:(d,n)=>{const z=Math.exp(d)+n-1;return [Math.exp(d)/z,1/z,n*Math.exp(d)/z]},
+    python:"import math\nz = math.exp(d) + layers - 1\nprint(math.exp(d) / z, 1 / z, layers * math.exp(d) / z)",
+    steps:"Exponentiate each layer's scalar.|Divide by the sum so the weights add to 1.|Compare the favoured weight with 1/L. Equal scalars give a plain average of all layers."
+  },
+  "2612.28817": {
+    page:7, title:"Does wandering drain the energy budget?",
+    concept:"A High-Level episode starts at 100 energy units; travel, blocking and invalid interact calls cost energy, and first-time milestones give some back. Suppose the agent is also blocked for 4 s and reaches two milestones worth 3 each.",
+    inputs:[["metres","Metres walked",[10,30,50,70,90],30],["invalid","Invalid interacts",[0,1,3,5,10],3]],
+    rows:["Travel cost","Blocking and invalid calls","Energy left (0 = fail)"],
+    calculate:(m,k)=>[m,2*4+5*k,Math.max(0,100-m-(2*4+5*k)+2*3)],
+    python:"penalty = 2 * 4 + 5 * invalid\nprint(metres, penalty, max(0, 100 - metres - penalty + 2 * 3))",
+    steps:"Charge one unit per metre walked.|Add 2 per blocked second and 5 per invalid interact.|Subtract from 100 and add the milestone refunds. Trial-and-error clicking can end the episode."
+  },
+  "2612.29160": {
+    page:7, title:"How much time does overlapping expert copies save?",
+    concept:"A layer needs some experts that only the SSD holds and some that are already in host RAM. Suppose an SSD read takes 4 ms per expert and a host-to-GPU copy takes 1 ms per expert.",
+    inputs:[["misses","SSD misses",[0,1,2,4],2],["host","Host-only hits",[0,2,4,8],4]],
+    rows:["Serial ms","Overlapped ms","Time saved ms"],
+    calculate:(m,h)=>[4*m+(h+m),Math.max(4*m,h)+m,4*m+(h+m)-(Math.max(4*m,h)+m)],
+    python:"serial = 4 * misses + (host + misses) * 1\noverlap = max(4 * misses, host * 1) + misses * 1\nprint(serial, overlap, serial - overlap)",
+    steps:"Add the SSD reads and every host-to-GPU copy for the serial time.|Copy the host hits while the SSD read runs, then copy the misses.|Subtract. Only the order changes, so the layer's output is the same."
+  },
+  "2612.29238": {
+    page:23, title:"Can a frozen video pass the memory test?",
+    concept:"A memory test compares a return frame with the earlier frame from the same viewpoint. Suppose a gate credits the match only when the camera first moved at least 0.5 pose units away.",
+    inputs:[["similarity","Return similarity",[.5,.7,.9,1],1],["departure","Farthest distance from start",[0,.25,.5,.75,1],0]],
+    rows:["Similarity score","Gate passed (1 = yes)","Credited revisit score"],
+    calculate:(s,d)=>[s,d>=.5?1:0,d>=.5?s:0],
+    python:"gate = 1 if departure >= 0.5 else 0\nprint(similarity, gate, similarity * gate)",
+    steps:"Measure how similar the return frame is to the earlier frame.|Check from the camera poses that the camera really left.|Credit the similarity only when the gate passes. A frozen video matches perfectly but never leaves."
   }
 };
