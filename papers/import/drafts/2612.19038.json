@@ -1,0 +1,302 @@
+{
+  "short": "ArcheOne-3D",
+  "topic": "vision",
+  "blurb": "ArcheOne-3D fine-tunes a 4B multimodal LLM to read an image plus an instruction (\"something to keep food fresh\", \"the bottle nearest the rightmost worker\") and write metric 3D bounding boxes directly as JSON text. The interesting part is the claim that data scale, not special 3D heads, is what the model needs.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "From 2D answers to 3D boxes",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 2,
+          "find": "Existing MLLM-based visual 3D detectors adopt a chain-of-sight"
+        },
+        {
+          "label": "Section 3, ArcheOne-3D-Data",
+          "page": 4,
+          "find": "ArcheOne-3D-Data Dataset"
+        }
+      ],
+      "aid": "**Monocular 3D grounding** means: from one image, find the object the user means and output its box in metric 3D space (center in metres, size, orientation). Robots and cars need this, and instructions are often indirect: \"I want to remove smoke while cooking\" refers to a range hood.\n\nTwo existing families fall short in different ways. **Specialist 3D detectors** predict accurate boxes but take only category labels or 2D prompts, not free-form language. **MLLM-based approaches** mostly use a *chain of sight*: find the target in the 2D image, then lift that 2D region to 3D. The decision about *which* object is meant is made in 2D, which is a problem when the instruction is about 3D relations (\"nearest\", \"5-15 m from\") that look different in the image plane.\n\nThe authors bet that an ordinary MLLM can learn to answer in 3D directly if it sees enough instruction-to-3D-box examples. So the first contribution is data: they take existing 3D detection images and boxes and generate millions of instructions of seven types, from plain labels and 2D prompts to category-free descriptions, knowledge reasoning and spatial reasoning.",
+      "claims": [
+        {
+          "text": "The authors describe existing MLLM-based 3D detectors as first localizing 2D regions and then lifting them to 3D boxes.",
+          "page": 2,
+          "quote": "Existing MLLM-based visual 3D detectors adopt a chain-of-sight (CoS) paradigm that first localizes 2D regions and then lifts them to 3D bounding boxes"
+        },
+        {
+          "text": "They posit that MLLMs can learn native 3D grounding without extra representation-enhancement designs.",
+          "page": 2,
+          "quote": "We posit that MLLMs inherently have the potential to learn native 3D grounding without additional representation-enhancement designs."
+        },
+        {
+          "text": "Their dataset has 858K images with depth maps, 4.69M 3D boxes over 13.5K categories, and 8.50M instruction-response pairs.",
+          "page": 4,
+          "quote": "ArcheOne-3D-Data comprises 858K images with corresponding depth maps, 4.69M 3D bounding boxes spanning 13.5K object categories, and 8.50M instruction-response pairs"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why, according to the authors, is a 2D-first chain-of-sight model a poor fit for an instruction like \"the pillow nearest the wooden nightstand\"?",
+        "choices": [
+          [
+            "The target is chosen in the image plane, but nearness in metric 3D can differ from what looks near in the 2D projection.",
+            true
+          ],
+          [
+            "Chain-of-sight models cannot output any 3D box at all.",
+            false
+          ],
+          [
+            "Pillows and nightstands are missing from all existing 3D detection datasets.",
+            false
+          ],
+          [
+            "Chain-of-sight models cannot read natural-language instructions.",
+            false
+          ]
+        ],
+        "why": "The paper notes that targets may be specified through relations in metric 3D space that differ from their 2D image relations; a 2D-first pipeline picks the target before reasoning in 3D.",
+        "hint": "Consider where the target is picked in a chain-of-sight pipeline, and whether 2D and 3D nearness always agree."
+      }
+    },
+    {
+      "id": "method",
+      "title": "A plain MLLM with two input adapters and text-box output",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Figure 3, architecture",
+          "page": 6,
+          "find": "Architecture of ArcheOne-3D"
+        },
+        {
+          "label": "Section 4.1, spatial encoding",
+          "page": 5,
+          "find": "Multimodal Input Encoding"
+        },
+        {
+          "label": "Section 4.3, training strategy",
+          "page": 7,
+          "find": "Depth-optional Training"
+        }
+      ],
+      "aid": "The backbone is Qwen3.5-4B with its usual vision encoder. Three additions:\n\n- **Optional depth branch.** An RGB-D encoder (Lingbot-Depth) produces features, resized to the visual token grid and projected by a small aligner, then fed as a *separate* set of tokens rather than added into the visual tokens.\n- **2D prompts as features, not text.** Points and 2D boxes go through SAM2's prompt encoder and their own aligners, because tokenized digits lose numeric closeness. Camera intrinsics, by contrast, are just written into the text prompt.\n- **Output as JSON text.** For each object the model writes a label and a 9-number box:\n\n$$\\hat b = (\\hat c, \\hat d, \\hat R)$$\n\ncenter $(x,y,z)$ in metres, size $(w,h,l)$, and rotation (roll, pitch, yaw).\n\nTraining is one stage over all seven tasks with the normal next-token loss: no box regression head, no geometric loss. Depth tokens are dropped for half of the samples (the whole depth branch is bypassed, not fed RGB only), so the LLM must also learn metric 3D from RGB. The vision and depth encoders stay frozen; the LLM and aligners are fully fine-tuned for 2 epochs.",
+      "claims": [
+        {
+          "text": "Depth features enter as a separate set of input tokens instead of being fused into the visual features.",
+          "page": 5,
+          "quote": "we treat depth features as a separate set of input tokens rather than fusing them directly"
+        },
+        {
+          "text": "Camera parameters are written directly as text, unlike 2D point and box prompts.",
+          "page": 6,
+          "quote": "In contrast, camera parameters are encoded directly as text"
+        },
+        {
+          "text": "All seven tasks share one output format and the standard language-modeling objective, with no task-specific heads or geometric losses.",
+          "page": 7,
+          "quote": "are optimized using the standard autoregressive language modeling objective, without task-specific heads or geometric losses"
+        },
+        {
+          "text": "Spatial tokens are removed at random from half of the training samples.",
+          "page": 7,
+          "quote": "we randomly remove spatial tokens from half of the training samples"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do the authors skip the entire depth branch for samples without depth, instead of running Lingbot-Depth on the RGB image alone?",
+        "choices": [
+          [
+            "So the LLM itself must learn metric 3D estimation from visual tokens rather than relying on an external pretrained spatial encoder.",
+            true
+          ],
+          [
+            "Because Lingbot-Depth cannot process an RGB image without depth.",
+            false
+          ],
+          [
+            "To halve training cost, with no expected effect on what the model learns.",
+            false
+          ],
+          [
+            "Because the 2D prompt encoder replaces the depth branch when depth is missing.",
+            false
+          ]
+        ],
+        "why": "The paper says Lingbot-Depth could take RGB alone, but bypassing it avoids dependence on that encoder and pushes the backbone to learn 3D from RGB; this also lets the depth encoder be dropped downstream.",
+        "hint": "Re-read the depth-optional training paragraph: what would the model lean on if the branch always ran?"
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "On out-of-domain ScanNet without depth input, compare ArcheOne-3D with the specialist detector WildDet3D (also without depth) on AP_D. Which direction do you expect?",
+        "options": [
+          "ArcheOne-3D scores higher than WildDet3D.",
+          "ArcheOne-3D scores lower than WildDet3D."
+        ],
+        "correct": 1,
+        "why": "In unseen indoor scenes, RGB-only metric 3D is harder for the MLLM than for a detector trained on more diverse sources. Table 4 reports 36.4 AP_D for ArcheOne-3D against 56.5 for WildDet3D; only with depth does ArcheOne-3D lead (59.9)."
+      },
+      "id": "results",
+      "title": "In-domain, out-of-domain, and robots",
+      "minutes": 13,
+      "read": [
+        {
+          "label": "Table 3, main results",
+          "page": 7,
+          "find": "Main results on our evaluation set"
+        },
+        {
+          "label": "Table 4, out-of-domain results",
+          "page": 8,
+          "find": "Out-of-domain Results"
+        },
+        {
+          "label": "Section 5.6, embodied manipulation",
+          "page": 10,
+          "find": "Embodied Manipulation Transfer"
+        }
+      ],
+      "aid": "Two metrics: **AP_I** matches by 3D IoU (center, size and rotation must all be right), **AP_D** matches by center distance relative to object size (easier). \n\n**In-domain** (test set built from WildDet3D-Bench images with the same pipeline as the training data): without depth, overall AP_I 11.2 / AP_D 27.3, ahead of every baseline without depth, including the 9B RynnBrain. Specialist detectors got instructions converted to 2D box prompts by Qwen3.5-4B, so part of their gap is that conversion. With depth, AP_D 66.4 vs 36.8 for WildDet3D with depth. Absolute IoU-based numbers stay low without depth. The authors also removed images that overlap coco_train.\n\n**Out of domain** the picture is mixed. With depth, it wins on ScanNet, Stereo4D and SUNRefer. *Without* depth it trails WildDet3D on ScanNet (36.4 vs 56.5 AP_D) and Stereo4D. SUNRefer is evaluated with no fine-tuning, while baselines were fine-tuned on it.\n\n**Robots:** a VLA policy initialized from ArcheOne-3D instead of Qwen3.5-4B reaches 56.3 vs 52.1 on RoboTwin2.0 and 97.5 vs 97.3 on LIBERO: one recipe, two benchmarks, clean setting only. Data scaling helps with diminishing returns; ablations use 10% of the data.",
+      "claims": [
+        {
+          "text": "Without depth, ArcheOne-3D reaches overall AP_I of 11.2% and AP_D of 27.3%, ahead of specialist detectors and spatial-aware MLLMs.",
+          "page": 8,
+          "quote": "Without depth input, ArcheOne-3D achieves overall API and APD scores of 11.2% and 27.3%, respectively, outperforming both specialist detectors and spatial-aware MLLMs."
+        },
+        {
+          "text": "Depth raises overall AP_D from 27.3% to 66.4% and AP_I from 11.2% to 34.9%.",
+          "page": 9,
+          "quote": "incorporating depth further improves overall APD from 27.3% to 66.4%, while more than tripling API from 11.2% to 34.9%"
+        },
+        {
+          "text": "About 44.9% of WildDet3D-Bench images come from the coco_train set, so the authors exclude those samples.",
+          "page": 7,
+          "quote": "we find that approximately 44.9% of the images in WildDet3D-Bench originate from the coco_train set"
+        },
+        {
+          "text": "On SUNRefer the model is evaluated without fine-tuning, and its training data have no instructions for SUN RGB-D images.",
+          "page": 9,
+          "quote": "our model is evaluated without specific fine-tuning, and our training data contain no natural-language instructions associated with SUN RGB-D"
+        },
+        {
+          "text": "A VLA initialized from ArcheOne-3D improves RoboTwin2.0 C2C by 4.2% and LIBERO by 0.2%.",
+          "page": 10,
+          "quote": "ArcheOne-3D achieves a 4.2% improvement on RoboTwin2.0 C2C while maintaining an advantage of 0.2% on LIBERO"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "By what factor does adding depth multiply ArcheOne-3D's overall AP_I in Table 3 (11.2 without depth, 34.9 with)? (two decimals)",
+        "answer": 3.12,
+        "tolerance": 0.02,
+        "why": "34.9 / 11.2 ≈ 3.12, the \"more than tripling\" in the text. The IoU-based metric gains more in relative terms than AP_D (27.3 to 66.4, about 2.4×) because it also needs size and orientation right, which depth helps with.",
+        "hint": "Divide the with-depth value by the without-depth value."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, what is incremental",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 2, related work",
+          "page": 3,
+          "find": "Monocular 3D Grounding"
+        },
+        {
+          "label": "Table 1, dataset comparison",
+          "page": 4,
+          "find": "Comparisonwithrepresentative3Ddetectionandgroundingdatasets"
+        },
+        {
+          "label": "Section 5.5, ablation of model designs",
+          "page": 10,
+          "find": "First, we examine how depth information is incorporated"
+        }
+      ],
+      "aid": "The images and 3D boxes are not new: they are filtered from existing in-the-wild 3D detection collections (Omni3D, WildDet3D-Data), and WildDet3D already accepts text and 2D prompts with optional depth. Cube-LLM already explored reasoning-guided 3D grounding with an MLLM, and spatial foundation models already output 3D boxes for categories.\n\nWhat is new is mostly **scale and breadth of instructions**: 8.50M instruction-response pairs across seven task types, generated and filtered with MLLMs, which the authors say is the largest image-based 3D instruction dataset in their comparison. The model itself is deliberately ordinary: a standard MLLM, frozen encoders, small aligners, text output. Its design choices are small but measured: in a 10%-data ablation, separate depth tokens beat depth as 3D positional embeddings, an RGB-D depth encoder beats RGB-only or depth-only encoders, and feature-encoded 2D prompts beat 2D prompts written as text.\n\nThe headline idea, that data alone teaches native 3D grounding, is supported for in-domain data; out of domain without depth the evidence is weaker (see Results).",
+      "claims": [
+        {
+          "text": "The authors note WildDet3D already accepts text and 2D prompts and optional depth at inference.",
+          "page": 3,
+          "quote": "a unified geometry-aware model that natively accepts text and 2D prompts and supports optional depth input at inference time"
+        },
+        {
+          "text": "They say Cube-LLM also explores reasoning-guided 3D grounding but with far fewer scenes and categories.",
+          "page": 4,
+          "quote": "although Cube-LLM [10] also explores reasoning-guided 3D grounding, its dataset covers far fewer scenes and categories than ours"
+        },
+        {
+          "text": "Fusing depth as 3D positional embeddings instead of separate spatial tokens lowers performance with and without depth.",
+          "page": 10,
+          "quote": "Replacing independent spatial tokens with 3D positional embeddings (3D PE) fused into visual tokens degrades performance both with and without depth input."
+        },
+        {
+          "text": "Gains from more training data shrink as data grows, suggesting saturation.",
+          "page": 10,
+          "quote": "the performance gains gradually diminish as the data scale increases, suggesting a trend toward saturation"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement best separates what is new from what is reused?",
+        "choices": [
+          [
+            "The images and 3D boxes come from existing datasets; the millions of instructions across seven task types and the plain text-output MLLM trained on them are the contribution.",
+            true
+          ],
+          [
+            "The paper introduces the first model that accepts text prompts and optional depth for 3D boxes.",
+            false
+          ],
+          [
+            "The main novelty is a new 3D box regression head with a geometric loss.",
+            false
+          ],
+          [
+            "The paper is the first to collect in-the-wild images with 3D box annotations.",
+            false
+          ]
+        ],
+        "why": "WildDet3D already took text, 2D prompts and depth; the images come from Omni3D/WildDet3D-Data; the model uses no box head or geometric loss. The new parts are the instruction data and the direct 3D-native MLLM recipe.",
+        "hint": "Check where the images and boxes come from, and what WildDet3D could already do."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Can you apply it?",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "You plan to use ArcheOne-3D on a warehouse robot with RGB only (no depth sensor), in scenes unlike its training images. The tasks are simple: \"find all pallets\". A specialist 3D detector trained on more diverse data is also available. Based on the paper's results, what is the most reasonable expectation?",
+        "choices": [
+          [
+            "The specialist may localize boxes better for plain label queries; ArcheOne-3D's clearer advantage is on complex instructions and when depth is available.",
+            true
+          ],
+          [
+            "ArcheOne-3D will clearly win, since it beat every baseline on every benchmark.",
+            false
+          ],
+          [
+            "ArcheOne-3D cannot run without depth, because the depth branch is required at inference.",
+            false
+          ],
+          [
+            "Both will score near zero, since monocular 3D grounding without depth is impossible.",
+            false
+          ]
+        ],
+        "why": "Without depth it trailed WildDet3D on ScanNet and Stereo4D out of domain, and its in-domain margin on label prompts was small; its gains were largest on reasoning instructions and with depth.",
+        "hint": "Look back at the out-of-domain rows without depth and at the label-prompt margin."
+      }
+    }
+  ]
+}

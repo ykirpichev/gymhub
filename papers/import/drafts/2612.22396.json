@@ -1,0 +1,312 @@
+{
+  "short": "HiDream-O1-Video and HiDream-A1",
+  "topic": "vision",
+  "blurb": "A technical report on two routes to video that gets physics and cause-and-effect right: HiDream-O1-Video, a joint text-video-audio generator, and HiDream-A1, where a coding agent builds and edits a game-engine world and a diffusion model renders it. Worth reading for the engine-plus-renderer design and for the new API World Bench that tests whether instructed changes actually happen.",
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Looking right versus being right",
+      "minutes": 6,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 3,
+          "find": "The intelligence of a video generation model is not determined by how many pixels it produces"
+        },
+        {
+          "label": "Two complementary paths",
+          "page": 4,
+          "find": "Visual fidelity remains essential, but it is not sufficient."
+        }
+      ],
+      "aid": "A video model can produce sharp frames and smooth motion and still show a beam floating after its support is removed, a collision with no consequence, or a sound with no event behind it. The report calls the ability to avoid such errors **physical and causal intelligence**: motion that follows the applicable rules, and events whose consequences follow in the right order and stay in place later.\n\nThe bar rises in steps: a thrown ball should fly and land plausibly; removing its support should change what happens next; changing a physical parameter (say, gravity) should change the trajectory; a later instruction should act on the world left by earlier ones rather than start a fresh scene.\n\nHiDream presents two models aimed at this:\n\n- **HiDream-O1-Video**: a native generator of video and audio together, 1080p, 5-20 s, which tries to *learn* coherent events.\n- **HiDream-A1** (also called HiDream-API-World): a coding agent writes programs that build and change a world in a game engine (such as Godot); the engine simulates; a video diffusion model renders the result to look real.\n\nThe authors stress this is an operational definition and a shared goal, not a numerical intelligence scale.",
+      "claims": [
+        {
+          "text": "The authors define a video model's intelligence through its ability to generate physically consistent dynamics and causally faithful consequences.",
+          "page": 3,
+          "quote": "we define the intelligence level of a video generation model operationally through its ability to generate physically consistent dynamics and causally faithful consequences"
+        },
+        {
+          "text": "The authors say fidelity decides how well an event is shown, while physical and causal intelligence decides whether it is the right event.",
+          "page": 4,
+          "quote": "Fidelity determines how well an event is depicted; physical and causal intelligence determines whether the depicted event is the right one."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "An instruction says: \"Release the red ball; it accelerates upward at 2.5 m/s².\" A model renders a photorealistic ball falling to the floor. In the report's terms, what went wrong?",
+        "choices": [
+          [
+            "Counterfactual fidelity: the video should follow the configured rule, not everyday gravity.",
+            true
+          ],
+          [
+            "Visual fidelity: the ball should have looked less realistic.",
+            false
+          ],
+          [
+            "Nothing: falling is the physically correct outcome.",
+            false
+          ],
+          [
+            "Audio sync: the ball made no sound on impact.",
+            false
+          ]
+        ],
+        "why": "The report defines counterfactual physics as fidelity to the configured world; changing a mechanism should change the rollout rather than force familiar dynamics.",
+        "hint": "Is the target the real world or the world the instruction set up?"
+      }
+    },
+    {
+      "id": "method",
+      "title": "Two designs: learned binding vs engine + renderer",
+      "minutes": 15,
+      "read": [
+        {
+          "label": "Section 2.3, Executable and interactive world grounding",
+          "page": 6,
+          "find": "Executable and Interactive World Grounding"
+        },
+        {
+          "label": "Section 3.1, event orchestration",
+          "page": 8,
+          "find": "Structure-Level Binding: Orchestrating Physical Interactions and Causal Event Structure"
+        },
+        {
+          "label": "Figure 6, HiDream-A1 architecture",
+          "page": 10,
+          "find": "Architecture of HiDream-A1"
+        },
+        {
+          "label": "Section 4.2, semantic-guided rendering",
+          "page": 12,
+          "find": "Semantic-Guided World Rendering"
+        },
+        {
+          "label": "Section 4.3, World Memory",
+          "page": 13,
+          "find": "World Memory across Interaction Rounds"
+        }
+      ],
+      "aid": "**HiDream-O1-Video** is described at a high level in three \"binding\" levels: (1) a planner turns a loose prompt into a structured shot plan (duration, characters, actions, camera, dialogue, sound), and picks the clip length in 5-20 s; (2) one model generates text, video and audio jointly, trained on synchronized audio and video so impacts and sounds line up; (3) diffusion RL with a multimodal reward (quality, semantics, motion, physical plausibility, sound). Architecture, data and loss details are not given.\n\n**HiDream-A1** is a loop. At round $n$:\n\n$$P_n = \\text{Agent}(q_n, W_n), \\quad W_{n+1} = \\text{Execute}(W_n, P_n)$$\n\nThe agent writes a program $P_n$ against the engine's API using persistent entity IDs; execution edits the world and runs the physics. The engine renders a **semantic rollout** $S_n$ (category-label frames, not instance masks) along a camera path. A pretrained video diffusion model with an added **semantic ControlNet** turns $S_n$ into realistic video, also conditioned on object references $T_n$, background references $B_n$ and a prompt $r_n$ the agent writes. Only the ControlNet is trained (about 200,000 semantic-to-real pairs).\n\n**World Memory** handles looks, the engine handles state: per-entity crops (at most 4, filtered when the object's appearance legitimately changed) and past frames retrieved by camera overlap. Off-camera objects keep simulating, so a chair moved while the camera looked away is in its new place on return.",
+      "claims": [
+        {
+          "text": "The orchestration plan is not an executable physical simulation but supplies a structurally consistent target.",
+          "page": 8,
+          "quote": "It is not an executable physical simulation, but it supplies a structurally consistent target for learned physical and causal generation."
+        },
+        {
+          "text": "Renderer adaptation trains only the added ControlNet parameters, on about 200,000 semantic-to-real video pairs from SpatialVID and Sekai.",
+          "page": 12,
+          "quote": "Approximately 200,000 semantic-to-real video pairs are constructed from SpatialVID and Sekai"
+        },
+        {
+          "text": "World Memory keeps at most four reference images per entity, preferring clear and complementary views.",
+          "page": 13,
+          "quote": "Among compatible observations it retains at most four reference images per entity"
+        },
+        {
+          "text": "In HiDream-A1, camera visibility controls what is observed, not whether entities exist or keep simulating.",
+          "page": 11,
+          "quote": "Camera visibility controls observation, not existence or simulation."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "HiDream-A1's engine already stores every entity's ID, position and physics. Why does it still need World Memory?",
+        "choices": [
+          [
+            "Each video generation can redraw an object or background differently; memory supplies appearance references so things stay recognizable.",
+            true
+          ],
+          [
+            "The engine forgets entity positions between rounds, so memory restores them.",
+            false
+          ],
+          [
+            "Memory replaces the physics engine for objects that leave the camera view.",
+            false
+          ],
+          [
+            "Memory stores the semantic rollouts so the ControlNet does not need to be trained.",
+            false
+          ]
+        ],
+        "why": "The engine holds the authoritative state but not how the renderer depicted it. World Memory keeps compatible visual evidence (object crops, past frames) for later rounds.",
+        "hint": "Separate what the world contains from how it was drawn."
+      }
+    },
+    {
+      "id": "results",
+      "title": "VBench, arena, and API World Bench",
+      "minutes": 14,
+      "read": [
+        {
+          "label": "Section 4.4.3, how API World Bench is scored",
+          "page": 16,
+          "find": "Semantic Verification and Quantitative Evaluation"
+        },
+        {
+          "label": "Table 4 and Section 5.1, VBench",
+          "page": 18,
+          "find": "API World Bench scores across seven physical and causal task categories"
+        },
+        {
+          "label": "Section 5.3 and 5.4, API World Bench and Physics-IQ",
+          "page": 20,
+          "find": "HiDream-O1-Video achieves an overall score of 62.4"
+        },
+        {
+          "label": "Section 5.6, World Memory ablation",
+          "page": 23,
+          "find": "Persistent Evolution and Causal Continuity"
+        }
+      ],
+      "aid": "**General quality.** O1-Video tops the November 2026 VBench leaderboard with 89.74, just ahead of the second entry (89.69). VBench measures quality and prompt alignment within a clip, not response to interventions. In the Artificial Analysis image-to-video arena (blind human votes) it ranks 4th silent and 9th with audio.\n\n**API World Bench** (the authors' own): 1,064 episodes, 38 task families, 7 categories: spatial (SU), temporal (TC), physical factuality (PF), causal (CR), planning (PL), cross-view consistency (CC), counterfactual (CP). Each system gets the same start image and instruction. A vision-language model checks that required events happen in order; segmentation and tracking measure positions and timing. Scores are averaged per family, then per category, and the 7 categories are **weighted equally**.\n\nHiDream-A1's category scores: SU 85.0, TC 87.8, PF 87.4, CR 90.2, PL 72.2, CC 72.5, CP 84.0. O1-Video: 62.4 overall, best among the video-only systems listed (next: Seedance 2.5 at 55.6), but below Seedance on temporal control.\n\n**Physics-IQ Verified** (matching real recorded experiments): A1 scores 56.09 ± 0.44, 57.29 with best-of-8.\n\n**What it does not show.** Scenes in the benchmark were built in Blender with explicit mechanisms, which suits an engine-based system; the authors note compared systems differ in architecture and compute. The World Memory ablation and the chair and beam examples are qualitative.",
+      "claims": [
+        {
+          "text": "HiDream-A1 scores 82.7 overall on API World Bench, 20.3 points above HiDream-O1-Video's 62.4.",
+          "page": 20,
+          "quote": "HiDream-A1 achieves an overall score of 82.7, 20.3 score points above HiDream-O1-Video’s 62.4 under this common benchmark protocol"
+        },
+        {
+          "text": "O1-Video is best overall among listed video-only systems but its Temporal Control score of 54.2 is below Seedance 2.5's 62.6.",
+          "page": 20,
+          "quote": "Best overall does not mean best in every category: its Temporal Control score of 54.2 is below Seedance 2.5’s 62.6."
+        },
+        {
+          "text": "Planning and cross-view consistency remain HiDream-A1's weakest categories, at 72.2 and 72.5.",
+          "page": 20,
+          "quote": "Planning and cross-view consistency remain HiDream-A1’s lowest-scoring categories, at 72.2 and 72.5 respectively"
+        },
+        {
+          "text": "On Physics-IQ Verified, HiDream-A1 scores 56.09 ± 0.44, 4.98 points above the best single-generation leaderboard score.",
+          "page": 20,
+          "quote": "API World Model achieves 56.09± 0.44, 4.98 points above the highest single-generation score"
+        },
+        {
+          "text": "HiDream-O1-Video ranks first among 74 VBench leaderboard entries with a Total Score of 89.74.",
+          "page": 18,
+          "quote": "HiDream-O1-Video ranks first among 74 leaderboard entries with a Total Score of 89.74"
+        },
+        {
+          "text": "The World Memory ablation shows no numerical memory gain and does not separate the effects of the engine and the semantic-control branch.",
+          "page": 24,
+          "quote": "This experiment establishes neither a numerical memory gain nor independent effects of the engine and semantic-control branch."
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "API World Bench weights its seven categories equally. Using HiDream-A1's category scores in this step (SU 85.0, TC 87.8, PF 87.4, CR 90.2, PL 72.2, CC 72.5, CP 84.0), what overall score do you get? (one decimal)",
+        "answer": 82.7,
+        "tolerance": 0.1,
+        "why": "The sum is 579.1; divided by 7 that is 82.73, matching the reported 82.7.",
+        "hint": "Average the seven numbers; do not weight by episodes."
+      },
+      "prediction": {
+        "prompt": "HiDream-A1 is scored on seven API World Bench categories. Where do you expect its weakest scores?",
+        "options": [
+          "Physical factuality and causal reasoning, the hardest physics.",
+          "Planning and cross-view consistency."
+        ],
+        "correct": 1,
+        "why": "The engine handles physics and causality well (PF 87.4, CR 90.2); the authors report planning and cross-view consistency as A1's lowest-scoring categories, at 72.2 and 72.5."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new and what is incremental",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Contributions",
+          "page": 5,
+          "find": "In summary, the main contributions of this work are highlighted as follows"
+        },
+        {
+          "label": "Section 4.4.4, comparison with existing benchmarks",
+          "page": 16,
+          "find": "Comparison with Existing Benchmarks"
+        }
+      ],
+      "aid": "**HiDream-A1's recipe** is the most concrete contribution: an LLM agent that writes engine code against persistent entity IDs, a semantic ControlNet that makes a pretrained video model follow engine rollouts, and an entity- and camera-indexed visual memory. Each piece has precedents (game engines for simulation, ControlNet conditioning, reference-conditioned video models, agentic tool use); the novelty is in wiring them into a multi-round loop where later instructions act on the retained world and off-camera objects keep evolving.\n\n**API World Bench** adds dedicated tasks for specified physical quantities (mass, force, velocity, delays) and counterfactual rules, which the authors' Table 2 marks as missing or rare in prior benchmarks. It is new and released, but it is also the authors' own yardstick, scored partly by a vision-language model.\n\n**HiDream-O1-Video** is described conceptually. The three binding levels (planning, joint audio-video modeling, multimodal-reward RL) are each familiar ideas; the report gives no architecture, data scale, ablations or training losses for them, and says Equation (1) is a summary, not a disclosed planning head or loss. Its evidence is leaderboard placement and demos.\n\nThe headline 20.3-point gap compares a generator with an engine-backed system on engine-style tasks; the authors themselves say not to attribute the whole gap to one component.",
+      "claims": [
+        {
+          "text": "The authors present HiDream Video as among the first efforts to combine native omnimodal generation and agentic, programmable world modeling in one framework.",
+          "page": 5,
+          "quote": "among the first efforts to present native omnimodal generation and agentic, programmable, and interactive world modeling within a common physical–causal intelligence framework"
+        },
+        {
+          "text": "Equation (1) summarizes planning and realization and does not disclose a planning head or training loss.",
+          "page": 6,
+          "quote": "Equation (1) summarizes planning and realization, not an undisclosed planning head or training loss."
+        },
+        {
+          "text": "API World Bench includes dedicated tasks for physical quantities and counterfactual scenarios, which the authors say are less covered by existing benchmarks.",
+          "page": 16,
+          "quote": "it includes dedicated tasks for evaluating physical quantities and counterfactual scenarios, which are less explicitly covered by existing benchmarks"
+        },
+        {
+          "text": "The authors note that common task inputs do not imply identical architectures or compute across compared systems.",
+          "page": 16,
+          "quote": "Common task inputs support behavioral comparison without implying identical architectures or computational resources."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which conclusion does the evidence in this report best support?",
+        "choices": [
+          [
+            "An engine-backed agent plus a conditioned renderer scores far higher than video-only models on the authors' physics and causality benchmark, but the gap is not attributed to any single component.",
+            true
+          ],
+          [
+            "HiDream-O1-Video's three binding levels are each shown by ablation to improve physical accuracy.",
+            false
+          ],
+          [
+            "World Memory adds a measured number of points on API World Bench.",
+            false
+          ],
+          [
+            "HiDream-A1 beats every other system on VBench.",
+            false
+          ]
+        ],
+        "why": "The report gives no ablations for O1-Video's binding levels, the World Memory ablation is qualitative, and A1 is not evaluated on VBench. The 20.3-point gap is measured, with the authors cautioning against crediting one part.",
+        "hint": "Check which results are numbers and which are demos."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "choice",
+        "prompt": "In a HiDream-A1 session, round 1: \"Set gravity to Moon level; roll the green cart toward the ramp; pan the camera to the window.\" Round 2: \"Pan back to the ramp.\" The cart is in the right place on return but its paint has turned from green to blue. Which part most likely failed?",
+        "choices": [
+          [
+            "The visual side: World Memory retrieval of the cart's appearance references or the renderer's use of them.",
+            true
+          ],
+          [
+            "The physics engine, because it stopped simulating the cart while off camera.",
+            false
+          ],
+          [
+            "The coding agent's program, because Moon gravity cannot be configured.",
+            false
+          ],
+          [
+            "The semantic rollout, because it stores each entity's exact color.",
+            false
+          ]
+        ],
+        "why": "Position came out right, so the engine state and its off-camera simulation worked. Appearance across rounds is World Memory's job; semantic rollouts carry only category labels, not colors or instance identity.",
+        "hint": "Separate structural persistence (engine) from perceptual persistence (memory)."
+      }
+    }
+  ]
+}
