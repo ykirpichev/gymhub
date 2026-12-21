@@ -158,12 +158,13 @@ def suite(names, limit, per_shard):
     return {"files": " ".join(files), "shards": [f"{i}/{count}" for i in range(1, count + 1)]}
 
 
-def plan(selected, full=None):
-    """Keep integration suites on their existing allowlists and cap shards for small diffs."""
+def plan(selected, full=None, shards=6):
+    """Keep integration suites on their existing allowlists and cap shards for small diffs. A pull request gets
+    at most 6 pytest shards: several runs share the account's ~20 runners, and fewer, fuller jobs queue less."""
     def include(allowed):
         return allowed if selected is None else selected & allowed
 
-    pytest = suite(selected, 10, 12)
+    pytest = suite(selected, shards, 12)
     # Validating every gym package belongs with complete coverage (main, shared or uncertain changes).
     pytest["full"] = full if full is not None else selected is None
     return {
@@ -178,7 +179,7 @@ def plan(selected, full=None):
 
 def for_base(base):
     if not base:
-        return plan(None)
+        return plan(None, shards=10)
     try:
         # checkout@v4 fetches the PR merge commit and both parents at depth 2.
         # Represent renames as delete/add so a removed dependency triggers full coverage.

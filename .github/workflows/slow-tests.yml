@@ -1,4 +1,4 @@
-# The tests recorded at 4 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
+# The tests recorded at 2 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
 # multi-process training, every grader of a course, the long browser walks of the board. Pull requests skip them so that
 # `tests` finishes in a minute or two; they run here after each merge to main, daily, on demand, and on a
 # pull request that moves the pinned gyms (most of them grade gym content).
