@@ -6,6 +6,8 @@ All notable changes to Human Gym are recorded here. The format follows [Keep a C
 
 ### Added
 
+- The [Rust course](https://gymhub.dev/gyms/rust/rust_program) now opens with a complete program and a packet-processing lab. Worked examples connect syntax and ownership to parsing, lifetimes, traits, concurrency and the streaming alert project.
+
 - **[Train a token classifier](https://gymhub.dev/gyms/pytorch-numpy/token_project)** on uneven batches, recover the next update from a checkpoint and compare gather with a dense one-hot mask. Five new PyTorch coding exercises and two debugging questions connect the project to earlier lessons.
 - **[NumPy and PyTorch idioms](https://gymhub.dev/gyms/pytorch-numpy/idioms_lesson)** starts with one histogram per row. Try 30 examples and the classifier lab in a downloadable notebook, solve six exercises and search the Quick refresher.
 
