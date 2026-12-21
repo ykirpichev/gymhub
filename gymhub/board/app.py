@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from gymhub import accounts, catalog, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
+from gymhub import accounts, catalog, flashweek, guard, gpufallback, gymaccess, gymmd, gymversions, health, jobqueue, llm, medals, metrics, packages, quotas, reviews, routing, tutor
 from gymhub.blobs import open_blobs
 from gymhub.board import auth, authoring, gyms, legal, planner, poolmachines, runtargets, seo, workers
 from gymhub.board import boxoffice, bench_runner, diagnostics
@@ -1344,8 +1344,12 @@ def gym_detail(gym: str, user: User = Depends(auth.publisher), view: str = ""): 
     problems.sort(key=lambda problem: problem.get("order", 0))
     if view == "progress":
         # The GPU design map and paper links need only the ordered list and current learner's marks.
-        return {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems,
-                "progress": progress_for(user, gym, doc)}
+        progress = progress_for(user, gym, doc)
+        result = {"gym": {"id": gym, "title": doc.get("title")}, "problems": problems, "progress": progress}
+        if gym == flashweek.GYM and any(p["slug"] == flashweek.SLUG for p in problems):
+            record = store.get("reviews", f"{user.uid}__{gym}__{flashweek.SLUG}") or {}
+            result["flash_week"] = reviews.flash_week(progress["exercises"].get(flashweek.SLUG, {}), record, now())
+        return result
     current = {problem["slug"]: problem.get("tests_hash") for problem in problems}
     return {"gym": {**_public_gym(doc, user), "id": gym}, "problems": problems, "progress": progress_for(user, gym, doc),
             "mastery": {r["slug"]: reviews.summary(r) for _, r in store.where_all("reviews", {"uid": user.uid, "gym": gym})
@@ -1398,7 +1402,7 @@ def _tests_changed(user: User, gym: str, current: dict[str, str | None]) -> dict
 
 
 @app.post("/api/gyms/{gym}/problems/{slug}/independent-check")
-def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(current_user)):
+def start_check(gym: str, slug: str, resume: str = "", flash_week: bool = False, user: User = Depends(current_user)):
     """A fresh scratch workspace. The server chooses and binds the delayed challenge."""
     gym_doc = require_gym(user, gym)
     if not auth.can_run(user):
@@ -1407,11 +1411,25 @@ def start_check(gym: str, slug: str, resume: str = "", user: User = Depends(curr
     if not origin or (origin.get("kind") or "code") != "code" or not origin.get("langs") or origin.get("warmup"):
         raise HTTPException(404, "No coding check for this exercise")
     record = store.get("reviews", f"{user.uid}__{gym}__{slug}") or {}
-    mastery = reviews.ready(record, now())
+    if flash_week:
+        if not flashweek.matches(gym, slug) or "python" not in origin["langs"]:
+            raise HTTPException(404, "No seven-day check for this exercise")
+        entry = progress_for(user, gym, gym_doc)["exercises"].get(slug, {})
+        week = reviews.flash_week(entry, record, now())
+        if not week:
+            raise HTTPException(409, "Pass the CPU merge exercise to schedule your seven-day check.")
+        if week["passed_at"]:
+            raise HTTPException(409, "You’ve already passed the seven-day check.")
+        if not week["ready"]:
+            raise HTTPException(409, "The check opens seven days after your first CPU pass.")
+    mastery = not flash_week and reviews.ready(record, now())
     target = reviews.related(origin, [p for _, p in catalog.problems(store, gym)]) if mastery else origin
-    attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume)
+    attempt = reviews.begin(store, user.uid, gym, target, slug, mastery, resume, flash_week=flash_week)
     # Whitelist the starter materials. Never hydrate a review with a saved solution or history.
     public = {key: target[key] for key in (*LIST_FIELDS, "statement", "starters", "examples", "case_template") if key in target}
+    if flash_week:
+        public = {"slug": slug, "title": flashweek.TITLE, "kind": "code", "langs": ["python"],
+                  "statement": flashweek.STATEMENT, "starters": {"python": flashweek.STARTER}}
     if not gym_doc.get("tutor", True) or target.get("study_chat_disabled"):
         public["study_chat_disabled"] = True
     shown = _public_gym(gym_doc, user)
@@ -1441,6 +1459,7 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         _job_summary(doc_id, job)
         for doc_id, job in _problem_jobs(user, problem_id(gym, slug))
         if job.get("action") in {"test", "bench", "answer"} and _visible(user, job) and not jobqueue.comparison(job)
+        and not (job.get("check") or {}).get("flash_week")
     ]
     jobs.sort(key=lambda job: job.get("created_at") or 0, reverse=True)
     if not gym_doc.get("tutor", True):
@@ -1469,8 +1488,10 @@ def problem_detail(gym: str, slug: str, user: User = Depends(auth.publisher)):  
         if solve and doc.get("tests_hash") and solve.get("tests_hash") != doc["tests_hash"]:
             tests_changed[lang] = {"version": solve.get("version"), "at": solve.get("at")}
     thresholds = medals.thresholds_for(gym_doc, doc) if kind == "code" else None
+    record = (store.get("reviews", f"{user.uid}__{gym}__{slug}") or {}) if kind == "code" else {}
     return {
-        "mastery": reviews.summary(store.get("reviews", f"{user.uid}__{gym}__{slug}")) if kind == "code" else {},
+        "mastery": reviews.summary(record),
+        **({"flash_week": reviews.flash_week(progress, record, now())} if flashweek.matches(gym, slug) else {}),
         "problem": doc, "gym": {**_public_gym(gym_doc, user), "id": gym}, "progress": progress, "jobs": jobs[:20],
         "owner": not uses_workspace(user, gym_doc), "bests": bests, "tests_changed": tests_changed,
         "medals": {"thresholds": thresholds, "mine": medals.for_gym(store, user.uid, gym).get(slug)} if thresholds else None,
@@ -1610,9 +1631,16 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     check = None
     if "check_id" in request.options:
         check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
-        if (not review or not check or check["id"] != request.options["check_id"]
+        week = check and check.get("flash_week")
+        allowed = review or (week and request.action == "run")
+        if (not allowed or not check or check["id"] != request.options["check_id"]
                 or check["tests_hash"] != problem.get("tests_hash")):
             raise HTTPException(409, "This check has ended or changed. Start a fresh check from practice.")
+        if week:
+            if not flashweek.matches(request.gym, request.slug) or request.lang != "python":
+                raise HTTPException(409, "This check requires the FlashAttention Python exercise.")
+            isolated = True
+            request.code += flashweek.DRIVER
     if request.action == "hint":
         reviews.assisted(store, user.uid, request.gym, request.slug)
     requires = routing.requirements(request.gym, gym_doc, request.lang)

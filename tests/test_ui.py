@@ -77,7 +77,7 @@ def _populate(store, tmp_path, request, env):
     for worker_id, name in (("w-mine", "jetson"), ("w-other", "spark-10dc")):
         store.set("runners", worker_id, {"name": name, "worker_id": worker_id, "gpu": "GPU", "platform": "Linux aarch64",
                                          "gyms": ["algo"], "capabilities": caps, "heartbeat_at": now()})
-    built_in = {"diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
+    built_in = {"flash-week": "flash-attention", "diagnostic": "usaaio-round-1", "round2": "usaaio-round-2", "prep": "flash-attention",
                 "catalog": None, "rattle": "rattle", "kernels": "flash-kernels", "chip-design": "chip-design", "distributed": "distributed-gpu"}
     if getattr(request, "param", None) in built_in:
         from gymhub import courses
@@ -112,6 +112,10 @@ def _populate(store, tmp_path, request, env):
                             times["A100"] = {"ms": 0.5, "at": 1}
                         store.set("bests", f"local-dev__flash-kernels__{item['slug']}__triton", {"by_hardware": times})
                 store.set("problems", problem_id(package.id, item["slug"]), {**item, "gym": package.id})
+    if getattr(request, "param", None) == "flash-week":
+        store.set("invites", "flash-week", {"uses_left": 2, "uses_total": 2, "expires_at": time.time() + 3600})
+        store.set("settings", "auth", {"members_can_run": True})
+        env.update(GYMHUB_AUTH="local", GYMHUB_SESSION_KEY="t" * 48)
     if getattr(request, "param", None) == "kernels":
         for gym, slug, lang in [("flash-attention", "normalized_row", "python"), ("flash-kernels", "fa2", "cuda")]:
             record = {"langs": {lang: {"first_solved": "2026-11-10T12:34:56"}}}

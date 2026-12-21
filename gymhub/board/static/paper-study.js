@@ -27,6 +27,10 @@ const paperStudy = (() => {
   function href(id,mode,step) {
     return "#/papers/" + id + "/" + mode + (step ? "/" + encodeURIComponent(step) : "");
   }
+  function resume(id) {
+    const doc = read(id);
+    return href(id, doc.time ? doc.mode : "quick", doc.step);
+  }
   function library() {
     // Include unlisted on-demand paths without exposing them in the public catalog.
     const names = new Set(memory.keys());
@@ -448,5 +452,5 @@ const paperStudy = (() => {
     },{signal});
     if (parts[4]) requestAnimationFrame(()=>reveal(savedPassage(parts[4])));
   }
-  return {enabled, controls, library, bind, pdfText};
+  return {enabled, controls, library, bind, pdfText, resume};
 })();

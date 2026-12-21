@@ -10,6 +10,14 @@ To explore recent developments, open [Plans](http://localhost:8080/guest#/plans)
 
 The board includes an editor and progress tracking. For graded code submissions, machines you add pick up jobs and run the tests (see [Self-hosting](self-hosting.md)).
 
+## From the FlashAttention paper to Python
+
+Start with the [20-minute reader](http://localhost:8080/guest#/papers/flash-attention/quick). After the last check, choose **Sign in and code on CPU** and then **Keep my work**. Your reading position, completed steps, first predictions and notebook move to your account in this browser. On a shared device, choose **Leave separate** to leave guest work untouched.
+
+In [Merge attention across devices](http://localhost:8080/#/gym/flash-attention/shard_merge), repair the Python starter and choose **Submit** for grading. The paper link above the problem takes you back to the step you were reading. You can preview the exercise as a guest. Only a graded pass schedules the follow-up.
+
+Seven days after the first pass, open **Start without hints** on Home or in the exercise. Implement a streaming merge from a different summary format. The check uses a separate scratch copy and keeps hints and Coach closed until you pass. You can reload in the same tab. The board remembers whether your first graded submission passed, even if you retry. Your original code and regular review dates stay intact. This check is separate from the optional learning pilot.
+
 ## Quick refresher
 
 All 26 built-in gyms have a topic reference for every practice exercise and lesson. Click the book beside an exercise or press **Alt+Shift+R** (Option+Shift+R on Mac). On desktop you can keep editing with the reference open. **Escape** returns you to your work. Looking up a concept leaves your draft and hint count unchanged.
