@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 11, "rust": 10, "cpp": 9}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 12, "rust": 10, "cpp": 9}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -35,7 +35,7 @@ def test_activities(course):
             assert course.answer_key(slug)["explanation"]
     assert len(labs) == {"python": 38, "rust": 16, "cpp": 23}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
-    ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
+    ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
                        "utf8_prefix", "rust_result", "rust_iterators", "rust_lifetimes", "rust_traits",
                        "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli"],
@@ -205,3 +205,28 @@ def test_owned_slab_rejects_copyable_or_throwing_moves(course, tmp_path):
         assert (result.returncode == 0) == ok, result.stderr[-2000:]
         if not ok:
             assert "must not be copy-constructible" in result.stderr
+
+
+@pytest.mark.parametrize("course", ["python"], indirect=True, scope="module")
+def test_python_lesson_programs(course, tmp_path):
+    # Every lesson program with an assert runs as a script, and "The program prints `X`" matches its output.
+    import sys
+
+    ran = 0
+    for slug in course.slugs():
+        if course.meta(slug)["kind"] != "lesson":
+            continue
+        text = course.statement(slug)
+        for block, after in re.findall(r"```python\n(.*?)```\n*([^\n]*)", text, re.S):
+            if "assert" not in block:
+                continue
+            script = tmp_path / f"{slug}_{ran}.py"
+            script.write_text(block)
+            run = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, timeout=60,
+                                 cwd=tmp_path)
+            assert run.returncode == 0, f"{slug}: {run.stderr[-500:]}"
+            claim = re.match(r"The program prints `([^`]*)`", after)
+            if claim and run.stdout.count("\n") == 1:
+                assert run.stdout.strip() == claim.group(1), slug
+            ran += 1
+    assert ran >= 12
