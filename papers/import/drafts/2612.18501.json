@@ -1,0 +1,275 @@
+{
+  "short": "OpenPhysics-Bench",
+  "topic": "evaluation",
+  "blurb": "OpenPhysics-Bench gives AI agents 50 physics research tasks, 41 of them open problems, each with a programmatic verifier, and scores how far past the best known result an agent gets in six hours. It shows where today's agents actually advance research (certified proofs and computations) and where they struggle (new constructions and optimization).",
+  "submitted": "2026-12-11",
+  "drafted": {
+    "model": "claude-opus-5-5"
+  },
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Scoring research when nobody knows the answer",
+      "minutes": 7,
+      "read": [
+        {
+          "label": "Section 1, Introduction",
+          "page": 2,
+          "find": "1 Introduction"
+        },
+        {
+          "label": "Section 2.1, Design principles and task suite",
+          "page": 3,
+          "find": "2.1 Design principles and task suite"
+        }
+      ],
+      "aid": "Most agent benchmarks have a known correct answer. Open research problems do not: nobody knows the best packing, the exact code distance, or whether a conjecture holds. So how do you score an agent that claims progress?\n\nThe benchmark's answer has two parts. First, every task fixes a **research reference** before evaluation: the best published or verified result at a literature cutoff (for example, a code distance known only to lie in 16 ≤ d ≤ 24). Progress is measured relative to that reference, not to an unknown optimum. Second, every task ships a **programmatic verifier** that checks the submitted evidence itself: exact arithmetic, interval arithmetic, SAT proofs (LRAT), optimization certificates, Lean 4 proofs, or independent numerical recomputation. The agent can call the verifier while working, so it doubles as a research tool, and results are re-checked in a clean environment afterward.\n\nThe suite has 50 tasks over seven subdomains (quantum information is the largest with 14), 41 open and 9 reproductions of known results. There is also a 20-task Lite set for cheaper runs.",
+      "claims": [
+        {
+          "text": "The authors identify verifying unseen results and measuring progress without a known optimum as the central challenge.",
+          "page": 2,
+          "quote": "A central challenge in evaluating autonomous research on open problems is how to verify previously unseen results and measure scientific progress when the correct or optimal solution is unknown."
+        },
+        {
+          "text": "Each task starts from an established result, the research reference, which is fixed before evaluation.",
+          "page": 3,
+          "quote": "we select an established scientific result as the starting point for measuring further progress, which we call the research reference"
+        },
+        {
+          "text": "The verifier is both the scorer and a tool the agent can use to test and refine solutions.",
+          "page": 3,
+          "quote": "The verifier serves both as an evaluation mechanism and as a research tool that agents can use to test and refine their solutions."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Why does each open task fix a research reference before the agents run?",
+        "choices": [
+          [
+            "Because the true optimum is unknown, progress has to be measured against the best result known at a fixed cutoff.",
+            true
+          ],
+          [
+            "So the agent can copy the reference solution and submit it for full credit.",
+            false
+          ],
+          [
+            "Because the verifier can only check whether a submission exactly equals the reference.",
+            false
+          ],
+          [
+            "To let human graders decide the score by comparing write-ups.",
+            false
+          ]
+        ],
+        "why": "Without a known answer, 'better than the best known result at the cutoff' is the only checkable notion of progress. Matching the reference earns only 20 of 100 points.",
+        "hint": "Ask what an open problem lacks that an ordinary benchmark question has."
+      }
+    },
+    {
+      "id": "method",
+      "title": "Milestones, caps and verifiers",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Section 2.2, Scoring (Eq. 1)",
+          "page": 5,
+          "find": "To quantify progress within each milestone"
+        },
+        {
+          "label": "Fig. 4, the [[360,12]] bivariate bicycle code task",
+          "page": 6,
+          "find": "Certifying the distance of the"
+        },
+        {
+          "label": "Section 3.2, Adversarial verifier testing",
+          "page": 7,
+          "find": "3.2 Adversarial verifier testing"
+        }
+      ],
+      "aid": "Each run is placed at a **milestone**: L0 valid submission, L1 a basic baseline, L2 matches the reference, L3 improves on the reference, L4 reaches a predefined *advance target* set with experts. Separately, the verified quantity $q$ (a bound, an energy, a density) is mapped to points by a task-specific monotone function $\\pi_T(q)$, usually linear between three anchors: 0 at a lower anchor, 20 at the reference, 100 at the advance target. The milestone caps the score:\n\n$$p = \\min\\big(c_\\ell,\\ \\pi_T(q)\\big), \\quad (c_{L0},\\dots,c_{L4}) = (10, 15, 20, 50, 100)$$\n\nSo improving on the reference but not reaching the target is worth at most 50 points.\n\nExample (Fig. 4): the distance $d$ of a [[360,12]] quantum code was known only as 16 ≤ d ≤ 24. An agent can tighten the upper bound by exhibiting a low-weight logical operator, and the lower bound by a SAT refutation with a machine-checkable LRAT proof. Four runs certified d = 24 exactly.\n\nTask scores are averaged over repeated runs, then over tasks. To stop reward hacking, every verifier was attacked with invalid submissions, and trajectories were audited for literature-cutoff violations.",
+      "claims": [
+        {
+          "text": "The standard score has three anchors: 0 at a lower anchor, 20 for matching the reference, and 100 for reaching the advance target.",
+          "page": 5,
+          "quote": "The standard scoring schedule has three anchors: 0 at a predefined lower anchor, 20 for matching the research reference, and 100 for reaching the advance target."
+        },
+        {
+          "text": "Four independent agent runs certified the exact distance d = 24 of the [[360, 12]] bivariate bicycle code.",
+          "page": 6,
+          "quote": "conducted agent runs establish the exact distance"
+        },
+        {
+          "text": "Verifier regression suites contain 1,482 cases, 1,066 of them invalid or adversarial submissions.",
+          "page": 7,
+          "quote": "Our regression test suites comprise 1,482 cases, including 1,066 invalid or adversarial submissions"
+        }
+      ],
+      "check": {
+        "kind": "number",
+        "prompt": "A task has lower anchor 0.40, reference 0.50 and advance target 0.56, with linear interpolation (0 → 0 pts, 0.50 → 20 pts, 0.56 → 100 pts). An agent's verified result is 0.53 and it reaches milestone L3. What is its score? (integer)",
+        "answer": 50,
+        "tolerance": 0,
+        "why": "π = 20 + 80 × (0.53 − 0.50)/(0.56 − 0.50) = 60, but L3 caps the score at 50, so p = min(50, 60) = 50.",
+        "hint": "Compute π_T(q) first, then apply the milestone cap."
+      }
+    },
+    {
+      "id": "results",
+      "title": "What 1,200 six-hour runs showed",
+      "minutes": 12,
+      "read": [
+        {
+          "label": "Section 4.2, Overall performance",
+          "page": 7,
+          "find": "4.2 Overall performance"
+        },
+        {
+          "label": "Section 4.4, Research bottlenecks",
+          "page": 9,
+          "find": "4.4 Research bottlenecks"
+        },
+        {
+          "label": "Section 5, Scientific discoveries",
+          "page": 10,
+          "find": "5 Scientific discoveries"
+        }
+      ],
+      "aid": "20 model–harness setups each got six hours, eight CPU cores and 30 GB per task, with web search. Headline: agents beat the research reference on 30 of the 41 open tasks (summed across all configurations) and hit the advance target on 12. The best single configuration averages about 51 of 100 points, so the typical run is between \"match the reference\" and \"modest improvement\".\n\nThree patterns are worth remembering:\n\n- **Kind of objective matters.** Certified computation and proof tasks see far more improvement than tasks needing a new construction or better optimization.\n- **Early or never.** Most first improvements happen in the first hour; very few arrive late.\n- **Cost is weakly related to score.** Spearman ρ is only 0.43.\n\nThen 45 documented results were re-checked with independent tooling and compared with the literature: 38 confirmed, 35 judged new. Examples: 20 code-table lower bounds raised by one (7 now optimal), and five equal charges with 18 equilibria, above Maxwell's conjectured 16.\n\nWhat it does not show: one run per task for most configurations, so single-task results are noisy; novelty is judged by literature search and expert review, and the paper itself flags caveats (one orbit's novelty is unconfirmed; more equilibria were already known for unequal charges).",
+      "claims": [
+        {
+          "text": "GPT-6.2 Astra has the highest Full score, 50.9, followed by GPT-6.2 Sol at 46.8 and Claude Fable 5.2 at 45.9.",
+          "page": 7,
+          "quote": "GPT-6.2 Astra achieves the highest Full score of 50.9, followed by GPT-6.2 Sol (46.8) and Claude Fable 5.2 (45.9)."
+        },
+        {
+          "text": "Agents exceed the reference in 58.0% of certified-computation and 54.0% of proof evaluations, versus 36.9% for construction and 37.5% for optimization.",
+          "page": 9,
+          "quote": "compared with 36.9% for construction and 37.5% for optimization"
+        },
+        {
+          "text": "Among model–task pairs that beat the reference, 78% first do so within the first hour and only 11% between the third and sixth hours.",
+          "page": 9,
+          "quote": "Of these, 78% first reach this threshold within the first hour, while only 11% do so between the third and sixth hours."
+        },
+        {
+          "text": "Independent verification confirms 38 of 45 documented results, and literature comparison judges 35 of them new.",
+          "page": 10,
+          "quote": "Independent verification confirms 38 of the 45 documented research results."
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "An agent is given a new task whose goal is to find a sphere configuration with lower energy than the best known one (an optimization/construction task). Based on the paper's breakdown, what should you expect compared with a task asking to certify a known numerical result?",
+        "choices": [
+          [
+            "A lower chance of beating the reference: construction and optimization tasks exceeded it in about 37% of evaluations versus 54–58% for proofs and certified computations.",
+            true
+          ],
+          [
+            "A higher chance, because optimization only needs numerical search, which agents are best at.",
+            false
+          ],
+          [
+            "About the same chance: the paper found no difference across objective types.",
+            false
+          ],
+          [
+            "Zero chance: no agent improved any optimization task.",
+            false
+          ]
+        ],
+        "why": "Figure 7a: L3+ rates were 58.0% (certified computation), 54.0% (proof), 36.9% (construction), 37.5% (optimization); optimization reached L4 only 7.3% of the time.",
+        "hint": "Look at the milestone breakdown by objective type in Figure 7a."
+      },
+      "prediction": {
+        "prompt": "Among the six leading configurations, consider the model–task pairs that eventually beat the research reference within the six-hour budget. When do you expect most of them to first beat it?",
+        "options": [
+          "Most first beat it within the first hour.",
+          "Most first beat it only after several hours of work."
+        ],
+        "correct": 0,
+        "why": "Breakthroughs come early or not at all, which suggests choosing a productive direction matters more than long grinding. The authors report that 78% first exceed the reference within the first hour and only 11% between the third and sixth hours."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new, and how much to trust the discoveries",
+      "minutes": 8,
+      "read": [
+        {
+          "label": "Section 6, Related work",
+          "page": 11,
+          "find": "6 Related work"
+        },
+        {
+          "label": "Fig. 9, Scientific results from official benchmark runs",
+          "page": 11,
+          "find": "Scientific results from official benchmark runs"
+        },
+        {
+          "label": "Section 7, Discussion and outlook",
+          "page": 12,
+          "find": "7 Discussion and outlook"
+        }
+      ],
+      "aid": "**Not new**: the idea of scoring agents on open problems with automatic verifiers. FrontierMath: Open Problems and HorizonMath already do this for mathematics, OpenProblemBench uses agent judges, and FantasticML does it for machine learning. Long-horizon agent benchmarks (MLE-bench, PaperBench, Terminal-Bench) and physics QA sets (TPBench, CritPt) also exist. The task format (Harbor) and validation approach follow Terminal-Bench.\n\n**New**: applying this to physics across seven subdomains, with a uniform scoring scheme (reference = 20, advance target = 100, milestone caps), a mix of verifier types including Lean 4 and LRAT proofs, heavy verifier red-teaming, and released trajectories and expert reviews. The discoveries are a separate contribution: they are claims about physics, re-verified outside the task verifiers.\n\nRead the discoveries carefully. The paper's own captions add limits: the Maxwell result is a first violation *for equal charges*, since larger counts were already known for unequal ones; the new three-body choreography is certified to exist but its novelty is unconfirmed. Also note that agents had web search and a literature cutoff, so \"new\" means new relative to the literature the team checked.",
+      "claims": [
+        {
+          "text": "FrontierMath: Open Problems and HorizonMath already study mathematical discovery through computationally verifiable research questions.",
+          "page": 12,
+          "quote": "FrontierMath: Open Problems and HorizonMath investigate mathematical discovery through computationally verifiable research questions"
+        },
+        {
+          "text": "An agent built a triangular bipyramid of five equal positive charges with at least 18 nondegenerate equilibria, above Maxwell's conjectured bound of 16.",
+          "page": 10,
+          "quote": "An agent constructs a triangular bipyramid of five equal positive charges with at least 18 nondegenerate equilibrium points, exceeding the conjectured bound of 16"
+        },
+        {
+          "text": "Larger equilibrium counts were already known for unequal charges, and the new three-body choreography's novelty is unconfirmed.",
+          "page": 11,
+          "quote": "larger counts are known for unequal charges"
+        }
+      ],
+      "check": {
+        "kind": "choice",
+        "prompt": "Which statement about OpenPhysics-Bench's novelty is most accurate?",
+        "choices": [
+          [
+            "Verifiable open-problem benchmarks already existed for mathematics; what is new is a physics suite with graded milestones, varied verifier types, and independently re-checked discoveries.",
+            true
+          ],
+          [
+            "It is the first benchmark ever to evaluate AI agents on unsolved research problems.",
+            false
+          ],
+          [
+            "It is the first to show an AI agent violating Maxwell's bound for any set of charges.",
+            false
+          ],
+          [
+            "Its main novelty is a new agent harness that outperforms Codex CLI and Claude Code.",
+            false
+          ]
+        ],
+        "why": "The related-work section cites FrontierMath: Open Problems and HorizonMath for math; the Maxwell result is new only for equal charges; agents ran in existing harnesses.",
+        "hint": "Check which earlier benchmarks the related-work section credits, and what the captions say about the Maxwell result."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: apply the scoring rule",
+      "minutes": 4,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "A task's verified quantity maps linearly: lower anchor → 0 points, reference → 20, advance target → 100. An agent's verified upper bound lands exactly halfway between the reference and the target, but its certified lower bound is missing, so it only satisfies milestone L2 (milestone caps are 10, 15, 20, 50, 100 for L0–L4). What is its score? (integer)",
+        "answer": 20,
+        "tolerance": 0,
+        "why": "Halfway between 20 and 100 gives π = 60, but the L2 cap is 20, so p = min(20, 60) = 20. The milestone conditions, not the raw quantity, limit credit.",
+        "hint": "Score = min(milestone cap, interpolated points)."
+      }
+    }
+  ]
+}

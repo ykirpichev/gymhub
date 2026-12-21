@@ -25,6 +25,7 @@ import json
 import math
 import random
 import re
+import time
 import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
@@ -68,9 +69,23 @@ def _client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(60, connect=15), follow_redirects=True, headers={"User-Agent": USER_AGENT})
 
 
+def _get(client: httpx.Client, url: str, tries: int = 4, **kw) -> httpx.Response:
+    """GET with a few spaced retries: arXiv answers 429 or stalls when several papers are fetched in a row."""
+    for attempt in range(tries):
+        try:
+            reply = client.get(url, **kw)
+            if reply.status_code not in (429, 502, 503, 504) or attempt == tries - 1:
+                reply.raise_for_status()
+                return reply
+        except httpx.TransportError:
+            if attempt == tries - 1:
+                raise
+        time.sleep(5 * 2 ** attempt)
+    raise AssertionError("unreachable")
+
+
 def metadata(arxiv_id: str, client: httpx.Client) -> dict:
-    reply = client.get("https://export.arxiv.org/api/query", params={"id_list": arxiv_id, "max_results": 1})
-    reply.raise_for_status()
+    reply = _get(client, "https://export.arxiv.org/api/query", params={"id_list": arxiv_id, "max_results": 1})
     ns = {"a": "http://www.w3.org/2005/Atom"}
     entry = ET.fromstring(reply.content).find("a:entry", ns)
     title = entry.findtext("a:title", "", ns) if entry is not None else ""

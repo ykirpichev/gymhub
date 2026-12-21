@@ -1,0 +1,271 @@
+{
+  "id": "worldatlas",
+  "title": "WorldAtlas",
+  "full": "WorldAtlas: A Unified Large-Scale Benchmark for World Generation toward World Intelligence",
+  "authors": "Juanxi Tian, Jiadong Hou et al. · 2026",
+  "arxiv": "2612.29238",
+  "pdf": "https://arxiv.org/pdf/2612.29238",
+  "topic": "evaluation",
+  "blurb": "WorldAtlas scores video models, 3D/4D scene generators and interactive world models with one protocol: every system turns the same next-state specification into a video, which is then checked for quality, consistency, physics, control and memory. Read it to see why a high overall score says little about whether a model keeps a coherent world.",
+  "claimsNote": "(as stated in the paper; quotes checked against the PDF, results not re-run by GymHub)",
+  "submitted": "2026-12-17",
+  "drafted": {
+    "model": "claude-opus-5-5"
+  },
+  "steps": [
+    {
+      "id": "problem",
+      "title": "Pretty frames are not a persistent world",
+      "minutes": 8,
+      "read": [
+        [
+          "Introduction",
+          3
+        ],
+        [
+          "Introduction, headline findings",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "Video, camera-conditioned, 3D/4D and interactive paradigms are evaluated with different tasks, interfaces and metrics, so it is unclear whether good-looking outputs reflect a coherent world.",
+          1,
+          "these paradigms are evaluated with different tasks, interfaces, and metrics, leaving it unclear whether visually compelling outputs genuinely reflect such a world"
+        ],
+        [
+          "The authors argue that no judge of rendered observations can tell from appearance alone whether they come from a persistent, causally coherent world.",
+          3,
+          "no judge of rendered observations can determine from appearance alone whether they arise from a persistent and causally coherent world"
+        ],
+        [
+          "Across the evaluated systems, no model leads on every dimension.",
+          5,
+          "No model leads on every dimension."
+        ]
+      ],
+      "aid": "\"World generation\" covers very different systems: plain video models (Wan, Cosmos), camera-conditioned video models, explicit 3D/4D scene generators that render a stored scene, and interactive world models that take keyboard-like actions. Each community has its own benchmark, input format and metrics, so you cannot tell whether a beautiful clip comes from a consistent underlying world or just a run of locally plausible frames.\n\nThe authors' point: a world is something you can *interrogate*. Move the camera away and back, and the room should still be there. Let time pass, and objects should move at a believable pace. Press \"open door\", and the door, not the lamp, should change. Frame-level scores (sharpness, aesthetics, prompt alignment) can all be high while these fail. LLM judges help with coverage but can hallucinate and react to surface cues.\n\nSo WorldAtlas asks each model the same kind of question, with a known correct outcome, and checks the answer in the output video. Its headline result is a recurring tension between visual fidelity and world consistency, with no model leading on every dimension.",
+      "check": {
+        "kind": "choice",
+        "prompt": "Why do the authors prefer transformations with a known outcome over asking a strong multimodal LLM to rate how 'world-like' a video looks?",
+        "why": "The paper's argument is that persistence and causal coherence are properties you test by interrogating the world with a known correct answer; LLM judges also risk hallucination and surface-cue bias.",
+        "choices": [
+          [
+            "Fixed metrics always agree with humans, LLM judges never do.",
+            false
+          ],
+          [
+            "LLM judges are too slow to run on 5,000 videos.",
+            false
+          ],
+          [
+            "LLM judges cannot read video input at all.",
+            false
+          ],
+          [
+            "Appearance alone cannot reveal whether views come from one persistent world; you have to query the world (move away and back, intervene) and check the fixed expected result.",
+            true
+          ]
+        ],
+        "hint": "Ask what you can learn from looking at a video versus asking the world a question with a known answer."
+      }
+    },
+    {
+      "id": "method",
+      "title": "One next-state protocol, video as the common output",
+      "minutes": 14,
+      "read": [
+        [
+          "Section 3.2, Formulation and task regimes",
+          8
+        ],
+        [
+          "Section 3.4.5, Memory",
+          23
+        ],
+        [
+          "Section 4.1, Metric validation",
+          27
+        ]
+      ],
+      "claims": [
+        [
+          "In WorldAtlas each regime constrains the factor the other varies, so variation required in one regime counts as an error in the other.",
+          8,
+          "Each regime constrains the factor that the other varies, so variation required in one constitutes an error in the other."
+        ],
+        [
+          "Return completion is reported separately because visual similarity alone cannot establish a revisit.",
+          23,
+          "Return completion is reported separately because visual similarity alone cannot establish a revisit."
+        ],
+        [
+          "Each capability dimension was validated with a blinded human preference study with 200 domain annotators.",
+          27,
+          "each capability dimension was validated through a blinded human preference study with 200 domain annotators"
+        ]
+      ],
+      "aid": "Each task is a triplet\n\n$$\\omega_i=(C_i,N_i,L_i),\\quad C_i=(I_i,P_i),\\quad L_i=(T_i,Y_i,U_i)$$\n\n$C_i$ is the current observation (an image plus optional text), $N_i$ a text description of the *next state* (a new viewpoint, a later time, or the result of an action), and $L_i$ the controls: a camera trajectory $T_i$, the same move in words $Y_i$, and optional interventions $U_i$. A per-model adapter translates this into whatever the model accepts (e.g. text camera description if it cannot take pose matrices) and records unsupported controls. Every system outputs a video; 3D/4D systems render one along $T_i$.\n\nTwo regimes: **static** (camera moves, world frozen, so any scene change is an error) and **dynamic** (fixed camera, world evolves, so camera drift is an error). Long 30 s / 60 s rollouts add **memory**: follow a closed camera path, then check whether the return views match the earlier ones. A *return gate* first verifies, from estimated poses, that the camera actually left and came back.\n\nMetrics, averaged per dimension: generative quality, spatiotemporal consistency, physical plausibility (motion statistics vs reference clips, and a \"Physical FPS\" that checks whether motion runs at the declared playback speed), controllability. Each metric was screened for discrimination, robustness and redundancy, and validated against human preferences.",
+      "check": {
+        "kind": "choice",
+        "prompt": "In a static-world task the camera orbits left around a kitchen. The model follows the orbit perfectly, but a kettle on the counter starts to boil and steam. How does the protocol treat the steam?",
+        "why": "Static tasks hold the world fixed and vary only the viewpoint, so a change of world state is counted as inconsistency, not dynamics.",
+        "choices": [
+          [
+            "As an inconsistency: in the static regime the world state must not change, so any state change is an error.",
+            true
+          ],
+          [
+            "As a bonus for physical plausibility, since boiling is realistic.",
+            false
+          ],
+          [
+            "As a memory failure, since the kettle looks different on return.",
+            false
+          ],
+          [
+            "It is ignored, because only camera control is scored in static tasks.",
+            false
+          ]
+        ],
+        "hint": "Recall which factor each regime holds fixed and which it varies."
+      }
+    },
+    {
+      "prediction": {
+        "prompt": "Across the 30 eligible models in the dynamic suite, compare spatiotemporal consistency with physical plausibility. Which direction do you expect?",
+        "options": [
+          "More consistent models tend to be less physically plausible.",
+          "Models that are more consistent also tend to be more physically plausible."
+        ],
+        "correct": 0,
+        "why": "The two trade off: the authors report a negative rank correlation (Spearman ρ = −0.43) between consistency and physics over the 30 eligible models, and the four most consistent models all fall below the median physics score."
+      },
+      "id": "results",
+      "title": "Leaderboards that hide trade-offs",
+      "minutes": 14,
+      "read": [
+        [
+          "Section 4.3.1, Static world generation",
+          29
+        ],
+        [
+          "Section 4.3.2, Dynamic world generation",
+          32
+        ],
+        [
+          "Section 4.3.4, 30 s vs 60 s",
+          36
+        ]
+      ],
+      "claims": [
+        [
+          "In static generation, camera control is one of 20 atomic metrics and so carries only one-twentieth of the overall weight.",
+          29,
+          "carries only one-twentieth of the overall weight"
+        ],
+        [
+          "Over the 30 eligible dynamic models, consistency and physics are negatively rank-correlated.",
+          32,
+          "eligible models, consistency and physics are negatively rank-correlated"
+        ],
+        [
+          "Across the 19 models at 30 seconds, action accuracy and return completion are only weakly related.",
+          34,
+          "Across the 19 models, action accuracy and return completion are only weakly related"
+        ],
+        [
+          "From 30 to 60 seconds, strict action accuracy declines for 18 of the 19 shared models and partial accuracy for 16.",
+          36,
+          "Strict action accuracy declines for 18, partial accuracy for 16"
+        ]
+      ],
+      "aid": "44 model entries, 113 model-suite runs, four suites (static 3,372 instances, dynamic 1,628, long 30 s and 60 s with 480 each). Participants differ per suite, so scores compare only within a suite.\n\n**Static.** Overall = plain mean of 20 atomic metrics, 18 of them quality or consistency, one camera control. So the overall rank barely reflects whether a model goes where you point it: Helios-Distilled beats Zing-0.5 overall despite a 34.30-point camera-control deficit, which costs it only about 1.7 overall points. Models that follow the camera best (DreamX-World, Echo-WM) rank 34th and 31st. FlashWorld, an explicit 3D generator, is the one model strong on both.\n\n**Dynamic.** Consistency and physics trade off (rank correlation −0.43 over 30 models). The most consistent model scores low on physics; one model has very stable but miscalibrated \"clock\", so motion looks fluent at the wrong speed.\n\n**Long rollouts.** At 30 s, action accuracy and loop completion are only weakly related. From 30 to 60 s smoothness is essentially unchanged while strict action accuracy drops for 18 of 19 shared models.\n\nWhat it does not show: no per-instance uncertainty, so the authors themselves call small rank differences descriptive; correlations are across model means, not within trajectories.",
+      "check": {
+        "kind": "number",
+        "prompt": "In the static suite the overall score is the plain mean of 20 atomic metrics, and camera control is one of them. If a model improved its camera-control score by 40 points and nothing else changed, by how many points would its overall score rise? (one decimal)",
+        "why": "40 / 20 = 2.0 points. That is why large camera-control gaps barely move the overall ranking.",
+        "answer": 2.0,
+        "tolerance": 0.05,
+        "hint": "Camera control is one of 20 equally weighted atomic metrics."
+      }
+    },
+    {
+      "id": "new",
+      "title": "What is new: breadth plus metric hygiene",
+      "minutes": 8,
+      "read": [
+        [
+          "Table 1, comparison of benchmarks",
+          4
+        ],
+        [
+          "Section 2.1, World generation benchmarks",
+          5
+        ]
+      ],
+      "claims": [
+        [
+          "The authors state that among the listed benchmarks, WorldAtlas alone directly covers all seven criteria and reports the largest case count.",
+          4,
+          "directly covers all seven criteria and reports the largest case count"
+        ],
+        [
+          "WorldScore already spans representations by casting video, 3D and 4D generation as camera-conditioned next-scene generation.",
+          5,
+          "spans representations by casting video, 3D, and 4D generation as camera-conditioned next-scene generation"
+        ],
+        [
+          "The authors find that near-static rollouts can inflate appearance-based memory scores.",
+          34,
+          "near-static rollouts can inflate appearance-based memory scores"
+        ],
+        [
+          "Recovery scores computed without conditioning on a verified return can reward a rollout for not leaving.",
+          36,
+          "Unconditional recovery scores can thus reward a rollout for not leaving"
+        ]
+      ],
+      "aid": "The core idea, casting video, 3D and 4D generation as camera-conditioned next-scene generation, comes from WorldScore, which the paper cites. Many individual metrics are adapted from VBench, WorldScore, WBench and WorldRoamBench. Memory under revisitation and action following are also tested by earlier interactive benchmarks. So the protocol itself is an extension, not a new idea.\n\nWhat is new is mainly: (1) one protocol that covers static, dynamic, interactive and long-horizon memory at once across 44 entries of all four paradigms; (2) an audit of every metric before it enters the suite; (3) specific checks for ways scores get gamed. Two of these are worth remembering. Near-static videos inflate appearance-based memory scores, so dynamic degree is reported alongside. And view-pair recovery scores computed without a verified return can reward a rollout that never left; at 60 s the return-gate pass rate is even negatively correlated with closure and recovery.\n\nThe \"largest case count\" claim in Table 1 is modest: iWorld-Bench lists 4,900 cases against WorldAtlas's 5,000.",
+      "check": {
+        "kind": "choice",
+        "prompt": "A 60-second interactive model barely moves its camera, yet scores top marks on rendering recovery (return views look like earlier views). Why should you not read this as strong memory?",
+        "why": "The paper shows view-pair scores can reward a rollout for not leaving; memory should be judged conditional on a verified departure and return.",
+        "choices": [
+          [
+            "Memory is only scored for explicit 3D generators.",
+            false
+          ],
+          [
+            "Without a passed return gate, the 'return' pairs may be nearest-pose fallbacks from a camera that never left, so similarity is easy and says nothing about remembering.",
+            true
+          ],
+          [
+            "High recovery always means the model copied the input image, which is disallowed.",
+            false
+          ],
+          [
+            "Rendering recovery only measures image sharpness, not similarity.",
+            false
+          ]
+        ],
+        "hint": "Consider whether the camera ever left, and what view-pair similarity rewards if it did not."
+      }
+    },
+    {
+      "id": "recall",
+      "title": "Recall: what does a gap cost overall?",
+      "minutes": 5,
+      "recall": true,
+      "aid": "",
+      "check": {
+        "kind": "number",
+        "prompt": "Two dynamic-suite models are identical except that model A's consistency dimension score is 15 points higher. With 9 quality, 6 physics, 3 consistency and 1 control atomic metrics all averaged into the overall score, how many overall points does A gain? (two decimals)",
+        "why": "A 15-point higher dimension mean means 15 × 3 = 45 extra points across the 3 consistency metrics, spread over 19 metrics: 45 / 19 ≈ 2.37.",
+        "answer": 2.37,
+        "tolerance": 0.05,
+        "hint": "Convert the dimension gap into a total over its atomic metrics, then divide by the total number of atomic metrics."
+      }
+    }
+  ]
+}

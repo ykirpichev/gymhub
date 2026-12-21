@@ -44,7 +44,10 @@ jobs:
           echo "model: ${model:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
           mkdir -p papers/import/pages papers/import/out
           for id in $(python -c 'import sys; from gymhub.paperpaths import parse_ids; print(" ".join(parse_ids(open("papers/import/QUEUE").read())))'); do
-            python -m gymhub.paperpaths pages "$id" > "papers/import/pages/$id.txt" || echo "$id: pages failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            python -m gymhub.paperpaths pages "$id" > "papers/import/pages/$id.txt" \
+              || { sleep 20; python -m gymhub.paperpaths pages "$id" > "papers/import/pages/$id.txt"; } \
+              || { rm -f "papers/import/pages/$id.txt"; echo "$id: pages failed" | tee -a "$GITHUB_STEP_SUMMARY"; }
+            sleep 3  # arXiv asks clients to space requests
             if [ -n "$model" ]; then
               python -m gymhub.paperpaths draft "$id" --model "$model" --out papers/import/out 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || true
             fi
@@ -54,5 +57,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add papers/import
+          git add -f papers/import/pages  # ignored on main (the papers' own text); kept on the import branch for drafting
           git commit -m "Paper import: pages and drafts" || exit 0
           git push origin "HEAD:${GITHUB_REF#refs/heads/}"
