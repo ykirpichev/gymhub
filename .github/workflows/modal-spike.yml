@@ -51,11 +51,15 @@ jobs:
         if: steps.token.outputs.have == '1'
         run: |
           python -m gymhub.gymsfetch
-          for p in gyms/terminal/problems/*/; do
-            python -m gymhub.envtasks check "$p" --verify-on modal > check.json || status=1
-            python -c "import json; d = json.load(open('check.json')); [print(('ok  ' if c['ok'] else 'BAD ') + c['check'] + ': ' + c['status'] + ' ' + str(c.get('verify_ms')) + ' ms ' + (c.get('error') or '')) for c in d['checks']]" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Three tasks at a time, four checks each at once: the same Modal sandboxes as one by one, in a
+          # fraction of the time. Reports print in task order.
+          mkdir -p "$RUNNER_TEMP/checks"
+          ls -d gyms/terminal/problems/*/ | xargs -P 3 -I{} sh -c \
+            'out="$RUNNER_TEMP/checks/$(basename {})"; python -m gymhub.envtasks check {} --verify-on modal --jobs 4 > "$out.json" || echo fail > "$out.failed"'
+          for f in "$RUNNER_TEMP"/checks/*.json; do
+            python -c "import json, sys; d = json.load(open(sys.argv[1])); [print(('ok  ' if c['ok'] else 'BAD ') + c['check'] + ': ' + c['status'] + ' ' + str(c.get('verify_ms')) + ' ms ' + (c.get('error') or '')) for c in d['checks']]" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
           done
-          exit ${status:-0}
+          ! ls "$RUNNER_TEMP"/checks/*.failed > /dev/null 2>&1
       - name: A browser workspace on Modal (terminal, no network, save, stop, idle)
         if: always() && steps.token.outputs.have == '1'
         env:
