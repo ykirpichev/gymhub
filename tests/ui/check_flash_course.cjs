@@ -27,7 +27,7 @@ async function check(browser, base, width) {
   await course.click();
   const rows = page.locator(".ft-row");
   await rows.first().waitFor();
-  const cpuRows = 15, total = cpuRows + 10;
+  const cpuRows = 18, total = cpuRows + 10;
   const solved = "2 / " + (total - 4) + " exercises solved";
   assert.ok(courseText.includes((total - 4) + " exercises"));
   assert.equal(await rows.count(), total);

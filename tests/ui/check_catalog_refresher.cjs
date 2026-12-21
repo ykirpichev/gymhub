@@ -81,7 +81,7 @@ async function check(browser) {
       await page.keyboard.press("Escape");
     }
   }
-  assert.equal(count, 1767);
+  assert.equal(count, 1770);
   await page.setViewportSize({width:390, height:844});
   await page.goto(base + "/#/gym/pytorch-numpy");
   const shortcuts = page.getByRole("navigation", {name:"Course shortcuts"});

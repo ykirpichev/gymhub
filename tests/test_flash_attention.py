@@ -26,7 +26,8 @@ def test_course_grades_and_offers_browser_examples(lab):
     assert not lab.manifest["requires"]["gpu"]
     result = validate(lab.root)
     assert result["ok"] and not result["warnings"], result["checks"]
-    assert set(result["enrich"]) == {"normalized_row", "shard_merge", "query_tile", "overlap_tiles", "conditional_rescale"}
+    assert set(result["enrich"]) == {"normalized_row", "shard_merge", "query_tile", "overlap_tiles", "conditional_rescale",
+                                      "kv_shard_cost", "prefill_chunking"}
     for slug, item in result["enrich"].items():
         assert lab.hints(slug) and lab.editorial(slug)
         assert len(json.loads(item["examples"])["cases"]) >= 4
@@ -62,6 +63,22 @@ def test_shard_merge_matches_dense_attention_on_any_partition(lab):
             np.testing.assert_allclose(tree[2], dense, rtol=1e-9, atol=1e-12)
     # The hidden counterexample: equal-weight averaging is wrong when masses differ.
     assert merge([[0, 2, [4]], [0, 1, [10]]])[2] == [6]
+
+
+def test_serving_lab_reproduces_the_regression_and_the_fix(lab):
+    """#357: one long prompt freezes a streaming chat without chunked prefill; chunking bounds the gap
+    at the cost of the long prompt's first token. Sharded KV traffic does not grow with the context."""
+    gym = load_gym(lab.root)
+    schedule = gym.load("prefill_chunking").reference
+    traffic = [[0, 4, 6], [10, 400, 2]]
+    (_, doc_ttft), (chat_gap, _) = schedule(traffic, 0)
+    assert chat_gap > 400
+    for chunk in (16, 64, 128):
+        (_, chunked_ttft), (gap, _) = schedule(traffic, chunk)
+        assert gap <= chunk + 4 + 2 and chunked_ttft > doc_ttft
+    size = gym.load("kv_shard_cost").reference
+    short, long = size(128000, 4, 32, 32, 8, 128, 2), size(256000, 4, 32, 32, 8, 128, 2)
+    assert long[0] == 2 * short[0] and long[1] == short[1]
 
 
 def test_tiled_references_match_dense_attention(lab):
