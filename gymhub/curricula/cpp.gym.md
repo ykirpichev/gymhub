@@ -12058,7 +12058,6 @@ def reference(shape, values):
     return ",".join(field(v) for v in values)
 
 
-# shape names the C++ call the harness makes; values are its arguments in order
 CASES = [
     ["int_text_bool_opt", [7, "web,1", True, None]],
     ["int_text_bool_opt", [-42, 'say "hi", ok', False, 5]],
