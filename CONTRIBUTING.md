@@ -29,7 +29,7 @@ Python 3.10 or newer is required. CI runs Python 3.12.
 ## Run the tests
 
 ```bash
-python -m pytest -q -m "not slow"        # same selection as pull requests
+python -m pytest -q -m "not slow"        # all fast tests
 python -m pytest -q -m slow              # remaining tests, up to 6 workers
 python -m pytest -q                      # include slow tests
 python -m pytest -q -n 0                 # full suite, serially
@@ -40,6 +40,24 @@ python -m gymhub.packages validate       # every gym package in gyms/
 With pytest-xdist installed, suite runs use up to 12 workers. Use `-n 4` to set a different count.
 Single-file runs stay serial unless you pass `-n`. Local workers use the CI timing files to start
 the longest cases early. The `slow` marker follows `tests/durations.json` and the post-merge workflow.
+
+### Which tests run on a pull request?
+
+CI compares the proposed merge with the PR base. It follows Python imports back to test modules,
+including tests that reuse fixtures defined in other tests. Shared board assets run the browser
+and static-file checks. Changes confined to directly referenced browser scripts run their pytest
+wrappers, including slow ones. Other PRs keep the usual `not slow` filter.
+
+Small selections use fewer runners. Postgres and Firestore run the selected modules from their
+respective suites. Docker acceptance checks run as complete groups when affected. Documentation-only
+changes to Markdown in `docs/` or standard repository guides skip these jobs.
+
+Static imports cannot describe every runtime dependency. Shared test configuration, package pins,
+removed code, unknown paths and unavailable diffs trigger full checks. Pushes to main keep the
+complete fast and integration suites, and slow tests still run after merge and daily.
+
+Preview the CI plan for committed changes from the repository root with
+`PR_BASE=$(git merge-base origin/main HEAD) python tests/ci_selection.py`.
 
 ### Optional local integration tests
 

@@ -18,16 +18,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    uses: ./.github/workflows/affected-tests.yml
+
   pytest-shard:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).pytest.files != '' }}
     # The suite split into equal-length shards on parallel runners (tests/conftest.py, GYMHUB_TEST_SHARD;
     # tests/durations.json holds each slow test's recorded time). Each shard runs one test per core.
-    name: pytest (${{ matrix.shard }}/10)
+    name: pytest (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: ${{ fromJSON(needs.changes.outputs.plan).pytest.shards }}
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
@@ -62,32 +67,45 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e "require('playwright').chromium.launch().then(b => b.close())" \
             || "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install-deps chromium
       - name: Validate the gym packages
-        if: matrix.shard == 1
+        if: startsWith(matrix.shard, '1/') && fromJSON(needs.changes.outputs.plan).pytest.files == 'tests'
         run: python -m gymhub.packages validate
       - name: Tests
         env:
           GYMHUB_UI_CHECKS: required
-          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/10
-        run: python -m pytest -q -n auto -m "not slow" --durations=20
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}
+          SELECTED: ${{ fromJSON(needs.changes.outputs.plan).pytest.files }}
+        run: |
+          read -ra files <<< "$SELECTED"
+          marker="not slow"
+          # A change confined to browser checks selects their exact pytest wrappers.
+          if [[ "$SELECTED" == *::* ]]; then marker=""; fi
+          python -m pytest -q -n auto -m "$marker" --durations=20 "${files[@]}"
 
   pytest:
     # One check for branch protection: passes when every shard passed.
     if: always()
-    needs: pytest-shard
+    needs: [changes, pytest-shard]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.pytest-shard.result }}" = success
+      - env:
+          EXPECTED: ${{ fromJSON(needs.changes.outputs.plan || '{}').pytest.files && 'success' || 'skipped' }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.changes.outputs.plan != '' }}" = true
+          test "${{ needs.pytest-shard.result }}" = "$EXPECTED"
 
   pool-postgres-shard:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).postgres.files != '' }}
     # The compute pool's server and database tests against Postgres, beside the main job instead of
     # after it, on two runners (GYMHUB_TEST_SHARD). Needs neither torch nor a browser.
-    name: pool-postgres (${{ matrix.shard }}/2)
+    name: pool-postgres (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(needs.changes.outputs.plan).postgres.shards }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -110,18 +128,28 @@ jobs:
       - name: Compute pool tests on Postgres
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
-          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/2
-        run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py tests/test_pool_executions.py tests/test_pool_execution_inventory.py tests/test_pool_execution_access.py tests/test_pool_execution_pool_admin.py tests/test_pool_execution_tickets.py tests/test_pool_execution_machine_guard.py
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}
+          SELECTED: ${{ fromJSON(needs.changes.outputs.plan).postgres.files }}
+        run: |
+          read -ra files <<< "$SELECTED"
+          python -m pytest -q -n auto "${files[@]}"
 
   pool-postgres:
-    # One check for branch protection: passes when both shards passed.
+    # One check for branch protection: requires every planned shard to pass.
     if: always()
-    needs: pool-postgres-shard
+    needs: [changes, pool-postgres-shard]
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.pool-postgres-shard.result }}" = success
+      - env:
+          EXPECTED: ${{ fromJSON(needs.changes.outputs.plan || '{}').postgres.files && 'success' || 'skipped' }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.changes.outputs.plan != '' }}" = true
+          test "${{ needs.pool-postgres-shard.result }}" = "$EXPECTED"
 
   envtasks-docker:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).docker }}
     # A1: exercise the four opt-in lifecycle tests on a real engine, serially because they share
     # image tags. Only disposable runner-local containers; no provider credentials or services.
     runs-on: ubuntu-latest
@@ -193,6 +221,8 @@ jobs:
           PYCODE
 
   native-verifier-docker:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).native }}
     # The native CPU functional verifier (docs/design/arena/native.md) on the pinned exemplar
     # algo/bellman_ford/python: hostile candidates run only in the adapter's containers, built from a
     # three-file context. A CI harness, not runtime qualification; no provider accounts or workloads.
@@ -271,6 +301,8 @@ jobs:
           PYCODE
 
   native-bounded-verifier-docker:
+    needs: changes
+    if: ${{ fromJSON(needs.changes.outputs.plan).bounded }}
     # Profile native-cpu-functional@2 (docs/design/arena/native-verifier-isolation.md, "Amendment: bounded
     # verifier execution"): generator, reference, parser and comparator run only in short-lived verifier
     # containers from a separate image; candidates in the @1 candidate image. The case-set key is the public
@@ -316,10 +348,11 @@ jobs:
         run: |
           # Failure details may contain case data; keep raw pytest/JUnit files on the disposable runner and
           # publish only fixed counts.
-          files="tests/test_native_bounded_docker.py tests/test_native_completion_docker.py"
-          total=$(GYMHUB_TEST_SHARD= python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
+          files=(tests/test_native_bounded_docker.py tests/test_native_completion_docker.py)
+          total=$(GYMHUB_TEST_SHARD='' python -m pytest -q -p no:cacheprovider --collect-only "${files[@]}" | grep -c '::' || true)
           if [ "$total" != 44 ]; then echo "Bounded native verifier: $total/44 tests collected"; exit 1; fi
-          export EXPECTED=$(python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
+          export EXPECTED
+          EXPECTED=$(python -m pytest -q -p no:cacheprovider --collect-only "${files[@]}" | grep -c '::' || true)
           status=0
           # tests/test_native_completion_docker.py: the exemplar through the schema-1 Arena chain by the
           # CI-only harness (tests/native_completion_support.py); integration evidence, not C2 or a live path.

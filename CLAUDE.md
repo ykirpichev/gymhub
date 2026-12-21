@@ -19,7 +19,7 @@ pip install -e ".[hub]" pytest pytest-xdist httpx "psycopg[binary]"
 
 ### Tests
 ```bash
-python -m pytest -q -m "not slow"                # pull-request selection
+python -m pytest -q -m "not slow"                # all fast tests
 python -m pytest -q                              # all tests, up to 12 workers with pytest-xdist
 python -m pytest -q -n 0                         # all tests, serially
 python -m pytest -q tests/test_pool.py           # single module
@@ -27,7 +27,7 @@ python -m pytest -q tests/test_ui.py              # board pages in headless Chro
 POOL_TEST_POSTGRES=postgresql://postgres:pool@localhost:5432/postgres python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py
 ```
 
-CI splits the suite into 10 shards by recorded time (`GYMHUB_TEST_SHARD=i/n`, `tests/durations.json`, refreshed with `python tests/durations.py <pytest --durations=0 log>`). Tests recorded at 20 s or more are marked `slow`: pull requests run `-m "not slow"`, and `.github/workflows/slow-tests.yml` runs them after each merge, daily and on PRs that change `gyms.lock`. Run them yourself with `python -m pytest -q -n auto -m slow` when you change what they cover.
+PRs use `tests/ci_selection.py` to select affected test modules and integration jobs. Main and uncertain diffs keep full coverage. CI splits the suite into up to 10 shards by recorded time (`GYMHUB_TEST_SHARD=i/n`, `tests/durations.json`, refreshed with `python tests/durations.py <pytest --durations=0 log>`). Tests recorded at 20 s or more are marked `slow`: pull requests normally run `-m "not slow"` (direct browser script changes run their wrappers), and `.github/workflows/slow-tests.yml` runs them after each merge, daily and on PRs that change `gyms.lock`. Run them yourself with `python -m pytest -q -n auto -m slow` when you change what they cover.
 
 CI uses CPU-only PyTorch and SQLite (no CUDA, no Firestore). Tests that need CUDA skip themselves. Tests must be safe to run in parallel (`-n auto`): use `tmp_path` and free ports, never fixed paths or ports. The pool's Postgres tests are a separate CI job.
 
