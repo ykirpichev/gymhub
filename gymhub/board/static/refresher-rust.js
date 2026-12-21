@@ -1,7 +1,7 @@
 import {course} from "./refresher-course.js";
 
 export default course("Rust", [
-  ["1 · Rust from the first reading", [
+  ["1 · Functions, ownership and borrowing", [
     {exercises: "first_reading rust_syntax", lesson: "first_reading",
       title: "Rust function results",
       rule: "Use mut for reassignment. A final expression supplies the result of a block.",
@@ -30,7 +30,7 @@ export default course("Rust", [
       trace: "[-1, 4, 5] → filter positives → take one → [4]",
       pitfall: "Taking one before filtering can yield no survivors."},
   ]],
-  ["3 · Rust policies and threads", [
+  ["3 · Traits and scoped threads", [
     {exercises: "rust_traits outside_band", lesson: "rust_traits",
       title: "Traits and generic functions",
       rule: "Define a behavior, implement it on the policy type and bound the caller by that trait.",

@@ -7,11 +7,11 @@ gpu: false
 order: 2.3
 ---
 
-Learn Rust by building a temperature monitor. Borrow slices, handle missing or malformed input, filter readings with iterators and share work safely between threads. Finish by processing a stream in batches without losing incident history.
+Learn ownership and borrowing in Rust. Handle missing or malformed input, filter readings with iterators and share work safely between threads. Finish by processing a stream in batches without losing incident history.
 
 - [The Rust Programming Language](https://doc.rust-lang.org/book/): Revisit ownership in chapter 4, traits in chapter 10 and threads in chapter 16.
 
-# 1 · Rust from the first reading
+# 1 · Functions, ownership and borrowing
 Write a function, trace a move and borrow a slice of a batch.
 
 ## Your first Rust function
@@ -20,7 +20,7 @@ minutes: 7
 summary: Trace a loop and predict the result before you run it.
 concepts: Rust, variables, loops
 
-A freezer sends a batch of signed temperatures every minute. A reading of 0 is real. Your first task is to count readings at or below freezing. You need only familiarity with loops and functions.
+The function `freezing` borrows a slice of signed integers and returns a count. Trace the loop with `[3, -2, 0, 7]`. Which temperatures satisfy `x <= 0`?
 
 **How to study** · Predict the output, then try the next exercise. The board supplies the entry point and compiles your code with Rust 2021. For a local experiment, save the function below in `sensor.rs`, append `fn main() { assert_eq!(freezing(&[3, -2, 0, 7]), 2); }` and run `rustc --edition=2021 sensor.rs && ./sensor`.
 
@@ -453,7 +453,7 @@ fn solve(xs: &[i32]) -> Vec<i32> {
 }
 ```
 
-# 3 · Rust policies and threads
+# 3 · Traits and scoped threads
 Separate a rule from the loop that applies it and share work across a scope.
 
 ## Give a struct a behavior

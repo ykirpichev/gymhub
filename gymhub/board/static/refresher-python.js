@@ -1,7 +1,7 @@
 import {course} from "./refresher-course.js";
 
 export default course("Python", [
-  ["1 · Your first ticket", [
+  ["1 · Variables, functions and conditions", [
     {exercises: "first_ticket return_value", lesson: "first_ticket",
       title: "What a function returns",
       rule: "Follow the arguments to the first return that runs. The returned value replaces the call.",
@@ -13,7 +13,7 @@ export default course("Python", [
       trace: "1 <= n < 4 includes 1, 2 and 3.",
       pitfall: "A fee per order belongs outside the per-seat multiplication."},
   ]],
-  ["2 · Work through the queue", [
+  ["2 · Lists and loops", [
     {exercises: "queue_list alias_check", lesson: "queue_list",
       title: "Shared lists",
       rule: "Draw one box for each list and one arrow for each name. Assignment changes an arrow. Mutation changes the box.",
@@ -25,14 +25,14 @@ export default course("Python", [
       trace: "for i, item in enumerate(items):\n    print(i, item)",
       pitfall: "continue skips the rest of this iteration, including any output you meant to record."},
   ]],
-  ["3 · Read the booking file", [
+  ["3 · Parsing and validating text files", [
     {exercises: "read_line parse_order clean_orders", lesson: "read_line",
       title: "Parsing a record",
       rule: "Check field count, normalize text, convert numbers and apply business rules.",
       trace: "' A,2 '.split(',') → [' A', '2 ']",
       pitfall: "Catch ValueError around the conversion so unrelated bugs remain visible."},
   ]],
-  ["4 · Reconcile sales", [
+  ["4 · Dictionaries and sets", [
     {exercises: "sales_dict rank_shows", lesson: "sales_dict",
       title: "Group and sort",
       rule: "Use a dictionary to accumulate by key. Use a tuple as the sorting key to express tie breakers.",
@@ -44,7 +44,7 @@ export default course("Python", [
       trace: "seen = set()\nseen.add('B')\n'B' in seen → True",
       pitfall: "An empty pair of braces creates a dictionary."},
   ]],
-  ["5 · Process a stream and test it", [
+  ["5 · Generators and tests", [
     {exercises: "scan_stream cursor_check batch_scans", lesson: "scan_stream",
       title: "Generator progress",
       rule: "yield pauses a generator. The next request continues from that point.",
@@ -56,7 +56,7 @@ export default course("Python", [
       trace: "For a threshold of 5, try 4, 5 and 6.",
       pitfall: "An aggregate count can hide an extra empty group."},
   ]],
-  ["6 · Project — close the box office", [
+  ["6 · Project — process bookings and cancellations", [
     {exercises: "ledger box_office", lesson: "ledger",
       title: "Ledger invariants",
       rule: "Write the state before and after each operation. A rejected request leaves existing bookings intact.",
