@@ -2312,6 +2312,8 @@ async function route() {
         if (parent.problems.some(item => item.sharedLab && item.slug === parts[2])) scope.labParent = parts[4];
       }
       await renderProblem(flashCourse.runtime(parts[1], parts[2]), parts[2]); // hands code exercises to the IDE view when that is chosen
+      // A superseded lesson may finish loading after the next exercise has rendered.
+      if (state.selectionScope !== scope) return;
       if (!document.body.classList.contains("ide-mode")) view.insertAdjacentHTML("afterbegin", practiceNext(location.hash));
       await mountCourseNav(scope.labParent || parts[1], parts[2], previousSlug);
     }

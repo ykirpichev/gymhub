@@ -104,6 +104,9 @@ async function check(browser) {
   await page.keyboard.press("Escape");
   await page.getByRole("link", {name:"Gather, sort and search", exact:true}).first().click();
   await page.waitForURL("**/#/gym/pytorch-numpy/idiom_select");
+  await page.locator('#course-toc .current[href="#/gym/pytorch-numpy/idiom_select"]').waitFor({state:"attached"});
+  // A fresh visit shows context. Navigating within a chapter intentionally omits it.
+  await page.goto("about:blank");
   await page.goto(base + "/#/gym/pytorch-numpy/packed_sums");
   await page.locator('[data-quick-refresher="pytorch-numpy/packed_sums"]').waitFor();
   await page.locator(".cn-top").waitFor();
