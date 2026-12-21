@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const base = process.argv[2];
 const samples = {
   "python":"build_order", "rust":"hysteresis", "cpp":"order_book", "golang":"fare",
+  "rattle":"admit_batch",
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",
   "llm":"rms_norm", "llm-fundamentals":"kv_capacity", "ml-system-design":"point_in_time_join",

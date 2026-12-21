@@ -274,12 +274,17 @@ def gpu_reason(adapter: GymAdapter, lang: str, needs_gpu: bool) -> str:
 
 
 def spec_for(adapter: GymAdapter, action: str, command: list[str], needs_gpu: bool, own_only: bool = True,
-             machine: str | None = None) -> dict:
+             machine: str | None = None, *, rattle: bool = False) -> dict:
     """The pool job spec. `own_only` (the default, fail closed) keeps it on the machines of the pool
     member this runner submits as (resources.machines: own); only a public gym's job may go anywhere.
     `machine` pins it to that pool machine ("Run on")."""
     image, per_platform = choose_images(needs_gpu)
     resources = {"gpus": 1 if needs_gpu else 0, "cpus": 2, "memory_gb": 4, **({"machines": "own"} if own_only else {})}
+    if rattle:
+        image, per_platform = rattle_image(), {}
+        if not image:
+            raise ValueError("Configure GYMHUB_RATTLE_IMAGE with the native proof grader")
+        resources.update(cpus=4, memory_gb=16, tmp_gb=4, labels={"arch": "x86_64", "rattle": "avx2"})
     if machine:
         resources["machine"] = machine
     spec = {
@@ -292,6 +297,8 @@ def spec_for(adapter: GymAdapter, action: str, command: list[str], needs_gpu: bo
         "timeout_minutes": TIMEOUTS_MIN.get(action, 6), "retries": 1,
         "network": "none",
     }
+    if rattle:
+        spec["env"]["GYMHUB_VALIDATE_JOBS"] = "1"
     if per_platform:
         spec["images"] = per_platform
     return spec
@@ -330,8 +337,9 @@ def run(client, adapter: GymAdapter, job: dict, slug: str, lang: str, action: st
         folder = Path(tmp) / "work"
         folder.mkdir()
         command = stage(adapter, slug, lang, job["code"], options, job.get("user_progress") if action != "run" else None, folder,
-                        graders=bool(options.get("comparison")) or ships_graders(needs_gpu))
-        spec = spec_for(adapter, action, command, needs_gpu, own_machines_only(job), target_machine(job))
+                        graders=lang != "rattle" and (bool(options.get("comparison")) or ships_graders(needs_gpu)))
+        spec = spec_for(adapter, action, command, needs_gpu, own_machines_only(job), target_machine(job),
+                        rattle=lang == "rattle")
         output, final, outputs = _submit(client, folder, spec, Path(tmp) / "outputs" if action != "run" else None, on_output, timeout,
                                          on_machine, note=gpu_reason(adapter, lang, needs_gpu))
         check_image(final, output)
@@ -366,8 +374,11 @@ def validate(client, adapter: GymAdapter, job: dict, on_output, timeout: int, on
     with tempfile.TemporaryDirectory(prefix="gymhub-pool-") as tmp:
         folder = Path(tmp) / "work"
         folder.mkdir()
-        command = stage_validation(adapter.mounts[0], folder, graders=ships_graders(needs_gpu))
-        spec = spec_for(adapter, "validate", command, needs_gpu, own_machines_only(job))
+        from gymhub import routing
+
+        native = routing.needs_rattle(job)
+        command = stage_validation(adapter.mounts[0], folder, graders=not native and ships_graders(needs_gpu))
+        spec = spec_for(adapter, "validate", command, needs_gpu, own_machines_only(job), rattle=native)
         output, final, outputs = _submit(client, folder, spec, Path(tmp) / "outputs", on_output, timeout, on_machine)
         check_image(final, output)
         result = None
@@ -432,6 +443,18 @@ def _submit(client, folder: Path, spec: dict, outputs: Path | None, on_output, t
     return header + text + where, final, fetched
 
 
+def rattle_image() -> str:
+    return os.environ.get("GYMHUB_RATTLE_IMAGE", "").strip()
+
+
+def _rattle_machine(machine: dict) -> bool:
+    labels = machine.get("labels") or {}
+    profile = machine.get("profile") or {}
+    return bool(rattle_image() and labels.get("arch") == "x86_64" and labels.get("rattle") == "avx2"
+                and profile.get("os", "").lower() == "linux" and profile.get("arch") == "x86_64"
+                and profile.get("memory_gb", 0) >= 16 and profile.get("cpus", 0) >= 4)
+
+
 def advertised(client, pool_name: str | None = None, machines: list[dict] | None = None) -> dict | None:
     """What this runner tells the board it can grade on the pool (`capabilities["pool"]`, see
     gymhub/routing.py): the actions it sends there, and the GPUs of the pool's online machines.
@@ -450,7 +473,8 @@ def advertised(client, pool_name: str | None = None, machines: list[dict] | None
     tools = sorted({t.strip() for t in os.environ.get("GYMHUB_POOL_TOOLS", "g++,nvcc").split(",") if t.strip()})
     found = {"actions": sorted(actions()), "machines": len(online), "gpus": _gpus(online), "tools": tools,
              "own": {"machines": len(own), "gpus": _gpus(own)},
-             "list": [{"name": m["name"], "gpus": _gpus([m]), "own": m.get("mine") is True} for m in online if m.get("name")][:50]}
+             "list": [{"name": m["name"], "gpus": _gpus([m]), "own": m.get("mine") is True,
+                       **({"rattle": True} if _rattle_machine(m) else {})} for m in online if m.get("name")][:50]}
     if dispatch_only():
         found["dispatch_only"] = True  # the owner's jobs too: the board routes every job by the pool
     return found

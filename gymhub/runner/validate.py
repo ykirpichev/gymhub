@@ -119,8 +119,9 @@ def validate(root: Path) -> dict:
         run_dir.mkdir(parents=True, exist_ok=True)
         pending.append((slug, lang, what, runner.submit(_test, package.root, slug, lang, file, run_dir, runtime)))
 
+    workers = 1 if "rattle" in packages.requirements(package)["tools"] else _parallel_checks(runtime)
     with tempfile.TemporaryDirectory(prefix="gym-validate-") as tmp, \
-            concurrent.futures.ThreadPoolExecutor(_parallel_checks(runtime)) as runner:
+            concurrent.futures.ThreadPoolExecutor(workers) as runner:
         scratch = Path(tmp)
         for slug in package.slugs():
             kind = package.meta(slug).get("kind", "code")

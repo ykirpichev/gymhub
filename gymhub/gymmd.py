@@ -53,6 +53,7 @@ MAX_EXERCISES = 500
 LANGS = {
     "python": {"id": "python", "label": "Python", "editor": "python", "file": "solution.py"},
     "cpp": {"id": "cpp", "label": "C++", "editor": "cpp", "file": "solution.cpp"},
+    "rattle": {"id": "rattle", "label": "Rattle", "editor": "rust", "file": "solution.rt"},
     "rust": {"id": "rust", "label": "Rust", "editor": "rust", "file": "solution.rs"},
     "cuda": {"id": "cuda", "label": "CUDA", "editor": "cpp", "file": "solution.cu"},
     "pytorch": {"id": "pytorch", "label": "PyTorch", "editor": "python", "file": "solution.py"},
@@ -60,7 +61,7 @@ LANGS = {
 }
 # These languages can describe a course without native code submissions.
 BROWSER_LANGS = {"go": {"id": "go", "label": "Go", "editor": "go", "file": "solution.go"}}
-LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "cu": "cuda", "torch": "pytorch"}
+LANG_ALIASES = {"py": "python", "python3": "python", "c++": "cpp", "cc": "cpp", "cxx": "cpp", "rs": "rust", "rt": "rattle", "cu": "cuda", "torch": "pytorch"}
 
 GYM_KEYS = {"id", "title", "description", "runtime", "gpu", "langs", "order", "publish", "prerequisites", "next", "medals", "levels"}
 TRACK_KEYS = {"boss"}
@@ -1357,7 +1358,7 @@ def _export_code(package: packages.Package, slug: str, directory: Path) -> list[
 
 
 def _fence_lang(path: str) -> str:
-    return {".py": "python", ".cpp": "cpp", ".rs": "rust", ".cu": "cuda", ".h": "cpp", ".hpp": "cpp", ".json": "json", ".md": "markdown"}.get(Path(path).suffix, "")
+    return {".py": "python", ".cpp": "cpp", ".rs": "rust", ".rt": "rattle", ".cu": "cuda", ".h": "cpp", ".hpp": "cpp", ".json": "json", ".md": "markdown"}.get(Path(path).suffix, "")
 
 
 def guide() -> str:

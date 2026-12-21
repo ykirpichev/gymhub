@@ -159,6 +159,12 @@ def environment(base: dict | None = None, lan: bool = False, owner: str | None =
     env.setdefault("GYMHUB_AUTH", "local" if lan else "dev")
     if env["GYMHUB_AUTH"] == "dev":
         env.setdefault("GYMHUB_TRUST_JOBS", "1")  # every request is yours, so every job is too
+        # Opt in per local board. Never enable billable jobs on a LAN board
+        # just because it shares a checkout with a developer's board.
+        if env["GYMHUB_STORE"].startswith("sqlite:") and "GYMHUB_RATTLE_MODAL_IMAGE" not in env:
+            setting = Path(env["GYMHUB_STORE"].removeprefix("sqlite:") + ".rattle-modal")
+            if setting.is_file() and setting.read_text().strip() == "prebuilt":
+                env["GYMHUB_RATTLE_MODAL_IMAGE"] = "prebuilt"
     if env["GYMHUB_AUTH"] == "local":
         if not env.get("GYMHUB_SESSION_KEY"):
             folder = Path(env["GYMHUB_STORE"].removeprefix("sqlite:")).parent if env["GYMHUB_STORE"].startswith("sqlite:") \

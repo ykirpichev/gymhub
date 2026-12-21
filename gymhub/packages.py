@@ -478,7 +478,7 @@ def requirements(package: Package) -> dict:
 
     gpu = package.runtime == "gpu_gym" or bool((package.manifest.get("requires") or {}).get("gpu"))
     tools = sorted({tool for lang in package.langs for tool in routing.LANG_TOOLS.get(lang["id"], [])})
-    return {"gpu": gpu, "tools": tools}
+    return routing.tool_requirements(gpu, tools)
 
 
 def _packable(root: Path) -> list[Path]:

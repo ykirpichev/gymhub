@@ -1698,8 +1698,7 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
             gpufallback.wake_if_needed(store, {**routed, "id": job_id})
     else:
-        warning = _no_machine_warning(user, request.gym, requires, bool(bundle),
-                                      job={"isolated": isolated, "bundle": bundle, "action": request.action})
+        warning = _no_machine_warning(user, request.gym, requires, bool(bundle), job=routed)
         if warning and request.action in gpufallback.ACTIONS:
             # None of their machines can grade it: the cloud grader may (gymhub/gpufallback.py), started now.
             routed_job = {**routed, "id": job_id}
@@ -1723,6 +1722,10 @@ def _find_grader(user: User, gym: str, requires: dict, bundle: bool = False, job
         runners = store.recent("runners", "heartbeat_at", 50)
     for runner_id, runner in runners:
         if time.time() - runner.get("heartbeat_at", 0) >= RUNNER_ONLINE_SECONDS or workers.legacy_runner(runner):
+            continue
+        # Callers check cloud fallback separately so a warm host still gets
+        # the allowance check, warning and wake-up when no regular grader fits.
+        if gpufallback.is_fallback_host(runner.get("capabilities")):
             continue
         online += 1
         # Whose jobs it takes (private unless shared, gymhub/board/workers.py), which gyms may reach it.

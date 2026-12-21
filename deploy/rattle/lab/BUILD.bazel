@@ -1,0 +1,9 @@
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Baseline verdicts need only theorems, with no optimization hints from
+# separately compiled copies of the learner's code.
+rattle_binary(
+    name = "dock",
+    baseline = True,
+    deps = ["//library/std"],
+)

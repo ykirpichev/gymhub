@@ -117,12 +117,19 @@ def _nvcc() -> str | None:
 
 @lru_cache(maxsize=1)
 def probe() -> dict:
+    from gymhub.runner import modal_rattle
+    from gymkit import rattle
+
     gpus, driver = _gpus()
     cuda = _nvcc()
     problem = gpu_problem(gpus, driver, _driver_cuda(), cuda, _flavor())
     tools = sorted(tool for tool in TOOLS if shutil.which(tool) or (tool == "nvcc" and cuda))
+    if rattle.available():
+        tools.append("rattle")
     return {
         "os": platform.system(),
+        **({"rattle_modal": True} if modal_rattle.image_ref() else {}),
+        **({"avx2": True} if "rattle" in tools else {}),
         "arch": platform.machine(),
         "cpus": os.cpu_count(),
         "memory_gb": _memory_gb(),
