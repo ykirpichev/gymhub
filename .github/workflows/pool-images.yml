@@ -26,6 +26,12 @@ on:
       - .github/workflows/pool-images.yml
   workflow_dispatch:
 
+# Image builds share the account's ~20 runners with every test run: one main build at a time, only the newest
+# waiting push, and a newer push to a pull request replaces its build.
+concurrency:
+  group: pool-images-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
