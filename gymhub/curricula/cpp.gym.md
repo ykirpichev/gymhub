@@ -841,6 +841,62 @@ add_executable(app main.cpp stats.cpp)
 
 Then `cmake -B build && cmake --build build` compiles only the files that changed.
 
+## Test and debug your code
+id: cpp_testing
+minutes: 8
+summary: Write small tests, run sanitizers, use a debugger, and read the first compiler error.
+concepts: testing, assert, sanitizers, gdb, debugging, compiler errors
+
+```cpp
+#include <iostream>
+#include <string>
+
+int failures = 0;
+#define CHECK(expr)                                                                        \
+    do {                                                                                   \
+        if (!(expr)) {                                                                     \
+            std::cerr << __FILE__ << ':' << __LINE__ << ": CHECK failed: " #expr "\n";     \
+            ++failures;                                                                    \
+        }                                                                                  \
+    } while (0)
+
+std::string trim(const std::string& s) {
+    auto b = s.find_first_not_of(' ');
+    if (b == std::string::npos) return "";
+    auto e = s.find_last_not_of(' ');
+    return s.substr(b, e - b + 1);
+}
+
+void test_trim() {
+    CHECK(trim("  a b ") == "a b");
+    CHECK(trim("") == "");                       // edge cases are where bugs live
+    CHECK(trim("   ") == "");
+    CHECK(trim("x") == "x");
+}
+
+int main() {
+    test_trim();
+    if (failures) return 1;                      // a failing test makes the program fail
+    std::cout << "all tests passed\n";
+}
+```
+
+The program prints `all tests passed`.
+
+**Tests.** Write the function, then a test function that calls it with ordinary inputs and with edge cases: empty, one element, all equal, the largest value, negative numbers. Unlike `assert`, a `CHECK` like the one above reports every failure and keeps going, and it isn't removed by `-DNDEBUG` in release builds. Real projects use a framework such as GoogleTest or Catch2 (`TEST(Trim, Empty) { EXPECT_EQ(trim(""), ""); }`) run by `ctest`.
+
+**Sanitizers** add run-time checks; build test binaries with them:
+
+| Flag | Finds |
+|---|---|
+| `-fsanitize=address` | out-of-bounds access, use after free, leaks |
+| `-fsanitize=undefined` | signed overflow, bad shifts, null dereference, misaligned access |
+| `-fsanitize=thread` | data races (not combinable with address) |
+
+**Debugger.** Build with `-g -O0`, then `gdb ./app` (or `lldb` on macOS): `break trim`, `run`, `next`, `step`, `print s`, `bt` for the call stack where it crashed. A crash in a program built with `-fsanitize=address` already prints that stack.
+
+**Compiler errors.** Read the **first** error; later ones are often consequences. In template errors, look for the line in your own file (`required from here`). Warnings are bugs that haven't happened yet: build with `-Wall -Wextra -Werror` in CI.
+
 ## Check: the core language
 id: basics_check
 difficulty: easy
@@ -8118,8 +8174,8 @@ int main() {
 ### Editorial
 Each index has exactly one writer, so no compare-exchange is needed: the producer owns `tail_`, the consumer owns `head_`, and each reads the other's index to know how far it may go. The release store of `tail_` publishes the slot write that came before it; the consumer's acquire load of `tail_` guarantees it then reads the new value, not a stale one. The same pair on `head_` tells the producer a slot is free to overwrite. Counting indices up forever (and taking `% cap_`) distinguishes full from empty without wasting a slot; a `size_t` won't wrap in practice. With a mutex this ring is several times slower under contention, and with plain `size_t` indices it is a data race that the optimizer is free to break, even if it passes on x86. Real implementations use a power-of-two capacity so `%` becomes a mask, and cache each other's index locally to touch the shared cache line less often.
 
-# 15 · Bits and compile-time code
-Bit manipulation with <bit>, and work the compiler does before the program runs.
+# 15 · Bits, compile time and performance
+Bit manipulation with <bit>, work the compiler does before the program runs, and how to measure and speed up code.
 
 ## Bits, bytes and <bit>
 id: cpp_bits
@@ -8549,6 +8605,63 @@ int main() {
 
 ### Editorial
 The table turns 8 shift-and-xor steps per byte into one lookup, and building it with `constexpr` moves even that setup to the compiler: `kCrcTable` is 1 KB of constants in the binary. Because `crc32` is `constexpr` too, a checksum of a literal (a protocol magic, a test vector) can be checked with `static_assert`. The `unsigned char` conversion matters: a `char` above 127 is negative on x86, and `c ^ ch` would then sign-extend and flip the high 24 bits. Production code processes 4 or 8 bytes per step with larger tables ("slicing-by-8") or uses the CPU's CRC instructions, reaching several GB/s.
+
+## Measure and speed up
+id: cpp_performance
+minutes: 10
+summary: Optimization flags, timing with steady_clock, cache-friendly layouts, avoiding allocations and copies, and when to stop.
+concepts: performance, -O2, benchmarking, cache, data layout, reserve, allocation
+
+```cpp
+#include <chrono>
+#include <cstddef>
+#include <iostream>
+#include <numeric>
+#include <string>
+#include <vector>
+
+template <class F>
+double ms(F&& f) {                               // time one call
+    auto t0 = std::chrono::steady_clock::now();
+    f();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+struct Particle { double x, y, z, vx, vy, vz; int id; char tag[20]; };   // 80 bytes each
+
+int main() {
+    const std::size_t n = 2000;
+    std::vector<int> grid(n * n, 1);             // one contiguous block, row-major
+    long long by_rows = 0, by_cols = 0;
+    double t_rows = ms([&] { for (std::size_t r = 0; r < n; ++r) for (std::size_t c = 0; c < n; ++c) by_rows += grid[r * n + c]; });
+    double t_cols = ms([&] { for (std::size_t c = 0; c < n; ++c) for (std::size_t r = 0; r < n; ++r) by_cols += grid[r * n + c]; });
+    std::cerr << "rows " << t_rows << " ms, columns " << t_cols << " ms\n";   // columns: several times slower
+
+    std::vector<Particle> aos(100000);           // array of structs: summing x drags 80 bytes per value
+    std::vector<double> xs(100000, 1.0);         // struct of arrays: 8 bytes per value
+    double t_aos = ms([&] { double s = 0; for (const auto& p : aos) s += p.x; aos[0].x = s; });
+    double t_soa = ms([&] { xs[0] = std::accumulate(xs.begin(), xs.end(), 0.0); });
+    std::cerr << "aos " << t_aos << " ms, soa " << t_soa << " ms\n";
+
+    std::vector<std::string> names;
+    names.reserve(1000);                         // one allocation instead of ~11 regrowths
+    for (int i = 0; i < 1000; ++i) names.push_back("user" + std::to_string(i));
+    std::size_t total = 0;
+    for (const auto& s : names) total += s.size();   // const& : no copy per element
+
+    std::cout << (by_rows == by_cols) << ' ' << total << '\n';
+}
+```
+
+The program prints `1 6890`; the timings go to standard error and depend on the machine.
+
+**Measure first, with optimizations on.** Debug builds (`-O0`) can be 10× slower and misleading; benchmark with `-O2` (and `-DNDEBUG` to drop asserts). Time with `steady_clock`, repeat the measurement, and make sure the compiler can't delete the work (use the result, as above). For anything serious use a profiler (`perf record` / `perf report` on Linux, Instruments on macOS) to find where the time actually goes, and Google Benchmark for micro-benchmarks.
+
+**Memory access dominates.** A cache miss costs ~100 ns, an addition under 1 ns. Walk memory in the order it is laid out (rows of a row-major array), keep hot data contiguous (`std::vector` over `std::list` and maps of pointers), and store only the fields a hot loop reads together (struct of arrays).
+
+**Allocate and copy less.** `reserve` when you know the size, pass large objects by `const&`, move instead of copying, reuse buffers across iterations, and prefer `std::string_view` and `std::span` for read-only access.
+
+**Complexity first.** No micro-optimization rescues an O(n²) algorithm on a million items; the labs in this course have large cases for exactly that reason. Stop when it's fast enough for the requirement.
 
 # 16 · C++26 by experiment
 Packs, reflection and contracts, tried on a new compiler.

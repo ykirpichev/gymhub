@@ -29,6 +29,11 @@ export default course("Modern C++", [
       rule: "Declarations in a header with #pragma once, one definition in a .cpp. Each .cpp compiles alone; the linker joins them.",
       trace: "g++ -c a.cpp && g++ -c main.cpp && g++ a.o main.o -o app",
       pitfall: "A non-inline function defined in a header gives 'multiple definition' errors."},
+    {exercises: "cpp_testing", lesson: "cpp_testing",
+      title: "Test and debug",
+      rule: "Test edge cases (empty, one, max, negative). Build tests with -fsanitize=address,undefined; debug with -g -O0.",
+      trace: "CHECK(trim(\"\") == \"\");",
+      pitfall: "assert disappears with -DNDEBUG; don't put side effects in it."},
   ]],
   ["3 · Strings and text", [
     {exercises: "cpp_strings format_duration query_param wrap_text", lesson: "cpp_strings",
@@ -189,7 +194,7 @@ export default course("Modern C++", [
       trace: "slots_[t % cap_] = x;\ntail_.store(t + 1, std::memory_order_release);",
       pitfall: "Plain ints for shared indices are a data race even if tests pass on x86."},
   ]],
-  ["15 · Bits and compile-time code", [
+  ["15 · Bits, compile time and performance", [
     {exercises: "cpp_bits slot_bitmap", lesson: "cpp_bits",
       title: "Masks and <bit>",
       rule: "Use unsigned types; set with |, clear with & ~, test with &. countr_zero(~w) finds the lowest zero bit.",
@@ -200,6 +205,11 @@ export default course("Modern C++", [
       rule: "A constexpr function runs at compile time when its result must be constant; static_assert checks it for free.",
       trace: "inline constexpr auto kTable = make_crc_table();",
       pitfall: "char may be signed: cast bytes to unsigned char before mixing."},
+    {exercises: "cpp_performance", lesson: "cpp_performance",
+      title: "Measure, then optimize",
+      rule: "Benchmark with -O2 and steady_clock, profile before changing code, fix complexity first, then memory access and allocations.",
+      trace: "for (r) for (c) sum += grid[r * n + c];  // row order",
+      pitfall: "Timing a -O0 build or a loop the compiler removed measures nothing."},
   ]],
   ["16 · C++26 by experiment", [
     {exercises: "cpp26_pack", lesson: "cpp26_pack",

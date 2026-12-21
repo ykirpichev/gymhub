@@ -108,7 +108,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 26, checked
+    assert len(checked) == 28, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
