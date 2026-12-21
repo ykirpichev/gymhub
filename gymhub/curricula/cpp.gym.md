@@ -7,7 +7,7 @@ gpu: false
 order: 2.4
 ---
 
-Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, ownership and move semantics, inheritance and variants, templates and concepts, exceptions and threads. The last chapter is a project: a limit order book. Lessons are short and built around programs you can compile and run. Every chapter has coding labs graded on real inputs, including large ones that only efficient code passes.
+Learn C++ from the first line of code to modern, advanced C++. Start with compiling a program, types, control flow, functions and strings. Then pointers and classes, the standard containers and algorithms, data structures and advanced algorithms (graphs, union-find, Fenwick trees, Dijkstra, topological sort, dynamic programming), ownership and move semantics, inheritance and variants, templates and concepts, exceptions, threads and modern concurrency (futures, thread pools, semaphores, coroutines), and what C++14, 17, 20, 23 and 26 changed. The last chapter is a project: a limit order book. Every lab comes right after a short lesson built around a program you can compile and run, and labs are graded on real inputs, including large ones that only efficient code passes.
 
 The board compiles labs as C++20 with g++. Lessons on C++23 and C++26 include local experiments for newer toolchains.
 
@@ -765,7 +765,7 @@ int main() {
 
 The program prints `out of range`.
 
-Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 10.
+Validation code says what it accepts and rejects everything else. Check the length, then every character, then the value. Reject early with a return. A sentinel such as `-1` works when it can't be a valid answer. Otherwise return `std::optional<int>`, covered in chapter 12.
 
 `value * 10 + digit` overflows `int` after about ten digits, and signed overflow is undefined behavior. Limit the length first, as `parse_percent` does, or check `value > (limit - digit) / 10` before each step.
 
@@ -1062,7 +1062,7 @@ The program prints `p99      12.35 ms`.
 
 A `std::string` owns a growable array of `char` (bytes). `size()` counts bytes, so `"café"` has size 5 in UTF-8; the standard library has no Unicode-aware string operations. Indexing with `[]` is unchecked; `at(i)` throws on a bad index.
 
-`find` returns an index or `std::string::npos`; always compare against `npos` before using the result. `substr(pos, len)` copies; when you only need to look at part of a string without copying, use `std::string_view` (chapter 10).
+`find` returns an index or `std::string::npos`; always compare against `npos` before using the result. `substr(pos, len)` copies; when you only need to look at part of a string without copying, use `std::string_view` (chapter 12).
 
 The `<cctype>` functions (`isdigit`, `isspace`, `toupper`) take an `int` that must be a valid `unsigned char`, so cast a `char` first: passing a negative `char` is undefined behavior.
 
@@ -1209,7 +1209,7 @@ The program prints `db.internal posts`.
 
 `substr(pos, len)` copies at most `len` characters. Without `len` it copies to the end. `pos == size()` gives an empty string, and `pos > size()` throws `std::out_of_range`. For a piece between two indexes `a` (included) and `b` (excluded), the length is `b - a`.
 
-To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 10 does the same with `std::string_view`, which cuts without copying.
+To split, keep a `start`, find the next delimiter from there, take the piece and continue after the delimiter. Decide what an empty piece means: `segments` drops the one between `//`, while a CSV parser must keep it. Chapter 12 does the same with `std::string_view`, which cuts without copying.
 
 ## Read a URL query parameter
 id: query_param
@@ -1577,7 +1577,7 @@ A built-in array decays to a pointer to its first element when passed to a funct
 
 Pointer arithmetic moves by whole elements: `p + 1` is the next `int`, 4 bytes on. You may form the pointer one past the end of an array but not read through it; going further, or reading uninitialized or freed memory, is **undefined behavior**. AddressSanitizer catches most of it.
 
-**Stack and heap.** Local variables live on the stack and are destroyed at the end of their scope, automatically. `new` allocates on the heap and the object lives until `delete`. Manual `new`/`delete` is the main source of leaks and double frees in old code. In modern C++ you almost never write them: containers own their elements and `std::unique_ptr` owns a single heap object (chapter 8).
+**Stack and heap.** Local variables live on the stack and are destroyed at the end of their scope, automatically. `new` allocates on the heap and the object lives until `delete`. Manual `new`/`delete` is the main source of leaks and double frees in old code. In modern C++ you almost never write them: containers own their elements and `std::unique_ptr` owns a single heap object (chapter 10).
 
 ## Rotate a buffer in place
 id: rotate_left
@@ -1764,11 +1764,11 @@ The program prints `bob 50`.
 
 `struct` and `class` are the same thing except for the default access: use a `struct` for plain data whose members can take any values, and a `class` with private members when there is an **invariant** to protect, like "the balance is never negative". Every public member function must keep the invariant true.
 
-**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 13).
+**Constructors** set up the invariant. Initialize members in the initializer list (`: owner_(...)`), in declaration order; assigning in the body first default-constructs them. Mark one-argument constructors `explicit` so an `int` doesn't silently turn into an `Account`. A constructor that can't establish the invariant throws (chapter 15).
 
 **`const` member functions** can be called on `const` objects and `const&` parameters; mark every member function that doesn't modify the object `const`. Name private members with a trailing `_` (or `m_`), and keep getters cheap.
 
-The **destructor** runs automatically when an object goes out of scope, is erased from a container, or is deleted. That is the basis of resource management in C++ (chapter 8). `static` members belong to the class: one copy shared by every object.
+The **destructor** runs automatically when an object goes out of scope, is erased from a container, or is deleted. That is the basis of resource management in C++ (chapter 10). `static` members belong to the class: one copy shared by every object.
 
 ## Build a token bucket rate limiter
 id: token_bucket
@@ -2925,7 +2925,7 @@ int main() {
 
 The program prints `21`.
 
-Algorithms work on a half-open range `[first, last)` of iterators, so they apply to vectors, arrays, deques and plain pointers alike. The `std::ranges::` versions (`std::ranges::sort(v)`) take the container directly (chapter 11).
+Algorithms work on a half-open range `[first, last)` of iterators, so they apply to vectors, arrays, deques and plain pointers alike. The `std::ranges::` versions (`std::ranges::sort(v)`) take the container directly (chapter 13).
 
 **Binary search** needs a sorted range. `lower_bound` returns the first element not less than the value and `upper_bound` the first greater one; their difference counts equal elements. **Prefix sums** turn "sum of a range" into one subtraction after an O(n) pass.
 
@@ -3857,7 +3857,1416 @@ int main() {
 ### Editorial
 `nth_element` partitions around the requested position: everything before it is not larger, everything after not smaller. That is all a percentile needs, in O(n) average time. The integer rank formula avoids the floating-point error in `ceil(p / 100.0 * n)`.
 
-# 8 · Ownership, RAII and move semantics
+# 8 · Data structures: graphs, union-find and Fenwick trees
+Represent graphs, group items while links arrive, and keep sums that change, each in O(log n) or better.
+
+## Graphs: adjacency lists and breadth-first search
+id: cpp_graphs
+minutes: 8
+summary: Store a graph as adjacency lists, walk it breadth-first with a queue for shortest hop counts, and depth-first with a stack.
+concepts: graphs, adjacency lists, BFS, DFS, std::queue
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+int main() {
+    // an undirected network of 6 machines
+    int n = 6;
+    std::vector<std::pair<int, int>> cables{{0, 1}, {1, 2}, {0, 3}, {4, 5}};
+    std::vector<std::vector<int>> adj(n);           // adj[v] = neighbours of v
+    for (auto [a, b] : cables) {
+        adj[a].push_back(b);
+        adj[b].push_back(a);                        // one entry per direction
+    }
+
+    // depth-first with an explicit stack: which machines reach machine 0?
+    std::vector<bool> seen(n, false);
+    std::vector<int> stack{0};
+    seen[0] = true;
+    int reached = 0;
+    while (!stack.empty()) {
+        int v = stack.back();
+        stack.pop_back();
+        ++reached;
+        for (int w : adj[v]) {
+            if (!seen[w]) { seen[w] = true; stack.push_back(w); }   // mark when pushed
+        }
+    }
+    assert(reached == 4);
+
+    // breadth-first on a grid: fewest steps from S to E around walls
+    std::vector<std::string> grid{"S.#.", "..#E", "...."};
+    int rows = 3, cols = 4;
+    std::vector<std::vector<int>> dist(rows, std::vector<int>(cols, -1));
+    std::queue<std::pair<int, int>> q;
+    q.push({0, 0});
+    dist[0][0] = 0;
+    const int dr[] = {1, -1, 0, 0}, dc[] = {0, 0, 1, -1};
+    while (!q.empty()) {
+        auto [r, c] = q.front();
+        q.pop();
+        for (int k = 0; k < 4; ++k) {
+            int nr = r + dr[k], nc = c + dc[k];
+            if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+            if (grid[nr][nc] == '#' || dist[nr][nc] != -1) continue;
+            dist[nr][nc] = dist[r][c] + 1;          // first visit is the shortest
+            q.push({nr, nc});
+        }
+    }
+    std::cout << reached << ' ' << dist[1][3] << '\n';
+}
+```
+
+The program prints `4 6`.
+
+An **adjacency list** stores, for each vertex, the vertices it connects to: `std::vector<std::vector<int>>` built in one pass over the edges, O(V + E) memory. For an undirected edge add both directions; for a directed one (`a` calls `b`) add only `adj[a].push_back(b)`.
+
+**Breadth-first search** visits vertices in order of distance. A `std::queue` holds the frontier; a vertex gets its distance the first time it is reached, from the vertex that reached it, and that distance is the shortest number of edges. Each vertex enters the queue once and each edge is looked at once, so BFS is O(V + E). The grid is a graph whose edges are computed on the fly.
+
+**Depth-first search** with a `std::vector` as a stack answers reachability questions. Mark a vertex when you push it, not when you pop it, or it can be pushed many times. A recursive DFS is shorter but can overflow the stack on a path of a million vertices.
+
+## Count hops through a service mesh
+id: hop_counts
+difficulty: easy
+minutes: 15
+concepts: BFS, adjacency lists, directed graphs, std::queue
+
+A tracing tool shows how far each service is from the edge gateway. Services are numbered `0` to `n - 1`, and each pair `(a, b)` in `calls` means service `a` calls service `b` (a directed edge). Return a vector of `n` hop counts: the fewest calls needed to get from `source` to each service, `0` for `source` itself and `-1` for a service it can't reach. Calls may repeat and a service may call itself.
+
+`n = 5`, `calls = {(0, 1), (1, 2), (0, 2), (3, 0)}`, `source = 0` gives `{0, 1, 1, -1, -1}`.
+
+The grader sends 150 000 services and 300 000 calls, including long chains, so repeating a pass over all calls until nothing changes is too slow.
+
+### Hints
+- Build `std::vector<std::vector<int>> adj(n)` from `calls`, directed: `adj[a].push_back(b)` only.
+- BFS from `source` with a `std::queue<int>`; set a service's count when you first push it.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& calls, int source) {
+    std::vector<std::vector<int>> adj(n);
+    for (auto [a, b] : calls) adj[a].push_back(b);
+    std::vector<int> hops(n, -1);
+    std::queue<int> q;
+    hops[source] = 0;
+    q.push(source);
+    while (!q.empty()) {
+        int v = q.front();
+        q.pop();
+        for (int w : adj[v]) {
+            if (hops[w] == -1) {
+                hops[w] = hops[v] + 1;
+                q.push(w);
+            }
+        }
+    }
+    return hops;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+from collections import deque
+
+from gymkit.spec import Problem
+
+
+def reference(n, calls, source):
+    adj = [[] for _ in range(n)]
+    for a, b in calls:
+        adj[a].append(b)
+    hops = [-1] * n
+    hops[source] = 0
+    q = deque([source])
+    while q:
+        v = q.popleft()
+        for w in adj[v]:
+            if hops[w] == -1:
+                hops[w] = hops[v] + 1
+                q.append(w)
+    return hops
+
+
+def rand_case(seed, n, m, chain):
+    rng = random.Random(seed)
+    order = list(range(n))
+    rng.shuffle(order)
+    calls = [[order[i], order[i + 1]] for i in range(chain - 1)]
+    while len(calls) < m:
+        i, j = rng.randrange(chain), rng.randrange(chain)
+        if rng.random() < 0.3:  # into services off the chain: reachable, but no shortcut
+            calls.append([rng.randrange(n), order[rng.randrange(chain, n)] if chain < n else order[0]])
+        else:  # backwards along the chain: no shortcut either
+            calls.append([order[max(i, j)], order[min(i, j)]])
+    rng.shuffle(calls)
+    return {"n": n, "calls": calls, "source": order[0]}
+
+
+def big():
+    return rand_case(4, 150_000, 300_000, 100_000)
+
+
+def extra():
+    return [rand_case(s, 30, 50, 10) for s in range(4)] + [{**big(), "_name": "150k services, 300k calls"}]
+
+
+CASES = [
+    [5, [[0, 1], [1, 2], [0, 2], [3, 0]], 0],
+    [1, [], 0],
+    [3, [[0, 0], [0, 1], [0, 1]], 0],
+    [4, [[1, 2], [2, 3]], 0],
+    [4, [[3, 2], [2, 1], [1, 0]], 3],
+]
+
+
+def cases():
+    return [dict(zip(["n", "calls", "source"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="hop_counts", title="Count hops through a service mesh", difficulty="easy",
+                   summary="BFS, adjacency lists, directed graphs, std::queue", params=["n", "calls", "source"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto calls = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        auto source = gym::as<int>(args[2]);
+        return gym::timed([&] { return solve(n, calls, source); });
+    });
+}
+```
+
+### Editorial
+BFS is O(V + E): each service enters the queue once, and each call is examined once, when its caller leaves the queue. Relaxing every call until nothing changes (Bellman-Ford style) is O(V · E) on a chain: 10¹⁰ steps here. Setting the hop count when a service is **pushed** rather than popped keeps each one in the queue at most once, and since the queue holds services in nondecreasing distance, the first count assigned is the smallest. For weighted calls (latency instead of hops) BFS is wrong; that is Dijkstra, in the next chapter.
+
+## Union-find: grouping as you go
+id: cpp_union_find
+minutes: 7
+summary: A disjoint-set forest answers "are these in the same group?" while groups keep merging, in nearly O(1) per operation.
+concepts: union-find, disjoint sets, path compression, union by size
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+class DisjointSets {
+public:
+    explicit DisjointSets(int n) : parent_(n), size_(n, 1) {
+        std::iota(parent_.begin(), parent_.end(), 0);   // everyone is their own root
+    }
+    int find(int x) {
+        while (parent_[x] != x) {
+            parent_[x] = parent_[parent_[x]];   // path halving: point at the grandparent
+            x = parent_[x];
+        }
+        return x;
+    }
+    bool unite(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) return false;               // already one group
+        if (size_[a] < size_[b]) std::swap(a, b);
+        parent_[b] = a;                         // hang the smaller tree under the larger
+        size_[a] += size_[b];
+        return true;
+    }
+    int size_of(int x) { return size_[find(x)]; }
+
+private:
+    std::vector<int> parent_, size_;
+};
+
+int main() {
+    // accounts 0..5; each pair shares an email, so they are the same person
+    DisjointSets people(6);
+    int groups = 6;
+    for (auto [a, b] : std::vector<std::pair<int, int>>{{0, 1}, {2, 3}, {1, 3}, {0, 2}, {4, 4}}) {
+        if (people.unite(a, b)) --groups;       // only a real merge reduces the count
+    }
+    assert(people.find(0) == people.find(3) && people.find(4) != people.find(5));
+    assert(people.size_of(2) == 4);
+    std::cout << groups << ' ' << people.size_of(5) << '\n';
+}
+```
+
+The program prints `3 1`.
+
+A **disjoint-set forest** keeps each group as a tree, stored in one `parent` array: following parents from any member ends at the group's root, and two members are in the same group exactly when they reach the same root. `unite` links one root under the other.
+
+Two rules keep the trees flat. **Union by size** hangs the smaller tree under the larger, so a member's depth grows only when its group at least doubles: at most log₂ n. **Path compression** (here path halving, one line in `find`) shortens the path every time it is walked. Together they make each operation take nearly constant amortized time, so a million merges and queries finish in milliseconds.
+
+Union-find only merges. It can't split a group or list a group's members cheaply; keep a separate list if you need them. Typical uses: connected components while edges arrive, detecting a cycle when adding an undirected edge (`unite` returns false), and Kruskal's minimum spanning tree.
+
+## Track replica groups as links appear
+id: link_groups
+difficulty: medium
+minutes: 18
+concepts: union-find, path compression, union by size, std::array
+
+A storage cluster discovers replication links one at a time, and the control plane keeps asking which nodes share data. Nodes are `0` to `n - 1`. Process `ops` in order; each op is `{kind, a, b}`:
+
+- `{0, a, b}`: link nodes `a` and `b` (their groups merge). No output.
+- `{1, a, b}`: output `1` if `a` and `b` are in the same group, else `0`.
+- `{2, a, b}`: output the number of nodes in `a`'s group (`b` is unused).
+
+Return the outputs in order. `n = 4`, ops `{0,0,1} {1,0,1} {1,1,2} {0,2,3} {0,1,3} {2,2,0} {1,0,2}` give `{1, 0, 4, 1}`.
+
+The grader sends 200 000 nodes and 250 000 ops. Relabeling every member of a group on each merge is too slow when one group keeps growing.
+
+### Hints
+- Keep `parent` and `size` vectors. `find` follows parents to the root and halves the path as it goes.
+- In `unite`, find both roots first; if they differ, attach the smaller-size root to the larger and add the sizes.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <numeric>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::array<int, 3>>& ops) {
+    std::vector<int> parent(n), size(n, 1);
+    std::iota(parent.begin(), parent.end(), 0);
+    auto find = [&](int x) {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+    std::vector<int> out;
+    for (const auto& [kind, a, b] : ops) {
+        if (kind == 0) {
+            int ra = find(a), rb = find(b);
+            if (ra == rb) continue;
+            if (size[ra] < size[rb]) std::swap(ra, rb);
+            parent[rb] = ra;
+            size[ra] += size[rb];
+        } else if (kind == 1) {
+            out.push_back(find(a) == find(b) ? 1 : 0);
+        } else {
+            out.push_back(size[find(a)]);
+        }
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, ops):
+    parent = list(range(n))
+    size = [1] * n
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    out = []
+    for kind, a, b in ops:
+        if kind == 0:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                if size[ra] < size[rb]:
+                    ra, rb = rb, ra
+                parent[rb] = ra
+                size[ra] += size[rb]
+        elif kind == 1:
+            out.append(1 if find(a) == find(b) else 0)
+        else:
+            out.append(size[find(a)])
+    return out
+
+
+def rand_case(seed, n, m, hub):
+    rng = random.Random(seed)
+    ops = []
+    for i in range(m):
+        r = rng.random()
+        if r < 0.5:
+            a = rng.randrange(n)
+            # every other link joins the growing hub group: a naive relabel copies it again and again
+            b = rng.randrange(hub) if hub and i % 2 else rng.randrange(n)
+            ops.append([0, a, b])
+        elif r < 0.85:
+            ops.append([1, rng.randrange(n), rng.randrange(n)])
+        else:
+            ops.append([2, rng.randrange(n), 0])
+    return {"n": n, "ops": ops}
+
+
+def big():
+    return rand_case(6, 200_000, 250_000, 50)
+
+
+def extra():
+    return [rand_case(s, 12, 40, 0) for s in range(4)] + [{**big(), "_name": "200k nodes, 250k ops"}]
+
+
+CASES = [
+    [4, [[0, 0, 1], [1, 0, 1], [1, 1, 2], [0, 2, 3], [0, 1, 3], [2, 2, 0], [1, 0, 2]]],
+    [1, [[1, 0, 0], [2, 0, 0], [0, 0, 0], [2, 0, 0]]],
+    [3, [[0, 0, 1], [0, 1, 0], [2, 1, 0], [1, 2, 2]]],
+    [5, []],
+]
+
+
+def cases():
+    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="link_groups", title="Track replica groups as links appear", difficulty="medium",
+                   summary="union-find, path compression, union by size, std::array", params=["n", "ops"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto ops = gym::as<std::vector<std::array<int, 3>>>(args[1]);
+        return gym::timed([&] { return solve(n, ops); });
+    });
+}
+```
+
+### Editorial
+Labeling every node with its group id makes queries O(1) but a merge O(n): with one group that keeps absorbing nodes, 125 000 merges copy up to 200 000 labels each. Relabeling only the smaller group is a real technique (O(n log n) in total, since a node changes group only when its group at least doubles), but it needs member lists. Union-find gets the same bound with two arrays: union by size limits depth to log₂ n, and path halving flattens the trees as they are used, for nearly constant amortized time per op. The output for kind 2 reads the size at the **root**: sizes stored at non-root nodes are stale after a merge.
+
+## Fenwick trees: prefix sums that change
+id: cpp_fenwick
+minutes: 7
+summary: A binary indexed tree updates one element and answers a prefix sum in O(log n), when a plain prefix array would need a rebuild.
+concepts: Fenwick tree, binary indexed tree, lowest set bit, prefix sums
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+class Fenwick {                                     // indexes 0..n-1 outside, 1..n inside
+public:
+    explicit Fenwick(int n) : tree_(n + 1, 0) {}
+    void add(int i, long long delta) {
+        for (++i; i < static_cast<int>(tree_.size()); i += i & -i) tree_[i] += delta;
+    }
+    long long prefix(int count) const {             // sum of elements [0, count)
+        long long s = 0;
+        for (int i = count; i > 0; i -= i & -i) s += tree_[i];
+        return s;
+    }
+    long long range(int l, int r) const { return prefix(r) - prefix(l); }   // [l, r)
+
+private:
+    std::vector<long long> tree_;
+};
+
+int main() {
+    // errors per minute; late reports keep arriving for earlier minutes
+    Fenwick errors(8);
+    for (int minute : {1, 1, 3, 6, 7, 7, 7}) errors.add(minute, 1);
+    assert(errors.range(0, 8) == 7 && errors.range(1, 4) == 3 && errors.range(4, 6) == 0);
+    errors.add(5, 10);                              // a burst reported late
+    errors.add(7, -1);                              // a duplicate retracted
+    assert(errors.range(4, 8) == 13);
+
+    assert((12 & -12) == 4);                        // 12 = 0b1100: lowest set bit is 4
+    std::cout << errors.prefix(8) << ' ' << errors.range(5, 6) << '\n';
+}
+```
+
+The program prints `16 10`.
+
+A plain prefix-sum array answers range sums in O(1) but costs O(n) to rebuild after one change. A **Fenwick tree** balances the two: both `add` and `prefix` take O(log n).
+
+Node `i` (1-based) stores the sum of the `i & -i` elements ending at `i`. `i & -i` is the lowest set bit of `i` in two's complement: 1 for odd `i`, 4 for 12, 8 for 8. `prefix` walks down by clearing the lowest bit (`i -= i & -i`), adding at most log₂ n nodes. `add` walks up by adding the lowest bit, touching every node whose block covers the element. Shifting to 1-based indexes inside the class keeps index 0, whose lowest set bit is 0, out of both loops.
+
+Use `long long` nodes: one node can hold the sum of half the array. A Fenwick tree needs an inverse operation (subtracting a prefix), so it handles sums and counts. For range minimum or maximum with updates, use a segment tree.
+
+## Count requests with late updates
+id: live_counts
+difficulty: medium
+minutes: 18
+concepts: Fenwick tree, prefix sums, long long, std::array
+
+A dashboard shows how many requests a service handled between two seconds of the day. Counters from slow regions arrive late, so past seconds keep changing. Seconds are `0` to `n - 1`, all starting at zero. Process `ops` in order; each op is `{kind, x, y}`:
+
+- `{0, t, c}`: add `c` requests to second `t`. `c` can be negative (a correction) and up to 10⁹ in size.
+- `{1, l, r}`: output the total over seconds `l` to `r - 1` (half-open, `0 ≤ l ≤ r ≤ n`).
+
+Return the outputs in order. `n = 5`, ops `{0,1,4} {0,3,2} {1,0,5} {1,2,4} {0,1,-1} {1,1,2}` give `{6, 2, 3}`.
+
+The grader sends 200 000 seconds and 250 000 ops, a fifth of them updates. Summing the range on each query, or rebuilding a prefix array after each update, is too slow.
+
+### Hints
+- A Fenwick tree with `long long` nodes: `add(t, c)` on updates, `prefix(r) - prefix(l)` on queries.
+- Keep it 1-based inside: node `i` covers `i & -i` elements ending at `i`.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<long long, 3>>& ops) {
+    std::vector<long long> tree(n + 1, 0);
+    auto prefix = [&](long long count) {
+        long long s = 0;
+        for (long long i = count; i > 0; i -= i & -i) s += tree[i];
+        return s;
+    };
+    std::vector<long long> out;
+    for (const auto& [kind, x, y] : ops) {
+        if (kind == 0) {
+            for (long long i = x + 1; i <= n; i += i & -i) tree[i] += y;
+        } else {
+            out.push_back(prefix(y) - prefix(x));
+        }
+    }
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, ops):
+    tree = [0] * (n + 1)
+
+    def prefix(count):
+        s = 0
+        while count > 0:
+            s += tree[count]
+            count -= count & -count
+        return s
+
+    out = []
+    for kind, x, y in ops:
+        if kind == 0:
+            i = x + 1
+            while i <= n:
+                tree[i] += y
+                i += i & -i
+        else:
+            out.append(prefix(y) - prefix(x))
+    return out
+
+
+def rand_case(seed, n, m, top, wide=0.5, updates=0.5):
+    rng = random.Random(seed)
+    ops = []
+    for _ in range(m):
+        if rng.random() < updates:
+            ops.append([0, rng.randrange(n), rng.randrange(-top // 10, top + 1)])
+        else:
+            a, b = rng.randrange(n + 1), rng.randrange(n + 1)
+            if rng.random() < wide:  # wide ranges: summing them one by one is slow
+                a, b = rng.randrange(n // 20 + 1), n - rng.randrange(n // 20 + 1)
+            ops.append([1, min(a, b), max(a, b)])
+    return {"n": n, "ops": ops}
+
+
+def big():
+    return rand_case(3, 200_000, 250_000, 1_000_000_000, wide=0.9, updates=0.2)
+
+
+def extra():
+    return [rand_case(s, 9, 40, 20) for s in range(4)] + [{**big(), "_name": "200k seconds, 250k ops"}]
+
+
+CASES = [
+    [5, [[0, 1, 4], [0, 3, 2], [1, 0, 5], [1, 2, 4], [0, 1, -1], [1, 1, 2]]],
+    [1, [[1, 0, 1], [0, 0, 1000000000], [0, 0, 1000000000], [0, 0, 1000000000], [1, 0, 1], [1, 1, 1]]],
+    [3, [[1, 0, 0], [1, 3, 3]]],
+]
+
+
+def cases():
+    return [dict(zip(["n", "ops"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="live_counts", title="Count requests with late updates", difficulty="medium",
+                   summary="Fenwick tree, prefix sums, long long, std::array", params=["n", "ops"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto ops = gym::as<std::vector<std::array<long long, 3>>>(args[1]);
+        return gym::timed([&] { return solve(n, ops); });
+    });
+}
+```
+
+### Editorial
+With one array of counts, an update is O(1) and a query O(n); with a prefix array, a query is O(1) and an update O(n). Either way 125 000 operations of the slow kind cost about 10¹⁰ steps. The Fenwick tree makes both O(log n), about 18 steps each for 200 000 seconds. The second fixed case adds 3 × 10⁹ to one second: 32-bit nodes overflow there. Corrections are just negative updates, since a Fenwick tree only needs addition and subtraction.
+
+# 9 · Advanced algorithms
+Weighted shortest paths, dependency orders, dynamic programming and binary search on the answer.
+
+## Shortest paths with Dijkstra
+id: cpp_dijkstra
+minutes: 8
+summary: Weighted shortest paths with a min-heap of (distance, vertex), skipping stale entries, and rebuilding the path from parents.
+concepts: Dijkstra, priority_queue, weighted graphs, path reconstruction
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <queue>
+#include <utility>
+#include <vector>
+
+int main() {
+    // round-trip latency in ms between 5 regions (directed links)
+    int n = 5;
+    struct Link { int to; long long ms; };
+    std::vector<std::vector<Link>> adj(n);
+    auto link = [&](int a, int b, long long ms) { adj[a].push_back({b, ms}); };
+    link(0, 1, 40); link(0, 2, 10); link(2, 1, 20); link(1, 3, 5); link(2, 3, 60); link(3, 4, 1);
+
+    const long long INF = std::numeric_limits<long long>::max();
+    std::vector<long long> dist(n, INF);
+    std::vector<int> parent(n, -1);
+    using Item = std::pair<long long, int>;         // (distance so far, vertex)
+    std::priority_queue<Item, std::vector<Item>, std::greater<Item>> heap;
+    dist[0] = 0;
+    heap.push({0, 0});
+    while (!heap.empty()) {
+        auto [d, v] = heap.top();
+        heap.pop();
+        if (d != dist[v]) continue;                 // stale: v was reached cheaper since
+        for (auto [w, ms] : adj[v]) {
+            if (d + ms < dist[w]) {
+                dist[w] = d + ms;
+                parent[w] = v;
+                heap.push({dist[w], w});            // the old entry for w stays, stale
+            }
+        }
+    }
+    assert(dist[1] == 30 && dist[3] == 35 && dist[4] == 36);
+
+    std::vector<int> path;
+    for (int v = 4; v != -1; v = parent[v]) path.push_back(v);
+    std::reverse(path.begin(), path.end());
+    assert((path == std::vector<int>{0, 2, 1, 3, 4}));
+    std::cout << dist[4] << ' ' << path.size() << '\n';
+}
+```
+
+The program prints `36 5`.
+
+**Dijkstra's algorithm** finds the cheapest path from one source when every edge cost is non-negative. It repeatedly takes the unfinished vertex with the smallest known distance; that distance is final, because any other route would go through a vertex that is already at least as far. Then it **relaxes** the vertex's edges: if going through `v` is cheaper than the best known way to `w`, update `w`.
+
+`std::priority_queue` has no "decrease key". Push a new `(distance, vertex)` pair instead, and when a pair comes off the heap with a distance larger than `dist[v]`, skip it. The heap then holds at most one entry per relaxation, and the whole run is O((V + E) log V). Order the pair with the distance first, and use `std::greater` for a min-heap.
+
+Keep `parent[w]` when you relax to rebuild a path backwards. Use `long long` distances: 10⁵ edges of 10⁶ each exceed `int`. With negative costs Dijkstra is wrong; use Bellman-Ford.
+
+## Find the cheapest replication routes
+id: cheapest_route
+difficulty: medium
+minutes: 20
+concepts: Dijkstra, priority_queue, long long, adjacency lists
+
+A backup system copies data from one data center to all others over metered links. Data centers are `0` to `n - 1`, and each link `{a, b, cost}` sends data from `a` to `b` at a non-negative `cost` (up to 10⁶; links are one-way and may repeat). Return a vector of `n` costs: the cheapest total cost from `source` to each data center, `0` for `source`, `-1` if unreachable.
+
+`n = 4`, links `{0,1,5} {0,2,1} {2,1,2} {1,3,1}`, `source = 0` gives `{0, 3, 1, 4}`.
+
+The grader sends 100 000 data centers and 250 000 links, with routes over 10⁵ links whose totals don't fit in `int`. Scanning every data center to pick the next one, or relaxing all links until nothing changes, is too slow.
+
+### Hints
+- Adjacency lists of `(to, cost)`; `dist` as `long long`, starting at a large value.
+- A `std::priority_queue` of `(distance, vertex)` with `std::greater<>`; skip an entry whose distance is larger than `dist[v]`.
+
+### Starter
+```cpp
+#include <array>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <array>
+#include <functional>
+#include <limits>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<long long> solve(int n, const std::vector<std::array<int, 3>>& links, int source) {
+    std::vector<std::vector<std::pair<int, int>>> adj(n);
+    for (const auto& [a, b, cost] : links) adj[a].push_back({b, cost});
+    const long long INF = std::numeric_limits<long long>::max();
+    std::vector<long long> dist(n, INF);
+    using Item = std::pair<long long, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> heap;
+    dist[source] = 0;
+    heap.push({0, source});
+    while (!heap.empty()) {
+        auto [d, v] = heap.top();
+        heap.pop();
+        if (d != dist[v]) continue;
+        for (auto [w, cost] : adj[v]) {
+            if (d + cost < dist[w]) {
+                dist[w] = d + cost;
+                heap.push({dist[w], w});
+            }
+        }
+    }
+    for (auto& d : dist) if (d == INF) d = -1;
+    return dist;
+}
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, links, source):
+    adj = [[] for _ in range(n)]
+    for a, b, c in links:
+        adj[a].append((b, c))
+    INF = float("inf")
+    dist = [INF] * n
+    dist[source] = 0
+    heap = [(0, source)]
+    while heap:
+        d, v = heapq.heappop(heap)
+        if d != dist[v]:
+            continue
+        for w, c in adj[v]:
+            if d + c < dist[w]:
+                dist[w] = d + c
+                heapq.heappush(heap, (dist[w], w))
+    return [-1 if d == INF else d for d in dist]
+
+
+def rand_case(seed, n, m, top, chain):
+    rng = random.Random(seed)
+    order = list(range(n))
+    rng.shuffle(order)
+    # a long chain, so the cheapest routes run over tens of thousands of links
+    links = [[order[i], order[i + 1], rng.randrange(top // 2, top + 1)] for i in range(chain - 1)]
+    while len(links) < m:
+        if rng.random() < 0.5:  # into data centers off the chain: reachable, but no shortcut
+            links.append([order[rng.randrange(n)], order[rng.randrange(chain, n)], rng.randrange(top + 1)])
+        else:  # backwards along the chain: no shortcut either
+            i, j = sorted((rng.randrange(chain), rng.randrange(chain)))
+            links.append([order[j], order[i], rng.randrange(top + 1)])
+    rng.shuffle(links)
+    return {"n": n, "links": links, "source": order[0]}
+
+
+def big():
+    return rand_case(5, 100_000, 250_000, 1_000_000, 90_000)
+
+
+def extra():
+    return [rand_case(s, 20, 60, 50, 10) for s in range(4)] + [{**big(), "_name": "100k data centers, 250k links"}]
+
+
+CASES = [
+    [4, [[0, 1, 5], [0, 2, 1], [2, 1, 2], [1, 3, 1]], 0],
+    [1, [], 0],
+    [3, [[0, 1, 0], [1, 2, 0], [0, 2, 7]], 0],
+    [3, [[1, 0, 4], [0, 1, 4], [0, 1, 2]], 1],
+    [3, [[0, 1, 1000000], [1, 2, 1000000], [2, 0, 1000000]], 2],
+]
+
+
+def cases():
+    return [dict(zip(["n", "links", "source"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="cheapest_route", title="Find the cheapest replication routes", difficulty="medium",
+                   summary="Dijkstra, priority_queue, long long, adjacency lists", params=["n", "links", "source"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto links = gym::as<std::vector<std::array<int, 3>>>(args[1]);
+        auto source = gym::as<int>(args[2]);
+        return gym::timed([&] { return solve(n, links, source); });
+    });
+}
+```
+
+### Editorial
+The array version of Dijkstra (scan all vertices for the smallest unfinished distance) is O(V²), 10¹⁰ steps for 100 000 data centers; Bellman-Ford is O(V · E) on the long chain. The heap version is O((V + E) log V). Two details decide correctness. Distances are `long long`, because the chain of 90 000 links totals around 7 × 10¹⁰. And a popped entry whose distance no longer matches `dist[v]` is skipped; without that check the algorithm stays correct but can relax the same vertex's links many times, which turns it quadratic on dense graphs. `INF + cost` would overflow, but it never happens: only finished vertices, whose distance is finite, relax their links.
+
+## Order tasks by dependencies
+id: cpp_toposort
+minutes: 7
+summary: Kahn's algorithm: count incoming edges, repeatedly take a task with none, and detect a cycle when tasks are left over.
+concepts: topological sort, Kahn's algorithm, in-degree, cycle detection
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <queue>
+#include <string>
+#include <utility>
+#include <vector>
+
+// an order where every (before, after) pair is respected, or {} if there is a cycle
+std::vector<int> topo_order(int n, const std::vector<std::pair<int, int>>& edges) {
+    std::vector<std::vector<int>> next(n);
+    std::vector<int> indegree(n, 0);
+    for (auto [before, after] : edges) {
+        next[before].push_back(after);
+        ++indegree[after];
+    }
+    std::queue<int> ready;
+    for (int v = 0; v < n; ++v)
+        if (indegree[v] == 0) ready.push(v);
+    std::vector<int> order;
+    while (!ready.empty()) {
+        int v = ready.front();
+        ready.pop();
+        order.push_back(v);
+        for (int w : next[v])
+            if (--indegree[w] == 0) ready.push(w);   // its last prerequisite is done
+    }
+    if (static_cast<int>(order.size()) != n) return {};   // the rest wait on each other
+    return order;
+}
+
+int main() {
+    // 0 fetch, 1 compile, 2 test, 3 package, 4 docs
+    std::vector<std::string> step{"fetch", "compile", "test", "package", "docs"};
+    auto order = topo_order(5, {{0, 1}, {1, 2}, {1, 3}, {2, 3}, {0, 4}});
+    assert((order == std::vector<int>{0, 1, 4, 2, 3}));
+    assert(topo_order(3, {{0, 1}, {1, 2}, {2, 1}}).empty());   // 1 and 2 wait on each other
+
+    std::string line;
+    for (int v : order) line += step[v][0];
+    std::cout << line << '\n';
+}
+```
+
+The program prints `fcdtp`.
+
+A **topological order** lists the vertices of a directed graph so that every edge goes forward. It exists exactly when the graph has no cycle. Build steps, package installs, schema migrations and spreadsheet recalculation all need one.
+
+**Kahn's algorithm** counts each vertex's incoming edges (its in-degree). Vertices with none are ready. Take a ready vertex, append it, and decrement the in-degree of everything it points to; a vertex that drops to zero becomes ready. Each vertex and edge is handled once: O(V + E). If the loop ends before every vertex is placed, the leftovers are on or behind a cycle.
+
+The container that holds the ready vertices decides **which** valid order you get. A `std::queue` gives first-come order; a min-heap (`std::priority_queue` with `std::greater<int>`) always takes the smallest ready id, which gives the lexicographically smallest order.
+
+## Plan a deploy order
+id: deploy_order
+difficulty: medium
+minutes: 20
+concepts: topological sort, Kahn's algorithm, priority_queue, cycle detection
+
+A release tool deploys `n` services, `0` to `n - 1`. Each pair `(a, b)` in `deps` means `a` must be deployed before `b`; pairs may repeat. Return a deploy order that respects every pair and, among all such orders, is the **lexicographically smallest**: at each step deploy the smallest-numbered service whose prerequisites are all done. If the dependencies form a cycle, return an empty vector.
+
+`n = 4`, `deps = {(2, 0), (1, 0), (3, 1)}` gives `{2, 3, 1, 0}`. With `(0, 2)` added there is a cycle and the result is `{}`.
+
+The grader sends 100 000 services and 200 000 dependencies. Rescanning all services for the smallest ready one at each step is too slow.
+
+### Hints
+- Kahn's algorithm with in-degrees. Count a repeated pair each time you see it, and decrement once per pair.
+- Keep the ready services in a min-heap, `std::priority_queue<int, std::vector<int>, std::greater<int>>`.
+
+### Starter
+```cpp
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
+    return {};
+}
+```
+
+### Solution
+```cpp
+#include <functional>
+#include <queue>
+#include <utility>
+#include <vector>
+
+std::vector<int> solve(int n, const std::vector<std::pair<int, int>>& deps) {
+    std::vector<std::vector<int>> next(n);
+    std::vector<int> indegree(n, 0);
+    for (auto [a, b] : deps) {
+        next[a].push_back(b);
+        ++indegree[b];
+    }
+    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+    for (int v = 0; v < n; ++v)
+        if (indegree[v] == 0) ready.push(v);
+    std::vector<int> order;
+    order.reserve(n);
+    while (!ready.empty()) {
+        int v = ready.top();
+        ready.pop();
+        order.push_back(v);
+        for (int w : next[v])
+            if (--indegree[w] == 0) ready.push(w);
+    }
+    if (static_cast<int>(order.size()) != n) return {};
+    return order;
+}
+```
+
+### Files
+```python file=problem.py
+import heapq
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(n, deps):
+    nxt = [[] for _ in range(n)]
+    indeg = [0] * n
+    for a, b in deps:
+        nxt[a].append(b)
+        indeg[b] += 1
+    ready = [v for v in range(n) if indeg[v] == 0]
+    heapq.heapify(ready)
+    order = []
+    while ready:
+        v = heapq.heappop(ready)
+        order.append(v)
+        for w in nxt[v]:
+            indeg[w] -= 1
+            if indeg[w] == 0:
+                heapq.heappush(ready, w)
+    return order if len(order) == n else []
+
+
+def rand_case(seed, n, m, cycle):
+    rng = random.Random(seed)
+    rank = list(range(n))
+    rng.shuffle(rank)  # a hidden valid order
+    deps = []
+    for _ in range(m):
+        i, j = sorted(rng.sample(range(n), 2))
+        deps.append([rank[i], rank[j]])
+    if cycle:
+        deps.append([rank[n - 1], rank[0]])
+    rng.shuffle(deps)
+    return {"n": n, "deps": deps}
+
+
+def big(cycle=False):
+    return rand_case(7, 100_000, 200_000, cycle)
+
+
+def extra():
+    small = [rand_case(s, 8, 12, s == 3) for s in range(5)]
+    return small + [{**big(), "_name": "100k services, 200k dependencies"}]
+
+
+CASES = [
+    [4, [[2, 0], [1, 0], [3, 1]]],
+    [4, [[2, 0], [1, 0], [3, 1], [0, 2]]],
+    [1, []],
+    [3, [[0, 1], [0, 1], [1, 2]]],
+    [2, [[1, 1]]],
+    [5, []],
+]
+
+
+def cases():
+    return [dict(zip(["n", "deps"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="deploy_order", title="Plan a deploy order", difficulty="medium",
+                   summary="topological sort, Kahn's algorithm, priority_queue, cycle detection", params=["n", "deps"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto n = gym::as<int>(args[0]);
+        auto deps = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        return gym::timed([&] { return solve(n, deps); });
+    });
+}
+```
+
+### Editorial
+Any topological sort is O(V + E); asking for the smallest order adds a priority: the heap makes it O((V + E) log V). Scanning all services for the smallest ready one at each step is O(V²), 10¹⁰ for this input. A DFS-based topological sort (reverse postorder) is just as fast but doesn't give the smallest order. Repeated pairs are safe as long as they're counted symmetrically: each copy adds one to the in-degree and each copy is decremented once. A self-dependency `(1, 1)` is a cycle of length one: service 1 never becomes ready, so the result is empty.
+
+## Dynamic programming: tables of subproblems
+id: cpp_dp
+minutes: 9
+summary: Define a state, write the recurrence, fill a table in dependency order, and keep only the rows you still need.
+concepts: dynamic programming, recurrences, tables, rolling arrays
+
+```cpp
+#include <algorithm>
+#include <cassert>
+#include <iostream>
+#include <string>
+#include <vector>
+
+// fewest coins that make `amount`, or -1
+int fewest_coins(const std::vector<int>& coins, int amount) {
+    const int NONE = amount + 1;                    // more than any real answer
+    std::vector<int> best(amount + 1, NONE);        // best[a]: fewest coins for a
+    best[0] = 0;
+    for (int a = 1; a <= amount; ++a)
+        for (int c : coins)
+            if (c <= a) best[a] = std::min(best[a], best[a - c] + 1);
+    return best[amount] == NONE ? -1 : best[amount];
+}
+
+// length of the longest common subsequence, with two rows instead of a full table
+int lcs(const std::string& a, const std::string& b) {
+    std::vector<int> prev(b.size() + 1, 0), cur(b.size() + 1, 0);
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            if (a[i - 1] == b[j - 1]) cur[j] = prev[j - 1] + 1;       // extend the diagonal
+            else cur[j] = std::max(prev[j], cur[j - 1]);              // drop a char from one side
+        }
+        std::swap(prev, cur);                       // row i becomes the previous row
+    }
+    return prev[b.size()];
+}
+
+int main() {
+    assert(fewest_coins({1, 5, 12}, 16) == 4);      // 5+5+5+1; greedy 12+1+1+1+1 uses 5
+    assert(fewest_coins({4, 6}, 7) == -1);
+    assert(lcs("kernel", "kennel") == 5);           // k e n e l ... "kenel"
+    assert(lcs("", "abc") == 0);
+    std::cout << fewest_coins({1, 5, 12}, 16) << ' ' << lcs("timeout", "time_out") << '\n';
+}
+```
+
+The program prints `4 7`.
+
+**Dynamic programming** solves a problem from the answers to smaller versions of it, computing each smaller answer once. Write it in three steps. **State:** what a table cell means (`best[a]` is the fewest coins for amount `a`; cell `(i, j)` is the LCS of the first `i` and `j` characters). **Recurrence:** how a cell follows from smaller cells, including the base cases (`best[0] = 0`, row 0 and column 0 are 0). **Order:** fill cells so that everything a cell reads is already there.
+
+The greedy choice (largest coin first) is wrong for coins `{1, 5, 12}`; the table tries every last coin. A plain recursive version is correct too, but recomputes the same subproblems exponentially often.
+
+A cell often reads only the previous row and the current one. Keeping two rows and swapping them cuts memory from O(n·m) to O(m): for two sequences of 10 000 elements, from 400 MB of `int`s to 80 KB. Rebuilding the actual alignment, not just its cost, needs the full table or a smarter method.
+
+## Price a config diff
+id: diff_cost
+difficulty: medium
+minutes: 22
+concepts: dynamic programming, edit distance, rolling arrays, std::string
+
+A config review tool estimates how much changed between two versions of a file, line by line. Turning the lines `a` into the lines `b` can insert a line (cost `ins`), delete a line (cost `del`) or replace one line with another (cost `sub`); keeping an identical line is free. Return the minimum total cost. All costs are between 0 and 1000.
+
+`a = {"port=80", "debug=1", "user=web"}`, `b = {"port=8080", "user=web"}` with `ins = 1, del = 1, sub = 1` gives 2 (replace the first line, delete the second). With `sub = 5` it gives 3 (delete two lines, insert one).
+
+The grader sends files of up to 3 000 lines each. Trying alignments recursively without remembering results never finishes.
+
+### Hints
+- `cost[i][j]` is the cheapest way to turn the first `i` lines of `a` into the first `j` lines of `b`. Row 0 is `j * ins`, column 0 is `i * del`.
+- `cost[i][j]` is the minimum of `cost[i-1][j] + del`, `cost[i][j-1] + ins`, and `cost[i-1][j-1] + (a[i-1] == b[j-1] ? 0 : sub)`. Keep two rows.
+
+### Starter
+```cpp
+#include <string>
+#include <vector>
+
+long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <string>
+#include <vector>
+
+long long solve(const std::vector<std::string>& a, const std::vector<std::string>& b, int ins, int del, int sub) {
+    std::vector<long long> prev(b.size() + 1), cur(b.size() + 1);
+    for (std::size_t j = 0; j <= b.size(); ++j) prev[j] = static_cast<long long>(j) * ins;
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        cur[0] = static_cast<long long>(i) * del;
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            long long keep = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : sub);
+            cur[j] = std::min({prev[j] + del, cur[j - 1] + ins, keep});
+        }
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(a, b, ins, dele, sub):
+    prev = [j * ins for j in range(len(b) + 1)]
+    for i in range(1, len(a) + 1):
+        cur = [i * dele] + [0] * len(b)
+        ai = a[i - 1]
+        for j in range(1, len(b) + 1):
+            keep = prev[j - 1] + (0 if ai == b[j - 1] else sub)
+            cur[j] = min(prev[j] + dele, cur[j - 1] + ins, keep)
+        prev = cur
+    return prev[len(b)]
+
+
+def edited(seed, n, vocab):
+    rng = random.Random(seed)
+    a = [f"key{rng.randrange(vocab)}={rng.randrange(4)}" for _ in range(n)]
+    b = []
+    for line in a:
+        r = rng.random()
+        if r < 0.1:
+            continue
+        if r < 0.2:
+            b.append(f"key{rng.randrange(vocab)}={rng.randrange(4)}")
+        else:
+            b.append(line)
+        if rng.random() < 0.1:
+            b.append(f"new{rng.randrange(vocab)}=1")
+    return a, b
+
+
+def case(seed, n, vocab, costs):
+    a, b = edited(seed, n, vocab)
+    return {"a": a, "b": b, "ins": costs[0], "dele": costs[1], "sub": costs[2]}
+
+
+def big():
+    return case(1, 3000, 50, (3, 2, 4))
+
+
+def extra():
+    return [case(s, 12, 4, c) for s, c in enumerate([(1, 1, 1), (1, 1, 5), (3, 0, 2), (0, 7, 7)])] + [
+        {**big(), "_name": "3 000 lines"}]
+
+
+CASES = [
+    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 1],
+    [["port=80", "debug=1", "user=web"], ["port=8080", "user=web"], 1, 1, 5],
+    [[], ["a", "b"], 4, 1, 1],
+    [["a", "b"], [], 4, 1, 1],
+    [[], [], 1, 1, 1],
+    [["x"] * 5, ["x"] * 5, 1000, 1000, 1000],
+]
+
+
+def cases():
+    return [dict(zip(["a", "b", "ins", "dele", "sub"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="diff_cost", title="Price a config diff", difficulty="medium",
+                   summary="dynamic programming, edit distance, rolling arrays, std::string",
+                   params=["a", "b", "ins", "dele", "sub"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto a = gym::as<std::vector<std::string>>(args[0]);
+        auto b = gym::as<std::vector<std::string>>(args[1]);
+        auto ins = gym::as<int>(args[2]);
+        auto del = gym::as<int>(args[3]);
+        auto sub = gym::as<int>(args[4]);
+        return gym::timed([&] { return solve(a, b, ins, del, sub); });
+    });
+}
+```
+
+### Editorial
+This is edit distance with weighted operations, O(n·m) time: 9 million cells for two 3 000-line files. Two rows keep memory at O(m); the full table of `long long` would be 72 MB. Comparing lines costs up to their length, so in a real diff tool you hash each distinct line to an integer first, and then compare integers. The weights matter: when `sub > ins + del`, a replacement is never used, because deleting and inserting is cheaper, and the recurrence finds that without a special case. Tools like `git diff` use Myers' algorithm instead, which is O((n + m)·D) for D differences, much faster when the files are mostly the same.
+
+## Binary search on the answer
+id: cpp_answer_search
+minutes: 7
+summary: When "can it be done with x?" flips from no to yes as x grows, binary search x with a fast check.
+concepts: binary search, monotone predicates, greedy checks, overflow
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <vector>
+
+// can one downloader at `rate` MB/s fetch every file within `seconds`? (whole seconds per file)
+bool fits(const std::vector<long long>& files, long long rate, long long seconds) {
+    long long needed = 0;
+    for (long long size : files) {
+        needed += (size + rate - 1) / rate;         // ceil(size / rate)
+        if (needed > seconds) return false;         // stop early: no overflow
+    }
+    return true;
+}
+
+// the smallest rate that fits; lo always fails, hi always fits
+long long min_rate(const std::vector<long long>& files, long long seconds) {
+    long long lo = 0, hi = 1'000'000'000'000;
+    while (hi - lo > 1) {
+        long long mid = lo + (hi - lo) / 2;         // no (lo + hi) overflow
+        if (fits(files, mid, seconds)) hi = mid;
+        else lo = mid;
+    }
+    return hi;
+}
+
+// the largest x with x * x <= target; lo always passes, hi always fails
+long long isqrt(long long target) {
+    long long lo = 0, hi = 3'037'000'500;           // hi * hi > LLONG_MAX
+    while (hi - lo > 1) {
+        long long mid = lo + (hi - lo) / 2;
+        if (mid <= target / mid) lo = mid;          // mid * mid <= target, without overflow
+        else hi = mid;
+    }
+    return lo;
+}
+
+int main() {
+    std::vector<long long> files{300, 900, 120, 40};
+    assert(!fits(files, 100, 14) && fits(files, 120, 14));
+    assert(min_rate(files, 14) == 113);
+    assert(min_rate({5}, 10) == 1);
+    assert(isqrt(15) == 3 && isqrt(16) == 4);
+    std::cout << min_rate(files, 14) << ' ' << isqrt(9'000'000'000'000'000'000) << '\n';
+}
+```
+
+The program prints `113 3000000000`.
+
+Many optimization questions are hard to answer directly but easy to **check**: "is rate 100 enough?" takes one pass over the files. If the check is **monotone**, false for every value below some threshold and true from there on, binary search finds the threshold with about log₂(range) checks: 40 checks cover a range of 10¹².
+
+Keep the invariant explicit: `lo` is known to fail and `hi` is known to succeed, and the loop stops when they are adjacent, so `hi` is the answer. Pick `hi` large enough to succeed for sure, and compute `mid` as `lo + (hi - lo) / 2`. In the check, guard against overflow: stop as soon as the running total exceeds the limit, and compare `mid <= target / mid` instead of `mid * mid <= target`.
+
+The check is usually greedy: assign work in order and count how many units it takes. Writing that check correctly is most of the work.
+
+## Split a model into pipeline stages
+id: split_shards
+difficulty: hard
+minutes: 25
+concepts: binary search on the answer, greedy, prefix sums, long long
+
+Pipeline parallelism splits a model's layers, in order, into at most `k` contiguous stages, one per GPU. A stage's load is the sum of its layers' costs, and the slowest stage sets the speed of the whole pipeline. Given `costs` (each between 1 and 10⁹) and `k ≥ 1`, return the smallest possible load of the most loaded stage. Every stage holds at least one layer, but you may use fewer than `k` stages.
+
+`costs = {4, 2, 7, 3, 5}`, `k = 3` gives 8: `{4, 2} {7} {3, 5}`. With `k = 1` it gives 21.
+
+The grader sends 300 000 layers with `k` from 1 to the number of layers. A dynamic program over (layer, stage) is too slow.
+
+### Hints
+- For a candidate load `L`: walk the layers greedily, starting a new stage when the next layer would push the current stage over `L`. `L` works if that uses at most `k` stages.
+- The answer lies between the largest single cost and the total. Binary search it with `long long`.
+
+### Starter
+```cpp
+#include <vector>
+
+long long solve(const std::vector<long long>& costs, int k) {
+    return 0;
+}
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <numeric>
+#include <vector>
+
+long long solve(const std::vector<long long>& costs, int k) {
+    auto stages_needed = [&](long long limit) {
+        long long stages = 1, load = 0;
+        for (long long c : costs) {
+            if (load + c > limit) {
+                ++stages;
+                load = 0;
+            }
+            load += c;
+        }
+        return stages;
+    };
+    long long lo = *std::max_element(costs.begin(), costs.end()) - 1;   // fails: a layer doesn't fit
+    long long hi = std::accumulate(costs.begin(), costs.end(), 0LL);    // one stage: always fits
+    while (hi - lo > 1) {
+        long long mid = lo + (hi - lo) / 2;
+        if (stages_needed(mid) <= k) hi = mid;
+        else lo = mid;
+    }
+    return hi;
+}
+```
+
+### Files
+```python file=problem.py
+import bisect
+import itertools
+import random
+
+from gymkit.spec import Problem
+
+
+def reference(costs, k):
+    prefix = [0] + list(itertools.accumulate(costs))
+    n = len(costs)
+
+    def stages(limit):
+        used, i = 0, 0
+        while i < n:
+            # the furthest j with prefix[j] - prefix[i] <= limit
+            i = bisect.bisect_right(prefix, prefix[i] + limit) - 1
+            used += 1
+            if used > k:
+                return used
+        return used
+
+    lo, hi = max(costs) - 1, prefix[-1]
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if stages(mid) <= k:
+            hi = mid
+        else:
+            lo = mid
+    return hi
+
+
+def rand_case(seed, n, k, top):
+    rng = random.Random(seed)
+    return {"costs": [rng.randrange(1, top + 1) for _ in range(n)], "k": k}
+
+
+def big():
+    return rand_case(2, 300_000, 1000, 1_000_000_000)
+
+
+def extra():
+    rng = random.Random(4)
+    small = [rand_case(s, n, rng.randrange(1, n + 1), 20) for s, n in enumerate([1, 2, 5, 9, 14])]
+    return small + [{**big(), "_name": "300k layers"}]
+
+
+CASES = [
+    [[4, 2, 7, 3, 5], 3],
+    [[4, 2, 7, 3, 5], 1],
+    [[4, 2, 7, 3, 5], 5],
+    [[4, 2, 7, 3, 5], 9],
+    [[1000000000, 1000000000, 1000000000], 1],
+    [[5, 5, 5, 5], 2],
+]
+
+
+def cases():
+    return [dict(zip(["costs", "k"], c)) for c in CASES] + extra()
+
+
+def build():
+    return Problem(slug="split_shards", title="Split a model into pipeline stages", difficulty="hard",
+                   summary="binary search on the answer, greedy, prefix sums, long long", params=["costs", "k"],
+                   reference=reference, functional_cases=cases, performance_case=big)
+```
+```cpp file=cpp/harness.cpp
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto costs = gym::as<std::vector<long long>>(args[0]);
+        auto k = gym::as<int>(args[1]);
+        return gym::timed([&] { return solve(costs, k); });
+    });
+}
+```
+
+### Editorial
+The check "can every stage stay at or below `L`?" is monotone in `L`, and greedy is optimal for it: closing a stage later never hurts the stages after it. So the answer is the first `L` that passes, found with about 49 greedy passes over 300 000 layers (the range is up to 3 × 10¹⁴). The DP over (layers, stages) is O(n² k) and hopeless here. The lower bound is one below the largest cost, since no stage can hold less than its biggest layer, and the upper bound, the total, needs `long long`. For huge `k` the greedy passes are still fine; a faster check jumps with binary search over prefix sums, O(k log n) per pass.
+
+# 10 · Ownership, RAII and move semantics
 Who owns each object, when it dies, and what a move leaves behind.
 
 ## Where references dangle
@@ -5002,7 +6411,7 @@ int main() {
 ### Editorial
 Each node owns its children through `unique_ptr`, so destroying the root frees the whole trie with no `delete` anywhere, and the walk uses plain `Node*` observers obtained with `.get()`. Storing a count on every node makes a query O(length of the prefix), independent of how many words share it. `std::array<std::unique_ptr<Node>, 26>` costs 208 bytes per node; for large alphabets or sparse tries use a sorted `std::vector<std::pair<char, std::unique_ptr<Node>>>` or one flat `std::vector<Node>` with integer child indices, which is also kinder to the cache. Words are at most a few dozen letters, so the recursive destruction of the chain of `unique_ptr`s stays shallow.
 
-# 9 · Polymorphism: interfaces, variants and callbacks
+# 11 · Polymorphism: interfaces, variants and callbacks
 Three ways to choose behavior at run time: virtual functions, std::variant and stored callables.
 
 ## Virtual functions and interfaces
@@ -5828,7 +7237,7 @@ int main() {
 ### Editorial
 Two structures, two jobs: `subs_` answers "is this id live, and what is its handler" in O(1), and each topic's id vector keeps subscription order. Publishing iterates a **copy** of the id list, because a handler that subscribes would `push_back` into the vector being iterated and could reallocate it under the loop. Checking `subs_` before each call honors unsubscribes made by earlier handlers, and copying the `std::function` before calling it keeps the handler alive even if it unsubscribes itself (erasing it from `subs_` would otherwise destroy the closure while it runs). Lazy compaction keeps `unsubscribe` O(1) on average while bounding the dead ids each publish walks over.
 
-# 10 · Vocabulary types and zero-copy text
+# 12 · Vocabulary types and zero-copy text
 `optional`, `variant` and `string_view` say what a function returns without extra allocations.
 
 ## Describe results with types
@@ -6488,7 +7897,7 @@ std::variant<Fields, ParseError> parse_fix(std::string_view msg) {
 }
 ```
 
-# 11 · Templates, concepts, ranges and iterators
+# 13 · Templates, concepts, ranges and iterators
 Write one function or class for many types, compose lazy pipelines and make your own ranges.
 
 ## Function and class templates
@@ -7520,7 +8929,7 @@ int main() {
 ### Editorial
 The range stores two pointers and a size, so building it copies nothing, and each `*it` is a `std::span`, a view into the caller's vector. The only arithmetic is the step `min(n, end - cur)`: using a plain `cur + n` would step past the end on the last partial batch, forming an out-of-range pointer (undefined even if never read) and never comparing equal to `end()`. Equality compares only the position, which is what `==` must mean for iterators over the same range. C++23's `std::views::chunk(rows, n)` does exactly this; writing it once shows what the concept requirements are for.
 
-# 12 · Files, streams and time
+# 14 · Files, streams and time
 Read and write files, process any stream, and handle durations and dates with chrono.
 
 ## Files, streams and the filesystem
@@ -7973,7 +9382,7 @@ int main() {
 ### Editorial
 The loop is a one-pass scan, and chrono does the unit work: `t - out.back().end` is a `milliseconds` duration and comparing it with `minutes` converts exactly, so there is no `* 60000` to get wrong. Keeping `Ms` (milliseconds since 1970 in UTC) in the struct instead of a raw `long long` means a caller can't mix it up with seconds or with a steady-clock reading. The trap is in the reporting: an event at `-1500` ms is on 1969-12-31, and `duration_cast<days>` truncates toward zero to 1970-01-01. `floor<days>` gives the right day, the same rule as Python's `//`.
 
-# 13 · Errors and exceptions
+# 15 · Errors and exceptions
 Throw, catch and unwind; or return the reason as a value.
 
 ## Exceptions and error handling
@@ -8050,7 +9459,7 @@ The program prints `line 2: number too large`.
 
 **Throw by value, catch by `const&`.** Catching by value copies and slices a derived exception. Order `catch` clauses from most derived to most general. Derive your own errors from `std::runtime_error` (failures the program can't prevent: bad input, I/O) or `std::logic_error` (bugs), so a top-level `catch (const std::exception& e)` sees them all. If nothing catches an exception, the program calls `std::terminate`.
 
-**`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 8).
+**`noexcept`** promises a function never throws; if it does anyway, the program terminates. Mark destructors (they are by default), move constructors and swap functions `noexcept`: containers rely on it (chapter 10).
 
 **When to use what.** Exceptions suit errors that are rare and handled far from where they happen: a corrupt config at startup, a lost connection deep in a call stack. They cost nothing when not thrown, but a throw takes microseconds. For failures that are a normal outcome handled by the immediate caller (one malformed message in a stream), return `std::optional` or `std::expected` (next lesson). Some codebases (games, embedded, Google's style guide) build with exceptions disabled and use return values throughout.
 
@@ -8245,7 +9654,7 @@ Check before you dereference: `*bad` on an error is undefined, and `error()` on 
 
 Exceptions or `expected`? Use exceptions for failures that unwind far (a corrupt config at startup). Use `expected` when failure is a normal outcome the immediate caller handles, such as one malformed message out of millions, where a throw per message costs microseconds.
 
-# 14 · Concurrency
+# 16 · Concurrency
 Threads, mutexes, condition variables, atomics and lock-free hand-off.
 
 ## Threads, atomics and stop tokens
@@ -8955,7 +10364,1009 @@ int main() {
 ### Editorial
 Each index has exactly one writer, so no compare-exchange is needed: the producer owns `tail_`, the consumer owns `head_`, and each reads the other's index to know how far it may go. The release store of `tail_` publishes the slot write that came before it; the consumer's acquire load of `tail_` guarantees it then reads the new value, not a stale one. The same pair on `head_` tells the producer a slot is free to overwrite. Counting indices up forever (and taking `% cap_`) distinguishes full from empty without wasting a slot; a `size_t` won't wrap in practice. With a mutex this ring is several times slower under contention, and with plain `size_t` indices it is a data race that the optimizer is free to break, even if it passes on x86. Real implementations use a power-of-two capacity so `%` becomes a mask, and cache each other's index locally to touch the shared cache line less often.
 
-# 15 · Bits, compile time and performance
+# 17 · Modern concurrency: futures, stop tokens, semaphores and coroutines
+Results and errors across threads, cooperative cancellation, C++20 coordination types, and coroutines.
+
+## Futures, promises and async
+id: cpp_futures
+minutes: 8
+summary: Get a result, or an exception, back from another thread with std::async, std::promise and std::packaged_task.
+concepts: std::future, std::async, std::promise, std::packaged_task, exceptions
+
+```cpp
+#include <cassert>
+#include <future>
+#include <iostream>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+long long sum_range(const std::vector<int>& v, std::size_t from, std::size_t to) {
+    return std::accumulate(v.begin() + from, v.begin() + to, 0LL);
+}
+
+int main() {
+    std::vector<int> v(1'000'000, 3);
+
+    // async: run a function on another thread and keep a future for its result
+    auto left = std::async(std::launch::async, sum_range, std::cref(v), 0, v.size() / 2);
+    long long right = sum_range(v, v.size() / 2, v.size());   // meanwhile, work here
+    assert(left.get() + right == 3'000'000);                  // get() waits, once
+
+    // promise: a thread that is already running sets the value later
+    std::promise<std::string> config;
+    std::future<std::string> ready = config.get_future();
+    std::jthread loader([&config] { config.set_value("timeout=30"); });
+    assert(ready.get() == "timeout=30");
+
+    // packaged_task: wrap a callable now, run it wherever, read the future
+    std::packaged_task<int(int)> square([](int x) {
+        if (x < 0) throw std::invalid_argument("negative");
+        return x * x;
+    });
+    std::future<int> bad = square.get_future();
+    std::jthread worker(std::move(square), -4);
+    std::string error;
+    try {
+        bad.get();                                  // the exception crossed the thread
+    } catch (const std::invalid_argument& e) {
+        error = e.what();
+    }
+    std::cout << error << '\n';
+}
+```
+
+The program prints `negative`.
+
+A `std::future<T>` is the receiving end of a one-shot channel: `get()` blocks until the value is there and returns it (once; a second `get()` is an error). `wait_for(duration)` waits with a timeout and reports `std::future_status::ready` or `timeout`. A `std::promise<T>` is the sending end: `set_value` or `set_exception`, exactly once.
+
+`std::async(std::launch::async, f, args...)` starts `f` on a new thread and returns its future. Pass the policy explicitly: the default may run `f` lazily on the thread that calls `get()`. The future returned by `std::async` also blocks in its destructor until the task finishes, so `std::async(...);` without keeping the result runs synchronously. Arguments are copied; pass `std::cref(v)` to share a large vector.
+
+`std::packaged_task<R(Args...)>` wraps a callable together with a promise. Calling it, on any thread, stores the result or the exception in its future. Thread pools queue packaged tasks: the caller keeps the future, a worker runs the task. An exception thrown by the task is not lost: `get()` rethrows it in the caller.
+
+## Cooperative cancellation with stop tokens
+id: cpp_stop_tokens
+minutes: 7
+summary: jthread passes a stop_token; workers check it, condition_variable_any wakes on it, and the destructor requests stop and joins.
+concepts: std::jthread, std::stop_token, std::stop_callback, condition_variable_any
+
+```cpp
+#include <cassert>
+#include <condition_variable>
+#include <deque>
+#include <iostream>
+#include <mutex>
+#include <stop_token>
+#include <thread>
+#include <vector>
+
+int main() {
+    std::mutex m;
+    std::condition_variable_any work_ready;
+    std::deque<int> jobs;
+    std::vector<int> done;
+
+    {
+        std::jthread worker([&](std::stop_token stop) {   // jthread passes its token first
+            std::unique_lock lock(m);
+            while (true) {
+                // waits for a job or a stop request; after a stop it still returns
+                // true while jobs remain, so the queue drains before the thread exits
+                if (!work_ready.wait(lock, stop, [&] { return !jobs.empty(); })) return;
+                int job = jobs.front();
+                jobs.pop_front();
+                lock.unlock();
+                done.push_back(job * 10);           // only this thread touches done until join
+                lock.lock();
+            }
+        });
+        for (int j = 1; j <= 3; ++j) {
+            {
+                std::lock_guard g(m);
+                jobs.push_back(j);
+            }
+            work_ready.notify_one();
+        }
+    }                                               // ~jthread: request_stop(), then join()
+    assert((done == std::vector<int>{10, 20, 30}));
+
+    std::stop_source source;
+    int callbacks = 0;
+    std::stop_callback on_stop(source.get_token(), [&] { ++callbacks; });   // runs on request_stop
+    source.request_stop();
+    assert(callbacks == 1 && source.stop_requested());
+    std::cout << done.size() << ' ' << callbacks << '\n';
+}
+```
+
+The program prints `3 1`.
+
+C++ has no way to kill a thread safely: it would leave locks held and objects half-built. Cancellation is **cooperative**: someone requests a stop, and the thread checks for it at points where stopping is safe.
+
+`std::jthread` (C++20) owns a `std::stop_source`. If the thread function takes a `std::stop_token` as its first parameter, it receives one. `t.request_stop()` sets it, and the destructor calls `request_stop()` and then `join()`, so a forgotten `join` can't crash the program with `std::terminate` as it does for `std::thread`.
+
+A loop checks `stop.stop_requested()`. A thread blocked on a condition variable must also be woken: `std::condition_variable_any::wait(lock, stop, pred)` returns when `pred` is true or a stop is requested, and returns `pred()`. So after the stop the worker above keeps taking jobs until the queue is empty, then returns: leaving the block drains the queue, every time, with no sleep. A plain `std::condition_variable` doesn't know about tokens. `std::stop_callback` runs a function when stop is requested, for example to close a socket another thread is blocked on.
+
+## Build a thread pool with futures
+id: thread_pool
+difficulty: hard
+minutes: 30
+concepts: thread pools, std::packaged_task, std::future, condition variables, std::jthread
+
+Starting a thread per request is slow and unbounded; servers run requests on a fixed pool of worker threads. Implement `class ThreadPool`:
+
+- `explicit ThreadPool(std::size_t threads)`: start `threads` workers (at least 1).
+- `template <class F> std::future<std::invoke_result_t<F>> submit(F f)`: queue `f` (a callable with no arguments) and return a future for its result. Tasks **start** in submission order. If `f` throws, the future rethrows the exception; the worker keeps going. `F` may return `void`, and may be move-only.
+- `~ThreadPool()`: run every task already submitted, then stop and join the workers.
+
+The grader checks results and exceptions, that `threads` tasks can run at the same time (each waits until all of them have started), that a one-thread pool runs tasks in order, that the destructor drains the queue, and queues 200 000 tiny tasks behind 4 busy workers, so removing tasks from the front of a `std::vector` is too slow.
+
+### Hints
+- One mutex guards a `std::deque<std::function<void()>>` and a stop flag; workers wait on a condition variable for "queue not empty or stopping", and exit only when stopping **and** the queue is empty.
+- `std::function` needs a copyable callable, but `std::packaged_task` is move-only: hold it in a `std::shared_ptr` and queue `[task] { (*task)(); }`.
+- Keep the workers in a `std::vector<std::jthread>` declared **after** the mutex, queue and condition variable, so they are joined before those are destroyed. Set the stop flag and `notify_all` in the destructor.
+
+### Starter
+```cpp
+#include <cstddef>
+#include <future>
+#include <type_traits>
+
+class ThreadPool {
+public:
+    explicit ThreadPool(std::size_t threads) {}
+    template <class F>
+    std::future<std::invoke_result_t<F>> submit(F f) {
+        return {};
+    }
+};
+```
+
+### Solution
+```cpp
+#include <condition_variable>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+class ThreadPool {
+public:
+    explicit ThreadPool(std::size_t threads) {
+        for (std::size_t i = 0; i < threads; ++i) workers_.emplace_back([this] { run(); });
+    }
+    ~ThreadPool() {
+        {
+            std::lock_guard lock(m_);
+            stopping_ = true;
+        }
+        ready_.notify_all();
+        workers_.clear();                            // join: each worker drains the queue first
+    }
+    ThreadPool(const ThreadPool&) = delete;
+    ThreadPool& operator=(const ThreadPool&) = delete;
+
+    template <class F>
+    std::future<std::invoke_result_t<F>> submit(F f) {
+        using R = std::invoke_result_t<F>;
+        auto task = std::make_shared<std::packaged_task<R()>>(std::move(f));
+        std::future<R> result = task->get_future();
+        {
+            std::lock_guard lock(m_);
+            queue_.emplace_back([task] { (*task)(); });
+        }
+        ready_.notify_one();
+        return result;
+    }
+
+private:
+    void run() {
+        while (true) {
+            std::function<void()> job;
+            {
+                std::unique_lock lock(m_);
+                ready_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+                if (queue_.empty()) return;          // stopping and nothing left
+                job = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            job();                                   // packaged_task stores any exception
+        }
+    }
+
+    std::mutex m_;
+    std::condition_variable ready_;
+    std::deque<std::function<void()>> queue_;
+    bool stopping_ = false;
+    std::vector<std::jthread> workers_;              // last: joined before the rest is destroyed
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(threads, kind, n):
+    if kind in ("squares", "backlog"):
+        return sum(i * i for i in range(n))
+    if kind == "together":
+        return threads
+    if kind == "throws":
+        return ["boom", 7]
+    if kind in ("drain", "void"):
+        return n
+    if kind == "order":
+        return list(range(n))
+    if kind == "move_only":
+        return n * (n + 1) // 2
+    raise ValueError(kind)
+
+
+CASES = [
+    [1, "squares", 10],
+    [3, "squares", 1000],
+    [2, "throws", 0],
+    [1, "order", 50],
+    [4, "void", 500],
+    [3, "drain", 2000],
+    [2, "move_only", 100],
+    [2, "together", 0],
+    [4, "together", 0],
+    [8, "together", 0],
+]
+
+
+def cases():
+    return [dict(zip(["threads", "kind", "n"], c)) for c in CASES] + [
+        {"threads": 4, "kind": "backlog", "n": 200_000, "_name": "200k queued tasks on 4 workers"}]
+
+
+def bench():
+    return {"threads": 4, "kind": "squares", "n": 200_000}
+
+
+def build():
+    return Problem(slug="thread_pool", title="Build a thread pool with futures", difficulty="hard",
+                   summary="thread pools, std::packaged_task, std::future, condition variables, std::jthread",
+                   params=["threads", "kind", "n"], reference=reference, functional_cases=cases,
+                   performance_case=bench)
+```
+```cpp file=cpp/harness.cpp
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto threads = gym::as<long long>(args[0]);
+        auto kind = gym::as<std::string>(args[1]);
+        auto n = gym::as<long long>(args[2]);
+        return gym::timed([&]() -> gym::Raw {
+            if (kind == "squares") {
+                std::vector<std::future<long long>> fs;
+                ThreadPool pool(threads);
+                for (long long i = 0; i < n; ++i) fs.push_back(pool.submit([i] { return i * i; }));
+                long long sum = 0;
+                for (auto& f : fs) sum += f.get();
+                return gym::Raw{gym::dump(sum)};
+            }
+            if (kind == "backlog") {
+                // every worker is held until all n tasks are queued, so the queue gets long
+                std::mutex m;
+                std::condition_variable cv;
+                bool open = false;
+                std::vector<std::future<long long>> fs;
+                ThreadPool pool(threads);
+                for (long long w = 0; w < threads; ++w)
+                    pool.submit([&] { std::unique_lock lock(m); cv.wait(lock, [&] { return open; }); });
+                for (long long i = 0; i < n; ++i) fs.push_back(pool.submit([i] { return i * i; }));
+                {
+                    std::lock_guard lock(m);
+                    open = true;
+                }
+                cv.notify_all();
+                long long sum = 0;
+                for (auto& f : fs) sum += f.get();
+                return gym::Raw{gym::dump(sum)};
+            }
+            if (kind == "together") {
+                // each task waits (up to 2 s) until all `threads` tasks are running at once
+                std::mutex m;
+                std::condition_variable cv;
+                long long arrived = 0;
+                ThreadPool pool(threads);
+                std::vector<std::future<bool>> fs;
+                for (long long i = 0; i < threads; ++i) {
+                    fs.push_back(pool.submit([&] {
+                        std::unique_lock lock(m);
+                        ++arrived;
+                        cv.notify_all();
+                        return cv.wait_for(lock, std::chrono::seconds(2), [&] { return arrived == threads; });
+                    }));
+                }
+                long long ok = 0;
+                for (auto& f : fs) ok += f.get();
+                return gym::Raw{gym::dump(ok)};
+            }
+            if (kind == "throws") {
+                ThreadPool pool(threads);
+                auto bad = pool.submit([]() -> int { throw std::runtime_error("boom"); });
+                auto good = pool.submit([] { return 7; });
+                std::string message = "no exception";
+                try {
+                    bad.get();
+                } catch (const std::runtime_error& e) {
+                    message = e.what();
+                }
+                return gym::Raw{"[" + gym::dump(message) + "," + gym::dump(good.get()) + "]"};
+            }
+            if (kind == "order") {
+                std::vector<long long> seen;                 // one worker: no race
+                {
+                    ThreadPool pool(threads);
+                    for (long long i = 0; i < n; ++i) pool.submit([&seen, i] { seen.push_back(i); });
+                }
+                return gym::Raw{gym::dump(seen)};
+            }
+            if (kind == "void" || kind == "drain") {
+                std::atomic<long long> count{0};
+                {
+                    ThreadPool pool(threads);
+                    std::vector<std::future<void>> fs;
+                    for (long long i = 0; i < n; ++i) {
+                        auto f = pool.submit([&count] { count.fetch_add(1); });
+                        if (kind == "void") fs.push_back(std::move(f));
+                    }
+                    for (auto& f : fs) f.get();
+                    if (kind == "void") return gym::Raw{gym::dump(count.load())};
+                }                                            // drain: the destructor runs the rest
+                return gym::Raw{gym::dump(count.load())};
+            }
+            // move_only: a task that owns a unique_ptr
+            ThreadPool pool(threads);
+            std::vector<std::future<long long>> fs;
+            for (long long i = 1; i <= n; ++i) {
+                auto owned = std::make_unique<long long>(i);
+                fs.push_back(pool.submit([p = std::move(owned)] { return *p; }));
+            }
+            long long sum = 0;
+            for (auto& f : fs) sum += f.get();
+            return gym::Raw{gym::dump(sum)};
+        });
+    });
+}
+```
+
+### Editorial
+The pool is a blocking queue of type-erased jobs plus workers that loop over it. `submit` turns any callable into a `std::packaged_task<R()>`, which owns the promise: running it stores the result or the exception, so a throwing task can't kill a worker. Because `std::function` must be copyable and a packaged task (or a lambda holding a `unique_ptr`) isn't, the task sits behind a `std::shared_ptr`; C++23's `std::move_only_function` removes that allocation. Shutdown is the subtle part: workers exit only when the stop flag is set **and** the queue is empty, so the destructor drains it, and the `jthread`s are declared last, so they are joined while the mutex and queue are still alive. A `std::vector` used as a queue costs O(n) per `erase(begin())`; with 200 000 tasks that is about 2 × 10¹⁰ element moves.
+
+## Latches, barriers and semaphores
+id: cpp_sync_primitives
+minutes: 8
+summary: C++20's coordination types: wait for N events with a latch, run phases in lockstep with a barrier, cap concurrency with a semaphore.
+concepts: std::latch, std::barrier, std::counting_semaphore, RAII guards
+
+```cpp
+#include <atomic>
+#include <barrier>
+#include <cassert>
+#include <iostream>
+#include <latch>
+#include <semaphore>
+#include <thread>
+#include <vector>
+
+int main() {
+    // latch: the main thread waits until 4 workers have loaded their shard
+    std::latch loaded(4);
+    std::vector<int> shard(4, 0);
+    {
+        std::vector<std::jthread> workers;
+        for (int i = 0; i < 4; ++i) {
+            workers.emplace_back([&, i] {
+                shard[i] = (i + 1) * 100;           // each thread writes its own slot
+                loaded.count_down();                // one-shot: a latch never resets
+            });
+        }
+        loaded.wait();                              // all four counted down
+        assert(shard[0] + shard[3] == 500);
+    }
+
+    // barrier: 3 threads do 2 phases in lockstep; the completion step runs once per phase
+    int phases_done = 0;
+    std::barrier sync(3, [&]() noexcept { ++phases_done; });
+    {
+        std::vector<std::jthread> team;
+        for (int t = 0; t < 3; ++t) {
+            team.emplace_back([&] {
+                for (int phase = 0; phase < 2; ++phase) {
+                    // ... work on this thread's part of the phase ...
+                    sync.arrive_and_wait();         // nobody starts phase 2 until all finish phase 1
+                }
+            });
+        }
+    }
+    assert(phases_done == 2);
+
+    // semaphore: at most 2 of 6 threads inside the guarded section at once
+    std::counting_semaphore<2> slots(2);
+    std::atomic<int> inside{0}, peak{0};
+    {
+        std::vector<std::jthread> clients;
+        for (int c = 0; c < 6; ++c) {
+            clients.emplace_back([&] {
+                slots.acquire();                    // blocks while both slots are taken
+                int now = ++inside;
+                int seen = peak.load();
+                while (now > seen && !peak.compare_exchange_weak(seen, now)) {}
+                --inside;
+                slots.release();                    // always pair with acquire
+            });
+        }
+    }
+    assert(peak.load() <= 2);
+    std::cout << phases_done << ' ' << (peak.load() <= 2) << '\n';
+}
+```
+
+The program prints `2 1`.
+
+C++20 added three coordination types to `<latch>`, `<barrier>` and `<semaphore>`, each simpler than a mutex plus a condition variable for its job.
+
+A **`std::latch`** counts down from N once: `count_down()` from any thread, `wait()` blocks until zero, `arrive_and_wait()` does both. Use it to wait for N workers to be ready or done. A **`std::barrier`** is reusable: each phase, N threads call `arrive_and_wait()`, the optional completion function runs once (on one of them), and then all continue. It fits simulations and parallel algorithms that must finish one step everywhere before the next. The completion function must be `noexcept`.
+
+A **`std::counting_semaphore<Max>`** holds a count of free slots: `acquire()` takes one or blocks, `release()` returns one, and `try_acquire_for(duration)` gives up after a timeout. It caps how many threads use a resource at once: database connections, GPU streams, outgoing requests. A semaphore has no owner, so an exception between `acquire` and `release` leaks a slot forever. Release it from a destructor: a small RAII guard whose constructor acquires and whose destructor releases.
+
+## Cap concurrent calls with a semaphore
+id: throttle
+difficulty: medium
+minutes: 20
+concepts: std::counting_semaphore, RAII, exceptions, templates, concurrency limits
+
+An API client must keep at most `limit` requests in flight, or the provider starts rejecting them. Implement `class Throttle`:
+
+- `explicit Throttle(int limit)`: `limit` is between 1 and 64.
+- `template <class F> auto run(F f) -> decltype(f())`: wait until fewer than `limit` calls are running, call `f()`, and return its result (it may be `void`). The slot is freed when `f` returns **or throws**; the exception reaches the caller.
+
+`run` is called from many threads at once. The grader starts 3 × `limit` threads that each call `run` once; every `f` records how many calls are inside, then waits (up to 2 s) until all threads have called `run` and `limit` calls are inside together. The peak must be exactly `limit`: never more, and enough parallelism to reach it. It also checks `void` results and that a throwing call doesn't leak its slot.
+
+### Hints
+- `std::counting_semaphore<64> slots_{limit}`: `acquire()` before the call, `release()` after.
+- Release in a destructor: `struct Guard { std::counting_semaphore<64>& s; ~Guard() { s.release(); } };` then `return f();` works for `void` too.
+
+### Starter
+```cpp
+#include <semaphore>
+
+class Throttle {
+public:
+    explicit Throttle(int limit) {}
+    template <class F>
+    auto run(F f) -> decltype(f()) {
+        return f();
+    }
+};
+```
+
+### Solution
+```cpp
+#include <semaphore>
+
+class Throttle {
+public:
+    explicit Throttle(int limit) : slots_(limit) {}
+    template <class F>
+    auto run(F f) -> decltype(f()) {
+        slots_.acquire();
+        Guard guard{slots_};                         // released on return and on throw
+        return f();
+    }
+
+private:
+    struct Guard {
+        std::counting_semaphore<64>& s;
+        ~Guard() { s.release(); }
+    };
+    std::counting_semaphore<64> slots_;
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def reference(limit, kind):
+    if kind == "peak":
+        return [limit, 3 * limit]
+    if kind == "throws":
+        return ["timeout", limit]
+    if kind == "void":
+        return 5
+    raise ValueError(kind)
+
+
+CASES = [[1, "peak"], [2, "peak"], [3, "peak"], [8, "peak"], [1, "throws"], [3, "throws"], [2, "void"]]
+
+
+def cases():
+    return [dict(zip(["limit", "kind"], c)) for c in CASES]
+
+
+def build():
+    return Problem(slug="throttle", title="Cap concurrent calls with a semaphore", difficulty="medium",
+                   summary="std::counting_semaphore, RAII, exceptions, templates, concurrency limits",
+                   params=["limit", "kind"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto limit = gym::as<int>(args[0]);
+        auto kind = gym::as<std::string>(args[1]);
+        return gym::timed([&]() -> gym::Raw {
+            Throttle throttle(limit);
+            if (kind == "void") {
+                std::atomic<int> calls{0};
+                for (int i = 0; i < 5; ++i) throttle.run([&] { ++calls; });
+                return gym::Raw{gym::dump(calls.load())};
+            }
+            if (kind == "throws") {
+                std::string message;
+                for (int i = 0; i < limit + 2; ++i) {   // more throws than slots: a leak would deadlock
+                    try {
+                        throttle.run([]() -> int { throw std::runtime_error("timeout"); });
+                    } catch (const std::runtime_error& e) {
+                        message = e.what();
+                    }
+                }
+                std::atomic<int> ok{0};
+                {
+                    std::vector<std::jthread> ts;
+                    for (int i = 0; i < limit; ++i)
+                        ts.emplace_back([&] { ok += throttle.run([] { return 1; }); });
+                }
+                return gym::Raw{"[" + gym::dump(message) + "," + gym::dump(ok.load()) + "]"};
+            }
+            // peak: 3 * limit threads. A call waits until every thread has called run() and
+            // `limit` calls are inside, then lingers 10 ms, so extra admitted calls show up.
+            std::mutex m;
+            std::condition_variable cv;
+            int total = 3 * limit, attempted = 0, inside = 0, peak = 0, done = 0;
+            bool gave_up = false;
+            {
+                std::vector<std::jthread> ts;
+                for (int i = 0; i < total; ++i) {
+                    ts.emplace_back([&] {
+                        {
+                            std::lock_guard lock(m);
+                            ++attempted;
+                        }
+                        cv.notify_all();
+                        int r = throttle.run([&] {
+                            std::unique_lock lock(m);
+                            ++inside;
+                            peak = std::max(peak, inside);
+                            cv.notify_all();
+                            bool full = cv.wait_for(lock, std::chrono::seconds(2), [&] {
+                                return gave_up || (inside >= limit && attempted == total);
+                            });
+                            if (!full) gave_up = true;      // too few admitted: don't wait again
+                            lock.unlock();
+                            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                            lock.lock();
+                            --inside;
+                            return 1;
+                        });
+                        std::lock_guard lock(m);
+                        done += r;
+                    });
+                }
+            }
+            return gym::Raw{"[" + gym::dump(peak) + "," + gym::dump(done) + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+A semaphore is the right shape for "at most N at once": unlike a mutex it has no owner and no limit of one, and unlike a condition variable it needs no separate counter. The bug to avoid is the leaked slot: `acquire(); auto r = f(); release(); return r;` never releases when `f` throws, and after `limit` failures every later call blocks forever. A guard object releases in its destructor on both paths, and `return f();` with a deduced return type works for `void` as well. The grader's waiting calls catch both mistakes: a throttle that admits too many raises the peak above `limit`, one that admits too few (a mutex, say) never reaches it. In the peak case every call lingers 10 ms once the throttle is full, long enough for a call admitted by mistake to show up in the peak, so the test takes about 30 ms.
+
+## Coroutines: functions that pause
+id: cpp_coroutines
+minutes: 10
+summary: What co_yield compiles into: a coroutine frame, a promise_type that decides what the function returns, and a handle that resumes it.
+concepts: coroutines, co_yield, promise_type, coroutine_handle, lazy sequences
+
+```cpp
+#include <cassert>
+#include <coroutine>
+#include <iostream>
+#include <utility>
+
+// the smallest useful coroutine type: resume it by hand, read the last yielded value
+class Counter {
+public:
+    struct promise_type {
+        int current = 0;
+        Counter get_return_object() {
+            return Counter{std::coroutine_handle<promise_type>::from_promise(*this)};
+        }
+        std::suspend_always initial_suspend() noexcept { return {}; }   // lazy: run nothing yet
+        std::suspend_always final_suspend() noexcept { return {}; }     // keep the frame to read done()
+        std::suspend_always yield_value(int v) noexcept {               // co_yield v lands here
+            current = v;
+            return {};                                                   // ...and pauses
+        }
+        void return_void() noexcept {}
+        void unhandled_exception() { throw; }
+    };
+
+    explicit Counter(std::coroutine_handle<promise_type> h) : h_(h) {}
+    Counter(Counter&& o) noexcept : h_(std::exchange(o.h_, {})) {}
+    Counter(const Counter&) = delete;
+    ~Counter() { if (h_) h_.destroy(); }                                // frees the frame
+
+    bool next() {                                   // run until the next co_yield or the end
+        h_.resume();
+        return !h_.done();
+    }
+    int value() const { return h_.promise().current; }
+
+private:
+    std::coroutine_handle<promise_type> h_;
+};
+
+Counter evens(int limit, int& steps) {              // a coroutine: it contains co_yield
+    for (int i = 0; i < limit; i += 2) {
+        ++steps;
+        co_yield i;                                 // pause here; locals survive in the frame
+    }
+}
+
+int main() {
+    int steps = 0;
+    Counter c = evens(7, steps);
+    assert(steps == 0);                             // lazy: the body hasn't started
+    int sum = 0;
+    while (c.next()) sum += c.value();
+    assert(sum == 0 + 2 + 4 + 6 && steps == 4);
+
+    Counter partial = evens(1000, steps);
+    partial.next();
+    partial.next();                                 // stop after two values
+    std::cout << sum << ' ' << partial.value() << '\n';
+}                                                   // ~Counter destroys the paused frame
+```
+
+The program prints `12 2`.
+
+A function that uses `co_yield`, `co_await` or `co_return` is a **coroutine**. Calling it allocates a **frame** holding its parameters and locals, creates the `promise_type` declared inside the return type, and returns `get_return_object()` to the caller. Where the body runs is decided by the promise's answers: `initial_suspend` returning `std::suspend_always` makes the coroutine lazy, `yield_value` receives each `co_yield` value and suspends, `final_suspend` decides whether the frame survives the end of the body.
+
+A `std::coroutine_handle<promise_type>` points at the frame: `resume()` runs to the next suspension point, `done()` says whether the body finished, `promise()` reaches the promise, and `destroy()` frees the frame. The return type owns the handle, like a `unique_ptr`: move-only, and its destructor calls `destroy()`. Destroying a paused frame runs the destructors of the locals that are alive, so abandoning `partial` after two values leaks nothing.
+
+An exception inside the body goes to `unhandled_exception()`. Rethrowing there sends it out of `resume()`; storing `std::current_exception()` lets the caller rethrow it later. C++23 adds `std::generator<T>` with all of this built in; GCC 14 ships it, so on older compilers you write it yourself.
+
+## Write a lazy generator type
+id: generator
+difficulty: hard
+minutes: 35
+concepts: coroutines, promise_type, coroutine_handle, iterators, exceptions
+
+C++20 has coroutines but no generator type until C++23. Write `template <class T> class Generator` so that a coroutine can `co_yield` values of type `T` and callers can loop over them:
+
+```cpp
+Generator<int> count_up(int from, int to) {
+    for (int i = from; i < to; ++i) co_yield i;
+}
+for (int x : count_up(1, 4)) total += x;           // 1 + 2 + 3
+```
+
+Requirements:
+
+- **Lazy.** Creating the generator runs none of the body; `begin()` runs it up to the first `co_yield`.
+- **Range-for.** `begin()` returns an iterator whose `operator*` gives the current value (`const T&`) and whose `operator++` resumes the body to the next `co_yield`. `end()` returns `std::default_sentinel_t`; the iterator equals it once the body has finished.
+- **Ownership.** Move-only; the destructor destroys the coroutine frame, also when the loop stopped early, so locals in the paused body are destroyed. A moved-from generator owns nothing.
+- **Exceptions.** If the body throws, the exception comes out of the `begin()` or `operator++` that resumed it.
+
+The grader's coroutines yield `int`, `long long` and `std::string`, stop early from infinite sequences, move generators, throw from the body and sum two million values.
+
+### Hints
+- In `promise_type`: `initial_suspend` and `final_suspend` return `std::suspend_always`; `yield_value(T v)` stores `v` (a `std::optional<T>` works) and returns `std::suspend_always`; `unhandled_exception` stores `std::current_exception()`.
+- After every `resume()`, rethrow a stored exception with `std::rethrow_exception`.
+- The iterator holds the `std::coroutine_handle<promise_type>`; it is at the end when `handle.done()`.
+
+### Starter
+```cpp
+#include <coroutine>
+#include <iterator>
+
+template <class T>
+class Generator {
+public:
+    struct promise_type {
+        Generator get_return_object() { return {}; }
+        std::suspend_always initial_suspend() noexcept { return {}; }
+        std::suspend_always final_suspend() noexcept { return {}; }
+        std::suspend_always yield_value(T) { return {}; }
+        void return_void() {}
+        void unhandled_exception() {}
+    };
+    struct iterator {
+        const T& operator*() const { static T value{}; return value; }
+        iterator& operator++() { return *this; }
+        bool operator==(std::default_sentinel_t) const { return true; }
+    };
+    iterator begin() { return {}; }
+    std::default_sentinel_t end() { return {}; }
+};
+```
+
+### Solution
+```cpp
+#include <coroutine>
+#include <exception>
+#include <iterator>
+#include <optional>
+#include <utility>
+
+template <class T>
+class Generator {
+public:
+    struct promise_type {
+        std::optional<T> current;
+        std::exception_ptr error;
+
+        Generator get_return_object() {
+            return Generator{std::coroutine_handle<promise_type>::from_promise(*this)};
+        }
+        std::suspend_always initial_suspend() noexcept { return {}; }
+        std::suspend_always final_suspend() noexcept { return {}; }
+        std::suspend_always yield_value(T value) {
+            current = std::move(value);
+            return {};
+        }
+        void return_void() noexcept {}
+        void unhandled_exception() noexcept { error = std::current_exception(); }
+    };
+    using handle = std::coroutine_handle<promise_type>;
+
+    class iterator {
+    public:
+        explicit iterator(handle h) : h_(h) {}
+        const T& operator*() const { return *h_.promise().current; }
+        iterator& operator++() {
+            step(h_);
+            return *this;
+        }
+        void operator++(int) { ++*this; }
+        bool operator==(std::default_sentinel_t) const { return !h_ || h_.done(); }
+
+    private:
+        handle h_;
+    };
+
+    explicit Generator(handle h) : h_(h) {}
+    Generator(Generator&& other) noexcept : h_(std::exchange(other.h_, {})) {}
+    Generator& operator=(Generator&& other) noexcept {
+        if (this != &other) {
+            if (h_) h_.destroy();
+            h_ = std::exchange(other.h_, {});
+        }
+        return *this;
+    }
+    Generator(const Generator&) = delete;
+    Generator& operator=(const Generator&) = delete;
+    ~Generator() {
+        if (h_) h_.destroy();
+    }
+
+    iterator begin() {
+        if (h_) step(h_);
+        return iterator{h_};
+    }
+    std::default_sentinel_t end() { return {}; }
+
+private:
+    static void step(handle h) {
+        h.resume();
+        if (h.promise().error) std::rethrow_exception(std::exchange(h.promise().error, nullptr));
+    }
+    handle h_;
+};
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def fibs(n):
+    a, b, out = 0, 1, []
+    for _ in range(n):
+        out.append(a)
+        a, b = b, a + b
+    return out
+
+
+def reference(kind, n, text):
+    if kind == "lazy":
+        return [0, n * (n - 1) // 2, 1]
+    if kind == "fib":
+        return [fibs(n), 1, 0]
+    if kind == "words":
+        return text.split()
+    if kind == "throws":
+        return [list(range(n)), "disk error"]
+    if kind == "move":
+        return [n * (n - 1) // 2, True]
+    raise ValueError(kind)
+
+
+CASES = [
+    ["lazy", 4, ""],
+    ["lazy", 0, ""],
+    ["fib", 1, ""],
+    ["fib", 10, ""],
+    ["fib", 90, ""],
+    ["words", 0, "  ship the  fix today "],
+    ["words", 0, ""],
+    ["words", 0, "a b c d e f g h i j k l m n o p q r s t u v w x y z"],
+    ["throws", 0, ""],
+    ["throws", 3, ""],
+    ["move", 100, ""],
+]
+
+
+def cases():
+    return [dict(zip(["kind", "n", "text"], c)) for c in CASES] + [
+        {"kind": "lazy", "n": 2_000_000, "text": "", "_name": "two million values"}]
+
+
+def bench():
+    return {"kind": "lazy", "n": 2_000_000, "text": ""}
+
+
+def build():
+    return Problem(slug="generator", title="Write a lazy generator type", difficulty="hard",
+                   summary="coroutines, promise_type, coroutine_handle, iterators, exceptions",
+                   params=["kind", "n", "text"], reference=reference, functional_cases=cases,
+                   performance_case=bench)
+```
+```cpp file=cpp/harness.cpp
+#include <stdexcept>
+#include <string>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+struct Probe {                                       // counts live frames that hold one
+    int& alive;
+    explicit Probe(int& a) : alive(a) { ++alive; }
+    ~Probe() { --alive; }
+};
+
+Generator<long long> count_up(long long from, long long to, int& started) {
+    ++started;
+    for (long long i = from; i < to; ++i) co_yield i;
+}
+
+Generator<long long> fib(int& alive) {
+    Probe probe(alive);
+    long long a = 0, b = 1;
+    while (true) {
+        co_yield a;
+        long long next = a + b;
+        a = b;
+        b = next;
+    }
+}
+
+Generator<std::string> words(std::string text) {     // by value: the frame keeps its own copy
+    std::string word;
+    for (char c : text) {
+        if (c != ' ') {
+            word += c;
+        } else if (!word.empty()) {
+            co_yield word;
+            word.clear();
+        }
+    }
+    if (!word.empty()) co_yield word;
+}
+
+Generator<int> failing(int good) {
+    for (int i = 0; i < good; ++i) co_yield i;
+    throw std::runtime_error("disk error");
+}
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto kind = gym::as<std::string>(args[0]);
+        auto n = gym::as<long long>(args[1]);
+        auto text = gym::as<std::string>(args[2]);
+        return gym::timed([&]() -> gym::Raw {
+            if (kind == "lazy") {
+                int started = 0;
+                auto g = count_up(0, n, started);
+                int before = started;
+                long long sum = 0;
+                for (long long x : g) sum += x;
+                return gym::Raw{"[" + gym::dump(before) + "," + gym::dump(sum) + "," + gym::dump(started) + "]"};
+            }
+            if (kind == "fib") {
+                int alive = 0, during = -1;
+                std::vector<long long> got;
+                {
+                    auto g = fib(alive);
+                    for (long long x : g) {
+                        got.push_back(x);
+                        during = alive;
+                        if (static_cast<long long>(got.size()) == n) break;
+                    }
+                }
+                return gym::Raw{"[" + gym::dump(got) + "," + gym::dump(during) + "," + gym::dump(alive) + "]"};
+            }
+            if (kind == "words") {
+                std::vector<std::string> got;
+                auto g = words(text + "");                  // the argument is a temporary
+                for (const std::string& w : g) got.push_back(w);
+                return gym::Raw{gym::dump(got)};
+            }
+            if (kind == "throws") {
+                std::vector<int> got;
+                std::string message = "no exception";
+                try {
+                    for (int x : failing(static_cast<int>(n))) got.push_back(x);
+                } catch (const std::runtime_error& e) {
+                    message = e.what();
+                }
+                return gym::Raw{"[" + gym::dump(got) + "," + gym::dump(message) + "]"};
+            }
+            // move: iterate through a moved-to generator; the moved-from one must own nothing
+            int started = 0;
+            auto first = count_up(0, n, started);
+            Generator<long long> second = std::move(first);
+            long long sum = 0;
+            for (long long x : second) sum += x;
+            bool empty = first.begin() == first.end();
+            return gym::Raw{"[" + gym::dump(sum) + "," + gym::dump(empty) + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+The generator is three small pieces. The promise stores the last yielded value and any exception, and suspends at the start, at each `co_yield` and at the end. The iterator only resumes the handle and asks `done()`. The `Generator` owns the handle like a `unique_ptr`: move-only, destroy in the destructor, steal in the move. Destroying a suspended frame runs the destructors of its live locals, which is why `fib`'s probe count drops back to 0 when the loop breaks out of an infinite sequence. Storing the exception and rethrowing it after `resume()` puts it where the caller expects, at `begin()` or `++`. One lifetime trap remains outside your type: a coroutine that takes `std::string_view` or `const std::string&` keeps a reference to the caller's argument, which may be a temporary that dies before the body runs. `words` takes its text by value for that reason. C++23's `std::generator` follows the same design.
+
+# 18 · Bits, compile time and performance
 Bit manipulation with <bit>, work the compiler does before the program runs, and how to measure and speed up code.
 
 ## Bits, bytes and <bit>
@@ -9444,7 +11855,528 @@ The program prints `1 6890`; the timings go to standard error and depend on the 
 
 **Complexity first.** No micro-optimization rescues an O(n²) algorithm on a million items; the labs in this course have large cases for exactly that reason. Stop when it's fast enough for the requirement.
 
-# 16 · C++26 by experiment
+# 19 · C++14, C++17 and C++20 in practice
+What each standard after C++11 added, and how it changes everyday code.
+
+## What C++14 added
+id: cpp14
+minutes: 6
+summary: Generic lambdas, init captures, make_unique, deduced return types, relaxed constexpr, digit separators and std::exchange.
+concepts: C++14, generic lambdas, init capture, make_unique, auto return type
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+auto area(int w, int h) { return w * h; }           // return type deduced: int
+
+constexpr int digit_sum(int n) {                    // loops and locals in constexpr
+    int s = 0;
+    while (n > 0) { s += n % 10; n /= 10; }
+    return s;
+}
+static_assert(digit_sum(1'234) == 10);              // ' separates digits
+
+int main() {
+    auto twice = [](auto x) { return x + x; };      // generic lambda: a template operator()
+    assert(twice(21) == 42 && twice(std::string("ab")) == "abab");
+
+    auto buffer = std::make_unique<std::vector<int>>(1'000, 7);   // no naked new
+    auto job = [data = std::move(buffer)] { return data->size(); };   // init capture: move in
+    assert(!buffer && job() == 1'000);
+
+    int state = 3;
+    int old = std::exchange(state, 0b1010);         // set a new value, return the old one
+    assert(old == 3 && state == 10);
+    std::cout << area(4, 5) << ' ' << twice(1.5) << '\n';
+}
+```
+
+The program prints `20 3`.
+
+C++11 was the big modernization (move semantics, lambdas, `auto`, smart pointers, threads). C++14 finished it with small changes you use every day.
+
+**Generic lambdas** take `auto` parameters, so one lambda works for every type that supports its body. **Init captures** create a new member in the closure, `[data = std::move(buffer)]`, which is how a lambda takes ownership of a move-only object. **`std::make_unique`** completes `make_shared`: with it, ordinary code never writes `new`.
+
+Functions can deduce their **return type** from `return` statements (`auto area(...)`); keep it for short functions and templates where spelling the type out adds nothing. **`constexpr` functions** may contain loops, locals and several statements, so compile-time code looks like normal code. **Digit separators** (`1'000'000`) and **binary literals** (`0b1010`) make constants readable, and `std::exchange` replaces the temporary-variable dance in move constructors and state machines.
+
+## What C++17 added
+id: cpp17
+minutes: 8
+summary: Structured bindings, if with an initializer, if constexpr, fold expressions, class template argument deduction and inline variables.
+concepts: C++17, structured bindings, if constexpr, fold expressions, CTAD
+
+```cpp
+#include <cassert>
+#include <iostream>
+#include <map>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+template <class... Ts>
+auto sum_all(const Ts&... xs) { return (xs + ... + 0); }      // fold over a parameter pack
+
+template <class T>
+std::string describe(const T& x) {
+    if constexpr (std::is_integral_v<T>) return "int " + std::to_string(x);   // other branch isn't compiled
+    else return "text " + std::string(x);
+}
+
+template <class... Ts>
+std::string describe_all(const Ts&... xs) {
+    std::string out;
+    ((out += describe(xs) + ";"), ...);              // comma fold: once per argument, in order
+    return out;
+}
+
+struct Limits { static inline int max_users = 50; }; // inline variable: defined in the header
+
+int main() {
+    std::map<std::string, int> ports{{"http", 80}, {"https", 443}};
+    for (const auto& [name, port] : ports) assert(port > 0 && !name.empty());   // structured bindings
+
+    if (auto it = ports.find("ssh"); it == ports.end()) {   // if with an initializer: it's scoped here
+        ports.emplace("ssh", 22);
+    }
+    std::pair p{2, 3.5};                             // CTAD: std::pair<int, double>
+    std::vector v{1, 2, 3};                          // std::vector<int>
+
+    assert(sum_all(1, 2, 3) == 6 && sum_all() == 0);
+    assert(describe_all(7, "ok") == "int 7;text ok;");
+    std::cout << ports.size() << ' ' << sum_all(p.first, v.back()) + Limits::max_users << '\n';
+}
+```
+
+The program prints `3 55`.
+
+**Structured bindings** unpack pairs, tuples, arrays and plain structs into names: `auto [name, port] = *it;`. **`if (init; condition)`** and `switch (init; value)` scope a helper variable to the statement that uses it.
+
+**`if constexpr`** chooses a branch at compile time; the discarded branch isn't instantiated, so `std::to_string(x)` is never compiled for a string. It replaces most tag dispatch and `enable_if` tricks. **Fold expressions** apply an operator across a parameter pack: `(xs + ... + 0)` is a sum that also works for zero arguments, and the comma fold `(f(xs), ...)` calls `f` on each argument left to right.
+
+**Class template argument deduction** lets `std::pair p{2, 3.5}` and `std::lock_guard lock(m)` drop the template arguments. **Inline variables** can be defined in a header without breaking the one-definition rule. The library side of C++17 is in chapter 12: `std::optional`, `std::variant`, `std::string_view`, `std::filesystem`, plus `std::any`, `std::apply` and `[[nodiscard]]`.
+
+## Format a CSV row from any arguments
+id: csv_row
+difficulty: medium
+minutes: 20
+concepts: variadic templates, fold expressions, if constexpr, type traits, CSV
+
+A logging library writes records as CSV lines. Write `template <class... Ts> std::string csv_row(const Ts&... fields)` that formats each argument and joins them with commas, following RFC 4180:
+
+- Integers (any integral type except `bool`) in decimal: `-42`.
+- `bool` as `true` or `false`.
+- Text (`std::string`, `std::string_view`, `const char*`): as is, unless it contains a comma, a double quote, a newline or a carriage return. Then it is wrapped in double quotes, and every `"` inside is doubled: `say "hi", ok` becomes `"say ""hi"", ok"`. An empty string is an empty field.
+- `std::optional<T>`: empty is written as nothing; otherwise the value, formatted by these rules.
+
+No arguments give an empty string. `csv_row(7, std::string("web,1"), true, std::optional<int>{})` gives `7,"web,1",true,`.
+
+### Hints
+- Write `std::string field(const T& x)` with an `if constexpr` chain: `std::is_same_v<T, bool>` first (bool is integral), then `std::is_integral_v<T>`, then a check for `std::optional`, else treat it as text via `std::string_view(x)`.
+- Detect `std::optional` with a small trait: `template <class T> struct is_optional : std::false_type {};` plus a specialization for `std::optional<U>`.
+- Join with a comma fold: `((out += (first ? "" : ",") + field(fields), first = false), ...);`
+
+### Starter
+```cpp
+#include <string>
+
+template <class... Ts>
+std::string csv_row(const Ts&... fields) {
+    return "";
+}
+```
+
+### Solution
+```cpp
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+template <class T>
+struct is_optional : std::false_type {};
+template <class U>
+struct is_optional<std::optional<U>> : std::true_type {};
+
+inline std::string quote_if_needed(std::string_view s) {
+    if (s.find_first_of(",\"\n\r") == std::string_view::npos) return std::string(s);
+    std::string out = "\"";
+    for (char c : s) {
+        if (c == '"') out += '"';
+        out += c;
+    }
+    return out + "\"";
+}
+
+template <class T>
+std::string field(const T& x) {
+    if constexpr (std::is_same_v<T, bool>) {
+        return x ? "true" : "false";
+    } else if constexpr (std::is_integral_v<T>) {
+        return std::to_string(x);
+    } else if constexpr (is_optional<T>::value) {
+        return x ? field(*x) : std::string();
+    } else {
+        return quote_if_needed(std::string_view(x));
+    }
+}
+
+template <class... Ts>
+std::string csv_row(const Ts&... fields) {
+    std::string out;
+    bool first = true;
+    ((out += (first ? "" : ",") + field(fields), first = false), ...);
+    return out;
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+
+def field(x):
+    if x is None:
+        return ""
+    if isinstance(x, bool):
+        return "true" if x else "false"
+    if isinstance(x, int):
+        return str(x)
+    if any(c in x for c in ',"\n\r'):
+        return '"' + x.replace('"', '""') + '"'
+    return x
+
+
+def reference(shape, values):
+    if shape == "widths":  # the harness passes the 64-bit extremes itself
+        values = values[:2] + [-2**63, 2**64 - 1]
+    return ",".join(field(v) for v in values)
+
+
+# shape names the C++ call the harness makes; values are its arguments in order
+CASES = [
+    ["int_text_bool_opt", [7, "web,1", True, None]],
+    ["int_text_bool_opt", [-42, 'say "hi", ok', False, 5]],
+    ["int_text_bool_opt", [0, "", True, -1]],
+    ["none", []],
+    ["one_text", ["plain"]],
+    ["one_text", ["line\nbreak"]],
+    ["one_text", ["cr\rhere"]],
+    ["one_text", ['"']],
+    ["views", ["a", "b,c", "d"]],
+    ["widths", [-128, 65535]],
+    ["opt_text", ["x,y"]],
+    ["opt_text", [None]],
+    ["bools", [True, False]],
+]
+
+
+def cases():
+    return [dict(zip(["shape", "values"], c)) for c in CASES]
+
+
+def build():
+    return Problem(slug="csv_row", title="Format a CSV row from any arguments", difficulty="medium",
+                   summary="variadic templates, fold expressions, if constexpr, type traits, CSV",
+                   params=["shape", "values"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto shape = gym::as<std::string>(args[0]);
+        const gym::Json& v = args[1];
+        return gym::timed([&]() -> std::string {
+            if (shape == "int_text_bool_opt") {
+                std::optional<int> opt;
+                if (v.items[3].type != gym::Json::Type::Null) opt = gym::as<int>(v.items[3]);
+                return csv_row(gym::as<int>(v.items[0]), gym::as<std::string>(v.items[1]),
+                               gym::as<bool>(v.items[2]), opt);
+            }
+            if (shape == "none") return csv_row();
+            if (shape == "one_text") return csv_row(gym::as<std::string>(v.items[0]));
+            if (shape == "views") {
+                std::string middle = gym::as<std::string>(v.items[1]);
+                std::string last = gym::as<std::string>(v.items[2]);
+                return csv_row(gym::as<std::string>(v.items[0]).c_str(), std::string_view(middle), last);
+            }
+            if (shape == "widths") {
+                return csv_row(static_cast<signed char>(gym::as<int>(v.items[0])),
+                               static_cast<unsigned short>(gym::as<long long>(v.items[1])),
+                               std::numeric_limits<long long>::min(), std::numeric_limits<std::uint64_t>::max());
+            }
+            if (shape == "opt_text") {
+                std::optional<std::string> opt;
+                if (v.items[0].type != gym::Json::Type::Null) opt = gym::as<std::string>(v.items[0]);
+                return csv_row(opt);
+            }
+            return csv_row(true, false);
+        });
+    });
+}
+```
+
+### Editorial
+A variadic function template is instantiated once per combination of argument types, and `if constexpr` picks the formatting for each type at compile time, so a `std::string` never reaches `std::to_string` and an `int` never reaches `std::string_view`. Order matters: `bool` is an integral type, so test it first, and `signed char` prints as a number here because `std::to_string` takes integers, unlike `std::cout << c`, which prints a character. The comma fold `(expr, ...)` evaluates left to right, so fields come out in argument order. RFC 4180's quoting rule is what spreadsheets expect: quote a field that contains the separator, a quote or a line break, and double the quotes inside. The `widths` case checks the extremes, including `LLONG_MIN` and the largest `uint64_t`.
+
+## What C++20 added
+id: cpp20
+minutes: 8
+summary: The three-way comparison operator, designated initializers, consteval, std::span, starts_with and contains, std::bit_cast, plus where the big four (concepts, ranges, coroutines, modules) are covered.
+concepts: C++20, operator<=>, designated initializers, consteval, std::span
+
+```cpp
+#include <bit>
+#include <cassert>
+#include <compare>
+#include <cstdint>
+#include <iostream>
+#include <map>
+#include <span>
+#include <string>
+#include <vector>
+
+struct Version {
+    int major = 0, minor = 0, patch = 0;
+    auto operator<=>(const Version&) const = default;   // member by member, in order
+    bool operator==(const Version&) const = default;
+};
+
+struct Options { int retries = 3; int timeout_ms = 1000; bool verbose = false; };
+
+consteval int kib(int n) { return n * 1024; }        // must run at compile time
+
+int total(std::span<const int> xs) {                 // any contiguous ints, no copy
+    int s = 0;
+    for (int x : xs) s += x;
+    return s;
+}
+
+int main() {
+    Version a{1, 4, 2}, b{1, 10, 0};
+    assert(a < b && a != b && (a <=> b) == std::strong_ordering::less);
+
+    Options o{.retries = 5, .verbose = true};        // named fields, in declaration order
+    assert(o.timeout_ms == 1000);
+
+    constexpr int buffer = kib(64);
+    std::vector<int> v{1, 2, 3};
+    int raw[] = {4, 5};
+    assert(total(v) + total(raw) == 15);
+
+    std::string path = "/api/v2/users";
+    std::map<std::string, int> limits{{"users", 10}};
+    assert(path.starts_with("/api") && limits.contains("users"));
+
+    float f = 1.0f;
+    auto bits = std::bit_cast<std::uint32_t>(f);     // reinterpret bytes without UB
+    std::cout << buffer << ' ' << std::hex << bits << '\n';
+}
+```
+
+The program prints `65536 3f800000`.
+
+**`operator<=>`** (the spaceship) returns how two values compare: `std::strong_ordering` (`less`, `equal`, `greater`), `std::weak_ordering` when equivalent values can differ (case-insensitive text), or `std::partial_ordering` when some values are unordered (floating-point NaN). Defaulting it compares members in declaration order, and the compiler rewrites `<`, `<=`, `>`, `>=` in terms of it. Default `==` too: equality is often cheaper than ordering, so it isn't derived from `<=>`.
+
+**Designated initializers** name the fields of an aggregate, in declaration order; the rest keep their defaults. **`consteval`** functions must be evaluated at compile time, where `constexpr` only may be. **`std::span<const T>`** takes any contiguous range without copying (chapter 13). **`starts_with`**, **`ends_with`** and **`contains`** remove common `find` boilerplate, and **`std::bit_cast`** reinterprets the bytes of a value without undefined behavior.
+
+The four big C++20 features have their own lessons: concepts and ranges in chapter 13, coroutines and `std::jthread` with stop tokens in chapter 17. Modules (`import std;` in C++23) replace headers, but build-system support is still uneven, so this course keeps `#include`. `std::format` is C++20 as well; GCC ships it from version 13.
+
+## Order endpoints with operator<=>
+id: sort_records
+difficulty: medium
+minutes: 20
+concepts: operator<=>, std::weak_ordering, defaulted comparisons, sorting
+
+A load balancer keeps its backends sorted and deduplicated. Host names compare **case-insensitively** (DNS ignores case), so `API.example` and `api.example` are the same host. Write:
+
+- `class Hostname`: constructible from `std::string` (`explicit Hostname(std::string)`), with `const std::string& str() const` returning the name as given, `operator<=>` returning `std::weak_ordering` that compares ASCII letters case-insensitively, and a matching `operator==`.
+- `struct Endpoint { Hostname host; int port; std::string path; }` with **defaulted** `operator<=>` and `operator==`: by host, then port, then path (path is case-sensitive).
+
+The grader sorts and deduplicates up to 100 000 endpoints with `std::sort` and `std::unique`, compares pairs, and checks that `Endpoint`'s `<=>` returns `std::weak_ordering`.
+
+`{"b.io", 80, "/"}`, `{"A.io", 443, "/x"}`, `{"a.IO", 443, "/x"}` sort and deduplicate to `a.io:443/x`, `b.io:80/`.
+
+### Hints
+- Compare with `std::lexicographical_compare_three_way(a.begin(), a.end(), b.begin(), b.end(), cmp)`, where `cmp` lowers both chars with `std::tolower` on `unsigned char` and returns `lower_a <=> lower_b`. Convert the result to `std::weak_ordering`.
+- Write `operator==` yourself in `Hostname`: compare the sizes, then the lowered characters. With both defined in `Hostname`, `= default` in `Endpoint` deduces `std::weak_ordering` for the whole struct.
+
+### Starter
+```cpp
+#include <compare>
+#include <string>
+
+class Hostname {
+public:
+    explicit Hostname(std::string name) : name_(std::move(name)) {}
+    const std::string& str() const { return name_; }
+    std::weak_ordering operator<=>(const Hostname& other) const { return std::weak_ordering::equivalent; }
+    bool operator==(const Hostname& other) const { return true; }
+
+private:
+    std::string name_;
+};
+
+struct Endpoint {
+    Hostname host;
+    int port;
+    std::string path;
+    std::weak_ordering operator<=>(const Endpoint&) const { return std::weak_ordering::equivalent; }
+    bool operator==(const Endpoint&) const { return true; }
+};
+```
+
+### Solution
+```cpp
+#include <algorithm>
+#include <cctype>
+#include <compare>
+#include <string>
+#include <utility>
+
+class Hostname {
+public:
+    explicit Hostname(std::string name) : name_(std::move(name)) {}
+    const std::string& str() const { return name_; }
+
+    std::weak_ordering operator<=>(const Hostname& other) const {
+        std::strong_ordering c = std::lexicographical_compare_three_way(
+            name_.begin(), name_.end(), other.name_.begin(), other.name_.end(),
+            [](char a, char b) { return lower(a) <=> lower(b); });
+        return c;                                    // strong converts to weak
+    }
+    bool operator==(const Hostname& other) const {
+        if (name_.size() != other.name_.size()) return false;
+        for (std::size_t i = 0; i < name_.size(); ++i)
+            if (lower(name_[i]) != lower(other.name_[i])) return false;
+        return true;
+    }
+
+private:
+    static int lower(char c) { return std::tolower(static_cast<unsigned char>(c)); }
+    std::string name_;
+};
+
+struct Endpoint {
+    Hostname host;
+    int port;
+    std::string path;
+    auto operator<=>(const Endpoint&) const = default;   // weak_ordering, from Hostname
+    bool operator==(const Endpoint&) const = default;
+};
+```
+
+### Files
+```python file=problem.py
+import random
+
+from gymkit.spec import Problem
+
+
+def key(e):
+    return (e[0].lower(), e[1], e[2])
+
+
+def reference(endpoints, pairs):
+    seen, out = set(), []
+    for e in sorted(endpoints, key=key):
+        k = key(e)
+        if k not in seen:
+            seen.add(k)
+            out.append(f"{k[0]}:{k[1]}{k[2]}")
+    cmp = []
+    for i, j in pairs:
+        a, b = key(endpoints[i]), key(endpoints[j])
+        cmp.append(-1 if a < b else (1 if a > b else 0))
+    return [out, cmp, True]
+
+
+def rand_case(seed, n, hosts, q):
+    rng = random.Random(seed)
+    names = ["".join(rng.choice("abcxyz.") for _ in range(rng.randrange(1, 6))) for _ in range(hosts)]
+    eps = []
+    for _ in range(n):
+        name = "".join(c.upper() if rng.random() < 0.5 else c for c in rng.choice(names))
+        eps.append([name, rng.choice([80, 443, 8080]), rng.choice(["/", "/x", "/X", "/api"])])
+    pairs = [[rng.randrange(n), rng.randrange(n)] for _ in range(q)]
+    return {"endpoints": eps, "pairs": pairs}
+
+
+CASES = [
+    [[["b.io", 80, "/"], ["A.io", 443, "/x"], ["a.IO", 443, "/x"]], [[1, 2], [0, 1], [1, 0]]],
+    [[["a", 80, "/X"], ["A", 80, "/x"]], [[0, 1]]],
+    [[["ab", 1, "/"], ["a", 2, "/"], ["AB", 0, "/"]], [[0, 1], [2, 0], [0, 0]]],
+    [[["Z", 1, "/"], ["a", 1, "/"]], [[0, 1]]],
+    [[["x", 1, "/"]], []],
+]
+
+
+def cases():
+    return [dict(zip(["endpoints", "pairs"], c)) for c in CASES] + [rand_case(s, 40, 6, 20) for s in range(3)] + [
+        {**rand_case(9, 100_000, 3000, 1000), "_name": "100k endpoints"}]
+
+
+def build():
+    return Problem(slug="sort_records", title="Order endpoints with operator<=>", difficulty="medium",
+                   summary="operator<=>, std::weak_ordering, defaulted comparisons, sorting",
+                   params=["endpoints", "pairs"], reference=reference, functional_cases=cases)
+```
+```cpp file=cpp/harness.cpp
+#include <algorithm>
+#include <cctype>
+#include <compare>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <vector>
+#include "gym_io.hpp"
+#include "solution.cpp"
+
+int main() {
+    return gym::serve([](const gym::Json& args) {
+        auto raw = gym::as<std::vector<std::tuple<std::string, int, std::string>>>(args[0]);
+        auto pairs = gym::as<std::vector<std::pair<int, int>>>(args[1]);
+        return gym::timed([&]() -> gym::Raw {
+            std::vector<Endpoint> eps;
+            for (auto& [h, port, path] : raw) eps.push_back(Endpoint{Hostname(h), port, path});
+            std::vector<int> cmp;
+            for (auto [i, j] : pairs) {
+                auto c = eps[i] <=> eps[j];
+                cmp.push_back(c < 0 ? -1 : (c > 0 ? 1 : 0));
+                if ((c == 0) != (eps[i] == eps[j])) cmp.back() = 99;   // == must agree with <=>
+            }
+            std::vector<Endpoint> sorted = eps;
+            std::sort(sorted.begin(), sorted.end());
+            sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+            std::vector<std::string> out;
+            for (const auto& e : sorted) {
+                std::string h = e.host.str();
+                for (char& c : h) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                out.push_back(h + ":" + std::to_string(e.port) + e.path);
+            }
+            bool weak = std::is_same_v<decltype(eps[0] <=> eps[0]), std::weak_ordering>;
+            return gym::Raw{"[" + gym::dump(out) + "," + gym::dump(cmp) + "," + gym::dump(weak) + "]"};
+        });
+    });
+}
+```
+
+### Editorial
+A defaulted `operator<=>` compares members in declaration order and returns the weakest category among them: `Hostname` gives `std::weak_ordering`, `int` and `std::string` give `std::strong_ordering`, so `Endpoint` is weak. That category is the honest answer: `A.io` and `a.io` are equivalent but not identical, so code must not assume that equal-comparing values are interchangeable (the deduplicated list may keep either spelling, which is why the grader prints names lowercased). `operator==` is never generated from a user-written `<=>`, because equality can usually stop early (different lengths); default or write both. `std::sort` and `std::unique` then work through the rewritten `<` and `==`. One trap: `std::tolower` on a negative `char` is undefined behavior, so cast to `unsigned char` first.
+
+# 20 · C++26 by experiment
 Packs, reflection and contracts, tried on a new compiler.
 
 ## Select a field at compile time
@@ -9513,7 +12445,7 @@ double mean(double sum, int count)
 
 A build chooses an evaluation semantic per contract: **ignore** (not checked), **observe** (report, then continue), **enforce** or **quick-enforce** (terminate). Because a contract may not be evaluated at all, it can't replace validation of external input, and its predicate must have no side effects the program relies on.
 
-# 17 · Project · A limit order book
+# 21 · Project · A limit order book
 Price-time priority matching with O(log n) cancels.
 
 ## Design the book

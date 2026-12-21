@@ -26,7 +26,7 @@ def test_activities(course):
     tracks = {
         "python": 12,
         "rust": 22,
-        "cpp": 17,
+        "cpp": 21,
     }
     assert len(course.manifest["tracks"]) == tracks[course.id]
     labs = {}
@@ -41,7 +41,7 @@ def test_activities(course):
     lab_counts = {
         "python": 38,
         "rust": 31,
-        "cpp": 47,
+        "cpp": 59,
     }
     assert len(labs) == lab_counts[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
@@ -171,7 +171,7 @@ def test_cpp_lesson_programs(course, tmp_path):
             [printed] = re.findall(r"prints `([^`]*)`", statement)
             assert run.stdout.rstrip() == printed.rstrip(), slug
             checked.append(slug)
-    assert len(checked) == 47, checked
+    assert len(checked) == 61, checked
 
 
 @pytest.mark.parametrize("course", ["cpp"], indirect=True, scope="module")
