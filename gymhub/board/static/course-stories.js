@@ -3,6 +3,44 @@
 // The course packages have independent release cycles. Anchor each chapter to an
 // activity so a renamed or reordered track keeps its introduction.
 const courseStories = {
+  python: {
+    hook: "A neighborhood cinema needs to sell the last seat exactly once, even when an order arrives twice.",
+    journey: "Start with a ticket price, read a booking file and build a Python ledger that handles cancellations and repeat requests.",
+    reflect: "Which sequence of bookings would reveal a mistake that a single successful sale could hide?",
+    chapters: {
+      first_ticket: "Work in cents. What value should the caller get back for two tickets?",
+      queue_list: "One group is too large. Can you still seat the people waiting behind them?",
+      read_line: "A partner sent a messy file. Keep the good orders while skipping the broken lines.",
+      sales_dict: "The manager wants totals by show, and the door staff need to recognize duplicate scans.",
+      scan_stream: "The scanner sends one ticket at a time. Group the scans and test what happens at the end of the night.",
+      ledger: "A cancellation can free seats for the next group. Check that the room’s capacity never changes.",
+    },
+  },
+  rust: {
+    hook: "A freezer sends temperatures in short bursts. Can you keep a reliable record while discarding each batch as soon as you finish reading it?",
+    journey: "Borrow slices, decode input, build a reusable alarm and give a Rust monitor just enough memory to recognize an ongoing incident.",
+    reflect: "If the same readings arrive in different batches, how can you show that the monitor still finds the same incidents?",
+    chapters: {
+      first_reading: "Start with four readings. Who owns them, and which functions need permission to change them?",
+      rust_option: "Zero is a real temperature. Give missing and malformed packets their own representations.",
+      rust_traits: "Two rooms use different alarm limits. Reuse the loop, and decide which data a worker can safely borrow.",
+      log_design: "Record one event per incident, then keep the detector alive as batches come and go.",
+    },
+  },
+  cpp: {
+    hook: "You inherited a C++11 freezer monitor. Which parts would you change as you move to each new standard?",
+    journey: "Upgrade the monitor one standard at a time, from C++14 callbacks to C++26 fixed-capacity storage.",
+    reflect: "Which mistakes did the compiler catch, which needed a test, and what would you check before switching the log to C++26?",
+    chapters: {
+      cpp_baseline: "Trace a range loop and identify which values it copies before you change the design.",
+      cpp14_ownership: "A callback might run long after its creator returns. Follow the configuration into a C++14 closure.",
+      cpp17_optional: "An offline sensor just reported −1. Use C++17 to make the difference between a value and an absent reading visible.",
+      cpp20_concepts: "Give the monitor an interface for new alarm policies, then ask for just the first three alerts.",
+      cpp23_expected: "Choose a different recovery action for each failure and carry the reason back to the caller.",
+      cpp26_pack: "Your compiler and standard library can support different pieces of C++26. Test the feature you want to use.",
+      log_design: "You have four slots left. Record the start of each incident, then account for what did not fit.",
+    },
+  },
   "chip-design": {
     hook: "A fourth box rolls past the sensor. With only two wires for the count, a busy conveyor could suddenly look empty.",
     journey: "Design a counter that keeps the right signal on those wires. Follow a pulse from a transistor to a clocked register, then decide which layout you’d send to the factory.",
