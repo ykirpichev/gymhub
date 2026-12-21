@@ -2437,15 +2437,17 @@ async function renderSignIn(message = "") {
     <section class="signin landing-hero ${invite || courseEntry ? "joining" : ""}">
       ${goalIntro(true, invite || courseEntry)}
       <div class="signin-card">
+        ${invite || courseEntry ? "" : '<span class="logo big" aria-hidden="true"></span>'}
         <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
         ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
+        ${invite || courseEntry ? "" : '<p class="muted">Save your progress, build a study plan and revisit past attempts.</p>'}
         <div id="google-button"></div>
         <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
-    ${invite || courseEntry ? "" : paperPaths.feature(true)}
+    ${invite || courseEntry ? "" : learningPreview() + paperPaths.feature(true)}
     ${landingSections(config)}`;
   bindGoal();
   renderShowcase();
@@ -2510,7 +2512,7 @@ async function renderLocalSignIn(config, invite, message = "") {
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
-    ${joining ? "" : paperPaths.feature(true)}
+    ${joining ? "" : learningPreview() + paperPaths.feature(true)}
     ${landingSections(config)}`;
   bindGoal();
   renderShowcase();
@@ -2545,6 +2547,7 @@ function landingSections(config) {
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
     </details>
+    <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">Research on spaced repetition</a>
     <a class="try-link" href="/static/try.html?guest=1">Try a 2-minute simulation</a>
     ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
   </section>`;

@@ -31,9 +31,8 @@ async function check(browser, width) {
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();
-  assert.equal(headline, "Learn faster with practice that adapts to you.");
-  assert.equal(await page.locator(".footer-brand span").textContent(), headline);
-  assert.match(await page.locator(".welcome-intro").textContent(), /Build your own curriculum/);
+  assert.equal(headline, "Solve hard problems with AI agents.");
+  assert.equal(await page.locator('.welcome-intro a[href="/gyms"]').count(), 1);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
   const paper = page.locator(".paper-feature");
@@ -69,6 +68,21 @@ async function check(browser, width) {
     if (url.origin === base && (req.method() !== "GET" || (url.pathname.startsWith("/api/") &&
         !url.pathname.startsWith("/api/guest/courses")))) errors.push(req.method()+" "+url.pathname);
   });
+  const preview = page.locator(".learning-preview");
+  const example = preview.locator("article:visible");
+  assert.match(await example.innerText(), /center_rows/);
+  for (const [name, text] of [["Context agents", /compatible/], ["Agentic study plans", /15 minutes/], ["AI Coach", /center_rows/]]) {
+    const choice = preview.getByRole("button", {name: new RegExp(name)});
+    await choice.press("Enter");
+    assert.equal(await choice.getAttribute("aria-pressed"), "true");
+    assert.equal(await preview.locator('[aria-pressed="true"]').count(), 1);
+    assert.match(await example.innerText(), text);
+    await shot("preview-" + name.split(" ")[0]);
+  }
+  assert.equal(await preview.getByRole("link", {name: /NumPy lab/}).getAttribute("href"), "/guest#/plans/numpy");
+  await page.getByRole("link", {name: "personal study plan"}).click();
+  await page.locator(".signin-card h2:focus").waitFor();
+  assert.equal(page.url(), base + "/#/plans");
   await page.locator("#learning-goal").fill("NumPy broadcasting");
   await page.locator(".goal-form button").click();
   await page.locator('.goal-list a[href="/guest#/plans/numpy"]').waitFor();
