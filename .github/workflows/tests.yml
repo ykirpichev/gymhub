@@ -67,7 +67,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e "require('playwright').chromium.launch().then(b => b.close())" \
             || "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install-deps chromium
       - name: Validate the gym packages
-        if: startsWith(matrix.shard, '1/') && fromJSON(needs.changes.outputs.plan).pytest.files == 'tests'
+        if: startsWith(matrix.shard, '1/') && fromJSON(needs.changes.outputs.plan).pytest.full
         run: python -m gymhub.packages validate
       - name: Tests
         env:

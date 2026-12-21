@@ -54,7 +54,7 @@ def test_route_changes_reach_board_and_browser_without_crossing_the_store_cycle(
 def test_scripts_and_shared_assets(repo):
     script = "tests/ui/check_page.cjs"
     result = ci.plan(ci.affected([script]))
-    assert result["pytest"] == {"files": "tests/test_ui.py::test_page", "shards": ["1/1"]}
+    assert result["pytest"] == {"files": "tests/test_ui.py::test_page", "shards": ["1/1"], "full": False}
     assert ci.affected([script, "tests/test_ui.py"]) == {"ui"}
     assert ci.affected(["gymhub/board/static/page.js"]) == {"ui"}
 
@@ -103,3 +103,27 @@ def test_diff_uses_whole_pr_and_nul_delimiters(repo, monkeypatch):
     assert ci.for_base("base") == ci.plan({"other"})
     (repo / "tests/test_other.py").write_text("broken import !")
     assert ci.for_base("base") == ci.plan(None)
+
+
+def test_arena_runs_only_when_arena_changes(repo, monkeypatch):
+    for name in ("tests/test_benchmark_budgets.py", "tests/test_arena_preview_ui.py",
+                 "gymhub/envtasks/benchmarks/budgets.py"):
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text("")
+    changed = []
+    monkeypatch.setattr(subprocess, "check_output", lambda command: "\0".join(changed).encode())
+
+    changed[:] = ["pyproject.toml"]
+    full = ci.for_base("base")
+    files = full["pytest"]["files"].split()
+    assert full["pytest"]["full"] and "tests/test_other.py" in files
+    assert not any("benchmark_" in f or "native_" in f or "arena_" in f for f in files)
+    assert not full["firestore"]["files"] and not full["native"] and not full["bounded"]
+    assert full["docker"] and full["postgres"]["files"] == "tests/test_pool.py"
+
+    changed[:] = ["tests/test_other.py", "tests/test_benchmark_firestore.py"]
+    assert ci.for_base("base") == ci.plan({"other", "benchmark_firestore"})
+    changed[:] = ["gymhub/envtasks/benchmarks/budgets.py", "pyproject.toml"]
+    assert ci.for_base("base") == ci.plan(None)
+    changed[:] = ["tests/test_other.py"]
+    assert not ci.for_base("base")["pytest"]["full"]
