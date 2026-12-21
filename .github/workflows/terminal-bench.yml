@@ -29,6 +29,8 @@ jobs:
           TASKS: ${{ inputs.tasks }}
         run: |
           TASKS=${TASKS:-$(python3 -c "import json; print(' '.join(json.load(open('examples/terminal-bench/subset.json'))['tasks']))")}
+          # query-optimize takes ~37 min on its own (the others 1-2 min): run it by hand (Run workflow), not on PRs.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then TASKS=$(echo $TASKS | tr ' ' '\n' | grep -vx query-optimize | tr '\n' ' '); fi
           echo "tasks=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' $TASKS)" >> "$GITHUB_OUTPUT"
 
   parity:
