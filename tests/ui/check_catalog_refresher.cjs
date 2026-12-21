@@ -22,6 +22,7 @@ async function check(browser) {
     if (req.method() === "POST" && /\/api\/(jobs|env\/sessions)/.test(req.url())) failures.push(req.url());
   });
   await page.addInitScript(() => {
+    if (location.href === "about:blank") return;
     localStorage.setItem("gymhub:editor", "plain");
     localStorage.setItem("gymhub:view", "simple");
   });
