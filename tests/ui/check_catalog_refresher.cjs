@@ -80,7 +80,7 @@ async function check(browser) {
       await page.keyboard.press("Escape");
     }
   }
-  assert.equal(count, 1688);
+  assert.equal(count, 1691);
   await page.setViewportSize({width:390, height:844});
   await page.goto(base + "/#/gym/pytorch-numpy/idioms_lesson");
   const download = page.getByRole("link", {name:"Download the idioms notebook"});
