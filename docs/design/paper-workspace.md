@@ -2,7 +2,11 @@
 
 Open `#/papers/flash-attention/skim` or `#/papers/loopserve/skim`. For papers with a prediction, pick an answer or go straight to the evidence. Select a diagram node to read its explanation, jump to the related section, inspect the source page or start a discussion.
 
-On a desktop at least 1,000 pixels wide, open **PDF** and **Discuss** together. Drag a divider or focus it and use Left or Right to resize. Home restores its default width. Each pane scrolls separately. **Pin** in the PDF toolbar stops automatic page changes when switching sections. Explicit citation links still navigate, and the curved arrows retrace PDF locations. On smaller screens, close the source or companion to return to the guide. Reopening **Discuss** resumes the active thread.
+The guide and original PDF open together after the prediction. The PDF scrolls continuously. Select a diagram node or open a section to follow its source. **Pin** stops automatic jumps while explicit citations and the page field still navigate. The curved arrows retrace PDF locations. **PDF** hides or reopens the source. The reader remembers this choice for each paper and puts the source away during recall.
+
+Each pane scrolls separately. Drag the divider or use the arrow keys to resize it. Home restores the default split. Below 800 pixels the PDF sits above the guide and the divider moves vertically. At 1,000 pixels and up, **Discuss** opens a third pane. On smaller screens the discussion opens over the reader.
+
+The PDF loads directly from arXiv using the pinned PDF.js build. `paper-scroll.js` renders visible pages and adjacent pages, trimming blank print margins while retaining original coordinates. Saved positions use a page and a fractional offset so resizing and zooming keep the same passage in view. The guide remains usable if the PDF cannot load.
 
 **Pin figure** and **Pin beside guide** open a reference in the companion. Pinned discussions appear first in the saved discussion menu. **Branch** creates a child discussion. **Explore this reply** branches from the selected part of an answer or its first 2,000 characters. Only the excerpt shown in the context preview carries over from the parent. Use **Parent** to go back.
 
@@ -13,7 +17,7 @@ The workspace is enabled for paths that receive a guide in `paperReader.prepare`
 For a custom graphical abstract, edit the following files under `gymhub/board/static/`.
 
 1. In `paper-reader.js` or `paper-guides.json`, pin the reviewed arXiv version and provide the summary, limitations, result and source anchors.
-2. In `paper-workspace.js`, add a `diagrams` entry keyed by that exact version. Each node lists a short label, step ID, PDF page, drawing key and plain-language explanation. Keep the source page and step relevant to the same idea. Add trusted static SVG markup to `drawings` for a new icon. Never use markup from an imported paper. If the version or steps no longer match, the reader uses the generic map.
+2. In `paper-workspace.js`, add a `diagrams` entry keyed by that exact version. Each node lists a short label, step ID, PDF page, drawing key and plain-language explanation. Use a concrete worked example and keep its invented inputs separate from reported measurements. Set `diagramRegions` on the guide when two nodes use different passages on the same page. Add trusted static SVG markup to `drawings` for a new icon. Never use markup from an imported paper. If the version or steps no longer match, the reader uses the generic map.
 3. For an interactive calculation, add an illustration to `paper-experiments.js`. Keep invented inputs separate from the authors' measurements. The companion captures the current controls when opening a discussion.
 
 ## Storage and AI

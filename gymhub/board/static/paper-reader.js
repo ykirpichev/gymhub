@@ -6,18 +6,18 @@ const paperReader = (() => {
   const flash = {
     version: "2205.14135v2", page: 6, figureStep: "problem",
     short: {
-      problem: [2, "The GPU does more arithmetic, yet finishes faster. Each block of scores and probabilities lives only in fast on-chip memory. Look at how much less data crosses the main memory interface."],
-      equation: [5, "Each block has a maximum score m, mass ℓ and output O. Pick the largest maximum M. Weight each output by ℓ × exp(m − M), then divide their weighted sum by the total weight. Try equal masses in the lab, then move the slider."],
-      backward: [2, "Keep the output, maximum and mass for each row. During training, rebuild each probability as exp(score − m) / ℓ when the backward pass needs it."],
+      problem: [2, "Read Figure 2 from the top down. Rebuilding probabilities raises the arithmetic count from 66.6 to 75.2 GFLOPs. Keeping those probabilities on chip cuts transfers through GPU main memory from 40.3 to 4.4 GB. The GPU spends less time waiting for data, so the extra arithmetic pays off."],
+      equation: [5, "Suppose a tile averages the values 2 and 6 to get 4. Another tile holds 10. A plain average of 4 and 10 loses track of how much each tile counts. Store the maximum score m and the total weight ℓ alongside each average. At the shared maximum M, a tile weighs ℓ × exp(m − M). In the lab, move the last score and watch when a plain average works."],
+      backward: [2, "Consider the first key from the example. Its score was 0. The row ended with maximum ln 4 and total weight 1.5. During training the GPU can reconstruct that key’s probability as exp(0 − ln 4) / 1.5 = 1/6, use it for the gradient and discard it again."],
       new: [2, "Online softmax was already known. FlashAttention combines tiling, fusion and recomputation to reduce memory traffic while keeping dense attention exact up to rounding."],
       recall: [4, "Close your notes. Merge the two devices’ results from memory."]
     },
-    idea: "Compute exact attention one tile at a time. Keep scores and probabilities in fast on-chip memory, then combine tiles using a running maximum and a weighted sum.",
+    idea: "Compute exact attention for 1,024 tokens. Each head produces 1,048,576 scores and as many probabilities. Instead of saving both matrices in GPU memory, FlashAttention keeps a running weighted average on chip. On one A100, this cut attention time from 41.7 to 7.3 ms.",
     title: "Less traffic, even with more arithmetic",
     caption: "Figure 2 · Forward and backward attention on one A100, GPT-2 medium, batch 64, 16 heads, head size 64, sequence length 1,024.",
     series: ["Standard", "FlashAttention"],
     rows: [["HBM traffic", 40.3, 4.4, " GB"], ["Runtime", 41.7, 7.3, " ms"], ["Arithmetic", 66.6, 75.2, " GFLOPs"]],
-    result: "Attention took 7.3 ms instead of 41.7 ms. Recomputing probabilities added arithmetic but cut traffic to GPU main memory by about 9×.",
+    result: "For GPT-2 medium, the attention operation ran about 5.7× faster. It moved 35.9 GB less data through GPU main memory per measured forward and backward pass, even with 8.6 billion extra floating-point operations.",
     limit: "These timings cover the attention operation. Whole-model speedup depends on the other layers, the hardware and the sequence length. Dense attention still does quadratic work.",
     takeaway: "When an operation is limited by memory bandwidth, check how many bytes it moves before optimizing its FLOP count.",
     regions: {
@@ -30,16 +30,17 @@ const paperReader = (() => {
       equation: [[68,619,546,652]], backward: [[68,232,546,274]],
       new: [null,[68,109,546,221]]
     },
+    diagramRegions: {2:[68,177,546,254]},
     reads: {equation: [[68,67,546,154]], backward: [[68,177,546,254]], new: [null,null,[68,610,546,725]]}
   };
   const loop = {
     version: "2612.20507v1", page: 11, figureStep: "results",
-    idea: "A token can leave a looped model after a different number of passes than its neighbors. LoopServe schedules one pass at a time and coordinates exits, GPU slots and cache updates together.",
+    idea: "One token needs two passes through the model. Another needs four. LoopServe checks after each pass so the GPU can reuse a free slot. Those checks cost time. With Inkling, early exit served 32% more requests per second on GSM8K and 16% fewer on ShareGPT at the same latency threshold.",
     title: "Early exit helps on only one of these workloads",
     caption: "Figure 11 and §6.2 · Inkling 2 Mini. Capacity is the request rate at three times fixed-depth vLLM’s low-load latency.",
     series: ["Fixed-depth vLLM", "LoopServe early exit"],
     rows: [["GSM8K", 1, 1.32, "×"], ["ShareGPT", 1, 0.84, "×"]],
-    result: "At the same latency threshold, early exit increased capacity by 32% on GSM8K and reduced it by 16% on ShareGPT. The authors attribute the drop to deeper exits and costly exit checks.",
+    result: "In Figure 11, follow the dotted latency limit to each curve and compare the request rates. On GSM8K the early-exit curve reaches that limit farther to the right. On ShareGPT, tokens tend to exit later and pay for more checks through Inkling’s six final layers. The advantage reverses.",
     limit: "Both the serving system and exit policy changed. This single-GPU comparison cannot isolate the scheduler’s contribution or predict multi-GPU performance.",
     takeaway: "Measure exit depth and the cost of each check on your own workload. Counting skipped steps alone can lead to the wrong decision.",
     regions: {
@@ -51,12 +52,13 @@ const paperReader = (() => {
       results: [null,[314,178,561,205]], new: [[51,585,301,631],[51,550,301,590]]
     },
     short: {
-      problem: [3, "Two tokens need two and four passes. Refilling the first slot after pass two saves idle time. Before the next batch runs, the server must commit the exit and point later reads at the right cached keys and values."],
+      problem: [3, "Give tokens A and B one GPU slot each. A needs two passes and B needs four. Waiting for both reserves eight slot-passes for six passes of loop work. Reusing A’s slot can recover up to two passes, but the CPU must finalize A’s exit and preserve its cached keys and values first."],
       method: [4, "Token A exits at step two while B continues. The host commits A, reserves space for B and packs the next batch. If the model aliases skipped steps, later reads for A can point to its step-two entry without copying it. Other models overwrite state instead."],
-      results: [3, "Saving passes only helps when the work saved exceeds the cost of checking for exits. Compare the two workloads below. The baseline changes both system and policy, so this experiment cannot tell us how much the scheduler alone helped."],
+      results: [3, "Normalize fixed-depth capacity to 100 requests per unit time for each workload. At the same latency limit, Inkling with early exit handles 132 on GSM8K and 84 on ShareGPT. These are ratios expressed on a common scale. The authors attribute the reversal to later exits and extra checks. Both the scheduler and exit policy changed."],
       new: [2, "Earlier systems could already batch mixed depths. LoopServe brings exit decisions, execution and cache management under one host-owned state. A fixed-depth model with a simple cache may gain little from that machinery."],
       recall: [3, "Close the source and reason through the new cache policy from memory."]
     },
+    diagramRegions: {2:[315,391,562,555]},
     // Three additional source-reading exercises extend the 32-minute path.
     deep: {
       method: [5, "Trace Algorithm 1", "Draw two slots. A exits after pass 2 and B continues to pass 4. Mark when A’s cache becomes final and when its slot can be reused. Compare the order against the walkthrough on page 7."],
@@ -197,9 +199,10 @@ const paperReader = (() => {
     const body = `<h3>What the authors measured</h3><p>${esc(g.result)} ${citation(paper,g.page,"p. " + g.page)}</p>
       <h3>Limitations</h3><p>${esc(g.limit)} ${limitSource}</p>
       <h3>Practical takeaway</h3><p>${esc(g.takeaway)}</p>`;
-    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${figure(paper)}${body}
+    const map = paperWorkspace.html(paper);
+    return skim ? `<article class="panel pr-summary"><h2>Core idea</h2><p>${esc(g.idea)}</p>${map}${figure(paper)}${body}
         <a class="button primary" href="#/papers/${paper.id}/understand/${esc(paperWorkspace.method(paper).id)}">Walk through the method →</a></article>`
-      : `<details class="panel pr-summary"><summary>Results &amp; limitations</summary>${body}</details>`;
+      : `${map}<details class="panel pr-summary"><summary>Results &amp; limitations</summary>${body}</details>`;
   }
 
   function derivation(paper, step) {
@@ -218,201 +221,9 @@ const paperReader = (() => {
     </details>`;
   }
 
-  function viewer() {
-    return `<dialog class="pr-pdf" aria-label="Original paper">
-      <div class="pr-tools">
-        <button data-pdf-back aria-label="Previous PDF location" title="Previous PDF location">↶</button>
-        <button data-pdf-forward aria-label="Next PDF location" title="Next PDF location">↷</button>
-        <button data-prev aria-label="Previous page">‹</button>
-        <form data-page-form><input type="number" min="1" required aria-label="PDF page number"><span data-counter aria-live="polite"></span></form>
-        <button data-next-page aria-label="Next page">›</button>
-        <button data-pin aria-pressed="false" title="Keep this page when changing guide sections">Pin</button>
-        <button data-zoom aria-label="Toggle zoom">Zoom</button>
-        <a data-external target="_blank" rel="noopener noreferrer">PDF ↗</a>
-        <button data-close>Guide</button>
-      </div>
-      <div class="pr-pages" tabindex="0" aria-label="PDF page">
-        <p role="status"></p><div class="pr-sheet"></div>
-      </div>
-    </dialog>`;
-  }
-
-  // Fetch only after a reader requests the source. Reuse one worker while
-  // moving between checks, and release it when the route changes.
-  const build = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.624/build/";
-  let task, active;
-  function dispose() {
-    task?.destroy().catch(() => {});
-    task = null;
-  }
-  async function documentFor(guide) {
-    const pdf = await import(build + "pdf.min.mjs");
-    if (guide.version !== active?.version) return;
-    pdf.GlobalWorkerOptions.workerSrc = build + "pdf.worker.min.mjs";
-    task ??= pdf.getDocument({url:"https://arxiv.org/pdf/" + guide.version, isEvalSupported:false});
-    return task.promise;
-  }
-
-  // Match only the exact normalized excerpt on this page. PDF.js may
-  // split a word across text items or use ligatures. Never guess a region
-  // when the source changed or the PDF has no text layer.
-  async function locate(source, viewport, excerpt) {
-    const normalize = s => s.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]/g,"");
-    const phrase = normalize(excerpt);
-    if (!phrase || !source.getTextContent) return null;
-    const {items} = await source.getTextContent();
-    const spans = [];
-    let text = "";
-    for (const item of items) {
-      if (!item.str) continue;
-      const start = text.length;
-      text += normalize(item.str);
-      if (start !== text.length) spans.push({item,start,end:text.length});
-    }
-    const first = text.indexOf(phrase);
-    if (first < 0) return null;
-    let left = viewport.width, top = viewport.height, right = 0, bottom = 0;
-    for (const {item,start,end} of spans) {
-      if (end <= first || start >= first + phrase.length) continue;
-      const [x,y] = viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
-      left = Math.min(left,x);
-      right = Math.max(right,x + item.width * viewport.scale);
-      top = Math.min(top,y - item.height * viewport.scale);
-      bottom = Math.max(bottom,y + item.height * viewport.scale * .25);
-    }
-    return [left/viewport.width,top/viewport.height,right/viewport.width,bottom/viewport.height];
-  }
-
   function bind(root, paper) {
     const g = paper.guide;
-    if (active?.version !== g.version) {
-      active = g;
-      state.disposers.push(() => { active = null; dispose(); });
-    }
-    const dialog = root.querySelector(".pr-pdf");
-    const find = selector => dialog.querySelector(selector);
-    const pages = find(".pr-pages"), sheet = find(".pr-sheet"), status = find("[role=status]");
-    const wide = () => matchMedia("(min-width: 1000px)").matches;
-    let page, region, zoom = false, generation = 0, lastLink;
-    let position = {}, save = ()=>{}, defer = ()=>{};
-    const field = find("[data-page-form] input");
-    find("[data-page-form]").onsubmit = e=>{
-      e.preventDefault();
-      if (field.checkValidity()) show(field.valueAsNumber,null);
-    };
-    function locationInPaper() {
-      return {page,box:region,zoom,x:pages.scrollLeft,y:pages.scrollTop};
-    }
-    function travel(from,to) {
-      if (!from.length) return;
-      to.push(locationInPaper());
-      const target = from.pop();
-      zoom = target.zoom;
-      show(target.page,target.box,undefined,target);
-    }
-    find("[data-pdf-back]").onclick = ()=>travel(position.back,position.forward);
-    find("[data-pdf-forward]").onclick = ()=>travel(position.forward,position.back);
-    function togglePin() {
-      find("[data-pin]").setAttribute("aria-pressed",String(!!position.locked));
-      find("[data-pin]").textContent = position.locked ? "Pinned" : "Pin";
-    }
-    find("[data-pin]").onclick = ()=>{
-      position.locked = !position.locked;
-      togglePin();
-      save();
-    };
-    function close() {
-      generation++;
-      position.open = false;
-      save();
-      dialog.close();
-      root.classList.remove("pr-split");
-    }
-    find("[data-close]").onclick = () => { close(); lastLink?.focus({preventScroll:true}); };
-    dialog.oncancel = close;
-    find("[data-prev]").onclick = () => show(page - 1, null);
-    find("[data-next-page]").onclick = () => show(page + 1, null);
-    find("[data-zoom]").onclick = () => {
-      zoom = !zoom;
-      find("[data-zoom]").textContent = zoom ? "Fit" : "Zoom";
-      show(page, region);
-    };
-    async function show(n, box, noteId, offsets) {
-      if (!Number.isSafeInteger(n) || n<1) return;
-      if (!offsets && page && (page!==n || JSON.stringify(region)!==JSON.stringify(box))) {
-        position.back = [...position.back.slice(-19),locationInPaper()];
-        position.forward = [];
-      }
-      find("[data-pdf-back]").disabled = !position.back.length;
-      find("[data-pdf-forward]").disabled = !position.forward.length;
-      Object.assign(position,{open:true,page:n,box,zoom,x:offsets?.x || 0,y:offsets?.y || 0});
-      save();
-      field.value = n;
-      find("[data-zoom]").textContent = zoom ? "Fit" : "Zoom";
-      const token = ++generation;
-      page = n;
-      region = box;
-      if (!dialog.open) {
-        if (wide()) {
-          root.classList.add("pr-split");
-          dialog.show();
-        } else dialog.showModal();
-      }
-      find("[data-external]").href = `https://arxiv.org/pdf/${g.version}#page=${n}`;
-      const counter = find("[data-counter]");
-      counter.textContent = "";
-      find("[data-prev]").disabled = n === 1;
-      find("[data-next-page]").disabled = true;
-      sheet.replaceChildren();
-      status.textContent = "Loading page " + n + "…";
-      const stale = () => token !== generation || !root.isConnected;
-      try {
-        const doc = await documentFor(g);
-        if (!doc || stale()) return;
-        field.max = doc.numPages;
-        counter.textContent = " / " + doc.numPages;
-        find("[data-next-page]").disabled = n >= doc.numPages;
-        const source = await doc.getPage(n);
-        if (stale()) return;
-        const canvas = document.createElement("canvas");
-        const viewport = source.getViewport({scale:2.5});
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        canvas.setAttribute("aria-label", paper.title + ", page " + n);
-        await source.render({canvasContext:canvas.getContext("2d"), viewport}).promise;
-        if (stale()) return;
-        const bounds = typeof box === "string"
-          ? await locate(source, viewport, box).catch(() => null)
-          : box?.map((v,i) => v / (i % 2 ? 792 : 612));
-        if (stale()) return;
-        const layer = paperStudy.enabled(paper) && await paperStudy.pdfText(source,viewport).catch(() => null);
-        if (stale()) return;
-        status.textContent = "";
-        sheet.style.width = zoom ? "190%" : "100%";
-        sheet.append(canvas);
-        if (layer) {
-          layer.dataset.page = n;
-          sheet.append(layer);
-        }
-        pages.scrollTo(0,0);
-        if (bounds) {
-          const [x,y,right,bottom] = bounds;
-          const mark = document.createElement("mark");
-          mark.style.cssText = `left:${x*100}%;top:${y*100}%;width:${(right-x)*100}%;height:${(bottom-y)*100}%`;
-          sheet.append(mark);
-          pages.scrollTo(mark.offsetLeft - Math.max(15,(pages.clientWidth - mark.offsetWidth)/2),
-            mark.offsetTop - Math.max(15,(pages.clientHeight - mark.offsetHeight)/2));
-        }
-        if (offsets) pages.scrollTo(offsets.x,offsets.y);
-        if (layer) root.dispatchEvent(new CustomEvent("paperpage",{detail:noteId}));
-      } catch {
-        if (stale()) return;
-        task?.destroy().catch(() => {});
-        task = null;
-        status.innerHTML = 'Page unavailable. Use the PDF link above or <button>retry</button>.';
-        status.querySelector("button").onclick = () => show(n, box, noteId);
-      }
-    }
+    const pdf = paperScroll.bind(root,paper);
     // Keep the derivation accessible through its summary even without KaTeX.
     const derivation = root.querySelector(".pr-derive");
     for (const formula of root.querySelectorAll(".paper-step:has(.pr-derive) .paper-aid .katex-display")) {
@@ -438,7 +249,6 @@ const paperReader = (() => {
       }
       targets.set(link, [n,box]);
     }
-    let initial = root.querySelector(".paper-step[open]");
     for (const section of root.querySelectorAll(".paper-step")) {
       const id = section.dataset.id;
       section.name = "paper-guide-step";
@@ -458,56 +268,33 @@ const paperReader = (() => {
       section.addEventListener("toggle", () => {
         if (!section.open || !root.isConnected) return;
         if (step.recall) {
-          close();
+          pdf.suspend();
           root.querySelector(".pr-summary").open = false;
-        } else if (dialog.open && !position.locked && wide() && section!==initial) follow(section);
-        initial = null;
+        } else pdf.follow(section);
       });
     }
-    function follow(section) {
-      const link = section?.querySelector(".paper-read a") || root.querySelector("[data-source]");
-      if (link) show(...targets.get(link));
+    function sectionTarget(section,nodeTarget) {
+      const link = section?.querySelector(".paper-read a");
+      if (link) return targets.get(link);
+      const [n,box] = nodeTarget();
+      return n ? [n,box || passage(n)] : [g.page,passage(g.page)];
     }
     for (const [link,target] of targets) {
       link.onclick = event => {
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
-        lastLink = link;
-        show(...target);
+        pdf.show(...target);
       };
-    }
-    const open = root.querySelector("[data-open-paper]");
-    open.onclick = () => {
-      if (dialog.open) return close();
-      lastLink = open;
-      if (position.locked && position.page) show(position.page,position.box,undefined,{...position});
-      else follow(root.querySelector(".paper-step[open]"));
-    };
-    function connect(space,persist,later,signal,restore) {
-      position = space.pdf ??= {};
-      position.back ??= [];
-      position.forward ??= [];
-      initial = root.querySelector(".paper-step[open]");
-      save = persist;
-      defer = later;
-      zoom = !!position.zoom;
-      togglePin();
-      pages.addEventListener("scroll",()=>{
-        if (!dialog.open || !sheet.firstChild) return;
-        position.x = pages.scrollLeft;
-        position.y = pages.scrollTop;
-        defer();
-      },{signal});
-      if (restore && position.open) show(position.page,position.box,undefined,{...position});
-      else if (!wide()) position.open = false;
-      matchMedia("(min-width: 1000px)").addEventListener("change",()=>{
-        if (dialog.open) close();
-      },{signal});
     }
     // Reuse the page's verified passage for companion links. Passing null
     // bypasses this default when the notebook restores an exact selection.
     const passage = n => g.regions?.[n] || [...targets.values()].find(([p,box])=>p===n && box)?.[1];
-    return {connect,show:(n,box = passage(n),noteId) => show(n,box,noteId)};
+    return {
+      connect:(...args)=>pdf.connect(sectionTarget,...args),
+      capture:pdf.capture,
+      align:(n,box=passage(n))=>pdf.align(n,box),
+      show:(n,box=passage(n),noteId)=>pdf.show(n,box,noteId)
+    };
   }
-  return {prepare, modes, comparison, figure, summary, derivation, viewer, bind};
+  return {prepare, modes, comparison, figure, summary, derivation, viewer:paperScroll.viewer, bind};
 })();

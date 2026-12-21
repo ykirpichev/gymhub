@@ -55,36 +55,74 @@ async function check(browser, width) {
     if (fixtures) await page.screenshot({path:path.join(fixtures,label+width+".png")});
   };
   const source = async n => {
-    await page.locator(".pr-sheet canvas[aria-label$='page "+n+"']").waitFor();
+    const canvas=page.locator(".pr-sheet:has(mark) canvas[aria-label$='page "+n+"']");
+    await canvas.waitFor();
+    await page.waitForFunction(n=>document.querySelector("[data-page-form] input").valueAsNumber===n,n);
+    assert(await page.locator(".pr-sheet mark").evaluate(el=>{
+      const rect=el.getBoundingClientRect(), pane=el.closest(".pr-pages").getBoundingClientRect();
+      return rect.top<pane.bottom && rect.bottom>pane.top;
+    }));
     assert.equal(await page.locator(".pr-sheet mark").count(),1);
-    assert.equal(await page.locator(".pr-pdf").evaluate(el => el.matches(":modal")),width<1000);
-    if (fixtures) assert(await page.locator(".pr-sheet canvas").evaluate(c =>
+    assert.equal(await page.locator(".pr-pdf").evaluate(el => el.matches(":modal")),false);
+    if (fixtures) assert(await canvas.evaluate(c =>
       c.getContext("2d").getImageData(0,0,c.width,c.height).data.some(v=>v<100)));
   };
   const mode = name => page.locator('.pr-modes a[href$="/'+name+'"]').click();
   await page.goto(origin + "/#/papers/loopserve/skim");
   await page.locator("[data-pick='0']").waitFor();
   assert.equal(await page.locator(".pr-chart, .pr-pdf, .paper-step").count(),0);
+  assert.deepEqual(requests,[]);
   await page.click("[data-pick='0']");
   await page.locator(".pr-chart").waitFor();
   assert.match(await page.locator(".pr-summary").innerText(),/1.32×[\s\S]*0.84×[\s\S]*single-GPU/);
   assert.equal(await page.locator(".paper-check").count(),0);
+  await source(4);
   await shot("skim");
-  assert.deepEqual(requests,[]);
+  const grip=page.locator(".pw-pdf-grip");
+  assert.equal(await grip.getAttribute("aria-orientation"),width<800?"horizontal":"vertical");
+  const [left,right]=await page.locator(".pr-pdf,.pr-guide").evaluateAll(els=>els.map(el=>el.getBoundingClientRect()));
+  assert(width<800 ? left.bottom<=right.top && left.x===right.x : left.right<=right.x && left.top===right.top);
+  assert(right.bottom<=900 && right.bottom>850);
+  if (width<800) {
+    await grip.press("ArrowDown");
+    assert.equal(await grip.getAttribute("aria-valuenow"),"44");
+    await grip.press("Home");
+  }
+  await page.click('[data-node="1"]');
+  await source(7);
+  assert.match(await page.innerText(".pw-detail"),/pass-2 keys/);
   await page.click("[data-figure]");
   await source(11);
   await shot("loop");
   await page.click("[data-zoom]");
   await source(11);
-  await page.click("[data-next-page]");
+  // One continuous scroll crosses a page boundary, with both pages visible.
+  const pane = page.locator(".pr-pages");
+  await pane.evaluate(el=>el.scrollTop=el.querySelector(".pr-sheet:nth-child(12)").offsetTop-el.clientHeight/2);
+  await page.waitForFunction(()=>[11,12].every(n=>{
+    const rect=document.querySelector(".pr-sheet:nth-child("+n+") canvas")?.getBoundingClientRect();
+    const pane=document.querySelector(".pr-pages").getBoundingClientRect();
+    return rect && rect.top<pane.bottom && rect.bottom>pane.top;
+  }));
+  await pane.evaluate(el=>{
+    const next=el.querySelector(".pr-sheet:nth-child(12)");
+    el.scrollTop=next.offsetTop-parseFloat(getComputedStyle(next).marginTop)+10;
+  });
+  await page.waitForFunction(()=>document.querySelector("[data-page-form] input").value==="12");
+  assert(await page.locator(".pr-sheet canvas").count()<=5);
+  assert.equal(await page.locator(".ps-text[data-page='4']").count(),0);
   await page.locator(".pr-sheet canvas[aria-label$='page 12']").waitFor();
   await page.click("[data-close]");
   await page.click('[data-node="2"]');
   assert.match(await page.innerText(".pw-detail"),/C starts/);
   await page.click(".pr-summary .primary");
   await page.waitForSelector("#step-method[open]");
+  assert.equal(await page.locator(".pr-pdf[open]").count(),0);
+  await page.click("[data-open-paper]");
+  await source(7);
   await page.selectOption(".pw-nav select","problem");
   await page.locator("#step-problem[open]").waitFor();
+  await source(4);
   await page.click("[data-back]");
   await page.waitForSelector("#step-method[open]");
   await page.click("[data-forward]");
@@ -105,7 +143,7 @@ async function check(browser, width) {
     await page.waitForSelector("#step-results[open]");
     await source(4);
     await page.locator(".pw-pdf-grip").press("ArrowRight");
-    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"45");
+    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"57");
     await page.fill("[data-page-form] input","7");
     await page.press("[data-page-form] input","Enter");
     await page.waitForSelector('.ps-text[data-page="7"]');
@@ -118,15 +156,18 @@ async function check(browser, width) {
     const guide = page.locator(".pr-guide");
     await guide.evaluate(el=>el.scrollTop=200);
     const top = await guide.evaluate(el=>el.scrollTop);
-    await page.locator(".pr-pages").evaluate(el=>el.scrollTop=95);
+    // The empty print margins of earlier pages can be trimmed as they render.
+    // Measure relative to the actual source page, not the entire scroll surface.
+    await pane.evaluate(el=>el.scrollTop=el.querySelector(".pr-sheet:nth-child(7)").offsetTop+95);
     assert.equal(await guide.evaluate(el=>el.scrollTop),top);
     await page.reload();
     await page.waitForSelector('.ps-text[data-page="7"]');
     assert.equal(await page.getAttribute("[data-pin]","aria-pressed"),"true");
-    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"45");
+    assert.equal(await page.getAttribute(".pw-pdf-grip","aria-valuenow"),"57");
     assert.equal(await page.innerText("[data-zoom]"),"Fit");
     assert.equal(await guide.evaluate(el=>el.scrollTop),top);
-    assert.equal(await page.locator(".pr-pages").evaluate(el=>el.scrollTop),95);
+    const restored = await pane.evaluate(el=>el.scrollTop-el.querySelector(".pr-sheet:nth-child(7)").offsetTop);
+    assert(Math.abs(restored-95)<=1,"Restored page 7 at "+restored);
     await page.click("[data-pin]");
     await page.selectOption(".pw-nav select","problem");
     await page.waitForSelector('.ps-text[data-page="4"]');
@@ -138,13 +179,15 @@ async function check(browser, width) {
   } else await page.click("[data-close]");
   await page.goto(origin + "/#/papers/flash-attention/skim");
   await page.locator(".pr-chart").filter({hasText:"40.3 GB"}).waitFor();
+  await source(2);
   await page.click('[data-node="1"]');
-  assert.match(await page.innerText(".pw-detail"),/Rescale/);
+  await source(5);
+  assert.match(await page.innerText(".pw-detail"),/Rescale.*= 8/);
   await page.click("[data-branch]");
   await page.waitForSelector(".ps-dialog .ps-example");
-  assert.match(await page.innerText(".ps-dialog"),/Merge rows/i);
+  assert.match(await page.innerText(".ps-dialog"),/Merge tiles/i);
   if (width<1000) await page.click("[data-close-study]");
-  await page.click("[data-open-paper]");
+  await page.click('[data-node="3"]');
   await source(6);
   await shot("fa");
   if (width>=1000) {
@@ -155,7 +198,7 @@ async function check(browser, width) {
     assert(bounds.every(([bottom,overflow])=>bottom<=900 && overflow<=1));
     await page.click("[data-close-study]");
   }
-  const passage = page.locator(".ps-text span").filter({hasText:/[a-z]{3}/i}).first();
+  const passage = page.locator(".ps-text[data-page='6'] span").filter({hasText:/[a-z]{3}/i}).first();
   await passage.scrollIntoViewIfNeeded();
   await passage.evaluate(node=>window.getSelection().selectAllChildren(node));
   await page.click(".ps-select button:first-child");
