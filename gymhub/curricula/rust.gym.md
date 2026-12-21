@@ -7,61 +7,221 @@ gpu: false
 order: 2.3
 ---
 
-Practice ownership, borrowing, error handling and concurrency by implementing a metrics processor in Rust. Compact slices in place, parse records, group points by key, compute a sliding maximum in amortized O(1) time per point and maintain alert state across batches. Test late samples, overflow and duplicate keys.
+Start with a complete Rust program, then use ownership, borrowing, enums and traits to build a metrics processor. Compact slices in place, parse records, group points by key, compute a sliding maximum in amortized O(1) time per point and maintain alert state across batches. Test late samples, overflow and duplicate keys.
 
 The board compiles with `rustc --edition=2021` and the standard library only. Code must build on Rust 1.63.
 
-- [The Rust Programming Language](https://doc.rust-lang.org/book/): Chapters 4 (ownership), 9 (errors), 10 (traits and lifetimes), 16 (concurrency).
+- [The Rust Programming Language](https://doc.rust-lang.org/book/): Chapters 3–6 (syntax, ownership, structs and enums), 9 (errors), 10 (traits and lifetimes), 16 (concurrency).
 - [Rust standard library](https://doc.rust-lang.org/std/): `Vec`, `VecDeque`, `HashMap`, `BTreeMap`, `str`.
 - [InfluxDB line protocol](https://docs.influxdata.com/influxdb/v2/reference/syntax/line-protocol/): The full format the parsing lab simplifies.
 - [Prometheus alerting rules](https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/): How `for` delays a firing alert.
 
-# 1 · Ownership and borrowing
-Every value has one owner. Borrows are either many readers or one writer, never both.
+# 1 · Rust syntax and control flow
+Read a complete program, then combine expressions, branches and loops to summarize a sensor packet.
 
-## Moves, borrows and slices
-id: ownership
-minutes: 9
-summary: Move, copy and borrow; why a push invalidates a reference; editing a vector in place.
-concepts: ownership, borrowing, slices, moves
+## From main to a return value
+id: rust_program
+minutes: 8
+summary: Read a function signature, follow a call and see how a block returns a value.
+concepts: Rust, syntax, functions, types, shadowing, expressions
 
-```rust
-let mut batch = vec![3, -2, 7];
-let first = batch[0];          // i32 is Copy: an independent value
-let head = &batch[..2];        // shared borrow of elements 0 and 1
-println!("{:?}", head);        // last use of `head`: the borrow ends here
-batch.push(9);                 // needs &mut batch: fine, no live borrows
-let sent = batch;              // move: `batch` is no longer usable
-```
-
-The borrow checker enforces one rule: while a shared borrow is live, nobody mutates; while a mutable borrow is live, nobody else reads. A borrow lives until its last use, not until the end of the block.
-
-The rule exists because of reallocation. `push` may move the whole buffer, so a reference into the old buffer would dangle. C++ calls this iterator invalidation and finds it at runtime, if at all.
-
-Pick the narrowest parameter type:
-
-| You need to | Take |
-|---|---|
-| read elements | `&[T]` |
-| change elements, not the length | `&mut [T]` |
-| push, remove, truncate | `&mut Vec<T>` |
-| keep the allocation | `Vec<T>` |
-
-A value that may be missing is an `Option<T>`: either `Some(value)` or `None`. `match` makes you handle both:
+A sensor reads 7 degrees and its calibration offset is −2. The monitor cares about the amount **above** 4 degrees. Here is the whole program.
 
 ```rust
-let mut newest: Option<i64> = None;      // nothing seen yet
-for &ts in &[4, 2, 7] {
-    match newest {
-        Some(n) if ts <= n => println!("{} is late", ts),   // a guard adds a condition
-        _ => newest = Some(ts),                           // None, or a newer timestamp
-    }
+fn excess(raw: i32, offset: i32) -> i32 {
+    let corrected = raw + offset;
+    if corrected > 4 { corrected - 4 } else { 0 }
+}
+
+fn main() {
+    let raw: i32 = 7;
+    let delta = excess(raw, -2); // 5 degrees, 1 above the limit
+    println!("excess = {delta}");
+    assert_eq!(delta, 1);
 }
 ```
 
-This prints `2 is late`. Starting from `None` instead of a made-up value such as `i64::MIN` keeps "no timestamp yet" distinct from a real timestamp. The first lab uses exactly this pattern.
+**Follow the call.** Execution starts in `main`. The keyword `fn` declares a function, parentheses hold its parameters and braces delimit its body. Each `name: type` pair gives a parameter its type. The arrow in `-> i32` specifies the result. At the call site, arguments line up by position. Here `raw` gets 7 and `offset` gets −2.
 
-To filter a vector in place, keep a write index `w` and a read index `r`. Copy each kept element from `r` to `w`, then `truncate(w)`. Each element moves at most once and nothing is allocated. `Vec::retain` does the same when the decision depends only on the element itself.
+**Read the punctuation.** A `let` statement binds a name to a value. Rust infers `corrected` and `delta` from the arithmetic and the function signature. The compiler still checks their types. A `//` comment runs to the end of the line. The `!` on `println!` marks a macro invocation. It prints `excess = 1` by inserting the value of `delta`. The assertion stops the program if the two values differ.
+
+**Follow the value out.** The condition must be a `bool`. The chosen brace block evaluates to 1 here, and either branch produces an `i32`. The entire `if` is the function's final expression. A trailing semicolon would discard its result and leave the block with the unit value `()`. If the compiler reports “expected `i32`, found `()`”, check the final line of each block. Use `return 0;` when you need to exit early.
+
+| Type | Example | Use in the monitor |
+|---|---|---|
+| `i32` | `-2` | Signed 32-bit reading |
+| `usize` | `5_usize` | Unsigned length or index |
+| `f64` | `2.5` | Fractional measurement |
+| `bool` | `raw > 4` | True or false condition |
+| `char` | `'C'` | One Unicode scalar value |
+
+Rust keeps numeric types distinct. Integer division `5 / 2` yields 2. For a fractional mean, convert before dividing, as in `f64::from(5) / 2.0`. The `::` selects the conversion function `from` on the type `f64`. A dot calls a method on a value, as in `packet.len()` for the length of a packet.
+
+**Run it.** With Rust installed, save the program as `sensor.rs` and run `rustc --edition=2021 sensor.rs && ./sensor`. In a Cargo project, put it in `src/main.rs` and use `cargo run`. The board supplies `main` for coding labs. Keep the starter signature and edit the function body. Later examples can go inside `main`, with blocks on the same page read in order.
+
+## Bindings, arrays and loops
+id: rust_loops
+minutes: 8
+summary: Trace an accumulator, unpack a tuple and stop at the end of a packet.
+concepts: Rust, mutability, arrays, tuples, loops, ranges, control flow
+
+A fixed-size packet has room for five readings. The sensor writes −99 at the end of the valid data. Anything after that marker is stale. Compute the sum and count together so a real zero still counts as a sample.
+
+```rust
+fn summarize(packet: [i32; 5]) -> (i32, usize) {
+    let mut total = 0;
+    let mut count = 0;
+    for x in packet {
+        if x == -99 { break; }
+        total += x;
+        count += 1;
+    }
+    (total, count)
+}
+
+let packet = [7, -2, 0, -99, 12];
+let (sum, count) = summarize(packet);
+assert_eq!((sum, count), (5, 3));
+```
+
+**Read the shapes.** The type `[i32; 5]` fixes both the element type and the length. The expression `[0; 5]` constructs five zeros. Indices start at zero, so `packet[4]` is 12. An out-of-bounds index panics. A tuple groups values that can have different types. The pattern `(sum, count)` unpacks the returned pair in order.
+
+**Follow the writes.** Bindings are immutable by default. `let mut total = 0;` allows `total += x;`, shorthand here for `total = total + x;`. The return type tells Rust to infer `i32` for the sum and `usize` for the count. Use `==` to compare and `=` to assign.
+
+| Current x | Running (total, count) | Decision |
+|---|---|---|
+| 7 | (7, 1) | Include |
+| −2 | (5, 2) | Include |
+| 0 | (5, 3) | Include |
+| −99 | (5, 3) | Stop before adding |
+
+`for x in packet` visits values in order. `break` exits the loop, so 12 is never read. `continue` skips just the current iteration. For an index range, `0..5` visits 0 through 4 and `0..=5` includes 5. Use `while` for a condition checked before each pass, or `loop` with an explicit exit.
+
+**Give a transformed value the same name.** A second `let` creates a new binding, called shadowing. It can change the type. Here `mean` starts as a number and ends as formatted text. The guard handles a packet that begins with the marker.
+
+```rust
+if count > 0 {
+    let mean = f64::from(sum) / count as f64;
+    let mean = format!("{mean:.2}");
+    assert_eq!(mean, "1.67");
+}
+```
+
+The `as` cast converts the count to a floating-point number. `format!` builds text in memory and `.2` requests two digits after the decimal point. Both `mean` bindings are local to the braces.
+
+## Total the excess before the stop marker
+id: packet_excess
+difficulty: easy
+minutes: 10
+summary: Combine early termination, a threshold and a running total in one pass.
+concepts: Rust, arrays, loops, conditions, accumulation
+
+A packet holds five integers. Stop at the first −99. For each earlier reading above 4, add only the amount above 4. A lower reading contributes zero and processing continues. If the marker is absent, process all five values. All inputs are between −1000 and 1000.
+
+For `[7, 2, 6, -99, 20]` the contributions are 3, 0 and 2, so return 5. A marker in the first slot gives 0. The grader supplies `main` and calls `solve` with a new packet each time.
+
+### Hints
+- Decide when to stop before checking whether a reading contributes.
+- Keep a mutable total outside the loop. Subtract the threshold separately for each qualifying reading.
+
+### Starter
+```rust
+fn solve(packet: [i32; 5]) -> i32 {
+    // Replace this placeholder with your calculation.
+    0
+}
+```
+
+### Solution
+```rust
+fn solve(packet: [i32; 5]) -> i32 {
+    let mut total = 0;
+    for x in packet {
+        if x == -99 { break; }
+        if x > 4 { total += x - 4; }
+    }
+    total
+}
+```
+
+### Files
+```python file=problem.py
+from gymkit.spec import Problem
+
+def reference(packet):
+    end = packet.index(-99) if -99 in packet else len(packet)
+    return sum(max(0, x - 4) for x in packet[:end])
+
+def cases():
+    return [{"packet": packet} for packet in [
+        [7, 2, 6, -99, 20], [-99, 9, 8, 7, 6], [4, 4, -1, 0, -99],
+        [5, 5, 5, 5, 5], [-1000, 1000, 4, -100, 6], [9, -99, 8, -99, 7],
+        [0, -3, 4, 5, -99], [8, 0, 0, 0, 9],
+    ]]
+
+def build():
+    return Problem(slug="packet_excess", title="Total the excess before the stop marker", difficulty="easy",
+                   summary="Rust, arrays, loops, conditions", params=["packet"], reference=reference, functional_cases=cases)
+```
+```rust file=rust/harness.rs
+mod gym_io;
+include!("solution.rs");
+
+fn main() {
+    std::process::exit(gym_io::serve(|args| {
+        let packet: Vec<i32> = gym_io::arg(args, 0);
+        let packet = packet.try_into().unwrap();
+        gym_io::timed(move || solve(packet))
+    }));
+}
+```
+
+### Editorial
+After each iteration, `total` holds the excess from the valid prefix seen so far. A low value leaves it unchanged. Only the marker ends the packet. Using `continue` at the marker would let stale values enter the sum. Each slot is visited at most once, with one integer of extra storage.
+
+```rust
+fn solve(packet: [i32; 5]) -> i32 {
+    let mut total = 0;
+    for x in packet {
+        if x == -99 { break; }
+        if x > 4 { total += x - 4; }
+    }
+    total
+}
+```
+
+# 2 · Ownership, slices and optional values
+Borrow a batch, identify late samples and compact a time series in place.
+
+## Who owns the buffer?
+id: ownership
+minutes: 9
+summary: Trace a vector from construction through a borrow, a mutation and a move.
+concepts: ownership, borrowing, moves, slices, vectors, Copy
+
+The five-slot packet had a fixed length. A live batch grows as readings arrive. `Vec<i32>` is a vector that owns storage for a sequence of integers. In `Vec<T>`, `T` stands for the element type. `vec!` initializes a vector with values. `Vec::new()` creates an empty one, and `batch.push(9)` appends a reading. The expression `&batch[..2]` borrows a view of the first two elements, called a slice.
+
+```rust
+let mut batch = vec![3, -2, 7];
+let first = batch[0];
+let head = &batch[..2];
+assert_eq!(head, &[3, -2]);
+batch.push(9);
+let sent = batch;
+assert_eq!(first, 3);
+assert_eq!(sent.len(), 4);
+```
+
+| Line | What survives the operation? |
+|---|---|
+| `let first = batch[0];` | An `i32` implements `Copy`. The integer now exists independently in both places. |
+| `let head = &batch[..2];` | The vector still owns all three elements. The shared reference sees indices 0 and 1. |
+| `batch.push(9);` | The last use of `head` has passed. The vector can now grow, even if growth relocates the elements. |
+| `let sent = batch;` | Ownership moves to `sent`. The allocation stays in place. The old name can no longer access it. |
+
+**Read a compiler error as a timeline.** Insert `println!("{head:?}");` after the push. The `:?` requests debug formatting for the slice. Rust rejects the program because this later use keeps the shared borrow live across an operation that needs exclusive access. Print before the push, or take a fresh slice afterward. Reserving space cannot change the borrowing rule.
+
+**Choose who cleans up.** When `sent` leaves scope, Rust drops the vector and releases its storage. Passing the vector to a function by value also moves it. If both sides need independent vectors, `batch.clone()` before the move copies the elements. If a function only needs to read them, a borrow avoids that copy. The next lesson applies this to arbitrary batch lengths.
 
 ## Repair the borrow
 id: last_use
@@ -87,6 +247,52 @@ This fails to compile. Keep the print after the push. Which single change compil
 ### Explanation
 Copying the `i32` ends the dependency on the vector. Reserving capacity makes the push safe at runtime, but the borrow checker reasons about types, not capacity, so the shared borrow still conflicts with `push`.
 
+## Read and edit a borrowed slice
+id: first_reading
+minutes: 9
+summary: Read reference types and patterns, then update elements through an exclusive borrow.
+concepts: Rust, slices, references, dereferencing, loops, mutable borrows
+
+A fixed array and a growable vector can use the same counting function. A slice reference `&[i32]` carries a location and a length. The caller owns the elements. The function can inspect any contiguous part, including an empty one.
+
+```rust
+fn freezing(xs: &[i32]) -> usize {
+    let mut count = 0;
+    for &x in xs {
+        if x <= 0 { count += 1; }
+    }
+    count
+}
+
+let array = [3, -2, 0, 7];
+let mut batch = vec![3, -2, 0, 7];
+assert_eq!(freezing(&array), 2);
+assert_eq!(freezing(&batch[1..3]), 2);
+assert_eq!(freezing(&batch[..0]), 0);
+```
+
+**Three roles for `&`.** In the parameter type, `&[i32]` describes a shared reference. At the call site, `&array` borrows the array, which Rust can view as a slice. In `for &x in xs`, the loop receives each item as `&i32`. The pattern `&x` unpacks that reference and copies the integer into `x`. Equivalently, write `for r in xs` and compare `*r <= 0`. The `*` follows the reference to its value.
+
+**Change the access, keep the storage.** The counter moved through 0 → 0 → 1 → 2 → 2 without modifying the array. To change the caller’s readings, borrow the relevant region exclusively.
+
+```rust
+fn shift(xs: &mut [i32], offset: i32) {
+    for x in xs {
+        *x += offset;
+    }
+}
+
+shift(&mut batch[1..3], 2);
+assert_eq!(batch, [3, 0, 2, 7]);
+assert_eq!(freezing(&batch), 1);
+```
+
+Each `x` now has type `&mut i32`. Assignment through `*x` writes directly into the vector. `let mut batch` permits borrowing the local vector mutably, while `&mut [i32]` gives the function permission to edit its elements. The function has no `->` result because it returns `()`. Its effect is visible in the caller.
+
+You can have multiple shared borrows or one exclusive borrow of the same region at a time. A mutable slice still has a fixed length. A function that appends needs access to the vector itself, for example `fn append(xs: &mut Vec<i32>, x: i32) { xs.push(x); }`.
+
+The next examples also use `i64` for 64-bit timestamps. A pair `(i64, i64)` can hold a timestamp and a reading. Both integers implement `Copy`, so the pair does too.
+
 ## Pick the parameter type
 id: slice_types
 difficulty: easy
@@ -106,25 +312,88 @@ Match each function to the narrowest parameter that lets it do its job.
 ### Explanation
 Sorting reorders elements without changing the length, so a mutable slice is enough. Removing elements changes the length, which only the vector can do.
 
-## Finish the Rust function
+## Sum deviations from a target
 id: rust_syntax
 difficulty: easy
-minutes: 2
-concepts: mutability, expressions
+minutes: 3
+concepts: mutability, references, expressions
 
-Fill the binding modifier and the final expression. The function sums a batch of signed readings.
+The loop binds `reading` to a reference. Complete the function so it sums the absolute differences from a target without changing the batch. For `[3, -2, 0]` and target 1, the differences are 2, 3 and 1. Use `.abs()` for absolute value. Assume all intermediate results fit in `i32`.
 
 ### Blanks
 ```rust
-fn total(xs: &[i32]) -> i32 {
+fn deviation(xs: &[i32], target: i32) -> i32 {
     let [[mut]] sum = 0;
-    for &x in xs { sum += x; }
+    for reading in xs {
+        let value: i32 = [[*reading|reading.to_owned()|reading.clone()]];
+        sum += (value - target).abs();
+    }
     [[sum|return sum|return sum;]]
 }
 ```
 
 ### Explanation
-The assignment needs a mutable binding. A trailing expression without a semicolon returns its value implicitly.
+`reading` has type `&i32`. Dereferencing copies its integer into `value`. Only the local sum changes. The final expression returns 6 for this batch and 0 for an empty slice.
+
+## Match enums and optional readings
+id: rust_option
+minutes: 8
+summary: Destructure variants, handle missing data and decide whether a result should borrow or own.
+concepts: enums, Option, match, pattern matching, if let
+
+A tuple stores several values together. An enum selects one variant at a time. A live sensor can carry a reading, while an offline sensor has no number to report.
+
+```rust
+enum Status {
+    Online(i32),
+    Offline,
+}
+
+fn display(status: Status) -> String {
+    match status {
+        Status::Online(x) if x > 4 => format!("high {x}"),
+        Status::Online(x) => format!("{x} degrees"),
+        Status::Offline => String::from("offline"),
+    }
+}
+
+assert_eq!(display(Status::Online(0)), "0 degrees");
+assert_eq!(display(Status::Online(7)), "high 7");
+assert_eq!(display(Status::Offline), "offline");
+```
+
+The return type `String` holds owned text. Both `format!` and `String::from` construct that type. A `match` tries arms from top to bottom. The pattern to the left of `=>` selects a variant and binds any data inside it. The optional `if` guard narrows the first arm. Even a guarded arm that handles most readings needs a fallback for the rest. The compiler checks coverage and requires compatible result types.
+
+**Use an existing enum when the only distinction is presence.** Rust provides `Option<T>` with variants `Some(T)` and `None`. A slice's `first()` returns `Option<&i32>` here. This makes the empty case explicit without reserving an integer as a marker.
+
+```rust
+fn first_status(xs: &[i32]) -> Status {
+    match xs.first() {
+        Some(&x) => Status::Online(x),
+        None => Status::Offline,
+    }
+}
+
+assert_eq!(display(first_status(&[])), "offline");
+assert_eq!(display(first_status(&[0])), "0 degrees");
+```
+
+The outer `Some` pattern selects the present case and the inner `&x` copies the integer, just as in the slice loop. The result owns its number. To handle only the present case, `if let Some(x) = xs.first() { println!("{x}"); }` skips an empty slice. If absence needs its own response, keep both arms visible.
+
+**Remember the newest timestamp.** The first point in a batch has no predecessor. Use `None` until a real timestamp arrives. The pattern `&(ts, _)` copies the timestamp from a borrowed pair and ignores its reading.
+
+```rust
+let mut newest: Option<i64> = None;
+for &(ts, _) in &[(4, 30), (2, 31), (7, 32)] {
+    match newest {
+        Some(n) if ts <= n => println!("{ts} is late"),
+        _ => newest = Some(ts),
+    }
+}
+assert_eq!(newest, Some(7));
+```
+
+The wildcard `_` matches both the initial `None` and any `Some` that failed the guard. The second point prints `2 is late`. It leaves the stored timestamp at 4. Even `i64::MIN` is a valid first timestamp, so a numeric minimum would make an ambiguous starting value.
 
 ## Count retransmitted points
 id: count_late
@@ -297,6 +566,8 @@ id: compact_trace
 minutes: 5
 summary: One run of the write-index loop, step by step, and the bug that compares with the wrong point.
 concepts: in-place algorithms, invariants
+
+To shrink a vector in place, read each element once, write retained elements into the front of the same vector and call `truncate(w)` to discard the unused tail.
 
 Compact `[(1,5), (2,5), (3,5), (2,8), (4,8)]` with the rules of the next lab: drop late points, then keep only the first and last point of each run of equal values. `w` is the write index. `prev` is the last accepted point, held back until we know whether it ends its run.
 
@@ -480,88 +751,135 @@ fn solve(points: &mut Vec<(i64, i64)>) {
 }
 ```
 
-# 2 · Errors and parsing
-An agent that panics on one bad line loses every line after it. Parse to `Result` and let the caller decide.
+# 3 · Structs, errors and iterators
+Model a sensor, return useful errors and parse a line of metrics.
 
-## Result, error enums and ?
-id: rust_result
-minutes: 9
-summary: Option for absence, Result for failure, ?, and lazy iterators.
-concepts: Option, Result, enums, error handling, iterators
+## Store configuration and state in a struct
+id: rust_structs
+minutes: 8
+summary: Construct a record, borrow text and choose a method receiver for each operation.
+concepts: structs, impl, methods, String, str, self
 
-`Option<T>` is `Some(value)` or `None`: a value that may be absent. `Result<T, E>` is `Ok(value)` or `Err(reason)`: an operation that may fail. Neither lets you use the value without deciding what to do in the other case.
+A sensor has a name and a calibration offset. A tuple could store both, but names make the meaning of each field clear. A `struct` defines the fields. An `impl` block groups functions and methods for that type.
 
 ```rust
-let first: Option<&i64> = batch.first();             // None for an empty batch
-let port: Result<u16, _> = "8080".parse::<u16>();    // Err for "80a"
-match first {
-    Some(v) => println!("first {}", v),
-    None => println!("empty batch"),
+struct Sensor {
+    name: String,
+    offset: i32,
 }
+
+impl Sensor {
+    fn new(name: &str) -> Self {
+        Self { name: name.to_owned(), offset: 0 }
+    }
+
+    fn adjust(&mut self, delta: i32) {
+        self.offset += delta;
+    }
+
+    fn report(&self, raw: i32) -> String {
+        let corrected = raw + self.offset;
+        format!("{} = {corrected}", self.name)
+    }
+}
+
+let mut inlet = Sensor::new("inlet");
+inlet.adjust(-2);
+assert_eq!(inlet.report(7), "inlet = 5");
+assert_eq!(inlet.report(0), "inlet = -2");
 ```
 
-Model the failures your caller acts on, with the data it needs:
+**Trace the text.** A string literal such as `"inlet"` provides a borrowed UTF-8 string slice, `&str`. An owned `String` can grow and moves like a vector. `name.to_owned()` copies the text once so the sensor can keep it after the input borrow ends. Pass `&some_string` to a parameter of type `&str` to lend existing text. Both string types measure `.len()` in bytes. Use `.chars()` to iterate over Unicode scalar values.
+
+**Read the receiver.** `Self` means `Sensor` inside this block. Lowercase `self` names the instance. Rust borrows the receiver automatically for a method call.
+
+| Call | Equivalent form | Access |
+|---|---|---|
+| `Sensor::new("inlet")` | An associated function with no receiver | Constructs a value |
+| `inlet.adjust(-2)` | `Sensor::adjust(&mut inlet, -2)` | Changes the stored offset |
+| `inlet.report(7)` | `Sensor::report(&inlet, 7)` | Reads the same offset on every call |
+
+A method taking `self` by value would consume this sensor. For example, `fn into_name(self) -> String { self.name }` could hand the caller the existing name without allocating another string.
+
+## Parse a line and propagate errors
+id: rust_result
+minutes: 10
+summary: Translate a parser error with match, then use map_err and the question mark operator.
+concepts: Result, parsing, closures, error propagation, enumerate
+
+An absent reading and an unreadable packet call for different responses. In `Result<T, E>`, the success variant `Ok(value)` holds a value of type `T`. The failure variant `Err(reason)` holds an error of type `E`. Start by writing out the two paths.
 
 ```rust
 #[derive(Debug, PartialEq)]
-enum ConfigError {
-    MissingKey(String),
-    BadNumber { key: String, raw: String },
+enum Fault { Empty, Invalid }
+
+fn decode(line: &str) -> Result<i32, Fault> {
+    let s = line.trim();
+    if s.is_empty() { return Err(Fault::Empty); }
+    let x = match s.parse::<i32>() {
+        Ok(value) => value,
+        Err(_) => return Err(Fault::Invalid),
+    };
+    Ok(x)
 }
 
-fn port(map: &HashMap<String, String>) -> Result<u16, ConfigError> {
-    let raw = map.get("port").ok_or_else(|| ConfigError::MissingKey("port".into()))?;
-    raw.parse::<u16>().map_err(|_| ConfigError::BadNumber { key: "port".into(), raw: raw.clone() })
-}
+assert_eq!(decode(" 0 "), Ok(0));
+assert_eq!(decode("  "), Err(Fault::Empty));
+assert_eq!(decode("3x"), Err(Fault::Invalid));
 ```
 
-`?` returns the error early, converting it with `From` if the function's error type differs. `ok_or_else` turns an `Option` into a `Result`. `map_err` rewrites only the error.
+`#[derive(Debug, PartialEq)]` asks the compiler to generate formatting and equality implementations for the assertions. `trim()` borrows the text between leading and trailing whitespace. The `::<i32>` on `parse` specifies the desired type. The parser returns its own error type, so the `Err(_)` arm ignores those details and returns the sensor's error instead. The successful arm gives `x` its integer value.
 
-Rules that keep a parser from panicking:
-
-- Never index `s[i..j]` with byte offsets you computed by hand from characters. A slice that splits a UTF-8 character panics. `split`, `split_once`, `find` and `strip_suffix` return valid boundaries.
-- `"12".parse::<i32>()` rejects whitespace and `_`. `"+5"` parses. `"9999999999".parse::<i32>()` is an error, not a wrap.
-- `"inf".parse::<f64>()` and `"NaN".parse::<f64>()` succeed. If infinities would poison an aggregate, check `is_finite()`.
-- `unwrap()` on input data is a crash waiting for its first bad line.
-
-Iterators are lazy. Nothing runs until something consumes them (`sum`, `collect`, `count`, a `for` loop):
+**Add context to a failure.** A caller that reads two lines may need to know which sensor failed. Preserve the name and the original fault in a tuple.
 
 ```rust
-let first_three: Vec<i64> = latencies.iter().copied()
-    .filter(|&ms| ms > 250)    // keep slow requests
-    .map(|ms| ms - 250)        // excess over the budget
-    .take(3)                   // stop after three
-    .collect();
+fn difference(a: &str, b: &str) -> Result<i32, (String, Fault)> {
+    let left = decode(a).map_err(|e| (String::from("inlet"), e))?;
+    let right = decode(b).map_err(|e| (String::from("outlet"), e))?;
+    Ok(left - right)
+}
+
+assert_eq!(difference("3", "-2"), Ok(5));
+assert_eq!(difference("3", "?"), Err((String::from("outlet"), Fault::Invalid)));
 ```
 
-`take(3)` after `filter` stops after three *slow* requests; before `filter` it would look at only the first three requests. `.iter()` borrows elements, `.iter_mut()` lets you change them, and `.into_iter()` on an owned `Vec` consumes it.
+Read the first line of the body in three steps. `decode` returns a `Result<i32, Fault>`. The method `map_err` applies the small function `|e| (String::from("inlet"), e)` only on failure. This **closure** takes one argument between the bars and produces a pair. Finally, `?` extracts a successful integer or immediately returns the error from `difference`. If the first line fails, the second is never parsed. Here we assume the difference fits in `i32`.
 
-## Where does ? stop?
+**Scale to a batch.** When the source is a list, use the packet position as context. The method `iter()` borrows each element and `enumerate()` pairs it with a zero-based `usize` index.
+
+```rust
+let packets = ["3", "?", "7"];
+for (i, line) in packets.iter().enumerate() {
+    let result = decode(line).map_err(|_| i);
+    println!("{result:?}");
+}
+```
+
+Here `|_| i` ignores the fault and uses the current index from the loop. Without `?` the loop prints all three results, `Ok(3)`, `Err(1)` and `Ok(7)`. In the lab, decide where to stop and return the index instead. Parse directly to enforce the lab's stricter whitespace rule.
+
+## Trace two different failures
 id: early_exit
 difficulty: easy
-minutes: 2
-concepts: Result, short circuiting
+minutes: 3
+concepts: Result, short circuiting, closures
+
+`decode` trims whitespace, returns `Err(Fault::Empty)` for empty text and `Err(Fault::Invalid)` for a malformed integer. The function below adds a sensor name to each failure. What does `difference("  ", "oops")` return?
 
 ```rust
-fn total(lines: &[&str]) -> Result<i32, ParseIntError> {
-    let mut sum = 0;
-    for line in lines {
-        sum += line.parse::<i32>()?;
-    }
-    Ok(sum)
+fn difference(a: &str, b: &str) -> Result<i32, (String, Fault)> {
+    let left = decode(a).map_err(|e| (String::from("inlet"), e))?;
+    let right = decode(b).map_err(|e| (String::from("outlet"), e))?;
+    Ok(left - right)
 }
 ```
 
-`total(&["4", "x", "", "5"])` returns what?
-
 ### Choices
-- [ ] `Ok(9)`
-- [x] the error from parsing `"x"`
-- [ ] the error from parsing `""`
-- [ ] it panics
+- [ ] `Err((String::from("outlet"), Fault::Invalid))`
+- [x] `Err((String::from("inlet"), Fault::Empty))`
+- [ ] `Err(Fault::Empty)`
 
 ### Explanation
-`?` returns at the first error. The empty string and `"5"` are never parsed.
+Trimming leaves the inlet empty. The first `map_err` attaches the inlet name before `?` returns the pair. The outlet is never parsed. A bare fault would have the wrong error type.
 
 ## Find the first broken packet
 id: packet_error
@@ -643,6 +961,57 @@ fn solve(xs: &[String]) -> Result<i32, usize> {
     Ok(sum)
 }
 ```
+
+## Follow an item through an iterator
+id: rust_iterators
+minutes: 10
+summary: Translate a loop into a lazy pipeline and track the type each closure receives.
+concepts: closures, iterators, filter, map, collect, ownership
+
+The monitor needs the sum of doubled nonnegative readings. Start with the loop so you can see when each operation runs.
+
+```rust
+let xs = vec![3, -2, 0, 7];
+let floor = 0;
+let mut total = 0;
+for &x in &xs {
+    if x >= floor { total += x * 2; }
+}
+assert_eq!(total, 20);
+```
+
+The same calculation can describe the selection, transformation and reduction separately. The closure `|&x| x >= floor` borrows `floor` from its surroundings. The closure `|x| x * 2` needs only its argument.
+
+```rust
+let doubled = xs.iter().copied()
+    .filter(|&x| x >= floor)
+    .map(|x| x * 2);
+
+let sum: i32 = doubled.sum();
+assert_eq!(sum, total);
+assert_eq!(xs.len(), 4);
+```
+
+| Stage | Type passed on | What happens to the input |
+|---|---|---|
+| `xs.iter()` | `&i32` | Borrow each element |
+| `.copied()` | `i32` | Copy one integer at a time |
+| `.filter(...)` | `i32` | Test a reference to the item and keep 3, 0 and 7 |
+| `.map(...)` | `i32` | Take each survivor by value and yield 6, 0 and 14 |
+| `.sum()` | `i32` | Consume the iterator and return 20 |
+
+**Read the table one item at a time.** Creating `doubled` performs no multiplications. The first request from `sum` produces 6. The next skips −2 and produces 0. The third produces 14. No intermediate vector is needed. Once `sum` consumes `doubled`, build a new iterator to traverse `xs` again.
+
+**Place the limit deliberately.** `take(n)` stops requesting items after receiving `n` of them. `collect` builds a collection, and the annotation `Vec<_>` lets Rust infer the element type.
+
+```rust
+let a: Vec<_> = xs.iter().copied().take(2).filter(|&x| x >= floor).collect();
+let b: Vec<_> = xs.iter().copied().filter(|&x| x >= floor).take(2).collect();
+assert_eq!(a, [3]);
+assert_eq!(b, [3, 0]);
+```
+
+The first pipeline spends one of its two slots on −2. The second keeps looking until it finds the zero. Both leave the vector usable. To edit the original elements choose `xs.iter_mut()` on a mutable vector. To transfer ownership of the items, use `xs.into_iter()` on the owned vector. That distinction matters for `Vec<String>`, whose elements cannot be implicitly copied.
 
 ## Extract the first three alerts
 id: alerts
@@ -854,6 +1223,10 @@ cpu,zone=b,host=a usage=0.5,n=3i 1700
 | fields | `usage` → `0.5` (no `i`: f64), `n` → `"3"` after `strip_suffix('i')` → `3i64` → `3.0` |
 | fields, sorted | `[("n",3.0), ("usage",0.5)]` |
 | timestamp | `1700` |
+
+**Parse at string boundaries.** `split_once` and `strip_suffix` return slices at valid UTF-8 boundaries. Indexing a string with hand-computed byte offsets can panic if a boundary cuts through a character. `.ok_or(i)?` turns a missing part into an indexed failure, while `.map_err(|_| i)?` translates a parsing failure. For an expensive error value, `ok_or_else` builds it only when needed.
+
+A successful float parse can still produce infinity or NaN. Check `is_finite()` before aggregation. Integer parsing accepts `+5` but rejects surrounding spaces, underscores and out-of-range values.
 
 Every stage borrows from `line` until the final `Point` copies the strings it keeps.
 
@@ -1188,8 +1561,48 @@ fn parse(line: &str) -> Result<Point, LineError> {
 }
 ```
 
-# 3 · Collections and lifetimes
-Aggregate millions of points without cloning a string per point.
+# 4 · Collections and lifetimes
+Tie returned views to their inputs and group points using borrowed map keys.
+
+## Return a view without copying
+id: rust_lifetimes
+minutes: 9
+summary: Compare an inferred lifetime with a named one and decide when the caller needs ownership.
+concepts: lifetimes, borrowing, slices, elision, ownership
+
+The monitor can inspect just the first two readings of a large batch. Returning a slice avoids allocating or copying its contents.
+
+```rust
+fn preview(xs: &[i32]) -> &[i32] {
+    &xs[..xs.len().min(2)]
+}
+
+let batch = vec![3, 5, 7];
+assert_eq!(preview(&batch), &[3, 5]);
+assert_eq!(preview(&[]), &[]);
+```
+
+There is one input reference, so Rust can infer which borrow the output depends on. This is **lifetime elision**. The full signature is `fn preview<'a>(xs: &'a [i32]) -> &'a [i32]`. The name `'a` describes the span over which the reference must remain valid. It costs no runtime storage.
+
+**Two possible sources.** Now return the longer of two slices. With two input references, the compiler needs the relationship spelled out. Both inputs must remain valid for the time the caller uses the result.
+
+```rust
+fn longer<'a>(a: &'a [i32], b: &'a [i32]) -> &'a [i32] {
+    if a.len() >= b.len() { a } else { b }
+}
+
+let saved;
+{
+    let temporary = vec![8, 9];
+    let view = longer(&batch, &temporary);
+    saved = view.to_vec();
+}
+assert_eq!(saved, [3, 5, 7]);
+```
+
+The two vectors can live for different lengths of time. `'a` can fit inside the overlap. Inside the braces both vectors are alive, so the caller can read `view`. After the closing brace, `temporary` is gone. Replacing `saved = view.to_vec()` with `saved = view` would make the last assertion fail to compile, even though this batch wins the comparison. Callers rely on the signature, which permits either input to win.
+
+**Choose the contract.** Process a view inside the shared lifetime to avoid copying. If data must survive both inputs, return an owned vector or move an input into the function. A lifetime annotation cannot make local storage live longer. The same limit applies when sending work to a thread.
 
 ## Maps that borrow
 id: rust_collections
@@ -1202,21 +1615,19 @@ concepts: HashMap, BTreeMap, entry API, lifetimes, integer division
 The entry API does lookup and insert in one step:
 
 ```rust
+use std::collections::HashMap;
+
+let names = [String::from("cpu"), String::from("gpu"), String::from("cpu")];
 let mut count: HashMap<&str, u64> = HashMap::new();
-for name in names {
-    *count.entry(name).or_insert(0) += 1;
+for name in &names {
+    *count.entry(name.as_str()).or_insert(0) += 1;
 }
+assert_eq!(count.get("cpu"), Some(&2));
 ```
+
+`use` brings `HashMap` into scope. The key is a text slice and the count is an unsigned 64-bit integer. `entry` locates the key. `or_insert(0)` initializes a missing count and returns a mutable reference either way. The `*` updates that slot directly.
 
 Keys can **borrow** from the input. `HashMap<&str, u64>` above stores no strings: each key points into `names`. The compiler checks that `count` doesn't outlive `names`. Clone to `String` only for what you return.
-
-When a function returns a reference, its signature says which input it borrows from:
-
-```rust
-fn longest<'a>(a: &'a str, b: &'a str) -> &'a str { if a.len() >= b.len() { a } else { b } }
-```
-
-`'a` names a region where both inputs are alive. It never extends a lifetime; it only lets the compiler check the caller.
 
 Integer division truncates toward zero: `-7 / 60 == 0`. To put timestamp −7 in the bucket that starts at −60, use `div_euclid`: `(-7i64).div_euclid(60) * 60 == -60`. `rem_euclid` is the matching non-negative remainder.
 
@@ -1389,36 +1800,63 @@ fn solve(points: &[(String, i64, i64)], width: i64) -> Vec<Bucket> {
 }
 ```
 
-# 4 · Traits and streaming state
-Put the algorithm behind a trait, and keep only the state it needs.
+# 5 · Traits and streaming state
+Apply interchangeable alarm rules and maintain a sliding maximum with a deque.
 
-## Traits, generics and VecDeque
+## Make the alarm rule generic
 id: rust_traits
-minutes: 9
-summary: Define a trait, choose static or dynamic dispatch and keep a monotonic deque.
-concepts: traits, generics, dyn, VecDeque, amortized analysis
+minutes: 10
+summary: Turn a concrete method into a trait and use a bound to write one counter for several rules.
+concepts: structs, generics, traits, trait bounds, dynamic dispatch
 
-A trait names behavior. The pipeline depends on the trait, not on a concrete aggregator:
+A closure works well for a local filter. A configurable alarm also needs a name, stored settings and a rule that several callers can reuse. Start with the one operation every alarm must provide.
 
 ```rust
-trait Aggregate {
-    fn push(&mut self, ts: i64, value: i64) -> i64;
+trait Alarm {
+    fn fires(&self, x: i32) -> bool;
 }
 
-fn run<A: Aggregate>(agg: &mut A, points: &[(i64, i64)]) -> Vec<i64> {
-    points.iter().map(|&(t, v)| agg.push(t, v)).collect()
+struct Below { limit: i32 }
+struct Equal { target: i32 }
+
+impl Alarm for Below {
+    fn fires(&self, x: i32) -> bool { x < self.limit }
+}
+
+impl Alarm for Equal {
+    fn fires(&self, x: i32) -> bool { x == self.target }
 }
 ```
 
-`A: Aggregate` is static dispatch: the compiler generates a copy of `run` per concrete type and can inline `push`. `&mut dyn Aggregate` is dynamic dispatch through a vtable: one copy of `run`, and the concrete type can be chosen at runtime (from a config file, for example). Use generics in hot loops and `dyn` at configuration boundaries.
+The semicolon in the trait declares a required method. Each `impl Alarm for ...` supplies a body. Both methods inspect their own settings through `&self`. The caller can now ask any alarm about a reading without knowing which fields it has.
 
-A sliding-window maximum over the last `w` milliseconds needs only the points that could still become the maximum. Keep them in a `VecDeque` with values **strictly decreasing** from front to back:
+```rust
+fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
+    xs.iter().filter(|&&x| alarm.fires(x)).count()
+}
 
-1. Pop from the front while the front timestamp is out of the window.
-2. Pop from the back while the back value is ≤ the new value. Those points are older and not larger, so they can never be the maximum again.
-3. Push the new point. The front is the maximum.
+let xs = [-2, 0, 0, 7];
+let cold = Below { limit: 0 };
+let zero = Equal { target: 0 };
+assert_eq!(count(&xs, &cold), 1);
+assert_eq!(count(&xs, &zero), 2);
+```
 
-Each point is pushed once and popped at most once, so the total cost over `n` points is O(n), even though one push can pop many points.
+**Read the bound.** `<A>` introduces a type parameter. Adding `: Alarm` requires that type to implement the trait, so the compiler knows `alarm.fires(x)` is available. Rust infers `A = Below` for the first call and `A = Equal` for the second. It can generate specialized code for each concrete type. This is static dispatch.
+
+**Read the pattern.** This time `iter()` yields `&i32` directly. The filter borrows each item for its test, so the closure receives `&&i32`. The pattern `&&x` copies the integer through both layers. Inserting `.copied()` before the filter would leave just one layer.
+
+**Choose at runtime.** A single collection can hold references to different alarms through a trait object. A call through `&dyn Alarm` uses dynamic dispatch to select the implementation for that value.
+
+```rust
+let rules: [&dyn Alarm; 2] = [&cold, &zero];
+let hits: Vec<_> = rules.iter().map(|rule| rule.fires(0)).collect();
+assert_eq!(hits, [false, true]);
+```
+
+The next lab adds a third rule. The boolean operator `||` accepts either condition, `&&` requires both and `!` negates a boolean.
+
+For a stateful aggregator, replace `fires(&self, x)` with a method such as `push(&mut self, ts, value)` on a trait called `Aggregate`. The same distinction applies. A generic `A: Aggregate` fixes one concrete type for a call. A `Box<dyn Aggregate>` owns a dynamically chosen implementation, and a vector of those boxes can store different implementations together.
 
 ## Choose the dispatch
 id: dispatch_match
@@ -1538,6 +1976,46 @@ fn count<A: Alarm>(xs: &[i32], alarm: &A) -> usize {
     xs.iter().filter(|&&x| alarm.fires(x)).count()
 }
 ```
+
+## Keep candidates for a sliding maximum
+id: rust_deque
+minutes: 6
+summary: Update an aggregator with a double-ended queue and account for each discarded reading.
+concepts: traits, generics, VecDeque, amortized analysis
+
+The alarm counter borrowed a fixed rule. A streaming aggregator changes on every call. The pattern `&(t, v)` unpacks a borrowed pair. The closure borrows `agg` exclusively to update it as `collect` requests each result.
+
+```rust
+trait Aggregate {
+    fn push(&mut self, ts: i64, value: i64) -> i64;
+}
+
+fn run<A: Aggregate>(agg: &mut A, points: &[(i64, i64)]) -> Vec<i64> {
+    points.iter().map(|&(t, v)| agg.push(t, v)).collect()
+}
+
+struct Latest(i64);
+
+impl Aggregate for Latest {
+    fn push(&mut self, _ts: i64, value: i64) -> i64 {
+        self.0 = value;
+        self.0
+    }
+}
+
+let mut latest = Latest(0);
+assert_eq!(run(&mut latest, &[(0, 5), (3, 2)]), [5, 2]);
+```
+
+`Latest` is a tuple struct with one field, `self.0`. To remember more than one point, `std::collections::VecDeque` gives efficient access at both ends through `front`, `back`, `pop_front`, `pop_back` and `push_back`.
+
+A sliding-window maximum over the last `w` milliseconds needs only the points that could still become the maximum. Keep them in a `VecDeque` with values **strictly decreasing** from front to back:
+
+1. Pop from the front while the front timestamp is out of the window.
+2. Pop from the back while the back value is ≤ the new value. Those points are older and not larger, so they can never be the maximum again.
+3. Push the new point. The front is the maximum.
+
+Each point is pushed once and popped at most once, so the total cost over `n` points is O(n), even though one push can pop many points.
 
 ## Sliding-window maximum
 id: window_max
@@ -1752,36 +2230,40 @@ impl Aggregate for WindowMax {
 }
 ```
 
-# 5 · Concurrency
-The compiler rejects data races. It doesn't reject deadlocks or slow locks.
+# 6 · Concurrency
+Split a batch safely across workers and check when shared state requires synchronization.
 
-## Threads, Send and Sync
+## Borrow data across threads
 id: scoped_workers
-minutes: 9
-summary: Scoped threads, Send and Sync, Arc and Mutex, channels.
-concepts: threads, Send, Sync, Arc, Mutex, channels
+minutes: 11
+summary: Split a batch into disjoint slices and reason about when a worker must finish.
+concepts: threads, Send, Sync, borrowing
 
-`std::thread::spawn` requires a `'static` closure: the thread may outlive the caller, so it can't borrow the caller's locals. `std::thread::scope` joins every thread before it returns, so scoped threads **can** borrow:
+A worker started with `std::thread::spawn` may outlive its caller. Its closure must satisfy `'static`, so it can own a vector but cannot depend on a short borrow of a local array. If the caller needs to reuse the array, define a scope that guarantees the worker finishes in time.
+
+`std::thread::scope` is a function in the standard library's `thread` module. It calls the closure `|scope| { ... }` with a handle for starting workers. A `use std::thread;` import would shorten the path to `thread::scope`.
 
 ```rust
-let mut counts = [0u64; 4];
-let shards: Vec<&[u8]> = data.chunks(data.len() / 4 + 1).collect();
-std::thread::scope(|s| {
-    for (shard, slot) in shards.iter().zip(counts.iter_mut()) {
-        s.spawn(move || *slot = shard.iter().filter(|&&b| b == b'\n').count() as u64);
-    }
+let mut xs = [1, 2, 3, 4];
+std::thread::scope(|scope| {
+    let (left, right) = xs.split_at_mut(2);
+    scope.spawn(move || {
+        for x in left { *x *= 2; }
+    });
+    for x in right { *x += 1; }
 });
-let lines: u64 = counts.iter().sum();
+assert_eq!(xs, [2, 4, 4, 5]);
 ```
 
-Each thread gets its own `&mut` slot, so no lock is needed. Prefer this shape: split the data, give each thread exclusive output, combine at the end.
+**Track the two borrows.** `split_at_mut(2)` returns two exclusive references to disjoint regions. The worker doubles indices 0 and 1 while the calling thread increments indices 2 and 3. The `move ||` closure takes no arguments and captures `left` by value. What moves is the reference. The array stays with its owner.
 
-The two marker traits:
+The scope joins any outstanding workers before returning. That makes both halves available to the final assertion. Two distinct guarantees matter here. The slices prevent overlapping writes, and the scope keeps their storage alive.
 
-- `Send`: a value of the type may move to another thread. `thread::spawn` requires the closure, and so everything it captures, to be `Send`.
-- `Sync`: `&T` may be used from several threads at once. Formally, `T: Sync` exactly when `&T: Send`.
+**Read the thread bounds.** `Send` means ownership of a value can safely cross a thread boundary. `Sync` means a shared reference to the value can do so. When workers must update the same counter, `Arc<Mutex<T>>` combines shared ownership with a lock. This example needs neither because the workers have separate regions.
 
-The containers state their own bounds, and that is where most compile errors come from:
+**Scheduling** · Either half may finish first. The final assertion runs after both are done, so the result is deterministic. Thread startup can cost more than this small calculation.
+
+**Check the bounds on the container.**
 
 | Type | Is `Send` when | Is `Sync` when |
 |---|---|---|
@@ -1792,46 +2274,37 @@ The containers state their own bounds, and that is where most compile errors com
 
 `Arc<T>` needs `T: Sync` to be sent, because every clone hands another thread a shared `&T`. `Mutex<T>` needs only `T: Send`: the lock lets one thread at a time reach the value, so the value just has to be movable between threads. That is why `Arc<Mutex<T>>` works for any `T: Send`.
 
-Here is the bound failing:
+For example, `Arc<RefCell<i32>>` fails the `Send` bound because `RefCell` tracks its borrows without synchronization. To share a mutable count, protect it with a mutex.
 
 ```rust
-let hits = Arc::new(RefCell::new(0));
-let h = Arc::clone(&hits);
-std::thread::spawn(move || *h.borrow_mut() += 1);
+use std::sync::{Arc, Mutex};
+let hits = Arc::new(Mutex::new(0));
+let worker_hits = Arc::clone(&hits);
+let worker = std::thread::spawn(move || {
+    let mut guard = worker_hits.lock().unwrap();
+    *guard += 1;
+});
+worker.join().unwrap();
+assert_eq!(*hits.lock().unwrap(), 1);
 ```
 
-```text
-error[E0277]: `RefCell<i32>` cannot be shared between threads safely
-  = help: the trait `Sync` is not implemented for `RefCell<i32>`
-  = note: required because of the requirements on the impl of `Send` for `Arc<RefCell<i32>>`
-```
+`Arc::clone` shares ownership of the same allocation. The guard releases the lock when it leaves the closure. Here `unwrap` makes the demonstration fail immediately on a poisoned lock or a worker panic. In a service, decide how to handle both failures. Drop a guard before blocking on I/O or a channel send. A bounded `std::sync::mpsc::sync_channel(n)` makes senders wait when the consumer falls behind.
 
-`RefCell` counts its borrows with a plain integer, so two threads calling `borrow_mut` at once could both succeed. Replace it with `Mutex<i32>` (or `AtomicI64` for a counter) and it compiles.
-
-When threads truly share mutable state, use `Arc<Mutex<T>>` and hold the guard for as short a time as possible:
-
-```rust
-let total = { let mut g = state.lock().unwrap(); g.processed += n; g.processed };  // guard dropped here
-```
-
-Holding a `MutexGuard` across a slow call (I/O, a channel send that can block) serializes your threads or deadlocks them. For pipelines, `std::sync::mpsc::sync_channel(n)` gives a bounded queue with backpressure: senders block when the consumer falls behind.
-
-## Choose the safe handoff
+## Divide the work without copying
 id: thread_order
 difficulty: medium
-minutes: 3
-concepts: threads, lifetimes
+minutes: 4
+concepts: threads, ownership, mutable slices, lifetimes
 
-A worker must read half of a large `Vec<u8>` owned by the current function, without copying it, and the function needs the vector afterwards. Which compiles?
+A caller owns a local vector with an even number of readings. A worker must calibrate the first half in place while the caller calibrates the second half. The caller then needs the complete vector. Which design gives Rust enough information to verify both access and lifetime?
 
 ### Choices
-- [ ] `std::thread::spawn(move || count(&data[..half]))`
-- [x] `std::thread::scope(|s| { s.spawn(|| count(&data[..half])); });`
-- [ ] `std::thread::spawn(|| count(&data[..half]))`
-- [ ] Annotate the slice as `&'static [u8]`.
+- [ ] Use `split_at_mut`, move the left slice into `thread::spawn` and call `join` before the vector goes out of scope.
+- [x] Use `split_at_mut`, move the left slice into a scoped worker and use the right slice in the calling thread. Read the vector after the scope.
+- [ ] Create `&mut xs[..mid]` and `&mut xs[mid..]` separately, then pass the first to a scoped worker while using the second in the caller.
 
 ### Explanation
-`spawn` needs a `'static` closure, so it can't borrow `data`; with `move` it would take the vector and the function couldn't use it afterwards. A scope guarantees the thread finishes before `data` can be dropped.
+An ordinary `spawn` requires a `'static` closure even when the caller plans to join immediately. A scope handles the lifetime, but Rust cannot prove that two separate range indexing operations on the vector give disjoint mutable slices. `split_at_mut` supplies that guarantee in one operation.
 
 ## Send or Sync
 id: send_sync
@@ -1852,32 +2325,30 @@ Match each type to what you can do with it across threads.
 ### Explanation
 `Rc` uses a non-atomic reference count, so it's neither `Send` nor `Sync`. `RefCell` tracks borrows non-atomically: moving it to one thread is fine, sharing `&RefCell` between two is not.
 
-# 6 · Project · Alert with hysteresis
-A threshold alert that fires on one sample pages someone at 3 a.m. for noise. Production alerts require a streak, clear at a lower level and survive batch boundaries.
+# 7 · Project · Alert with hysteresis
+Detect incidents across batches, then handle noisy signals, gaps and late points.
 
-## Design the alert state machine
-id: alert_design
-minutes: 8
-summary: Pending, firing and resolved states, hysteresis, staleness and late samples.
-concepts: state machines, hysteresis, streaming
+## Write the state machine first
+id: log_design
+minutes: 6
+summary: Trace a burst of high readings and define exactly when an event occurs.
+concepts: state machines, invariants, testing
 
-The alert has three states. Samples arrive in batches. The state, including the last accepted timestamp, survives between batches.
+Use a boolean to detect a transition from inactive to active. A value **above 4** activates the detector, and a value at or below 4 resets it. For the first lab, each input is a complete recording. Start inactive and record only the first index of each consecutive run above the threshold. The next lab splits one recording into batches, so only the beginning of the stream resets the detector.
 
-| State | Sample | Next state | Event |
+| Index | Reading | Was active? | Action |
 |---|---|---|---|
-| Ok | value > `fire_above` | Pending(1), or Firing if `for_samples` = 1 | `Firing(ts)` if it fired |
-| Pending(n) | value > `fire_above`, no gap | Pending(n + 1), or Firing at `for_samples` | `Firing(ts)` if it fired |
-| Pending(n) | value ≤ `fire_above` | Ok | none |
-| Firing | value < `clear_below` | Ok | `Resolved(ts)` |
-| Firing | otherwise | Firing | none |
+| 0 | 7 | No | Emit 0 |
+| 1 | 8 | Yes | Stay active |
+| 2 | 4 | Yes | Reset |
+| 3 | 5 | No | Emit 3 |
+| 4 | 2 | Yes | Reset |
 
-Three details make it production-grade:
+Before processing an element, `active` describes the previous reading or starts false. First decide whether a transition occurred. Then set `active` to the current reading’s status. This same rule works across empty batches.
 
-- **Hysteresis.** `clear_below ≤ fire_above`. Between the two thresholds the alert keeps its state, so a value oscillating around one line doesn't flap.
-- **Staleness.** If the gap between this sample and the previous accepted sample is greater than `stale_after`, a Pending streak restarts: the new sample counts as the first of a new streak (if it is above `fire_above`) or returns to Ok. A Firing alert stays firing across gaps.
-- **Late samples.** A sample whose timestamp is not greater than the last accepted one is dropped entirely: no state change, and it doesn't update the last timestamp.
+**Why the split matters.** Calibration can run on two independent halves. Incident detection depends on the preceding sample. Split `[7, 8, 4, 5, 2]` after the 7 and let both halves start inactive. The second half reports 8 as a new incident, giving the incorrect global indices `[0, 1, 3]`. Carrying one boolean across the split restores `[0, 3]`.
 
-With `fire_above = 90`, `clear_below = 70`, `for_samples = 3`, `stale_after = 60` and samples `(0, 95) (30, 97) (60, 99) (90, 80) (120, 60)`, the alert fires at 60 and resolves at 120.
+**Connect the loop to the types.** In `for (i, &x) in xs.iter().enumerate()`, each item is a pair containing a `usize` index and a borrowed reading. The pattern copies the integer. The condition `x > 4 && !active` uses the prior state. The first lab returns `i32` indices, so `i as i32` is safe under the 10,000-reading limit. The streaming API keeps `usize` throughout.
 
 ## Find every incident start
 id: transitions
@@ -1957,6 +2428,44 @@ fn solve(xs: &[i32]) -> Vec<i32> {
     events
 }
 ```
+
+## Carry state across batches
+id: stream_state
+minutes: 7
+summary: Keep the detector alive while each borrowed batch comes and goes.
+concepts: Rust, structs, methods, streaming
+
+Split one input into `[5, 7]`, an empty batch and `[6, 4, 9]`. Resetting the detector at each call incorrectly counts 6 as a new incident. Store the active flag and position in a struct. Each method call borrows only its current input slice.
+
+```rust
+#[derive(Default)]
+struct Cursor {
+    next: usize,
+}
+
+impl Cursor {
+    fn advance(&mut self, xs: &[i32]) -> usize {
+        let start = self.next;
+        self.next += xs.len();
+        start
+    }
+}
+
+let mut cursor = Cursor::default();
+assert_eq!(cursor.advance(&[5, 7]), 0);
+assert_eq!(cursor.advance(&[]), 2);
+assert_eq!(cursor.advance(&[6, 4, 9]), 2);
+```
+
+`#[derive(Default)]` generates a `default()` constructor using each field’s default value. For `usize` that is zero, and for `bool` it is `false`. `&mut self` gives the method exclusive access to the cursor. After each call the caller can discard the slice. Add a boolean field to carry the last reading’s alarm status in the same way. An empty batch changes neither field.
+
+**Predict** · Which two global indices should appear in the log?
+
+<details><summary>Show the reasoning</summary>
+
+Indices 0 and 4. The third batch starts at offset 2 and the last high reading has local index 2. Its global position is 2 + 2.
+
+</details>
 
 ## Stream events across batch boundaries
 id: stream_log
@@ -2076,6 +2585,30 @@ impl Monitor {
     }
 }
 ```
+
+## Design the alert state machine
+id: alert_design
+minutes: 8
+summary: Pending, firing and resolved states, hysteresis, staleness and late samples.
+concepts: state machines, hysteresis, streaming
+
+The simple monitor fires on the first high reading. A noisy signal can make that detector fire and clear repeatedly. The final monitor waits for a streak and uses a lower threshold to clear. Its alert has three states. Samples arrive in batches. The state, including the last accepted timestamp, survives between batches.
+
+| State | Sample | Next state | Event |
+|---|---|---|---|
+| Ok | value > `fire_above` | Pending(1), or Firing if `for_samples` = 1 | `Firing(ts)` if it fired |
+| Pending(n) | value > `fire_above`, no gap | Pending(n + 1), or Firing at `for_samples` | `Firing(ts)` if it fired |
+| Pending(n) | value ≤ `fire_above` | Ok | none |
+| Firing | value < `clear_below` | Ok | `Resolved(ts)` |
+| Firing | otherwise | Firing | none |
+
+Three details make it production-grade:
+
+- **Hysteresis.** `clear_below ≤ fire_above`. Between the two thresholds the alert keeps its state, so a value oscillating around one line doesn't flap.
+- **Staleness.** If the gap between this sample and the previous accepted sample is greater than `stale_after`, a Pending streak restarts: the new sample counts as the first of a new streak (if it is above `fire_above`) or returns to Ok. A Firing alert stays firing across gaps.
+- **Late samples.** A sample whose timestamp is not greater than the last accepted one is dropped entirely: no state change, and it doesn't update the last timestamp.
+
+With `fire_above = 90`, `clear_below = 70`, `for_samples = 3`, `stale_after = 60` and samples `(0, 95) (30, 97) (60, 99) (90, 80) (120, 60)`, the alert fires at 60 and resolves at 120.
 
 ## Trace the gap
 id: alert_trace

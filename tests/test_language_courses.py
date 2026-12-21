@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 6, "cpp": 7}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 6, "rust": 7, "cpp": 7}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,10 +33,11 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 17, "rust": 13, "cpp": 10}[course.id]
+    assert len(labs) == {"python": 17, "rust": 14, "cpp": 10}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "first_errors", "merge_logs", "box_office", "rate_limiter"],
-              "rust": ["count_late", "calibrate", "compact_series", "parse_field", "line_protocol", "transitions", "hysteresis"],
+              "rust": ["rust_program", "rust_loops", "packet_excess", "ownership", "count_late",
+                       "calibrate", "compact_series", "parse_field", "line_protocol", "transitions", "hysteresis"],
               "cpp": ["owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -50,6 +51,27 @@ def test_language_graders(course):
         pytest.skip(f"needs a compiler for {course.id}")
     result = validate(course.root)
     assert result["ok"] and not result["warnings"], result["checks"]
+
+
+@pytest.mark.skipif(not shutil.which("rustc"), reason="needs a Rust compiler")
+@pytest.mark.parametrize("course", ["rust"], indirect=True, scope="module")
+def test_rust_lesson_examples(course, tmp_path):
+    # Blocks on one lesson page share bindings. Run each page in its own scope.
+    examples = []
+    for slug in course.slugs():
+        if course.meta(slug)["kind"] != "lesson":
+            continue
+        blocks = re.findall(r"```rust\n(.*?)```", course.statement(slug), re.S)
+        if blocks:
+            body = "\n".join(blocks)
+            if "fn main()" in body:
+                body += "\nmain();"
+            examples.append(f"#[test]\nfn {slug}() {{\n{body}\n}}")
+    assert examples
+    binary = tmp_path / "lessons"
+    subprocess.run(["rustc", "--edition=2021", "--test", "-", "-o", str(binary)],
+                   input="\n".join(examples), text=True, check=True)
+    subprocess.run([str(binary)], check=True)
 
 
 @pytest.mark.skipif(not shutil.which("c++"), reason="needs a C++ compiler")
