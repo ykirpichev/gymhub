@@ -710,6 +710,15 @@ def _lease_rules(store, worker: Worker, capabilities: dict | None, head_start: b
         # fresh sandbox (that is the isolation), only while the submitter has no worker of their own
         # online for it and is within today's allowance (gymhub/gpufallback.py). Nothing else.
         if fallback:
+            # A board-seeded course can be validated before it is public. Do
+            # not extend the member fallback to user-uploaded validation jobs.
+            if (job.get("action") == "validate" and (capabilities or {}).get("rattle_modal")
+                    and job.get("isolated") and routing.modal_rattle_job(job) and job.get("version_doc") and uid):
+                version = store.get("gym_versions", job["version_doc"]) or {}
+                return not (gpufallback.enabled() and version.get("source") == "repo"
+                            and version.get("gym") == "rattle" and version.get("uid") == uid
+                            and version.get("sha") == job["bundle"].get("sha")
+                            and not gpufallback.over_limit(store, uid))
             return not gpufallback.takes(store, job, worker.id, own_cache, host=capabilities)
         if gpufallback.scratchpad(job):
             return True

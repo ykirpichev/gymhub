@@ -73,7 +73,9 @@ def capabilities() -> dict:
     """What the host adds to its heartbeat when it grades GPU runs (the board routes by these)."""
     return {"gpus": [{"name": hardware(), "compute_capability": None, "memory_gb": None}], "tools": ["nvcc"],
             "bundles": True, "gpu_fallback": gpu(), "flash_gpus": list(flashgpu.DEVICES), "python_fallback": True,
-            "python_scratch": True}
+            "python_scratch": True,
+            **({"rattle_modal": True} if os.environ.get("GYMHUB_RATTLE_PREBUILT_ID") and
+               os.environ.get("GYMHUB_RATTLE_MODAL_IMAGE") == "prebuilt" else {})}
 
 
 def _tar(folder: Path) -> bytes:

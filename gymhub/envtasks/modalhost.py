@@ -622,6 +622,11 @@ def _run(job: dict, backend, gyms_dir: Path, live, log) -> dict:
         return taskhost.verify_job(job, backend.fetch_snapshot, gyms_dir, runtime="modal")
     if str(job.get("action", "")).startswith("session_") and sessions_enabled():
         return session_job(job, backend, gyms_dir, live)
+    if routing.modal_rattle_job(job) and modalgpu.enabled() and modalgpu.capabilities().get("rattle_modal"):
+        # Runner code lives on the task host, never in the board image.
+        import importlib
+
+        return importlib.import_module("gymhub.runner.modal_rattle").grade(job, backend)
     if job.get("action") in ("run", "test", "bench") and modalgpu.enabled():  # the cloud GPU fallback
         return modalgpu.grade(job, backend, log)
     # never ours: give it back as an error, not a verdict
