@@ -42,6 +42,19 @@ def test_public_board_is_indexed_at_its_domain(tmp_path, monkeypatch):
     assert "x-robots-tag" not in c.get("/privacy").headers
 
 
+def test_home_and_workspace_have_separate_metadata(tmp_path, monkeypatch):
+    c = TestClient(_board(tmp_path, monkeypatch), base_url="https://gymhub.dev")
+    home = c.get("/").text
+    assert "<title>GymHub · Programming" in home and 'og:title" content="GymHub · Programming' in home
+    assert "Rust, Go and Rattle" in home.split("</head>")[0]
+    intro = home.split('<main id="view">')[1].split("</main>")[0]
+    assert 'href="/gyms"' in intro and 'href="/papers"' in intro and "Rust, Go and Rattle" in intro
+    for path in ("/guest", "/guest/", "/?signin=1", "/static/index.html", "/unknown"):
+        page = c.get(path)
+        assert page.headers["x-robots-tag"] == "noindex"
+        assert 'rel="canonical"' not in page.text and 'id="home-intro"' not in page.text
+
+
 @pytest.mark.parametrize("auth", ["app", "iap", "dev"])
 def test_only_google_sign_in_sends_the_board_origin(tmp_path, monkeypatch, auth):
     c = TestClient(_board(tmp_path, monkeypatch, auth=auth), base_url="https://gymhub.dev")
