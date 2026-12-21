@@ -3,9 +3,7 @@ name: Terminal-Bench parity
 # local Docker on the runner, that GymHub's verdicts match the upstream run on the same inputs (untouched
 # workspace and the reference solution). No Modal, no cloud, no secrets, no schedule.
 on:
-  pull_request:
-    paths: ["gymhub/envtasks/terminalbench.py", "gymhub/envtasks/importer.py", "gymhub/envtasks/harbor.py",
-            "gymhub/envtasks/docker.py", "examples/terminal-bench/**", ".github/workflows/terminal-bench.yml"]
+  # Not on pull requests for now (too slow for PR CI, Yury 2026-12-21): run it by hand (Run workflow).
   workflow_dispatch:
     inputs:
       tasks:

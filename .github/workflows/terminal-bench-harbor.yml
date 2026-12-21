@@ -4,10 +4,7 @@ name: Terminal-Bench Harbor parity
 # reference and each wrong answer in examples/terminal-bench/wrong/. Local Docker on the runner; no Modal,
 # no secrets, no schedule. Harbor's telemetry is off. Only statuses and rewards leave the runner.
 on:
-  pull_request:
-    paths: ["examples/terminal-bench/**", ".github/workflows/terminal-bench-harbor.yml",
-            "gymhub/envtasks/terminalbench.py", "gymhub/envtasks/importer.py", "gymhub/envtasks/harbor.py",
-            "gymhub/envtasks/docker.py", "gymhub/envtasks/snapshot.py"]
+  # Not on pull requests for now (too slow for PR CI, Yury 2026-12-21): run it by hand (Run workflow).
   workflow_dispatch:
     inputs:
       tasks:
