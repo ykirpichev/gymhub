@@ -152,6 +152,7 @@ def test_modal_limits_and_teardown(monkeypatch):
     result = modal_rattle.run(None, job, lambda text: True, 300)
     assert not result[1]
     limits = modal.Sandbox.create.call_args.kwargs
+    assert "gpu" not in limits
     assert limits["block_network"] and limits["timeout"] == 300
     assert limits["cpu"] == (4, 4) and limits["memory"] == (16384, 16384)
     box.terminate.assert_called_once()
@@ -251,7 +252,7 @@ def test_hosted_rattle_leases_use_the_proof_grader(course, action, monkeypatch):
     from gymhub.envtasks import modalhost
     from gymhub.runner import bundles, modal_rattle
 
-    monkeypatch.setenv("GYMHUB_GPU_FALLBACK_IMAGE", "enabled")
+    monkeypatch.delenv("GYMHUB_GPU_FALLBACK_IMAGE", raising=False)
     monkeypatch.setenv("GYMHUB_RATTLE_MODAL_IMAGE", "prebuilt")
     monkeypatch.setenv("GYMHUB_RATTLE_PREBUILT_ID", "im-prepared")
     job = {"id": "id", "action": action, "gym": "rattle", "lang": "rattle" if action != "validate" else "",

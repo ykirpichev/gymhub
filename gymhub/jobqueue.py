@@ -171,6 +171,8 @@ def lease(
             hardware = f"NVIDIA {native} (Modal)"
         if (capabilities or {}).get("python_fallback") and doc.get("lang") == "python" and not (doc.get("requires") or {}).get("gpu"):
             hardware = "CPU (Modal)"
+        if (capabilities or {}).get("rattle_modal") and routing.modal_rattle_job(doc):
+            hardware = routing.RATTLE_MODAL_HARDWARE
         claimed = store.claim(
             "jobs", doc_id, {"status": "queued"},
             {"status": "running", "runner": worker, "host": name or worker, "via": None, "started_at": now(), "hardware": hardware,
