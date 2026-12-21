@@ -1,0 +1,62 @@
+# The tests recorded at 20 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
+# multi-process training, every grader of a course, the long browser walks of the board. Pull requests skip them so that
+# `tests` finishes in a minute or two; they run here after each merge to main, daily, on demand, and on a
+# pull request that moves the pinned gyms (most of them grade gym content).
+name: slow tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [gyms.lock, tests/durations.json, .github/workflows/slow-tests.yml]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slow-tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  slow:
+    name: slow (${{ matrix.shard }}/6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
+        run: python3 -m gymhub.gymsfetch
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
+      - name: Install
+        run: |
+          uv pip install --system --require-hashes -r deploy/requirements-study.txt
+          uv pip install --system torch numpy --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest pytest-xdist httpx PyYAML "psycopg[binary]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Slow tests
+        env:
+          GYMHUB_UI_CHECKS: required
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/6
+        run: python -m pytest -q -n auto -m slow --durations=0

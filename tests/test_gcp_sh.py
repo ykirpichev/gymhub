@@ -43,6 +43,18 @@ esac
 """
 
 
+# Python for gcp.sh: packing the courses and the worker bundle takes seconds per deploy and no test reads
+# them, so those steps only leave an empty stand-in; everything else runs on the real interpreter.
+FAKE_PYTHON = f"""#!/usr/bin/env bash
+case "$1 $2 $3" in
+  "-m gymhub.courses pack") mkdir -p "$4"; exit ;;
+  "-m gymhub.bundle "*) touch "$3"; exit ;;
+  "-m gymhub.gymsfetch ") exit ;;
+esac
+exec {sys.executable} "$@"
+"""
+
+
 @pytest.fixture()
 def gcp(tmp_path):
     if not shutil.which("bash") or (REPO / "deploy" / "gcp.env").exists():
@@ -53,9 +65,13 @@ def gcp(tmp_path):
     (bin_dir / "gcloud").chmod(0o755)
     (bin_dir / "curl").write_text(FAKE_CURL)
     (bin_dir / "curl").chmod(0o755)
+    (bin_dir / "python").write_text(FAKE_PYTHON)
+    (bin_dir / "python").chmod(0o755)
     log = tmp_path / "gcloud.log"
 
     def run(*args, **env):
+        if env.get("PYTHON", sys.executable) == sys.executable:
+            env["PYTHON"] = str(bin_dir / "python")
         log.write_text("")
         result = subprocess.run(
             ["bash", str(REPO / "deploy" / "gcp.sh"), *args], capture_output=True, text=True, timeout=60,

@@ -11,10 +11,23 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request cancels the run it replaces: runners are shared by every repository of the
+# account, and a stale run's jobs make the new run's wait in the queue.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  pytest:
+  pytest-shard:
+    # The suite split into equal-length shards on parallel runners (tests/conftest.py, GYMHUB_TEST_SHARD;
+    # tests/durations.json holds each slow test's recorded time). Each shard runs one test per core.
+    name: pytest (${{ matrix.shard }}/10)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
@@ -22,36 +35,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-      - name: Install standalone study reader build dependencies
-        run: python -m pip install --require-hashes -r deploy/requirements-study.txt
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            deploy/requirements-*.txt
       - name: Install
         run: |
-          python -m pip install --upgrade pip
-          pip install torch numpy --index-url https://download.pytorch.org/whl/cpu
-          pip install -r deploy/requirements-board.txt
-          pip install -e ".[hub]" pytest pytest-xdist httpx PyYAML "psycopg[binary]"
+          uv pip install --system --require-hashes -r deploy/requirements-study.txt
+          uv pip install --system torch numpy --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --system -r deploy/requirements-board.txt -e ".[hub]" pytest pytest-xdist httpx PyYAML "psycopg[binary]"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-1.63.0-chromium
       - name: Install Playwright and Chromium (browser checks of the board, tests/test_ui.py)
         run: |
           npm install --no-save --no-package-lock --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           echo "NODE_PATH=$RUNNER_TEMP/pw/node_modules" >> "$GITHUB_ENV"
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install chromium
+          # The runner image already has Chromium's libraries; apt (a minute or two of fonts) only if it won't start.
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node -e "require('playwright').chromium.launch().then(b => b.close())" \
+            || "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install-deps chromium
       - name: Validate the gym packages
+        if: matrix.shard == 1
         run: python -m gymhub.packages validate
       - name: Tests
         env:
           GYMHUB_UI_CHECKS: required
-        # In parallel, one worker per core: most tests wait on servers, agents and subprocesses.
-        run: python -m pytest -q -n auto --durations=15
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/10
+        run: python -m pytest -q -n auto -m "not slow" --durations=20
 
-  pool-postgres:
+  pytest:
+    # One check for branch protection: passes when every shard passed.
+    if: always()
+    needs: pytest-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.pytest-shard.result }}" = success
+
+  pool-postgres-shard:
     # The compute pool's server and database tests against Postgres, beside the main job instead of
-    # after it. Needs neither torch nor a browser.
+    # after it, on two runners (GYMHUB_TEST_SHARD). Needs neither torch nor a browser.
+    name: pool-postgres (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:17-alpine
@@ -74,7 +110,16 @@ jobs:
       - name: Compute pool tests on Postgres
         env:
           POOL_TEST_POSTGRES: postgresql://postgres:pool@localhost:5432/postgres
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/2
         run: python -m pytest -q -n auto tests/test_pool.py tests/test_pool_migrations.py tests/test_pool_executions.py tests/test_pool_execution_inventory.py tests/test_pool_execution_access.py tests/test_pool_execution_pool_admin.py tests/test_pool_execution_tickets.py tests/test_pool_execution_machine_guard.py
+
+  pool-postgres:
+    # One check for branch protection: passes when both shards passed.
+    if: always()
+    needs: pool-postgres-shard
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.pool-postgres-shard.result }}" = success
 
   envtasks-docker:
     # A1: exercise the four opt-in lifecycle tests on a real engine, serially because they share
@@ -230,11 +275,20 @@ jobs:
     # verifier execution"): generator, reference, parser and comparator run only in short-lived verifier
     # containers from a separate image; candidates in the @1 candidate image. The case-set key is the public
     # CI test key. A CI harness, not runtime qualification; no provider accounts or workloads.
+    # Split over three runners (GYMHUB_TEST_SHARD, tests/conftest.py); each checks its own count and that the
+    # whole set still holds all 44 tests.
+    name: native-bounded-verifier-docker (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       GYMHUB_NATIVE_BOUNDED_DOCKER: required
       GYMHUB_EXECUTOR: local
+      GYMHUB_TEST_SHARD: ${{ matrix.shard }}/3
+      GYMHUB_TEST_DURATIONS: none  # the main suite skips these tests, so their recorded times are not theirs
     steps:
       - uses: actions/checkout@v4
         with:
@@ -262,6 +316,10 @@ jobs:
         run: |
           # Failure details may contain case data; keep raw pytest/JUnit files on the disposable runner and
           # publish only fixed counts.
+          files="tests/test_native_bounded_docker.py tests/test_native_completion_docker.py"
+          total=$(GYMHUB_TEST_SHARD= python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
+          if [ "$total" != 44 ]; then echo "Bounded native verifier: $total/44 tests collected"; exit 1; fi
+          export EXPECTED=$(python -m pytest -q -p no:cacheprovider --collect-only $files | grep -c '::' || true)
           status=0
           # tests/test_native_completion_docker.py: the exemplar through the schema-1 Arena chain by the
           # CI-only harness (tests/native_completion_support.py); integration evidence, not C2 or a live path.
@@ -271,7 +329,7 @@ jobs:
           python - "$status" <<'PYCODE'
           import os, sys, xml.etree.ElementTree as ET
           from pathlib import Path
-          EXPECTED = 40 + 4  # bounded verifier acceptance + native completion integration
+          EXPECTED = int(os.environ["EXPECTED"])  # this shard's share of 40 bounded verifier + 4 completion tests
           try:
               cases = ET.parse(Path(os.environ["RUNNER_TEMP"]) / "bounded-tests.xml").findall(".//testcase")
               counts = {key: sum(case.find(key) is not None for case in cases)
@@ -280,7 +338,7 @@ jobs:
               print("Bounded native verifier report missing or invalid")
               sys.exit(1)
           ok = sys.argv[1] == "0" and len(cases) == EXPECTED and not any(counts.values())
-          summary = (f"Bounded native verifier: {len(cases)}/{EXPECTED} tests; "
+          summary = (f"Bounded native verifier, shard {os.environ['GYMHUB_TEST_SHARD']}: {len(cases)}/{EXPECTED} tests; "
                      f"{counts['failure']} failures, {counts['error']} errors, {counts['skipped']} skipped. "
                      f"Gate: {'passed' if ok else 'failed'}.\n")
           print(summary, end="")
