@@ -1136,23 +1136,34 @@ std::optional<int> solve(const std::vector<std::pair<int, int>>& xs) {
 ## Trace one FIX field
 id: field_trace
 minutes: 5
-summary: View boundaries for one tag=value field, and where from_chars stops on a bad tag.
+summary: View boundaries for one tag=value field, and the full check on from_chars.
 concepts: string_view, from_chars, parsing
 
-Take the message view `msg = "35=D|49=DESK7|"` and parse its first field. Offsets are byte positions in `msg`.
+Parse the first field of `35=D|49=DESK7|`. Offsets are byte positions from `base`, the start of the message:
 
-| Step | Code | Result |
-|---|---|---|
-| find the field end | `auto bar = msg.find('|')` | `3` |
-| the field | `auto field = msg.substr(0, bar)` | `"35=D"`, offsets 0 to 3 |
-| split at the first `=` | `auto eq = field.find('=')` | `2` |
-| tag text, value | `field.substr(0, eq)`, `field.substr(eq + 1)` | `"35"` (offsets 0 to 1), `"D"` (offset 3) |
-| parse the tag | `std::from_chars(tag.data(), tag.data() + tag.size(), n)` | `n == 35`, `ptr == tag.data() + 2`, the end |
-| next field | `msg.remove_prefix(bar + 1)` | `"49=DESK7|"` |
+```cpp
+std::string_view msg = "35=D|49=DESK7|";
+const char* base = msg.data();             // save it: remove_prefix moves msg.data()
 
-`value.data() == msg.data() + 3`: the value is a view into the message, not a copy. Nothing above allocates.
+auto bar = msg.find('|');                  // 4  (offset 3 is 'D')
+auto field = msg.substr(0, bar);           // "35=D", offsets 0..3
+auto eq = field.find('=');                 // 2
+auto tag = field.substr(0, eq);            // "35", offsets 0..1
+auto value = field.substr(eq + 1);         // "D", offset 3: value.data() == base + 3
 
-**The failure case.** For `"35x=D|"` the tag text is `"35x"`. `from_chars` reads `35`, stops at `x` and reports success: `ec == std::errc()`, `n == 35`, but `ptr == tag.data() + 2`, one short of the end. Checking only `ec` would accept tag 35. Checking `ptr == tag.data() + tag.size()` rejects it as a syntax error. The same check rejects an empty tag (`"=D"`), where `from_chars` fails with `errc::invalid_argument`.
+int n = 0;
+auto [ptr, ec] = std::from_chars(tag.data(), tag.data() + tag.size(), n);
+bool ok = ec == std::errc{} && ptr == tag.data() + tag.size();   // true, n == 35
+
+msg.remove_prefix(bar + 1);                // drops 5 bytes: msg == "49=DESK7|", msg.data() == base + 5
+```
+
+`value` still points at `base + 3` after the advance: it is a view into the message, not a copy, and nothing above allocates. Compare it with the saved `base`, because `msg.data()` has moved.
+
+**The failure cases.** Both halves of the success check matter:
+
+- Tag `"35x"` (from `35x=D|`): `from_chars` reads `35` and stops at `x`. `ec == std::errc{}` and `n == 35`, but `ptr == tag.data() + 2`, one short of the end. Only the pointer check rejects it.
+- Empty tag (from `=D|`): nothing to read, so `ptr` stays at the start, which is also the end. `ptr == end` is true; `ec == std::errc::invalid_argument` rejects it.
 
 ## Parse and verify a FIX message
 id: fix_fields
