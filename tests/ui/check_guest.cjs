@@ -31,11 +31,23 @@ async function check(browser, width) {
   await page.goto(base);
   await page.locator(".guest-start").waitFor();
   const headline = await page.locator(".welcome-intro h1").textContent();
-  assert.equal(headline, "Learn faster with practice that adapts to you.");
+  assert.equal(headline, "Solve hard problems with AI agents.");
   assert.equal(await page.locator(".footer-brand span").textContent(), headline);
-  assert.match(await page.locator(".welcome-intro").textContent(), /Build your own curriculum/);
+  assert.match(await page.locator(".welcome-intro").textContent(), /benchmark CUDA kernels on your own GPU/);
   await shot("welcome");
   assert.equal(await page.locator(".agent-story").count(), 0);
+  const preview = page.locator(".learning-preview");
+  const example = preview.locator("article:visible");
+  assert.match(await example.innerText(), /center_rows/);
+  for (const [name, text] of [["Context agents", /compatible/], ["Agentic study plans", /15 minutes/], ["AI Coach", /center_rows/]]) {
+    const choice = preview.getByRole("button", {name: new RegExp(name)});
+    await choice.press("Enter");
+    assert.equal(await choice.getAttribute("aria-pressed"), "true");
+    assert.equal(await preview.locator('[aria-pressed="true"]').count(), 1);
+    assert.match(await example.innerText(), text);
+    await shot("preview-" + name.split(" ")[0]);
+  }
+  assert.equal(await preview.getByRole("link", {name: /NumPy lab/}).getAttribute("href"), "/guest#/plans/numpy");
   const paper = page.locator(".paper-feature");
   assert.equal(await paper.locator("a.button").getAttribute("href"), "/guest#/papers/flash-attention/quick");
   await paper.locator("a.button").click();

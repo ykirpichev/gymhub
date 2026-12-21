@@ -186,7 +186,7 @@ const dailyPractice = (() => {
     offer("Practice",topics.map(t=>drill(t,false)));
     if (x.goal!=="lead" && !near) application();
     if (left>=10 && ["lead","engineering"].includes(x.goal))
-      offer("Challenge",[{title:"Fix the baggage bot",href:"#/tasks/engineering/prefix",minutes:10,why:"Lead a simulated team through a cache repair."},
+      offer("Challenge",[{title:"Fix the baggage bot",href:"#/tasks/engineering/prefix",minutes:10,why:"Find a cache bug and check the repair."},
         {title:"Audit a sales forecast",href:"#/tasks/review/forecast/1/team",minutes:10,why:"Check for information leaks with two teammates."}]);
     return result;
   }

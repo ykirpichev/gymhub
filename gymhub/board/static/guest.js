@@ -79,10 +79,10 @@ const guestPractice = (() => {
       </div>
       <div class="guest-choices">
         <a class="studio-feature pair-feature" href="#/tasks">
-          <span class="studio-kicker">${studioIcon("bot")} Simulations</span>
-          <h2>Explore the simulations</h2>
-          <p>Restore a service, debug a display or simulate a reef.</p>
-          <span class="button">${completed ? completed + " of " + total + " completed" : "Explore scenarios"} →</span></a>
+          <span class="studio-kicker">${studioIcon("code")} Practice</span>
+          <h2>Labs and skill rounds</h2>
+          <p>Trace a CUDA warp, debug a PyTorch gradient or fix a memory layout.</p>
+          <span class="button">${completed ? completed + " of " + total + " completed" : "Browse activities"} →</span></a>
         <a class="panel" href="#/plans/map"><span class="studio-mark purple">${studioIcon("layers")}</span>
           <h2>Adaptive drills</h2><p>Predict shapes, strides and gradients. Revisit missed predictions in your mistake notebook.</p><b>Pick a skill →</b></a>
         <a class="panel" href="#/plans/scratch"><span class="studio-mark blue">${studioIcon("terminal")}</span>

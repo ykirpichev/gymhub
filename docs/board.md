@@ -1,6 +1,6 @@
 # Using the board
 
-**What would you like to learn or practice?** On [Home](http://localhost:8080/), enter a goal such as “I want to understand NumPy broadcasting” and choose **Find practice**. GymHub matches your words to available lessons, exercises, drills and simulations in your browser. You can narrow the results by duration.
+**What would you like to learn or practice?** On [Home](http://localhost:8080/), enter a goal such as “I want to understand NumPy broadcasting” and choose **Find practice**. GymHub matches your words to available lessons, exercises, drills and labs in your browser. You can narrow the results by duration.
 
 If you’re signed in and have a plan saved in this browser, Home shows your next step and progress. It prioritizes the plan you last opened and resumes an unfinished step where you left off. Once you finish a plan, Home suggests another unfinished plan if you have one. Otherwise, you can review your work or choose **Explore another goal**. You can switch plans anytime under **My plans**.
 
@@ -169,7 +169,7 @@ For an ML coding interview, search for “ML interview” on Home or choose **ML
 
 Choose a day to jump ahead. **Mark as read** finishes a lesson and **Submit** records a graded attempt. Both plans use the same exercise progress. Reopen `/#/prep` to resume at the first unfinished session in your chosen plan. On the FlashAttention day, expand **Trace FlashAttention one tile at a time** to compare the running result to dense attention. Try masking future keys. The CUDA exercises use kernel fill-ins and CPU simulations. For hardware runs, open the CUDA kernels lab with an NVIDIA runner.
 
-Open **Try a 2-minute simulation** on the sign-in screen or go to `/static/try.html` on your board. Stop the retry storm by changing the retry budget, timeout and max retries. The browser runs this short simulation locally without a worker. The full Python exercise has a different workload and is graded separately.
+Open **Stop the retry storm** in Learn or go to `/static/try.html` on your board. Change the retry budget, timeout and max retries in the browser without a worker. The full Python exercise has a different workload and is graded separately.
 
 - **Learn** lets you search courses, exercises, paper paths, labs, simulations and benchmarks together. Filter by topic, format or course progress. Choose **All workspaces** for repository and team tasks when available.
 - **Guided practice** in Learn connects lessons to exercises in three paths covering retry storms, tail latency and LLM serving. Boards with workspace access also show repository and team tasks. The paths use available content, so a private board can show fewer steps. Follow **Next in path** to move across gyms. Ordinary course navigation stays within a gym.

@@ -2437,16 +2437,17 @@ async function renderSignIn(message = "") {
     <section class="signin landing-hero ${invite || courseEntry ? "joining" : ""}">
       ${goalIntro(true, invite || courseEntry)}
       <div class="signin-card">
+        ${invite || courseEntry ? "" : '<span class="logo big" aria-hidden="true"></span>'}
         <h2>${courseEntry ? "Sign in to continue the course" : "Sign in to GymHub"}</h2>
-        ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` : ""}
+        ${invite ? `<p class="invite-note">You have an invite. Sign in to accept it.</p>` :
+          courseEntry ? "" : '<p class="muted">Save your progress, build a study plan and connect your own CPU or GPU.</p>'}
         <div id="google-button"></div>
         <p class="signin-error" role="alert" id="signin-error">${esc(message)}</p>
         <p class="muted small">${config.open_signup ? "Free. Sign in with any Google account to start." : "Invite-only. If you don't have access, ask the board's admin for an invite link."}</p>
         <p class="muted small">By signing in you agree to the <a href="/terms">terms of use</a> and the <a href="/privacy">privacy policy</a>.</p>
       </div>
     </section>
-    ${invite || courseEntry ? "" : paperPaths.feature(true)}
-    ${landingSections(config)}`;
+    ${landingSections(config, invite || courseEntry)}`;
   bindGoal();
   renderShowcase();
   if (!config.google_client_id) {
@@ -2510,8 +2511,7 @@ async function renderLocalSignIn(config, invite, message = "") {
         <p class="muted small">${joining ? "Your name and password are kept by this board only." : "Invite-only. To join, or if you forgot your password, ask the board's admin for a link."}</p>
       </div>
     </section>
-    ${joining ? "" : paperPaths.feature(true)}
-    ${landingSections(config)}`;
+    ${landingSections(config, joining)}`;
   bindGoal();
   renderShowcase();
   document.getElementById("local-form").addEventListener("submit", async (event) => {
@@ -2539,13 +2539,14 @@ function tryChallengeLink() {
   return `<a class="button primary guest-start" href="/guest">Practice as a guest →</a>`;
 }
 
-function landingSections(config) {
+function landingSections(config, joining) {
   const source = config.source_url || "";
-  return `<section class="landing">
+  return `${joining ? "" : learningPreview(true) + computePreview(true) + paperPaths.feature(true)}
+  <section class="landing">
     <details class="fold"><summary>Explore the course catalog</summary>
       <div class="landing-gyms" id="landing-gyms"><p class="muted">Loading courses…</p></div>
     </details>
-    <a class="try-link" href="/static/try.html?guest=1">Try a 2-minute simulation</a>
+    <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">Research on active recall and spaced repetition</a>
     ${source ? `<a href="${esc(source)}" target="_blank" rel="noopener">Source and docs</a>` : ""}
   </section>`;
 }
@@ -2556,14 +2557,14 @@ async function renderShowcase() {
   const data = await api("/api/showcase").catch(() => null);
   if (!document.body.contains(slot)) return;
   if (!data || !data.gyms.length) {
-    slot.innerHTML = `<p class="muted">GPU kernels in CUDA, Triton and PyTorch; LLM internals in PyTorch; algorithms in Python and C++; ML and LLM fundamentals.</p>`;
+    slot.innerHTML = `<p class="muted">Write CUDA and Triton kernels, build attention layers in PyTorch or practice algorithms in Python and C++.</p>`;
     return;
   }
   const total = data.total_gyms > 1 ? `<p class="muted small landing-total">${data.total_exercises} exercises in ${data.total_gyms} courses.</p>` : "";
   slot.innerHTML = data.gyms.map((gym) => `
     <div class="landing-gym">
       <div class="landing-gym-head">${courseMark(gym)}<b>${esc(gym.title)}</b>${gym.gpu ? ` <span class="badge">NVIDIA GPU</span>` : ""}</div>
-      ${gym.description ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
+      ${gym.description && !/\bsimulat/i.test(gym.description) ? `<p class="muted small">${esc(gym.description)}</p>` : ""}
       <p class="small landing-gym-meta">${gym.problems} exercise${gym.problems === 1 ? "" : "s"}${gym.langs.length ? ` · ${gym.langs.map(esc).join(", ")}` : ""}</p>
     </div>`).join("") + total;
 }
@@ -2576,7 +2577,7 @@ function renderNoAccess(email, message) {
       <div class="signin-card">
         <span class="logo big"></span>
         <h1>GymHub</h1>
-        <p class="landing-tagline">Learn faster with practice that adapts to you.</p>
+        <p class="landing-tagline">Solve hard problems with AI agents.</p>
         ${tryChallengeLink()}
         <p>You are signed in as <b>${esc(email || "an unknown account")}</b>.</p>
         <p class="signin-error">${esc(message || "This board is invite-only.")}</p>

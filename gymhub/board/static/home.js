@@ -364,6 +364,8 @@ function studioIcon(name) {
     download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',
     bot: '<rect x="3" y="6" width="18" height="14" rx="4"/><path d="M12 6V3H9m-1 9v2m8-2v2M1 12v3m22-3v3"/>',
+    chat: '<path d="M5 17a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-6 4zM8 8h8m-8 4h5"/>',
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-12 5 2 2 4-4"/>',
     arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
     play: '<path d="M6 4v16l14-8z"/>',
     network: '<rect x="8" y="2" width="8" height="6" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/>',
@@ -432,6 +434,71 @@ function planIntro({plan, step, day, resume}) {
   </section>`;
 }
 
+// Fixed examples so visitors can explore the tools without an account or model calls.
+function learningPreview(visitor) {
+  const examples = [
+    {
+      name: "AI Coach", icon: "chat", title: "center_rows.py",
+      detail: "Ask the coach to review your code and explain the last failing test.",
+      body: `<pre><span>def</span> <b>center_rows</b>(x):
+    means = x.mean(axis=<em>1</em>)
+    <span>return</span> x - means</pre>
+        <div class="preview-error">Shape mismatch: (3, 4) and (3,)</div>
+        <p><b>Coach</b> NumPy compares shapes from the right, so 4 and 3 clash. How could you keep the column dimension so the means have shape <code>(3, 1)</code>?</p>`,
+    },
+    {
+      name: "Context agents", icon: "nodes", title: "NumPy · Broadcasting",
+      detail: "Select a formula or passage in a lesson and ask about it without leaving the page.",
+      body: `<blockquote>Two dimensions are compatible when they’re equal or <mark>one of them is 1</mark>.</blockquote>
+        <strong>Why can I subtract a single column from a 3 × 4 array?</strong>
+        <p><b>Context agent</b> With a <code>(3, 1)</code> column, NumPy reuses each row’s value across all four columns. You only need to store three values.</p>`,
+    },
+    {
+      name: "Agentic study plans", icon: "calendar", title: "NumPy · 3-day plan",
+      detail: "Tell an agent what you know, your goal and your time budget. Get daily lessons and exercises.",
+      body: `<blockquote>“I know Python. Help me learn NumPy broadcasting in 15 minutes a day.”</blockquote>
+        <ol>
+          <li>Predict the shape of a sum</li>
+          <li>Subtract the mean from each row</li>
+          <li>Debug a broadcasting error</li>
+        </ol>`,
+    },
+  ];
+  return `<section class="learning-preview" aria-labelledby="preview-heading">
+    <header><h2 id="preview-heading">How agents help you learn</h2>
+      <a href="${visitor ? "/guest" : ""}#/plans/numpy">Try the NumPy lab ${studioIcon("arrow")}</a></header>
+    <div class="preview-layout">
+      <div class="preview-choices" role="group" aria-label="Choose an example">
+        ${examples.map(({name, icon, detail}, i) => `
+          <button type="button" aria-pressed="${i === 0}" aria-controls="example-${i}">
+            ${studioIcon(icon)}<span><b>${name}</b><small>${detail}</small></span>${studioIcon("chevron")}
+          </button>`).join("")}
+      </div>
+      <div class="preview-window" aria-live="polite">
+        ${examples.map(({name, title, icon, detail, body}, i) => `
+          <article id="example-${i}" aria-label="${name} example" ${i ? "hidden" : ""}>
+            <div class="preview-summary">${detail}</div>
+            <header>${studioIcon(icon)} ${title}<small>Example</small></header>
+            ${body}
+          </article>`).join("")}
+      </div>
+    </div>
+    <small>AI features depend on your account and course.${visitor ? " Guest practice works without signing in." : ""}</small>
+  </section>`;
+}
+
+function computePreview(visitor) {
+  return `<section class="compute-preview" aria-labelledby="compute-heading">
+    <div class="studio-kicker">${studioIcon("chip")} GPU programming</div>
+    <h2 id="compute-heading">Bring your own hardware</h2>
+    <p>Connect your CPU or NVIDIA GPU with one Docker command. Measure memory bandwidth in a CUDA kernel or compare a Triton kernel with <code>torch.compile</code>.</p>
+    <div class="compute-links">
+      <a href="#/compute">${visitor ? "Sign in to connect a worker" : "Open Compute"} ${studioIcon("arrow")}</a>
+      <a href="${visitor ? "/guest" : ""}#/tasks/drill/gpu-layout">Trace a CUDA warp in your browser ${studioIcon("arrow")}</a>
+    </div>
+  </section>`;
+}
+
 // The public landing page and Home share the same local search.
 function goalIntro(visitor = false, joining = false, focus = null) {
   const prompt = joining ? "" : `<form class="goal-form">
@@ -443,47 +510,27 @@ function goalIntro(visitor = false, joining = false, focus = null) {
         </div>
       </form>
       <div class="goal-links">${visitor
-        ? `<a href="/gyms">Browse all courses</a><a class="guest-start" href="/guest">Practice as a guest</a><span>No sign-up needed</span>`
+        ? `<a href="/gyms">${studioIcon("layers")} Browse all courses</a>
+           <a class="guest-start" href="/guest">${studioIcon("book")} Practice as a guest</a>`
         : `<a href="#/papers">${studioIcon("book")} Predict a paper’s result</a>
            <a href="#/gyms" aria-label="Browse courses">${studioIcon("layers")} Courses</a>`}</div>`;
   const intro = visitor
     ? `<section class="studio-feature welcome-intro">
-       <h1>Learn faster with <span>practice that adapts to you.</span></h1>
-       <p>Build your own curriculum, from Python basics to GPU kernels. Solve problems and get feedback as you go.</p>
-       <p>GymHub uses your answers to suggest what to practice next and <a href="https://doi.org/10.1007/s10648-020-09572-8" target="_blank" rel="noopener noreferrer">spaced repetition</a> to bring back tricky questions sooner.</p>
+       <h1>Solve hard problems <span>with AI agents.</span></h1>
+       <p>Turn your goal into a ${joining ? "personal study plan" : '<a href="#/plans">personal study plan</a>'}. Debug PyTorch code with an AI coach and benchmark CUDA kernels on your own GPU.</p>
        ${prompt}</section>`
     : focus
       ? `${planIntro(focus)}
          <details class="panel studio-fold other-goal"><summary><h2>Explore another goal</h2>${studioIcon("chevron")}</summary>${prompt}</details>`
-      : `<section class="studio-feature studio-banner goal-banner">${prompt}</section>`;
+      : `<section class="studio-feature studio-banner goal-banner">
+          <p>${state.me?.plan_agent || state.me?.can_generate_plans
+            ? "Describe your goal and schedule. Choose <b>Create plan</b> to have an AI agent map out daily lessons and exercises."
+            : "Choose <b>Create plan</b> to organize a topic into daily lessons and exercises."}</p>
+          ${prompt}</section>`;
   return `<div class="goal-start">
     ${intro}
     <section class="goal-results" aria-live="polite" aria-label="Practice matches" hidden></section>
   </div>`;
-}
-
-function agentStory(visitor) {
-  const root = (visitor ? "/guest" : "") + "#/tasks/boxoffice/1/";
-  const modes = [
-    ["pair", "bot", "Pair up", "Set the queue speed and seat holds. Ask Theo to trace checkout."],
-    ["team", "network", "Lead a team", "Fit three agents’ proposals into one capacity budget. Test the full sale before opening the doors."],
-    ["solo", "code", "Solo", "Tune the queue, seat holds and checkout yourself. Compare your results with the team’s."]
-  ];
-  return `<section class="studio agent-story" aria-labelledby="story-title">
-    <div class="story-copy">
-      <div class="story-label">${studioIcon("bot")} Free practice with simulated agents</div>
-      <h2 id="story-title" tabindex="-1">Last 100 Seats</h2>
-      <p>Two ticket sales, 15 decisions. How many seats can you sell without charging anyone twice?</p>
-    </div>
-    <div class="story-tasks">
-      <h3 class="${visitor ? "" : "visually-hidden"}">Choose how to play</h3>
-      <div class="story-links">${modes.map(([mode, icon, title, detail]) => `
-        <a href="${root}${mode}">
-          <span class="story-icon">${studioIcon(icon)}</span>
-          <span><b>${title}</b>${detail}</span>${studioIcon("arrow")}
-        </a>`).join("")}</div>
-    </div>
-  </section>`;
 }
 
 // A course name can be the whole goal, or context for a more specific skill.
@@ -569,14 +616,11 @@ function goalMatches(goal, gyms, visitor, lab, discoveries = []) {
     if (covers(goalWords(library))) drills.push({title, href, library});
     else add(title, "Adaptive drill", href, id, library);
   }
-  add("Last 100 Seats · Pair up with Theo", "Human + agent collaboration",
-      base + "#/tasks/boxoffice/1/pair", "solve hard problems with AI agents teamwork pair human collaboration", "systems engineering");
   for (const item of practiceItems()) {
+    if (!["Interactive lab", "Skill round"].includes(item.format)) continue;
     if (item.href === "#/plans/numpy" && (lab || drills.length)) continue;
-    const context = item.format === "Agent simulation" ? "AI agent simulation collaboration delegation" : item.format;
-    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, context, item.minutes);
+    add(item.title, item.format + " · " + item.topic, base + item.href, item.topic, item.format, item.minutes);
   }
-  add("Stop the retry storm", "Reliability simulation", "/static/try.html" + (visitor ? "?guest=1" : ""), "retries latency", "reliability", 2);
   courses.sort((a,b) => Number(b.exact) - Number(a.exact));
   matches.sort((a,b) => b.hits - a.hits || Number(b.inCourse) - Number(a.inCourse) ||
     b.direct - a.direct || Number(a.offline) - Number(b.offline));
@@ -622,11 +666,39 @@ function bindGoal(gyms) {
   const form = view.querySelector(".goal-form");
   if (!form) return; // An invitation or password reset takes priority.
   const visitor = !gyms;
-  const story = view.querySelector(".agent-story");
-  if (story) view.querySelector(".story-jump").onclick = () => {
-    story.querySelector("h2").focus({preventScroll:true});
-    story.scrollIntoView({block:"start"});
-  };
+  const choices = view.querySelectorAll(".preview-choices button");
+  for (const choice of choices) {
+    choice.onclick = () => {
+      for (const button of choices) {
+        button.setAttribute("aria-pressed", String(button === choice));
+        document.getElementById(button.getAttribute("aria-controls")).hidden = button !== choice;
+      }
+    };
+  }
+  if (view.querySelector(".landing-hero")) {
+    // Jump within the page without replacing a pending post-login route.
+    for (const button of document.querySelectorAll(".landing-nav button")) {
+      button.onclick = () => {
+        const section = view.querySelector("." + button.dataset.section);
+        const title = section.querySelector("h2");
+        title.tabIndex = -1;
+        title.focus({preventScroll: true});
+        section.scrollIntoView();
+      };
+    }
+    // Keep the destination hash for the router, which starts after sign-in.
+    const heading = view.querySelector(".signin-card h2");
+    for (const link of view.querySelectorAll('a[href="#/plans"], a[href="#/compute"]')) {
+      const title = link.hash === "#/plans" ? "Sign in to open Plans" : "Sign in to open Compute";
+      if (location.hash === link.hash) heading.textContent = title;
+      link.onclick = event => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        heading.textContent = title;
+        heading.tabIndex = -1;
+        heading.focus();
+      };
+    }
+  }
   // Search all published activities, including those outside the scratchpad planner.
   let guestCatalog;
   async function guestCourses() {
@@ -797,6 +869,8 @@ async function renderHome() {
     : "";
 
   const {last} = summary;
+  const firstVisit = !focus && !last;
+  const hasAgents = state.me.plan_agent || state.me.can_generate_plans || gyms.some(g => g.tutor || studyPlans.canAsk(g.id));
   const resume = !focus?.step && last && !last.solved
     ? `<a class="home-resume" href="#/gym/${encodeURIComponent(last.gym.id)}/${encodeURIComponent(last.problem.slug)}">
         ${courseMark(last.gym)}<span><small>Resume · ${esc(last.gym.title)}</small><b>${esc(last.problem.title)}</b></span>${studioIcon("arrow")}</a>`
@@ -806,6 +880,8 @@ async function renderHome() {
     ${homeStart(focus)}
     ${guestTransfer.summary()}
     ${resume}
+    ${firstVisit && hasAgents ? learningPreview(false) : ""}
+    ${firstVisit && state.me.can_run ? computePreview(false) : ""}
     ${!focus ? paperPaths.feature(false) : ""}
     ${!focus ? ml100.entry(gyms) : ""}
     ${reviewSection(data.reviews)}
@@ -832,7 +908,7 @@ async function renderHome() {
         </div>
       </section>
     </details>
-    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and simulations. <a href="#/compute">Set up a worker</a></p>' : ""}
+    ${!gyms.length ? '<p class="muted">No courses are published yet. You can still practice with drills and labs. <a href="#/compute">Set up a worker</a></p>' : ""}
   </div>`;
   dailyPractice.mount(view.querySelector("[data-today]"),focus,state.me.can_run ? data.reviews?.due : []);
   bindGoal(gyms);

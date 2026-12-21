@@ -21,8 +21,8 @@ from fastapi.responses import PlainTextResponse, Response
 router = APIRouter()
 
 SITEMAP_PATHS = ("/", "/static/try.html", "/privacy", "/terms")
-DESCRIPTION = ("Learn faster with practice that adapts to you. Build your own curriculum, "
-               "solve coding problems, and use feedback to decide what to practice next.")
+DESCRIPTION = ("Practice engineering with AI agents. Build a personal study plan, get feedback on "
+               "failing code and benchmark CUDA and Triton kernels on your own GPU.")
 
 
 def public_url() -> str:
