@@ -1560,6 +1560,13 @@ def _finished_job(user: User, request: "JobRequest", output: str, revision: str 
 @app.post("/api/jobs")
 def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # also personal API tokens (gymhub.cli)
     workers.record_activity(user)
+    # An explicit API action fails closed on old boards. Use Run's short retention,
+    # quotas and cancellation, without saving a solution or fetching a gym bundle.
+    scratch = request.action == "scratch"
+    if scratch:
+        if request.lang != "python" or not (request.code or "").strip() or not gpufallback.chosen({"target": request.target}):
+            raise HTTPException(400, "Choose a Modal sandbox and enter Python code to run.")
+        request = request.model_copy(update={"action": "run", "options": {}})
     # A distinct API action fails closed on older boards. Runners still receive
     # a regular bench job, always with its own scratch file and progress.
     comparison = request.action == "compare"
@@ -1581,12 +1588,12 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         raise HTTPException(404, "Unknown exercise")
     if request.action == "run" and request.code is None:
         raise HTTPException(400, "Run needs the code to run")
-    if request.action != "hint" and request.lang not in problem.get("langs", []):
+    if not scratch and request.action != "hint" and request.lang not in problem.get("langs", []):
         raise HTTPException(400, f"{request.slug} has no language {request.lang!r}")
     owner = not uses_workspace(user, gym_doc)
     # Re-solving from scratch (spaced review): a scratch run that never replaces the saved solution.
     review = request.action == "test" and request.options.get("review") is True and request.code is not None
-    isolated = not owner or review or comparison
+    isolated = not owner or review or comparison or scratch
     check = None
     if "check_id" in request.options:
         check = (store.get("reviews", f"{user.uid}__{request.gym}__{request.slug}") or {}).get("check")
@@ -1597,9 +1604,11 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         reviews.assisted(store, user.uid, request.gym, request.slug)
     requires = routing.requirements(request.gym, gym_doc, request.lang)
     # An uploaded gym's jobs grade with the version the learner is looking at.
-    bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
+    bundle = (gym_doc or {}).get("bundle") if not scratch and gymversions.is_bundle_gym(gym_doc) else None
     routed = {"gym": request.gym, "slug": request.slug, "lang": request.lang, "action": request.action, "uid": user.uid,
               "isolated": isolated, "requires": requires, "bundle": bundle}
+    if scratch:
+        routed["options"] = {"scratchpad": True}
     target = request.target if request.action in RUN_ACTIONS and request.target else None
     from gymhub import flashgpu
 
@@ -1645,6 +1654,8 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
         options["review"] = True
     if comparison:
         options = {"comparison": True, "runs": 7}
+    if scratch:
+        options = routed["options"]
     if request.action == "run" and request.options.get("cases"):
         cases = request.options["cases"]
         if not isinstance(cases, list) or len(cases) > 20 or len(json.dumps(cases)) > 64_000:
@@ -1679,6 +1690,9 @@ def create_job(request: JobRequest, user: User = Depends(auth.publisher)):  # al
     health.log_created(job_id, {"uid": user.uid, "gym": request.gym, "slug": request.slug, "lang": request.lang,
                                 "action": request.action, "isolated": isolated})
     reply = {"id": job_id, **({"revision": revision} if not owner and revision else {})}
+    if scratch:
+        gpufallback.wake_if_needed(store, routed)
+        return reply
     if target:
         warning = runtargets.waiting(store, routed)
         if gpufallback.chosen(routed):  # "Run on: Cloud T4": start the on-demand host now
@@ -1764,13 +1778,21 @@ def _no_machine_warning(user: User, gym: str, requires: dict, bundle: bool = Fal
 
 
 @app.get("/api/run-targets")
-def run_targets(gym: str, slug: str, lang: str = "", user: User = Depends(current_user)):
+def run_targets(gym: str, slug: str, lang: str = "", user: User = Depends(current_user), scratch: bool = False):
     """The "Run on" choices for an exercise: the machines this user's job could run on now."""
     gym_doc = require_gym(user, gym)
     if store.get("problems", problem_id(gym, slug)) is None:
         raise HTTPException(404, "Unknown exercise")
     if not auth.can_run(user):
         return {"choices": []}
+    if scratch:
+        requires = routing.requirements(gym, gym_doc, lang)
+        if lang != "python" or (requires["gpu"] and not user.is_admin):
+            return {"choices": []}
+        option = gpufallback.choice(store, {"gym": gym, "slug": slug, "lang": lang, "action": "run",
+                                            "uid": user.uid, "isolated": True, "options": {"scratchpad": True},
+                                            "requires": requires})
+        return {"choices": [option] if option else [], "scratch": True}
     bundle = (gym_doc or {}).get("bundle") if gymversions.is_bundle_gym(gym_doc) else None
     job = {"gym": gym, "slug": slug, "lang": lang, "action": "test", "uid": user.uid, "isolated": uses_workspace(user, gym_doc),
            "requires": routing.requirements(gym, gym_doc, lang), "bundle": bundle}
@@ -1855,7 +1877,7 @@ def cancel_job(job_id: str, user: User = Depends(auth.publisher)):  # also perso
     doc = _own_job(job_id, user)
     if doc.get("status") == "queued":
         end = {"status": "cancelled", "finished_at": now()}
-        if jobqueue.comparison(doc):
+        if jobqueue.comparison(doc) or gpufallback.scratchpad(doc):
             end["code"] = None
         if store.claim("jobs", job_id, {"status": "queued"}, end):
             health.log_finished(job_id, doc, end)

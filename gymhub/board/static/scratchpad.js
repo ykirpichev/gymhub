@@ -140,7 +140,41 @@ function mountEditorControls(host, editor) {
   update();
 }
 
-export function mountScratchpad(host, value, title, onOutput) {
+// Keep scratch runs out of submission notifications and course review tracking.
+// A Stop or navigation can race the initial POST. Cancel even if the ID arrives later.
+function modalRun({gym, slug}, target, source, receive) {
+  let id, closed = false, timer;
+  const cancel = () => api(`/api/jobs/${id}/cancel`, {method:"POST", keepalive:true}).catch(() => {});
+  async function poll() {
+    const job = await api(`/api/jobs/${id}`);
+    if (closed) return;
+    if (["done","error","cancelled"].includes(job.status)) {
+      closed = true;
+      receive({output:job.output || (job.ok ? "Done." : "Run stopped."), failed:!job.ok});
+    } else {
+      receive({stage:job.output || (job.status === "queued" ? "Waiting for Modal…" : "Starting sandbox…")});
+      timer = setTimeout(() => poll().catch(fail), 1000);
+    }
+  }
+  function close() {
+    clearTimeout(timer);
+    if (!closed && id) cancel();
+    closed = true;
+  }
+  function fail(error) {
+    if (closed) return;
+    close();
+    receive({failed:true, output:error.message || "Modal run failed. Try Browser."});
+  }
+  api("/api/jobs", {method:"POST", body:JSON.stringify({gym, slug, action:"scratch", lang:"python", code:source, target})})
+    .then(job => {
+      id = job.id;
+      return closed ? cancel() : poll();
+    }).catch(fail);
+  return {close};
+}
+
+export function mountScratchpad(host, value, title, onOutput, exercise) {
   host.innerHTML = `<div class="scratch-bar"><h2>Python scratchpad</h2>
       <div class="scratch-bar">
         <label class="scratch-number-toggle"><input type="checkbox" id="scratch-numbers" aria-controls="scratch-code">Line numbers</label>
@@ -151,6 +185,9 @@ export function mountScratchpad(host, value, title, onOutput) {
     <div class="scratch-bar">
       <button type="button" class="primary" id="scratch-run">Run</button>
       <span class="small muted scratch-key">${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+"}Enter</span>
+      <label class="scratch-runtime">Run on
+        <select id="scratch-run-on" aria-label="Run on" disabled><option value="">Browser</option></select>
+      </label>
       <button type="button" id="scratch-ask" hidden>Ask about line</button>
       <details class="menu scratch-more">
         <summary>More <span aria-hidden="true">▾</span></summary>
@@ -164,6 +201,7 @@ export function mountScratchpad(host, value, title, onOutput) {
         </div>
       </details>
     </div>
+    <p class="small muted" id="scratch-remote" hidden></p>
     <section class="scratch-debugger" hidden></section>
     <form class="scratch-prediction" hidden></form>
     <div class="scratch-result">
@@ -179,11 +217,11 @@ export function mountScratchpad(host, value, title, onOutput) {
     <details class="scratch-tool api-explorer" id="scratch-api" name="scratch-tool"><summary>API explorer</summary><div></div></details>
     <details class="scratch-tool study-visuals" id="scratch-viz" name="scratch-tool"><summary>Visualize arrays &amp; gradients</summary><div></div></details>
     <details class="scratch-tool small muted" id="scratch-packages" name="scratch-tool"><summary>Python packages &amp; torch preview</summary>
-      <p>NumPy is ready as <code>np</code>. Variables stay until you leave this step or reset.</p>
-      <p>Python runs here in your browser. The first run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
+      <p>NumPy is ready as <code>np</code>. In Browser, variables stay until you leave this step, change runtimes or reset.</p>
+      <p>The first browser run downloads Python and NumPy. Import other packages available in Pyodide as needed.</p>
       <p>Use <code>import torch</code> to try a subset of PyTorch with torch-pyodide. Requires WebGPU and a compatible browser. Some APIs and results differ from native PyTorch.</p>
     </details>
-    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Saved in this browser only. No submissions."}</p>`;
+    <p id="scratch-status" class="small muted" role="status">${host.closest(".lesson-tools") ? "Draft lasts until you leave this lesson." : "Draft saved in this browser. No submissions."}</p>`;
   const runButton = host.querySelector("#scratch-run");
   const reset = host.querySelector("#scratch-reset");
   const output = host.querySelector("#scratch-output");
@@ -207,15 +245,58 @@ export function mountScratchpad(host, value, title, onOutput) {
     limit(20);
     active.resume(action);
   }, graph.update);
-  let active = null, busy = false, timer, lastSource = "", tutor, documentation;
+  let active = null, busy = false, timer, lastSource = "", tutor, documentation, remote;
   mountExplorer(host.querySelector(".api-explorer"), {runExample, insert, predict, lookup});
+
+  const runOn = host.querySelector("#scratch-run-on");
+  const remoteNote = host.querySelector("#scratch-remote");
+  runOn.title = "Runs in this browser without a worker.";
+  function updatePill() {
+    if (state.guest) return;
+    state.scratchRuntime = runOn.value ? "Modal · " + runOn.value : "Browser · Python";
+    renderRunnerPill();
+  }
+  updatePill();
+  if (!state.guest && state.me?.can_run && exercise?.gym && exercise.slug) {
+    const params = new URLSearchParams({...exercise, lang:"python", scratch:"true"});
+    api("/api/run-targets?" + params).then(({scratch, choices}) => {
+      if (!host.isConnected || !scratch) return;
+      const choice = choices.find(item => item.kind === "cloud" && item.target?.cloud);
+      if (!choice) {
+        runOn.add(Object.assign(new Option("Modal unavailable", ""), {disabled:true}));
+        runOn.title = "Browser Python is available. No Modal sandbox is available for this step.";
+        label();
+        return;
+      }
+      const device = choice.target.cloud;
+      const option = new Option("Modal · " + device + (choice.blocked ? " (limit reached)" : ""), device);
+      option.disabled = Boolean(choice.blocked);
+      option.title = choice.blocked || choice.hardware;
+      runOn.add(option);
+      runOn.title = choice.blocked || "Choose Browser or a fresh Modal sandbox for each run.";
+      remoteNote.textContent = `${choice.hardware}. Run sends the selected code or draft to a fresh Modal sandbox. Variables reset each run. Debug and Predict use Browser.`;
+      label();
+    }).catch(() => { runOn.title = "Couldn’t check Modal availability. Browser Python is available."; });
+  }
+  runOn.onchange = () => {
+    remoteNote.hidden = !runOn.value;
+    updatePill();
+    stop(runOn.value ? "Run to start a fresh Modal sandbox." : "Run to start a browser session.");
+  };
+  function useBrowser() {
+    if (runOn.value) {
+      runOn.value = "";
+      runOn.onchange();
+    }
+  }
 
   function lookup(name) {
     if (busy) return Promise.reject(new Error("Finish the current run first."));
+    useBrowser();
     busy = true;
     reset.disabled = debugButton.disabled = predictButton.disabled = true;
     label();
-    limit(90);
+    prepare();
     return new Promise(resolve => {
       documentation = resolve;
       dispatch({lookup:name});
@@ -241,6 +322,7 @@ export function mountScratchpad(host, value, title, onOutput) {
   }
 
   function label() {
+    runOn.disabled = busy || runOn.options.length === 1;
     askLine.textContent = area.selectionStart !== area.selectionEnd ? "Ask about selection" : "Ask about line";
     runButton.textContent = busy ? "Stop" : area.selectionStart !== area.selectionEnd ? "Run selection" : "Run";
   }
@@ -266,6 +348,8 @@ export function mountScratchpad(host, value, title, onOutput) {
   }
 
   function stop(message, failed = false) {
+    remote?.close();
+    remote = null;
     active?.close();
     active = null;
     runtime.clear();
@@ -285,6 +369,14 @@ export function mountScratchpad(host, value, title, onOutput) {
   function limit(seconds) {
     clearTimeout(timer);
     timer = setTimeout(() => stop(`Stopped after ${seconds} seconds. Session reset. Your code is still here.`), seconds * 1000);
+  }
+
+  function prepare() {
+    // The first load downloads the Python runtime and NumPy. The worker starts
+    // a separate 20-second execution limit once those downloads finish.
+    if (active) return limit(90);
+    clearTimeout(timer);
+    timer = setTimeout(() => stop("Python couldn’t finish downloading. Check your connection and run again.", true), 300000);
   }
 
   function receive(data) {
@@ -331,6 +423,7 @@ export function mountScratchpad(host, value, title, onOutput) {
   function predict(snippet) {
     reveal();
     if (busy) return output.scrollIntoView({block:"nearest"});
+    useBrowser();
     const source = snippet ?? (area.value.slice(area.selectionStart, area.selectionEnd) || area.value);
     if (!source.trim()) return area.focus();
     prediction.open(source, snippet);
@@ -342,6 +435,7 @@ export function mountScratchpad(host, value, title, onOutput) {
       return;
     }
     if (!source.trim()) { area.focus(); return; }
+    if (debug || guess) useBrowser();
     prediction.start(guess);
     predictButton.disabled = debugButton.disabled = true;
     if (debug) trace.start(source);
@@ -354,8 +448,18 @@ export function mountScratchpad(host, value, title, onOutput) {
     busy = true;
     label();
     reset.disabled = true;
-    show(active ? "Preparing imports…" : "Loading Python and NumPy…");
-    limit(90);
+    if (runOn.value) {
+      show("Requesting Modal sandbox…");
+      limit(120);
+      remote = modalRun(exercise, {cloud:runOn.value}, source, data => {
+        if (data.stage) return show(data.stage);
+        remote = null;
+        receive(data);
+      });
+      return;
+    }
+    show(active ? "Preparing imports…" : "Loading Python and NumPy in your browser… The first download can take a few minutes.");
+    prepare();
     dispatch({source, debug});
   }
 
@@ -417,9 +521,18 @@ export function mountScratchpad(host, value, title, onOutput) {
     panel.querySelector("summary").focus({preventScroll:true});
     panel.scrollIntoView({block:"nearest"});
   };
-  runButton.onclick = () => busy ? stop("Stopped. Session reset.") : run();
+  runButton.onclick = () => busy ? stop(remote ? "Cancellation requested." : "Stopped. Session reset.") : run();
   reset.onclick = () => stop("Session reset. Run your code to start again.");
-  state.disposers.push(() => { clearTimeout(timer); active?.close(); editor.dispose(); });
+  state.disposers.push(() => {
+    clearTimeout(timer);
+    remote?.close();
+    active?.close();
+    editor.dispose();
+    if (!state.guest) {
+      delete state.scratchRuntime;
+      renderRunnerPill();
+    }
+  });
   requestAnimationFrame(() => {
     if (host.isConnected && typeof mistakeBook !== "undefined") mistakeBook.resume((source, kind, target) => {
       reveal();
