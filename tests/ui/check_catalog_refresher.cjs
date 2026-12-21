@@ -4,7 +4,7 @@ const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const base = process.argv[2];
 const samples = {
-  "python":"build_order", "rust":"text_stats", "cpp":"order_book", "golang":"fare",
+  "python":"build_order", "rust":"stream_search", "cpp":"order_book", "golang":"fare",
   "rattle":"admit_batch",
   "memory-systems":"lru", "slo":"retry_amplification", "consensus":"quorum_size", "chip-design":"worst_slack",
   "computer-architecture":"stall_unit", "digital-design":"round_even", "quantum-computing":"reduced_qubit",

@@ -23,7 +23,7 @@ def test_activities(course):
     assert packages.validate_upload(course) == []
     assert not course.manifest["requires"]["gpu"]
     assert [lang["id"] for lang in course.langs] == [course.id]
-    assert len(course.manifest["tracks"]) == {"python": 12, "rust": 10, "cpp": 9}[course.id]
+    assert len(course.manifest["tracks"]) == {"python": 12, "rust": 22, "cpp": 9}[course.id]
     labs = {}
     for slug in course.slugs():
         kind = course.meta(slug)["kind"]
@@ -33,12 +33,15 @@ def test_activities(course):
             assert course.hints(slug) and course.editorial(slug)
         elif kind != "lesson":
             assert course.answer_key(slug)["explanation"]
-    assert len(labs) == {"python": 38, "rust": 16, "cpp": 23}[course.id]
+    assert len(labs) == {"python": 38, "rust": 28, "cpp": 23}[course.id]
     # Each course climbs from a short exercise to a guided one before its hardest lab.
     ladder = {"python": ["duration_part", "parse_duration", "box_office", "rate_limiter", "first_errors", "merge_logs"],
               "rust": ["rust_program", "numbers", "clock_parts", "rust_loops", "ownership", "rust_text",
                        "utf8_prefix", "rust_result", "rust_iterators", "rust_lifetimes", "rust_traits",
-                       "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli"],
+                       "rust_modules", "scoped_workers", "rust_reader", "text_stats", "rust_cli",
+                       "borrow_or_own", "slice_runs", "smallest_positions", "parse_version", "rotate_array",
+                       "all_macro", "decode_records", "retry_delays", "endpoint_list", "ordered_messages",
+                       "countdown_poll", "stream_search", "search_cli"],
               "cpp": ["owned_slab", "bounded_stack", "ring_buffer", "price_levels", "order_book"]}[course.id]
     slugs = course.slugs()
     assert [s for s in slugs if s in ladder] == ladder
@@ -74,6 +77,12 @@ def test_rust_lesson_examples(course, tmp_path):
             path = tmp_path / "sample.txt"
             path.write_text(sample)
             assert subprocess.check_output([binary, path], text=True) == run.stdout
+        if slug == "search_cli":
+            assert run.stdout == "1:café au\n2:lait\n"
+            path = tmp_path / "drinks.txt"
+            path.write_bytes("tea\ncafé\r\ntea tea".encode())
+            assert subprocess.check_output([binary, "tea", path], text=True) == "1:tea\n3:tea tea\n"
+            assert subprocess.check_output([binary, "fé"], input=sample, text=True) == "1:café au\n"
         if "#[test]" in source:
             subprocess.run([*compiler, "--test"], input=source, text=True, check=True)
             subprocess.run([binary], cwd=tmp_path, check=True)
