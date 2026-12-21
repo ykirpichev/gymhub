@@ -15,6 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   spike:
+    # The M2 latency/cost spike. The three jobs are independent and run side by side.
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -35,10 +36,12 @@ jobs:
         if: steps.token.outputs.have == '1'
         with:
           python-version: "3.12"
+      - name: Install the Modal client
+        if: steps.token.outputs.have == '1'
+        run: pip install -q "modal==1.7.0"
       - name: Run spike
         if: steps.token.outputs.have == '1'
         run: |
-          pip install -q "modal==1.7.0"
           python examples/modal-spike/spike.py --out spike.json --gpu L4
           { echo '```json'; cat spike.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
@@ -47,6 +50,32 @@ jobs:
           name: modal-spike
           path: spike.json
           if-no-files-found: ignore
+
+  verify-tasks:
+    # Every pilot task checked on Modal as the task host would (starter, reference, wrong answers).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No MODAL_TOKEN_ID/MODAL_TOKEN_SECRET secret; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Install the Modal client
+        if: steps.token.outputs.have == '1'
+        run: pip install -q "modal==1.7.0"
       - name: Verify the pilot tasks on Modal (as the Modal task host)
         if: steps.token.outputs.have == '1'
         run: |
@@ -60,8 +89,34 @@ jobs:
             python -c "import json, sys; d = json.load(open(sys.argv[1])); [print(('ok  ' if c['ok'] else 'BAD ') + c['check'] + ': ' + c['status'] + ' ' + str(c.get('verify_ms')) + ' ms ' + (c.get('error') or '')) for c in d['checks']]" "$f" | tee -a "$GITHUB_STEP_SUMMARY"
           done
           ! ls "$RUNNER_TEMP"/checks/*.failed > /dev/null 2>&1
+
+  browser-workspace:
+    # A browser workspace on Modal: terminal, no network, save, stop, idle.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for a Modal token
+        id: token
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "No MODAL_TOKEN_ID/MODAL_TOKEN_SECRET secret; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "have=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "have=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.token.outputs.have == '1'
+        with:
+          python-version: "3.12"
+      - name: Install the Modal client
+        if: steps.token.outputs.have == '1'
+        run: pip install -q "modal==1.7.0"
       - name: A browser workspace on Modal (terminal, no network, save, stop, idle)
-        if: always() && steps.token.outputs.have == '1'
+        if: steps.token.outputs.have == '1'
         env:
           TTYD_URL: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
           TTYD_SHA256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
