@@ -148,7 +148,7 @@ def plan(selected):
     return {
         "pytest": suite(selected, 10, 12),
         "postgres": suite(include(POSTGRES), 2, 4),
-        "firestore": suite(include(FIRESTORE), 4, 3),
+        "firestore": suite(include(FIRESTORE), 6, 2),
         "docker": bool(include(DOCKER)),
         "native": bool(include({"native_verifier_docker"})),
         "bounded": bool(include(BOUNDED)),

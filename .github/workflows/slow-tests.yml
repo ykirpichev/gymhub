@@ -1,4 +1,4 @@
-# The tests recorded at 20 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
+# The tests recorded at 4 s or more (marker `slow`, tests/conftest.py and tests/durations.json): real
 # multi-process training, every grader of a course, the long browser walks of the board. Pull requests skip them so that
 # `tests` finishes in a minute or two; they run here after each merge to main, daily, on demand, and on a
 # pull request that moves the pinned gyms (most of them grade gym content).
@@ -22,13 +22,13 @@ concurrency:
 
 jobs:
   slow:
-    name: slow (${{ matrix.shard }}/6)
+    name: slow (${{ matrix.shard }}/8)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - name: Fetch the gyms (gyms.lock pins a commit of the gyms repository)
@@ -58,5 +58,5 @@ jobs:
       - name: Slow tests
         env:
           GYMHUB_UI_CHECKS: required
-          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/6
+          GYMHUB_TEST_SHARD: ${{ matrix.shard }}/8
         run: python -m pytest -q -n auto -m slow --durations=0

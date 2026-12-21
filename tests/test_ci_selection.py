@@ -83,7 +83,7 @@ def test_main_and_unavailable_base_use_complete_matrices(repo, monkeypatch):
     full = ci.for_base("")
     assert full["pytest"]["files"] == "tests"
     assert full["pytest"]["shards"] == [f"{n}/10" for n in range(1, 11)]
-    assert len(full["postgres"]["shards"]) == 2 and len(full["firestore"]["shards"]) == 4
+    assert len(full["postgres"]["shards"]) == 2 and len(full["firestore"]["shards"]) == 6
     assert full["native"] and full["bounded"] and full["docker"]
 
     def fail(command):
