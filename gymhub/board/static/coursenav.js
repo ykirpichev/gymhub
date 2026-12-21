@@ -162,7 +162,12 @@ async function nextAfterPass(gymId, slug, origin) {
   return nextProblem(gymId, slug, {gym, problems}, origin);
 }
 
+function isGoLab(item) {
+  return item.kind === "checklist" && item.title?.startsWith("Go lab · ");
+}
+
 function courseKind(item) {
+  if (isGoLab(item)) return "Go lab";
   return item.kind === "code" ? "Code" : (typeof KIND_LABEL !== "undefined" && KIND_LABEL[item.kind]) || item.kind;
 }
 

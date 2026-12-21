@@ -1,0 +1,230 @@
+{
+  "fare": {
+    "title": "Calculate a group fare",
+    "task": "Charge 350 cents per adult and 150 per child. Groups of 6 or more people receive 200 cents off the total once. Counts are nonnegative.",
+    "starter": "func Fare(adults, children int) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "func Fare(adults, children int) int {\n\ttotal := 350*adults + 150*children\n\tif adults+children >= 6 {\n\t\ttotal -= 200\n\t}\n\treturn total\n}",
+    "tests": [
+      {
+        "call": "Fare(1, 2)",
+        "want": "650"
+      },
+      {
+        "call": "Fare(0, 0)",
+        "want": "0"
+      },
+      {
+        "call": "Fare(5, 0)",
+        "want": "1750"
+      },
+      {
+        "call": "Fare(5, 1)",
+        "want": "1700"
+      },
+      {
+        "call": "Fare(0, 8)",
+        "want": "1000"
+      }
+    ]
+  },
+  "first_full": {
+    "title": "Find the first full sailing",
+    "task": "Return the first zero-based index where the passenger count reaches or exceeds capacity. Return -1 when the slice has no such entry.",
+    "starter": "func FirstFull(counts []int, capacity int) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "func FirstFull(counts []int, capacity int) int {\n\tfor i, count := range counts {\n\t\tif count >= capacity {\n\t\t\treturn i\n\t\t}\n\t}\n\treturn -1\n}",
+    "tests": [
+      {
+        "call": "FirstFull([]int{3, 8, 9}, 8)",
+        "want": "1"
+      },
+      {
+        "call": "FirstFull([]int{}, 3)",
+        "want": "-1"
+      },
+      {
+        "call": "FirstFull([]int{9, 2}, 8)",
+        "want": "0"
+      },
+      {
+        "call": "FirstFull([]int{3, 5}, 6)",
+        "want": "-1"
+      },
+      {
+        "call": "FirstFull([]int{1, 2, 5}, 4)",
+        "want": "2"
+      }
+    ]
+  },
+  "unique_passes": {
+    "title": "Count distinct passes",
+    "task": "Count distinct nonempty pass IDs. Keep IDs case-sensitive. Empty input returns zero.",
+    "starter": "func CountPasses(ids []string) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "func CountPasses(ids []string) int {\n\tseen := make(map[string]bool)\n\tfor _, id := range ids {\n\t\tif id != \"\" {\n\t\t\tseen[id] = true\n\t\t}\n\t}\n\treturn len(seen)\n}",
+    "tests": [
+      {
+        "call": "CountPasses([]string{\"A\", \"A\", \"B\"})",
+        "want": "2"
+      },
+      {
+        "call": "CountPasses([]string{})",
+        "want": "0"
+      },
+      {
+        "call": "CountPasses([]string{\"a\", \"A\", \"\"})",
+        "want": "2"
+      },
+      {
+        "call": "CountPasses([]string{\"\", \"\"})",
+        "want": "0"
+      },
+      {
+        "call": "CountPasses([]string{\"03\", \"3\", \"03\", \"B\"})",
+        "want": "3"
+      }
+    ]
+  },
+  "cancel": {
+    "title": "Cancel an active pass",
+    "task": "Remove an existing pass and return the number of seats released. Unknown IDs release zero. The check cancels the same pass twice and reports both releases and the remaining number of active passes.",
+    "starter": "func Cancel(active map[string]int, id string) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "func Cancel(active map[string]int, id string) int {\n\tseats := active[id]\n\tdelete(active, id)\n\treturn seats\n}",
+    "tests": [
+      {
+        "call": "Twice(\"a\")",
+        "want": "[]int{3, 0, 1}"
+      },
+      {
+        "call": "Twice(\"b\")",
+        "want": "[]int{1, 0, 1}"
+      },
+      {
+        "call": "Twice(\"x\")",
+        "want": "[]int{0, 0, 2}"
+      }
+    ],
+    "helper": "func Twice(id string) []int {\n\tactive := map[string]int{\"a\": 3, \"b\": 1}\n\tfirst := Cancel(active, id)\n\tsecond := Cancel(active, id)\n\treturn []int{first, second, len(active)}\n}"
+  },
+  "board_group": {
+    "title": "Board a whole group",
+    "task": "Implement the pointer receiver method. Accept a positive group if it fits, subtract its size and return 1. Otherwise leave Free unchanged and return 0. The check reports [accepted, free seats].",
+    "starter": "type Ferry struct {\n\tFree int\n}\n\nfunc (f *Ferry) Board(size int) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "type Ferry struct {\n\tFree int\n}\n\nfunc (f *Ferry) Board(size int) int {\n\tif size <= 0 || size > f.Free {\n\t\treturn 0\n\t}\n\tf.Free -= size\n\treturn 1\n}",
+    "tests": [
+      {
+        "call": "CheckBoard(5, 3)",
+        "want": "[]int{1, 2}"
+      },
+      {
+        "call": "CheckBoard(5, 5)",
+        "want": "[]int{1, 0}"
+      },
+      {
+        "call": "CheckBoard(2, 3)",
+        "want": "[]int{0, 2}"
+      },
+      {
+        "call": "CheckBoard(0, 0)",
+        "want": "[]int{0, 0}"
+      },
+      {
+        "call": "CheckBoard(4, -2)",
+        "want": "[]int{0, 4}"
+      }
+    ],
+    "helper": "func CheckBoard(free, size int) []int {\n\tf := Ferry{Free: free}\n\tok := f.Board(size)\n\treturn []int{ok, f.Free}\n}"
+  },
+  "quote": {
+    "title": "Use a pricing interface",
+    "task": "Call the supplied pricing policy once per passenger group and sum the quotes. Zero groups cost nothing. The two test policies are flat per group and proportional to group size.",
+    "starter": "type Pricing interface {\n\tPrice(int) int\n}\n\nfunc Quote(policy Pricing, groups []int) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "type Pricing interface {\n\tPrice(int) int\n}\n\nfunc Quote(policy Pricing, groups []int) int {\n\ttotal := 0\n\tfor _, size := range groups {\n\t\ttotal += policy.Price(size)\n\t}\n\treturn total\n}",
+    "tests": [
+      {
+        "call": "Quote(Flat{}, []int{1, 4})",
+        "want": "500"
+      },
+      {
+        "call": "Quote(PerSeat{}, []int{1, 4})",
+        "want": "500"
+      },
+      {
+        "call": "Quote(PerSeat{}, []int{3, 4, 5})",
+        "want": "1200"
+      },
+      {
+        "call": "Quote(Flat{}, []int{3, 4, 5})",
+        "want": "750"
+      },
+      {
+        "call": "Quote(Flat{}, []int{})",
+        "want": "0"
+      }
+    ],
+    "helper": "type Flat struct{}\nfunc (Flat) Price(size int) int { return 250 }\n\ntype PerSeat struct{}\nfunc (PerSeat) Price(size int) int { return 100 * size }"
+  },
+  "drain": {
+    "title": "Drain a channel",
+    "task": "Read signed passenger changes until the producer closes the channel. Return the final sum. Zero is a valid change.",
+    "starter": "func Total(changes <-chan int) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "func Total(changes <-chan int) int {\n\ttotal := 0\n\tfor delta := range changes {\n\t\ttotal += delta\n\t}\n\treturn total\n}",
+    "tests": [
+      {
+        "call": "Feed([]int{3, 0, -1, 4})",
+        "want": "6"
+      },
+      {
+        "call": "Feed([]int{})",
+        "want": "0"
+      },
+      {
+        "call": "Feed([]int{7})",
+        "want": "7"
+      },
+      {
+        "call": "Feed([]int{3, -3})",
+        "want": "0"
+      },
+      {
+        "call": "Feed([]int{-2, 4})",
+        "want": "2"
+      }
+    ],
+    "helper": "func Feed(xs []int) int {\n\tch := make(chan int, len(xs))\n\tfor _, x := range xs {\n\t\tch <- x\n\t}\n\tclose(ch)\n\treturn Total(ch)\n}"
+  },
+  "manifest": {
+    "title": "Close the ferry manifest",
+    "task": "Apply events in order. Positive size books an inactive nonempty ID if everyone fits. Zero cancels an active booking. A negative size or invalid request is ignored. Return the number of seats occupied after the last event.",
+    "starter": "type Request struct {\n\tID string\n\tSize int\n}\n\nfunc Occupied(capacity int, events []Request) int {\n\t// TODO\n\treturn 0\n}",
+    "solution": "type Request struct {\n\tID string\n\tSize int\n}\n\nfunc Occupied(capacity int, events []Request) int {\n\tactive := make(map[string]int)\n\tused := 0\n\tfor _, e := range events {\n\t\tsize, exists := active[e.ID]\n\t\tif e.Size == 0 && exists {\n\t\t\tused -= size\n\t\t\tdelete(active, e.ID)\n\t\t} else if e.ID != \"\" && !exists && e.Size > 0 && e.Size <= capacity-used {\n\t\t\tactive[e.ID] = e.Size\n\t\t\tused += e.Size\n\t\t}\n\t}\n\treturn used\n}",
+    "tests": [
+      {
+        "call": "Occupied(4, []Request{{\"A\", 3}, {\"B\", 2}, {\"A\", 0}, {\"B\", 2}})",
+        "want": "2"
+      },
+      {
+        "call": "Occupied(4, []Request{{\"A\", 2}, {\"A\", 1}, {\"B\", 2}})",
+        "want": "4"
+      },
+      {
+        "call": "Occupied(5, []Request{{\"A\", 1}, {\"A\", 0}, {\"A\", 4}})",
+        "want": "4"
+      },
+      {
+        "call": "Occupied(3, []Request{{\"\", 2}, {\"A\", -1}, {\"X\", 0}, {\"B\", 1}})",
+        "want": "1"
+      },
+      {
+        "call": "Occupied(0, []Request{{\"A\", 1}})",
+        "want": "0"
+      },
+      {
+        "call": "Occupied(7, []Request{})",
+        "want": "0"
+      },
+      {
+        "call": "Occupied(8, []Request{{\"A\", 3}, {\"B\", 5}, {\"A\", 0}, {\"A\", 0}})",
+        "want": "5"
+      }
+    ]
+  }
+}

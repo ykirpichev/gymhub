@@ -380,7 +380,7 @@ function levelLabel(gym, difficulty) {
 
 function matchesActivity(problem, activity) {
   if (activity === "questions") return ["answer", "choice"].includes(problem.kind);
-  if (activity === "coding") return !problem.kind || problem.kind === "code";
+  if (activity === "coding") return !problem.kind || problem.kind === "code" || isGoLab(problem);
   return true;
 }
 

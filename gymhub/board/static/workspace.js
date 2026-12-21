@@ -258,7 +258,7 @@ const quickRefresher = (() => {
   const courses = new Set([
     "algo", "ml-coding", "ml-fundamentals",
     "slo", "consensus", "memory-systems", "terminal", "terminal-bench", "teams",
-    "python", "rust", "cpp",
+    "python", "rust", "cpp", "golang",
     "chip-design", "computer-architecture", "digital-design", "quantum-computing",
     "llm", "llm-fundamentals", "ml-system-design", "usaaio-round-1", "usaaio-round-2",
     "gpu", "cuda", "triton", "gpu-interview", "distributed-gpu", "flash-attention", "flash-kernels",
